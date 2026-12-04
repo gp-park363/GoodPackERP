@@ -105,6 +105,20 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
     ok(client, "/masterdata/layouts/new")
 
 
+def test_item_codes_show_names(client: TestClient, db: Session) -> None:
+    """고객·지기구조·공정·단위 같은 코드 칸은 코드와 이름을 같이 보여 준다."""
+    box = db.scalar(select(Item).where(Item.code == "F0105CB002300"))
+    assert box is not None and box.customer is not None and box.structure
+    customer = f"{box.customer.code} {box.customer.name}"
+    page = ok(client, f"/masterdata/items/{box.id}?tab=basic")
+    assert f"<dd>{customer}</dd>" in page  # 고칠 수 없는 칸
+    assert re.search(rf"<dd>{box.structure} \S+</dd>", page)  # 지기구조 코드 + 이름
+    listing = ok(client, "/masterdata/items?category=F")
+    assert f"{box.customer.code}</span> {box.customer.name}" in listing
+    bom = ok(client, f"/masterdata/items/{box.id}?tab=bom")
+    assert re.search(r"<td>OP\d\d \S+</td>", bom)  # 투입 공정 코드 + 이름
+
+
 def test_create_customer_by_form(client: TestClient, db: Session) -> None:
     r = client.post(
         "/masterdata/customers/new", data={"name": "새 고객", "code": ""}, follow_redirects=False

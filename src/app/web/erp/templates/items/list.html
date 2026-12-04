@@ -38,7 +38,7 @@
           <td class="text-code"><a href="/masterdata/items/{{ it.id }}">{{ it.code }}</a></td>
           <td>{{ it.name }}</td>
           <td>{{ categories[it.category] }}</td>
-          <td>{{ it.customer.name if it.customer else "" }}</td>
+          <td>{% if it.customer %}<span class="text-code">{{ it.customer.code }}</span> {{ it.customer.name }}{% endif %}</td>
           <td class="text-code">{{ it.legacy_code or "" }}</td>
           <td>{{ it.base_unit }}</td>
           <td><div class="row gap-8">

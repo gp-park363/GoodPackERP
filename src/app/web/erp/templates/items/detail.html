@@ -59,7 +59,7 @@
       {{ errors_notice(errors) }}
       {% include "items/_duplicates.html" %}
       <div class="form-grid">
-        {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not can_edit) }}{% endfor %}
+        {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not can_edit, labels=labels) }}{% endfor %}
       </div>
       {% if can_edit %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
     </form>
@@ -83,8 +83,8 @@
               hx-post="/masterdata/items/{{ item.id }}/bom/{{ ln.id }}" hx-target="#tab" hx-trigger="change">
             {% else %}{{ ln.qty | num }}{% endif %}
           </td>
-          <td>{{ ln.unit_code }}</td>
-          <td>{{ ln.input_process_code }}</td>
+          <td>{{ unit_names.get(ln.unit_code) or ln.unit_code }}</td>
+          <td>{{ ln.input_process_code }} {{ process_names.get(ln.input_process_code, "") }}</td>
           <td class="num">{{ ((ln.loss_rate * 100) | num) ~ "%" if ln.loss_rate is not none else "" }}</td>
           {% if can_edit %}<td>{% if n.level == 1 %}
             <button class="btn btn-secondary btn-s" hx-post="/masterdata/items/{{ item.id }}/bom/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 줄을 지울까요?">지우기</button>

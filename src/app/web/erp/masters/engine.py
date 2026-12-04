@@ -269,6 +269,26 @@ def ref_label(db: Session, f: Field, value: Any) -> str:
     return f"{getattr(obj, f.ref.key_attr)} {getattr(obj, f.ref.label_attr, '') or ''}".strip()
 
 
+def code_name(db: Session, code_type: str, code: str) -> str:
+    from app.domain.masterdata.models import CodeValue
+
+    return (
+        db.scalar(select(CodeValue.name).where(CodeValue.type == code_type, CodeValue.code == code))
+        or ""
+    )
+
+
+def label_value(db: Session, f: Field, value: Any) -> str:
+    """보기용: 코드·참조는 '코드 이름', 선택은 이름, 나머지는 display_value."""
+    if value is None or value == "":
+        return ""
+    if f.kind == "ref":
+        return ref_label(db, f, value)
+    if f.kind == "code":
+        return f"{value} {code_name(db, f.code_type or '', str(value))}".strip()
+    return display_value(db, f, value)
+
+
 def ref_options(db: Session, f: Field, limit: int = 300) -> list[tuple[str, str]]:
     """입력 도움말(datalist)용 (코드, 이름)."""
     if f.ref is None:

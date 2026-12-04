@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.core.units import Unit
 from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as svc
-from app.domain.masterdata.models import BomLine, Item, RoutingLine, RoutingTemplate
-from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
+from app.domain.masterdata.models import BomLine, Item, Process, RoutingLine, RoutingTemplate
+from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
 from app.web.erp.masters.specs import BOM, ROUTING, item_fields
 from app.web.erp.routers.masters import (
     field_options,
@@ -220,8 +221,18 @@ def _detail(
             f.name: display_value(db, f, getattr(item, f.name)) for f in fields
         }
         ctx["options"] = field_options(db, fields)
+        # 코드·참조 칸은 '코드 이름'으로 보여 준다 (읽기 전용 칸, 참조 입력 칸 아래 이름)
+        ctx["labels"] = {
+            f.name: label_value(db, f, getattr(item, f.name))
+            for f in fields
+            if f.kind in ("ref", "code", "choice")
+        }
+        spec = {f.name: f for f in item_fields(item.category)}
         ctx["locked"] = [
-            (rules.FIELD_LABELS.get(f, f), display_value(db, Field(f, f), getattr(item, f)))
+            (
+                spec[f].label if f in spec else rules.FIELD_LABELS.get(f, f),
+                label_value(db, spec.get(f) or Field(f, f), getattr(item, f)),
+            )
             for f in rules.CODE_LOCKED[item.category]
         ]
     elif tab == "bom":
@@ -229,6 +240,8 @@ def _detail(
         ctx["fields"] = BOM_FORM
         ctx["options"] = field_options(db, BOM_FORM)
         ctx["values"] = values or {"material_kind": "general"}
+        ctx["process_names"] = dict(db.execute(select(Process.code, Process.name)).all())
+        ctx["unit_names"] = dict(db.execute(select(Unit.code, Unit.name)).all())
     elif tab == "routing":
         lines = svc.routing_lines(db, item.id)
         ctx["lines"] = lines

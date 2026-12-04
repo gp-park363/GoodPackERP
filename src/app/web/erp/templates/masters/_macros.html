@@ -1,12 +1,13 @@
 {# 기준정보 공통 입력 칸. f = engine.Field, values/errors/options = 화면 dict #}
-{% macro field_input(f, values, errors, options, readonly=false, prefix="") -%}
+{# labels = 저장된 값의 보기용 이름 (코드 이름) — 읽기 전용 칸과 참조 칸 아래에 쓴다 #}
+{% macro field_input(f, values, errors, options, readonly=false, prefix="", labels={}) -%}
 {%- set raw = values.get(f.name) -%}
 {%- set v = "" if raw is none else raw -%}
 {%- set fid = prefix ~ "f-" ~ f.name -%}
 <div class="field{% if f.kind == 'textarea' %} field-wide{% endif %}">
   <label class="field-label" for="{{ fid }}">{{ f.label }}{% if f.required and not f.auto %} <span class="req">*</span>{% endif %}</label>
   {%- if readonly %}
-  <input id="{{ fid }}" class="input" value="{{ v }}" disabled>
+  <input id="{{ fid }}" class="input" value="{{ labels.get(f.name) or v }}" disabled>
   {%- elif f.kind == "bool" %}
   <label class="check"><input id="{{ fid }}" type="checkbox" name="{{ f.name }}"
     {%- if (v | string | lower) in ("y", "on", "true", "1") %} checked{% endif %}> 예</label>
@@ -26,6 +27,7 @@
   <datalist id="{{ fid }}-list">
     {%- for code, label in options.get(f.name, []) %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
   </datalist>
+  {%- if labels.get(f.name) %}<p class="field-help">현재: {{ labels[f.name] }}</p>{% endif %}
   {%- elif f.kind == "date" %}
   <input id="{{ fid }}" class="input" type="date" name="{{ f.name }}" value="{{ v }}">
   {%- elif f.kind in ("int", "decimal", "percent") %}

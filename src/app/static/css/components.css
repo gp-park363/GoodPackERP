@@ -1,11 +1,14 @@
 /* 공통 컴포넌트 (개발 계획 6.3) */
 *, *::before, *::after { box-sizing: border-box; }
 body {
-  margin: 0; font-family: var(--font-sans); font-size: var(--fs-15);
+  margin: 0; font-family: var(--font-sans); font-size: var(--fs-15); font-weight: var(--fw-regular);
   color: var(--grey-700); background: var(--grey-100);
   -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
 }
-h1, h2, h3 { color: var(--grey-900); margin: 0; }
+h1, h2, h3 { color: var(--grey-900); margin: 0; font-weight: var(--fw-bold); }
+b, strong, th { font-weight: var(--fw-bold); }
+/* 입력칸·버튼은 브라우저가 굵기를 따로 정하므로 본문 굵기를 물려받게 한다 */
+input, select, textarea, button { font-weight: inherit; }
 .page-title { font-size: var(--fs-28); font-weight: var(--fw-bold); }
 .text-sub { color: var(--grey-500); font-size: var(--fs-13); margin: var(--sp-4) 0 0; }
 

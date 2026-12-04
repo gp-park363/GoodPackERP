@@ -26,7 +26,8 @@
   /* 서체 */
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --fs-13: 13px; --fs-15: 15px; --fs-17: 17px; --fs-20: 20px; --fs-24: 24px; --fs-28: 28px;
-  --fw-regular: 400; --fw-semibold: 600; --fw-bold: 700;
+  /* 굵기: 기본보다 2단계(+200) 올림 (400/600/700 → 600/800/900). Pretendard Variable 45~920 */
+  --fw-regular: 600; --fw-semibold: 700; --fw-bold: 800;
 
   /* 간격 (4의 배수) */
   --sp-4: 4px; --sp-8: 8px; --sp-12: 12px; --sp-16: 16px;
