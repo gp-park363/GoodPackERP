@@ -1,0 +1,68 @@
+# 푸시·PR마다 로컬 `make check`와 같은 검사를 돌린다 (ruff, pyright, pytest).
+# E2E(Playwright)는 실행 중인 서버가 필요해 여기서는 빼고 로컬에서 `make e2e`로 돌린다.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: goodpack
+          POSTGRES_PASSWORD: goodpack
+          POSTGRES_DB: goodpack_test
+        ports:
+          - 5435:5432
+        options: >-
+          --health-cmd "pg_isready -U goodpack"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      GP_ENV: test
+      GP_DATABASE_URL: postgresql+psycopg://goodpack:goodpack@localhost:5435/goodpack_test
+      GP_SECRET_KEY: ci-only-secret
+      GP_TIMEZONE: Asia/Seoul
+      GP_FILE_ROOT: var/files
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: uv 설치
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Python 설치 (.python-version)
+        run: uv python install
+
+      - name: 의존성 설치
+        run: uv sync --locked
+
+      - name: 코드 형식 (ruff format)
+        run: uv run ruff format --check .
+
+      - name: 코드 규칙 (ruff check)
+        run: uv run ruff check .
+
+      - name: 타입 검사 (pyright)
+        run: uv run pyright
+
+      - name: 마이그레이션 (테스트 DB)
+        run: uv run alembic upgrade head
+
+      - name: 테스트 (pytest)
+        run: uv run pytest
