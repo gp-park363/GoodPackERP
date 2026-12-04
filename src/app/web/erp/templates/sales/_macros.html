@@ -1,0 +1,22 @@
+{# 견적·디자인·수주 상태 칩. 블록 안에서 import 해서 쓴다 (부분 렌더링). #}
+{% macro quote_status(s, rules) -%}
+{% set tone = {"draft": "blue", "sent": "yellow", "won": "green", "lost": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.QUOTE_STATUS[s] }}</span>
+{%- endmacro %}
+
+{% macro design_status(s, rules) -%}
+{% set tone = {"received": "grey", "working": "blue", "sent": "yellow", "revision": "orange", "confirmed": "green", "fixed": "green", "stopped": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.DESIGN_STATUS[s] }}</span>
+{%- endmacro %}
+
+{% macro order_status(s, rules) -%}
+{% set tone = {"draft": "blue", "confirmed": "green", "cancelled": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.ORDER_STATUS[s] }}</span>
+{%- endmacro %}
+
+{% macro line_status(s, rules) -%}
+{% set tone = "grey" if s == "cancelled" else ("blue" if s == "registered" else "green") %}<span class="chip chip-{{ tone }}">{{ rules.LINE_STATUS[s] }}</span>
+{%- endmacro %}
+
+{% macro flag_chips(flags, labels) -%}
+{% for f in flags %}<span class="chip chip-{{ 'red' if f == 'risk' else 'orange' }}">{{ labels[f] }}</span>{% endfor %}
+{%- endmacro %}
+
+{% macro won(v) -%}{{ (v | round(0) | int) | num }}{%- endmacro %}

@@ -1,0 +1,105 @@
+{% extends "layout.html" %}
+{% block page_status %}{% from "sales/_macros.html" import design_status %}{{ design_status(d.status, rules) }}
+  {% if alert == "late" %}<span class="chip chip-red">컨펌 기한 지남</span>{% elif alert == "soon" %}<span class="chip chip-orange">컨펌 기한 임박</span>{% endif %}{% endblock %}
+{% block page_meta %}{% if d.confirmed_at %}컨펌 {{ d.confirmed_at | dt }} · {{ d.confirmed_by_name }}{% endif %}{% endblock %}
+{% block page_actions %}
+  {% if can_edit and d.status in ("received", "revision") %}
+  <form method="post" action="/sales/designs/{{ d.id }}/start"><button class="btn btn-secondary" type="submit">작업 시작</button></form>
+  {% endif %}
+  {% if can_confirm and d.status == "confirmed" %}
+  <form method="post" action="/sales/designs/{{ d.id }}/fix" hx-confirm="확정하면 더 고칠 수 없어요. 바꿀 땐 새 버전을 만들어요."><button class="btn btn-primary" type="submit">확정</button></form>
+  {% endif %}
+  {% if can_edit and d.status in ("confirmed", "fixed", "stopped") %}
+  <details class="inline-edit">
+    <summary class="btn btn-weak">새 버전 만들기</summary>
+    <form class="menu-pop row gap-8" method="post" action="/sales/designs/{{ d.id }}/new-version" style="padding:var(--sp-12)">
+      <input class="input" name="change_summary" placeholder="바뀐 내용 (문구·색·로고)" aria-label="바뀐 내용" required>
+      <button class="btn btn-primary btn-s" type="submit">만들기</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if can_edit and d.status not in ("fixed", "stopped") %}
+  <form method="post" action="/sales/designs/{{ d.id }}/stop" hx-confirm="이 디자인 버전을 중지할까요?"><button class="btn btn-secondary" type="submit">중지</button></form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}
+<p class="page-desc">
+  <span>품목 <a href="/masterdata/items/{{ d.item.id }}">{{ d.item.code }}</a> {{ d.item.name }}</span>
+  {% if d.item.customer %}<span>고객 {{ d.item.customer.code }} {{ d.item.customer.name }}</span>{% endif %}
+  <span>{{ rules.DESIGN_SOURCE[d.source] }}</span>
+  {% if deadline %}<span>컨펌 기한 {{ deadline }}</span>{% endif %}
+  {% if versions | length > 1 %}<span>버전:
+    {% for v in versions %}{% if v.id == d.id %}<strong>D{{ "%02d" | format(v.version) }}</strong>{% else %}<a href="/sales/designs/{{ v.id }}">D{{ "%02d" | format(v.version) }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
+</p>
+{% endblock %}
+{% block content %}
+<div id="design-body">
+{% block design_body %}
+{% from "masters/_macros.html" import field_input, errors_notice %}
+<section class="card">
+  <h2 class="card-title">시안·교정 이력</h2>
+  <p class="text-sub">고객 컨펌은 일시·컨펌자·컨펌한 시안 파일을 고정해 인쇄 사고 때 근거로 써요.</p>
+  {% if d.proofs %}
+  <table class="table mt-16">
+    <thead><tr><th class="num">회차</th><th>발송일</th><th>시안 파일</th><th>회신일</th><th>결과</th><th>고객 담당자</th><th>수정 요청 내용</th></tr></thead>
+    <tbody>
+    {% for p in d.proofs %}
+      <tr>
+        <td class="num">{{ p.round }}차</td>
+        <td>{{ p.sent_on }}</td>
+        <td>{% if p.file_id and files.get(p.file_id) %}<a href="/sales/designs/{{ d.id }}/files/{{ p.file_id }}" hx-boost="false">{{ files[p.file_id].original_name }}</a>{% if p.file_id == d.confirmed_file_id %} <span class="chip chip-green">컨펌본</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
+        <td>{{ p.replied_on or "" }}</td>
+        <td>{% if p.result == "confirmed" %}<span class="chip chip-green">컨펌</span>{% elif p.result == "revision" %}<span class="chip chip-orange">수정 요청</span>{% else %}<span class="chip chip-yellow">회신 대기</span>{% endif %}</td>
+        <td>{{ p.replied_by or "" }}</td>
+        <td>{{ p.changes or "" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">아직 보낸 시안이 없어요</p></div>
+  {% endif %}
+
+  {% if can_edit and d.status in ("received", "working", "revision") %}
+  <form class="form card mt-24" style="background:var(--grey-50)" method="post" action="/sales/designs/{{ d.id }}/proofs" enctype="multipart/form-data" hx-boost="false">
+    <h3>{{ d.proofs | length + 1 }}차 시안 발송</h3>
+    <div class="form-grid">
+      <div class="field"><label class="field-label" for="pf-file">시안 파일 (선택)</label><input id="pf-file" class="input" type="file" name="file"></div>
+      <div class="field"><label class="field-label" for="pf-date">발송일</label><input id="pf-date" class="input" type="date" name="sent_on"></div>
+    </div>
+    <div><button class="btn btn-primary" type="submit">발송 기록</button></div>
+  </form>
+  {% endif %}
+
+  {% if d.status == "sent" and (can_edit or can_confirm) %}
+  <form class="form card mt-24" style="background:var(--grey-50)" method="post" action="/sales/designs/{{ d.id }}/reply" x-data="{ result: 'confirmed' }">
+    <h3>{{ d.proofs[-1].round }}차 시안 고객 회신</h3>
+    <div class="seg" role="radiogroup" aria-label="회신 결과">
+      {% if can_confirm %}<label><input type="radio" name="result" value="confirmed" x-model="result" checked><span>컨펌</span></label>{% endif %}
+      <label><input type="radio" name="result" value="revision" x-model="result"{% if not can_confirm %} checked{% endif %}><span>수정 요청</span></label>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label class="field-label" for="rp-by">고객 담당자</label><input id="rp-by" class="input" name="replied_by" placeholder="컨펌이면 꼭 넣어요"></div>
+      <div class="field"><label class="field-label" for="rp-date">회신일</label><input id="rp-date" class="input" type="date" name="replied_on"></div>
+      <div class="field field-wide" x-show="result === 'revision'"><label class="field-label" for="rp-ch">수정 요청 내용</label><textarea id="rp-ch" class="input" name="changes" rows="2"></textarea></div>
+    </div>
+    <div><button class="btn btn-primary" type="submit">회신 기록</button></div>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">인쇄 사양·비용</h2>
+  <form class="form mt-16" hx-post="/sales/designs/{{ d.id }}" hx-target="#design-body">
+    {{ errors_notice(errors) }}
+    <div class="form-grid">
+      {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="sp-") }}{% endfor %}
+    </div>
+    {% if editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>
+    {% else %}<p class="text-sub">확정·중지된 디자인은 고칠 수 없어요. 인쇄 내용을 바꾸려면 새 버전을 만들어요.</p>{% endif %}
+    {% if d.status == "confirmed" and editable %}<p class="text-sub">컨펌 뒤에는 인쇄 사양(방식·도수)을 바꿀 수 없어요.</p>{% endif %}
+  </form>
+</section>
+{% endblock %}
+</div>
+{% endblock %}

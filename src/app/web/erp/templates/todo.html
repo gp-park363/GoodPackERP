@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">확인 부서 차례인 일과, 작성 부서가 채워야 하는 미완 품목이에요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">디자인 컨펌·수주 확정처럼 내 차례인 일과, 기준정보 확인·미완 품목이에요.</p>{% endblock %}
 {% block content %}
 {% macro item_table(items, empty) %}
   {% if items %}
@@ -19,6 +19,40 @@
   </table>
   {% else %}<div class="empty-state"><p class="empty-title">{{ empty }}</p></div>{% endif %}
 {% endmacro %}
+{% if sales %}
+<section class="card">
+  <div class="row gap-8"><h2 class="card-title">디자인 컨펌 대기</h2><span class="chip chip-yellow">{{ sales.designs_waiting | length }}건</span></div>
+  <p class="text-sub">컨펌이 늦어지면 수주 확정도 늦어져요. 희망 납기가 빠른 순이에요.</p>
+  {% if sales.designs_waiting %}
+  <table class="table mt-16">
+    <thead><tr><th>디자인 번호</th><th>품목</th><th>희망 납기</th><th>시안</th><th></th></tr></thead>
+    <tbody>
+    {% for d in sales.designs_waiting %}{% set al = design_alert(d) %}
+      <tr>
+        <td class="text-code"><a href="/sales/designs/{{ d.id }}">{{ d.code }}</a></td>
+        <td>{{ d.item.name }}</td><td>{{ d.due_date or "" }}</td><td>{{ d.proofs | length }}차</td>
+        <td>{% if al == "late" %}<span class="chip chip-red">기한 지남</span>{% elif al == "soon" %}<span class="chip chip-orange">임박</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">컨펌을 기다리는 디자인이 없어요</p></div>{% endif %}
+</section>
+<section class="card">
+  <div class="row gap-8"><h2 class="card-title">확정 대기 수주</h2><span class="chip chip-blue">{{ sales.orders_to_confirm | length }}건</span>
+    {% if sales.held_lines %}<span class="chip chip-orange">보류 라인 {{ sales.held_lines | length }}</span>{% endif %}</div>
+  {% if sales.orders_to_confirm %}
+  <table class="table mt-16">
+    <thead><tr><th>수주번호</th><th>고객</th><th>납기</th></tr></thead>
+    <tbody>
+    {% for o in sales.orders_to_confirm %}
+      <tr><td class="text-code"><a href="/sales/orders/{{ o.id }}?tab=check">{{ o.code }}</a></td><td>{{ o.customer.name }}</td><td>{{ o.due_date or "" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">확정을 기다리는 수주가 없어요</p></div>{% endif %}
+</section>
+{% endif %}
 <section class="card">
   <div class="row gap-8"><h2 class="card-title">합판 구성 생산 확인</h2><span class="chip chip-yellow">{{ lists.layouts_pending | length }}건</span></div>
   <p class="text-sub">생산 담당자가 확인하면 확정돼요.{% if not can_confirm_layout %} (확정 권한이 없어요){% endif %}</p>

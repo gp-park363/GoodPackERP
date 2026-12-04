@@ -1,0 +1,43 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ designs | length | num }}건</span>{% endblock %}
+{% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/designs/new">디자인 의뢰</a>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">컨펌 기한 = 희망 납기 − 생산 리드타임 {{ lead }}일. 기한이 다가오는데 컨펌 대기면 표시해요 (수주 확정도 늦어져요).</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/sales/designs" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <div class="seg" role="radiogroup" aria-label="보기">
+      <label><input type="radio" name="view" value="open"{% if view == "open" %} checked{% endif %}><span>컨펌 대기</span></label>
+      <label><input type="radio" name="view" value="all"{% if view != "open" %} checked{% endif %}><span>전체</span></label>
+    </div>
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="디자인 번호·품목·고객" aria-label="검색">
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "sales/_macros.html" import design_status %}
+    {% if designs %}
+    <table class="table">
+      <thead><tr><th>디자인 번호</th><th>품목</th><th>고객</th><th>출처</th><th>희망 납기</th><th>컨펌 기한</th><th class="num">시안</th><th>상태</th></tr></thead>
+      <tbody>
+      {% for d in designs %}
+        <tr{% if d.status == "stopped" %} class="is-off"{% endif %}>
+          <td class="text-code"><a href="/sales/designs/{{ d.id }}">{{ d.code }}</a></td>
+          <td>{{ d.item.name }}</td>
+          <td>{{ d.item.customer.name if d.item.customer else "" }}</td>
+          <td>{{ rules.DESIGN_SOURCE[d.source] }}</td>
+          <td>{{ d.due_date or "" }}</td>
+          <td>{{ deadline[d.id] or "" }}
+            {% if alerts[d.id] == "late" %}<span class="chip chip-red">기한 지남</span>{% elif alerts[d.id] == "soon" %}<span class="chip chip-orange">임박</span>{% endif %}</td>
+          <td class="num">{{ d.proofs | length }}차</td>
+          <td>{{ design_status(d.status, rules) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "컨펌을 기다리는 디자인이 없어요" if view == "open" else "디자인이 없어요" }}</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

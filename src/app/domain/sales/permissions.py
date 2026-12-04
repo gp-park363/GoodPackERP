@@ -1,0 +1,12 @@
+"""견적·디자인·수주 권한 코드. 역할별 부여는 DB role_permission (마이그레이션에 제안값)."""
+
+from app.core.auth.permissions import define
+
+G = "영업"
+
+VIEW = define("sales.view", "견적·디자인·수주 조회", G)
+QUOTE_EDIT = define("sales.quote.edit", "견적 작성·제출", G)
+DESIGN_EDIT = define("sales.design.edit", "디자인 작업·시안 발송", G)
+DESIGN_CONFIRM = define("sales.design.confirm", "디자인 컨펌 기록·확정", G)
+ORDER_EDIT = define("sales.order.edit", "수주 등록·수정", G)
+ORDER_CONFIRM = define("sales.order.confirm", "수주 확정·취소", G)

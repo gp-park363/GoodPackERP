@@ -1,0 +1,44 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
+{% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/quotes/new">새 견적</a>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">수량 구간별 원가·단가를 계산해요. 제출한 견적은 '수주로 바꾸기'로 바로 수주가 돼요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/sales/quotes" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="견적번호·고객" aria-label="검색">
+    <div class="seg" role="radiogroup" aria-label="상태">
+      <label><input type="radio" name="status" value=""{% if not status %} checked{% endif %}><span>전체</span></label>
+      {% for s, label in rules.QUOTE_STATUS.items() %}
+      <label><input type="radio" name="status" value="{{ s }}"{% if status == s %} checked{% endif %}><span>{{ label }}</span></label>
+      {% endfor %}
+    </div>
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "sales/_macros.html" import quote_status %}
+    <p class="text-sub">{{ total | num }}건{% if total > quotes | length %} (최근 {{ quotes | length }}건만){% endif %}</p>
+    {% if quotes %}
+    <table class="table mt-16">
+      <thead><tr><th>견적번호</th><th>고객</th><th>견적일</th><th>유효 기한</th><th>품목</th>{% if can_price %}<th class="num">금액(첫 구간)</th>{% endif %}<th>상태</th></tr></thead>
+      <tbody>
+      {% for x in quotes %}
+        <tr{% if x.status == "lost" %} class="is-off"{% endif %}>
+          <td class="text-code"><a href="/sales/quotes/{{ x.id }}">{{ x.code }}</a></td>
+          <td><span class="text-code">{{ x.customer.code }}</span> {{ x.customer.name }}</td>
+          <td>{{ x.quote_date }}</td>
+          <td>{{ x.valid_until or "" }}</td>
+          <td>{% for ln in x.lines %}{{ ln.item.name }}{{ ", " if not loop.last }}{% else %}<span class="text-sub">없음</span>{% endfor %}</td>
+          {% if can_price %}<td class="num">{{ amounts[x.id] | num if amounts[x.id] is not none else "" }}</td>{% endif %}
+          <td>{{ quote_status(x.status, rules) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "찾는 견적이 없어요" if q or status else "아직 견적이 없어요" }}</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

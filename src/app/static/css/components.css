@@ -200,3 +200,7 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 .kpi > .between { flex-wrap: nowrap; }
 .kpi > .between .chip { white-space: nowrap; flex-shrink: 0; }
 .kpi-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 견적·수주 화면 (M2) */
+.meta-row { display: flex; flex-wrap: wrap; gap: var(--sp-8) var(--sp-16); margin: var(--sp-12) 0 0; color: var(--grey-600); font-size: var(--fs-13); }
+.chip, .inline-edit > summary, .nowrap { white-space: nowrap; }

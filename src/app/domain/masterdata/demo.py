@@ -182,8 +182,20 @@ def seed_demo(db: Session) -> list[str]:
                 "partner_id": partners[partner].id if partner else None,
             },
         )
-    svc.apply_routing_template(db, insert, "INSERT")
-    log.append("라우팅: 박스 11줄, 속지 표준(INSERT)")
+    # 같은 판의 속지는 Split 전 공정이 박스와 같아야 한다 (7.3 ④): OP00~OP06은 박스와 같게
+    for i, (proc, detail, partner) in enumerate(steps[:8], start=1):
+        svc.add_routing_line(
+            db,
+            insert,
+            {
+                "seq": i * 10,
+                "process_code": proc,
+                "process_detail_id": _detail(db, proc, detail) if detail else None,
+                "is_outsourced": partner is not None,
+                "partner_id": partners[partner].id if partner else None,
+            },
+        )
+    log.append("라우팅: 박스 11줄, 속지 8줄 (Split 전 공정은 박스와 같음)")
 
     # ---- 공정단가표 (4.5 로스율 예시: OP01 2%, OP02 1%, OP05 1.5%, OP06 0.5%)
     for proc, unit, loss, base, price in [

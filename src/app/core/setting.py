@@ -156,4 +156,38 @@ DEFAULT_SPARE_SHEETS = define(
     "Job 기본 여분 시트(매, 기계 세팅용). Job마다 바꿀 수 있음",
     "확정 필요 (7.5 예시 기준)",
 )
+QUOTE_MARGIN_RATE = define(
+    "sales.quote_margin_rate",
+    Decimal,
+    Decimal("0.20"),
+    "견적 목표 마진율 기본값 (가정값, 견적마다 바꿀 수 있음)",
+    "확정 필요 (실제 견적 검산, 진행 계획 6.1)",
+)
+QUOTE_TIERS = define(
+    "sales.quote_tiers",
+    str,
+    "1000, 3000, 5000",
+    "견적 수량 구간 기본값 (견적마다 바꿀 수 있음)",
+    "확정 필요 (13.1 예시값)",
+)
+QUOTE_VALID_DAYS = define(
+    "sales.quote_valid_days", int, 30, "견적 유효 기간(일) (가정값)", "확정 필요"
+)
+DESIGN_CONFIRM_LEAD_DAYS = define(
+    "sales.design_confirm_lead_days",
+    int,
+    10,
+    "디자인 컨펌 대기 경고: 희망 납기 − 생산 리드타임(일) 이 다가오면 경고 (가정값)",
+    "확정 필요 (10.2)",
+)
+DESIGN_WARN_BEFORE_DAYS = define(
+    "sales.design_warn_before_days", int, 3, "컨펌 기한 며칠 전부터 경고할지 (가정값)", "확정 필요"
+)
+ORDER_RISK_DAYS = define(
+    "sales.order_risk_days",
+    int,
+    14,
+    "납기 위험: 확정 전 수주의 납기가 N일 안이면 위험 표시 (가정값, M3 편성 가능일로 대체)",
+    "확정 필요 (14.4)",
+)
 NOTIFY_MAX_ATTEMPTS = define("notify.max_attempts", int, 3, "알림 발송 재시도 횟수", None)

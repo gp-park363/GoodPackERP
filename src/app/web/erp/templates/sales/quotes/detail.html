@@ -1,0 +1,163 @@
+{% extends "layout.html" %}
+{% block page_status %}{% from "sales/_macros.html" import quote_status %}{{ quote_status(q.status, rules) }}{% endblock %}
+{% block page_actions %}
+  {% if q.status == "draft" and can_edit %}
+  <form method="post" action="/sales/quotes/{{ q.id }}/send"><button class="btn btn-primary" type="submit">제출</button></form>
+  {% endif %}
+  {% if q.status in ("sent", "lost") and can_edit %}
+  <form method="post" action="/sales/quotes/{{ q.id }}/reopen"><button class="btn btn-secondary" type="submit">다시 작성</button></form>
+  {% endif %}
+  {% if q.status in ("draft", "sent") and can_edit %}
+  <form class="row gap-8" method="post" action="/sales/quotes/{{ q.id }}/lost" hx-confirm="실주로 바꿀까요?">
+    <input class="input" name="reason" placeholder="실주 사유" aria-label="실주 사유">
+    <button class="btn btn-secondary" type="submit">실주</button>
+  </form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}
+<p class="page-desc">
+  <span>고객 {{ q.customer.code }} {{ q.customer.name }}</span>
+  <span>견적일 {{ q.quote_date }}</span>
+  {% if q.valid_until %}<span>유효 {{ q.valid_until }}까지</span>{% endif %}
+  <span>목표 마진율 {{ (q.margin_rate * 100) | round(1) }}%</span>
+  {% if q.lost_reason %}<span>실주 사유: {{ q.lost_reason }}</span>{% endif %}
+</p>
+{% endblock %}
+{% block content %}
+<div id="quote-body">
+{% block quote_body %}
+{% from "masters/_macros.html" import field_input, errors_notice %}
+{% if warnings %}
+<div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">확인해 주세요
+  <ul>{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% for ln in q.lines %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title"><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}</h2>
+    {% if editable %}
+    <button class="btn btn-secondary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/delete" hx-target="#quote-body" hx-confirm="이 품목을 뺄까요?">빼기</button>
+    {% endif %}
+  </div>
+  <p class="meta-row">
+    {% if ln.layout %}<span>합판 <a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a> {{ ln.layout.name }}</span>{% else %}<span>합판 없음(단독)</span>{% endif %}
+    <span>{{ ln.up }}UP</span>
+    <span>배부 {{ (ln.allocation_ratio * 100) | round(1) }}%</span>
+    {% if ln.sheet_item %}<span>시트 {{ ln.sheet_item.code }} {{ ln.sheet_price | round(1) | num }}원/매</span>{% endif %}
+    <span>판 {{ ln.plates }}판</span>
+    <span>준비 비용 {{ ln.prep_cost | num }}원 ({{ rules.BILLING[ln.prep_billing] }})</span>
+    {% if ln.design_id %}<span>디자인 {{ line_values[ln.id].design_id }}</span>{% endif %}
+  </p>
+
+  {% if ln.tiers %}
+  <table class="table mt-16">
+    <thead><tr>
+      <th class="num">수량</th><th class="num">시트(매)</th>
+      {% if can_price %}<th class="num">자재비</th><th class="num">판비</th><th class="num">공정비</th><th class="num">구성비</th><th class="num">준비비</th><th class="num">제조원가</th><th class="num">개당 원가</th>{% endif %}
+      <th class="num">산출 단가</th><th class="num">견적 단가</th><th class="num">견적 금액</th>
+    </tr></thead>
+    <tbody>
+    {% for t in ln.tiers %}
+      <tr>
+        <td class="num"><strong>{{ t.qty | num }}</strong></td>
+        <td class="num">{{ t.sheets | num }}</td>
+        {% if can_price %}
+        <td class="num">{{ t.material_cost | num }}</td><td class="num">{{ t.plate_cost | num }}</td>
+        <td class="num">{{ t.process_cost | num }}</td><td class="num">{{ t.component_cost | num }}</td>
+        <td class="num">{{ t.prep_cost | num }}</td><td class="num">{{ t.total_cost | num }}</td>
+        <td class="num">{{ t.unit_cost | round(1) | num }}</td>
+        {% endif %}
+        <td class="num">{{ t.unit_price | round(0) | int | num }}</td>
+        <td class="num">
+          {% if editable %}
+          <input class="input input-s" name="price" value="{{ (t.price_override | round(0) | int) if t.price_override is not none else '' }}"
+            placeholder="{{ t.unit_price | round(0) | int }}" inputmode="numeric" aria-label="견적 단가 {{ t.qty }}"
+            hx-post="/sales/quotes/{{ q.id }}/tiers/{{ t.id }}/price" hx-target="#quote-body" hx-trigger="change">
+          {% else %}<strong>{{ tier_price(t) | round(0) | int | num }}</strong>{% endif %}
+        </td>
+        <td class="num"><strong>{{ t.amount | num }}</strong></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if can_price and breakdown[ln.id] %}
+  <details class="inline-edit mt-16">
+    <summary>공정비 산출 근거</summary>
+    <table class="table mt-16">
+      <thead><tr><th>공정</th>{% for r in breakdown[ln.id] %}<th class="num">{{ r.qty | num }}개</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for pl in breakdown[ln.id][0].process_lines %}{% set i = loop.index0 %}
+        <tr><td>{{ pl.label }}</td>{% for r in breakdown[ln.id] %}<td class="num">{{ r.process_lines[i].amount | num }} <span class="text-sub">({{ r.process_lines[i].qty | num }})</span></td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="text-sub">괄호는 과금 수량(시트·개·판). Split 전 공정은 배부 비율을 곱해요. 판비 = 판 수 × 판 단가 × 배부 비율.</p>
+  </details>
+  {% endif %}
+  {% endif %}
+
+  {% if editable %}
+  <details class="inline-edit mt-16"{% if error_line == ln.id %} open{% endif %}>
+    <summary>산출 조건 고치기</summary>
+    <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}" hx-target="#quote-body">
+      {% if error_line == ln.id %}{{ errors_notice(errors) }}{% endif %}
+      <div class="form-grid">
+        {% for f in line_fields %}{{ field_input(f, line_values[ln.id], errors if error_line == ln.id else {}, options, prefix="ln" ~ ln.id ~ "-") }}{% endfor %}
+      </div>
+      <div><button class="btn btn-primary btn-s" type="submit">다시 계산</button></div>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% else %}
+<section class="card"><div class="empty-state"><p class="empty-title">아직 품목이 없어요</p><p class="text-sub">아래에서 품목을 넣어 주세요.</p></div></section>
+{% endfor %}
+
+{% if editable %}
+<section class="card" style="background:var(--grey-50)">
+  <h2 class="card-title">품목 넣기</h2>
+  <p class="text-sub">합판 구성·UP·배부 비율·시트 단가·판 수는 기준정보에서 채워요. 세트(박스 + 속지 같은 판)는 배부 비율에 속지 몫이 들어가요.</p>
+  <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}/lines" hx-target="#quote-body">
+    {% if error_line is none %}{{ errors_notice(errors) }}{% endif %}
+    <div class="form-grid">
+      {% for f in add_fields %}{{ field_input(f, add_values, errors if error_line is none else {}, options, prefix="add-") }}{% endfor %}
+    </div>
+    <div><button class="btn btn-primary" type="submit">넣고 계산</button></div>
+  </form>
+</section>
+{% endif %}
+
+{% if can_order and q.lines %}
+<section class="card">
+  <h2 class="card-title">수주로 바꾸기</h2>
+  <p class="text-sub">품목마다 수량 구간을 고르면 사양·합판 구성·디자인·단가를 그대로 가져가요. 속지는 BOM으로 자동으로 붙어요.</p>
+  <form class="form mt-16" method="post" action="/sales/quotes/{{ q.id }}/convert">
+    {% for ln in q.lines %}
+    <div class="field">
+      <label class="field-label" for="cv-{{ ln.id }}">{{ ln.item.code }} {{ ln.item.name }}</label>
+      <select id="cv-{{ ln.id }}" class="input" name="tier-{{ ln.id }}">
+        <option value="">수주 안 함</option>
+        {% for t in ln.tiers %}<option value="{{ t.id }}"{% if loop.first %} selected{% endif %}>{{ t.qty | num }}개 · 단가 {{ tier_price(t) | round(0) | int | num }}원</option>{% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+    <div><button class="btn btn-primary" type="submit">수주로 바꾸기</button></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2 class="card-title">기본 정보</h2>
+  <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}" hx-target="#quote-body">
+    <div class="form-grid">
+      {% for f in fields %}{{ field_input(f, values, {}, options, readonly=not editable, prefix="hd-") }}{% endfor %}
+    </div>
+    {% if editable %}<div><button class="btn btn-primary" type="submit">저장하고 다시 계산</button></div>
+    {% else %}<p class="text-sub">작성 상태에서만 고칠 수 있어요. 제출·실주한 견적은 '다시 작성'으로 되돌려요.</p>{% endif %}
+  </form>
+</section>
+{% endblock %}
+</div>
+{% endblock %}

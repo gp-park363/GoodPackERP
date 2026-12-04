@@ -5,6 +5,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
 
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError
@@ -12,6 +13,9 @@ from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as md_svc
 from app.domain.masterdata.models import Customer, Item, Layout, Partner
+from app.domain.sales import permissions as sales_perm
+from app.domain.sales import service as sales_svc
+from app.domain.sales.models import Design, Quote, SalesOrder
 from app.web.erp import home_sample as sample
 from app.web.erp.routers.masters import require_perm
 from app.web.erp.templating import templates
@@ -74,11 +78,48 @@ def todo(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
         {
             "page_title": "확인할 일",
             "lists": md_svc.todo_lists(db),
+            "sales": sales_svc.todo(db) if auth.can(sales_perm.VIEW) else None,
+            "design_alert": lambda d: sales_svc.design_alert(db, d),
             "can_confirm_item": auth.can(md_perm.ITEM_CONFIRM),
             "can_confirm_layout": auth.can(md_perm.LAYOUT_CONFIRM),
             "rules": rules,
         },
     )
+
+
+def _sales_search(
+    db: Session, like: str, qq: str
+) -> list[tuple[str, str, list[tuple[str, str, str]]]]:
+    """통합 검색: 수주(번호·고객 발주 번호)·견적·디자인 번호."""
+    orders = db.scalars(
+        select(SalesOrder)
+        .where(or_(SalesOrder.code.ilike(like), SalesOrder.customer_po.ilike(like)))
+        .order_by(SalesOrder.id.desc())
+        .limit(20)
+    ).unique()
+    quotes_ = db.scalars(
+        select(Quote).where(Quote.code.ilike(like)).order_by(Quote.id.desc()).limit(20)
+    ).unique()
+    designs = db.scalars(
+        select(Design).where(Design.code.ilike(like)).order_by(Design.code).limit(20)
+    ).unique()
+    return [
+        (
+            "수주",
+            f"/sales/orders?q={qq}&status=all",
+            [(f"/sales/orders/{o.id}", o.code, o.customer.name) for o in orders],
+        ),
+        (
+            "견적",
+            f"/sales/quotes?q={qq}",
+            [(f"/sales/quotes/{x.id}", x.code, x.customer.name) for x in quotes_],
+        ),
+        (
+            "디자인",
+            f"/sales/designs?q={qq}&view=all",
+            [(f"/sales/designs/{d.id}", d.code, d.item.name) for d in designs],
+        ),
+    ]
 
 
 @router.get("/search", response_class=HTMLResponse)
@@ -123,6 +164,8 @@ def search(
                 [(f"/masterdata/layouts/{x.id}", x.code, x.name) for x in lays],
             )
         )
+        if auth.can(sales_perm.VIEW):
+            groups += _sales_search(db, like, qq)
         for label, model, key in (("고객", Customer, "customers"), ("협력사", Partner, "partners")):
             rows = db.scalars(
                 select(model)

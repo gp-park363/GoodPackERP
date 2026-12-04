@@ -63,7 +63,16 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("기준정보 전체", "/masterdata", exact=True),
                 ),
             ),
-            NavGroup("견적·디자인·수주", "file", ready=False, milestone="12/31"),
+            NavGroup(
+                "견적·디자인·수주",
+                "file",
+                perm="sales.view",
+                items=(
+                    NavItem("견적", "/sales/quotes"),
+                    NavItem("디자인", "/sales/designs"),
+                    NavItem("수주", "/sales/orders"),
+                ),
+            ),
             NavGroup("Job·구매·발주", "cart", ready=False, milestone="01/08"),
             NavGroup("인쇄 계획·작업지시", "calendar", ready=False, milestone="01/15"),
             NavGroup("생산·외주 (MES)", "factory", ready=False, milestone="01/22"),

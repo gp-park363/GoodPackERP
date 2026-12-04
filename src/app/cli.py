@@ -2,7 +2,7 @@
 
 uv run goodpackerp erp | portal | worker
 uv run goodpackerp create-user <아이디> <이름> --role sysadmin [--partner-id N]
-uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 0105 …)
+uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 0105 …) + 견적·디자인·수주
 """
 
 import argparse
@@ -52,10 +52,12 @@ def _seed_demo() -> None:
     import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
     from app.core.db import SessionLocal
     from app.domain.masterdata.demo import seed_demo
+    from app.domain.sales.demo import seed_sales_demo
 
     with SessionLocal.begin() as db:  # 작업자 = system
         log = seed_demo(db)
-    print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 0105).")
+        log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·수주가 없으면 넣는다
+    print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 0105, 견적).")
 
 
 def main() -> None:
@@ -71,7 +73,7 @@ def main() -> None:
     cu.add_argument("--partner-id", type=int, help="협력사 사용자면 협력사 ID")
     cu.add_argument("--password", help="생략하면 입력을 받는다 (스크립트용)")
 
-    sub.add_parser("seed-demo", help="설계서 예시 기준정보 넣기")
+    sub.add_parser("seed-demo", help="설계서 예시 기준정보·견적·수주 넣기")
 
     args = parser.parse_args()
     cmd = args.cmd or "erp"  # 인자 없이 실행하면 내부 ERP

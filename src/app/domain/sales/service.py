@@ -1,0 +1,1228 @@
+"""견적·디자인·수주 서비스 (설계서 7·10.2·13장, 개발 계획 M2).
+
+- 견적: 품목·합판 구성에서 산출 입력을 채우고, 수량 구간별로 calc.quote.estimate를 돌려 저장한다.
+- 디자인(PP01): 접수 → 작업 중 → 시안 발송 → 수정 요청 → 컨펌 완료 → 확정.
+  컨펌은 일시·컨펌자·시안 파일로 고정한다.
+- 수주: 견적 원클릭 전환, BOM 종속 속지 자동 추가, 확정 검증 7가지(7.3), 합판 탭(Job 예상).
+  Job·준비 작업 저장은 M3가 ORDER_CONFIRMED_HOOKS로 이어 받는다.
+
+미결 값(마진율·수량 구간·초과 생산 기준·청구 방식 …)은 core.setting에서 읽는다.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.calc import job as job_calc
+from app.calc import layout as layout_calc
+from app.calc import loss as loss_calc
+from app.calc import quote as quote_calc
+from app.core import audit, clock, numbering, setting
+from app.core.context import current_actor
+from app.core.errors import BusinessError, NotFoundError
+from app.core.files import FileObject
+from app.domain.masterdata.models import (
+    Asset,
+    BomLine,
+    Customer,
+    Item,
+    Layout,
+    MaterialPrice,
+    ProcessRate,
+    RoutingLine,
+)
+from app.domain.sales import rules
+from app.domain.sales.models import (
+    Design,
+    DesignProof,
+    Quote,
+    QuoteLine,
+    QuoteTier,
+    SalesOrder,
+    SalesOrderLine,
+)
+
+PRODUCT = ("F", "I")
+PRINTED = ("offset", "flexo")
+
+
+def _get[T](db: Session, model: type[T], id_: Any, what: str) -> T:
+    obj = db.get(model, id_) if id_ is not None else None
+    if obj is None:
+        raise NotFoundError(f"{what}을(를) 찾을 수 없어요.")
+    return obj
+
+
+def _customer(db: Session, customer_id: Any) -> Customer:
+    c = db.get(Customer, customer_id) if customer_id else None
+    if c is None or not c.is_active:
+        raise BusinessError("고객사를 찾을 수 없어요.")
+    return c
+
+
+def _product(db: Session, item_id: Any, customer_id: int | None = None) -> Item:
+    item = _get(db, Item, item_id, "품목")
+    if item.category not in PRODUCT:
+        raise BusinessError(f"{item.code}은(는) 완제품·구성품이 아니에요.")
+    if not item.is_active:
+        raise BusinessError(f"{item.code}은(는) 사용 안 함 품목이에요.")
+    if customer_id is not None and item.customer_id != customer_id:
+        raise BusinessError(f"{item.code}은(는) 다른 고객의 품목이에요.")
+    return item
+
+
+def is_printed(item: Item) -> bool:
+    return item.print_method in PRINTED
+
+
+# ================================================================ 산출 입력 (13.2)
+
+
+def sheet_unit_price(db: Session, sheet: Item | None) -> Decimal:
+    """시트 1매 단가: 매(SHT) 그대로, 연(REAM) ÷ 500, ㎡ × 시트 면적. 단가가 없으면 0."""
+    if sheet is None:
+        return Decimal(0)
+    price = db.scalars(
+        select(MaterialPrice)
+        .where(MaterialPrice.item_id == sheet.id, MaterialPrice.is_active.is_(True))
+        .order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
+    ).first()
+    if price is None:
+        return Decimal(0)
+    match price.price_unit:
+        case "REAM":
+            return price.unit_price / 500
+        case "M2" if sheet.sheet_length and sheet.sheet_width:
+            return price.unit_price * Decimal(sheet.sheet_length * sheet.sheet_width) / 1_000_000
+    return price.unit_price
+
+
+def _rate(db: Session, line: RoutingLine) -> ProcessRate | None:
+    """공정단가표에서 가장 잘 맞는 줄: 공정 + 세부 공정 + (외주면) 외주처, 없으면 공정만."""
+    rows = db.scalars(
+        select(ProcessRate).where(
+            ProcessRate.process_code == line.process_code, ProcessRate.is_active.is_(True)
+        )
+    ).all()
+
+    def score(r: ProcessRate) -> int:
+        if r.process_detail_id not in (None, line.process_detail_id):
+            return -1
+        want_partner = line.partner_id if line.is_outsourced else None
+        if r.partner_id not in (None, want_partner):
+            return -1
+        return (r.process_detail_id is not None) * 2 + (r.partner_id is not None)
+
+    scored = sorted(((score(r), r.id, r) for r in rows if score(r) >= 0), reverse=True)
+    return scored[0][2] if scored else None
+
+
+def plate_unit_price(db: Session) -> Decimal:
+    """판 단가(판재 + 소부) = 공정단가표 OP00 단위단가 (사내)."""
+    r = db.scalars(
+        select(ProcessRate).where(
+            ProcessRate.process_code == "OP00",
+            ProcessRate.partner_id.is_(None),
+            ProcessRate.is_active.is_(True),
+        )
+    ).first()
+    return r.unit_price if r else Decimal(0)
+
+
+def plate_count(item: Item) -> int:
+    """오프셋 계획 판 수 = Σ 면별 도수 (7.5). 플렉소 수지판은 자산이라 판비에 넣지 않는다."""
+    if item.print_method != "offset":
+        return 0
+    return job_calc.plate_count(
+        [
+            job_calc.PrintSide(item.front_colors or 0, item.front_spot or 0),
+            job_calc.PrintSide(item.back_colors or 0, item.back_spot or 0),
+        ]
+    )
+
+
+@dataclass
+class RoutingCost:
+    processes: list[quote_calc.ProcessCost]
+    yield_: Decimal
+    missing_rates: list[str]
+
+
+def routing_cost(db: Session, item_id: int) -> RoutingCost:
+    """라우팅 줄마다 공정단가표를 찾아 견적 공정비 입력과 누적 수율을 만든다.
+    OP00(판)은 판비로 따로 계산한다. 로스율: 라우팅 줄 값 → 공정단가표 표준 로스율 (4.5)."""
+    lines = db.scalars(
+        select(RoutingLine).where(RoutingLine.item_id == item_id).order_by(RoutingLine.seq)
+    ).all()
+    procs: list[quote_calc.ProcessCost] = []
+    losses: list[Decimal] = []
+    missing: list[str] = []
+    for ln in lines:
+        rate = _rate(db, ln)
+        label = f"{ln.process_code} {ln.process.name}" + (f" {ln.detail.name}" if ln.detail else "")
+        if ln.process.uses_sheet and not ln.process.after_split:
+            lr = (
+                ln.loss_rate if ln.loss_rate is not None else (rate.std_loss_rate if rate else None)
+            )
+            if lr:
+                losses.append(lr)
+        if ln.process_code == "OP00":
+            continue
+        if rate is None:
+            missing.append(label)
+            continue
+        basis: quote_calc.Basis = (
+            "sheet" if rate.unit_code == "SHT" else "plate" if rate.unit_code == "PLATE" else "ea"
+        )
+        procs.append(
+            quote_calc.ProcessCost(
+                label,
+                rate.base_fee,
+                rate.unit_price,
+                rate.min_charge,
+                basis,
+                pre_split=not ln.process.after_split,
+            )
+        )
+    decimals = setting.get(db, setting.YIELD_DECIMALS)
+    return RoutingCost(procs, loss_calc.cumulative_yield(losses, decimals), missing)
+
+
+def component_unit_cost(db: Session, item: Item) -> Decimal:
+    """구성비 = Σ 구매 구성품·부속품 단가 × 소요량.
+    같은 판에서 만드는 속지는 그 품목의 견적 줄로 따로 계산한다."""
+    total = Decimal(0)
+    for b in db.scalars(select(BomLine).where(BomLine.parent_item_id == item.id)):
+        child = b.child
+        if child.category == "I" and child.procurement != "buy":
+            continue
+        if child.category not in ("I", "A"):
+            continue
+        price = db.scalars(
+            select(MaterialPrice.unit_price)
+            .where(MaterialPrice.item_id == child.id, MaterialPrice.is_active.is_(True))
+            .order_by(MaterialPrice.id.desc())
+        ).first()
+        total += (price or Decimal(0)) * b.qty
+    return total
+
+
+def layout_line_of(lay: Layout | None, item_id: int) -> Any:
+    if lay is None:
+        return None
+    return next((ln for ln in lay.lines if ln.item_id == item_id), None)
+
+
+# ================================================================ 견적
+
+
+def quote_ratio(db: Session, lay: Layout | None, item_id: int) -> Decimal:
+    """견적 배부 비율 기본값 = 품목 배부 비율 + 같은 판에 앉은 BOM 종속 구성품(속지) 배부 비율.
+
+    세트(박스 + 속지 같은 판)는 박스 단가에 속지 몫까지 들어가야 하므로 시트 몫을 합친다.
+    """
+    ll = layout_line_of(lay, item_id)
+    if lay is None or ll is None:
+        return Decimal(1)
+    total = ll.allocation_ratio or Decimal(0)
+    for b in db.scalars(
+        select(BomLine).where(
+            BomLine.parent_item_id == item_id, BomLine.material_kind == "component"
+        )
+    ):
+        child = layout_line_of(lay, b.child_item_id)
+        if child is not None:
+            total += child.allocation_ratio or Decimal(0)
+    return min(total, Decimal(1)) or Decimal(1)
+
+
+def create_quote(db: Session, values: dict[str, Any]) -> Quote:
+    cust = _customer(db, values.get("customer_id"))
+    today = values.get("quote_date") or clock.today()
+    q = Quote(
+        code=numbering.next_number(db, "quote", date=today),
+        customer_id=cust.id,
+        quote_date=today,
+        valid_until=values.get("valid_until")
+        or today + timedelta(days=setting.get(db, setting.QUOTE_VALID_DAYS)),
+        margin_rate=values.get("margin_rate")
+        if values.get("margin_rate") is not None
+        else setting.get(db, setting.QUOTE_MARGIN_RATE),
+        note=values.get("note"),
+        status="draft",
+    )
+    db.add(q)
+    db.flush()
+    audit.record(db, "create", "quote", q.id, summary=q.code)
+    return q
+
+
+def _quote_editable(q: Quote) -> None:
+    if q.status != "draft":
+        raise BusinessError(
+            "작성 상태 견적만 고칠 수 있어요.", "'다시 작성'으로 되돌린 뒤 고쳐 주세요."
+        )
+
+
+def update_quote(db: Session, q: Quote, values: dict[str, Any]) -> Quote:
+    _quote_editable(q)
+    for k in ("valid_until", "margin_rate", "note"):
+        if k in values:
+            setattr(q, k, values[k])
+    if q.margin_rate is None:
+        q.margin_rate = setting.get(db, setting.QUOTE_MARGIN_RATE)
+    db.flush()
+    for ln in q.lines:
+        recalc_line(db, q, ln)
+    audit.record(db, "update", "quote", q.id, summary=q.code)
+    return q
+
+
+def add_quote_line(
+    db: Session, q: Quote, item_id: int, layout_id: int | None = None, tiers: str | None = None
+) -> QuoteLine:
+    """품목을 넣으면 기준 합판 구성·UP·배부 비율·시트 단가·판 수를 채운다 (나중에 고칠 수 있다)."""
+    _quote_editable(q)
+    item = _product(db, item_id, q.customer_id)
+    lay = (
+        db.get(Layout, layout_id or item.base_layout_id)
+        if (layout_id or item.base_layout_id)
+        else None
+    )
+    if layout_id and lay is None:
+        raise NotFoundError("합판 구성을 찾을 수 없어요.")
+    ll = layout_line_of(lay, item.id)
+    if lay is not None and ll is None:
+        raise BusinessError(f"합판 구성 {lay.code}에 {item.code}이(가) 없어요.")
+    sheet_id = (lay.sheet_item_id if lay else None) or item.base_sheet_item_id
+    sheet = db.get(Item, sheet_id) if sheet_id else None
+    line = QuoteLine(
+        quote_id=q.id,
+        seq=(max((ln.seq for ln in q.lines), default=0) + 10),
+        item_id=item.id,
+        layout_id=lay.id if lay else None,
+        up=ll.up if ll else 1,
+        allocation_ratio=quote_ratio(db, lay, item.id),
+        sheet_item_id=sheet.id if sheet else None,
+        sheet_price=sheet_unit_price(db, sheet),
+        spare_sheets=setting.get(db, setting.DEFAULT_SPARE_SHEETS),
+        plates=plate_count(item),
+        plate_price=plate_unit_price(db),
+        component_unit_cost=component_unit_cost(db, item),
+        prep_billing=setting.get(db, setting.PREP_COST_BILLING),
+        design_id=latest_design_id(db, item.id),
+    )
+    q.lines.append(line)
+    db.flush()
+    set_tiers(db, q, line, tiers or setting.get(db, setting.QUOTE_TIERS))
+    audit.record(db, "add_line", "quote", q.id, summary=f"{q.code} {item.code}")
+    return line
+
+
+LINE_EDITABLE = (
+    "up",
+    "allocation_ratio",
+    "sheet_price",
+    "spare_sheets",
+    "plates",
+    "plate_price",
+    "component_unit_cost",
+    "prep_cost",
+    "prep_billing",
+    "design_id",
+    "note",
+)
+
+
+def update_quote_line(
+    db: Session, q: Quote, line: QuoteLine, values: dict[str, Any], tiers: str | None = None
+) -> QuoteLine:
+    _quote_editable(q)
+    for k in LINE_EDITABLE:
+        if k in values and values[k] is not None:
+            setattr(line, k, values[k])
+    if line.up <= 0:
+        raise BusinessError("UP은 1 이상이어야 해요.")
+    if not (Decimal(0) < line.allocation_ratio <= Decimal(1)):
+        raise BusinessError("배부 비율은 0% 초과 100% 이하여야 해요.")
+    if line.design_id:
+        d = _get(db, Design, line.design_id, "디자인")
+        if d.item_id != line.item_id:
+            raise BusinessError("다른 품목의 디자인이에요.")
+    db.flush()
+    if tiers:
+        set_tiers(db, q, line, tiers)
+    else:
+        recalc_line(db, q, line)
+    return line
+
+
+def delete_quote_line(db: Session, q: Quote, line: QuoteLine) -> None:
+    _quote_editable(q)
+    q.lines.remove(line)
+    db.flush()
+
+
+def set_tiers(db: Session, q: Quote, line: QuoteLine, text: str) -> None:
+    try:
+        qtys = quote_calc.parse_tiers(text)
+    except ValueError as e:
+        raise BusinessError(str(e)) from e
+    keep = {t.qty: t for t in line.tiers}
+    line.tiers[:] = [keep.get(n) or QuoteTier(qty=n) for n in qtys]
+    db.flush()
+    recalc_line(db, q, line)
+
+
+def quote_input(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc.QuoteInput:
+    rc = routing_cost(db, line.item_id)
+    return quote_calc.QuoteInput(
+        qty=qty,
+        up=line.up,
+        yield_=rc.yield_,
+        spare_sheets=line.spare_sheets,
+        sheet_price=line.sheet_price,
+        allocation_ratio=line.allocation_ratio,
+        plates=line.plates,
+        plate_price=line.plate_price,
+        processes=rc.processes,
+        component_unit_cost=line.component_unit_cost,
+        prep_cost_included=line.prep_cost if line.prep_billing == "included" else Decimal(0),
+        margin_rate=q.margin_rate,
+    )
+
+
+def recalc_line(db: Session, q: Quote, line: QuoteLine) -> None:
+    for t in line.tiers:
+        r = quote_calc.estimate(quote_input(db, q, line, t.qty))
+        t.sheets = r.sheets
+        t.material_cost, t.plate_cost, t.process_cost = r.material, r.plate, r.process
+        t.component_cost, t.prep_cost, t.total_cost = r.component, r.prep, r.cost
+        t.unit_cost, t.unit_price, t.amount = r.unit_cost, r.unit_price, r.amount
+        if t.price_override is not None:
+            t.amount = t.price_override * t.qty
+    db.flush()
+
+
+def set_tier_price(db: Session, q: Quote, tier: QuoteTier, price: Decimal | None) -> None:
+    """영업이 단가를 조정한다 (비우면 산출 단가로 되돌림)."""
+    _quote_editable(q)
+    if price is not None and price < 0:
+        raise BusinessError("단가는 0 이상이어야 해요.")
+    tier.price_override = price
+    tier.amount = (price if price is not None else tier.unit_price) * tier.qty
+    db.flush()
+
+
+def tier_price(t: QuoteTier) -> Decimal:
+    return t.price_override if t.price_override is not None else t.unit_price
+
+
+def quote_detail(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc.QuoteResult:
+    """화면 '산출 근거' 펼치기: 공정별 금액까지."""
+    return quote_calc.estimate(quote_input(db, q, line, qty))
+
+
+def quote_warnings(db: Session, q: Quote) -> list[str]:
+    out: list[str] = []
+    for ln in q.lines:
+        rc = routing_cost(db, ln.item_id)
+        if rc.missing_rates:
+            out.append(
+                f"{ln.item.code}: 공정단가표에 없는 공정 {', '.join(rc.missing_rates)} (0원)"
+            )
+        if ln.sheet_price == 0:
+            out.append(f"{ln.item.code}: 시트 단가가 0원이에요. 자재 단가를 확인해 주세요.")
+        if not rc.processes and not rc.missing_rates:
+            out.append(f"{ln.item.code}: 라우팅이 없어 공정비가 0원이에요.")
+    return out
+
+
+def transition_quote(db: Session, q: Quote, action: str, reason: str | None = None) -> None:
+    match action:
+        case "send":
+            _quote_editable(q)
+            if not q.lines or not any(ln.tiers for ln in q.lines):
+                raise BusinessError("품목과 수량 구간을 넣은 뒤 제출해 주세요.")
+            q.status = "sent"
+        case "lost":
+            if q.status not in ("draft", "sent"):
+                raise BusinessError("작성·제출 상태 견적만 실주로 바꿀 수 있어요.")
+            q.status, q.lost_reason = "lost", reason
+        case "reopen":
+            if q.status not in ("sent", "lost"):
+                raise BusinessError("제출·실주 상태 견적만 다시 작성할 수 있어요.")
+            q.status = "draft"
+        case _:
+            raise NotFoundError("없는 동작이에요.")
+    audit.record(db, action, "quote", q.id, summary=f"{q.code} {reason or ''}".strip())
+
+
+def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOrder:
+    """견적 → 수주 원클릭 전환 (13.3 ①). selections = {견적 줄 id: 수량 구간 id}.
+    사양·합판 구성·디자인·단가를 승계하고 BOM 종속 속지를 붙인다."""
+    if q.status not in ("draft", "sent"):
+        raise BusinessError("작성·제출 상태 견적만 수주로 바꿀 수 있어요.")
+    if not selections:
+        raise BusinessError("수주할 품목의 수량 구간을 골라 주세요.")
+    order = create_order(db, {"customer_id": q.customer_id, "quote_id": q.id})
+    for ln in q.lines:
+        tier_id = selections.get(ln.id)
+        if tier_id is None:
+            continue
+        tier = next((t for t in ln.tiers if t.id == tier_id), None)
+        if tier is None:
+            raise BusinessError(f"{ln.item.code}의 수량 구간을 찾을 수 없어요.")
+        add_order_line(
+            db,
+            order,
+            {
+                "item_id": ln.item_id,
+                "qty": Decimal(tier.qty),
+                "unit_price": tier_price(tier),
+                "layout_id": ln.layout_id,
+                "design_id": ln.design_id,
+                "quote_tier_id": tier.id,
+            },
+        )
+    q.status = "won"
+    audit.record(db, "convert", "quote", q.id, summary=f"{q.code} → {order.code}")
+    return order
+
+
+# ================================================================ 디자인 PP01 (10.2)
+
+
+def latest_design_id(db: Session, item_id: int) -> int | None:
+    """수주·견적 라인 디자인 기본값: 최신 컨펌 버전 (재주문이면 재컨펌 불필요, 7.2).
+    컨펌된 버전이 없으면 진행 중인 최신 버전 (컨펌되면 그대로 쓸 수 있게)."""
+    usable = db.scalar(
+        select(Design.id)
+        .where(Design.item_id == item_id, Design.status.in_(rules.DESIGN_USABLE))
+        .order_by(Design.version.desc())
+        .limit(1)
+    )
+    if usable is not None:
+        return usable
+    return db.scalar(
+        select(Design.id)
+        .where(Design.item_id == item_id, Design.status.in_(rules.DESIGN_OPEN))
+        .order_by(Design.version.desc())
+        .limit(1)
+    )
+
+
+def create_design(db: Session, values: dict[str, Any]) -> Design:
+    """디자인 의뢰. 품목코드가 먼저 있어야 한다 (번호 = 품목코드-Dnn)."""
+    item = _product(db, values.get("item_id"))
+    ver = (db.scalar(select(func.max(Design.version)).where(Design.item_id == item.id)) or 0) + 1
+    d = Design(
+        code=numbering.next_number(db, "design", item_code=item.code, ver=ver),
+        item_id=item.id,
+        version=ver,
+        status="received",
+        source=values.get("source") or "inhouse",
+        due_date=values.get("due_date"),
+        quote_line_id=values.get("quote_line_id"),
+        print_method=values.get("print_method") or item.print_method,
+        front_colors=_pick(values, "front_colors", item.front_colors),
+        front_spot=_pick(values, "front_spot", item.front_spot),
+        back_colors=_pick(values, "back_colors", item.back_colors),
+        back_spot=_pick(values, "back_spot", item.back_spot),
+        spot_numbers=values.get("spot_numbers"),
+        finishing=values.get("finishing"),
+        change_summary=values.get("change_summary"),
+        designer_id=values.get("designer_id"),
+        design_fee=values.get("design_fee") or Decimal(0),
+        fee_billing=values.get("fee_billing") or setting.get(db, setting.PREP_COST_BILLING),
+        note=values.get("note"),
+    )
+    db.add(d)
+    db.flush()
+    audit.record(db, "create", "design", d.id, summary=d.code)
+    return d
+
+
+def _pick(values: dict[str, Any], key: str, default: Any) -> Any:
+    v = values.get(key)
+    return default if v is None else v
+
+
+DESIGN_EDITABLE = (
+    "source",
+    "due_date",
+    "print_method",
+    "front_colors",
+    "front_spot",
+    "back_colors",
+    "back_spot",
+    "spot_numbers",
+    "finishing",
+    "change_summary",
+    "designer_id",
+    "design_fee",
+    "fee_billing",
+    "note",
+)
+
+
+def update_design(db: Session, d: Design, values: dict[str, Any]) -> Design:
+    if d.status in ("fixed", "stopped"):
+        raise BusinessError("확정·중지된 디자인은 고칠 수 없어요.", "새 버전을 만들어 주세요.")
+    if d.status == "confirmed" and any(
+        k in values and values[k] != getattr(d, k)
+        for k in ("print_method", "front_colors", "front_spot", "back_colors", "back_spot")
+    ):
+        raise BusinessError(
+            "컨펌 뒤에는 인쇄 사양을 바꿀 수 없어요.", "새 버전을 만들어 다시 컨펌을 받아 주세요."
+        )
+    for k in DESIGN_EDITABLE:
+        if k in values:
+            setattr(d, k, values[k])
+    audit.record(db, "update", "design", d.id, summary=d.code)
+    return d
+
+
+def _design_action(d: Design, action: str) -> str:
+    allowed, nxt = rules.DESIGN_ACTIONS[action]
+    if d.status not in allowed:
+        raise BusinessError(
+            f"'{rules.DESIGN_STATUS[d.status]}' 상태에서는 할 수 없는 동작이에요.",
+        )
+    return nxt
+
+
+def transition_design(db: Session, d: Design, action: str) -> None:
+    """작업 시작·확정·중지 (시안 발송·회신은 send_proof / reply_proof)."""
+    if action not in ("start", "fix", "stop"):
+        raise NotFoundError("없는 동작이에요.")
+    d.status = _design_action(d, action)
+    if action == "fix":
+        d.fixed_at = clock.now()
+    audit.record(db, action, "design", d.id, summary=d.code)
+
+
+def send_proof(
+    db: Session, d: Design, file: FileObject | None = None, sent_on: date | None = None
+) -> DesignProof:
+    d.status = _design_action(d, "send")
+    p = DesignProof(
+        design_id=d.id,
+        round=len(d.proofs) + 1,
+        sent_on=sent_on or clock.today(),
+        file_id=file.id if file else None,
+    )
+    d.proofs.append(p)
+    db.flush()
+    audit.record(db, "send_proof", "design", d.id, summary=f"{d.code} {p.round}차 시안")
+    return p
+
+
+def reply_proof(
+    db: Session,
+    d: Design,
+    result: str,
+    *,
+    replied_by: str | None = None,
+    changes: str | None = None,
+    replied_on: date | None = None,
+) -> None:
+    """고객 회신: 수정 요청 또는 컨펌. 컨펌이면 일시·컨펌자·시안 파일을 고정한다."""
+    if result not in ("revision", "confirmed"):
+        raise BusinessError("회신 결과는 수정 요청 또는 컨펌이에요.")
+    if not d.proofs or d.proofs[-1].result is not None:
+        raise BusinessError("회신을 기다리는 시안이 없어요.")
+    if result == "revision" and not changes:
+        raise BusinessError("수정 요청 내용을 넣어 주세요.")
+    if result == "confirmed" and not replied_by:
+        raise BusinessError("컨펌한 고객 담당자를 넣어 주세요.", "인쇄 사고 때 근거로 써요.")
+    p = d.proofs[-1]
+    d.status = _design_action(d, "revise" if result == "revision" else "confirm")
+    p.result, p.changes, p.replied_by = result, changes, replied_by
+    p.replied_on = replied_on or clock.today()
+    if result == "confirmed":
+        d.confirmed_at = clock.now()
+        d.confirmed_by_name = replied_by
+        d.confirmed_file_id = p.file_id
+        _release_holds(db, d)
+    audit.record(
+        db,
+        "confirm" if result == "confirmed" else "revision",
+        "design",
+        d.id,
+        summary=f"{d.code} {p.round}차 {replied_by or ''} {changes or ''}".strip(),
+    )
+
+
+def new_design_version(db: Session, d: Design, change_summary: str | None) -> Design:
+    """인쇄 내용 변경 → 디자인 버전 올림 (품목 리비전 유지). 확정 수주 라인은 보류 (7.8)."""
+    new = create_design(
+        db,
+        {
+            "item_id": d.item_id,
+            **{k: getattr(d, k) for k in DESIGN_EDITABLE if k != "change_summary"},
+            "change_summary": change_summary,
+        },
+    )
+    held = hold_lines_for_design_change(db, d.item_id, new)
+    if held:
+        audit.record(
+            db, "hold", "design", new.id, summary=f"{new.code}: 수주 라인 {len(held)}건 보류"
+        )
+    return new
+
+
+def hold_lines_for_design_change(db: Session, item_id: int, new: Design) -> list[SalesOrderLine]:
+    lines = db.scalars(
+        select(SalesOrderLine)
+        .join(SalesOrder)
+        .where(
+            SalesOrderLine.item_id == item_id,
+            SalesOrder.status == "confirmed",
+            SalesOrderLine.status.notin_(("produced", "shipped", "cancelled")),
+        )
+    ).all()
+    for ln in lines:
+        ln.on_hold = True
+        ln.hold_reason = f"디자인 변경 {new.code} 재컨펌 대기"
+    return list(lines)
+
+
+def _release_holds(db: Session, d: Design) -> None:
+    """재컨펌되면 보류 라인의 디자인 버전을 교체하고 보류를 푼다 (7.8).
+    등록 상태 수주에서 디자인이 없던 라인에도 이 버전을 붙인다."""
+    for ln in db.scalars(
+        select(SalesOrderLine).where(
+            SalesOrderLine.item_id == d.item_id, SalesOrderLine.on_hold.is_(True)
+        )
+    ):
+        ln.design_id = d.id
+        ln.on_hold = False
+        ln.hold_reason = None
+    for ln in db.scalars(
+        select(SalesOrderLine)
+        .join(SalesOrder)
+        .where(
+            SalesOrderLine.item_id == d.item_id,
+            SalesOrderLine.design_id.is_(None),
+            SalesOrder.status == "draft",
+        )
+    ):
+        ln.design_id = d.id
+
+
+def confirm_deadline(d: Design, lead_days: int) -> date | None:
+    """컨펌 기한 = 희망 납기 − 생산 리드타임 (10.2 컨펌 대기 경고)."""
+    return d.due_date - timedelta(days=lead_days) if d.due_date else None
+
+
+def design_alert(db: Session, d: Design, today: date | None = None) -> str | None:
+    """'late'(기한 지남) / 'soon'(기한 임박) / None."""
+    if d.status not in rules.DESIGN_OPEN:
+        return None
+    deadline = confirm_deadline(d, setting.get(db, setting.DESIGN_CONFIRM_LEAD_DAYS))
+    if deadline is None:
+        return None
+    today = today or clock.today()
+    if deadline < today:
+        return "late"
+    if deadline <= today + timedelta(days=setting.get(db, setting.DESIGN_WARN_BEFORE_DAYS)):
+        return "soon"
+    return None
+
+
+# ================================================================ 수주 (7·13.3)
+
+
+def create_order(db: Session, values: dict[str, Any]) -> SalesOrder:
+    cust = _customer(db, values.get("customer_id"))
+    today = values.get("order_date") or clock.today()
+    o = SalesOrder(
+        code=numbering.next_number(db, "sales_order", date=today),
+        customer_id=cust.id,
+        quote_id=values.get("quote_id"),
+        order_date=today,
+        due_date=values.get("due_date"),
+        customer_po=values.get("customer_po"),
+        note=values.get("note"),
+        status="draft",
+    )
+    db.add(o)
+    db.flush()
+    audit.record(db, "create", "sales_order", o.id, summary=o.code)
+    return o
+
+
+def update_order(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesOrder:
+    if o.status == "cancelled":
+        raise BusinessError("취소된 수주는 고칠 수 없어요.")
+    for k in ("due_date", "customer_po", "note"):
+        if k in values:
+            setattr(o, k, values[k])
+    audit.record(db, "update", "sales_order", o.id, summary=o.code)
+    return o
+
+
+def _order_open(o: SalesOrder) -> None:
+    if o.status != "draft":
+        raise BusinessError("등록 상태 수주에서만 품목을 넣고 뺄 수 있어요.")
+
+
+def _active(o: SalesOrder) -> list[SalesOrderLine]:
+    return [ln for ln in o.lines if ln.status != "cancelled"]
+
+
+def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesOrderLine:
+    """수주 라인. 박스만 넣으면 BOM 종속 속지가 자동으로 붙는다 (13.3 ⑤)."""
+    _order_open(o)
+    item = _product(db, values.get("item_id"), o.customer_id)
+    if item.category == "I" and not item.sellable:
+        raise BusinessError(
+            f"{item.code}은(는) 단품 판매 품목이 아니에요.",
+            "박스를 넣으면 BOM으로 자동으로 붙어요.",
+        )
+    qty = Decimal(values.get("qty") or 0)
+    if qty <= 0:
+        raise BusinessError("수량은 0보다 커야 해요.")
+    layout_id = values.get("layout_id") or item.base_layout_id
+    design_id = values.get("design_id") or latest_design_id(db, item.id)
+    line = SalesOrderLine(
+        seq=max((ln.seq for ln in o.lines), default=0) + 10,
+        item_id=item.id,
+        demand_kind="order",
+        qty=qty,
+        unit_price=values.get("unit_price") or Decimal(0),
+        due_date=values.get("due_date") or o.due_date,
+        layout_id=layout_id,
+        design_id=design_id,
+        quote_tier_id=values.get("quote_tier_id"),
+        note=values.get("note"),
+        status="registered",
+    )
+    line.amount = (line.unit_price * qty).quantize(Decimal(1))
+    o.lines.append(line)
+    db.flush()
+    _add_bom_children(db, o, line)
+    audit.record(db, "add_line", "sales_order", o.id, summary=f"{o.code} {item.code} {qty:g}")
+    return line
+
+
+def _add_bom_children(db: Session, o: SalesOrder, parent: SalesOrderLine) -> None:
+    lay = db.get(Layout, parent.layout_id) if parent.layout_id else None
+    for b in db.scalars(
+        select(BomLine).where(
+            BomLine.parent_item_id == parent.item_id, BomLine.material_kind == "component"
+        )
+    ):
+        child = b.child
+        if child.category != "I":
+            continue  # 부속품(A)은 자재 (M3 MRP)
+        same = layout_line_of(lay, child.id) is not None
+        supply = "same_sheet" if same else rules.SUPPLY_DEFAULT.get(child.procurement or "", "buy")
+        o.lines.append(
+            SalesOrderLine(
+                seq=parent.seq,
+                item_id=child.id,
+                demand_kind="bom",
+                parent_line_id=parent.id,
+                qty=parent.qty * b.qty,
+                unit_price=Decimal(0),
+                amount=Decimal(0),
+                due_date=parent.due_date,
+                layout_id=parent.layout_id if same else child.base_layout_id,
+                design_id=latest_design_id(db, child.id),
+                supply=supply,
+                status="registered",
+            )
+        )
+    db.flush()
+
+
+def _children(o: SalesOrder, line: SalesOrderLine) -> list[SalesOrderLine]:
+    return [ln for ln in o.lines if ln.parent_line_id == line.id]
+
+
+ORDER_LINE_EDITABLE = ("qty", "unit_price", "due_date", "layout_id", "design_id", "supply", "note")
+
+
+def update_order_line(
+    db: Session, o: SalesOrder, line: SalesOrderLine, values: dict[str, Any]
+) -> list[str]:
+    """라인 수정. 확정 뒤 수량 변경이면 경고를 돌려준다 (7.8: Job 투입 시트 재계산)."""
+    if o.status == "cancelled" or line.status == "cancelled":
+        raise BusinessError("취소된 수주·라인은 고칠 수 없어요.")
+    warnings: list[str] = []
+    if o.status == "confirmed":
+        changed = {k for k in values if k != "qty" and values[k] != getattr(line, k)}
+        if changed:
+            raise BusinessError(
+                "확정된 수주는 수량만 바꿀 수 있어요.",
+                "다른 변경은 라인을 취소하고 다시 넣어 주세요.",
+            )
+    if values.get("design_id"):
+        d = _get(db, Design, values["design_id"], "디자인")
+        if d.item_id != line.item_id:
+            raise BusinessError("다른 품목의 디자인이에요.")
+    if "supply" in values and values["supply"] and line.demand_kind != "bom":
+        values = {k: v for k, v in values.items() if k != "supply"}
+    old_qty = line.qty
+    for k in ORDER_LINE_EDITABLE:
+        if k in values and values[k] is not None:
+            setattr(line, k, values[k])
+    if line.qty <= 0:
+        raise BusinessError("수량은 0보다 커야 해요.")
+    line.amount = (line.unit_price * line.qty).quantize(Decimal(1))
+    if line.qty != old_qty:
+        for ch in _children(o, line):
+            bom_qty = ch.qty / old_qty if old_qty else Decimal(0)
+            ch.qty = line.qty * bom_qty
+        if o.status == "confirmed":
+            warnings.append(
+                f"{line.item.code} 수량 {old_qty:g} → {line.qty:g}: Job 투입 시트를 다시 계산해요. "
+                "이미 발주했거나 작업에 들어갔다면 구매·생산 담당자에게 알려 주세요."
+            )
+    db.flush()
+    audit.record(
+        db,
+        "update_line",
+        "sales_order",
+        o.id,
+        summary=f"{o.code} {line.item.code} 수량 {old_qty:g} → {line.qty:g}",
+    )
+    return warnings
+
+
+def delete_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> None:
+    _order_open(o)
+    if line.demand_kind == "bom":
+        raise BusinessError("BOM 종속 라인은 상위 라인을 빼면 같이 빠져요.")
+    for ch in _children(o, line):
+        o.lines.remove(ch)
+    o.lines.remove(line)
+    db.flush()
+
+
+def cancel_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> list[str]:
+    """부분 취소 (7.8). 확정 뒤면 재계산 경고."""
+    if line.demand_kind == "bom":
+        raise BusinessError("BOM 종속 라인은 상위 라인을 취소하면 같이 취소돼요.")
+    for ln in [line, *_children(o, line)]:
+        ln.status = "cancelled"
+    audit.record(db, "cancel_line", "sales_order", o.id, summary=f"{o.code} {line.item.code}")
+    if o.status == "confirmed":
+        return [
+            f"{line.item.code} 부분 취소: Job 투입 시트를 다시 계산해요. "
+            "발주·작업 담당자에게 알려 주세요."
+        ]
+    return []
+
+
+# ---------------------------------------------------------------- 합판 탭·확정 검증 (7.2·7.3)
+
+
+@dataclass
+class JobItem:
+    line: SalesOrderLine
+    plan: job_calc.ItemPlan
+
+
+@dataclass
+class JobPlan:
+    """수주 확정 시 생길 Job 하나 (같은 합판 구성을 지정한 라인 묶음)."""
+
+    no: int
+    layout: Layout
+    yield_: Decimal
+    input_sheets: int
+    spare_sheets: int
+    plates: int
+    items: list[JobItem]
+    prep: list[tuple[str, str]] = field(default_factory=list)  # (PP 코드, 이유)
+
+
+@dataclass
+class OrderCheck:
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    overrun: list[str] = field(default_factory=list)  # 초과 생산 경고 (사유 필요)
+    jobs: list[JobPlan] = field(default_factory=list)
+    buy_lines: list[SalesOrderLine] = field(default_factory=list)  # 구매로 조달하는 속지
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+
+def _pre_split_steps(db: Session, item_id: int) -> tuple[str, ...]:
+    return tuple(
+        ln.process_code
+        for ln in db.scalars(
+            select(RoutingLine).where(RoutingLine.item_id == item_id).order_by(RoutingLine.seq)
+        )
+        if not ln.process.after_split
+    )
+
+
+def _has_asset(db: Session, kind: str, layout_id: int) -> bool:
+    return bool(
+        db.scalar(
+            select(Asset.id).where(
+                Asset.kind == kind,
+                Asset.layout_id == layout_id,
+                Asset.status == "active",
+                Asset.is_active.is_(True),
+            )
+        )
+    )
+
+
+def _uses_foil(db: Session, item_id: int) -> bool:
+    return any(
+        ln.process_code == "OP03" and ln.detail and ln.detail.code in rules.FOIL_DETAILS
+        for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == item_id))
+    )
+
+
+def check_order(db: Session, o: SalesOrder) -> OrderCheck:
+    """수주 확정 검증 7가지 + 준비 작업 생성 조건 (7.3).
+    화면의 '확정 검증'·'합판' 탭이 이 결과를 쓴다."""
+    chk = OrderCheck()
+    lines = _active(o)
+    if not lines:
+        chk.errors.append("수주 품목이 없어요.")
+        return chk
+    groups: dict[int, list[SalesOrderLine]] = {}
+    for ln in lines:
+        item = ln.item
+        if ln.demand_kind == "bom" and ln.supply == "buy":
+            chk.buy_lines.append(ln)
+            continue
+        if item.status != "confirmed":
+            chk.errors.append(f"{item.code} 품목이 아직 확인 전이에요 (기준정보 품목 확인).")
+        # ⑦ 디자인 컨펌: 인쇄가 있는 품목(BOM 종속 속지 포함)
+        if is_printed(item):
+            if ln.design is None:
+                chk.errors.append(
+                    f"{item.code} 디자인 버전이 없어요. 디자인 의뢰·컨펌 뒤 확정할 수 있어요."
+                )
+            elif ln.design.status not in rules.DESIGN_USABLE:
+                chk.errors.append(
+                    f"{item.code} 디자인 {ln.design.code}이(가) 컨펌 완료가 아니에요 "
+                    f"({rules.DESIGN_STATUS[ln.design.status]})."
+                )
+        if ln.on_hold:
+            chk.errors.append(f"{item.code} 보류 중: {ln.hold_reason}")
+        if ln.layout_id is None:
+            chk.errors.append(f"{item.code} 합판 구성을 골라 주세요.")
+            continue
+        groups.setdefault(ln.layout_id, []).append(ln)
+
+    spare = setting.get(db, setting.DEFAULT_SPARE_SHEETS)
+    warn_ratio = setting.get(db, setting.OVERRUN_WARN_RATIO)
+    for no, (layout_id, glines) in enumerate(groups.items(), start=1):
+        lay = db.get(Layout, layout_id)
+        assert lay is not None
+        # ① 합판 구성 확정
+        if lay.status != "confirmed":
+            chk.errors.append(f"합판 구성 {lay.code}이(가) 확정 상태가 아니에요.")
+        # ② 합판 구성 품목 = 수주 라인·BOM 종속 품목
+        lay_items = {ll.item_id: ll for ll in lay.lines}
+        line_items = {ln.item_id for ln in glines}
+        for ll in lay.lines:
+            if ll.item_id not in line_items:
+                chk.errors.append(
+                    f"합판 구성 {lay.code}의 {ll.item.code}이(가) 수주에 없어요 "
+                    "(구성품 조달 '같은 판' 또는 다른 합판 구성)."
+                )
+        for ln in glines:
+            if ln.item_id not in lay_items:
+                chk.errors.append(f"{ln.item.code}이(가) 합판 구성 {lay.code}에 없어요.")
+        # ③ 시트 자재 같음
+        for ln in glines:
+            base = ln.item.base_sheet_item_id
+            if lay.sheet_item_id and base and base != lay.sheet_item_id:
+                chk.errors.append(
+                    f"{ln.item.code}의 기준 원지·원단이 합판 구성 시트 자재와 달라요."
+                )
+        # ④ Split 전 공정 같음
+        steps = {ln.item_id: _pre_split_steps(db, ln.item_id) for ln in glines}
+        if len(set(steps.values())) > 1:
+            desc = ", ".join(f"{ln.item.code} {'>'.join(steps[ln.item_id])}" for ln in glines)
+            chk.errors.append(f"합판 구성 {lay.code} 품목의 Split 전 공정이 달라요: {desc}")
+        # 투입 시트·예상 생산 (7.4·7.5)
+        valid = [ln for ln in glines if ln.item_id in lay_items]
+        if not valid:
+            continue
+        rc = routing_cost(db, valid[0].item_id)
+        demands = [
+            job_calc.ItemDemand(ln.item.code, int(ln.qty), lay_items[ln.item_id].up) for ln in valid
+        ]
+        plan = job_calc.plan_input(demands, rc.yield_, spare)
+        items = [JobItem(ln, p) for ln, p in zip(valid, plan.items, strict=True)]
+        plates = max((plate_count(ln.item) for ln in valid), default=0)
+        jp = JobPlan(no, lay, rc.yield_, plan.input_sheets, spare, plates, items)
+        # ⑤ 초과 생산률
+        for it in items:
+            if it.plan.overrun_ratio > warn_ratio:
+                chk.overrun.append(
+                    f"{it.line.item.code} 초과 생산 {it.plan.overrun_qty:,}EA "
+                    f"({it.plan.overrun_ratio * 100:.1f}% > 기준 {warn_ratio * 100:g}%)"
+                )
+        # ⑥ 세트 UP 비율 = BOM 비율
+        for ln in valid:
+            if ln.demand_kind != "bom" or ln.parent_line_id is None:
+                continue
+            parent = next((p for p in valid if p.id == ln.parent_line_id), None)
+            if parent is None:
+                continue
+            bom_qty = ln.qty / parent.qty
+            msg = layout_calc.check_set_ratio(
+                lay_items[parent.item_id].up, lay_items[ln.item_id].up, bom_qty
+            )
+            if msg:
+                chk.warnings.append(f"{lay.code}: {msg}")
+        # 준비 작업 (7.3 끝 두 줄, 10.1)
+        printed = [ln for ln in valid if is_printed(ln.item)]
+        if printed:
+            jp.prep.append(
+                ("PP02", "판배열 (같은 합판 구성·디자인 버전 판배열이 없으면, M3에서 확인)")
+            )
+        if not _has_asset(db, "MD", lay.id):
+            jp.prep.append(("PP03", "이 합판 구성의 목형이 없어요"))
+        if any(_uses_foil(db, ln.item_id) for ln in valid) and not _has_asset(db, "MT", lay.id):
+            jp.prep.append(("PP04", "박·형압 후가공이 있고 박판이 없어요"))
+        if any(ln.item.print_method == "flexo" for ln in valid) and not _has_asset(
+            db, "MP", lay.id
+        ):
+            jp.prep.append(("PP05", "플렉소 인쇄이고 수지판이 없어요"))
+        chk.jobs.append(jp)
+    return chk
+
+
+# M3(Job·MRP)가 여기에 등록해 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥).
+ORDER_CONFIRMED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck], None]] = []
+
+
+def confirm_order(db: Session, o: SalesOrder, overrun_reason: str | None = None) -> OrderCheck:
+    if o.status != "draft":
+        raise BusinessError("등록 상태 수주만 확정할 수 있어요.")
+    chk = check_order(db, o)
+    if chk.errors:
+        raise BusinessError(
+            f"확정할 수 없어요: {chk.errors[0]}"
+            + (f" 외 {len(chk.errors) - 1}건" if len(chk.errors) > 1 else ""),
+            "'확정 검증' 탭에서 전체 목록을 확인해 주세요.",
+        )
+    if chk.overrun and not (overrun_reason or "").strip():
+        raise BusinessError(
+            "초과 생산이 기준을 넘어요. 사유를 넣어 주세요.", "; ".join(chk.overrun)
+        )
+    o.status = "confirmed"
+    o.confirmed_at = clock.now()
+    o.confirmed_by = current_actor().user_id
+    o.overrun_reason = overrun_reason if chk.overrun else None
+    for ln in _active(o):
+        ln.status = "confirmed"
+        ln.item.last_order_date = o.order_date
+    for hook in ORDER_CONFIRMED_HOOKS:
+        hook(db, o, chk)
+    audit.record(
+        db,
+        "confirm",
+        "sales_order",
+        o.id,
+        summary=f"{o.code} Job {len(chk.jobs)}개 예정"
+        + (f", 초과 사유: {overrun_reason}" if chk.overrun else ""),
+    )
+    return chk
+
+
+def cancel_order(db: Session, o: SalesOrder, reason: str | None = None) -> None:
+    if o.status == "cancelled":
+        return
+    o.status = "cancelled"
+    for ln in o.lines:
+        ln.status = "cancelled"
+    audit.record(db, "cancel", "sales_order", o.id, summary=f"{o.code} {reason or ''}".strip())
+
+
+# ---------------------------------------------------------------- 목록·위험
+
+
+def order_flags(db: Session, o: SalesOrder, today: date | None = None) -> list[str]:
+    """목록 표시: 'risk'(납기 임박·미확정), 'design'(컨펌 대기 디자인), 'hold'(보류)."""
+    today = today or clock.today()
+    out: list[str] = []
+    if (
+        o.status == "draft"
+        and o.due_date
+        and o.due_date <= today + timedelta(days=setting.get(db, setting.ORDER_RISK_DAYS))
+    ):
+        out.append("risk")
+    lines = _active(o)
+    if any(
+        is_printed(ln.item) and (ln.design is None or ln.design.status not in rules.DESIGN_USABLE)
+        for ln in lines
+        if ln.supply != "buy"
+    ):
+        out.append("design")
+    if any(ln.on_hold for ln in lines):
+        out.append("hold")
+    return out
+
+
+def order_total(o: SalesOrder) -> Decimal:
+    return sum((ln.amount for ln in _active(o)), Decimal(0))
+
+
+def open_orders_using(db: Session, item_id: int) -> list[str]:
+    """진행 중(등록·확정) 수주에서 이 품목을 쓰는 수주 번호 (J46 기준정보 변경 영향 경고)."""
+    return list(
+        db.scalars(
+            select(SalesOrder.code)
+            .join(SalesOrderLine)
+            .where(
+                SalesOrderLine.item_id == item_id,
+                SalesOrder.status.in_(("draft", "confirmed")),
+                SalesOrderLine.status.notin_(("shipped", "cancelled")),
+            )
+            .distinct()
+            .order_by(SalesOrder.code)
+        )
+    )
+
+
+@dataclass
+class SalesTodo:
+    designs_waiting: list[Design]
+    orders_to_confirm: list[SalesOrder]
+    held_lines: list[SalesOrderLine]
+
+
+def todo(db: Session, limit: int = 50) -> SalesTodo:
+    return SalesTodo(
+        designs_waiting=list(
+            db.scalars(
+                select(Design)
+                .where(Design.status.in_(rules.DESIGN_OPEN))
+                .order_by(Design.due_date.nulls_last(), Design.id)
+                .limit(limit)
+            )
+        ),
+        orders_to_confirm=list(
+            db.scalars(
+                select(SalesOrder)
+                .where(SalesOrder.status == "draft")
+                .order_by(SalesOrder.due_date.nulls_last(), SalesOrder.id)
+                .limit(limit)
+            ).unique()
+        ),
+        held_lines=list(
+            db.scalars(select(SalesOrderLine).where(SalesOrderLine.on_hold.is_(True)).limit(limit))
+        ),
+    )

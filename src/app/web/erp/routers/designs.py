@@ -1,0 +1,319 @@
+"""디자인 작업(PP01) 화면 (설계서 10.2).
+
+목록(컨펌 기한순) → 시안 발송 → 고객 회신(수정 요청/컨펌) → 확정.
+"""
+
+from datetime import date
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.core import files, setting
+from app.core.auth.service import AuthInfo
+from app.core.errors import NotFoundError
+from app.domain.masterdata.models import Customer, Item
+from app.domain.masterdata.rules import PRINT_METHOD
+from app.domain.sales import permissions as perm
+from app.domain.sales import rules
+from app.domain.sales import service as svc
+from app.domain.sales.models import Design
+from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
+from app.web.erp.masters.specs import PRODUCT
+from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
+from app.web.erp.templating import templates
+from app.web.shared.auth import current_auth
+from app.web.shared.deps import DB
+from app.web.shared.templating import render
+
+router = APIRouter(prefix="/sales/designs")
+
+SPEC_FIELDS = [
+    Field("source", "출처", "choice", required=True, choices=rules.DESIGN_SOURCE),
+    Field("due_date", "희망 납기", "date", help="컨펌 대기 경고의 기준"),
+    Field("print_method", "인쇄 방식", "choice", choices=PRINT_METHOD),
+    Field("front_colors", "앞면 도수", "int"),
+    Field("front_spot", "앞면 별색", "int"),
+    Field("back_colors", "뒷면 도수", "int"),
+    Field("back_spot", "뒷면 별색", "int"),
+    Field("spot_numbers", "별색 번호"),
+    Field("finishing", "후가공 위치", help="박·형압·코팅 위치"),
+    Field("design_fee", "디자인비(원)", "decimal"),
+    Field("fee_billing", "디자인비 청구", "choice", choices=rules.BILLING),
+    Field("change_summary", "바뀐 내용", help="이전 버전 대비"),
+    Field("note", "비고", "textarea"),
+]
+NEW_FIELDS = [
+    Field("item_id", "품목", "ref", required=True, ref=PRODUCT, help="번호 = 품목코드-Dnn"),
+    *SPEC_FIELDS[:2],
+    SPEC_FIELDS[9],
+    SPEC_FIELDS[10],
+    SPEC_FIELDS[-1],
+]
+
+
+def _design(db: Session, design_id: int) -> Design:
+    d = db.get(Design, design_id)
+    if d is None:
+        raise NotFoundError("디자인을 찾을 수 없어요.")
+    return d
+
+
+@router.get("")
+def list_designs(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    view: str = "open",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """기본은 컨펌 대기(접수~수정 요청)만, 컨펌 기한이 빠른 순."""
+    require_perm(auth, perm.VIEW)
+    stmt = select(Design).join(Item).outerjoin(Customer, Item.customer_id == Customer.id)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(Design.code.ilike(like), Item.name.ilike(like), Customer.name.ilike(like))
+        )
+    if view == "open":
+        stmt = stmt.where(Design.status.in_(rules.DESIGN_OPEN))
+    designs = list(
+        db.scalars(stmt.order_by(Design.due_date.nulls_last(), Design.id.desc()).limit(300))
+        .unique()
+        .all()
+    )
+    lead = setting.get(db, setting.DESIGN_CONFIRM_LEAD_DAYS)
+    return render(
+        templates,
+        request,
+        "sales/designs/list.html",
+        {
+            "page_title": "디자인",
+            "designs": designs,
+            "q": q or "",
+            "view": view,
+            "rules": rules,
+            "lead": lead,
+            "deadline": {d.id: svc.confirm_deadline(d, lead) for d in designs},
+            "alerts": {d.id: svc.design_alert(db, d) for d in designs},
+            "can_edit": auth.can(perm.DESIGN_EDIT),
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
+
+
+def _new_page(
+    request: Request,
+    db: Session,
+    values: dict[str, Any] | None = None,
+    errors: dict[str, str] | None = None,
+    status_code: int = 200,
+) -> Response:
+    return render(
+        templates,
+        request,
+        "sales/new.html",
+        {
+            "page_title": "디자인 의뢰",
+            "action": "/sales/designs/new",
+            "desc": "품목코드가 먼저 있어야 해요 (디자인 번호 = 품목코드-Dnn). "
+            "인쇄 사양은 품목 값을 가져와요.",
+            "fields": NEW_FIELDS,
+            "values": values
+            or {"source": "inhouse", "fee_billing": setting.get(db, setting.PREP_COST_BILLING)},
+            "errors": errors or {},
+            "options": field_options(db, NEW_FIELDS),
+        },
+        status_code=status_code,
+        block="form" if errors else "content",
+    )
+
+
+@router.get("/new")
+def new_design(
+    request: Request, db: DB, item: str | None = None, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.DESIGN_EDIT)
+    page = _new_page(request, db)
+    if item:  # 품목 화면에서 '디자인 의뢰' → 품목 미리 채우기
+        page = _new_page(
+            request,
+            db,
+            {
+                "item_id": item,
+                "source": "inhouse",
+                "fee_billing": setting.get(db, setting.PREP_COST_BILLING),
+            },
+        )
+    return page
+
+
+@router.post("/new")
+def create_design(
+    request: Request,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.DESIGN_EDIT)
+    try:
+        values = parse_row(db, None, data, NEW_FIELDS, partial=False)
+    except FieldErrors as e:
+        return _new_page(request, db, data, e.errors, status_code=422)
+    d = svc.create_design(db, values)
+    return flash_redirect(f"/sales/designs/{d.id}", "created")
+
+
+def _detail(
+    request: Request,
+    db: Session,
+    d: Design,
+    auth: AuthInfo,
+    *,
+    errors: dict[str, str] | None = None,
+    status_code: int = 200,
+    toast: str | None = None,
+) -> Response:
+    editable = d.status not in ("fixed", "stopped") and auth.can(perm.DESIGN_EDIT)
+    file_ids = {p.file_id for p in d.proofs if p.file_id}
+    return render(
+        templates,
+        request,
+        "sales/designs/detail.html",
+        {
+            "page_title": d.code,
+            "d": d,
+            "rules": rules,
+            "fields": SPEC_FIELDS,
+            "values": {f.name: display_value(db, f, getattr(d, f.name)) for f in SPEC_FIELDS},
+            "errors": errors or {},
+            "options": field_options(db, SPEC_FIELDS),
+            "editable": editable,
+            "can_edit": auth.can(perm.DESIGN_EDIT),
+            "can_confirm": auth.can(perm.DESIGN_CONFIRM),
+            "alert": svc.design_alert(db, d),
+            "deadline": svc.confirm_deadline(d, setting.get(db, setting.DESIGN_CONFIRM_LEAD_DAYS)),
+            "files": {
+                f.id: f
+                for f in db.scalars(
+                    select(files.FileObject).where(files.FileObject.id.in_(file_ids))
+                )
+            },
+            "versions": db.scalars(
+                select(Design).where(Design.item_id == d.item_id).order_by(Design.version)
+            ).all(),
+        },
+        status_code=status_code,
+        block="design_body" if request.headers.get("HX-Target") == "design-body" else "content",
+        toast=toast,
+    )
+
+
+@router.get("/{design_id}")
+def design_detail(
+    request: Request, design_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    return _detail(request, db, _design(db, design_id), auth)
+
+
+@router.post("/{design_id}")
+def update_design(
+    request: Request,
+    design_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.DESIGN_EDIT)
+    d = _design(db, design_id)
+    try:
+        values = parse_row(db, None, data, SPEC_FIELDS, partial=False)
+    except FieldErrors as e:
+        return _detail(request, db, d, auth, errors=e.errors, status_code=422)
+    svc.update_design(db, d, values)
+    return _detail(request, db, d, auth, toast="저장했어요")
+
+
+@router.post("/{design_id}/proofs")
+def send_proof(
+    design_id: int,
+    db: DB,
+    file: UploadFile | None = File(None),
+    sent_on: date | None = Form(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """시안 발송 (파일은 선택). 컨펌되면 이 파일이 '컨펌한 시안'으로 고정된다."""
+    require_perm(auth, perm.DESIGN_EDIT)
+    d = _design(db, design_id)
+    obj = None
+    if file is not None and file.filename:
+        obj = files.store(db, file.file, file.filename, "design", file.content_type)
+    svc.send_proof(db, d, obj, sent_on)
+    return flash_redirect(f"/sales/designs/{design_id}", "proof_sent")
+
+
+@router.post("/{design_id}/reply")
+def reply(
+    design_id: int,
+    db: DB,
+    result: str = Form(...),
+    replied_by: str | None = Form(None),
+    changes: str | None = Form(None),
+    replied_on: date | None = Form(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.DESIGN_CONFIRM if result == "confirmed" else perm.DESIGN_EDIT)
+    d = _design(db, design_id)
+    svc.reply_proof(
+        db,
+        d,
+        result,
+        replied_by=(replied_by or "").strip() or None,
+        changes=(changes or "").strip() or None,
+        replied_on=replied_on,
+    )
+    return flash_redirect(
+        f"/sales/designs/{design_id}", "design_confirmed" if result == "confirmed" else "revision"
+    )
+
+
+@router.post("/{design_id}/new-version")
+def new_version(
+    design_id: int,
+    db: DB,
+    change_summary: str | None = Form(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.DESIGN_EDIT)
+    new = svc.new_design_version(db, _design(db, design_id), change_summary)
+    return flash_redirect(f"/sales/designs/{new.id}", "created")
+
+
+@router.get("/{design_id}/files/{file_id}")
+def download(
+    design_id: int, file_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    d = _design(db, design_id)
+    if file_id not in {p.file_id for p in d.proofs}:
+        raise NotFoundError("이 디자인의 시안 파일이 아니에요.")
+    obj, fh = files.open_for_download(db, file_id, purpose=f"디자인 시안 {d.code}")
+    return StreamingResponse(
+        fh,
+        media_type=obj.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(obj.original_name)}"},
+    )
+
+
+@router.post("/{design_id}/{action}")
+def transition(
+    design_id: int, action: str, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """작업 시작(start) · 확정(fix) · 중지(stop)."""
+    require_perm(auth, perm.DESIGN_CONFIRM if action == "fix" else perm.DESIGN_EDIT)
+    svc.transition_design(db, _design(db, design_id), action)
+    return flash_redirect(f"/sales/designs/{design_id}", action)

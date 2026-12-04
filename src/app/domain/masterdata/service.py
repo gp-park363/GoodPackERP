@@ -378,8 +378,10 @@ def item_history(db: Session, item_id: int) -> list[audit.AuditLog]:
 
 
 def open_order_usage(db: Session, item_id: int) -> list[str]:
-    """진행 중 수주에서 이 품목을 쓰는지 (J46 영향 경고). 수주(M2)가 생기면 채운다."""
-    return []
+    """진행 중 수주에서 이 품목을 쓰는지 (J46 영향 경고)."""
+    from app.domain.sales.service import open_orders_using  # 영업 → 기준정보 의존 방향 유지
+
+    return open_orders_using(db, item_id)
 
 
 # ================================================================ BOM

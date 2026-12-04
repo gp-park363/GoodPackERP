@@ -49,6 +49,18 @@ FLASH_MESSAGES = {
     "confirm": "확정했어요",
     "reject": "반려했어요",
     "stop": "중지했어요",
+    # 견적·디자인·수주 (M2)
+    "send": "제출했어요",
+    "lost": "실주로 바꿨어요",
+    "reopen": "다시 작성할 수 있어요",
+    "converted": "수주로 바꿨어요. 납기를 확인해 주세요",
+    "start": "작업을 시작했어요",
+    "proof_sent": "시안을 발송했어요",
+    "revision": "수정 요청을 기록했어요",
+    "design_confirmed": "컨펌을 기록했어요",
+    "fix": "확정했어요",
+    "order_confirmed": "수주를 확정했어요",
+    "cancelled": "취소했어요",
 }
 
 

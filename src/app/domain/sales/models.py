@@ -1,0 +1,255 @@
+"""견적·디자인·수주 (설계서 7·10.2·13장, 개발 계획 M2).
+
+상태값·선택지는 rules.py 표가 기준이다. DB 제약은 그 표와 같게 둔다.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
+from app.domain.masterdata.models import (
+    MONEY,
+    QTY,
+    RATE,
+    UNIT_PRICE,
+    Customer,
+    Item,
+    Layout,
+)
+
+# ---------------------------------------------------------------- 견적 (13장)
+
+
+class Quote(IdMixin, AuditMixin, VersionMixin, Base):
+    __tablename__ = "quote"
+    __table_args__ = (CheckConstraint("status IN ('draft','sent','won','lost')", name="status"),)
+
+    code: Mapped[str] = mapped_column(Text, unique=True)  # QT-날짜-일련 (미결 28)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    quote_date: Mapped[date] = mapped_column(Date)
+    valid_until: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    margin_rate: Mapped[Decimal] = mapped_column(RATE)  # 목표 마진율
+    lost_reason: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship(lazy="joined")
+    lines: Mapped[list[QuoteLine]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteLine.seq", lazy="selectin"
+    )
+
+
+class QuoteLine(IdMixin, AuditMixin, Base):
+    """견적 품목 한 줄 (13.1). 합판·UP·배부 비율이 수주·Job까지 이어진다."""
+
+    __tablename__ = "quote_line"
+    __table_args__ = (
+        CheckConstraint("prep_billing IN ('separate','included','free')", name="prep_billing"),
+    )
+
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quote.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"))
+    up: Mapped[int] = mapped_column(Integer, default=1)
+    allocation_ratio: Mapped[Decimal] = mapped_column(RATE, default=Decimal(1))
+    sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+    sheet_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))  # 매당
+    spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
+    plates: Mapped[int] = mapped_column(Integer, default=0)
+    plate_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    component_unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))  # 디자인·목형·판 제작
+    prep_billing: Mapped[str] = mapped_column(Text, default="separate")  # 미결 20
+    design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    item: Mapped[Item] = relationship(foreign_keys=[item_id], lazy="joined")
+    layout: Mapped[Layout | None] = relationship(lazy="joined")
+    sheet_item: Mapped[Item | None] = relationship(foreign_keys=[sheet_item_id], lazy="joined")
+    tiers: Mapped[list[QuoteTier]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteTier.qty", lazy="selectin"
+    )
+
+
+class QuoteTier(IdMixin, AuditMixin, Base):
+    """수량 구간별 산출 결과 (13.2). 입력이 바뀌면 다시 계산해 덮어쓴다."""
+
+    __tablename__ = "quote_tier"
+    __table_args__ = (UniqueConstraint("line_id", "qty"),)
+
+    line_id: Mapped[int] = mapped_column(ForeignKey("quote_line.id"), index=True)
+    qty: Mapped[int] = mapped_column(Integer)
+    sheets: Mapped[int] = mapped_column(Integer, default=0)
+    material_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    plate_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    process_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    component_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    total_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    price_override: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)  # 영업이 조정한 단가
+
+
+# ---------------------------------------------------------------- 디자인 PP01 (10.2)
+
+
+class Design(IdMixin, AuditMixin, VersionMixin, Base):
+    """디자인 버전. 품목 × 버전 하나가 한 행 (`F0105CB002300-D02`)."""
+
+    __tablename__ = "design"
+    __table_args__ = (
+        UniqueConstraint("item_id", "version"),
+        CheckConstraint(
+            "status IN ('received','working','sent','revision','confirmed','fixed','stopped')",
+            name="status",
+        ),
+        CheckConstraint("source IN ('inhouse','outsource','customer')", name="source"),
+        CheckConstraint("fee_billing IN ('separate','included','free')", name="fee_billing"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    quote_line_id: Mapped[int | None] = mapped_column(
+        ForeignKey("quote_line.id", use_alter=True, name="fk_design_quote_line_id_quote_line")
+    )
+    status: Mapped[str] = mapped_column(Text, default="received")
+    source: Mapped[str] = mapped_column(Text, default="inhouse")
+    due_date: Mapped[date | None] = mapped_column(Date)  # 고객 희망 납기 (컨펌 대기 경고 기준)
+    # 인쇄 사양
+    print_method: Mapped[str | None] = mapped_column(Text)
+    front_colors: Mapped[int | None] = mapped_column(Integer)
+    front_spot: Mapped[int | None] = mapped_column(Integer)
+    back_colors: Mapped[int | None] = mapped_column(Integer)
+    back_spot: Mapped[int | None] = mapped_column(Integer)
+    spot_numbers: Mapped[str | None] = mapped_column(Text)  # 별색 번호
+    finishing: Mapped[str | None] = mapped_column(Text)  # 후가공 위치 (박·형압·코팅)
+    change_summary: Mapped[str | None] = mapped_column(Text)  # 이전 버전 대비 바뀐 내용
+    # 담당·비용
+    designer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    design_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    fee_billing: Mapped[str] = mapped_column(Text, default="separate")  # 미결 20·22
+    # 컨펌 (인쇄 사고 시 근거: 일시·컨펌자·시안 파일을 고정 보관)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by_name: Mapped[str | None] = mapped_column(Text)  # 고객 담당자
+    confirmed_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
+    fixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    item: Mapped[Item] = relationship(lazy="joined")
+    proofs: Mapped[list[DesignProof]] = relationship(
+        cascade="all, delete-orphan", order_by="DesignProof.round", lazy="selectin"
+    )
+
+
+class DesignProof(IdMixin, AuditMixin, Base):
+    """교정 이력: 회차, 발송일, 회신일, 수정 내용, 컨펌자."""
+
+    __tablename__ = "design_proof"
+    __table_args__ = (
+        UniqueConstraint("design_id", "round"),
+        CheckConstraint("result IS NULL OR result IN ('revision','confirmed')", name="result"),
+    )
+
+    design_id: Mapped[int] = mapped_column(ForeignKey("design.id"), index=True)
+    round: Mapped[int] = mapped_column(Integer)
+    sent_on: Mapped[date] = mapped_column(Date)
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))  # 시안
+    replied_on: Mapped[date | None] = mapped_column(Date)
+    result: Mapped[str | None] = mapped_column(Text)
+    changes: Mapped[str | None] = mapped_column(Text)  # 수정 요청 내용
+    replied_by: Mapped[str | None] = mapped_column(Text)  # 고객 담당자
+
+
+# ---------------------------------------------------------------- 수주 (7·13.3)
+
+
+class SalesOrder(IdMixin, AuditMixin, VersionMixin, Base):
+    __tablename__ = "sales_order"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','confirmed','cancelled')", name="status"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)  # SO-날짜-일련 (미결 28)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    quote_id: Mapped[int | None] = mapped_column(ForeignKey("quote.id"))
+    order_date: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    customer_po: Mapped[str | None] = mapped_column(Text)  # 고객 발주 번호
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    overrun_reason: Mapped[str | None] = mapped_column(Text)  # 초과 생산 경고 무시 사유
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship(lazy="joined")
+    quote: Mapped[Quote | None] = relationship(lazy="joined")
+    lines: Mapped[list[SalesOrderLine]] = relationship(
+        cascade="all, delete-orphan", order_by="SalesOrderLine.seq", lazy="selectin"
+    )
+
+
+class SalesOrderLine(IdMixin, AuditMixin, Base):
+    """수주 라인 (7.2). BOM 종속 속지는 parent_line_id로 상위 라인에 붙는다 (13.3 ⑤)."""
+
+    __tablename__ = "sales_order_line"
+    __table_args__ = (
+        CheckConstraint("demand_kind IN ('order','bom')", name="demand_kind"),
+        CheckConstraint("supply IS NULL OR supply IN ('same_sheet','buy','make')", name="supply"),
+        CheckConstraint(
+            "status IN ('registered','confirmed','preparing','ready','producing',"
+            "'produced','shipped','cancelled')",
+            name="status",
+        ),
+    )
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("sales_order.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    demand_kind: Mapped[str] = mapped_column(Text, default="order")
+    parent_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_line.id"))
+    qty: Mapped[Decimal] = mapped_column(QTY)
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    due_date: Mapped[date | None] = mapped_column(Date)
+    layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"))
+    design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"))
+    supply: Mapped[str | None] = mapped_column(Text)  # 구성품 조달: 같은 판 / 구매 / 별도 생산
+    quote_tier_id: Mapped[int | None] = mapped_column(ForeignKey("quote_tier.id"))
+    status: Mapped[str] = mapped_column(Text, default="registered")
+    on_hold: Mapped[bool] = mapped_column(Boolean, default=False)  # 수주 후 디자인 변경 (7.8)
+    hold_reason: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    item: Mapped[Item] = relationship(lazy="joined")
+    layout: Mapped[Layout | None] = relationship(lazy="joined")
+    design: Mapped[Design | None] = relationship(lazy="joined")
+
+
+__all__ = [
+    "Design",
+    "DesignProof",
+    "Quote",
+    "QuoteLine",
+    "QuoteTier",
+    "SalesOrder",
+    "SalesOrderLine",
+]

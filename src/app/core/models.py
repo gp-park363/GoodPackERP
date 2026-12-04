@@ -7,6 +7,7 @@ from app.core import audit, files, notify, numbering, setting, units
 from app.core.auth import models as auth_models
 from app.core.db import Base
 from app.domain.masterdata import models as masterdata_models
+from app.domain.sales import models as sales_models
 
 __all__ = [
     "Base",
@@ -16,6 +17,7 @@ __all__ = [
     "masterdata_models",
     "notify",
     "numbering",
+    "sales_models",
     "setting",
     "units",
 ]

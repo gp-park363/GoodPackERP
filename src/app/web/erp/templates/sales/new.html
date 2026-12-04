@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+{% block form %}
+  {% from "masters/_macros.html" import field_input, errors_notice %}
+  <form class="form" method="post" action="{{ action }}">
+    <p class="text-sub">{{ desc }}</p>
+    {{ errors_notice(errors) }}
+    <div class="form-grid">
+      {% for f in fields %}{{ field_input(f, values, errors, options) }}{% endfor %}
+    </div>
+    <div><button class="btn btn-primary" type="submit">만들기</button></div>
+  </form>
+{% endblock %}
+</section>
+{% endblock %}
