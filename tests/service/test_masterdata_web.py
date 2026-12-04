@@ -1,0 +1,217 @@
+"""기준정보 화면: 모든 화면이 열리고, 등록·수정·엑셀 일괄 등록이 된다.
+
+앱의 DB 세션을 테스트 트랜잭션으로 바꿔 끼워, 끝나면 모두 되돌린다.
+"""
+
+import io
+import json
+import re
+from collections.abc import Callable, Iterator, Sequence
+
+import pytest
+from fastapi.testclient import TestClient
+from openpyxl import Workbook, load_workbook
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import app.core.models
+from app.core.auth.models import AppUser
+from app.core.db import get_db
+from app.domain.masterdata.demo import seed_demo
+from app.domain.masterdata.models import Customer, Item, Layout
+from app.web.erp.main import app
+from app.web.erp.masters.specs import SPECS
+from tests.service.test_auth import csrf_of, login
+
+pytestmark = pytest.mark.db
+
+
+@pytest.fixture
+def client(make_user: Callable[..., AppUser], db: Session, storage) -> Iterator[TestClient]:
+    seed_demo(db)
+
+    def override() -> Iterator[Session]:
+        sp = db.begin_nested()  # 요청마다 savepoint: 오류면 그 요청만 되돌린다
+        try:
+            yield db
+            if sp.is_active:
+                sp.commit()
+        except Exception:
+            if sp.is_active:
+                sp.rollback()
+            raise
+
+    c = TestClient(app)
+    login(c, make_user(roles=("sysadmin",)))  # 로그인 세션은 커밋돼야 미들웨어가 읽는다
+    c.headers["X-CSRF-Token"] = csrf_of(c.get("/").text)
+    app.dependency_overrides[get_db] = override
+    yield c
+    app.dependency_overrides.pop(get_db, None)
+
+
+def ok(c: TestClient, url: str) -> str:
+    r = c.get(url)
+    assert r.status_code == 200, f"{url}: {r.status_code} {r.text[:300]}"
+    return r.text
+
+
+def test_every_screen_opens(client: TestClient, db: Session) -> None:
+    home = ok(client, "/")  # 샘플 대시보드 (home_sample.py)
+    assert "통합 경영 운영" in home and "샘플 데이터" in home and "SO-20261126-001" in home
+    status = ok(client, "/status")
+    assert "분류별 품목" in status and "확인이 필요해요" in status
+    ok(client, "/demo")
+    assert "I0105005100" in ok(client, "/todo")  # 확인 대기 품목
+    found = ok(client, "/search?q=0105")
+    assert "F0105CB002300" in found and "L0105001201" in found
+    crumbs = ok(client, "/masterdata/items?category=F")
+    assert 'aria-current="page"' in crumbs  # 왼쪽 메뉴 '품목' 선택 표시
+    ok(client, "/masterdata")
+    ok(client, "/masterdata/import")
+    for key, spec in SPECS.items():
+        ok(client, f"/masterdata/{key}/import")
+        assert client.get(f"/masterdata/{key}/import/template.xlsx").status_code == 200
+        if spec.screens:
+            listing = ok(client, f"/masterdata/{key}")
+            ok(client, f"/masterdata/{key}/new")
+            first = re.search(rf'href="(/masterdata/{key}/(?!new|import)[^"]+)"', listing)
+            if first:  # 수정 화면 (데모 데이터가 있는 기준정보)
+                ok(client, first.group(1))
+            else:
+                assert key == "equipment", f"{key}: 데모 데이터가 없어요"
+    ok(
+        client,
+        "/masterdata/customers/0105".replace(
+            "0105", str(db.scalar(select(Customer.id).where(Customer.code == "0105")))
+        ),
+    )
+    for c in "FIPSRA":
+        ok(client, f"/masterdata/items/new?category={c}")
+    page = ok(client, "/masterdata/items?q=GP-0105")  # 현행 품번 검색
+    assert "F0105CB002300" in page
+    box = db.scalar(select(Item).where(Item.code == "F0105CB002300"))
+    assert box is not None
+    for tab in ("basic", "bom", "routing", "history"):
+        ok(client, f"/masterdata/items/{box.id}?tab={tab}")
+    part = client.get(
+        f"/masterdata/items/{box.id}?tab=bom", headers={"HX-Request": "true", "HX-Target": "tab"}
+    )
+    assert "I0105005100" in part.text and "<html" not in part.text
+    lay = db.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    assert lay is not None
+    page = ok(client, f"/masterdata/layouts/{lay.id}")
+    assert "90.9" in page and "75.0%" in page
+    ok(client, "/masterdata/layouts")
+    ok(client, "/masterdata/layouts/new")
+
+
+def test_create_customer_by_form(client: TestClient, db: Session) -> None:
+    r = client.post(
+        "/masterdata/customers/new", data={"name": "새 고객", "code": ""}, follow_redirects=False
+    )
+    assert r.status_code == 303 and "msg=created" in r.headers["location"]
+    created = db.scalar(select(Customer).where(Customer.name == "새 고객"))
+    assert created is not None and created.code == "0106"  # 0105 다음
+    page = client.get(r.headers["location"]).text
+    assert 'id="flash"' in page and "등록했어요" in page
+
+
+def test_form_errors_are_shown(client: TestClient) -> None:
+    r = client.post("/masterdata/customers/new", data={"name": ""})
+    assert r.status_code == 422 and "넣어 주세요" in r.text
+
+
+def test_item_create_warns_duplicate_then_allows(client: TestClient, db: Session) -> None:
+    data = {
+        "category": "F",
+        "name": "같은 치수 박스",
+        "customer_id": "0105",
+        "structure": "CB",
+        "length": "150",
+        "width": "100",
+        "height": "120",
+    }
+    r = client.post("/masterdata/items/new", data=data, follow_redirects=False)
+    assert r.status_code == 409 and "비슷한 품목" in r.text
+    r = client.post(
+        "/masterdata/items/new", data={**data, "allow_duplicate": "on"}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    assert db.scalar(select(Item).where(Item.name == "같은 치수 박스")) is not None
+
+
+def test_business_error_becomes_toast(client: TestClient, db: Session) -> None:
+    insert = db.scalar(select(Item).where(Item.code == "I0105005100"))
+    assert insert is not None
+    r = client.post(
+        f"/masterdata/items/{insert.id}/routing",
+        data={"seq": "500", "process_code": "OP02"},
+        headers={"HX-Request": "true", "HX-Target": "tab"},
+    )
+    assert r.status_code == 422 and r.headers["HX-Reswap"] == "none"
+    assert "세부 공정" in json.loads(r.headers["HX-Trigger"])["toast"]["message"]
+
+
+def test_layout_line_up_change_recalculates(client: TestClient, db: Session) -> None:
+    lay = db.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    assert lay is not None
+    line = lay.lines[1]
+    r = client.post(
+        f"/masterdata/layouts/{lay.id}/lines/{line.id}",
+        data={"up": "2"},
+        headers={"HX-Request": "true", "HX-Target": "layout-body"},
+    )
+    assert r.status_code == 200 and "<html" not in r.text
+    db.refresh(lay)
+    assert lay.total_up == 4
+
+
+def _xlsx(rows: Sequence[Sequence[object]]) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    for row in rows:
+        ws.append(list(row))  # pyright: ignore[reportArgumentType]
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_excel_import_validates_then_registers(client: TestClient, db: Session) -> None:
+    tpl = load_workbook(
+        io.BytesIO(client.get("/masterdata/customers/import/template.xlsx").content)
+    )
+    header = [c.value for c in tpl.worksheets[0][1]]
+    name_col = next(i for i, h in enumerate(header) if str(h).startswith("고객명"))
+
+    code_col = next(i for i, h in enumerate(header) if str(h).startswith("고객 코드"))
+
+    def row(name: str, code: str | None = None) -> list[object]:
+        r: list[object] = [None] * len(header)
+        r[name_col], r[code_col] = name, code
+        return r
+
+    bad = _xlsx([header, row("엑셀 고객 1"), row("엑셀 고객 X", code="12AB")])
+    r = client.post("/masterdata/customers/import", files={"upload": ("c.xlsx", bad)})
+    assert r.status_code == 200 and "오류가 있으면" in r.text
+    assert db.scalar(select(Customer).where(Customer.name == "엑셀 고객 1")) is None
+
+    good = _xlsx([header, row("엑셀 고객 1"), row("엑셀 고객 2")])
+    r = client.post("/masterdata/customers/import", files={"upload": ("c.xlsx", good)})
+    assert "2행 등록하기" in r.text
+    assert db.scalar(select(Customer).where(Customer.name == "엑셀 고객 1")) is None  # 검증만
+    file_id = re.search(r'name="file_id" value="(\d+)"', r.text)
+    assert file_id
+    r = client.post("/masterdata/customers/import/confirm", data={"file_id": file_id.group(1)})
+    assert r.status_code == 200 and "등록 완료" in r.text
+    assert db.scalar(select(Customer).where(Customer.name == "엑셀 고객 2")) is not None
+
+
+def test_view_only_user_cannot_edit(client: TestClient, make_user: Callable[..., AppUser]) -> None:
+    viewer = TestClient(app)
+    app.dependency_overrides.pop(get_db, None)
+    login(viewer, make_user(roles=("design",)))  # 디자인: 조회만 (4.8 안)
+    page = viewer.get("/masterdata/customers")
+    assert page.status_code == 200 and "새로 등록" not in page.text
+    assert viewer.get("/masterdata/customers/new").status_code == 403
+    assert viewer.get("/masterdata/process-rates").status_code == 403  # 단가는 data.price

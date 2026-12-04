@@ -1,0 +1,20 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# 환경·런타임
+.env
+var/
+.pytest_cache/
+.ruff_cache/
+test-results/
+
+# 기획 자료 원본 (용량이 커서 저장소에 넣지 않는다)
+plan/*.pdf

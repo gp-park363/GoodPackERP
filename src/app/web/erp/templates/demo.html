@@ -1,0 +1,26 @@
+{% extends "layout.html" %}
+{# 부분 렌더링(block만)에서도 쓰이도록 import는 block 안에 둔다 #}
+{% block content %}
+{% from "components/button.html" import button %}
+{% from "components/status_chip.html" import status_chip %}
+<section class="card">
+  <h2 class="card-title">개발 환경이 준비됐어요</h2>
+  <p class="text-sub">FastAPI + PostgreSQL + HTMX. 아래 버튼으로 부분 렌더링과 토스트를 확인할 수 있어요.</p>
+  <div class="row gap-8 mt-16">
+    {{ status_chip("확정", "blue") }} {{ status_chip("입고 완료", "green") }}
+    {{ status_chip("확약", "yellow") }} {{ status_chip("확약일 지남", "red") }}
+    {{ status_chip("회신 대기") }}
+  </div>
+  <div class="row gap-8 mt-16">
+    {% block toast_demo %}
+    {% from "components/button.html" import button %}
+    <div id="toast-demo">
+      {{ button("저장하기", hx_post="/demo/toast", hx_target="#toast-demo", hx_swap="outerHTML") }}
+    </div>
+    {% endblock %}
+    {{ button("확정하기(오류 예시)", variant="weak", hx_post="/demo/error") }}
+    {{ button("취소", variant="secondary") }}
+  </div>
+  <p class="stat mt-16">1,900<span class="stat-unit">개</span></p>
+</section>
+{% endblock %}

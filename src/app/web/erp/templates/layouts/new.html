@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+{% block form %}
+  {% from "masters/_macros.html" import field_input, errors_notice %}
+  <form class="form" method="post" action="/masterdata/layouts/new">
+    <p class="text-sub">만든 뒤 품목과 UP을 넣으면 면적·사용률·배부 비율을 계산해요. 코드는 고객별로 자동으로 매겨요.</p>
+    {{ errors_notice(errors) }}
+    <div class="form-grid">
+      {% for f in fields %}{{ field_input(f, values, errors, options) }}{% endfor %}
+    </div>
+    <div><button class="btn btn-primary" type="submit">만들기</button></div>
+  </form>
+{% endblock %}
+</section>
+{% endblock %}

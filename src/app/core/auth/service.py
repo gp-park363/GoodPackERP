@@ -1,0 +1,250 @@
+"""로그인·세션·사용자 서비스."""
+
+import hashlib
+import secrets
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Literal
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app.core import audit, clock
+from app.core import setting as settings_store
+from app.core.auth import permissions
+from app.core.auth.models import AppUser, Role, RolePermission, UserRole, UserSession
+from app.core.context import Actor, acting_as
+from app.core.errors import BusinessError
+
+AppName = Literal["erp", "portal"]
+APP_USER_KIND: dict[str, str] = {"erp": "internal", "portal": "partner"}
+MIN_PASSWORD_LENGTH = 8
+LAST_SEEN_THROTTLE = timedelta(minutes=1)
+
+_hasher = PasswordHasher()
+_DUMMY_HASH = _hasher.hash("timing-equalizer")
+
+# ------------------------------------------------------------ 세션 관련 설정 (가정값)
+
+ERP_IDLE_MINUTES = settings_store.define(
+    "auth.erp_idle_minutes", int, 480, "내부 ERP 세션 유휴 만료(분)", "가정값"
+)
+PORTAL_IDLE_MINUTES = settings_store.define(
+    "auth.portal_idle_minutes", int, 60, "포털 세션 유휴 만료(분)", "가정값"
+)
+SESSION_MAX_HOURS = settings_store.define(
+    "auth.session_max_hours", int, 12, "세션 최대 유지(시간), 넘으면 다시 로그인", "가정값"
+)
+
+
+class LoginError(BusinessError):
+    status_code = 401
+
+
+class ForbiddenError(BusinessError):
+    status_code = 403
+
+    def __init__(
+        self, message: str = "이 기능을 쓸 권한이 없어요.", hint: str | None = None
+    ) -> None:
+        super().__init__(message, hint or "필요하면 시스템 관리자에게 권한을 요청해 주세요.")
+
+
+@dataclass(frozen=True)
+class AuthInfo:
+    """요청마다 세션에서 읽은 로그인 정보."""
+
+    session_id: int
+    user_id: int
+    login: str
+    name: str
+    kind: str
+    partner_id: int | None
+    permissions: frozenset[str]
+    csrf_token: str
+
+    def can(self, code: str) -> bool:
+        return permissions.has(self.permissions, code)
+
+
+# ------------------------------------------------------------ 비밀번호
+
+
+def hash_password(password: str) -> str:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise BusinessError(f"비밀번호는 {MIN_PASSWORD_LENGTH}자 이상이어야 해요.")
+    return _hasher.hash(password)
+
+
+def _verify(hash_: str, password: str) -> bool:
+    try:
+        return _hasher.verify(hash_, password)
+    except VerificationError, InvalidHashError:
+        return False
+
+
+# ------------------------------------------------------------ 사용자
+
+
+def create_user(
+    db: Session,
+    login: str,
+    name: str,
+    password: str,
+    *,
+    kind: Literal["internal", "partner"] = "internal",
+    partner_id: int | None = None,
+    roles: list[str] | tuple[str, ...] = (),
+) -> AppUser:
+    login = login.strip().lower()
+    if db.scalar(select(AppUser.id).where(AppUser.login == login)):
+        raise BusinessError(f"이미 있는 아이디예요: {login}")
+    user = AppUser(
+        login=login,
+        name=name,
+        kind=kind,
+        partner_id=partner_id,
+        password_hash=hash_password(password),
+    )
+    db.add(user)
+    db.flush()
+    for code in roles:
+        role = db.get(Role, code)
+        if role is None:
+            raise BusinessError(f"없는 역할이에요: {code}")
+        if role.scope != ("erp" if kind == "internal" else "portal"):
+            raise BusinessError(f"{role.name} 역할은 이 사용자에게 줄 수 없어요.")
+        user.roles.append(UserRole(user_id=user.id, role_code=code))
+    db.flush()
+    return user
+
+
+def user_permissions(db: Session, user_id: int) -> frozenset[str]:
+    rows = db.scalars(
+        select(RolePermission.permission)
+        .join(UserRole, UserRole.role_code == RolePermission.role_code)
+        .join(Role, Role.code == UserRole.role_code)
+        .where(UserRole.user_id == user_id, Role.is_active.is_(True))
+    )
+    return frozenset(rows)
+
+
+# ------------------------------------------------------------ 로그인
+
+
+def authenticate(db: Session, login: str, password: str, app: AppName, ip: str | None) -> AppUser:
+    """실패하면 LoginError.
+
+    실패 횟수·잠금 상태는 예외 전에 세션에 반영하므로, 호출한 쪽이 예외를 잡고 커밋한다.
+    """
+    generic = LoginError("아이디 또는 비밀번호가 맞지 않아요.", "다시 확인해 주세요.")
+    user = db.scalar(select(AppUser).where(AppUser.login == login.strip().lower()))
+    if user is None:
+        _verify(_DUMMY_HASH, password)  # 응답 시간으로 아이디 존재 여부를 알 수 없게
+        raise generic
+    now = clock.now()
+    with acting_as(Actor(user_id=user.id, partner_id=user.partner_id, ip=ip)):
+        if user.locked_until and user.locked_until > now:
+            minutes = int((user.locked_until - now).total_seconds() // 60) + 1
+            raise LoginError(
+                "로그인 실패가 많아 잠시 잠겼어요.",
+                f"{minutes}분 뒤 다시 시도하거나 담당자에게 문의해 주세요.",
+            )
+        if not _verify(user.password_hash, password):
+            user.failed_login_count += 1
+            if app == "portal":  # 로그인 실패 잠금은 외부에 노출되는 포털에만 (개발 계획 5장)
+                limit = settings_store.get(db, settings_store.PORTAL_LOGIN_MAX_FAILURES)
+                if user.failed_login_count >= limit:
+                    minutes = settings_store.get(db, settings_store.PORTAL_LOCK_MINUTES)
+                    user.locked_until = now + timedelta(minutes=minutes)
+                    user.failed_login_count = 0
+            audit.record(db, "login_failed", "app_user", user.id, summary=app)
+            raise generic
+        if not user.is_active or user.kind != APP_USER_KIND[app]:
+            audit.record(db, "login_denied", "app_user", user.id, summary=app)
+            raise generic
+        if _hasher.check_needs_rehash(user.password_hash):
+            user.password_hash = _hasher.hash(password)
+        user.failed_login_count = 0
+        user.locked_until = None
+        user.last_login_at = now
+        audit.record(db, "login", "app_user", user.id, summary=app)
+    return user
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_session(
+    db: Session, user: AppUser, app: AppName, ip: str | None, user_agent: str | None
+) -> str:
+    """새 세션을 만들고 쿠키에 넣을 토큰을 돌려준다 (로그인마다 새 토큰: 세션 고정 방지)."""
+    token = secrets.token_urlsafe(32)
+    now = clock.now()
+    max_hours = settings_store.get(db, SESSION_MAX_HOURS)
+    db.add(
+        UserSession(
+            token_hash=_hash_token(token),
+            user_id=user.id,
+            app=app,
+            csrf_token=secrets.token_urlsafe(32),
+            last_seen_at=now,
+            expires_at=now + timedelta(hours=max_hours),
+            ip=ip,
+            user_agent=(user_agent or "")[:300],
+        )
+    )
+    return token
+
+
+def load_session(db: Session, token: str, app: AppName) -> AuthInfo | None:
+    """쿠키 토큰으로 세션을 읽는다. 만료·폐기·비활성 사용자면 None."""
+    row = db.execute(
+        select(UserSession, AppUser)
+        .join(AppUser, AppUser.id == UserSession.user_id)
+        .where(UserSession.token_hash == _hash_token(token), UserSession.app == app)
+    ).first()
+    if row is None:
+        return None
+    sess, user = row
+    now = clock.now()
+    idle = settings_store.get(db, ERP_IDLE_MINUTES if app == "erp" else PORTAL_IDLE_MINUTES)
+    if (
+        sess.revoked_at is not None
+        or sess.expires_at <= now
+        or sess.last_seen_at + timedelta(minutes=idle) <= now
+        or not user.is_active
+    ):
+        return None
+    if now - sess.last_seen_at > LAST_SEEN_THROTTLE:
+        sess.last_seen_at = now
+    return AuthInfo(
+        session_id=sess.id,
+        user_id=user.id,
+        login=user.login,
+        name=user.name,
+        kind=user.kind,
+        partner_id=user.partner_id,
+        permissions=user_permissions(db, user.id),
+        csrf_token=sess.csrf_token,
+    )
+
+
+def revoke_session(db: Session, session_id: int) -> None:
+    db.execute(
+        update(UserSession)
+        .where(UserSession.id == session_id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=func.now())
+    )
+
+
+def revoke_user_sessions(db: Session, user_id: int) -> None:
+    """비밀번호 변경·사용자 비활성화 시 모든 세션을 끊는다."""
+    db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=func.now())
+    )

@@ -1,0 +1,43 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
+{% block page_actions %}
+{% if can_edit %}
+<a class="btn btn-secondary" href="/masterdata/{{ spec.key }}/import">엑셀 일괄 등록</a>
+<a class="btn btn-primary" href="/masterdata/{{ spec.key }}/new">새로 등록</a>
+{% endif %}
+{% endblock %}
+{% block page_desc %}{% if spec.description %}<p class="page-desc">{{ spec.description }}</p>{% endif %}{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/masterdata/{{ spec.key }}" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·이름 검색" aria-label="검색">
+    {% if spec.has_active %}<label class="check"><input type="checkbox" name="inactive" value="true"{% if inactive %} checked{% endif %}> 사용 안 함 포함</label>{% endif %}
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "masters/_macros.html" import pager %}
+    <p class="text-sub">{{ total | num }}건</p>
+    {% if rows %}
+    <table class="table mt-16">
+      <thead><tr>{% for f in spec.list_fields %}<th{% if f.kind in ("int", "decimal", "percent") %} class="num"{% endif %}>{{ f.label }}</th>{% endfor %}{% if spec.has_active %}<th>상태</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr{% if not r.active %} class="is-off"{% endif %}>
+          {% for cell in r.cells %}
+          {% set f = spec.list_fields[loop.index0] %}
+          <td{% if f.kind in ("int", "decimal", "percent") %} class="num"{% endif %}>{% if loop.first %}<a href="/masterdata/{{ spec.key }}/{{ r.ident }}">{{ cell or "—" }}</a>{% else %}{{ cell }}{% endif %}</td>
+          {% endfor %}
+          {% if spec.has_active %}<td>{% if r.active %}<span class="chip chip-green">사용</span>{% else %}<span class="chip chip-grey">사용 안 함</span>{% endif %}</td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ pager(page, pages, "/masterdata/" ~ spec.key) }}
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "찾는 항목이 없어요" if q else "아직 등록한 항목이 없어요" }}</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

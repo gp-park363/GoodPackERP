@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "components/icon.html" import icon %}
+{% block body_class %}layout-erp{% endblock %}
+{% block body %}
+{% set todo = todo_count(request) if auth else 0 %}
+{% set current = active_nav(request) %}
+<div class="erp-shell" x-data="{ navOpen: localStorage.getItem('gp-nav') !== 'closed' }"
+  :class="{ 'nav-closed': !navOpen }">
+  <header class="erp-topbar">
+    <div class="topbar-left">
+      <button class="icon-btn" type="button" aria-label="메뉴 접기·펴기"
+        @click="navOpen = !navOpen; localStorage.setItem('gp-nav', navOpen ? 'open' : 'closed')">{{ icon("menu", 20) }}</button>
+      <a class="erp-brand" href="/" aria-label="좋은상자 ERP 홈">
+        <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="102" height="32">
+        <span class="brand-tag">ERP</span>
+      </a>
+    </div>
+    <form class="global-search" action="/search" method="get" role="search">
+      {{ icon("search", 18) }}
+      <input id="global-search" type="search" name="q" value="{{ search_q | default('') }}"
+        placeholder="품목코드, 현행 품번, 고객, 합판 구성 검색…" aria-label="통합 검색" autocomplete="off">
+      <kbd>Ctrl K</kbd>
+    </form>
+    <div class="topbar-right">
+      {% if auth %}
+      <a class="icon-btn" href="/todo" aria-label="확인할 일 {{ todo }}건">{{ icon("bell", 20) }}{% if todo %}<span class="dot" aria-hidden="true"></span>{% endif %}</a>
+      <a class="icon-btn" href="/masterdata" aria-label="도움말: 기준정보 전체">{{ icon("help", 20) }}</a>
+      <div class="user-menu" x-data="{ open: false }" @click.outside="open = false">
+        <button class="user-chip" type="button" @click="open = !open" :aria-expanded="open">
+          <span class="avatar" aria-hidden="true">{{ auth.name[:2] }}</span>
+          <span class="user-text"><strong>{{ auth.name }}</strong><small>{{ auth.login }}</small></span>
+        </button>
+        <div class="menu-pop" x-show="open" x-cloak>
+          <form method="post" action="/logout"><button class="menu-item" type="submit">로그아웃</button></form>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </header>
+
+  <aside class="erp-nav" aria-label="메뉴">
+    <nav>
+      {% for section, groups in nav(request) %}
+      <p class="nav-section">{{ section.label }}</p>
+      {% for g in groups %}
+        {% if g.href %}
+        <a class="nav-link{% if current and current[0].label == g.label %} is-active{% endif %}" href="{{ g.href }}">
+          {{ icon(g.icon) }}<span>{{ g.label }}</span>
+          {% if g.href == "/todo" and todo %}<span class="nav-badge">{{ todo }}</span>{% endif %}
+        </a>
+        {% elif not g.ready %}
+        <span class="nav-link is-disabled" title="{{ g.milestone }} 설명회 예정">{{ icon(g.icon) }}<span>{{ g.label }}</span><small class="nav-soon">{{ g.milestone }}</small></span>
+        {% else %}
+        {% set open_ = current and current[0].label == g.label %}
+        <div class="nav-group" x-data="{ open: {{ 'true' if open_ or loop.first else 'false' }} }">
+          <button class="nav-link" type="button" @click="open = !open" :aria-expanded="open">
+            {{ icon(g.icon) }}<span>{{ g.label }}</span>{{ icon("chevron", 16, "nav-chevron") }}
+          </button>
+          <div class="nav-sub" x-show="open">
+            {% for i in g.items %}
+            <a href="{{ i.href }}"{% if current and current[1] and current[1].href == i.href %} class="is-active" aria-current="page"{% endif %}>{{ i.label }}</a>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+      {% endfor %}
+      {% endfor %}
+    </nav>
+    <div class="nav-foot">
+      <div class="between"><span>오늘</span><strong>{{ today_label() }}</strong></div>
+      <div class="between"><span>접속 서버</span><span class="chip chip-green">{{ env_label }}</span></div>
+    </div>
+  </aside>
+
+  <div class="erp-main">
+    <header class="page-head">
+      <div class="between">
+        <nav class="crumbs" aria-label="현재 위치">
+          {% for label, href in breadcrumbs(request, page_title) %}
+            {% if href and not loop.last %}<a href="{{ href }}">{{ label }}</a>{% else %}<span>{{ label }}</span>{% endif %}
+            {% if not loop.last %}<span class="crumb-sep" aria-hidden="true">›</span>{% endif %}
+          {% endfor %}
+        </nav>
+        <div class="page-meta">{% block page_meta %}{% endblock %}</div>
+      </div>
+      <div class="between page-title-row">
+        <div class="row gap-12">
+          <h1 class="page-title">{{ page_title }}</h1>
+          {% block page_status %}{% endblock %}
+        </div>
+        <div class="row gap-8 page-actions">{% block page_actions %}{% endblock %}</div>
+      </div>
+      {% block page_desc %}{% endblock %}
+      {% block page_tabs %}{% endblock %}
+    </header>
+    <main id="content" class="erp-content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% endblock %}

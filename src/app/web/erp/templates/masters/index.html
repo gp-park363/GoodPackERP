@@ -1,0 +1,19 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">품목·합판</h2>
+  <div class="tile-grid">
+    <a class="tile" href="/masterdata/items"><strong>품목</strong><span class="text-sub">완제품·구성품·원지·원단·부자재·부속품, BOM·라우팅</span></a>
+    <a class="tile" href="/masterdata/layouts"><strong>합판 구성</strong><span class="text-sub">시트 하나에 여러 품목, 사용률·배부 비율</span></a>
+    <a class="tile" href="/masterdata/import"><strong>엑셀 일괄 등록</strong><span class="text-sub">양식 내려받기 → 검증 → 등록</span></a>
+  </div>
+</section>
+<section class="card">
+  <h2 class="card-title">기준 정보</h2>
+  <div class="tile-grid">
+    {% for s in specs if can(request, s.view_perm) %}
+    <a class="tile" href="/masterdata/{{ s.key }}"><strong>{{ s.title }}</strong>{% if s.description %}<span class="text-sub">{{ s.description }}</span>{% endif %}</a>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

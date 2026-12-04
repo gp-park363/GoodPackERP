@@ -1,0 +1,60 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
+{% block page_actions %}
+{% if can_edit %}
+<a class="btn btn-secondary" href="/masterdata/import">엑셀 일괄 등록</a>
+<a class="btn btn-primary" href="/masterdata/items/new?category={{ category or 'F' }}">새 품목</a>
+{% endif %}
+{% endblock %}
+{% block page_desc %}<p class="page-desc">현행 품번으로도 찾을 수 있어요. '미완'은 필수 칸이 비어 있는 품목이에요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/masterdata/items" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <div class="seg" role="radiogroup" aria-label="분류">
+      <label><input type="radio" name="category" value=""{% if not category %} checked{% endif %}><span>전체</span></label>
+      {% for c, label in categories.items() %}
+      <label><input type="radio" name="category" value="{{ c }}"{% if category == c %} checked{% endif %}><span>{{ label }}</span></label>
+      {% endfor %}
+    </div>
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·이름·현행 품번" aria-label="검색">
+    <select class="input" name="status" aria-label="상태" style="min-width:0">
+      <option value="">상태 전체</option>
+      {% for s, label in rules.ITEM_STATUS.items() %}<option value="{{ s }}"{% if status == s %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <label class="check"><input type="checkbox" name="incomplete" value="true"{% if incomplete %} checked{% endif %}> 미완만</label>
+    <label class="check"><input type="checkbox" name="inactive" value="true"{% if inactive %} checked{% endif %}> 사용 안 함 포함</label>
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "masters/_macros.html" import pager %}
+    <p class="text-sub">{{ total | num }}건</p>
+    {% if items %}
+    <table class="table mt-16">
+      <thead><tr><th>품목코드</th><th>품목명</th><th>분류</th><th>고객</th><th>현행 품번</th><th>단위</th><th>상태</th></tr></thead>
+      <tbody>
+      {% for it in items %}
+        <tr{% if not it.is_active %} class="is-off"{% endif %}>
+          <td class="text-code"><a href="/masterdata/items/{{ it.id }}">{{ it.code }}</a></td>
+          <td>{{ it.name }}</td>
+          <td>{{ categories[it.category] }}</td>
+          <td>{{ it.customer.name if it.customer else "" }}</td>
+          <td class="text-code">{{ it.legacy_code or "" }}</td>
+          <td>{{ it.base_unit }}</td>
+          <td><div class="row gap-8">
+            {% if it.status == "confirmed" %}<span class="chip chip-green">확인</span>{% else %}<span class="chip chip-blue">작성</span>{% endif %}
+            {% if it.is_incomplete %}<span class="chip chip-orange" title="{{ it.missing_fields or '' }}">미완</span>{% endif %}
+            {% if not it.is_active %}<span class="chip chip-grey">사용 안 함</span>{% endif %}
+          </div></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ pager(page, pages, "/masterdata/items") }}
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "찾는 품목이 없어요" if q else "아직 등록한 품목이 없어요" }}</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

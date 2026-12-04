@@ -1,0 +1,100 @@
+{% extends "layout.html" %}
+{% block page_status %}{% include "layouts/_status.html" %}{% endblock %}
+{% block page_meta %}{% if lay.confirmed_at %}확정 {{ lay.confirmed_at | dt }}{% endif %}{% endblock %}
+{% block page_actions %}
+  {% if lay.status == "pending" and can_confirm %}
+  <form class="row gap-8" method="post" action="/masterdata/layouts/{{ lay.id }}/reject">
+    <input class="input" name="reason" placeholder="반려 사유" aria-label="반려 사유">
+    <button class="btn btn-secondary" type="submit">반려</button>
+  </form>
+  <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm"><button class="btn btn-primary" type="submit">확정</button></form>
+  {% endif %}
+  {% if lay.status == "confirmed" and can_confirm %}
+  <form method="post" action="/masterdata/layouts/{{ lay.id }}/stop" hx-confirm="중지하면 새 작업에 쓸 수 없어요."><button class="btn btn-secondary" type="submit">중지</button></form>
+  {% endif %}
+  {% if lay.status in ("confirmed", "stopped") and can_edit %}
+  <form method="post" action="/masterdata/layouts/{{ lay.id }}/new-version"><button class="btn btn-weak" type="submit">새 버전 만들기</button></form>
+  {% endif %}
+  {% if lay.status == "draft" and can_edit %}
+  <form method="post" action="/masterdata/layouts/{{ lay.id }}/submit"><button class="btn btn-primary" type="submit">생산 확인 요청</button></form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}
+<p class="page-desc">
+  <span class="text-code">{{ lay.code }}</span><span>버전 {{ lay.layout_version }}</span>
+  <span class="chip chip-grey">{{ rules.LAYOUT_TYPE[lay.layout_type] }}</span>
+  <span>고객 {{ lay.customer.code }} {{ lay.customer.name }}</span>
+</p>
+{% endblock %}
+{% block content %}
+<div id="layout-body">
+{% block layout_body %}
+{% from "masters/_macros.html" import field_input, errors_notice %}
+<section class="card">
+  <div class="stats">
+    <div><p class="stat-label">시트 면적</p><p class="stat">{{ lay.sheet_area | num }}<span class="stat-unit">㎡</span></p></div>
+    <div><p class="stat-label">유효 면적</p><p class="stat">{{ (lay.effective_area or 0) | num }}<span class="stat-unit">㎡</span></p></div>
+    <div><p class="stat-label">사용률</p><p class="stat">{{ ((lay.utilization or 0) * 100) | round(1) }}<span class="stat-unit">%</span></p></div>
+    <div><p class="stat-label">총 UP</p><p class="stat">{{ lay.total_up or 0 }}<span class="stat-unit">개</span></p></div>
+  </div>
+  {% if warnings %}
+  <div class="notice notice-warn" role="alert">확인해 주세요
+    <ul>{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  <p class="text-sub mt-16">
+    시트 {{ lay.sheet_length }} × {{ lay.sheet_width }} mm
+    {% if sheet %} · 자재 <a href="/masterdata/items/{{ sheet.id }}">{{ sheet.code }}</a> {{ sheet.name }}{% endif %}
+    {% if liner %} · 합지 <a href="/masterdata/items/{{ liner.id }}">{{ liner.code }}</a>{% endif %}
+  </p>
+</section>
+
+<section class="card">
+  <h2 class="card-title">앉힌 품목</h2>
+  <p class="text-sub">배부 비율 = 품목 차지 면적(전개 면적 × UP) ÷ 유효 면적. 원지·공정비를 이 비율로 나눠요.</p>
+  {% if lay.lines %}
+  <table class="table mt-16">
+    <thead><tr><th>품목</th><th class="num">UP</th><th class="num">개체 면적(㎡)</th><th class="num">차지 면적(㎡)</th><th class="num">배부 비율</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for ln in lay.lines %}
+      <tr>
+        <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}</td>
+        <td class="num">
+          {% if editable %}
+          <input class="input input-s" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="UP"
+            hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}" hx-target="#layout-body" hx-trigger="change">
+          {% else %}{{ ln.up }}{% endif %}
+        </td>
+        <td class="num">{{ ln.piece_area | num }}</td>
+        <td class="num">{{ (ln.occupied_area or 0) | num }}</td>
+        <td class="num">{{ ((ln.allocation_ratio or 0) * 100) | round(1) }}%</td>
+        {% if editable %}<td><button class="btn btn-secondary btn-s" hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}/delete" hx-target="#layout-body" hx-confirm="이 품목을 뺄까요?">빼기</button></td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">아직 품목이 없어요</p></div>
+  {% endif %}
+  {% if editable %}
+  <form class="form-grid mt-24" hx-post="/masterdata/layouts/{{ lay.id }}/lines" hx-target="#layout-body">
+    {% for f in line_fields %}{{ field_input(f, line_values, errors, options, prefix="ln-") }}{% endfor %}
+    <div class="field"><span class="field-label">&nbsp;</span><button class="btn btn-primary" type="submit">넣기</button></div>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">기본 정보</h2>
+  <form class="form mt-16" hx-post="/masterdata/layouts/{{ lay.id }}" hx-target="#layout-body">
+    {{ errors_notice(errors) }}
+    <div class="form-grid">
+      {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="hd-") }}{% endfor %}
+    </div>
+    {% if editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>
+    {% elif lay.status != "draft" %}<p class="text-sub">작성 상태에서만 고칠 수 있어요. 확정 뒤에는 새 버전을 만들어요.</p>{% endif %}
+  </form>
+</section>
+{% endblock %}
+</div>
+{% endblock %}

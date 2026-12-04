@@ -1,0 +1,118 @@
+{% extends "layout.html" %}
+{% from "components/icon.html" import icon %}
+{# 샘플 대시보드 (plan/화면구성.png). 값은 web/erp/home_sample.py, 결정되면 실제 집계로 교체 #}
+{% block page_meta %}{{ icon("clock", 14) }} 실시간 동기화: <strong class="text-strong">{{ s.synced_at }}</strong>{% endblock %}
+{% block page_status %}
+<span class="chip chip-{{ s.status[1] }}">● {{ s.status[0] }}</span>
+{% if is_sample %}<span class="chip chip-grey" title="홈 화면 구성은 결정 전이에요. 결정되면 실제 데이터로 바꿔요.">샘플 데이터</span>{% endif %}
+{% endblock %}
+{% block page_actions %}
+<button class="btn btn-primary" type="button" onclick="sampleToast()">{{ icon("plus", 16) }}신규 전표 / 오더 생성</button>
+<button class="btn btn-secondary" type="button" onclick="sampleToast()">{{ icon("download", 16) }}Excel 내보내기</button>
+<button class="btn btn-weak" type="button" onclick="sampleToast()">{{ icon("check", 16) }}리스크 진단</button>
+{% endblock %}
+{% block page_tabs %}
+<nav class="tabs">
+  <a class="tab is-active" href="/" aria-current="page">통합 운영 개요 (Overview)</a>
+  <a class="tab" href="/status">기준정보 현황</a>
+  <a class="tab is-disabled" aria-disabled="true">수주·발주 및 회계 전표 ({{ s.ledger | length }})</a>
+  <a class="tab is-disabled" aria-disabled="true">자금 수지 및 손익 분석</a>
+</nav>
+{% endblock %}
+
+{% block content %}
+<script>
+  function sampleToast() {
+    document.dispatchEvent(new CustomEvent("toast", { detail: { message: "샘플 화면이에요. 기능은 결정 후 연결해요" } }));
+  }
+</script>
+<div class="kpi-grid">
+  {% for k in s.kpis %}
+  <section class="card kpi">
+    <div class="between"><p class="kpi-label">{{ k.label }}</p><span class="chip chip-{{ k.delta_tone }}">{{ k.delta }}</span></div>
+    <div class="kpi-body">
+      <p class="stat">{{ k.value }}<span class="stat-unit">{{ k.unit }}</span></p>
+      <svg class="spark" width="84" height="32" viewBox="0 0 84 32" aria-hidden="true">
+        {% if k.spark_kind == "bars" %}
+          {% set peak = k.spark | max %}
+          {% for v in k.spark %}<rect x="{{ loop.index0 * 17 + 2 }}" y="{{ 32 - v / peak * 30 }}" width="11" height="{{ v / peak * 30 }}" rx="3" fill="{{ k.color }}" opacity="{{ 0.35 + loop.index0 * 0.16 }}"/>{% endfor %}
+        {% else %}
+          {% set pts = spark(k.spark) %}
+          {% if k.spark_kind == "area" %}<polygon points="0,32 {{ pts }} 84,32" fill="{{ k.color }}" opacity=".12"/>{% endif %}
+          <polyline points="{{ pts }}" fill="none" stroke="{{ k.color }}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="{{ pts.split(' ')[-1].split(',')[0] }}" cy="{{ pts.split(' ')[-1].split(',')[1] }}" r="3" fill="{{ k.color }}"/>
+        {% endif %}
+      </svg>
+    </div>
+    {% if k.progress is not none %}
+    <div class="kpi-foot">
+      <div class="progress" role="progressbar" aria-valuenow="{{ k.progress }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ k.progress }}%"></span></div>
+      <strong class="text-blue">{{ k.progress }}%</strong>
+    </div>
+    {% else %}
+    <p class="kpi-sub">{{ k.sub_label }} <strong>{{ k.sub_value }}</strong></p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+<div class="dash-grid mt-16">
+  <section class="card">
+    <div class="between">
+      <div><h2 class="card-title">{{ s.chart_title }}</h2><p class="text-sub">{{ s.chart_sub }}</p></div>
+      <div class="legend"><span><i class="sw sw-blue"></i>매출액</span><span><i class="sw sw-grey"></i>매입/원가</span><span><i class="sw-line"></i>순현금흐름</span></div>
+    </div>
+    <svg class="chart mt-16" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ s.chart_title }}">
+      {% for y, label in chart.grid %}<line x1="0" x2="{{ chart.width }}" y1="{{ y }}" y2="{{ y }}" class="grid-line"/>{% endfor %}
+      <line x1="0" x2="{{ chart.width }}" y1="{{ chart.height - 28 }}" y2="{{ chart.height - 28 }}" class="axis-line"/>
+      {% for b in chart.bars %}
+        <rect x="{{ b.sales[0] }}" y="{{ b.sales[1] }}" width="{{ b.sales[2] }}" height="{{ b.sales[3] }}" rx="4" class="bar-sales{% if b.m.forecast %} is-forecast{% endif %}"><title>{{ b.m.label }} 매출 {{ b.m.sales }}억</title></rect>
+        <rect x="{{ b.cost[0] }}" y="{{ b.cost[1] }}" width="{{ b.cost[2] }}" height="{{ b.cost[3] }}" rx="4" class="bar-cost"><title>{{ b.m.label }} 매입/원가 {{ b.m.cost }}억</title></rect>
+        <text x="{{ b.cx }}" y="{{ chart.height - 8 }}" text-anchor="middle" class="axis-label">{{ b.m.label }}</text>
+      {% endfor %}
+      <polyline points="{{ chart.line }}" class="cash-line"/>
+      {% for p in chart.line.split(" ") %}<circle cx="{{ p.split(',')[0] }}" cy="{{ p.split(',')[1] }}" r="3.5" class="cash-dot"/>{% endfor %}
+    </svg>
+  </section>
+
+  <section class="card">
+    <div class="between">
+      <h2 class="card-title">{{ s.alerts_title }}</h2>
+      <a class="text-link" href="/todo">실시간 감시</a>
+    </div>
+    <div class="alert-list">
+      {% for a in s.alerts %}
+      <a class="alert alert-{{ a.tone }}" href="{{ a.href or '#' }}" onclick="{% if not a.href %}event.preventDefault(); sampleToast(){% endif %}">
+        <div class="between"><strong>{{ a.title }}</strong><span class="alert-value">{{ a.value }}</span></div>
+        <span>{{ a.detail }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    <div class="between alert-foot"><span class="text-sub">{{ s.alerts_foot[0] }}</span><strong>{{ s.alerts_foot[1] }}</strong></div>
+  </section>
+</div>
+
+<section class="card mt-16" x-data="{ q: '' }">
+  <div class="between">
+    <div class="row gap-8"><h2 class="card-title">{{ s.ledger_title }}</h2><span class="chip chip-grey">{{ s.ledger | length }}건</span></div>
+    <label class="search-mini">{{ icon("search", 16) }}<input type="search" x-model="q" placeholder="전표번호, 거래처, 담당자 필터…" aria-label="원장 필터"></label>
+  </div>
+  <table class="table mt-16">
+    <thead><tr><th>문서 번호</th><th>구분</th><th>거래처</th><th>내용</th><th class="num">금액</th><th>일자</th><th>담당</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for r in s.ledger %}
+      <tr x-show="!q || {{ (r.no ~ ' ' ~ r.partner ~ ' ' ~ r.owner ~ ' ' ~ r.summary) | tojson | forceescape }}.toLowerCase().includes(q.toLowerCase())">
+        <td class="text-code">{{ r.no }}</td>
+        <td>{{ r.kind }}</td>
+        <td>{{ r.partner }}</td>
+        <td>{{ r.summary }}</td>
+        <td class="num">{{ r.amount | num }}</td>
+        <td class="text-sub">{{ r.date }}</td>
+        <td>{{ r.owner }}</td>
+        <td><span class="chip chip-{{ r.tone }}">{{ r.status }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

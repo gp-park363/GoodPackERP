@@ -1,0 +1,402 @@
+"""기준정보 공통 화면(목록·등록·수정)과 엑셀 일괄 등록."""
+
+import io
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core import files
+from app.core.auth.service import AuthInfo, ForbiddenError
+from app.core.errors import NotFoundError
+from app.web.erp.masters import excel
+from app.web.erp.masters.engine import (
+    Field,
+    FieldErrors,
+    MasterSpec,
+    code_options,
+    create_obj,
+    form_values,
+    ident,
+    load,
+    parse_row,
+    ref_label,
+    ref_options,
+    search_query,
+    update_obj,
+)
+from app.web.erp.masters.specs import SPECS
+from app.web.erp.templating import templates
+from app.web.shared.auth import current_auth
+from app.web.shared.deps import DB
+from app.web.shared.templating import render
+
+router = APIRouter(prefix="/masterdata")
+PAGE_SIZE = 50
+
+
+async def form_dict(request: Request) -> dict[str, Any]:
+    """폼 값을 dict로 (동기 라우터에서 쓰려고 의존성으로 읽는다)."""
+    form = await request.form()
+    return {k: v for k, v in form.multi_items() if not hasattr(v, "read")}
+
+
+def get_spec(key: str) -> MasterSpec:
+    spec = SPECS.get(key)
+    if spec is None:
+        raise NotFoundError("없는 기준정보 화면이에요.")
+    return spec
+
+
+def require_perm(auth: AuthInfo, code: str) -> None:
+    if not auth.can(code):
+        raise ForbiddenError()
+
+
+def field_options(db: Session, fields: list[Field]) -> dict[str, list[tuple[str, str]]]:
+    """선택 칸 목록: choice / code / ref(datalist)."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    for f in fields:
+        if f.kind == "choice":
+            out[f.name] = list((f.choices or {}).items())
+        elif f.kind == "code":
+            out[f.name] = code_options(db, f.code_type or "")
+        elif f.kind == "ref":
+            out[f.name] = ref_options(db, f)
+    return out
+
+
+def flash_redirect(url: str, msg: str) -> Response:
+    sep = "&" if "?" in url else "?"
+    return RedirectResponse(f"{url}{sep}msg={quote(msg)}", status_code=303)
+
+
+# ================================================================ 목록
+
+
+@router.get("")
+def index(request: Request, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, "masterdata.view")
+    return render(
+        templates,
+        request,
+        "masters/index.html",
+        {"page_title": "기준정보", "specs": [s for s in SPECS.values() if s.screens]},
+    )
+
+
+@router.get("/import")
+def import_index(request: Request, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, "masterdata.view")
+    specs = [s for s in SPECS.values() if auth.can(s.edit_perm)]
+    return render(
+        templates,
+        request,
+        "masters/import_index.html",
+        {"page_title": "엑셀 일괄 등록", "specs": specs},
+    )
+
+
+@router.get("/{key}")
+def list_page(
+    request: Request,
+    key: str,
+    db: DB,
+    q: str | None = None,
+    inactive: bool = False,
+    page: int = 1,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    spec = get_spec(key)
+    if not spec.screens:
+        raise NotFoundError("이 기준정보는 전용 화면에서 관리해요.")
+    require_perm(auth, spec.view_perm)
+    stmt = search_query(spec, q, inactive)
+    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    page = max(page, 1)
+    objs = db.scalars(stmt.limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)).all()
+    rows = [
+        {
+            "ident": ident(o),
+            "cells": [ref_label(db, f, getattr(o, f.name)) for f in spec.list_fields],
+            "active": getattr(o, "is_active", True),
+        }
+        for o in objs
+    ]
+    return render(
+        templates,
+        request,
+        "masters/list.html",
+        {
+            "page_title": spec.title,
+            "spec": spec,
+            "rows": rows,
+            "q": q or "",
+            "inactive": inactive,
+            "page": page,
+            "pages": max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1),
+            "total": total,
+            "can_edit": auth.can(spec.edit_perm),
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
+
+
+# ================================================================ 엑셀 일괄 등록
+
+
+def _options(spec: MasterSpec, data: dict[str, Any]) -> dict[str, bool]:
+    return {k: data.get(k) in ("on", "true", "1") for k in spec.import_options}
+
+
+@router.get("/{key}/import")
+def import_page(request: Request, key: str, auth: AuthInfo = Depends(current_auth)) -> Response:
+    spec = get_spec(key)
+    require_perm(auth, spec.edit_perm)
+    return render(
+        templates,
+        request,
+        "masters/import.html",
+        {"page_title": f"{spec.title} 엑셀 일괄 등록", "spec": spec, "result": None},
+    )
+
+
+@router.get("/{key}/import/template.xlsx")
+def import_template(key: str, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    spec = get_spec(key)
+    require_perm(auth, spec.edit_perm)
+    data = excel.template(db, spec)
+    return _xlsx(data, f"{spec.title}_양식.xlsx")
+
+
+def _xlsx(data: bytes, filename: str) -> Response:
+    return StreamingResponse(
+        io.BytesIO(data),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+def _validate(db: Session, spec: MasterSpec, file_id: int, options: dict[str, bool]):
+    obj, fh = files.open_for_download(db, file_id, purpose="엑셀 일괄 등록")
+    if obj.category != "import":
+        raise NotFoundError("일괄 등록 파일이 아니에요.")
+    with fh:
+        headers, rows = excel.read_rows(spec, fh.read())
+    return headers, excel.run_import(db, spec, rows, options)
+
+
+def _summary(results: list[excel.RowResult]) -> dict[str, int]:
+    return {
+        "total": len(results),
+        "create": sum(1 for r in results if r.action == "create"),
+        "update": sum(1 for r in results if r.action == "update"),
+        "error": sum(1 for r in results if r.error),
+    }
+
+
+@router.post("/{key}/import")
+def import_upload(
+    request: Request,
+    key: str,
+    db: DB,
+    upload: UploadFile = File(...),
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """올린 파일을 저장하고 검증만 한다 (저장 내용은 되돌림)."""
+    spec = get_spec(key)
+    require_perm(auth, spec.edit_perm)
+    stored = files.store(
+        db, upload.file, upload.filename or "upload.xlsx", "import", upload.content_type
+    )
+    options = _options(spec, data)
+    sp = db.begin_nested()
+    try:
+        _, results = _validate(db, spec, stored.id, options)
+    finally:
+        sp.rollback()
+    return _import_result(request, spec, stored.id, options, results, confirmed=False)
+
+
+@router.post("/{key}/import/confirm")
+def import_confirm(
+    request: Request,
+    key: str,
+    db: DB,
+    file_id: int = Form(...),
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """검증을 다시 하고, 오류가 없을 때만 모두 등록한다 (전부 아니면 전무)."""
+    spec = get_spec(key)
+    require_perm(auth, spec.edit_perm)
+    options = _options(spec, data)
+    sp = db.begin_nested()
+    _, results = _validate(db, spec, file_id, options)
+    if any(r.error for r in results):
+        sp.rollback()
+        return _import_result(request, spec, file_id, options, results, confirmed=False)
+    sp.commit()
+    return _import_result(request, spec, file_id, options, results, confirmed=True)
+
+
+def _import_result(
+    request: Request,
+    spec: MasterSpec,
+    file_id: int,
+    options: dict[str, bool],
+    results: list[excel.RowResult],
+    *,
+    confirmed: bool,
+) -> Response:
+    return render(
+        templates,
+        request,
+        "masters/import.html",
+        {
+            "page_title": f"{spec.title} 엑셀 일괄 등록",
+            "spec": spec,
+            "result": {
+                "file_id": file_id,
+                "options": options,
+                "summary": _summary(results),
+                "errors": [r for r in results if r.error][:200],
+                "confirmed": confirmed,
+            },
+        },
+        toast=f"{len(results)}건을 등록했어요" if confirmed else None,
+    )
+
+
+@router.get("/{key}/import/errors.xlsx")
+def import_errors(
+    request: Request,
+    key: str,
+    file_id: int,
+    db: DB,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    spec = get_spec(key)
+    require_perm(auth, spec.edit_perm)
+    options = {k: request.query_params.get(k) == "1" for k in spec.import_options}
+    sp = db.begin_nested()
+    try:
+        headers, results = _validate(db, spec, file_id, options)
+    finally:
+        sp.rollback()
+    return _xlsx(excel.error_workbook(headers, results), f"{spec.title}_오류목록.xlsx")
+
+
+# ================================================================ 등록·수정
+
+
+def _form_page(
+    request: Request,
+    db: Session,
+    spec: MasterSpec,
+    *,
+    obj: Any = None,
+    values: dict[str, Any] | None = None,
+    errors: dict[str, str] | None = None,
+    status_code: int = 200,
+) -> Response:
+    fields = spec.form_fields
+    if values is None:
+        values = (
+            form_values(db, spec, obj)
+            if obj is not None
+            else {f.name: "" if f.default is None else str(f.default) for f in fields}
+        )
+    return render(
+        templates,
+        request,
+        "masters/form.html",
+        {
+            "page_title": f"{spec.title} {'수정' if obj is not None else '등록'}",
+            "spec": spec,
+            "fields": fields,
+            "obj": obj,
+            "ident": ident(obj) if obj is not None else None,
+            "values": values,
+            "errors": errors or {},
+            "options": field_options(db, fields),
+        },
+        status_code=status_code,
+        block="form" if errors else "content",
+    )
+
+
+@router.get("/{key}/new")
+def new_form(
+    request: Request, key: str, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    spec = get_spec(key)
+    require_perm(auth, spec.edit_perm)
+    return _form_page(request, db, spec)
+
+
+@router.post("/{key}/new")
+def create(
+    request: Request,
+    key: str,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    spec = get_spec(key)
+    require_perm(auth, spec.edit_perm)
+    try:
+        values = parse_row(db, spec, data, spec.form_fields, partial=False)
+        obj = create_obj(db, spec, values)
+    except FieldErrors as e:
+        return _form_page(request, db, spec, values=data, errors=e.errors, status_code=422)
+    db.flush()
+    return flash_redirect(f"/masterdata/{key}/{ident(obj)}", "created")
+
+
+@router.get("/{key}/{id_}")
+def edit_form(
+    request: Request, key: str, id_: str, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    spec = get_spec(key)
+    require_perm(auth, spec.view_perm)
+    return _form_page(request, db, spec, obj=load(db, spec, id_))
+
+
+@router.post("/{key}/{id_}")
+def update(
+    request: Request,
+    key: str,
+    id_: str,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    spec = get_spec(key)
+    require_perm(auth, spec.edit_perm)
+    obj = load(db, spec, id_)
+    fields = [f for f in spec.form_fields if not f.readonly_on_edit]
+    try:
+        values = parse_row(db, spec, data, fields, partial=False)
+        update_obj(db, spec, obj, values)
+    except FieldErrors as e:
+        merged = form_values(db, spec, obj) | data
+        return _form_page(
+            request, db, spec, obj=obj, values=merged, errors=e.errors, status_code=422
+        )
+    return flash_redirect(f"/masterdata/{key}/{id_}", "saved")
+
+
+@router.post("/{key}/{id_}/active")
+def toggle_active(
+    key: str, id_: str, db: DB, active: bool = Form(...), auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    spec = get_spec(key)
+    require_perm(auth, spec.edit_perm)
+    obj = load(db, spec, id_)
+    obj.is_active = active  # 삭제하지 않고 사용 여부로 끈다 (N4)
+    return flash_redirect(f"/masterdata/{key}/{id_}", "activated" if active else "deactivated")

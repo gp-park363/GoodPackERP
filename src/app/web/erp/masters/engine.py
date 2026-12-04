@@ -1,0 +1,372 @@
+"""기준정보 공통 틀: 필드 정의 하나로 목록·등록·수정·엑셀 일괄 등록을 만든다.
+
+데모 → 의견 → 보완 주기가 1주라서 칸 추가·이름 변경은 specs.py의 필드 정의만 고치면
+화면·엑셀 양식·검증이 같이 바뀌게 한다.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any, Literal
+
+from sqlalchemy import ColumnElement, String, cast, inspect, or_, select
+from sqlalchemy.orm import Session
+
+from app.core.errors import BusinessError
+
+Kind = Literal[
+    "text", "textarea", "int", "decimal", "percent", "bool", "date", "choice", "code", "ref"
+]
+
+TRUE_WORDS = {"on", "true", "1", "y", "yes", "예", "사용", "o", "v"}
+FALSE_WORDS = {"off", "false", "0", "n", "no", "아니오", "미사용", "x", ""}
+
+
+@dataclass(frozen=True)
+class Ref:
+    """다른 테이블 참조. 화면·엑셀에서는 코드로 입력하고 저장은 내부 ID."""
+
+    model: type
+    key_attr: str = "code"
+    label_attr: str = "name"
+    id_attr: str = "id"
+    where: Callable[[Any], ColumnElement[bool]] | None = None  # 모델 → 조건
+    scope_field: str | None = None  # 같은 행의 다른 칸 값으로 범위 제한 (세부 공정 ← 공정)
+    scope_attr: str | None = None
+    pad: int | None = None  # 엑셀이 숫자로 바꾼 코드(0105 → 105)를 자리수에 맞춰 되살림
+
+
+@dataclass(frozen=True)
+class Field:
+    name: str
+    label: str
+    kind: Kind = "text"
+    required: bool = False
+    choices: Mapping[str, str] | None = None
+    code_type: str | None = None  # kind="code": code_value.type
+    ref: Ref | None = None
+    in_list: bool = False
+    help: str | None = None
+    readonly_on_edit: bool = False
+    auto: bool = False  # 비우면 자동 채번
+    default: Any = None
+    form: bool = True
+    excel: bool = True
+
+
+@dataclass(frozen=True)
+class Upserted:
+    """등록·수정을 스스로 정하는 훅(품목·BOM·라우팅 엑셀)이 무엇을 했는지 알린다."""
+
+    obj: Any
+    action: Literal["create", "update"]
+
+
+@dataclass
+class MasterSpec:
+    key: str
+    title: str
+    model: type
+    fields: list[Field]
+    edit_perm: str
+    view_perm: str = "masterdata.view"
+    search: tuple[str, ...] = ("code", "name")
+    order_by: tuple[str, ...] = ("code",)
+    key_fields: tuple[str, ...] = ("code",)  # 엑셀: 같은 키가 있으면 수정
+    # 훅: create(db, values, options) / update(db, obj, values). 없으면 기본 저장.
+    create: Callable[[Session, dict[str, Any], dict[str, bool]], Any] | None = None
+    update: Callable[[Session, Any, dict[str, Any]], Any] | None = None
+    screens: bool = True  # False면 엑셀 일괄 등록만 (전용 화면이 있는 품목·BOM·라우팅)
+    has_active: bool = True
+    description: str | None = None
+    group: str = "기준정보"
+    import_options: dict[str, str] = field(default_factory=dict)  # 체크박스 옵션 이름 → 설명
+
+    def field(self, name: str) -> Field:
+        return next(f for f in self.fields if f.name == name)
+
+    @property
+    def list_fields(self) -> list[Field]:
+        return [f for f in self.fields if f.in_list]
+
+    @property
+    def form_fields(self) -> list[Field]:
+        return [f for f in self.fields if f.form]
+
+    @property
+    def excel_fields(self) -> list[Field]:
+        return [f for f in self.fields if f.excel]
+
+
+# ================================================================ 값 변환
+
+
+class FieldErrors(BusinessError):
+    def __init__(self, errors: dict[str, str]) -> None:
+        super().__init__("입력한 값을 확인해 주세요.", "; ".join(errors.values()))
+        self.errors = errors
+
+
+def _text(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    if isinstance(raw, float) and raw.is_integer():
+        raw = int(raw)  # 엑셀 숫자 셀 12.0 → 12
+    s = str(raw).strip()
+    return s or None
+
+
+def _lookup_ref(db: Session, f: Field, key: str, row: Mapping[str, Any]) -> Any:
+    ref = f.ref
+    assert ref is not None
+    model = ref.model
+    q = select(getattr(model, ref.id_attr)).where(getattr(model, ref.key_attr) == key)
+    if ref.where is not None:
+        q = q.where(ref.where(model))
+    if ref.scope_field:
+        scope_val = row.get(ref.scope_field)
+        if scope_val is None:
+            raise ValueError(f"{f.label}을(를) 찾으려면 먼저 상위 값을 넣어 주세요")
+        q = q.where(getattr(model, ref.scope_attr or ref.scope_field) == scope_val)
+    found = db.scalars(q.limit(2)).all()
+    if not found and ref.pad and key.isdigit() and len(key) < ref.pad:
+        return _lookup_ref(db, f, key.zfill(ref.pad), row)
+    if not found:
+        raise ValueError(f"{f.label} '{key}'을(를) 찾을 수 없어요")
+    return found[0]
+
+
+def parse_value(db: Session, f: Field, raw: Any, row: Mapping[str, Any]) -> Any:
+    """화면 입력·엑셀 셀 값을 저장할 값으로 바꾼다. 잘못된 값이면 ValueError(사람이 읽는 문구)."""
+    match f.kind:
+        case "bool":
+            if isinstance(raw, bool):
+                return raw
+            s = (_text(raw) or "").lower()
+            if s in TRUE_WORDS:
+                return True
+            if s in FALSE_WORDS:
+                return False
+            raise ValueError(f"{f.label}은(는) Y/N으로 넣어 주세요")
+    s = _text(raw)
+    if s is None:
+        return None
+    match f.kind:
+        case "text" | "textarea":
+            return s
+        case "int":
+            try:
+                d = Decimal(s.replace(",", ""))
+            except InvalidOperation:
+                raise ValueError(f"{f.label}은(는) 숫자로 넣어 주세요") from None
+            if d != d.to_integral_value():
+                raise ValueError(f"{f.label}은(는) 정수로 넣어 주세요")
+            return int(d)
+        case "decimal" | "percent":
+            try:
+                d = Decimal(s.replace(",", "").rstrip("%"))
+            except InvalidOperation:
+                raise ValueError(f"{f.label}은(는) 숫자로 넣어 주세요") from None
+            return d / 100 if f.kind == "percent" else d
+        case "date":
+            if isinstance(raw, datetime):
+                return raw.date()
+            if isinstance(raw, date):
+                return raw
+            try:
+                return date.fromisoformat(s.replace(".", "-").replace("/", "-"))
+            except ValueError:
+                raise ValueError(f"{f.label}은(는) 2026-12-04 형식으로 넣어 주세요") from None
+        case "choice":
+            assert f.choices is not None
+            if s in f.choices:
+                return s
+            by_label = {v: k for k, v in f.choices.items()}
+            if s in by_label:
+                return by_label[s]
+            raise ValueError(f"{f.label}은(는) {', '.join(f.choices.values())} 중 하나예요")
+        case "code":
+            from app.domain.masterdata.models import CodeValue
+
+            cv = db.get(CodeValue, (f.code_type, s.upper()))
+            if cv is None or not cv.is_active:
+                raise ValueError(f"{f.label} 코드표에 없는 값이에요: {s}")
+            return cv.code
+        case "ref":
+            return _lookup_ref(db, f, s, row)
+    raise ValueError(f"알 수 없는 칸 종류: {f.kind}")
+
+
+def parse_row(
+    db: Session,
+    spec: MasterSpec | None,
+    raw: Mapping[str, Any],
+    fields: Sequence[Field],
+    *,
+    partial: bool,
+) -> dict[str, Any]:
+    """여러 칸을 한 번에 변환. 오류는 모아서 FieldErrors.
+
+    partial=True(엑셀 수정)면 빈 칸은 '바꾸지 않음'으로 본다.
+    """
+    values: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for f in fields:
+        if f.name not in raw and f.kind != "bool":
+            continue
+        if f.kind == "bool" and f.name not in raw and partial:
+            continue
+        try:
+            v = parse_value(db, f, raw.get(f.name), values)
+        except ValueError as e:
+            errors[f.name] = str(e)
+            continue
+        if v is None:
+            if partial:
+                continue
+            if f.required and not f.auto:
+                errors[f.name] = f"{f.label}을(를) 넣어 주세요"
+                continue
+            if f.default is not None:
+                v = f.default
+        values[f.name] = v
+    if errors:
+        raise FieldErrors(errors)
+    return values
+
+
+# ================================================================ 표시
+
+
+def display_value(db: Session, f: Field, value: Any) -> str:
+    if value is None:
+        return ""
+    match f.kind:
+        case "bool":
+            return "Y" if value else "N"
+        case "choice":
+            return (f.choices or {}).get(value, str(value))
+        case "percent":
+            return f"{(Decimal(value) * 100).normalize():f}"
+        case "decimal":
+            return f"{Decimal(value).normalize():f}"
+        case "ref":
+            ref = f.ref
+            assert ref is not None
+            obj = db.scalar(select(ref.model).where(getattr(ref.model, ref.id_attr) == value))
+            return str(getattr(obj, ref.key_attr)) if obj else ""
+    return str(value)
+
+
+def ref_label(db: Session, f: Field, value: Any) -> str:
+    """목록용: 코드 + 이름."""
+    if value is None or f.ref is None:
+        return display_value(db, f, value)
+    obj = db.scalar(select(f.ref.model).where(getattr(f.ref.model, f.ref.id_attr) == value))
+    if obj is None:
+        return ""
+    return f"{getattr(obj, f.ref.key_attr)} {getattr(obj, f.ref.label_attr, '') or ''}".strip()
+
+
+def ref_options(db: Session, f: Field, limit: int = 300) -> list[tuple[str, str]]:
+    """입력 도움말(datalist)용 (코드, 이름)."""
+    if f.ref is None:
+        return []
+    m = f.ref.model
+    q = select(m)
+    if f.ref.where is not None:
+        q = q.where(f.ref.where(m))
+    if hasattr(m, "is_active"):
+        q = q.where(m.is_active.is_(True))
+    q = q.order_by(getattr(m, f.ref.key_attr)).limit(limit)
+    return [
+        (str(getattr(o, f.ref.key_attr)), str(getattr(o, f.ref.label_attr, "") or ""))
+        for o in db.scalars(q)
+    ]
+
+
+def code_options(db: Session, code_type: str) -> list[tuple[str, str]]:
+    from app.domain.masterdata.models import CodeValue
+
+    q = (
+        select(CodeValue)
+        .where(CodeValue.type == code_type, CodeValue.is_active.is_(True))
+        .order_by(CodeValue.sort_order, CodeValue.code)
+    )
+    return [(c.code, c.name) for c in db.scalars(q)]
+
+
+def form_values(db: Session, spec: MasterSpec, obj: Any) -> dict[str, str]:
+    return {f.name: display_value(db, f, getattr(obj, f.name, None)) for f in spec.fields}
+
+
+# ================================================================ 식별자·조회
+
+
+def ident(obj: Any) -> str:
+    """URL용 기본 키 문자열 (복합 키는 ~로 잇는다)."""
+    return "~".join(str(v) for v in inspect(obj).identity or ())
+
+
+def load(db: Session, spec: MasterSpec, ident_str: str) -> Any:
+    pk_cols = inspect(spec.model).primary_key
+    parts = ident_str.split("~")
+    if len(parts) != len(pk_cols):
+        raise BusinessError("잘못된 주소예요.")
+    key: list[Any] = [
+        int(p) if col.type.python_type is int else p for p, col in zip(parts, pk_cols, strict=True)
+    ]
+    obj = db.get(spec.model, tuple(key) if len(key) > 1 else key[0])
+    if obj is None:
+        from app.core.errors import NotFoundError
+
+        raise NotFoundError(f"{spec.title}을(를) 찾을 수 없어요.")
+    return obj
+
+
+def search_query(spec: MasterSpec, q: str | None, include_inactive: bool) -> Any:
+    m = spec.model
+    stmt = select(m)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(*(cast(getattr(m, f), String).ilike(like) for f in spec.search)))
+    if spec.has_active and not include_inactive:
+        stmt = stmt.where(m.is_active.is_(True))
+    return stmt.order_by(*(getattr(m, f) for f in spec.order_by))
+
+
+def find_by_key(db: Session, spec: MasterSpec, values: Mapping[str, Any]) -> Any | None:
+    """엑셀 일괄 등록: 키 칸이 모두 있으면 기존 행을 찾는다."""
+    if not spec.key_fields or any(values.get(k) is None for k in spec.key_fields):
+        return None
+    m = spec.model
+    return db.scalar(select(m).where(*(getattr(m, k) == values[k] for k in spec.key_fields)))
+
+
+def default_create(db: Session, model: type, values: dict[str, Any]) -> Any:
+    obj = model(**values)
+    db.add(obj)
+    db.flush()
+    return obj
+
+
+def create_obj(
+    db: Session, spec: MasterSpec, values: dict[str, Any], options: dict[str, bool] | None = None
+) -> Any:
+    if spec.create is not None:
+        return spec.create(db, values, options or {})
+    return default_create(db, spec.model, values)
+
+
+def update_obj(db: Session, spec: MasterSpec, obj: Any, values: dict[str, Any]) -> Any:
+    if spec.update is not None:
+        return spec.update(db, obj, values)
+    return default_update(db, obj, values)
+
+
+def default_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    for k, v in values.items():
+        setattr(obj, k, v)
+    db.flush()
+    return obj

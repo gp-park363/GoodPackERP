@@ -1,0 +1,25 @@
+{% extends "layout.html" %}
+{% block page_tabs %}
+<nav class="tabs" aria-label="분류">
+  {% for c, label in categories.items() %}
+  <a class="tab{% if c == category %} is-active{% endif %}" href="/masterdata/items/new?category={{ c }}"{% if c == category %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endblock %}
+{% block content %}
+<section class="card">
+{% block form %}
+  {% from "masters/_macros.html" import field_input, errors_notice %}
+  <form class="form" method="post" action="/masterdata/items/new">
+    <input type="hidden" name="category" value="{{ category }}">
+    <p class="text-sub">* 칸은 코드를 만드는 데 필요해요. 나머지 필수 칸이 비어 있어도 등록되고 '미완'으로 표시돼요.</p>
+    {{ errors_notice(errors) }}
+    {% include "items/_duplicates.html" %}
+    <div class="form-grid">
+      {% for f in fields %}{{ field_input(f, values, errors, options) }}{% endfor %}
+    </div>
+    <div><button class="btn btn-primary" type="submit">등록</button></div>
+  </form>
+{% endblock %}
+</section>
+{% endblock %}

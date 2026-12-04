@@ -1,0 +1,18 @@
+"""기준정보 권한 코드. 역할별 부여는 DB role_permission (기준정보 분석 4.8 작성·확인 부서 제안)."""
+
+from app.core.auth.permissions import define
+
+G = "기준정보"
+
+CODE_EDIT = define("masterdata.code.edit", "코드표 등록·수정", G)
+PARTY_EDIT = define("masterdata.party.edit", "거래처·협력사 등록·수정", G)
+ITEM_EDIT = define("masterdata.item.edit", "품목·BOM 등록·수정", G)
+ITEM_CONFIRM = define("masterdata.item.confirm", "품목 확인 (수주에 쓸 수 있게)", G)
+ROUTING_EDIT = define("masterdata.routing.edit", "라우팅 등록·수정", G)
+PROCESS_EDIT = define("masterdata.process.edit", "공정·공정단가표 등록·수정", G)
+PRICE_EDIT = define("masterdata.price.edit", "자재 단가 등록·수정", G)
+LAYOUT_EDIT = define("masterdata.layout.edit", "합판 구성 작성", G)
+LAYOUT_CONFIRM = define("masterdata.layout.confirm", "합판 구성 생산 확인·확정", G)
+ASSET_EDIT = define("masterdata.asset.edit", "금형·판 자산, 인쇄기·설비 등록·수정", G)
+WAREHOUSE_EDIT = define("masterdata.warehouse.edit", "창고·위치 등록·수정", G)
+VIEW = define("masterdata.view", "기준정보 조회", G)

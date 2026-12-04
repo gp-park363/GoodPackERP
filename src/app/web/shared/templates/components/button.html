@@ -1,0 +1,6 @@
+{# Button: variant = primary | weak | secondary | danger, size = s | m | l
+   추가 인자는 속성으로 붙는다. hx_post="/x" → hx-post="/x" #}
+{% macro button(label, variant="primary", size="m", type="button") -%}
+<button type="{{ type }}" class="btn btn-{{ variant }} btn-{{ size }}"
+  {%- for k, v in kwargs.items() %} {{ k | replace("_", "-") }}="{{ v }}"{% endfor %}>{{ label }}</button>
+{%- endmacro %}

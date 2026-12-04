@@ -1,0 +1,157 @@
+"""ERP 왼쪽 메뉴 (개발 계획 6.4: 부서별 묶음). 모듈이 생기면 여기에 줄만 더한다.
+
+ready=False 메뉴는 '준비 중'으로 보이고 누를 수 없다 (설명회 일정 표시용).
+"""
+
+from dataclasses import dataclass, field
+
+from fastapi import Request
+
+
+@dataclass(frozen=True)
+class NavItem:
+    label: str
+    href: str
+    perm: str | None = None
+    exact: bool = False
+
+
+@dataclass(frozen=True)
+class NavGroup:
+    label: str
+    icon: str
+    items: tuple[NavItem, ...] = ()
+    perm: str | None = None
+    ready: bool = True
+    milestone: str | None = None  # 준비 중 메뉴에 보일 일정 (진행 계획 M2~M6)
+    href: str | None = None  # 하위 메뉴 없이 바로 가는 메뉴
+
+
+@dataclass(frozen=True)
+class NavSection:
+    label: str
+    groups: tuple[NavGroup, ...] = field(default_factory=tuple)
+
+
+MASTER = "masterdata.view"
+
+NAV: tuple[NavSection, ...] = (
+    NavSection(
+        "작업 영역",
+        (
+            NavGroup("통합 경영 대시보드", "home", href="/"),
+            NavGroup("확인할 일", "check", href="/todo"),
+        ),
+    ),
+    NavSection(
+        "업무",
+        (
+            NavGroup(
+                "기준정보",
+                "database",
+                perm=MASTER,
+                items=(
+                    NavItem("품목", "/masterdata/items"),
+                    NavItem("합판 구성", "/masterdata/layouts"),
+                    NavItem("고객", "/masterdata/customers"),
+                    NavItem("협력사", "/masterdata/partners"),
+                    NavItem("공정·라우팅", "/masterdata/processes"),
+                    NavItem("단가표", "/masterdata/process-rates", perm="data.price"),
+                    NavItem("금형·판", "/masterdata/assets"),
+                    NavItem("창고", "/masterdata/warehouses"),
+                    NavItem("엑셀 일괄 등록", "/masterdata/import"),
+                    NavItem("기준정보 전체", "/masterdata", exact=True),
+                ),
+            ),
+            NavGroup("견적·디자인·수주", "file", ready=False, milestone="12/31"),
+            NavGroup("Job·구매·발주", "cart", ready=False, milestone="01/08"),
+            NavGroup("인쇄 계획·작업지시", "calendar", ready=False, milestone="01/15"),
+            NavGroup("생산·외주 (MES)", "factory", ready=False, milestone="01/22"),
+            NavGroup("출하·원가", "truck", ready=False, milestone="01/29"),
+        ),
+    ),
+    NavSection(
+        "시스템",
+        (
+            NavGroup(
+                "관리",
+                "settings",
+                items=(
+                    NavItem("운영 설정", "/admin/settings", perm="admin.settings"),
+                    NavItem("화면 견본", "/demo", perm="admin.settings"),
+                ),
+                perm="admin.settings",
+            ),
+        ),
+    ),
+)
+
+
+def _can(request: Request, perm: str | None) -> bool:
+    auth = getattr(request.state, "auth", None)
+    return perm is None or bool(auth and auth.can(perm))
+
+
+def _score(item: NavItem, path: str) -> int:
+    """맞으면 주소 길이(길수록 우선), 안 맞으면 -1. exact 메뉴는 하위 주소에 가장 낮은 순위로 맞는다
+    (메뉴에 없는 기준정보 화면 → '기준정보 전체')."""
+    if path == item.href:
+        return len(item.href)
+    if path.startswith(item.href + "/"):
+        return 0 if item.exact else len(item.href)
+    return -1
+
+
+def visible_nav(request: Request) -> list[tuple[NavSection, list[NavGroup]]]:
+    out = []
+    for section in NAV:
+        groups = [
+            NavGroup(
+                g.label,
+                g.icon,
+                tuple(i for i in g.items if _can(request, i.perm)),
+                g.perm,
+                g.ready,
+                g.milestone,
+                g.href,
+            )
+            for g in section.groups
+            if _can(request, g.perm)
+        ]
+        if groups:
+            out.append((section, groups))
+    return out
+
+
+def active_item(request: Request) -> tuple[NavGroup, NavItem | None] | None:
+    """현재 주소에 맞는 메뉴 (가장 긴 주소가 이긴다)."""
+    path = request.url.path
+    best: tuple[int, NavGroup, NavItem | None] | None = None
+    for section in NAV:
+        for g in section.groups:
+            if g.href and (path == g.href):
+                return g, None
+            for i in g.items:
+                score = _score(i, path)
+                if score >= 0 and (best is None or score > best[0]):
+                    best = (score, g, i)
+    return (best[1], best[2]) if best else None
+
+
+def breadcrumbs(request: Request, page_title: str | None) -> list[tuple[str, str | None]]:
+    """홈 › 묶음 › 메뉴 › (상세 화면이면) 화면 제목."""
+    crumbs: list[tuple[str, str | None]] = [("좋은상자 ERP", "/")]
+    found = active_item(request)
+    if found is None:
+        if page_title and request.url.path != "/":
+            crumbs.append((page_title, None))
+        return crumbs
+    group, item = found
+    if item is None:
+        crumbs.append((group.label, None))
+        return crumbs
+    crumbs.append((group.label, None))
+    crumbs.append((item.label, item.href))
+    if request.url.path != item.href and page_title and page_title != item.label:
+        crumbs.append((page_title, None))
+    return crumbs

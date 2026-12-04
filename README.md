@@ -1,0 +1,112 @@
+# 좋은상자 ERP
+
+내부 ERP와 협력사 포털. FastAPI + PostgreSQL + HTMX(서버 렌더링), 토스 스타일 디자인.
+기술·구현 계획은 [plan/ERP 개발 계획.md](plan/ERP%20개발%20계획.md)를 따른다.
+
+## 준비물
+
+- [uv](https://docs.astral.sh/uv/) 0.13 이상 (Python 3.15는 uv가 설치한다)
+- Docker + Docker Compose
+
+## 처음 설정
+
+```bash
+make setup        # 의존성 설치, .env 생성, PostgreSQL 기동, 마이그레이션
+make admin        # 로그인 계정(시스템 관리자) 만들기, 비밀번호 입력
+```
+
+협력사 포털 계정: `uv run goodpackerp create-user <아이디> <이름> --role partner_admin --partner-id <협력사 ID>`
+
+시연용 기준정보(설계서 예시: 고객 0105, `F0105CB002300`, BOM·라우팅, 합판 구성 `L0105001201` 등):
+`uv run goodpackerp seed-demo` (이미 있으면 건너뛴다. E2E 기준정보 테스트도 이 데이터를 쓴다)
+
+## 개발 서버
+
+| 명령 | 내용 | 주소 |
+| --- | --- | --- |
+| `make erp` | 내부 ERP (자동 재시작) | http://127.0.0.1:8100 |
+| `make portal` | 협력사 포털 | http://127.0.0.1:8200 |
+| `make worker` | 작업 큐 워커 (procrastinate) | – |
+| `make demo` | 시연 환경 전체를 컨테이너로 기동 | 8100 / 8200 |
+
+PostgreSQL은 `localhost:5435`(사용자·비밀번호·DB 모두 `goodpack`, 테스트 DB `goodpack_test`).
+
+## 검사·테스트
+
+```bash
+make check        # ruff, pyright, pytest (CI와 같음)
+make e2e          # Playwright E2E (make erp 실행 중일 때)
+make revision m="품목 테이블 추가"   # 모델 변경 → 마이그레이션 생성
+make migrate      # 개발 DB와 테스트 DB에 적용
+```
+
+- `tests/unit`: DB 없이 도는 테스트 (`calc/` 기댓값 테스트 포함)
+- `tests/service`: PostgreSQL이 필요한 테스트 (`@pytest.mark.db`), 테스트마다 롤백
+- `tests/e2e`: Playwright (`@pytest.mark.e2e`, 기본 실행에서 제외)
+
+## 구조 (개발 계획 3.2)
+
+```
+src/app/
+  core/        설정·DB 세션·공통 컬럼, 채번, 운영 규칙값, 감사 로그, 단위, 파일, 알림
+  core/auth/   사용자·역할·권한 코드·세션·로그인
+  domain/      모듈별 패키지: models.py / schemas.py / service.py / rules.py
+  calc/        순수 계산 함수 (DB 모름, Decimal만): loss(로스 역산), layout(합판 면적·배부 비율),
+               job(투입 시트·판 수·예상 생산), allocation(공동원가 배부)
+  web/erp/     FastAPI 앱 ① 내부 ERP
+  web/portal/  FastAPI 앱 ② 협력사 포털 (내부 라우터 미등록)
+  web/shared/  공통 템플릿·컴포넌트 매크로·HTMX 헬퍼
+  static/      css(tokens/components/layouts), js(htmx·alpine·sortable), fonts(Pretendard)
+  worker.py    작업 큐 작업 정의
+migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
+```
+
+- 의존 방향: `web → domain(service) → calc / core`
+- 화면은 `web/shared/templating.render()`로 렌더링한다. `HX-Request` 요청이면 지정한 block만 돌려주고, `toast="..."`를 주면 `HX-Trigger`로 토스트를 띄운다.
+- 라우터의 DB 세션은 `web/shared/deps.DB`를 쓴다 (응답 전에 커밋).
+- 프런트 라이브러리·폰트는 저장소에 들어 있다. 버전을 올릴 때만 `scripts/fetch_static.sh`를 실행한다.
+
+## 인증·권한 (개발 계획 5장)
+
+- 모든 화면은 기본으로 로그인이 필요하다. 예외는 `web/shared/auth.PUBLIC_PATHS`.
+- 세션은 서버(PostgreSQL `user_session`)에 두고 쿠키에는 토큰만 둔다. 내부 ERP와 포털은 쿠키·세션이 따로다.
+- 상태를 바꾸는 요청은 `X-CSRF-Token` 헤더가 필요하다. `<body hx-headers>`가 HTMX 요청에 자동으로 붙인다.
+- 권한 검사: 라우터 `Depends(require(권한코드))`, 템플릿 `{% if can(request, "data.price") %}`.
+- 권한 코드는 `core/auth/permissions.py`에서 모듈마다 정의하고, 역할에 주는 것은 DB `role_permission`(패턴 `sales.*`, `*` 가능).
+- 포털 라우터는 `Depends(partner_context)`로 받은 `PartnerContext`를 서비스 함수에 넘겨 협력사 범위를 강제한다.
+- 로그인 실패 잠금은 포털에만 적용한다. 요청 수 제한은 Caddy에서 한다(T2 후).
+
+## 기준정보 (M1)
+
+- 화면: `/masterdata` (품목·합판 구성은 전용 화면, 나머지는 공통 화면), 엑셀 일괄 등록 `/masterdata/import`.
+- 공통 화면은 `web/erp/masters/specs.py`의 필드 정의 하나로 목록·등록·수정·엑셀 양식·검증이 같이 만들어진다. 칸을 더하거나 이름을 바꿀 때는 이 파일만 고친다.
+- 규칙(코드에 필요한 칸, 필수 칸, 코드 고정 칸, BOM 자재 구분)은 `domain/masterdata/rules.py`의 표, 처리 순서·검증은 `domain/masterdata/service.py`.
+- 품목: 등록 → '미완'(필수 칸 빈 칸, J4) → 확인(J45). 코드에 들어가는 칸은 고칠 수 없고 리비전(BOM·라우팅 복사)으로 올린다. 같은 고객·구조·치수가 있으면 경고(J47). 미리 매긴 코드는 형식 확인 후 그대로 쓰고 다음 일련을 올려 둔다(J26).
+- 합판 구성: 작성 → 생산 확인 요청 → 확정 / 반려, 확정 뒤 수정은 새 버전. 면적·사용률·배부 비율은 `calc/layout.py`로 계산.
+- 엑셀 일괄 등록은 올리면 먼저 검증만 하고(저장 안 함), 오류가 하나도 없을 때만 전부 등록한다. 오류 목록은 엑셀로 내려받는다.
+
+## 미결 사항을 반영하는 곳
+
+결정 전인 값은 코드 상수로 두지 않는다. 결정되면 아래 위치만 바꾼다.
+
+| 미결 | 내용 | 바꾸는 곳 |
+| --- | --- | --- |
+| 27, 28, 3 | 기준 코드·업무 번호 형식, 고객코드 자리수 | `core/numbering.py`의 `DEFAULT_FORMATS` (코드 기본값) 또는 `number_format` 테이블 (운영 중 변경) |
+| 7, 8, 11, 12, 14~17, 20 | 확정 범위, 소부 리드타임, 포털 노출, 회신 기한, 준비 여유, 배부 기준, 초과 생산, 준비 비용 | `core/setting.py`의 `define(...)` 기본값 또는 `setting` 테이블 |
+| T3 | 포털 로그인 잠금, 휴대폰 인증 | `setting`의 `portal.login_*` (가정값). OTP는 `app_user.phone`과 로그인 단계 추가로 붙인다 |
+| T6 | 역할 목록·역할별 권한 | `role`·`role_permission` 테이블 (초기 9+5종은 마이그레이션 시드, sysadmin=`*`만 권한 부여) |
+| 확정 필요 | 누적 수율 반올림 자리수 (7.5 예시는 0.951), 기본 여분 시트 | `setting`의 `calc.yield_decimals`, `production.default_spare_sheets` |
+| 16 | 공동원가 배부 기준 | `setting`의 `costing.allocation_basis` → `calc/allocation.allocate()`에 넘길 가중치 선택 |
+| 가정값 | 세션 유휴 만료(ERP 8시간·포털 1시간)·최대 12시간 | `setting`의 `auth.*` |
+| 2주차 확인 | 태블릿 작업자 지정 (공용 계정 + 사원증 스캔) | `app_user.employee_no`, `floor` 역할 |
+| T4 | 파일 저장 위치 | `GP_FILE_BACKEND`, `GP_FILE_ROOT`, `core/files.py`에 저장 방식 추가 |
+| 기준정보 분석 4장 | 품목 분류별 필수 칸·코드 칸·코드 고정 칸 | `domain/masterdata/rules.py`의 `REQUIRED_FIELDS`·`CODE_FIELDS`·`CODE_LOCKED` |
+| 27 | 완제품 일련 범위(고객별 / 고객+지기구조별) | `number_format`의 `item.F` 일련 단위 (`seq_key`) |
+| 코드표 | 지종·골종류·지종배합·지기구조·분류 값 | 화면 `/masterdata/codes` (초기값은 마이그레이션 시드, 지종배합 K01은 예시) |
+| 4.8 | 기준정보 역할별 권한 (작성·확인 부서) | `role_permission` (마이그레이션 시드는 제안값) |
+| 2 | 합판 구성에 다른 고객 품목 허용 여부 | `service.add_layout_line` (지금은 같은 고객만) |
+| D4 | 바로채널 연동 방식 | `GP_BAROCHANNEL_URL/TOKEN`, `core/notify.py`의 `BaroChannelNotifier` |
+
+- 형식·설정 기본값에는 근거 미결 번호(`decision`)가 붙어 있다. 확정되면 기본값과 함께 갱신한다.
+- 테이블 간 연결은 내부 ID로만 하므로, 번호 형식이 바뀌면 `code` 컬럼만 다시 채번하면 된다.
+- `created_by` 등 사용자 컬럼은 F4(인증)에서 `app_user` FK를 연결한다.

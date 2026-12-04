@@ -1,0 +1,34 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card" id="form-card">
+{% block form %}
+  {% from "masters/_macros.html" import field_input, errors_notice %}
+  {% set editable = can(request, spec.edit_perm) %}
+  <form class="form" method="post" action="/masterdata/{{ spec.key }}/{{ ident if obj is not none else 'new' }}">
+    {{ errors_notice(errors) }}
+    <div class="form-grid">
+    {% for f in fields %}
+      {{ field_input(f, values, errors, options, readonly=(not editable) or (obj is not none and f.readonly_on_edit)) }}
+    {% endfor %}
+    </div>
+    {% if editable %}
+    <div class="row gap-8"><button class="btn btn-primary" type="submit">{{ "저장" if obj is not none else "등록" }}</button></div>
+    {% endif %}
+  </form>
+{% endblock %}
+</section>
+{% if obj is not none and spec.has_active and can(request, spec.edit_perm) %}
+<section class="card">
+  <div class="between">
+    <div>
+      <h2 class="card-title">사용 여부</h2>
+      <p class="text-sub">지우지 않고 사용 안 함으로 바꿔요. 지난 기록은 그대로 남아요.</p>
+    </div>
+    <form method="post" action="/masterdata/{{ spec.key }}/{{ ident }}/active">
+      <input type="hidden" name="active" value="{{ 'false' if obj.is_active else 'true' }}">
+      <button class="btn {{ 'btn-secondary' if obj.is_active else 'btn-weak' }}" type="submit">{{ "사용 안 함으로" if obj.is_active else "다시 사용" }}</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

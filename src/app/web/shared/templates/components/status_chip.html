@@ -1,0 +1,4 @@
+{# StatusChip: 색 + 글자 (색만으로 구분하지 않는다). tone = blue | green | yellow | red | orange | grey #}
+{% macro status_chip(label, tone="grey") -%}
+<span class="chip chip-{{ tone }}">{{ label }}</span>
+{%- endmacro %}

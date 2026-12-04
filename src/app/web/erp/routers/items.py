@@ -1,0 +1,457 @@
+"""품목 화면: 목록(현행 품번 검색·미완 필터), 분류별 등록, 상세(기본·BOM·라우팅·이력)."""
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import Response
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.core.auth.service import AuthInfo
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import permissions as perm
+from app.domain.masterdata import rules
+from app.domain.masterdata import service as svc
+from app.domain.masterdata.models import BomLine, Item, RoutingLine, RoutingTemplate
+from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
+from app.web.erp.masters.specs import BOM, ROUTING, item_fields
+from app.web.erp.routers.masters import (
+    field_options,
+    flash_redirect,
+    form_dict,
+    require_perm,
+)
+from app.web.erp.templating import templates
+from app.web.shared.auth import current_auth
+from app.web.shared.deps import DB
+from app.web.shared.templating import render
+
+router = APIRouter(prefix="/masterdata/items")
+PAGE_SIZE = 50
+
+BOM_FORM = [f for f in BOM.fields if f.name != "parent_item_id"]
+ROUTING_FORM = [f for f in ROUTING.fields if f.name != "item_id"]
+
+
+def _item(db: Session, item_id: int) -> Item:
+    item = db.get(Item, item_id)
+    if item is None:
+        raise NotFoundError("품목을 찾을 수 없어요.")
+    return item
+
+
+def _fields(category: str, *, editing: bool) -> list[Field]:
+    fields = item_fields(category)
+    if editing:
+        locked = set(rules.CODE_LOCKED[category]) | {"code"}
+        fields = [f for f in fields if f.name not in locked]
+    return fields
+
+
+# ================================================================ 목록
+
+
+@router.get("")
+def list_items(
+    request: Request,
+    db: DB,
+    category: str | None = None,
+    q: str | None = None,
+    status: str | None = None,
+    incomplete: bool = False,
+    inactive: bool = False,
+    page: int = 1,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    stmt = select(Item)
+    if category in rules.CATEGORIES:
+        stmt = stmt.where(Item.category == category)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(Item.code.ilike(like), Item.name.ilike(like), Item.legacy_code.ilike(like))
+        )
+    if status in rules.ITEM_STATUS:
+        stmt = stmt.where(Item.status == status)
+    if incomplete:
+        stmt = stmt.where(Item.is_incomplete.is_(True))
+    if not inactive:
+        stmt = stmt.where(Item.is_active.is_(True))
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    page = max(page, 1)
+    items = db.scalars(
+        stmt.order_by(Item.code).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
+    ).all()
+    return render(
+        templates,
+        request,
+        "items/list.html",
+        {
+            "page_title": "품목",
+            "items": items,
+            "categories": rules.CATEGORIES,
+            "category": category or "",
+            "q": q or "",
+            "status": status or "",
+            "incomplete": incomplete,
+            "inactive": inactive,
+            "page": page,
+            "pages": max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1),
+            "total": total,
+            "can_edit": auth.can(perm.ITEM_EDIT),
+            "rules": rules,
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
+
+
+# ================================================================ 등록
+
+
+def _new_page(
+    request: Request,
+    db: Session,
+    category: str,
+    values: dict[str, Any] | None = None,
+    errors: dict[str, str] | None = None,
+    duplicates: list[Item] | None = None,
+    status_code: int = 200,
+) -> Response:
+    fields = _fields(category, editing=False)
+    return render(
+        templates,
+        request,
+        "items/new.html",
+        {
+            "page_title": f"{rules.CATEGORIES[category]} 등록",
+            "category": category,
+            "categories": rules.CATEGORIES,
+            "fields": fields,
+            "values": values or {"base_unit": rules.DEFAULT_UNIT[category] or ""},
+            "errors": errors or {},
+            "duplicates": duplicates or [],
+            "options": field_options(db, fields),
+        },
+        status_code=status_code,
+        block="form" if (errors or duplicates) else "content",
+    )
+
+
+@router.get("/new")
+def new_item(
+    request: Request, db: DB, category: str = "F", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.ITEM_EDIT)
+    if category not in rules.CATEGORIES:
+        category = "F"
+    return _new_page(request, db, category)
+
+
+@router.post("/new")
+def create_item(
+    request: Request,
+    db: DB,
+    category: str = Form(...),
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ITEM_EDIT)
+    if category not in rules.CATEGORIES:
+        raise BusinessError("품목 분류를 골라 주세요.")
+    fields = _fields(category, editing=False)
+    try:
+        values = parse_row(db, None, data, fields, partial=False)
+        code = values.pop("code", None)
+        item = svc.create_item(
+            db, category, values, allow_duplicate=data.get("allow_duplicate") == "on", code=code
+        )
+    except FieldErrors as e:
+        return _new_page(request, db, category, data, e.errors, status_code=422)
+    except svc.DuplicateItemWarning as e:
+        return _new_page(request, db, category, data, duplicates=e.duplicates, status_code=409)
+    return flash_redirect(f"/masterdata/items/{item.id}", "created")
+
+
+# ================================================================ 상세
+
+
+def _detail(
+    request: Request,
+    db: Session,
+    item: Item,
+    auth: AuthInfo,
+    tab: str,
+    *,
+    values: dict[str, Any] | None = None,
+    errors: dict[str, str] | None = None,
+    duplicates: list[Item] | None = None,
+    status_code: int = 200,
+    toast: str | None = None,
+) -> Response:
+    fields = _fields(item.category, editing=True)
+    ctx: dict[str, Any] = {
+        "page_title": item.name,
+        "item": item,
+        "tab": tab,
+        "rules": rules,
+        "can_edit": auth.can(perm.ITEM_EDIT),
+        "can_confirm": auth.can(perm.ITEM_CONFIRM),
+        "can_routing": auth.can(perm.ROUTING_EDIT),
+        "has_product_tabs": item.category in ("F", "I"),
+        "errors": errors or {},
+        "duplicates": duplicates or [],
+        "revisions": db.scalars(
+            select(Item)
+            .where(
+                Item.category == item.category,
+                Item.customer_id == item.customer_id,
+                Item.serial == item.serial,
+                Item.id != item.id,
+            )
+            .order_by(Item.revision)
+        ).all()
+        if item.serial is not None
+        else [],
+    }
+    if tab == "basic":
+        ctx["fields"] = fields
+        ctx["values"] = values or {
+            f.name: display_value(db, f, getattr(item, f.name)) for f in fields
+        }
+        ctx["options"] = field_options(db, fields)
+        ctx["locked"] = [
+            (rules.FIELD_LABELS.get(f, f), display_value(db, Field(f, f), getattr(item, f)))
+            for f in rules.CODE_LOCKED[item.category]
+        ]
+    elif tab == "bom":
+        ctx["nodes"] = svc.flatten(svc.bom_tree(db, item.id))
+        ctx["fields"] = BOM_FORM
+        ctx["options"] = field_options(db, BOM_FORM)
+        ctx["values"] = values or {"material_kind": "general"}
+    elif tab == "routing":
+        lines = svc.routing_lines(db, item.id)
+        ctx["lines"] = lines
+        ctx["summary"] = svc.finishing_summary(lines)
+        ctx["fields"] = ROUTING_FORM
+        ctx["options"] = field_options(db, ROUTING_FORM)
+        ctx["values"] = values or {}
+        ctx["templates_"] = db.scalars(
+            select(RoutingTemplate)
+            .where(RoutingTemplate.is_active.is_(True))
+            .order_by(RoutingTemplate.sort_order)
+        ).all()
+        ctx["detail_options"] = field_options(db, [ROUTING.field("process_detail_id")])
+    elif tab == "history":
+        ctx["logs"] = svc.item_history(db, item.id)
+    target = request.headers.get("HX-Target")
+    return render(
+        templates,
+        request,
+        "items/detail.html",
+        ctx,
+        status_code=status_code,
+        block="tab" if target == "tab" else "content",
+        toast=toast,
+    )
+
+
+@router.get("/{item_id}")
+def item_detail(
+    request: Request,
+    item_id: int,
+    db: DB,
+    tab: str = "basic",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    if tab not in ("basic", "bom", "routing", "history"):
+        tab = "basic"
+    return _detail(request, db, _item(db, item_id), auth, tab)
+
+
+@router.post("/{item_id}")
+def update_item(
+    request: Request,
+    item_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ITEM_EDIT)
+    item = _item(db, item_id)
+    fields = _fields(item.category, editing=True)
+    try:
+        values = parse_row(db, None, data, fields, partial=False)
+        svc.update_item(db, item, values, allow_duplicate=data.get("allow_duplicate") == "on")
+    except FieldErrors as e:
+        return _detail(
+            request, db, item, auth, "basic", values=data, errors=e.errors, status_code=422
+        )
+    except svc.DuplicateItemWarning as e:  # 저장 전에 걸러지므로 되돌릴 것이 없다
+        return _detail(
+            request, db, item, auth, "basic", values=data, duplicates=e.duplicates, status_code=409
+        )
+    return flash_redirect(f"/masterdata/items/{item.id}", "saved")
+
+
+@router.post("/{item_id}/confirm")
+def confirm(item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.ITEM_CONFIRM)
+    svc.confirm_item(db, _item(db, item_id))
+    return flash_redirect(f"/masterdata/items/{item_id}", "confirmed")
+
+
+@router.post("/{item_id}/revise")
+def revise(item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.ITEM_EDIT)
+    new = svc.revise_item(db, _item(db, item_id))
+    return flash_redirect(f"/masterdata/items/{new.id}", "revised")
+
+
+@router.post("/{item_id}/active")
+def set_active(
+    item_id: int, db: DB, active: bool = Form(...), auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.ITEM_EDIT)
+    svc.set_item_active(db, _item(db, item_id), active)
+    return flash_redirect(f"/masterdata/items/{item_id}", "activated" if active else "deactivated")
+
+
+# ================================================================ BOM
+
+
+@router.post("/{item_id}/bom")
+def add_bom(
+    request: Request,
+    item_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ITEM_EDIT)
+    item = _item(db, item_id)
+    try:
+        values = parse_row(db, BOM, data, BOM_FORM, partial=False)
+        svc.add_bom_line(db, item, values)
+    except FieldErrors as e:
+        return _detail(
+            request, db, item, auth, "bom", values=data, errors=e.errors, status_code=422
+        )
+    return _detail(request, db, item, auth, "bom", toast="BOM 줄을 넣었어요")
+
+
+@router.post("/{item_id}/bom/{line_id}")
+def update_bom(
+    request: Request,
+    item_id: int,
+    line_id: int,
+    db: DB,
+    qty: str = Form(...),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ITEM_EDIT)
+    item = _item(db, item_id)
+    line = db.get(BomLine, line_id)
+    if line is None or line.parent_item_id != item.id:
+        raise NotFoundError("BOM 줄을 찾을 수 없어요.")
+    values = parse_row(db, BOM, {"qty": qty}, [BOM.field("qty")], partial=False)
+    svc.update_bom_line(db, line, values)
+    return _detail(request, db, item, auth, "bom", toast="소요량을 고쳤어요")
+
+
+@router.post("/{item_id}/bom/{line_id}/delete")
+def delete_bom(
+    request: Request, item_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.ITEM_EDIT)
+    item = _item(db, item_id)
+    line = db.get(BomLine, line_id)
+    if line is None or line.parent_item_id != item.id:
+        raise NotFoundError("BOM 줄을 찾을 수 없어요.")
+    svc.delete_bom_line(db, line)
+    db.flush()
+    return _detail(request, db, item, auth, "bom", toast="BOM 줄을 지웠어요")
+
+
+# ================================================================ 라우팅
+
+
+@router.post("/{item_id}/routing")
+def add_routing(
+    request: Request,
+    item_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ROUTING_EDIT)
+    item = _item(db, item_id)
+    try:
+        values = parse_row(db, ROUTING, data, ROUTING_FORM, partial=False)
+        svc.add_routing_line(db, item, values)
+    except FieldErrors as e:
+        return _detail(
+            request, db, item, auth, "routing", values=data, errors=e.errors, status_code=422
+        )
+    return _detail(request, db, item, auth, "routing", toast="라우팅 줄을 넣었어요")
+
+
+@router.post("/{item_id}/routing/template")
+def apply_template(
+    request: Request,
+    item_id: int,
+    db: DB,
+    template: str = Form(...),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ROUTING_EDIT)
+    item = _item(db, item_id)
+    svc.apply_routing_template(db, item, template)
+    return _detail(request, db, item, auth, "routing", toast="표준 라우팅을 적용했어요")
+
+
+@router.post("/{item_id}/routing/{line_id}")
+def update_routing(
+    request: Request,
+    item_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ROUTING_EDIT)
+    item = _item(db, item_id)
+    line = db.get(RoutingLine, line_id)
+    if line is None or line.item_id != item.id:
+        raise NotFoundError("라우팅 줄을 찾을 수 없어요.")
+    # 세부 공정은 이 줄의 공정 안에서 찾는다
+    data = {**data, "process_code": line.process_code}
+    fields = [
+        ROUTING.field(n)
+        for n in (
+            "process_code",
+            "process_detail_id",
+            "is_outsourced",
+            "partner_id",
+            "loss_rate",
+            "lead_time_days",
+        )
+    ]
+    values = parse_row(db, ROUTING, data, fields, partial=False)
+    values.pop("process_code")
+    svc.update_routing_line(db, line, values)
+    return _detail(request, db, item, auth, "routing", toast="라우팅 줄을 고쳤어요")
+
+
+@router.post("/{item_id}/routing/{line_id}/delete")
+def delete_routing(
+    request: Request, item_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.ROUTING_EDIT)
+    item = _item(db, item_id)
+    line = db.get(RoutingLine, line_id)
+    if line is None or line.item_id != item.id:
+        raise NotFoundError("라우팅 줄을 찾을 수 없어요.")
+    svc.delete_routing_line(db, line)
+    return _detail(request, db, item, auth, "routing", toast="라우팅 줄을 지웠어요")

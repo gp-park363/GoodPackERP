@@ -1,0 +1,19 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">{% if search_q %}'{{ search_q }}' 검색 결과 {{ total }}건{% else %}위쪽 검색창에 품목코드, 현행 품번, 고객, 합판 구성을 넣어 주세요.{% endif %}</p>{% endblock %}
+{% block content %}
+{% for label, more, rows in groups %}
+<section class="card">
+  <div class="between">
+    <div class="row gap-8"><h2 class="card-title">{{ label }}</h2><span class="chip chip-grey">{{ rows | length }}건</span></div>
+    {% if rows %}<a class="text-link" href="{{ more }}">목록에서 보기</a>{% endif %}
+  </div>
+  {% if rows %}
+  <ul class="list mt-16">
+    {% for href, code, name in rows %}
+    <li><a class="list-row list-link" href="{{ href }}"><span><span class="text-code">{{ code }}</span> <span class="list-title" style="display:inline">{{ name }}</span></span><span class="text-sub">›</span></a></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-sub mt-16">찾는 {{ label }}이(가) 없어요.</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

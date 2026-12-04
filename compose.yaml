@@ -1,0 +1,74 @@
+# 개발·시연 환경 (개발 계획 2.1 배포 구성, 8.2 F2)
+#   개발:  docker compose up -d postgres   → 앱은 로컬에서 uv run 으로 실행
+#   시연:  docker compose --profile app up -d --build
+name: goodpack
+
+x-app: &app
+  image: goodpack-app:dev
+  build: .
+  env_file: .env
+  environment:
+    GP_DATABASE_URL: postgresql+psycopg://goodpack:goodpack@postgres:5432/goodpack
+  depends_on:
+    postgres:
+      condition: service_healthy
+  volumes:
+    - files:/app/var/files
+  profiles: [app]
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: goodpack
+      POSTGRES_PASSWORD: goodpack
+      POSTGRES_DB: goodpack
+      TZ: Asia/Seoul
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U goodpack -d goodpack"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  erp-web:
+    <<: *app
+    command: ["uvicorn", "app.web.erp.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+    ports:
+      - "127.0.0.1:8100:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  portal-web:
+    <<: *app
+    command: ["uvicorn", "app.web.portal.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+    ports:
+      - "127.0.0.1:8200:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["goodpackerp", "worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # caddy(HTTPS·접근 제어)는 서버·도메인 결정(T2) 후 추가한다.
+
+volumes:
+  pgdata:
+  files:

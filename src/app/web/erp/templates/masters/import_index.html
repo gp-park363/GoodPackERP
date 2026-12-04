@@ -1,0 +1,12 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">무엇을 올릴까요?</h2>
+  <p class="text-sub">양식을 내려받아 채운 뒤 올리면, 먼저 검증하고 오류가 없을 때만 한꺼번에 등록해요.</p>
+  <div class="tile-grid">
+    {% for s in specs %}
+    <a class="tile" href="/masterdata/{{ s.key }}/import"><strong>{{ s.title }}</strong>{% if s.description %}<span class="text-sub">{{ s.description }}</span>{% endif %}</a>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,159 @@
+"""운영 규칙값 (개발 계획 4.2: "결정 사항 제안값은 setting에 넣는다").
+
+미결 사항은 데모 후 확정되므로 코드에 상수로 박지 않는다.
+- 여기 `define()`으로 키·기본값(설계서 제안값)·근거 미결 번호를 등록한다.
+- `setting` 테이블에 값이 있으면 그 값이 우선한다 (관리 화면에서 변경, 재배포 불필요).
+- 값은 등록한 타입으로 검증한다 (pydantic TypeAdapter).
+
+확정되면 기본값을 확정값으로 바꾸고 decision에 확정 내용을 적는다.
+"""
+
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any, Literal
+
+from pydantic import TypeAdapter
+from sqlalchemy import Text, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, Session, mapped_column
+
+from app.core.db import AuditMixin, Base
+
+
+class SettingRow(AuditMixin, Base):
+    __tablename__ = "setting"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)  # 변경 사유·회의 결정 근거
+
+
+@dataclass(frozen=True)
+class SettingDef[T]:
+    key: str
+    type_: Any
+    default: T
+    label: str
+    decision: str | None = None
+    adapter: TypeAdapter[T] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "adapter", TypeAdapter(self.type_))
+        self.adapter.validate_python(self.default)
+
+
+REGISTRY: dict[str, SettingDef[Any]] = {}
+
+
+def define[T](
+    key: str, type_: Any, default: T, label: str, decision: str | None = None
+) -> SettingDef[T]:
+    if key in REGISTRY:
+        raise ValueError(f"중복 설정 키: {key}")
+    d = SettingDef(key, type_, default, label, decision)
+    REGISTRY[key] = d
+    return d
+
+
+def get[T](db: Session, d: SettingDef[T]) -> T:
+    row = db.get(SettingRow, d.key)
+    if row is None:
+        return d.default
+    return d.adapter.validate_python(row.value)
+
+
+def set_value[T](db: Session, d: SettingDef[T], value: T, note: str | None = None) -> None:
+    value = d.adapter.validate_python(value)
+    row = db.get(SettingRow, d.key) or SettingRow(key=d.key)
+    row.value = d.adapter.dump_python(value, mode="json")
+    row.note = note
+    db.add(row)
+
+
+def reset(db: Session, d: SettingDef[Any]) -> None:
+    """DB 값을 지워 기본값으로 되돌린다."""
+    if row := db.get(SettingRow, d.key):
+        db.delete(row)
+
+
+def all_values(db: Session) -> list[tuple[SettingDef[Any], Any, bool]]:
+    """관리 화면용: (정의, 현재 값, 기본값에서 바뀌었는지)."""
+    rows = {r.key: r for r in db.scalars(select(SettingRow))}
+    out = []
+    for key, d in sorted(REGISTRY.items()):
+        if key in rows:
+            out.append((d, d.adapter.validate_python(rows[key].value), True))
+        else:
+            out.append((d, d.default, False))
+    return out
+
+
+# ------------------------------------------------------------ 운영 규칙값 (설계서 22.2 제안값)
+
+PLAN_CONFIRM_DAYS = define(
+    "plan.confirm_days", int, 2, "인쇄 계획 확정 범위(일): 당일 + 다음 날", "미결 7"
+)
+PLATE_LEAD_MINUTES = define(
+    "plan.plate_lead_minutes", int, 120, "소부 리드타임(분): 인쇄 시작 전", "미결 8"
+)
+PREP_BUFFER_DAYS = define(
+    "plan.prep_buffer_days", Decimal, Decimal("0.5"), "입고 후 인쇄까지 준비 여유(일)", "미결 15"
+)
+REPLY_DEADLINE_DAYS = define(
+    "purchase.reply_deadline_days", int, 0, "공급사 회신 기한(발주일 + N일, 0 = 당일)", "미결 14"
+)
+REPLY_CUTOFF_TIME = define(
+    "purchase.reply_cutoff_time",
+    str,
+    "18:00",
+    "회신 기한 마감 시각 (가정값, 미결 14 확정 시 함께 정함)",
+    "미결 14",
+)
+ALLOCATION_BASIS = define(
+    "costing.allocation_basis",
+    Literal["area", "sheet", "quantity"],
+    "area",
+    "공동원가 배부 기본값 (점유 면적)",
+    "미결 16",
+)
+OVERRUN_WARN_RATIO = define(
+    "production.overrun_warn_ratio", Decimal, Decimal("0.10"), "초과 생산 경고 기준", "미결 17"
+)
+PREP_COST_BILLING = define(
+    "sales.prep_cost_billing",
+    Literal["separate", "included"],
+    "separate",
+    "준비 비용(디자인·목형·판) 청구 방식 기본값",
+    "미결 20",
+)
+PORTAL_PRICE_EXPOSURE = define(
+    "portal.price_exposure",
+    Literal["own", "none"],
+    "own",
+    "협력사 단가 노출 범위 (자기 단가만)",
+    "미결 11",
+)
+PORTAL_MASK_CUSTOMER = define(
+    "portal.mask_customer_name", bool, True, "직납 시 고객명 마스킹", "미결 12"
+)
+PORTAL_LOGIN_MAX_FAILURES = define(
+    "portal.login_max_failures", int, 5, "포털 로그인 실패 잠금 횟수 (가정값)", "T3"
+)
+PORTAL_LOCK_MINUTES = define(
+    "portal.login_lock_minutes", int, 30, "포털 로그인 잠금 시간(분) (가정값)", "T3"
+)
+YIELD_DECIMALS = define(
+    "calc.yield_decimals",
+    int | None,
+    3,
+    "누적 수율 반올림 자리수 (설계서 7.5 예시는 0.951로 계산, 없음 = 반올림 안 함)",
+    "확정 필요 (7.5 예시 기준)",
+)
+DEFAULT_SPARE_SHEETS = define(
+    "production.default_spare_sheets",
+    int,
+    1,
+    "Job 기본 여분 시트(매, 기계 세팅용). Job마다 바꿀 수 있음",
+    "확정 필요 (7.5 예시 기준)",
+)
+NOTIFY_MAX_ATTEMPTS = define("notify.max_attempts", int, 3, "알림 발송 재시도 횟수", None)

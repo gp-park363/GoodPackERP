@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% set app_name = app_title %}
+{% block body_class %}layout-login{% endblock %}
+{% block body %}
+<main class="login-card">
+  <img class="brand-logo login-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="144" height="45">
+  <h1 class="login-title">{{ app_title }}</h1>
+  <p class="text-sub">아이디와 비밀번호를 입력해 주세요.</p>
+  {% block login_form %}
+  <form id="login-form" method="post" action="/login" class="form mt-24">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label class="field">
+      <span class="field-label">아이디</span>
+      <input class="input" name="login" value="{{ login }}" autocomplete="username" autofocus required>
+    </label>
+    <label class="field">
+      <span class="field-label">비밀번호</span>
+      <input class="input" type="password" name="password" autocomplete="current-password" required>
+    </label>
+    {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
+    <button type="submit" class="btn btn-primary btn-l btn-block">로그인</button>
+  </form>
+  {% endblock %}
+</main>
+{% endblock %}

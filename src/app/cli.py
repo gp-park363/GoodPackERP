@@ -1,0 +1,86 @@
+"""개발·운영 명령.
+
+uv run goodpackerp erp | portal | worker
+uv run goodpackerp create-user <아이디> <이름> --role sysadmin [--partner-id N]
+uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 0105 …)
+"""
+
+import argparse
+import getpass
+import sys
+
+
+def _serve(target: str) -> None:
+    import uvicorn
+
+    port = {"erp": 8100, "portal": 8200}[target]
+    uvicorn.run(f"app.web.{target}.main:app", host="127.0.0.1", port=port, reload=True)
+
+
+def _worker() -> None:
+    from app.worker import app as worker_app
+
+    with worker_app.open():
+        worker_app.run_worker()
+
+
+def _create_user(args: argparse.Namespace) -> None:
+    from app.core.auth.service import create_user
+    from app.core.db import SessionLocal
+    from app.core.errors import BusinessError
+
+    password = args.password or getpass.getpass("비밀번호: ")
+    if not args.password and password != getpass.getpass("비밀번호 확인: "):
+        sys.exit("비밀번호가 서로 달라요.")
+    try:
+        with SessionLocal.begin() as db:
+            user = create_user(
+                db,
+                args.login,
+                args.name,
+                password,
+                kind="partner" if args.partner_id else "internal",
+                partner_id=args.partner_id,
+                roles=args.role,
+            )
+            print(f"만들었어요: {user.login} (id={user.id}, 역할={', '.join(args.role) or '없음'})")
+    except BusinessError as e:
+        sys.exit(e.display())
+
+
+def _seed_demo() -> None:
+    import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
+    from app.core.db import SessionLocal
+    from app.domain.masterdata.demo import seed_demo
+
+    with SessionLocal.begin() as db:  # 작업자 = system
+        log = seed_demo(db)
+    print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 0105).")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="goodpackerp")
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("erp", help="내부 ERP 개발 서버 (8100)")
+    sub.add_parser("portal", help="협력사 포털 개발 서버 (8200)")
+    sub.add_parser("worker", help="작업 큐 워커")
+    cu = sub.add_parser("create-user", help="사용자 만들기")
+    cu.add_argument("login")
+    cu.add_argument("name")
+    cu.add_argument("--role", action="append", default=[], help="역할 코드 (여러 번 가능)")
+    cu.add_argument("--partner-id", type=int, help="협력사 사용자면 협력사 ID")
+    cu.add_argument("--password", help="생략하면 입력을 받는다 (스크립트용)")
+
+    sub.add_parser("seed-demo", help="설계서 예시 기준정보 넣기")
+
+    args = parser.parse_args()
+    cmd = args.cmd or "erp"  # 인자 없이 실행하면 내부 ERP
+    match cmd:
+        case "erp" | "portal":
+            _serve(cmd)
+        case "worker":
+            _worker()
+        case "create-user":
+            _create_user(args)
+        case "seed-demo":
+            _seed_demo()

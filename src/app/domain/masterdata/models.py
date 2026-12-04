@@ -1,0 +1,448 @@
+"""기준정보 테이블 (설계서 3·4·6·19장, 기준정보 분석 4장, 개발 계획 4.2).
+
+- 코드는 화면용 유일 키, 테이블 간 연결은 내부 ID (설계서 1.4, 기준정보 분석 N1).
+- 삭제하지 않고 is_active(사용 여부)로 끈다. 코드는 재사용하지 않는다 (N4).
+- 코드 체계·작성 기준은 확정 전(미결 27, 판정 회의)이라 칸은 넉넉히, 검사는 서비스에서 한다.
+"""
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
+
+QTY = Numeric(14, 3)
+BOM_QTY = Numeric(14, 4)  # 상위 1EA당 소요량 (0.25매, 1.5g …)
+MONEY = Numeric(14, 0)
+UNIT_PRICE = Numeric(14, 4)
+RATE = Numeric(9, 6)
+AREA = Numeric(12, 6)  # ㎡
+
+
+# ---------------------------------------------------------------- 코드표
+
+
+class CodeValue(AuditMixin, Base):
+    """코드표 (지종·골종류·지종배합·지기구조·부자재/부속품 분류·금형 구분 …, 기준정보 분석 N18).
+
+    값 추가는 해당 마스터 작성 부서가 요청하고 PM이 등록한다 (4.8).
+    """
+
+    __tablename__ = "code_value"
+
+    type: Mapped[str] = mapped_column(Text, primary_key=True)
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+# ---------------------------------------------------------------- 거래처·협력사
+
+
+class Customer(IdMixin, AuditMixin, Base):
+    __tablename__ = "customer"
+
+    code: Mapped[str] = mapped_column(Text, unique=True)  # 숫자 4자리 (미결 3, N15)
+    name: Mapped[str] = mapped_column(Text)
+    biz_no: Mapped[str | None] = mapped_column(Text)
+    phone: Mapped[str | None] = mapped_column(Text)
+    address: Mapped[str | None] = mapped_column(Text)
+    contact_name: Mapped[str | None] = mapped_column(Text)
+    legacy_code: Mapped[str | None] = mapped_column(Text, index=True)  # 현행 고객번호 (N15)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class Partner(IdMixin, AuditMixin, Base):
+    """협력사: 공급사·외주사·겸업 (설계서 17.2, N16, J43)."""
+
+    __tablename__ = "partner"
+    __table_args__ = (CheckConstraint("kind IN ('supply','outsource','both')", name="kind"),)
+
+    code: Mapped[str] = mapped_column(Text, unique=True)  # V + 일련(4)
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    biz_no: Mapped[str | None] = mapped_column(Text)
+    phone: Mapped[str | None] = mapped_column(Text)
+    address: Mapped[str | None] = mapped_column(Text)
+    contact_name: Mapped[str | None] = mapped_column(Text)
+    portal_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False
+    )  # 포털 직접 사용 / 대리 입력
+    legacy_code: Mapped[str | None] = mapped_column(Text, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+# ---------------------------------------------------------------- 공정
+
+
+class Process(AuditMixin, Base):
+    """11대 표준 공정 (설계서 2.2). 공정코드는 식별자이며 순서가 아니다."""
+
+    __tablename__ = "process"
+
+    code: Mapped[str] = mapped_column(Text, primary_key=True)  # OP00 ~ OP10
+    name: Mapped[str] = mapped_column(Text)
+    unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))  # 관리 단위
+    uses_sheet: Mapped[bool] = mapped_column(Boolean, default=True)  # 시트 로스 계산 대상
+    is_split_point: Mapped[bool] = mapped_column(Boolean, default=False)
+    after_split: Mapped[bool] = mapped_column(Boolean, default=False)  # 개체(EA) 단위 공정
+    outsourcable: Mapped[bool] = mapped_column(Boolean, default=True)
+    inhouse_capable: Mapped[bool] = mapped_column(Boolean, default=True)
+    requires_detail: Mapped[bool] = mapped_column(Boolean, default=False)  # OP02·OP03
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class ProcessDetail(IdMixin, AuditMixin, Base):
+    """세부 공정 (코팅·후가공 종류, 미결 29)."""
+
+    __tablename__ = "process_detail"
+    __table_args__ = (UniqueConstraint("process_code", "code"),)
+
+    process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
+    code: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ProcessMaterial(IdMixin, AuditMixin, Base):
+    """공정 단위당 소모 자재 = Job 자재 (설계서 4.2). 예: OP00 판 1장당 CTP 판재 1장."""
+
+    __tablename__ = "process_material"
+    __table_args__ = (UniqueConstraint("process_code", "item_id"),)
+
+    process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    qty_per_unit: Mapped[Decimal] = mapped_column(BOM_QTY)
+
+
+class RoutingTemplate(AuditMixin, Base):
+    """표준 라우팅 (설계서 2.3). 품목 라우팅은 여기서 시작해 차이만 고친다 (J36)."""
+
+    __tablename__ = "routing_template"
+
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    steps: Mapped[str] = mapped_column(Text)  # "OP00>OP01>OP02>OP03>OP05>OP06>OP07>OP08"
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+# ---------------------------------------------------------------- 창고·설비
+
+
+class Warehouse(IdMixin, AuditMixin, Base):
+    __tablename__ = "warehouse"
+    __table_args__ = (CheckConstraint("kind IN ('internal','partner')", name="kind"),)
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)  # 사내 / 외주처 (사급·보관 자산 위치)
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class Location(IdMixin, AuditMixin, Base):
+    __tablename__ = "location"
+    __table_args__ = (UniqueConstraint("warehouse_id", "code"),)
+
+    warehouse_id: Mapped[int] = mapped_column(ForeignKey("warehouse.id"))
+    code: Mapped[str] = mapped_column(Text)
+    name: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Equipment(IdMixin, AuditMixin, Base):
+    """인쇄기·설비 (미팅 자료 옵션 B 설비 대장, 범위는 D7 결정)."""
+
+    __tablename__ = "equipment"
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    process_code: Mapped[str | None] = mapped_column(ForeignKey("process.code"))
+    model: Mapped[str | None] = mapped_column(Text)
+    max_sheet_length: Mapped[int | None] = mapped_column(Integer)  # mm
+    max_sheet_width: Mapped[int | None] = mapped_column(Integer)
+    plate_length: Mapped[int | None] = mapped_column(Integer)  # 기계별 판 규격 (미결 9)
+    plate_width: Mapped[int | None] = mapped_column(Integer)
+    max_colors: Mapped[int | None] = mapped_column(Integer)
+    installed_on: Mapped[date | None] = mapped_column(Date)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+# ---------------------------------------------------------------- 품목
+
+
+class Item(IdMixin, AuditMixin, VersionMixin, Base):
+    """품목 (설계서 3.1·3.4). 분류별 칸이 달라 분류에 없는 칸은 비워 둔다."""
+
+    __tablename__ = "item"
+    __table_args__ = (
+        CheckConstraint("category IN ('P','S','R','A','I','F')", name="category"),
+        CheckConstraint("status IN ('draft','confirmed')", name="status"),
+        CheckConstraint(
+            "procurement IS NULL OR procurement IN ('buy','make','mixed')", name="procurement"
+        ),
+        CheckConstraint(
+            "print_method IS NULL OR print_method IN ('offset','flexo','none')", name="print_method"
+        ),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    category: Mapped[str] = mapped_column(Text, index=True)
+    name: Mapped[str] = mapped_column(Text)
+    base_unit: Mapped[str] = mapped_column(ForeignKey("unit.code"))
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customer.id"), index=True)
+
+    # 채번에 쓴 일련·리비전 (리비전을 올리면 같은 일련, 리비전 +1)
+    serial: Mapped[int | None] = mapped_column(Integer)
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+    revision_of_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+
+    # 등록 → 확인 (J45), 미완 (J4·J25)
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    is_incomplete: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    missing_fields: Mapped[str | None] = mapped_column(Text)  # "장, 폭, 결속단위"
+
+    legacy_code: Mapped[str | None] = mapped_column(Text, index=True)  # 현행 품번 (N5, J26)
+    last_order_date: Mapped[date | None] = mapped_column(Date)  # J27
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    # 원지(P)·원단(S)
+    paper_type: Mapped[str | None] = mapped_column(Text)  # 지종 (code_value paper_type)
+    gsm: Mapped[int | None] = mapped_column(Integer)  # 평량
+    flute: Mapped[str | None] = mapped_column(Text)  # 골종류
+    mix: Mapped[str | None] = mapped_column(Text)  # 지종배합
+    sheet_length: Mapped[int | None] = mapped_column(Integer)  # 장 (결 방향, 미결 1)
+    sheet_width: Mapped[int | None] = mapped_column(Integer)
+
+    # 부자재(R)·부속품(A)
+    sub_category: Mapped[str | None] = mapped_column(Text)
+
+    # 완제품(F)·구성품(I)
+    structure: Mapped[str | None] = mapped_column(Text)  # 지기구조 (F)
+    procurement: Mapped[str | None] = mapped_column(Text)  # 구매/제조/혼용 (I)
+    sellable: Mapped[bool] = mapped_column(Boolean, default=False)
+    length: Mapped[int | None] = mapped_column(Integer)  # 내치수 mm (미결 26)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    blank_length: Mapped[int | None] = mapped_column(Integer)  # 전개도 외곽
+    blank_width: Mapped[int | None] = mapped_column(Integer)
+    blank_area: Mapped[Decimal | None] = mapped_column(AREA)  # 배부 기준 (J22)
+    base_sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 기준 원지
+    base_liner_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 합지 원단
+    print_method: Mapped[str | None] = mapped_column(Text)
+    front_colors: Mapped[int | None] = mapped_column(Integer)
+    front_spot: Mapped[int | None] = mapped_column(Integer)
+    back_colors: Mapped[int | None] = mapped_column(Integer)
+    back_spot: Mapped[int | None] = mapped_column(Integer)
+    bundle_qty: Mapped[int | None] = mapped_column(Integer)  # 결속단위 EA/속
+    pallet_bundles: Mapped[int | None] = mapped_column(Integer)  # 파레트 적재수 (속)
+    base_layout_id: Mapped[int | None] = mapped_column(
+        ForeignKey("layout.id", use_alter=True, name="fk_item_base_layout_id_layout")
+    )
+
+    customer: Mapped[Customer | None] = relationship(lazy="joined")
+
+
+class ItemUnitConversion(IdMixin, AuditMixin, Base):
+    """품목별 환산 (1속 = 50EA, 1연 = 500매 …). 품목 무관 환산은 core unit_conversion."""
+
+    __tablename__ = "item_unit_conversion"
+    __table_args__ = (UniqueConstraint("item_id", "from_unit", "to_unit"),)
+
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    from_unit: Mapped[str] = mapped_column(ForeignKey("unit.code"))
+    to_unit: Mapped[str] = mapped_column(ForeignKey("unit.code"))
+    factor: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+
+
+class BomLine(IdMixin, AuditMixin, Base):
+    """BOM 줄 (설계서 4.2). 소요량은 상위 1단위당 (J29)."""
+
+    __tablename__ = "bom_line"
+    __table_args__ = (
+        UniqueConstraint("parent_item_id", "child_item_id", "input_process_code"),
+        CheckConstraint("material_kind IN ('sheet','general','component')", name="material_kind"),
+        CheckConstraint("parent_item_id <> child_item_id", name="not_self"),
+    )
+
+    parent_item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    child_item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    qty: Mapped[Decimal] = mapped_column(BOM_QTY)
+    unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))
+    material_kind: Mapped[str] = mapped_column(Text)
+    input_process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
+    loss_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 일반 자재만 (J31)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    child: Mapped[Item] = relationship(foreign_keys=[child_item_id], lazy="joined")
+
+
+class RoutingLine(IdMixin, AuditMixin, Base):
+    """품목 기본 라우팅 줄 (설계서 4.4 ①). 같은 공정이 여러 줄에 나올 수 있다."""
+
+    __tablename__ = "routing_line"
+    __table_args__ = (UniqueConstraint("item_id", "seq"),)
+
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)  # 10, 20, 30 …
+    process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
+    process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
+    is_outsourced: Mapped[bool] = mapped_column(Boolean, default=False)
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("asset.id"))
+    loss_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 비우면 공정단가표 기본값
+    lead_time_days: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    process: Mapped[Process] = relationship(lazy="joined")
+    detail: Mapped[ProcessDetail | None] = relationship(lazy="joined")
+    partner: Mapped[Partner | None] = relationship(lazy="joined")
+
+
+# ---------------------------------------------------------------- 단가
+
+
+class ProcessRate(IdMixin, AuditMixin, Base):
+    """공정단가표: 공정 + 세부 공정 + 작업장(사내)·외주처 행 (설계서 4.4, 13.2, 16.2)."""
+
+    __tablename__ = "process_rate"
+
+    process_code: Mapped[str] = mapped_column(ForeignKey("process.code"), index=True)
+    process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))  # 비우면 사내
+    equipment_id: Mapped[int | None] = mapped_column(ForeignKey("equipment.id"))
+    unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))  # 과금 단위
+    base_fee: Mapped[Decimal] = mapped_column(MONEY, default=0)  # 기본비
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=0)  # 단위단가
+    min_charge: Mapped[Decimal] = mapped_column(MONEY, default=0)  # 최소 정산 금액
+    std_loss_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 표준 로스율 (4.5)
+    lead_time_days: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class MaterialPrice(IdMixin, AuditMixin, Base):
+    """원지·원단·부자재·부속품 단가 (공급사별, J42·J44: 현재 단가만 이관)."""
+
+    __tablename__ = "material_price"
+
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partner.id"))
+    price_unit: Mapped[str] = mapped_column(ForeignKey("unit.code"))  # 연·매·㎡·kg·EA
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE)
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+# ---------------------------------------------------------------- 합판 구성
+
+
+class Layout(IdMixin, AuditMixin, VersionMixin, Base):
+    """합판 구성 (설계서 6장). 작성 → 생산 확인 대기 → 확정 (6.3, 미결 4)."""
+
+    __tablename__ = "layout"
+    __table_args__ = (
+        CheckConstraint("layout_type IN ('single','multi','mixed','set')", name="layout_type"),
+        CheckConstraint("status IN ('draft','pending','confirmed','stopped')", name="status"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    serial: Mapped[int] = mapped_column(Integer)
+    layout_version: Mapped[int] = mapped_column(Integer, default=1)
+    layout_type: Mapped[str] = mapped_column(Text)
+    sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+    liner_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 합지 원단
+    sheet_length: Mapped[int] = mapped_column(Integer)
+    sheet_width: Mapped[int] = mapped_column(Integer)
+    sheet_area: Mapped[Decimal | None] = mapped_column(AREA)
+    effective_area: Mapped[Decimal | None] = mapped_column(AREA)
+    utilization: Mapped[Decimal | None] = mapped_column(RATE)
+    total_up: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship(lazy="joined")
+    lines: Mapped[list[LayoutLine]] = relationship(
+        cascade="all, delete-orphan", order_by="LayoutLine.seq", lazy="selectin"
+    )
+
+
+class LayoutLine(IdMixin, AuditMixin, Base):
+    __tablename__ = "layout_line"
+    __table_args__ = (UniqueConstraint("layout_id", "item_id"),)
+
+    layout_id: Mapped[int] = mapped_column(ForeignKey("layout.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    up: Mapped[int] = mapped_column(Integer)
+    piece_area: Mapped[Decimal] = mapped_column(AREA)  # 품목 전개 면적 복사
+    occupied_area: Mapped[Decimal | None] = mapped_column(AREA)
+    allocation_ratio: Mapped[Decimal | None] = mapped_column(RATE)
+
+    item: Mapped[Item] = relationship(lazy="joined")
+
+
+# ---------------------------------------------------------------- 금형·판 자산
+
+
+class Asset(IdMixin, AuditMixin, Base):
+    """금형·판 자산 (설계서 19장). CTP 판은 자산이 아니다."""
+
+    __tablename__ = "asset"
+    __table_args__ = (
+        CheckConstraint("owner IN ('company','customer')", name="owner"),
+        CheckConstraint("status IN ('active','repair','disposed')", name="status"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    kind: Mapped[str] = mapped_column(Text)  # MD 목형 / MP 플렉소 수지판 / MT 박·형압판
+    name: Mapped[str] = mapped_column(Text)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customer.id"))  # 범용은 비움
+    owner: Mapped[str] = mapped_column(Text, default="company")
+    layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"))
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+    process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
+    maker_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    made_on: Mapped[date | None] = mapped_column(Date)
+    cost: Mapped[Decimal | None] = mapped_column(MONEY)
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("location.id"))
+    use_count: Mapped[int] = mapped_column(Integer, default=0)
+    life_count: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text, default="active")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)

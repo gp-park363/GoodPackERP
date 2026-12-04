@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ page_title ~ " · " if page_title }}{{ app_name | default("좋은상자 ERP") }}{% endblock %}</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', path='img/favicon-32.png') }}">
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', path='img/favicon-192.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', path='img/apple-touch-icon.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='fonts/pretendard/pretendardvariable.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/components.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/layouts.css') }}">
+  <script src="{{ url_for('static', path='js/htmx.min.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/app.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/alpine.min.js') }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}" hx-boost="true"
+  {%- if auth %} hx-headers='{{ {"X-CSRF-Token": auth.csrf_token} | tojson }}'{% endif %}>
+  {% block body %}{% endblock %}
+  {% set flash_message = flash(request) %}
+  {% if flash_message %}<template id="flash" data-message="{{ flash_message }}"></template>{% endif %}
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+</body>
+</html>

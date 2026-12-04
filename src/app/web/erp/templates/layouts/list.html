@@ -1,0 +1,42 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
+{% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/masterdata/layouts/new">새 합판 구성</a>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">시트 하나에 여러 품목을 앉힌 구성이에요. 생산이 확인하면 확정돼요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/masterdata/layouts" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·이름·고객" aria-label="검색">
+    <select class="input" name="status" aria-label="상태" style="min-width:0">
+      <option value="">상태 전체</option>
+      {% for s, label in rules.LAYOUT_STATUS.items() %}<option value="{{ s }}"{% if status == s %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </form>
+  <div id="results">
+  {% block results %}
+    <p class="text-sub">{{ total | num }}건{% if total > layouts | length %} (최근 {{ layouts | length }}건만){% endif %}</p>
+    {% if layouts %}
+    <table class="table mt-16">
+      <thead><tr><th>코드</th><th>이름</th><th>고객</th><th>유형</th><th>시트(mm)</th><th class="num">총 UP</th><th class="num">사용률</th><th>상태</th></tr></thead>
+      <tbody>
+      {% for lay in layouts %}
+        <tr{% if lay.status == "stopped" %} class="is-off"{% endif %}>
+          <td class="text-code"><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a></td>
+          <td>{{ lay.name }}</td>
+          <td>{{ lay.customer.name }}</td>
+          <td>{{ rules.LAYOUT_TYPE[lay.layout_type] }}</td>
+          <td>{{ lay.sheet_length }} × {{ lay.sheet_width }}</td>
+          <td class="num">{{ lay.total_up or "" }}</td>
+          <td class="num">{{ ((lay.utilization * 100) | round(1)) ~ "%" if lay.utilization is not none else "" }}</td>
+          <td>{% include "layouts/_status.html" %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "찾는 합판 구성이 없어요" if q else "아직 합판 구성이 없어요" }}</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

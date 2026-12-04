@@ -1,0 +1,201 @@
+{% extends "layout.html" %}
+{% block page_status %}
+  {% if item.status == "confirmed" %}<span class="chip chip-green">● 확인</span>{% else %}<span class="chip chip-blue">● 작성</span>{% endif %}
+  {% if item.is_incomplete %}<span class="chip chip-orange">미완</span>{% endif %}
+  {% if not item.is_active %}<span class="chip chip-grey">사용 안 함</span>{% endif %}
+{% endblock %}
+{% block page_meta %}{% if item.updated_at %}마지막 변경 {{ item.updated_at | dt }}{% endif %}{% endblock %}
+{% block page_actions %}
+  {% if can_edit %}
+  <form method="post" action="/masterdata/items/{{ item.id }}/active">
+    <input type="hidden" name="active" value="{{ 'false' if item.is_active else 'true' }}">
+    <button class="btn btn-secondary" type="submit">{{ "사용 안 함으로" if item.is_active else "다시 사용" }}</button>
+  </form>
+  {% endif %}
+  {% if can_edit and item.serial is not none %}
+  <form method="post" action="/masterdata/items/{{ item.id }}/revise" hx-confirm="같은 일련으로 리비전 {{ item.revision + 1 }}을 만들어요. BOM·라우팅도 복사해요."><button class="btn btn-secondary" type="submit">리비전 만들기</button></form>
+  {% endif %}
+  {% if can_confirm and item.status == "draft" %}
+  <form method="post" action="/masterdata/items/{{ item.id }}/confirm"><button class="btn btn-primary" type="submit"{% if item.is_incomplete %} disabled title="미완 품목은 확인할 수 없어요"{% endif %}>확인</button></form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}
+<p class="page-desc">
+  <span class="text-code">{{ item.code }}</span>
+  <span class="chip chip-grey">{{ rules.CATEGORIES[item.category] }}</span>
+  {% if item.revision %}<span>리비전 {{ item.revision }}</span>{% endif %}
+  {% if item.customer %}<span>고객 {{ item.customer.code }} {{ item.customer.name }}</span>{% endif %}
+  {% if item.legacy_code %}<span>현행 품번 {{ item.legacy_code }}</span>{% endif %}
+  {% if revisions %}<span>다른 리비전:
+    {% for r in revisions %}<a href="/masterdata/items/{{ r.id }}">{{ r.code }}{% if not r.is_active %} (사용 안 함){% endif %}</a>{{ ", " if not loop.last }}{% endfor %}</span>{% endif %}
+</p>
+{% endblock %}
+{% block page_tabs %}
+<nav class="tabs" hx-target="#tab" hx-push-url="true">
+  {% set tabs = [("basic", "기본 정보")] + ([("bom", "BOM"), ("routing", "라우팅")] if has_product_tabs else []) + [("history", "변경 이력")] %}
+  {% for key, label in tabs %}
+  <a class="tab{% if tab == key %} is-active{% endif %}" href="/masterdata/items/{{ item.id }}?tab={{ key }}"
+    hx-get="/masterdata/items/{{ item.id }}?tab={{ key }}"
+    onclick="this.parentNode.querySelectorAll('.tab').forEach(t => t.classList.toggle('is-active', t === this))">{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endblock %}
+{% block content %}
+{% if item.is_incomplete and item.missing_fields %}
+<div class="notice notice-warn" style="margin:0 0 var(--sp-16)">비어 있는 필수 칸: {{ item.missing_fields }}. 채우면 확인할 수 있어요.</div>
+{% endif %}
+<section class="card">
+  <div id="tab">
+  {% block tab %}
+  {% from "masters/_macros.html" import field_input, errors_notice %}
+  {% if tab == "basic" %}
+    {% if locked %}
+    <dl class="kv">
+      {% for label, value in locked %}<div><dt>{{ label }}</dt><dd>{{ value or "—" }}</dd></div>{% endfor %}
+    </dl>
+    <p class="text-sub">위 칸은 코드에 들어가서 고칠 수 없어요. 바뀌면 새 품목(또는 리비전)으로 등록해요.</p>
+    {% endif %}
+    <form class="form mt-24" method="post" action="/masterdata/items/{{ item.id }}">
+      {{ errors_notice(errors) }}
+      {% include "items/_duplicates.html" %}
+      <div class="form-grid">
+        {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not can_edit) }}{% endfor %}
+      </div>
+      {% if can_edit %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
+    </form>
+
+  {% elif tab == "bom" %}
+    <p class="text-sub">상위 1EA당 소요량이에요. 하위 품목의 BOM도 펼쳐서 보여요 (다단계).</p>
+    {% if nodes %}
+    <table class="table mt-16">
+      <thead><tr><th>하위 품목</th><th>자재 구분</th><th class="num">소요량</th><th>단위</th><th>투입 공정</th><th class="num">로스율</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+      {% for n in nodes %}{% set ln = n.line %}
+        <tr>
+          <td class="indent-{{ [n.level - 1, 3] | min }}">
+            <a class="text-code" href="/masterdata/items/{{ ln.child.id }}">{{ ln.child.code }}</a> {{ ln.child.name }}
+            {% if ln.child.is_incomplete %}<span class="chip chip-orange">미완</span>{% endif %}
+          </td>
+          <td>{{ rules.MATERIAL_KIND[ln.material_kind] }}</td>
+          <td class="num">
+            {% if can_edit and n.level == 1 %}
+            <input class="input input-s" name="qty" value="{{ ln.qty | num }}" inputmode="decimal" aria-label="소요량"
+              hx-post="/masterdata/items/{{ item.id }}/bom/{{ ln.id }}" hx-target="#tab" hx-trigger="change">
+            {% else %}{{ ln.qty | num }}{% endif %}
+          </td>
+          <td>{{ ln.unit_code }}</td>
+          <td>{{ ln.input_process_code }}</td>
+          <td class="num">{{ ((ln.loss_rate * 100) | num) ~ "%" if ln.loss_rate is not none else "" }}</td>
+          {% if can_edit %}<td>{% if n.level == 1 %}
+            <button class="btn btn-secondary btn-s" hx-post="/masterdata/items/{{ item.id }}/bom/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 줄을 지울까요?">지우기</button>
+          {% endif %}</td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">BOM이 없어요</p><p class="text-sub">속지·부속품·부자재가 들어가는 품목만 넣어요.</p></div>
+    {% endif %}
+    {% if can_edit %}
+    <form class="form card mt-24" style="background:var(--grey-50)" hx-post="/masterdata/items/{{ item.id }}/bom" hx-target="#tab">
+      <h3>BOM 줄 넣기</h3>
+      {{ errors_notice(errors) }}
+      <div class="form-grid">
+        {% for f in fields %}{{ field_input(f, values, errors, options, prefix="bom-") }}{% endfor %}
+      </div>
+      <div><button class="btn btn-primary" type="submit">넣기</button></div>
+    </form>
+    {% endif %}
+
+  {% elif tab == "routing" %}
+    <div class="between">
+      <p class="text-sub">코팅·후가공: <strong>{{ summary or "없음" }}</strong></p>
+      {% if can_routing and templates_ %}
+      <form class="row gap-8" hx-post="/masterdata/items/{{ item.id }}/routing/template" hx-target="#tab"
+        hx-confirm="표준 라우팅을 적용하면 지금 줄을 모두 바꿔요.">
+        <select class="input" name="template" aria-label="표준 라우팅">
+          {% for t in templates_ %}<option value="{{ t.code }}">{{ t.name }} ({{ t.steps }})</option>{% endfor %}
+        </select>
+        <button class="btn btn-weak" type="submit">표준 라우팅 적용</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if lines %}
+    <table class="table mt-16">
+      <thead><tr><th class="num">순번</th><th>공정</th><th>세부 공정</th><th>외주</th><th class="num">로스율</th><th class="num">리드타임</th>{% if can_routing %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+      {% for ln in lines %}
+        <tr>
+          <td class="num">{{ ln.seq }}</td>
+          <td>{{ ln.process_code }} {{ ln.process.name }}</td>
+          <td>{% if ln.detail %}{{ ln.detail.name }}{% elif ln.process.requires_detail %}<span class="chip chip-orange">세부 공정 필요</span>{% endif %}</td>
+          <td>{% if ln.is_outsourced %}외주 {{ ln.partner.name if ln.partner else "" }}{% else %}자체{% endif %}</td>
+          <td class="num">{{ ((ln.loss_rate * 100) | num) ~ "%" if ln.loss_rate is not none else "기본값" }}</td>
+          <td class="num">{{ (ln.lead_time_days | num) ~ "일" if ln.lead_time_days is not none else "" }}</td>
+          {% if can_routing %}<td>
+            <details class="inline-edit">
+              <summary>고치기</summary>
+              <form class="form mt-16" hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}" hx-target="#tab">
+                <div class="form-grid">
+                  {% set row_values = {
+                    "process_detail_id": ln.detail.code if ln.detail else "",
+                    "is_outsourced": ln.is_outsourced,
+                    "partner_id": ln.partner.code if ln.partner else "",
+                    "loss_rate": (ln.loss_rate * 100) | num if ln.loss_rate is not none else "",
+                    "lead_time_days": ln.lead_time_days | num if ln.lead_time_days is not none else "",
+                  } %}
+                  {% for f in fields if f.name in row_values %}{{ field_input(f, row_values, {}, options, prefix="rt" ~ ln.id ~ "-") }}{% endfor %}
+                </div>
+                <div class="row gap-8">
+                  <button class="btn btn-primary btn-s" type="submit">저장</button>
+                  <button class="btn btn-secondary btn-s" type="button" hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 줄을 지울까요?">지우기</button>
+                </div>
+              </form>
+            </details>
+          </td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">라우팅이 없어요</p><p class="text-sub">표준 라우팅을 적용하거나 줄을 넣어 주세요.</p></div>
+    {% endif %}
+    {% if can_routing %}
+    <form class="form card mt-24" style="background:var(--grey-50)" hx-post="/masterdata/items/{{ item.id }}/routing" hx-target="#tab">
+      <h3>라우팅 줄 넣기</h3>
+      <p class="text-sub">코팅(OP02)·후가공(OP03)은 세부 공정을 꼭 넣어요. 탈지(OP06)·포장(OP08)은 외주가 안 되고, 싸바리(OP09)는 외주만 돼요.</p>
+      {{ errors_notice(errors) }}
+      <div class="form-grid">
+        {% for f in fields %}{{ field_input(f, values, errors, options, prefix="rt-") }}{% endfor %}
+      </div>
+      <div><button class="btn btn-primary" type="submit">넣기</button></div>
+    </form>
+    {% endif %}
+
+  {% elif tab == "history" %}
+    {% if logs %}
+    <table class="table">
+      <thead><tr><th>일시</th><th>동작</th><th>대상</th><th>내용</th></tr></thead>
+      <tbody>
+      {% for log in logs %}
+        <tr>
+          <td>{{ log.occurred_at | dt }}</td>
+          <td>{{ log.action }}</td>
+          <td>{{ log.entity }}</td>
+          <td>{{ log.summary or "" }}
+            {% if log.before and log.after %}
+            <span class="text-sub">{% for k, v in log.after.items() if log.before.get(k) != v %}{{ k }}: {{ log.before.get(k) }} → {{ v }}{{ ", " if not loop.last }}{% endfor %}</span>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">변경 이력이 없어요</p></div>
+    {% endif %}
+  {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

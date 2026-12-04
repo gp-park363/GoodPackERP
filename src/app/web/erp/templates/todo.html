@@ -1,0 +1,51 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">확인 부서 차례인 일과, 작성 부서가 채워야 하는 미완 품목이에요.</p>{% endblock %}
+{% block content %}
+{% macro item_table(items, empty) %}
+  {% if items %}
+  <table class="table mt-16">
+    <thead><tr><th>품목코드</th><th>품목명</th><th>분류</th><th>고객</th><th>비고</th></tr></thead>
+    <tbody>
+    {% for it in items %}
+      <tr>
+        <td class="text-code"><a href="/masterdata/items/{{ it.id }}">{{ it.code }}</a></td>
+        <td>{{ it.name }}</td>
+        <td>{{ rules.CATEGORIES[it.category] }}</td>
+        <td>{{ it.customer.name if it.customer else "" }}</td>
+        <td class="text-sub">{{ it.missing_fields or "" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">{{ empty }}</p></div>{% endif %}
+{% endmacro %}
+<section class="card">
+  <div class="row gap-8"><h2 class="card-title">합판 구성 생산 확인</h2><span class="chip chip-yellow">{{ lists.layouts_pending | length }}건</span></div>
+  <p class="text-sub">생산 담당자가 확인하면 확정돼요.{% if not can_confirm_layout %} (확정 권한이 없어요){% endif %}</p>
+  {% if lists.layouts_pending %}
+  <table class="table mt-16">
+    <thead><tr><th>코드</th><th>이름</th><th>고객</th><th class="num">총 UP</th><th class="num">사용률</th></tr></thead>
+    <tbody>
+    {% for lay in lists.layouts_pending %}
+      <tr>
+        <td class="text-code"><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a></td>
+        <td>{{ lay.name }}</td><td>{{ lay.customer.name }}</td>
+        <td class="num">{{ lay.total_up or "" }}</td>
+        <td class="num">{{ ((lay.utilization * 100) | round(1) ~ "%") if lay.utilization is not none else "" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">확인 대기 중인 합판 구성이 없어요</p></div>{% endif %}
+</section>
+<section class="card">
+  <div class="row gap-8"><h2 class="card-title">품목 확인 대기</h2><span class="chip chip-blue">{{ lists.items_to_confirm | length }}건</span></div>
+  <p class="text-sub">필수 칸이 다 찬 작성 상태 품목이에요. 확인해야 수주에 쓸 수 있어요.{% if not can_confirm_item %} (확인 권한이 없어요){% endif %}</p>
+  {{ item_table(lists.items_to_confirm, "확인 대기 중인 품목이 없어요") }}
+</section>
+<section class="card">
+  <div class="row gap-8"><h2 class="card-title">미완 품목</h2><span class="chip chip-orange">{{ lists.items_incomplete | length }}건</span></div>
+  <p class="text-sub">빈 필수 칸을 채우면 확인할 수 있어요.</p>
+  {{ item_table(lists.items_incomplete, "미완 품목이 없어요") }}
+</section>
+{% endblock %}

@@ -1,0 +1,47 @@
+"""권한 코드 등록부.
+
+권한 단위: 메뉴 + 동작(view/create/confirm/cancel …) + 데이터 열(단가·원가 보기) (개발 계획 5장).
+- 권한 코드는 코드에서 정의한다 (화면·서비스가 이 코드로 검사한다). 모듈을 만들 때 여기에 추가한다.
+- 어느 역할에 어떤 권한을 줄지는 DB(role_permission)에 둔다. 역할 목록(T6)과 상세 권한(M6)이
+  바뀌어도 코드 변경 없이 조정한다.
+- 부여 값은 패턴을 쓸 수 있다: "*"(전체), "sales.*"(영업 전체), "*.view"(모든 조회),
+  "masterdata.*.view"(기준정보 조회 전체), "sales.order.view"(하나).
+"""
+
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+
+
+@dataclass(frozen=True)
+class Permission:
+    code: str
+    label: str
+    group: str
+
+
+REGISTRY: dict[str, Permission] = {}
+
+
+def define(code: str, label: str, group: str) -> str:
+    if code in REGISTRY:
+        raise ValueError(f"중복 권한 코드: {code}")
+    REGISTRY[code] = Permission(code, label, group)
+    return code
+
+
+def matches(granted: str, code: str) -> bool:
+    return granted == code or fnmatchcase(code, granted)
+
+
+def has(granted: frozenset[str] | set[str], code: str) -> bool:
+    return any(matches(g, code) for g in granted)
+
+
+# ---------------------------------------------------------------- 공통 권한
+# 모듈 권한은 각 모듈을 만들 때 정의한다.
+# 예: MASTERDATA_ITEM_VIEW = define("masterdata.item.view", "품목 조회", "기준정보")
+
+ADMIN_USERS = define("admin.users", "사용자·역할 관리", "시스템")
+ADMIN_SETTINGS = define("admin.settings", "운영 설정·번호 형식 관리", "시스템")
+DATA_PRICE = define("data.price", "단가 보기", "데이터 열")  # 미팅 자료 F: 단가·원가 보기 제한
+DATA_COST = define("data.cost", "원가 보기", "데이터 열")

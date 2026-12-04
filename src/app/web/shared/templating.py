@@ -1,0 +1,90 @@
+"""공통 템플릿·HTMX 헬퍼 (개발 계획 3.3).
+
+- HX-Request 요청이면 지정한 block만, 아니면 전체 페이지를 렌더링한다.
+- 토스트는 HX-Trigger 응답 헤더로 보낸다.
+"""
+
+import json
+import re
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from fastapi import Request
+from fastapi.responses import Response
+from jinja2_fragments.fastapi import Jinja2Blocks
+
+from app.core.clock import to_local
+from app.core.config import BASE_DIR
+from app.web.shared.responses import is_htmx
+
+SHARED_TEMPLATES = BASE_DIR / "web" / "shared" / "templates"
+
+
+def make_templates(app_templates: Path) -> Jinja2Blocks:
+    templates = Jinja2Blocks(directory=[app_templates, SHARED_TEMPLATES])
+    env = templates.env
+    env.filters["num"] = _num
+    env.globals["can"] = _can
+    env.globals["flash"] = _flash
+    env.filters["regex_replace"] = lambda v, pat, rep="": re.sub(pat, rep, str(v))
+    env.filters["dt"] = lambda v, fmt="%Y-%m-%d %H:%M": to_local(v).strftime(fmt) if v else ""
+    return templates
+
+
+def _can(request: Request, code: str) -> bool:
+    """템플릿에서 권한에 따라 메뉴·버튼·단가 열을 숨긴다: {% if can(request, "data.price") %}"""
+    auth = getattr(request.state, "auth", None)
+    return bool(auth and auth.can(code))
+
+
+FLASH_MESSAGES = {
+    "created": "등록했어요",
+    "saved": "저장했어요",
+    "confirmed": "확인했어요",
+    "revised": "새 리비전을 만들었어요",
+    "activated": "다시 사용해요",
+    "deactivated": "사용 안 함으로 바꿨어요",
+    "submit": "생산 확인을 요청했어요",
+    "confirm": "확정했어요",
+    "reject": "반려했어요",
+    "stop": "중지했어요",
+}
+
+
+def _flash(request: Request) -> str | None:
+    """flash_redirect(..., "saved") 로 넘어온 ?msg= 를 토스트 문구로."""
+    return FLASH_MESSAGES.get(request.query_params.get("msg", ""))
+
+
+def _num(v: object) -> str:
+    """수량·금액 표시: 천 단위 구분, 소수 끝 0 제거 (1,000 / 0.5)."""
+    if v is None:
+        return ""
+    if isinstance(v, Decimal):
+        return f"{v.normalize():,f}"
+    return f"{v:,}"
+
+
+def render(
+    templates: Jinja2Blocks,
+    request: Request,
+    name: str,
+    context: dict[str, Any] | None = None,
+    *,
+    block: str = "content",
+    status_code: int = 200,
+    toast: str | None = None,
+) -> Response:
+    """HTMX 부분 요청(hx-boost 제외)이면 block만 렌더링한다."""
+    partial = is_htmx(request) and request.headers.get("HX-Boosted") != "true"
+    response = templates.TemplateResponse(
+        request,
+        name,
+        {"auth": getattr(request.state, "auth", None), **(context or {})},
+        status_code=status_code,
+        block_name=block if partial else None,
+    )
+    if toast:
+        response.headers["HX-Trigger"] = json.dumps({"toast": {"message": toast}})
+    return response

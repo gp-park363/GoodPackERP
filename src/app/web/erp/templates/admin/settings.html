@@ -1,0 +1,39 @@
+{% extends "layout.html" %}
+{% block content %}
+{% from "components/status_chip.html" import status_chip %}
+<section class="card">
+  <h2 class="card-title">운영 규칙값</h2>
+  <p class="text-sub">결정 전 값은 설계서 제안값이에요. 결정되면 바꿔요. (변경 화면은 준비 중이에요)</p>
+  <table class="table mt-16">
+    <thead><tr><th>항목</th><th>키</th><th class="num">값</th><th>근거</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for d, value, changed in settings %}
+      <tr>
+        <td>{{ d.label }}</td>
+        <td class="text-code">{{ d.key }}</td>
+        <td class="num">{{ value }}</td>
+        <td>{{ d.decision or "" }}</td>
+        <td>{{ status_chip("변경됨", "blue") if changed else status_chip("기본값") }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2 class="card-title">번호 형식</h2>
+  <p class="text-sub">기준 코드는 12/30, 업무 번호는 모듈별로 확정해요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>구분</th><th>형식</th><th>일련 단위</th><th>근거</th></tr></thead>
+    <tbody>
+    {% for scope, f in formats.items() %}
+      <tr>
+        <td>{{ f.label }} <span class="text-sub">{{ scope }}</span></td>
+        <td class="text-code">{{ f.pattern }}</td>
+        <td class="text-code">{{ f.seq_key or "—" }}</td>
+        <td>{{ f.decision or "" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

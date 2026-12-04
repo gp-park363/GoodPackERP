@@ -1,0 +1,649 @@
+"""기준정보 마스터 정의. 칸을 바꾸면 화면·엑셀 양식·검증이 함께 바뀐다.
+
+엑셀 일괄 등록(정제 데이터 적재, 개발 계획 F8·M1)도 같은 정의를 쓴다.
+"""
+
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import numbering
+from app.core.errors import BusinessError
+from app.core.units import Unit
+from app.domain.masterdata import permissions as perm
+from app.domain.masterdata import rules
+from app.domain.masterdata import service as svc
+from app.domain.masterdata.models import (
+    Asset,
+    BomLine,
+    CodeValue,
+    Customer,
+    Equipment,
+    Item,
+    Layout,
+    Location,
+    MaterialPrice,
+    Partner,
+    Process,
+    ProcessDetail,
+    ProcessRate,
+    RoutingLine,
+    RoutingTemplate,
+    Warehouse,
+)
+from app.web.erp.masters.engine import Field, MasterSpec, Ref, Upserted, default_create
+
+# ---------------------------------------------------------------- 참조
+
+CUSTOMER = Ref(Customer, pad=4)
+PARTNER = Ref(Partner)
+OUTSOURCER = Ref(Partner, where=lambda m: m.kind.in_(("outsource", "both")))
+PROCESS = Ref(Process, id_attr="code")
+UNIT = Ref(Unit, id_attr="code")
+ITEM = Ref(Item)
+MATERIAL = Ref(Item, where=lambda m: m.category.in_(("P", "S", "R", "A")))
+PRODUCT = Ref(Item, where=lambda m: m.category.in_(("F", "I")))
+DETAIL = Ref(ProcessDetail, scope_field="process_code")
+WAREHOUSE = Ref(Warehouse)
+EQUIPMENT = Ref(Equipment)
+LAYOUT = Ref(Layout)
+
+NOTE = Field("note", "비고", "textarea")
+
+
+# ---------------------------------------------------------------- 채번 훅
+
+
+def _numbered(scope: str, model: type, key_ctx: dict[str, Any] | None = None):
+    """코드가 비어 있으면 자동 채번, 있으면 형식 확인 후 그대로 쓰고 일련을 올려 둔다 (J26)."""
+
+    def create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+        ctx = key_ctx or {}
+        code = values.get("code")
+        if code:
+            fmt = numbering.get_format(db, scope)
+            try:
+                parts = numbering.parse(fmt, code)
+            except numbering.NumberingError as e:
+                raise BusinessError(str(e)) from e
+            if "seq" in parts:
+                numbering.ensure_at_least(db, scope, int(parts["seq"]), **ctx)
+        else:
+            values["code"] = numbering.next_number(db, scope, **ctx)
+        return default_create(db, model, values)
+
+    return create
+
+
+def _asset_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    customer = db.get(Customer, values["customer_id"]) if values.get("customer_id") else None
+    ctx = {"kind": values["kind"], "customer": customer.code if customer else "0000"}  # N12 범용
+    code = values.get("code")
+    if code:
+        try:
+            parts = numbering.parse(numbering.get_format(db, "asset"), code)
+        except numbering.NumberingError as e:
+            raise BusinessError(str(e)) from e
+        if parts.get("kind") != ctx["kind"] or parts.get("customer") != ctx["customer"]:
+            raise BusinessError(f"코드가 구분·고객과 맞지 않아요: {code}")
+        numbering.ensure_at_least(db, "asset", int(parts["seq"]), **ctx)
+    else:
+        values["code"] = numbering.next_number(db, "asset", **ctx)
+    return default_create(db, Asset, values)
+
+
+def _template_check(db: Session, values: dict[str, Any]) -> None:
+    if "steps" in values:
+        steps = svc.parse_steps(values["steps"])
+        unknown = [s for s in steps if db.get(Process, s) is None]
+        if not steps or unknown:
+            raise BusinessError(f"공정 순서를 확인해 주세요: {', '.join(unknown) or '비어 있음'}")
+        values["steps"] = ">".join(steps)
+
+
+def _template_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    _template_check(db, values)
+    return default_create(db, RoutingTemplate, values)
+
+
+def _template_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    _template_check(db, values)
+    for k, v in values.items():
+        setattr(obj, k, v)
+    return obj
+
+
+# ---------------------------------------------------------------- 일반 마스터
+
+CODES = MasterSpec(
+    key="codes",
+    title="코드표",
+    model=CodeValue,
+    edit_perm=perm.CODE_EDIT,
+    description="지종·골종류·지기구조·분류 코드 (설계서 3.2, 미결 2). "
+    "값 추가는 작성 부서가 요청해요.",
+    search=("code", "name", "type"),
+    order_by=("type", "sort_order", "code"),
+    key_fields=("type", "code"),
+    fields=[
+        Field(
+            "type",
+            "종류",
+            "choice",
+            required=True,
+            choices=rules.CODE_TYPES,
+            in_list=True,
+            readonly_on_edit=True,
+        ),
+        Field(
+            "code",
+            "코드",
+            required=True,
+            in_list=True,
+            readonly_on_edit=True,
+            help="영문 대문자·숫자 (N2)",
+        ),
+        Field("name", "이름", required=True, in_list=True),
+        Field("sort_order", "정렬", "int", default=0),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+CUSTOMERS = MasterSpec(
+    key="customers",
+    title="거래처(고객)",
+    model=Customer,
+    edit_perm=perm.PARTY_EDIT,
+    description="고객 코드는 숫자 4자리 (미결 3, N15). 비우면 자동으로 매겨요.",
+    search=("code", "name", "legacy_code", "biz_no"),
+    create=_numbered("customer", Customer),
+    fields=[
+        Field("code", "고객 코드", in_list=True, auto=True, readonly_on_edit=True),
+        Field("name", "고객명", required=True, in_list=True),
+        Field("biz_no", "사업자번호", in_list=True),
+        Field("contact_name", "담당자"),
+        Field("phone", "전화", in_list=True),
+        Field("address", "주소"),
+        Field("legacy_code", "현행 고객번호", in_list=True),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+PARTNERS = MasterSpec(
+    key="partners",
+    title="협력사",
+    model=Partner,
+    edit_perm=perm.PARTY_EDIT,
+    description="공급사·외주사·겸업 (설계서 17.2, N16). 코드는 V + 일련(4), 비우면 자동.",
+    search=("code", "name", "legacy_code", "biz_no"),
+    create=_numbered("partner", Partner),
+    fields=[
+        Field("code", "협력사 코드", in_list=True, auto=True, readonly_on_edit=True),
+        Field("name", "협력사명", required=True, in_list=True),
+        Field("kind", "구분", "choice", required=True, choices=rules.PARTNER_KIND, in_list=True),
+        Field("biz_no", "사업자번호"),
+        Field("contact_name", "담당자", in_list=True),
+        Field("phone", "전화", in_list=True),
+        Field("address", "주소"),
+        Field(
+            "portal_enabled",
+            "포털 사용",
+            "bool",
+            in_list=True,
+            help="쓰지 않으면 우리 담당자가 대리 입력해요",
+        ),
+        Field("legacy_code", "현행 코드"),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+PROCESSES = MasterSpec(
+    key="processes",
+    title="공정",
+    model=Process,
+    edit_perm=perm.PROCESS_EDIT,
+    description="11대 표준 공정 (설계서 2.2). 공정코드는 식별자이고 순서는 라우팅에서 정해요.",
+    order_by=("sort_order", "code"),
+    fields=[
+        Field("code", "공정코드", required=True, in_list=True, readonly_on_edit=True),
+        Field("name", "공정명", required=True, in_list=True),
+        Field("unit_code", "관리 단위", "ref", required=True, ref=UNIT, in_list=True),
+        Field("uses_sheet", "시트 로스 계산", "bool", in_list=True, help="OP00 소부는 제외"),
+        Field("is_split_point", "Split 지점", "bool", in_list=True),
+        Field("after_split", "Split 후 공정(EA)", "bool"),
+        Field("outsourcable", "외주 가능", "bool", in_list=True),
+        Field("inhouse_capable", "사내 가능", "bool", in_list=True),
+        Field("requires_detail", "세부 공정 필수", "bool", in_list=True),
+        Field("sort_order", "정렬", "int", default=0),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+PROCESS_DETAILS = MasterSpec(
+    key="process-details",
+    title="세부 공정",
+    model=ProcessDetail,
+    edit_perm=perm.PROCESS_EDIT,
+    description="코팅·후가공 종류 (설계서 2.2 세부 공정 코드표, 미결 29).",
+    search=("code", "name", "process_code"),
+    order_by=("process_code", "sort_order"),
+    key_fields=("process_code", "code"),
+    fields=[
+        Field(
+            "process_code",
+            "공정",
+            "ref",
+            required=True,
+            ref=PROCESS,
+            in_list=True,
+            readonly_on_edit=True,
+        ),
+        Field("code", "코드", required=True, in_list=True, readonly_on_edit=True),
+        Field("name", "이름", required=True, in_list=True),
+        Field("sort_order", "정렬", "int", default=0),
+        Field("is_active", "사용", "bool", default=True, form=False),
+    ],
+)
+
+ROUTING_TEMPLATES = MasterSpec(
+    key="routing-templates",
+    title="표준 라우팅",
+    model=RoutingTemplate,
+    edit_perm=perm.ROUTING_EDIT,
+    description="제품군별 표준 라우팅 (설계서 2.3). 품목 라우팅을 여기서 시작해요 (J36).",
+    order_by=("sort_order", "code"),
+    create=_template_create,
+    update=_template_update,
+    fields=[
+        Field("code", "코드", required=True, in_list=True, readonly_on_edit=True),
+        Field("name", "이름", required=True, in_list=True),
+        Field(
+            "steps", "공정 순서", required=True, in_list=True, help="예: 00>01>02>03>05>06>07>08"
+        ),
+        Field("sort_order", "정렬", "int", default=0),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+PROCESS_RATES = MasterSpec(
+    key="process-rates",
+    title="공정단가표",
+    model=ProcessRate,
+    edit_perm=perm.PROCESS_EDIT,
+    view_perm="data.price",
+    description="공정 + 세부 공정 + 사내(설비)·외주처별 단가와 표준 로스율 (설계서 4.4·13.2). "
+    "공정비 = MAX(기본비 + 단위단가 × 수량, 최소 정산).",
+    search=("process_code", "note"),
+    order_by=("process_code", "id"),
+    key_fields=("process_code", "process_detail_id", "partner_id", "equipment_id", "valid_from"),
+    fields=[
+        Field("process_code", "공정", "ref", required=True, ref=PROCESS, in_list=True),
+        Field("process_detail_id", "세부 공정", "ref", ref=DETAIL, in_list=True),
+        Field("partner_id", "외주처", "ref", ref=OUTSOURCER, in_list=True, help="비우면 사내"),
+        Field("equipment_id", "설비", "ref", ref=EQUIPMENT),
+        Field("unit_code", "과금 단위", "ref", required=True, ref=UNIT, in_list=True),
+        Field("base_fee", "기본비(원)", "decimal", default=0, in_list=True),
+        Field("unit_price", "단위단가(원)", "decimal", default=0, in_list=True),
+        Field("min_charge", "최소 정산(원)", "decimal", default=0, in_list=True),
+        Field("std_loss_rate", "표준 로스율(%)", "percent", in_list=True),
+        Field("lead_time_days", "리드타임(일)", "decimal"),
+        Field("valid_from", "적용 시작일", "date"),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+MATERIAL_PRICES = MasterSpec(
+    key="material-prices",
+    title="자재 단가",
+    model=MaterialPrice,
+    edit_perm=perm.PRICE_EDIT,
+    view_perm="data.price",
+    description="원지·원단·부자재·부속품 공급사별 현재 단가 (J42·J44). 원지는 연 단가.",
+    search=("note",),
+    order_by=("item_id", "partner_id"),
+    key_fields=("item_id", "partner_id", "valid_from"),
+    fields=[
+        Field("item_id", "품목", "ref", required=True, ref=MATERIAL, in_list=True),
+        Field("partner_id", "공급사", "ref", required=True, ref=PARTNER, in_list=True),
+        Field("price_unit", "단가 단위", "ref", required=True, ref=UNIT, in_list=True),
+        Field("unit_price", "단가(원)", "decimal", required=True, in_list=True),
+        Field("valid_from", "적용 시작일", "date", in_list=True),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+ASSETS = MasterSpec(
+    key="assets",
+    title="금형·판 자산",
+    model=Asset,
+    edit_perm=perm.ASSET_EDIT,
+    description="목형 MD·플렉소 수지판 MP·박·형압판 MT (설계서 19장). CTP 판은 자산이 아니에요. "
+    "코드는 구분 + 고객(4) + 일련(4), 범용은 고객 0000.",
+    search=("code", "name"),
+    create=_asset_create,
+    fields=[
+        Field("code", "자산 코드", in_list=True, auto=True, readonly_on_edit=True),
+        Field(
+            "kind",
+            "구분",
+            "code",
+            required=True,
+            code_type="asset_kind",
+            in_list=True,
+            readonly_on_edit=True,
+        ),
+        Field("name", "자산명", required=True, in_list=True),
+        Field("customer_id", "고객", "ref", ref=CUSTOMER, in_list=True, readonly_on_edit=True),
+        Field(
+            "owner",
+            "소유",
+            "choice",
+            required=True,
+            choices=rules.ASSET_OWNER,
+            in_list=True,
+            default="company",
+        ),
+        Field("layout_id", "합판 구성", "ref", ref=LAYOUT),
+        Field("item_id", "품목", "ref", ref=PRODUCT),
+        Field("maker_partner_id", "제작처", "ref", ref=PARTNER),
+        Field("made_on", "제작일", "date"),
+        Field("cost", "제작비(원)", "decimal"),
+        Field("use_count", "누적 사용횟수", "int", default=0, in_list=True),
+        Field("life_count", "기준 수명", "int", in_list=True),
+        Field(
+            "status", "상태", "choice", choices=rules.ASSET_STATUS, default="active", in_list=True
+        ),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+EQUIPMENTS = MasterSpec(
+    key="equipment",
+    title="인쇄기·설비",
+    model=Equipment,
+    edit_perm=perm.ASSET_EDIT,
+    description="인쇄기 대수·기계별 판 규격 (미결 9). 설비 대장 범위는 12/18 결정 (D7).",
+    fields=[
+        Field("code", "설비 코드", required=True, in_list=True, readonly_on_edit=True),
+        Field("name", "설비명", required=True, in_list=True),
+        Field("process_code", "공정", "ref", ref=PROCESS, in_list=True),
+        Field("model", "모델"),
+        Field("max_sheet_length", "최대 시트 장(mm)", "int", in_list=True),
+        Field("max_sheet_width", "최대 시트 폭(mm)", "int", in_list=True),
+        Field("plate_length", "판 장(mm)", "int"),
+        Field("plate_width", "판 폭(mm)", "int"),
+        Field("max_colors", "최대 도수", "int", in_list=True),
+        Field("installed_on", "설치일", "date"),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+WAREHOUSES = MasterSpec(
+    key="warehouses",
+    title="창고",
+    model=Warehouse,
+    edit_perm=perm.WAREHOUSE_EDIT,
+    description="사내 창고와 외주처 창고(사급·보관 자산 위치).",
+    fields=[
+        Field("code", "창고 코드", required=True, in_list=True, readonly_on_edit=True),
+        Field("name", "창고명", required=True, in_list=True),
+        Field(
+            "kind",
+            "구분",
+            "choice",
+            required=True,
+            choices={"internal": "사내", "partner": "외주처"},
+            in_list=True,
+        ),
+        Field("partner_id", "외주처", "ref", ref=PARTNER, in_list=True),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+LOCATIONS = MasterSpec(
+    key="locations",
+    title="위치",
+    model=Location,
+    edit_perm=perm.WAREHOUSE_EDIT,
+    description="창고 안 위치 (입고 위치 지정).",
+    search=("code", "name"),
+    order_by=("warehouse_id", "code"),
+    key_fields=("warehouse_id", "code"),
+    fields=[
+        Field(
+            "warehouse_id",
+            "창고",
+            "ref",
+            required=True,
+            ref=WAREHOUSE,
+            in_list=True,
+            readonly_on_edit=True,
+        ),
+        Field("code", "위치 코드", required=True, in_list=True, readonly_on_edit=True),
+        Field("name", "이름", in_list=True),
+        Field("is_active", "사용", "bool", default=True, form=False),
+    ],
+)
+
+
+# ---------------------------------------------------------------- 품목·BOM·라우팅 (엑셀 전용)
+
+_ITEM_COMMON = [
+    Field("code", "품목코드", auto=True, help="비우면 자동 채번, 넣으면 형식 확인 후 그대로 (J26)"),
+    Field("name", "품목명", required=True),
+    Field(
+        "legacy_code",
+        "현행 품번",
+        help="엑셀 일괄 등록: 코드를 비우고 현행 품번이 같은 품목이 있으면 그 품목을 고쳐요",
+    ),
+    Field("last_order_date", "최근 주문일", "date"),
+]
+_ITEM_FIELDS: dict[str, list[Field]] = {
+    "P": [
+        Field("paper_type", "지종", "code", required=True, code_type="paper_type"),
+        Field("gsm", "평량", "int", required=True),
+        Field("sheet_length", "장(mm)", "int", required=True, help="결 방향 (미결 1)"),
+        Field("sheet_width", "폭(mm)", "int", required=True),
+    ],
+    "S": [
+        Field("flute", "골종류", "code", required=True, code_type="flute"),
+        Field("mix", "지종배합", "code", required=True, code_type="mix"),
+        Field("sheet_length", "장(mm)", "int", required=True),
+        Field("sheet_width", "폭(mm)", "int", required=True),
+    ],
+    "R": [
+        Field("sub_category", "분류", "code", required=True, code_type="r_category"),
+        Field("base_unit", "기준 단위", "ref", required=True, ref=UNIT),
+    ],
+    "A": [Field("sub_category", "분류", "code", required=True, code_type="a_category")],
+}
+_PRODUCT_FIELDS = [
+    Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER),
+    Field("length", "장(내치수 mm)", "int"),
+    Field("width", "폭(내치수 mm)", "int"),
+    Field("height", "고(내치수 mm)", "int"),
+    Field("blank_length", "전개도 장(mm)", "int"),
+    Field("blank_width", "전개도 폭(mm)", "int"),
+    Field("blank_area", "전개 면적(㎡)", "decimal", help="비우면 전개도 장 × 폭"),
+    Field(
+        "base_sheet_item_id",
+        "기준 원지·원단",
+        "ref",
+        ref=Ref(Item, where=lambda m: m.category.in_(("P", "S"))),
+    ),
+    Field("print_method", "인쇄 방식", "choice", choices=rules.PRINT_METHOD),
+    Field("front_colors", "앞면 도수", "int"),
+    Field("front_spot", "앞면 별색", "int"),
+    Field("back_colors", "뒷면 도수", "int"),
+    Field("back_spot", "뒷면 별색", "int"),
+]
+_ITEM_FIELDS["F"] = [
+    _PRODUCT_FIELDS[0],
+    Field("structure", "지기구조", "code", required=True, code_type="structure"),
+    *_PRODUCT_FIELDS[1:],
+    Field("bundle_qty", "결속단위(EA/속)", "int"),
+    Field("pallet_bundles", "파레트 적재수(속)", "int"),
+]
+_ITEM_FIELDS["I"] = [
+    *_PRODUCT_FIELDS,
+    Field("procurement", "조달 구분", "choice", choices=rules.PROCUREMENT),
+    Field("sellable", "판매 가능", "bool"),
+]
+
+
+def item_fields(category: str) -> list[Field]:
+    return [*_ITEM_COMMON[:2], *_ITEM_FIELDS[category], *_ITEM_COMMON[2:], NOTE]
+
+
+def _item_import(category: str):
+    def create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+        code = values.pop("code", None)
+        existing = None
+        if code:
+            existing = db.scalar(select(Item).where(Item.code == code))
+        elif values.get("legacy_code"):
+            found = db.scalars(
+                select(Item).where(
+                    Item.category == category, Item.legacy_code == values["legacy_code"]
+                )
+            ).all()
+            if len(found) > 1:
+                raise BusinessError(f"현행 품번이 같은 품목이 여러 개예요: {values['legacy_code']}")
+            existing = found[0] if found else None
+        allow = options.get("allow_duplicate", False)
+        if existing is not None:
+            if existing.category != category:
+                raise BusinessError(
+                    f"{code}은(는) {rules.CATEGORIES[existing.category]} 품목이에요."
+                )
+            changes = {k: v for k, v in values.items() if v is not None}  # 빈 칸은 그대로 둔다
+            return Upserted(svc.update_item(db, existing, changes, allow_duplicate=allow), "update")
+        return Upserted(
+            svc.create_item(db, category, values, allow_duplicate=allow, code=code), "create"
+        )
+
+    return create
+
+
+def _item_spec(category: str) -> MasterSpec:
+    return MasterSpec(
+        key=f"items-{category}",
+        title=f"품목 ({rules.CATEGORIES[category]})",
+        model=Item,
+        edit_perm=perm.ITEM_EDIT,
+        screens=False,
+        key_fields=(),
+        fields=item_fields(category),
+        description=f"{rules.CATEGORIES[category]} 품목 일괄 등록. "
+        "빠진 필수 칸이 있으면 '미완'으로 등록돼요 (J4).",
+        import_options={"allow_duplicate": "비슷한 품목(같은 고객·구조·규격)이 있어도 등록 (J47)"},
+        create=_item_import(category),
+    )
+
+
+def _bom_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    parent = db.get(Item, values.pop("parent_item_id"))
+    assert parent is not None
+    existing = db.scalar(
+        select(BomLine).where(
+            BomLine.parent_item_id == parent.id,
+            BomLine.child_item_id == values["child_item_id"],
+            BomLine.input_process_code == values["input_process_code"],
+        )
+    )
+    if existing:
+        changes = {k: v for k, v in values.items() if v is not None}
+        return Upserted(svc.update_bom_line(db, existing, changes), "update")
+    return Upserted(svc.add_bom_line(db, parent, values), "create")
+
+
+def _routing_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    item = db.get(Item, values.pop("item_id"))
+    assert item is not None
+    existing = db.scalar(
+        select(RoutingLine).where(RoutingLine.item_id == item.id, RoutingLine.seq == values["seq"])
+    )
+    if existing:
+        changes = {k: v for k, v in values.items() if v is not None}
+        return Upserted(svc.update_routing_line(db, existing, changes), "update")
+    return Upserted(svc.add_routing_line(db, item, values), "create")
+
+
+BOM = MasterSpec(
+    key="bom",
+    title="BOM",
+    model=BomLine,
+    edit_perm=perm.ITEM_EDIT,
+    screens=False,
+    key_fields=(),
+    description="상위 1EA당 소요량 (J29). 속지·부속품·부자재가 들어가는 품목만 (J28). "
+    "같은 상위·하위·투입 공정 줄이 있으면 고쳐요.",
+    create=_bom_create,
+    fields=[
+        Field("parent_item_id", "상위 품목", "ref", required=True, ref=PRODUCT),
+        Field("child_item_id", "하위 품목", "ref", required=True, ref=ITEM),
+        Field("qty", "소요량", "decimal", required=True),
+        Field("unit_code", "단위", "ref", ref=UNIT, help="비우면 하위 품목 기준 단위"),
+        Field("material_kind", "자재 구분", "choice", required=True, choices=rules.MATERIAL_KIND),
+        Field("input_process_code", "투입 공정", "ref", required=True, ref=PROCESS),
+        Field("loss_rate", "로스율(%)", "percent", help="일반 자재만 (J31)"),
+        Field("seq", "순번", "int"),
+        NOTE,
+    ],
+)
+
+ROUTING = MasterSpec(
+    key="routing",
+    title="라우팅",
+    model=RoutingLine,
+    edit_perm=perm.ROUTING_EDIT,
+    screens=False,
+    key_fields=(),
+    description="품목 기본 라우팅 줄 (설계서 4.4). 순번은 10 단위. "
+    "같은 품목·순번 줄이 있으면 고쳐요.",
+    create=_routing_create,
+    fields=[
+        Field("item_id", "품목", "ref", required=True, ref=PRODUCT),
+        Field("seq", "순번", "int", required=True),
+        Field("process_code", "공정", "ref", required=True, ref=PROCESS),
+        Field("process_detail_id", "세부 공정", "ref", ref=DETAIL),
+        Field("is_outsourced", "외주", "bool", default=False),
+        Field("partner_id", "외주처", "ref", ref=OUTSOURCER),
+        Field("loss_rate", "로스율(%)", "percent", help="비우면 공정단가표 기본값"),
+        Field("lead_time_days", "리드타임(일)", "decimal"),
+        NOTE,
+    ],
+)
+
+
+SPECS: dict[str, MasterSpec] = {
+    s.key: s
+    for s in [
+        CUSTOMERS,
+        PARTNERS,
+        PROCESSES,
+        PROCESS_DETAILS,
+        ROUTING_TEMPLATES,
+        PROCESS_RATES,
+        MATERIAL_PRICES,
+        ASSETS,
+        EQUIPMENTS,
+        WAREHOUSES,
+        LOCATIONS,
+        CODES,
+        *(_item_spec(c) for c in rules.CATEGORIES),
+        BOM,
+        ROUTING,
+    ]
+}

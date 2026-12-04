@@ -1,0 +1,56 @@
+{# 기준정보 공통 입력 칸. f = engine.Field, values/errors/options = 화면 dict #}
+{% macro field_input(f, values, errors, options, readonly=false, prefix="") -%}
+{%- set raw = values.get(f.name) -%}
+{%- set v = "" if raw is none else raw -%}
+{%- set fid = prefix ~ "f-" ~ f.name -%}
+<div class="field{% if f.kind == 'textarea' %} field-wide{% endif %}">
+  <label class="field-label" for="{{ fid }}">{{ f.label }}{% if f.required and not f.auto %} <span class="req">*</span>{% endif %}</label>
+  {%- if readonly %}
+  <input id="{{ fid }}" class="input" value="{{ v }}" disabled>
+  {%- elif f.kind == "bool" %}
+  <label class="check"><input id="{{ fid }}" type="checkbox" name="{{ f.name }}"
+    {%- if (v | string | lower) in ("y", "on", "true", "1") %} checked{% endif %}> 예</label>
+  {%- elif f.kind == "textarea" %}
+  <textarea id="{{ fid }}" class="input" name="{{ f.name }}" rows="3">{{ v }}</textarea>
+  {%- elif f.kind in ("choice", "code") %}
+  <select id="{{ fid }}" class="input" name="{{ f.name }}">
+    {%- if not f.required %}<option value="">선택 안 함</option>{% endif %}
+    {%- for code, label in options.get(f.name, []) %}
+    <option value="{{ code }}"{% if (v | string) == code or (v | string) == label %} selected{% endif %}>
+      {{- label if f.kind == "choice" else code ~ " " ~ label }}</option>
+    {%- endfor %}
+  </select>
+  {%- elif f.kind == "ref" %}
+  <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}" list="{{ fid }}-list"
+    autocomplete="off" placeholder="{{ '비우면 자동' if f.auto else '코드 입력' }}">
+  <datalist id="{{ fid }}-list">
+    {%- for code, label in options.get(f.name, []) %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+  </datalist>
+  {%- elif f.kind == "date" %}
+  <input id="{{ fid }}" class="input" type="date" name="{{ f.name }}" value="{{ v }}">
+  {%- elif f.kind in ("int", "decimal", "percent") %}
+  <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}" inputmode="decimal"
+    {%- if f.kind == "percent" %} placeholder="%"{% endif %}>
+  {%- else %}
+  <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}"
+    {%- if f.auto %} placeholder="비우면 자동 채번"{% endif %}>
+  {%- endif %}
+  {%- if f.help %}<p class="field-help">{{ f.help }}</p>{% endif %}
+  {%- if errors.get(f.name) %}<p class="field-error">{{ errors[f.name] }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro pager(page, pages, url, target="#results", include="#search") -%}
+{% if pages > 1 %}
+<nav class="pager">
+  {% if page > 1 %}<button class="btn btn-secondary btn-s" hx-get="{{ url }}" hx-vals='{"page": {{ page - 1 }}}' hx-include="{{ include }}" hx-target="{{ target }}">이전</button>{% endif %}
+  <span class="text-sub">{{ page }} / {{ pages }}</span>
+  {% if page < pages %}<button class="btn btn-secondary btn-s" hx-get="{{ url }}" hx-vals='{"page": {{ page + 1 }}}' hx-include="{{ include }}" hx-target="{{ target }}">다음</button>{% endif %}
+</nav>
+{% endif %}
+{%- endmacro %}
+
+{% macro errors_notice(errors) -%}
+{% if errors %}<div class="notice notice-error" role="alert">입력한 값을 확인해 주세요.
+  <ul>{% for msg in errors.values() %}<li>{{ msg }}</li>{% endfor %}</ul></div>{% endif %}
+{%- endmacro %}

@@ -1,0 +1,54 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">1. 양식 내려받기</h2>
+  <p class="text-sub">* 표시 칸은 꼭 채워요. 코드 칸을 비우면 자동으로 번호를 매겨요. 같은 코드가 있으면 고쳐요.</p>
+  {% if spec.description %}<p class="text-sub">{{ spec.description }}</p>{% endif %}
+  <a class="btn btn-secondary row mt-16" hx-boost="false" href="/masterdata/{{ spec.key }}/import/template.xlsx">양식 내려받기</a>
+</section>
+<section class="card">
+  <h2 class="card-title">2. 채운 파일 올리기</h2>
+  <form class="form mt-16" method="post" action="/masterdata/{{ spec.key }}/import" enctype="multipart/form-data">
+    <input class="input" type="file" name="upload" accept=".xlsx" required aria-label="엑셀 파일">
+    {% for name, label in spec.import_options.items() %}
+    <label class="check"><input type="checkbox" name="{{ name }}"{% if result and result.options.get(name) %} checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+    <div><button class="btn btn-primary" type="submit">검증하기</button></div>
+  </form>
+</section>
+{% if result %}
+<section class="card" id="import-result">
+  <h2 class="card-title">3. {{ "등록 완료" if result.confirmed else "검증 결과" }}</h2>
+  <div class="stats mt-16">
+    <div><p class="stat-label">전체</p><p class="stat">{{ result.summary['total'] | num }}<span class="stat-unit">행</span></p></div>
+    <div><p class="stat-label">새로 등록</p><p class="stat">{{ result.summary['create'] | num }}<span class="stat-unit">행</span></p></div>
+    <div><p class="stat-label">수정</p><p class="stat">{{ result.summary['update'] | num }}<span class="stat-unit">행</span></p></div>
+    <div><p class="stat-label">오류</p><p class="stat">{{ result.summary['error'] | num }}<span class="stat-unit">행</span></p></div>
+  </div>
+  {% if result.errors %}
+  <div class="notice notice-error">오류가 있으면 아무것도 등록하지 않아요. 고친 뒤 다시 올려 주세요.</div>
+  <table class="table mt-16">
+    <thead><tr><th class="num">행</th><th>코드</th><th>오류</th></tr></thead>
+    <tbody>
+    {% for r in result.errors %}
+      <tr><td class="num">{{ r.row.number }}</td><td class="text-code">{{ r.code or "" }}</td><td>{{ r.error }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% set qs = [] %}{% for k, v in result.options.items() if v %}{% set _ = qs.append(k ~ "=1") %}{% endfor %}
+  <a class="btn btn-secondary row mt-16" hx-boost="false"
+    href="/masterdata/{{ spec.key }}/import/errors.xlsx?file_id={{ result.file_id }}{% for q in qs %}&{{ q }}{% endfor %}">오류 목록 내려받기</a>
+  {% elif result.confirmed %}
+  <div class="notice">{{ result.summary['total'] | num }}행을 등록했어요.</div>
+  {% elif result.summary['total'] %}
+  <form class="mt-16" method="post" action="/masterdata/{{ spec.key }}/import/confirm">
+    <input type="hidden" name="file_id" value="{{ result.file_id }}">
+    {% for k, v in result.options.items() if v %}<input type="hidden" name="{{ k }}" value="on">{% endfor %}
+    <button class="btn btn-primary" type="submit">{{ result.summary['total'] | num }}행 등록하기</button>
+  </form>
+  {% else %}
+  <div class="notice">올린 파일에 채운 행이 없어요.</div>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

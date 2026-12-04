@@ -1,0 +1,47 @@
+/* 디자인 토큰 (개발 계획 6.2, 토스 스타일 제안값 — 2주차 확정) */
+:root {
+  /* 주 색상 */
+  --blue-50: #E8F3FF;
+  --blue-500: #3182F6;
+  --blue-600: #2272EB;
+
+  /* 회색 */
+  --grey-50: #F9FAFB;
+  --grey-100: #F2F4F6;
+  --grey-200: #E5E8EB;
+  --grey-300: #D1D6DB;
+  --grey-400: #B0B8C1;
+  --grey-500: #8B95A1;
+  --grey-600: #6B7684;
+  --grey-700: #4E5968;
+  --grey-800: #333D4B;
+  --grey-900: #191F28;
+
+  /* 상태 */
+  --green-500: #03B26C;
+  --yellow-500: #FFC342;
+  --red-500: #F04452;
+  --orange-500: #FE9800;
+
+  /* 서체 */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --fs-13: 13px; --fs-15: 15px; --fs-17: 17px; --fs-20: 20px; --fs-24: 24px; --fs-28: 28px;
+  --fw-regular: 400; --fw-semibold: 600; --fw-bold: 700;
+
+  /* 간격 (4의 배수) */
+  --sp-4: 4px; --sp-8: 8px; --sp-12: 12px; --sp-16: 16px;
+  --sp-20: 20px; --sp-24: 24px; --sp-32: 32px; --sp-40: 40px;
+
+  /* 모서리 */
+  --radius-input: 12px; --radius-card: 16px; --radius-sheet: 20px; --radius-chip: 999px;
+
+  /* 그림자 (모달·드롭다운만) */
+  --shadow-float: 0 4px 16px rgba(0, 0, 0, .08);
+
+  /* 터치 높이 (밀도) */
+  --control-h: 40px;
+}
+
+/* 기기별 밀도: 같은 토큰, 다른 크기 */
+.layout-mes { --control-h: 56px; }
+.layout-portal { --control-h: 56px; }
