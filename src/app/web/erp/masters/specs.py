@@ -382,6 +382,12 @@ EQUIPMENTS = MasterSpec(
         Field("plate_length", "판 장(mm)", "int"),
         Field("plate_width", "판 폭(mm)", "int"),
         Field("max_colors", "최대 도수", "int", in_list=True),
+        Field(
+            "sheets_per_hour",
+            "인쇄 속도(매/시)",
+            "int",
+            help="예상 작업 시간 계산 (비우면 운영 설정값)",
+        ),
         Field("installed_on", "설치일", "date"),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,

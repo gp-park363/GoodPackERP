@@ -22,7 +22,16 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
-from app.domain.masterdata.models import QTY, RATE, Item, Layout, Partner, Process, ProcessDetail
+from app.domain.masterdata.models import (
+    QTY,
+    RATE,
+    Equipment,
+    Item,
+    Layout,
+    Partner,
+    Process,
+    ProcessDetail,
+)
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
 
 JOB_STATUSES = ("created", "preparing", "ready", "running", "hold", "split", "closed")
@@ -59,6 +68,9 @@ class Job(IdMixin, AuditMixin, VersionMixin, Base):
     )
     prep_tasks: Mapped[list[PrepTask]] = relationship(
         cascade="all, delete-orphan", order_by="PrepTask.code", lazy="selectin"
+    )
+    work_orders: Mapped[list[WorkOrder]] = relationship(
+        cascade="all, delete-orphan", order_by="WorkOrder.routing_seq", lazy="selectin"
     )
 
 
@@ -119,3 +131,59 @@ class PrepTask(IdMixin, AuditMixin, Base):
     assignee_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
+
+
+WO_STATUSES = ("waiting", "working", "done", "remake", "cancelled")
+
+
+class WorkOrder(IdMixin, AuditMixin, Base):
+    """작업지시: Job 확정 라우팅 한 줄 = 하나 (번호 = Job 번호 + 라우팅 순번, 11.1).
+
+    일정은 없다. OP01은 인쇄 계획 보드에서 편성하고, OP00 소부는 확정된 인쇄 계획을 따른다.
+    Split 뒤(개체 Lot) 작업지시는 M5에서 만든다.
+    """
+
+    __tablename__ = "work_order"
+    __table_args__ = (
+        UniqueConstraint("job_id", "routing_seq"),
+        CheckConstraint(f"status IN {WO_STATUSES}", name="status"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)  # SO-…-J01-010 (미결 28)
+    job_id: Mapped[int] = mapped_column(ForeignKey("job.id"), index=True)
+    routing_seq: Mapped[int] = mapped_column(Integer)
+    process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
+    process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
+    is_outsourced: Mapped[bool] = mapped_column(Boolean, default=False)
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    planned_qty: Mapped[Decimal] = mapped_column(QTY)  # 투입 시트 (판 수는 OP00)
+    unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))
+    status: Mapped[str] = mapped_column(Text, default="waiting")
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False)  # 판 불량 재소부 (11.5)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    process: Mapped[Process] = relationship(lazy="joined")
+    detail: Mapped[ProcessDetail | None] = relationship(lazy="joined")
+    partner: Mapped[Partner | None] = relationship(lazy="joined")
+
+
+PLAN_STATUSES = ("planned", "confirmed", "running", "done")
+
+
+class PrintPlan(IdMixin, AuditMixin, VersionMixin, Base):
+    """인쇄 계획: OP01 작업지시를 인쇄기 × 일자 × 순번에 편성 (11.2). 1차는 수기 드래그."""
+
+    __tablename__ = "print_plan"
+    __table_args__ = (CheckConstraint(f"status IN {PLAN_STATUSES}", name="status"),)
+
+    work_order_id: Mapped[int] = mapped_column(ForeignKey("work_order.id"), unique=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
+    plan_date: Mapped[date] = mapped_column(Date, index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text, default="planned")
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    work_order: Mapped[WorkOrder] = relationship(lazy="joined")
+    equipment: Mapped[Equipment] = relationship(lazy="joined")

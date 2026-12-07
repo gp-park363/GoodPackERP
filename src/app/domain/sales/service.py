@@ -690,20 +690,27 @@ def hold_lines_for_design_change(db: Session, item_id: int, new: Design) -> list
     for ln in lines:
         ln.on_hold = True
         ln.hold_reason = f"디자인 변경 {new.code} 재컨펌 대기"
+    for hook in LINE_HOLD_HOOKS:  # M4: Job 보류·인쇄 편성 해제 (11.5)
+        hook(db, list(lines), True)
     return list(lines)
 
 
 def _release_holds(db: Session, d: Design) -> None:
     """재컨펌되면 보류 라인의 디자인 버전을 교체하고 보류를 푼다 (7.8).
     등록 상태 수주에서 디자인이 없던 라인에도 이 버전을 붙인다."""
-    for ln in db.scalars(
-        select(SalesOrderLine).where(
-            SalesOrderLine.item_id == d.item_id, SalesOrderLine.on_hold.is_(True)
+    released = list(
+        db.scalars(
+            select(SalesOrderLine).where(
+                SalesOrderLine.item_id == d.item_id, SalesOrderLine.on_hold.is_(True)
+            )
         )
-    ):
+    )
+    for ln in released:
         ln.design_id = d.id
         ln.on_hold = False
         ln.hold_reason = None
+    for hook in LINE_HOLD_HOOKS:
+        hook(db, released, False)
     for ln in db.scalars(
         select(SalesOrderLine)
         .join(SalesOrder)
@@ -1104,6 +1111,8 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
     return chk
 
 
+# M4가 등록: 수주 라인 보류/해제 → Job 보류·인쇄 편성 해제 (7.8, 11.5). (db, lines, held)
+LINE_HOLD_HOOKS: list[Callable[[Session, list[SalesOrderLine], bool], None]] = []
 # M3(Job·MRP)가 여기에 등록해 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥).
 ORDER_CONFIRMED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck], None]] = []
 # 다른 모듈이 목록 표시 플래그를 더한다 (예: Job 예상 완료일 > 납기 → 'risk').

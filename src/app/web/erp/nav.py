@@ -82,7 +82,16 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("입고", "/purchase/receiving", perm="purchase.view"),
                 ),
             ),
-            NavGroup("인쇄 계획·작업지시", "calendar", ready=False, milestone="01/15"),
+            NavGroup(
+                "인쇄 계획·작업지시",
+                "calendar",
+                perm="production.job.view",
+                items=(
+                    NavItem("인쇄 계획", "/production/plan"),
+                    NavItem("소부 작업", "/production/plates"),
+                    NavItem("작업지시", "/production/work-orders"),
+                ),
+            ),
             NavGroup("생산·외주 (MES)", "factory", ready=False, milestone="01/22"),
             NavGroup("출하·원가", "truck", ready=False, milestone="01/29"),
         ),

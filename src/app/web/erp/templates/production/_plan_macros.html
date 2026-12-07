@@ -1,0 +1,17 @@
+{# 인쇄 계획 카드·신호등. 블록 안에서 import 해서 쓴다 (부분 렌더링). #}
+{% macro signal_chip(key, d, rules) -%}
+{% set label, tone = rules.SIGNAL[key] %}<span class="chip chip-{{ tone }}">{{ label }}{% if d and key in ("confirmed", "late") %} {{ d.strftime("%m/%d") }}{% endif %}</span>
+{%- endmacro %}
+
+{% macro plan_card(c, rules) -%}
+<div class="plan-card sig-{{ c.signal }}{% if c.plan and c.plan.status == 'confirmed' %} is-confirmed{% endif %}" data-wo="{{ c.wo.id }}">
+  <div class="between gap-8">
+    <a class="text-code" href="/production/jobs/{{ c.job.id }}">{{ c.job.code }}</a>
+    {{ signal_chip(c.signal, c.signal_date, rules) }}
+  </div>
+  <p class="plan-card-title">{{ c.job.order.customer.name }}{% if c.job.due_date %} · 납기 {{ c.job.due_date.strftime("%m/%d") }}{% endif %}</p>
+  <p class="text-sub">{{ c.job.input_sheets | num }}매 · 판 {{ c.job.plates }} · {{ c.minutes }}분{% if c.start %} · <strong>{{ c.start.strftime("%H:%M") }}–{{ c.end.strftime("%H:%M") }}</strong>{% endif %}</p>
+  {% if c.plan %}<p class="text-sub">{{ c.plan.seq }}번 · {% if c.plan.status == "confirmed" %}<span class="chip chip-blue">확정</span>{% else %}계획{% endif %}</p>{% endif %}
+  {% for w in c.warnings %}<p class="plan-warn">{{ w }}</p>{% endfor %}
+</div>
+{%- endmacro %}

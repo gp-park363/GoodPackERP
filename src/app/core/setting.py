@@ -96,6 +96,15 @@ PLAN_CONFIRM_DAYS = define(
 PLATE_LEAD_MINUTES = define(
     "plan.plate_lead_minutes", int, 120, "소부 리드타임(분): 인쇄 시작 전", "미결 8"
 )
+PRINT_DAY_START = define(
+    "plan.day_start", str, "08:30", "인쇄 작업 시작 시각 (순번 1의 예정 시작)", "확정 필요"
+)
+PRINT_SHEETS_PER_HOUR = define(
+    "plan.sheets_per_hour", int, 5000, "인쇄 속도 기본값(매/시), 설비에 값이 없을 때", "확정 필요"
+)
+MAKEREADY_MINUTES = define(
+    "plan.makeready_minutes", int, 30, "인쇄 Job 전환 준비 시간(분)", "확정 필요"
+)
 PREP_BUFFER_DAYS = define(
     "plan.prep_buffer_days", Decimal, Decimal("0.5"), "입고 후 인쇄까지 준비 여유(일)", "미결 15"
 )

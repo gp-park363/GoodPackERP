@@ -9,6 +9,7 @@ from app.web.erp.routers import (
     layouts,
     masters,
     orders,
+    planning,
     purchase,
     quotes,
 )
@@ -28,4 +29,5 @@ app.include_router(quotes.router)
 app.include_router(designs.router)
 app.include_router(orders.router)
 app.include_router(jobs.router)
+app.include_router(planning.router)
 app.include_router(purchase.router)

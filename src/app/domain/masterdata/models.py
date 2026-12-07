@@ -187,6 +187,7 @@ class Equipment(IdMixin, AuditMixin, Base):
     plate_length: Mapped[int | None] = mapped_column(Integer)  # 기계별 판 규격 (미결 9)
     plate_width: Mapped[int | None] = mapped_column(Integer)
     max_colors: Mapped[int | None] = mapped_column(Integer)
+    sheets_per_hour: Mapped[int | None] = mapped_column(Integer)  # 인쇄 속도 (예상 작업 시간)
     installed_on: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)

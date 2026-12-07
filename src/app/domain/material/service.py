@@ -7,7 +7,7 @@
   조정·거절은 구매 담당이 확인한다 (17.5).
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -33,6 +33,8 @@ from app.domain.production.models import Job
 from app.domain.sales.models import SalesOrder
 
 ZERO = Decimal(0)
+# 확약일이 바뀐 Job 목록을 받는 훅 (M4 인쇄 계획이 등록한다)
+SCHEDULE_CHANGE_HOOKS: list[Callable[[Session, list[Job]], object]] = []
 
 
 @dataclass(frozen=True)
@@ -515,6 +517,8 @@ def change_schedule(
     _history(line, actor, "change", f"{delivery.seq}차 {old:%m/%d} → {new_date:%m/%d}", reason)
     db.flush()
     affected = refresh_jobs_for(db, [line])
+    for hook in SCHEDULE_CHANGE_HOOKS:  # M4: 영향받는 인쇄 계획 → 생산관리 알림 (11.5)
+        hook(db, affected)
     late = [
         j.code for j in affected if j.expected_done and j.due_date and j.expected_done > j.due_date
     ]
@@ -656,6 +660,38 @@ def refresh_job_dates(db: Session, job: Job) -> None:
     prep_open = any(t.status in ("open", "working") for t in job.prep_tasks)
     if job.status in ("created", "preparing", "ready"):
         job.status = "ready" if job.ready_date and not prep_open else "preparing"
+
+
+def sheet_status(db: Session, job: Job, today: date | None = None) -> tuple[str, date | None]:
+    """인쇄 보드 신호등용 시트 자재 상태 (11.2).
+
+    received(전량 입고·재고) / late(확약일 지남, 미입고) / confirmed(확약) / waiting(회신 대기)
+    """
+    today = today or clock.today()
+    reqs = list(
+        db.scalars(
+            select(Requirement).where(Requirement.job_id == job.id, Requirement.kind == "sheet")
+        )
+    )
+    if not reqs:
+        return "waiting", None
+    state, last = "received", None
+    for r in reqs:
+        if r.net_qty <= 0:
+            continue
+        line = db.get(PurchaseOrderLine, r.po_line_id) if r.po_line_id else None
+        if line is not None and line.status == "done":
+            continue
+        covered = _covered_on(r, line, today)
+        if covered is None:
+            return "waiting", None
+        pending = [d for d in (line.deliveries if line else []) if d.status != "received"]
+        if any(d.confirmed_date < today for d in pending):
+            state = "late"
+        elif state != "late":
+            state = "confirmed"
+        last = max(last, covered) if last else covered
+    return state, last
 
 
 def refresh_jobs_for(db: Session, lines: Iterable[PurchaseOrderLine]) -> list[Job]:

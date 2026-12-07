@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>작업지시서 {{ job.code }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='fonts/pretendard/pretendardvariable.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/components.css') }}">
+  <style>
+    body { background: #fff; padding: 24px; max-width: 1000px; margin: 0 auto; }
+    .doc-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid var(--grey-900); padding-bottom: 12px; }
+    .doc-title { font-size: 26px; font-weight: var(--fw-bold); }
+    .doc-meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 16px; margin: 16px 0; }
+    .doc-meta p { margin: 0; }
+    .sign { width: 90px; }
+    .no-print { margin-bottom: 16px; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/production/jobs/{{ job.id }}">Job으로</a></div>
+  <div class="doc-head">
+    <div><p class="doc-title">작업지시서</p><p class="text-code">{{ job.code }}</p></div>
+    <img src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="120">
+  </div>
+  <div class="doc-meta">
+    <p><span class="stat-label">고객</span><br>{{ job.order.customer.name }}</p>
+    <p><span class="stat-label">수주</span><br>{{ job.order.code }}</p>
+    <p><span class="stat-label">납기</span><br>{{ job.due_date or "" }}</p>
+    <p><span class="stat-label">합판 구성</span><br>{{ job.layout.code }}</p>
+    <p><span class="stat-label">투입 시트</span><br>{{ job.input_sheets | num }}매 (여분 {{ job.spare_sheets }})</p>
+    <p><span class="stat-label">판 수</span><br>{{ job.plates }}판</p>
+    <p><span class="stat-label">인쇄 계획</span><br>{% if plan %}{{ plan.equipment.code }} {{ plan.plan_date }} {{ plan.seq }}번 ({{ rules.PLAN_STATUS[plan.status] }}){% else %}미편성{% endif %}</p>
+    <p><span class="stat-label">출력</span><br>{{ printed_at | dt }}</p>
+  </div>
+  <table class="table">
+    <thead><tr><th>품목</th><th class="num">UP</th><th class="num">필요 수량</th><th class="num">예상 생산</th><th>디자인</th></tr></thead>
+    <tbody>{% for ji in job.items %}<tr><td>{{ ji.item.code }} {{ ji.item.name }}</td><td class="num">{{ ji.up }}</td><td class="num">{{ ji.required_qty | int | num }}</td><td class="num">{{ ji.expected_qty | int | num }}</td><td>{{ ji.design.code if ji.design else "" }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <table class="table mt-24">
+    <thead><tr><th>작업지시</th><th>공정</th><th>구분</th><th class="num">계획 수량</th><th>착수 조건</th><th class="sign">작업자</th><th class="sign">완료</th></tr></thead>
+    <tbody>
+    {% for w in job.work_orders %}
+      <tr>
+        <td class="text-code">{{ w.code }}</td>
+        <td>{{ w.process_code }} {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
+        <td>{% if w.is_outsourced %}외주 {{ w.partner.name if w.partner else "" }}{% else %}사내{% endif %}</td>
+        <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
+        <td>{{ unmet[w.id] | join(", ") if unmet[w.id] else "착수 가능" }}</td>
+        <td></td><td></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="text-sub mt-16">Split 뒤 공정(싸바리·조립·포장)은 탈지 후 개체 Lot별 작업지시로 이어져요 (M5).</p>
+</body>
+</html>

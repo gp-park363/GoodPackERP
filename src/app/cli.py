@@ -63,12 +63,14 @@ def _seed_demo() -> None:
     from app.core.db import SessionLocal
     from app.domain.masterdata.demo import seed_demo
     from app.domain.production.demo import seed_production_demo
+    from app.domain.production.plan_demo import seed_planning_demo
     from app.domain.sales.demo import seed_sales_demo
 
     with SessionLocal.begin() as db:  # 작업자 = system
         log = seed_demo(db)
         log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·수주가 없으면 넣는다
         log += seed_production_demo(db)  # 수주 확정 → Job·발주 (M3)
+        log += seed_planning_demo(db)  # 인쇄기·작업지시·인쇄 계획 (M4)
     print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 0105, 견적, Job).")
 
 
@@ -86,7 +88,7 @@ def main() -> None:
     cu.add_argument("--partner", help="협력사 사용자면 협력사 코드 (예: V0004)")
     cu.add_argument("--password", help="생략하면 입력을 받는다 (스크립트용)")
 
-    sub.add_parser("seed-demo", help="설계서 예시 기준정보·견적·수주·Job·발주 넣기")
+    sub.add_parser("seed-demo", help="설계서 예시 기준정보·견적·수주·Job·발주·인쇄 계획 넣기")
 
     args = parser.parse_args()
     cmd = args.cmd or "erp"  # 인자 없이 실행하면 내부 ERP

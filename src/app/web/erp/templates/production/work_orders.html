@@ -1,0 +1,34 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ wos | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">Job 확정 라우팅 줄마다 작업지시가 있어요. 번호 = Job 번호 + 라우팅 순번. 착수 조건이 안 된 것은 빨간 표시예요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/production/work-orders">
+    <select class="input" name="process" aria-label="공정" style="min-width:0" onchange="this.form.requestSubmit()">
+      <option value="">모든 공정</option>
+      {% for code, name in processes %}<option value="{{ code }}"{% if process == code %} selected{% endif %}>{{ code }} {{ name }}</option>{% endfor %}
+    </select>
+  </form>
+  {% if wos %}
+  <table class="table">
+    <thead><tr><th>작업지시</th><th>공정</th><th>구분</th><th class="num">계획 수량</th><th>납기</th><th>인쇄 계획</th><th>상태</th><th>착수 조건</th></tr></thead>
+    <tbody>
+    {% for w in wos %}{% set j = jobs[w.job_id] %}
+      <tr>
+        <td class="text-code"><a href="/production/jobs/{{ w.job_id }}">{{ w.code }}</a></td>
+        <td><span class="text-code">{{ w.process_code }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
+        <td>{% if w.is_outsourced %}외주{% if w.partner %} · {{ w.partner.name }}{% endif %}{% else %}사내{% endif %}</td>
+        <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
+        <td class="nowrap">{{ j.due_date or "" }}</td>
+        <td class="nowrap">{% set p = plans.get(w.id) %}{% if p %}{{ p.equipment.code }} {{ p.plan_date.strftime("%m/%d") }} {{ p.seq }}번 · {{ rules.PLAN_STATUS[p.status] }}{% endif %}</td>
+        <td>{{ rules.WO_STATUS[w.status] }}{% if w.urgent %} <span class="chip chip-red">긴급</span>{% endif %}</td>
+        <td>{% if unmet[w.id] %}{% for u in unmet[w.id] %}<span class="chip chip-red">{{ u }}</span> {% endfor %}{% else %}<span class="chip chip-green">착수 가능</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">작업지시가 없어요</p><p class="text-sub">수주를 확정하면 Job과 함께 생겨요.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

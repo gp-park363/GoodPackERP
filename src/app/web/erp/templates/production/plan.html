@@ -1,0 +1,46 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">확정 범위 ~{{ b.confirm_until.strftime("%m/%d") }}</span>{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-secondary" href="/production/plan?start={{ prev }}">이전</a>
+  <a class="btn btn-secondary" href="/production/plan">오늘</a>
+  <a class="btn btn-secondary" href="/production/plan?start={{ next }}">다음</a>
+  {% if can_edit %}
+  <form hx-post="/production/plan/confirm" hx-target="#board"><input type="hidden" name="start" value="{{ start }}"><button class="btn btn-primary" type="submit">확정 (~{{ b.confirm_until.strftime("%m/%d") }})</button></form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}<p class="page-desc">인쇄 작업지시(OP01)를 인쇄기·일자 칸으로 끌어 놓아 편성해요. 확정하면 소부 작업 목록에 필요 시각순으로 올라가요. 칸 안 위치가 순번이에요.</p>{% endblock %}
+{% block content %}
+<div id="board" data-plan-board data-start="{{ start }}"{% if can_edit %} data-editable{% endif %}>
+{% block board %}
+{% from "production/_plan_macros.html" import plan_card %}
+<div class="plan-layout">
+  <section class="card plan-pool">
+    <h2 class="card-title">편성 대기 <span class="chip chip-grey">{{ b.pool | length }}</span></h2>
+    <p class="text-sub">납기 순. 여기로 끌어오면 편성이 빠져요.</p>
+    <div class="plan-cell plan-cell-pool" data-plan-cell data-pool="1">
+      {% for c in b.pool %}{{ plan_card(c, rules) }}{% endfor %}
+    </div>
+  </section>
+  <section class="card plan-grid-wrap">
+    {% if b.printers %}
+    <div class="plan-grid" style="grid-template-columns: 120px repeat({{ b.days | length }}, minmax(200px, 1fr))">
+      <div></div>
+      {% for d in b.days %}<div class="plan-day{% if d == today %} is-today{% endif %}{% if d <= b.confirm_until and d >= today %} is-confirm{% endif %}">{{ d.strftime("%m/%d") }} ({{ "월화수목금토일"[d.weekday()] }})</div>{% endfor %}
+      {% for eq in b.printers %}
+        <div class="plan-eq"><strong>{{ eq.code }}</strong><span class="text-sub">{{ eq.name }}</span></div>
+        {% for d in b.days %}
+        <div class="plan-cell{% if d < today %} is-past{% endif %}" data-plan-cell data-eq="{{ eq.id }}" data-date="{{ d }}">
+          {% for c in b.cells.get((eq.id, d), []) %}{{ plan_card(c, rules) }}{% endfor %}
+        </div>
+        {% endfor %}
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">인쇄기가 없어요</p><p class="text-sub">기준정보 <a href="/masterdata/equipment">인쇄기·설비</a>에 공정 OP01 설비를 넣어 주세요.</p></div>
+    {% endif %}
+  </section>
+</div>
+<p class="text-sub mt-16">신호등: 회색 = 회신 대기(편성 시 경고) · 노랑 = 자재 확약(확약일 이후 편성) · 녹색 = 입고 완료 · 빨강 = 확약일 지남. 판배열 미완료·보류 Job은 편성할 수 없어요.</p>
+{% endblock %}
+</div>
+{% endblock %}

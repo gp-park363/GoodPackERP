@@ -18,9 +18,9 @@ from app.domain.material import rules as mat_rules
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrderLine
 from app.domain.production import permissions as perm
-from app.domain.production import rules
+from app.domain.production import planning, rules
 from app.domain.production import service as prod
-from app.domain.production.models import Job, PrepTask
+from app.domain.production.models import Job, PrepTask, PrintPlan
 from app.domain.sales import rules as sales_rules
 from app.domain.sales.models import SalesOrder
 from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
@@ -120,6 +120,16 @@ def job_detail(
             "today": clock.today(),
             "can_prep": auth.can(perm.PREP_EDIT),
             "can_purchase": auth.can("purchase.view"),
+            "can_plate": auth.can(perm.PLATE_EDIT),
+            "unmet": {w.id: planning.start_conditions(db, w) for w in job.work_orders},
+            "plans": {
+                p.work_order_id: p
+                for p in db.scalars(
+                    select(PrintPlan).where(
+                        PrintPlan.work_order_id.in_([w.id for w in job.work_orders])
+                    )
+                ).unique()
+            },
         },
     )
 

@@ -10,3 +10,20 @@ JOB_STATUS = {
     "closed": "종료",
 }
 PREP_STATUS = {"open": "대기", "working": "작업 중", "done": "완료", "skipped": "생략"}
+WO_STATUS = {
+    "waiting": "대기",
+    "working": "작업 중",
+    "done": "완료",
+    "remake": "재소부",
+    "cancelled": "취소",
+}
+PLATE_STATUS = {"waiting": "대기", "working": "소부 중", "done": "완료", "remake": "재소부"}
+PLAN_STATUS = {"planned": "계획", "confirmed": "확정", "running": "진행", "done": "완료"}
+# 신호등 (11.2): 자재 상태 → 색
+SIGNAL = {
+    "blocked": ("편성 불가", "grey"),
+    "received": ("자재 입고", "green"),
+    "confirmed": ("자재 확약", "yellow"),
+    "waiting": ("회신 대기", "grey"),
+    "late": ("확약일 지남", "red"),
+}

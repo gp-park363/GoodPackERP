@@ -14,6 +14,7 @@ from app.core import audit, clock, numbering
 from app.core.errors import BusinessError
 from app.domain.masterdata.models import RoutingLine
 from app.domain.material import service as material
+from app.domain.production import planning
 from app.domain.production.models import Job, JobItem, JobRouting, PrepTask
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder
@@ -67,6 +68,8 @@ def create_jobs(db: Session, order: SalesOrder, chk: sales.OrderCheck) -> list[J
                     partner_id=ln.partner_id,
                 )
             )
+        db.flush()
+        planning.create_work_orders(db, job)  # 작업지시 (M4, 일정 없음)
         for code, why in jp.prep:
             job.prep_tasks.append(
                 PrepTask(
@@ -141,3 +144,7 @@ if create_jobs not in sales.ORDER_CONFIRMED_HOOKS:
     sales.ORDER_CONFIRMED_HOOKS.append(create_jobs)  # type: ignore[arg-type]
 if job_flags not in sales.ORDER_FLAG_CHECKS:
     sales.ORDER_FLAG_CHECKS.append(job_flags)
+if planning.on_line_hold not in sales.LINE_HOLD_HOOKS:
+    sales.LINE_HOLD_HOOKS.append(planning.on_line_hold)
+if planning.notify_material_change not in material.SCHEDULE_CHANGE_HOOKS:
+    material.SCHEDULE_CHANGE_HOOKS.append(planning.notify_material_change)

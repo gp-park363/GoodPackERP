@@ -102,6 +102,15 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 - 데모: `uv run goodpackerp seed-demo`가 수주를 확정(이미 확정된 수주는 Job만 만듦)하고 발주를 보낸다. 포털 시험 사용자는 `uv run goodpackerp create-user <로그인> <이름> --partner V0004 --role partner_reply --role partner_ship`, 포털은 `uv run goodpackerp portal` (8200).
 - 보완 단계로 미룬 것: 바코드 라벨, 부자재 안전재고 보충·실사, 판배열 파일 관리(PP02 재사용 판단), 구성품 별도 Job.
 
+## 인쇄 계획·소부·작업지시 (M4)
+
+- 작업지시: Job 생성 때 확정 라우팅(Split 전) 줄마다 `<Job 번호>-010`… (`domain/production/planning.py`). 일정은 없고 착수 조건(11.4)을 화면에 보여 준다.
+- 인쇄 계획 보드 `/production/plan`: OP01 작업지시를 인쇄기 × 일자 칸으로 끌어 놓아 편성(칸 안 위치 = 순번), '확정'은 확정 범위(기본 당일 + 다음 날)만. 판배열(PP02) 미완료·보류 Job은 편성할 수 없고, 자재 상태는 신호등(회신 대기·확약·입고·확약일 지남)과 경고로 보인다. 예정 시작은 작업 시작 시각 + 앞 순번 예상 작업 시간(전환 준비 + 투입 시트 ÷ 인쇄 속도)으로 그때그때 계산한다.
+- 소부 작업 목록 `/production/plates` (태블릿): 확정된 인쇄 계획의 OP00만, 필요 시각(인쇄 시작 − 소부 리드타임)순. 재소부는 맨 위 긴급. 자재가 늦은 Job은 '자재 지연'으로 표시한다.
+- 변경 처리: 인쇄 순서 변경 → 소부 목록 재정렬, 자재 확약일 변경 → 영향받는 계획 경고·생산관리 알림, 수주 후 디자인 변경 → Job 보류·편성 해제·소부한 판 폐기(재소부), 재컨펌 → 다시 준비 중.
+- 작업지시서 출력 `/production/jobs/{id}/print` (브라우저 인쇄).
+- 데모: seed-demo가 인쇄기 P01·P02를 넣고 데모 Job을 내일 P01 1번으로 편성·확정한다.
+
 ## 미결 사항을 반영하는 곳
 
 결정 전인 값은 코드 상수로 두지 않는다. 결정되면 아래 위치만 바꾼다.
@@ -135,6 +144,10 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 | 28 | 발주·Job·준비 작업·자재 Lot 번호 | `number_format`의 `purchase_order`·`job`·`prep_task`·`lot` |
 | T6 | 구매·생산·포털 역할별 권한 | `role_permission` (마이그레이션 시드는 제안값) |
 | 상태 이름 | 발주 라인·Job 상태 표시 이름 | `domain/material/rules.py`, `domain/production/rules.py` |
+| 7, 8 | 인쇄 계획 확정 범위, 소부 리드타임 | `setting`의 `plan.confirm_days`·`plan.plate_lead_minutes` |
+| 확정 필요 | 인쇄 작업 시작 시각, 인쇄 속도 기본값, 전환 준비 시간 | `setting`의 `plan.day_start`·`plan.sheets_per_hour`·`plan.makeready_minutes`, 설비별 속도는 기준정보 인쇄기·설비 |
+| 28 | 작업지시 번호 (Job 번호 + 라우팅 순번) | `number_format`의 `work_order` |
+| T6 | 인쇄 계획·소부 권한 | `role_permission` (`production.plan.edit`·`production.plate.edit`, 마이그레이션 시드는 제안값) |
 | D4 | 바로채널 연동 방식 | `GP_BAROCHANNEL_URL/TOKEN`, `core/notify.py`의 `BaroChannelNotifier` |
 
 - 형식·설정 기본값에는 근거 미결 번호(`decision`)가 붙어 있다. 확정되면 기본값과 함께 갱신한다.

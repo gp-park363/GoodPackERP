@@ -94,8 +94,9 @@ def render(
     block: str = "content",
     status_code: int = 200,
     toast: str | None = None,
+    toast_tone: str | None = None,
 ) -> Response:
-    """HTMX 부분 요청(hx-boost 제외)이면 block만 렌더링한다."""
+    """HTMX 부분 요청(hx-boost 제외)이면 block만 렌더링한다. toast_tone="error"면 빨간 토스트."""
     partial = is_htmx(request) and request.headers.get("HX-Boosted") != "true"
     response = templates.TemplateResponse(
         request,
@@ -105,5 +106,6 @@ def render(
         block_name=block if partial else None,
     )
     if toast:
-        response.headers["HX-Trigger"] = json.dumps({"toast": {"message": toast}})
+        detail = {"message": toast, **({"tone": toast_tone} if toast_tone else {})}
+        response.headers["HX-Trigger"] = json.dumps({"toast": detail})
     return response

@@ -208,3 +208,35 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 /* 견적·수주 화면 (M2) */
 .meta-row { display: flex; flex-wrap: wrap; gap: var(--sp-8) var(--sp-16); margin: var(--sp-12) 0 0; color: var(--grey-600); font-size: var(--fs-13); }
 .chip, .inline-edit > summary, .nowrap { white-space: nowrap; }
+
+/* 인쇄 계획 보드 (M4) */
+.plan-layout { display: grid; grid-template-columns: 280px 1fr; gap: var(--sp-16); align-items: start; }
+.plan-pool { position: sticky; top: var(--sp-16); max-height: calc(100vh - 120px); overflow-y: auto; }
+.plan-grid-wrap { overflow-x: auto; }
+.plan-grid { display: grid; gap: var(--sp-8); min-width: max-content; }
+.plan-day { font-weight: var(--fw-semibold); color: var(--grey-600); padding: var(--sp-4) var(--sp-8); border-radius: 8px; }
+.plan-day.is-today { color: var(--blue-600); }
+.plan-day.is-confirm { background: var(--blue-50); }
+.plan-eq { display: flex; flex-direction: column; gap: 2px; padding-top: var(--sp-8); }
+.plan-cell { min-height: 96px; background: var(--grey-50); border-radius: 12px; padding: var(--sp-8); display: flex; flex-direction: column; gap: var(--sp-8); }
+.plan-cell.is-past { opacity: .6; }
+.plan-cell-pool { min-height: 200px; margin-top: var(--sp-12); }
+.plan-card { background: #fff; border: 1px solid var(--grey-200); border-left: 4px solid var(--grey-300); border-radius: 10px; padding: var(--sp-8) var(--sp-12); font-size: var(--fs-13); cursor: grab; }
+.plan-card p { margin: 2px 0 0; }
+.plan-card.sig-received { border-left-color: #03B26C; }
+.plan-card.sig-confirmed { border-left-color: #FFC342; }
+.plan-card.sig-late { border-left-color: var(--red-500); }
+.plan-card.sig-blocked { border-left-color: var(--grey-400); cursor: not-allowed; }
+.plan-card.is-confirmed { box-shadow: inset 0 0 0 1px var(--blue-600); }
+.plan-card-title { font-weight: var(--fw-semibold); }
+.plan-warn { color: var(--red-500); font-weight: var(--fw-semibold); }
+.sortable-ghost { opacity: .4; }
+
+/* 소부 작업 목록 (태블릿) */
+.plate-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-12); }
+.plate-row { display: grid; grid-template-columns: 200px 1fr auto; gap: var(--sp-16); align-items: center; }
+.plate-row.is-urgent { box-shadow: inset 4px 0 0 var(--red-500); }
+.plate-row.is-preview { opacity: .55; }
+.plate-body p { margin: 4px 0 0; }
+.plate-actions { display: flex; gap: var(--sp-8); }
+.btn-l { height: 56px; padding: 0 var(--sp-24); font-size: var(--fs-17); }
