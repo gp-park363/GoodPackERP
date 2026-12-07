@@ -182,6 +182,11 @@ class JobCost:
     done: bool  # 모든 개체 Lot이 끝났나 (원가 확정 가능)
 
     @property
+    def cancelled(self) -> bool:
+        """수주 취소로 Split 전에 멈춘 Job: 들어간 원가는 전부 손실 (12.1)."""
+        return self.job.status == "cancelled"
+
+    @property
     def common_total(self) -> Decimal:
         return sum((c.amount for c in self.common), ZERO)
 

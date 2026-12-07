@@ -11,13 +11,13 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import audit, clock, notify, numbering
+from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
@@ -297,8 +297,17 @@ def _after_sheet_result(
         plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == wo.id))
         if plan is not None:
             plan.status = "done"
-        if lay.sheet_item_id:
-            needs[lay.sheet_item_id] = res.input_qty  # 원지·원단 = 투입 시트
+    first = next(
+        (
+            w
+            for w in job.work_orders
+            if w.process_code != planning.PLATE and w.status != "cancelled"
+        ),
+        None,
+    )
+    if lay.sheet_item_id and first is not None and first.id == wo.id:
+        # 원지·원단 = 투입 시트, 첫 시트 공정에서 (인쇄, 무지면 톰슨 등)
+        needs[lay.sheet_item_id] = res.input_qty
     if wo.process_code == "OP04" and lay.liner_item_id:
         needs[lay.liner_item_id] = res.input_qty
     # BOM 투입 공정 일반 자재 (잉크 등): 품목별 개체 환산 = 양품 시트 × UP
@@ -312,18 +321,35 @@ def _after_sheet_result(
         ):
             needs[b.child_item_id] = needs.get(b.child_item_id, ZERO) + b.qty * res.good_qty * ji.up
     _consume_all(db, res, needs, warnings)
-    if wo.process_code == "OP05":
-        # 톰슨 타발 시트 수 → 목형 사용횟수 (15.2)
-        item_ids = [ji.item_id for ji in job.items]
-        for a in db.scalars(
-            select(Asset).where(
-                Asset.kind == "MD",
-                (Asset.layout_id == job.layout_id) | (Asset.item_id.in_(item_ids)),
-            )
-        ):
-            a.use_count = (a.use_count or 0) + int(res.input_qty)
-            if a.life_count and a.use_count >= a.life_count:
-                warnings.append(f"목형 {a.code} 사용 한도 도달 ({a.use_count:,}/{a.life_count:,})")
+    _count_assets(db, job, wo, res, warnings)
+
+
+# 공정 → 그 공정에서 쓰는 금형·판 자산 (19장): 투입 시트 수만큼 사용횟수가 쌓인다
+ASSET_OF_PROCESS = {"OP01": ("MP", "수지판"), "OP03": ("MT", "박·형압판"), "OP05": ("MD", "목형")}
+
+
+def _count_assets(
+    db: Session, job: Job, wo: WorkOrder, res: WorkResult, warnings: list[str]
+) -> None:
+    """합판 구성·품목에 붙은 자산의 사용횟수 (15.2). 박·형압판은 세부 공정(금박·형압 …)도 맞아야."""
+    hit = ASSET_OF_PROCESS.get(wo.process_code)
+    if hit is None or not res.input_qty:
+        return
+    kind, label = hit
+    item_ids = [ji.item_id for ji in job.items]
+    stmt = select(Asset).where(
+        Asset.kind == kind,
+        Asset.status != "disposed",
+        (Asset.layout_id == job.layout_id) | (Asset.item_id.in_(item_ids)),
+    )
+    if kind == "MT" and wo.process_detail_id is not None:
+        stmt = stmt.where(
+            Asset.process_detail_id.is_(None) | (Asset.process_detail_id == wo.process_detail_id)
+        )
+    for a in db.scalars(stmt):
+        a.use_count = (a.use_count or 0) + int(res.input_qty)
+        if a.life_count and a.use_count >= a.life_count:
+            warnings.append(f"{label} {a.code} 사용 한도 도달 ({a.use_count:,}/{a.life_count:,})")
 
 
 def _after_piece_result(
@@ -548,9 +574,45 @@ def create_outsource_orders(db: Session, job: Job) -> list[OutsourceOrder]:
     return made
 
 
+def plate_due(db: Session, print_date: date) -> date:
+    return print_date - timedelta(days=setting.get(db, setting.PLATE_OS_LEAD_DAYS))
+
+
+def on_print_date(db: Session, job: Job, print_date: date) -> list[str]:
+    """인쇄 편성·이동 → 소부 외주(출력소) 요청 완료일을 인쇄 예정일 − 여유로 (설계서 11.3·23.2 #14).
+
+    이미 보낸 발주면 출력소 포털로 납기 변경을 알린다.
+    """
+    out = []
+    for wo in job.work_orders:
+        if wo.process_code != planning.PLATE or not wo.is_outsourced:
+            continue
+        os = os_of(db, wo)
+        if os is None or os.status in ("done", "cancelled", "rejected"):
+            continue
+        due = plate_due(db, print_date)
+        if os.required_date == due:
+            continue
+        os.required_date = due
+        if os.status != "draft":
+            notify.notify(
+                db,
+                "os.due_change",
+                f"납기 변경 {os.code}",
+                body=f"인쇄 계획이 바뀌어 요청 완료일이 {due:%m/%d}이 됐어요.",
+                link=f"/os/{os.id}",
+                entity="outsource_order",
+                entity_id=os.id,
+                partner_ids=[os.partner_id],
+            )
+            out.append(f"출력소 {os.partner.name} 납기 {due:%m/%d}로 변경 알림")
+        audit.record(db, "due_change", "outsource_order", os.id, summary=f"{os.code} {due}")
+    return out
+
+
 def ensure_outsource_orders(db: Session) -> int:
     n = 0
-    for job in db.scalars(select(Job).where(Job.status.notin_(("closed",)))).unique():
+    for job in db.scalars(select(Job).where(Job.status.notin_(("closed", "cancelled")))).unique():
         n += len(create_outsource_orders(db, job))
     return n
 
@@ -876,6 +938,31 @@ def portal_os_today(db: Session, partner_id: int) -> OsToday:
         to_work=[o for o in oss if stage[o.id] == "work"],
         to_ship=[o for o in oss if stage[o.id] == "ship"],
     )
+
+
+def cancel_outsourcing(db: Session, job: Job) -> list[str]:
+    """Job 취소 → 끝나지 않은 외주 발주 취소. 이미 보낸 발주면 외주사에 알린다."""
+    out = []
+    for wo in job.work_orders:
+        os = os_of(db, wo)
+        if os is None or os.status in ("done", "cancelled"):
+            continue
+        sent = os.status != "draft"
+        os.status = "cancelled"
+        if sent:
+            notify.notify(
+                db,
+                "os.cancel",
+                f"외주 발주 취소 {os.code}",
+                body="고객 수주 취소로 작업이 취소됐어요.",
+                link=f"/os/{os.id}",
+                entity="outsource_order",
+                entity_id=os.id,
+                partner_ids=[os.partner_id],
+            )
+            out.append(f"외주 발주 {os.code} 취소 ({os.partner.name}에 알림)")
+        audit.record(db, "cancel", "outsource_order", os.id, summary=os.code)
+    return out
 
 
 def finish_os(db: Session, wo: WorkOrder) -> None:

@@ -355,5 +355,5 @@ def cancel(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.ORDER_CONFIRM)
-    svc.cancel_order(db, _order(db, order_id), reason)
-    return flash_redirect(f"/sales/orders/{order_id}", "cancelled")
+    out = svc.cancel_order(db, _order(db, order_id), reason)
+    return flash_redirect(f"/sales/orders/{order_id}", "order_cancelled" if out else "cancelled")

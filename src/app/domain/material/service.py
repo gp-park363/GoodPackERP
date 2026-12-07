@@ -30,7 +30,7 @@ from app.domain.material.models import (
     Requirement,
     StockLot,
 )
-from app.domain.production.models import Job
+from app.domain.production.models import JOB_ENDED, Job
 from app.domain.sales.models import SalesOrder
 
 ZERO = Decimal(0)
@@ -63,7 +63,7 @@ def allocated(db: Session, item_id: int) -> Decimal:
             .outerjoin(Job, Requirement.job_id == Job.id)
             .where(
                 Requirement.item_id == item_id,
-                (Job.status.notin_(("split", "closed"))) | (Requirement.job_id.is_(None)),
+                (Job.status.notin_(JOB_ENDED)) | (Requirement.job_id.is_(None)),
             )
         )
         or ZERO
@@ -400,6 +400,34 @@ def _notify_buyer(db: Session, po: PurchaseOrder, kind: str, title: str, body: s
             entity_id=po.id,
             user_ids=[po.created_by],
         )
+
+
+def notify_job_cancelled(db: Session, job: Job) -> list[str]:
+    """Job 취소: 아직 안 끝난 Job 지정 발주 라인은 구매 담당이 취소·전용을 판단하게 알린다.
+
+    발주 자체를 자동 취소하지는 않는다 (공급사가 이미 생산했을 수 있어서).
+    """
+    pos: dict[int, PurchaseOrder] = {}
+    for ln in db.scalars(
+        select(PurchaseOrderLine).where(
+            PurchaseOrderLine.job_id == job.id,
+            PurchaseOrderLine.status.not_in(("done", "cancelled", "rejected")),
+        )
+    ):
+        po = db.get(PurchaseOrder, ln.po_id)
+        if po is not None:
+            pos[po.id] = po
+    out = []
+    for po in pos.values():
+        _notify_buyer(
+            db,
+            po,
+            "po.job_cancel",
+            f"{po.code} 확인 필요: {job.code} 취소",
+            "Job이 취소됐어요. 발주를 취소할지 재고로 받을지 정해 주세요.",
+        )
+        out.append(f"발주 {po.code} 확인 필요 (구매 담당에게 알림)")
+    return out
 
 
 def accept(

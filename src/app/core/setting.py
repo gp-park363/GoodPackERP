@@ -96,6 +96,13 @@ PLAN_CONFIRM_DAYS = define(
 PLATE_LEAD_MINUTES = define(
     "plan.plate_lead_minutes", int, 120, "소부 리드타임(분): 인쇄 시작 전", "미결 8"
 )
+PLATE_OS_LEAD_DAYS = define(
+    "plan.plate_os_lead_days",
+    int,
+    1,
+    "소부 외주(출력소) 납기 = 인쇄 예정일 − N일 (가정값, 11.3)",
+    "확정 필요 (11.3)",
+)
 PRINT_DAY_START = define(
     "plan.day_start", str, "08:30", "인쇄 작업 시작 시각 (순번 1의 예정 시작)", "확정 필요"
 )

@@ -53,7 +53,9 @@ def jobs(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
     require_perm(auth, perm.VIEW)
     rows = []
     for job in db.scalars(
-        select(Job).where(Job.status.in_(("running", "split", "closed"))).order_by(Job.id.desc())
+        select(Job)
+        .where(Job.status.in_(("running", "split", "closed", "cancelled")))
+        .order_by(Job.id.desc())
     ).unique():
         rows.append(costing.job_cost(db, job))
     fixed = {s.job_id for s in db.scalars(select(CostSnapshot))}

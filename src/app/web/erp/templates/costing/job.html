@@ -4,6 +4,7 @@
 <p class="page-desc"><span>Job <a href="/production/jobs/{{ job.id }}">{{ job.code }}</a></span><span>수주 <a href="/sales/orders/{{ job.order_id }}">{{ job.order.code }}</a></span><span>배부 기준 <strong>{{ BASIS.get(cost.basis, cost.basis) }}</strong> (운영 설정)</span></p>
 {% endblock %}
 {% block content %}
+{% if cost.cancelled %}<section class="card"><p><span class="chip chip-red">취소</span> 수주 취소로 멈춘 Job이에요 ({{ job.hold_reason or "사유 없음" }}). 아래 원가 {{ cost.common_total | int | num }}원은 전부 손실이에요.</p></section>{% endif %}
 <section class="card">
   <h2 class="card-title">Split 전 공동원가 <span class="text-sub">{{ cost.common_total | int | num }}원</span></h2>
   <div class="stats mt-16">

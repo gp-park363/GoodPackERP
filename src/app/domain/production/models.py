@@ -34,7 +34,9 @@ from app.domain.masterdata.models import (
 )
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
 
-JOB_STATUSES = ("created", "preparing", "ready", "running", "hold", "split", "closed")
+JOB_STATUSES = ("created", "preparing", "ready", "running", "hold", "split", "closed", "cancelled")
+# 더 이상 계획·자재·외주 대상이 아닌 Job (Split 뒤는 개체 Lot이 이어 간다)
+JOB_ENDED = ("split", "closed", "cancelled")
 
 
 class Job(IdMixin, AuditMixin, VersionMixin, Base):

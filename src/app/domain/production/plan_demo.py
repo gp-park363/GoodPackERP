@@ -42,7 +42,7 @@ def seed_planning_demo(db: Session) -> list[str]:
         log.append(f"작업지시 생성: Job {n}개 (M4 이전 Job)")
     if db.scalar(select(PrintPlan.id).limit(1)):
         return log
-    job = db.scalar(select(Job).where(Job.status.notin_(("split", "closed", "hold"))))
+    job = db.scalar(select(Job).where(Job.status.notin_(("split", "closed", "hold", "cancelled"))))
     if job is None:
         return log
     for t in job.prep_tasks:

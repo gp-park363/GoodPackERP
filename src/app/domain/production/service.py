@@ -12,13 +12,13 @@ from sqlalchemy.orm import Session
 
 from app.core import audit, clock, numbering
 from app.core.errors import BusinessError
-from app.domain.masterdata.models import RoutingLine
+from app.domain.masterdata.models import Layout, RoutingLine
 from app.domain.material import service as material
 from app.domain.mes import service as mes
 from app.domain.production import planning
-from app.domain.production.models import Job, JobItem, JobRouting, PrepTask
+from app.domain.production.models import JOB_ENDED, Job, JobItem, JobRouting, PrepTask
 from app.domain.sales import service as sales
-from app.domain.sales.models import SalesOrder
+from app.domain.sales.models import SalesOrder, SalesOrderLine
 
 
 def create_jobs(db: Session, order: SalesOrder, chk: sales.OrderCheck) -> list[Job]:
@@ -96,6 +96,29 @@ def create_jobs(db: Session, order: SalesOrder, chk: sales.OrderCheck) -> list[J
     return jobs
 
 
+def layout_reused(db: Session, lay: Layout, lines: list[SalesOrderLine]) -> str | None:
+    """재주문 (23.2 #10): 같은 합판 구성에 같은 디자인 버전으로 판배열을 끝낸 Job이 있나."""
+    want = {ln.item_id: ln.design_id for ln in lines}
+    if not want or None in want.values():
+        return None
+    for job in db.scalars(
+        select(Job)
+        .where(
+            Job.layout_id == lay.id,
+            Job.status != "cancelled",
+            Job.order_id != lines[0].order_id,
+        )
+        .order_by(Job.id.desc())
+    ).unique():
+        pp02 = next((t for t in job.prep_tasks if t.task_code == "PP02"), None)
+        if pp02 is None or pp02.status != "done":
+            continue
+        have = {ji.item_id: ji.design_id for ji in job.items if ji.item_id in want}
+        if have == want:
+            return job.code
+    return None
+
+
 def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None = None) -> None:
     if status not in ("open", "working", "done", "skipped"):
         raise BusinessError("알 수 없는 상태예요.")
@@ -130,7 +153,7 @@ def late_jobs(db: Session, limit: int = 50) -> list[Job]:
         db.scalars(
             select(Job)
             .where(
-                Job.status.notin_(("split", "closed")),
+                Job.status.notin_(JOB_ENDED),
                 Job.expected_done.is_not(None),
                 Job.due_date.is_not(None),
                 Job.expected_done > Job.due_date,
@@ -142,10 +165,40 @@ def late_jobs(db: Session, limit: int = 50) -> list[Job]:
 
 
 # ---------------------------------------------------------------- 훅 등록 (한 번만)
+def on_lines_cancelled(db: Session, lines: list[SalesOrderLine], reason: str | None) -> list[str]:
+    """수주·라인 취소 (7.8). Job의 라인이 모두 취소되면 Job 취소 → 편성 해제·판 폐기·외주 취소.
+
+    일부만 취소면 Job은 그대로 두고 경고만 (투입 시트 재계산은 시나리오 19).
+    """
+    ids = [ln.id for ln in lines]
+    out: list[str] = []
+    for job in db.scalars(
+        select(Job).join(JobItem, JobItem.job_id == Job.id).where(JobItem.order_line_id.in_(ids))
+    ).unique():
+        if job.status == "cancelled":
+            continue
+        if job.status in ("split", "closed"):
+            out.append(f"{job.code}은(는) 이미 Split했어요. 만든 수량은 재고로 남아요.")
+            continue
+        if not all(ji.order_line.status == "cancelled" for ji in job.items):
+            out.append(f"{job.code}: 일부 라인만 취소돼 Job은 그대로예요. 투입 시트를 확인하세요.")
+            continue
+        out += planning.cancel_job(db, job, reason)
+        out += mes.cancel_outsourcing(db, job)
+        out += material.notify_job_cancelled(db, job)
+    return out
+
+
+if layout_reused not in sales.PREP_REUSE_CHECKS:
+    sales.PREP_REUSE_CHECKS.append(layout_reused)
 if create_jobs not in sales.ORDER_CONFIRMED_HOOKS:
     sales.ORDER_CONFIRMED_HOOKS.append(create_jobs)  # type: ignore[arg-type]
 if job_flags not in sales.ORDER_FLAG_CHECKS:
     sales.ORDER_FLAG_CHECKS.append(job_flags)
+if on_lines_cancelled not in sales.LINE_CANCEL_HOOKS:
+    sales.LINE_CANCEL_HOOKS.append(on_lines_cancelled)
+if mes.on_print_date not in planning.PLAN_DATE_HOOKS:
+    planning.PLAN_DATE_HOOKS.append(mes.on_print_date)
 if planning.on_line_hold not in sales.LINE_HOLD_HOOKS:
     sales.LINE_HOLD_HOOKS.append(planning.on_line_hold)
 if planning.notify_material_change not in material.SCHEDULE_CHANGE_HOOKS:

@@ -8,6 +8,7 @@ JOB_STATUS = {
     "hold": "보류",
     "split": "Split 완료",
     "closed": "종료",
+    "cancelled": "취소",
 }
 PREP_STATUS = {"open": "대기", "working": "작업 중", "done": "완료", "skipped": "생략"}
 WO_STATUS = {

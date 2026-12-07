@@ -1,0 +1,583 @@
+"""통합 테스트 ① (개발 계획 9주차): 설계서 23.2 시나리오를 처음부터 끝까지 서비스 계층으로 돌린다.
+
+시나리오마다 제품을 새로 만들고(builder) 수주 확정 → Job → 자재 → 계획·소부 → MES → Split →
+출하·원가 중 그 시나리오의 확인 포인트를 검증한다. 결과표는 docs/통합테스트_1차_결과.md.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import clock
+from app.core.notify import Notification
+from app.domain.costing import service as costing
+from app.domain.costing.demo import _receive_materials, finish_job
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Asset, Equipment, Item, Layout, MaterialPrice
+from app.domain.material import service as mat
+from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
+from app.domain.mes import service as mes
+from app.domain.mes.models import LotUsage, PieceLot
+from app.domain.production import planning
+from app.domain.production import service as prod
+from app.domain.production.models import PrintPlan, WorkOrder
+from app.domain.sales import service as sales
+from app.domain.sales.models import Design
+from app.domain.shipping import service as shipping
+from tests.integration import builder as b
+
+pytestmark = pytest.mark.db
+
+D = Decimal
+ME = mes.Actor(user_id=None)
+CORR_PLAIN: list[b.Step] = [("OP05", None, None), ("OP06", None, None), ("OP07", None, None),
+                            ("OP08", None, None)]  # fmt: skip
+
+
+def _codes(job) -> list[str]:
+    return [wo.process_code for wo in job.work_orders]
+
+
+def _reqs(db: Session, job) -> list[Requirement]:
+    return list(db.scalars(select(Requirement).where(Requirement.job_id == job.id)))
+
+
+def _usages(db: Session, res, item) -> list[LotUsage]:
+    return list(
+        db.scalars(
+            select(LotUsage).where(
+                LotUsage.result_id == res.id,
+                LotUsage.item_id == item.id,
+                LotUsage.kind == "consume",
+            )
+        )
+    )
+
+
+def _notes(db: Session, kind: str) -> int:
+    return len(db.scalars(select(Notification).where(Notification.kind == kind)).all())
+
+
+def _piece(db: Session, job, item) -> PieceLot:
+    p = db.scalar(select(PieceLot).where(PieceLot.job_id == job.id, PieceLot.item_id == item.id))
+    assert p is not None
+    return p
+
+
+# ---- 1. 골판지 무지 단독 1UP
+
+
+def test_s01_corrugated_plain_single(db: Session) -> None:
+    w = b.world(db)
+    bd = b.sheet(w, "S", "B골 양면 원단", 900, flute="BD")
+    box = b.product(
+        w, "무지 골판지 A형", steps=CORR_PLAIN, sheet_item=bd, print_method="none",
+        structure="A1", blank=(700, 1000),
+    )  # fmt: skip
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 1)], sheet_item=bd)
+    o = b.order(w, [(box, 1000, 900)], layout_of={box.id: lay})  # 무지: 디자인 없이 확정
+    (job,) = b.jobs_of(w, o)
+
+    # 인쇄 구간 없음: 소부·인쇄 작업지시도, 판배열(PP02)도 없다
+    assert "OP00" not in _codes(job) and "OP01" not in _codes(job)
+    assert _codes(job)[0] == "OP05"
+    assert "PP02" not in {t.task_code for t in job.prep_tasks}
+    assert job.plates == 0
+    # 원단 발주
+    sheet_req = next(r for r in _reqs(db, job) if r.item_id == bd.id)
+    assert sheet_req.action == "purchase" and sheet_req.net_qty == job.input_sheets
+    assert sheet_req.po_line_id is not None
+
+    finish_job(db, job)
+    p = _piece(db, job, box)
+    assert p.status in ("stocked", "done") and p.qty > 0
+    cost = costing.job_cost(db, job)
+    assert cost.element_total("plate") == 0 and cost.element_total("material") > 0
+
+
+# ---- 3. 오프셋 4UP
+
+
+def test_s03_offset_four_up(db: Session) -> None:
+    w = b.world(db)
+    box = b.product(
+        w, "오프셋 4UP", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350), colors=4
+    )
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 4)], sheet_item=w.paper)
+    b.design(w, box)
+    o = b.order(w, [(box, 4000, 120)], layout_of={box.id: lay})
+    (job,) = b.jobs_of(w, o)
+
+    assert job.plates == 4  # 4도 = 판 4장
+    (ji,) = job.items
+    assert ji.up == 4
+    assert ji.expected_qty >= ji.required_qty == 4000
+    plate_wo = planning.wo_of(job, planning.PLATE)
+    assert plate_wo is not None and plate_wo.planned_qty == 4
+
+    finish_job(db, job)
+    # 판재 차감: 소부 실적 4판 → CTP 판재 Lot 사용
+    plate_cost = costing.job_cost(db, job).element_total("plate")
+    assert plate_cost > 0
+    # Split 예상 = 시트 × 4
+    p = _piece(db, job, box)
+    assert p.expected_qty % 4 == 0 and p.good_qty == p.expected_qty  # Split 예상 = 시트 × 4
+
+
+# ---- 4. 한 수주 A·B 이종 혼재
+
+
+def test_s04_mixed_layout_area_allocation(db: Session) -> None:
+    w = b.world(db)
+    a = b.product(w, "A박스 큰 것", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(500, 520))
+    bb = b.product(w, "B박스 작은 것", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(250, 260))
+    b.confirm(w, a, bb)
+    lay = b.layout(w, [(a, 1), (bb, 2)], sheet_item=w.paper)
+    b.design(w, a)
+    b.design(w, bb)
+    o = b.order(w, [(a, 1000, 300), (bb, 1500, 150)], layout_of={a.id: lay, bb.id: lay})
+    (job,) = b.jobs_of(w, o)  # 같은 합판 → Job 하나
+
+    # 투입 시트 = 두 품목 중 큰 필요 시트
+    need = max(-(-1000 // 1), -(-1500 // 2))
+    assert job.input_sheets >= need
+    by_item = {ji.item_id: ji for ji in job.items}
+    assert by_item[bb.id].overrun_qty >= 0 and by_item[a.id].overrun_qty >= 0
+
+    finish_job(db, job)
+    cost = costing.job_cost(db, job)
+    ia = next(i for i in cost.items if i.ji.item_id == a.id)
+    ib = next(i for i in cost.items if i.ji.item_id == bb.id)
+    # 면적 배부: A 500×520×1 vs B 250×260×2 → A가 2배
+    assert ia.weight == 2 * ib.weight
+    assert ia.allocated + ib.allocated == cost.common_total
+    # 판비도 같은 비율로 나뉜다
+    assert ia.by_element["plate"] > ib.by_element["plate"] > 0
+    # 초과 생산분은 그 품목 재고 (출하 후 남는 Lot)
+    line_b = next(ln for ln in o.lines if ln.item_id == bb.id)
+    sh = shipping.create_shipment(db, o, {line_b.id: line_b.qty})
+    shipping.load(db, sh)
+    shipping.confirm(db, sh, None)
+    left = sum((f for _, f in shipping.free_lots(db, bb.id)), D(0))
+    assert left == ib.final_qty - line_b.qty
+
+
+# ---- 13. 인쇄 순서 변경 / 소부 후 Job 취소
+
+
+def _plan_ready(db: Session, job) -> WorkOrder:
+    for t in job.prep_tasks:
+        if t.status not in ("done", "skipped"):
+            prod.set_prep_status(db, t, "done", "시나리오")
+    printing = planning.wo_of(job, planning.PRINT)
+    assert printing is not None
+    return printing
+
+
+def _offset_job(w: b.World, name: str, qty: int = 2000):
+    box = b.product(w, name, steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350))
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 4)], sheet_item=w.paper, name=name)
+    b.design(w, box)
+    o = b.order(w, [(box, qty, 120)], layout_of={box.id: lay})
+    (job,) = b.jobs_of(w, o)
+    return o, job
+
+
+def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
+    w = b.world(db)
+    o1, j1 = _offset_job(w, "13-첫째")
+    _, j2 = _offset_job(w, "13-둘째")
+    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
+    assert p02 is not None
+    day = clock.today() + timedelta(days=5)
+    pr1, pr2 = _plan_ready(db, j1), _plan_ready(db, j2)
+    planning.place(db, pr1, p02.id, day)
+    planning.place(db, pr2, p02.id, day)
+    # 인쇄 순서 변경: 둘째를 맨 앞으로 → 소부 목록도 같은 순서
+    planning.place(db, pr2, p02.id, day, index=0)
+    order = [p.work_order_id for p in planning.cell_plans(db, p02.id, day)]
+    assert order == [pr2.id, pr1.id]
+    for p in planning.cell_plans(db, p02.id, day):
+        p.status, p.confirmed_at = "confirmed", clock.now()
+    plates = [r.job.id for r in planning.plate_list(db, preview=True)]
+    assert plates.index(j2.id) < plates.index(j1.id)
+
+    # 첫째 Job 소부 완료 뒤 수주 취소 → 편성 해제·판 폐기·손실 원가
+    for po_line in db.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.job_id == j1.id)):
+        po_line.status = "confirmed"
+    plate_wo = planning.wo_of(j1, planning.PLATE)
+    assert plate_wo is not None
+    mes.record_result(db, plate_wo, ME, input_qty=D(4), good_qty=D(4))
+    msgs = sales.cancel_order(db, o1, "고객 취소")
+    assert j1.status == "cancelled"
+    assert db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == pr1.id)) is None
+    assert pr1.status == "cancelled"
+    assert any("판 폐기" in m for m in msgs)
+    assert any("발주" in m for m in msgs)  # 원지 발주는 구매 담당에게 알림
+    cost = costing.job_cost(db, j1)
+    assert cost.cancelled and cost.element_total("plate") > 0
+    # 둘째 Job은 그대로
+    assert j2.status != "cancelled"
+    assert db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == pr2.id)) is not None
+
+
+def test_s13_line_cancel_of_mixed_job_keeps_job(db: Session) -> None:
+    """두 품목 혼재 Job에서 한 라인만 취소하면 Job은 유지하고 경고만 (재계산은 시나리오 19)."""
+    w = b.world(db)
+    a = b.product(w, "13-혼재 A", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350))
+    c = b.product(w, "13-혼재 B", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350))
+    b.confirm(w, a, c)
+    lay = b.layout(w, [(a, 2), (c, 2)], sheet_item=w.paper)
+    b.design(w, a)
+    b.design(w, c)
+    o = b.order(w, [(a, 1000, 100), (c, 1000, 100)], layout_of={a.id: lay, c.id: lay})
+    (job,) = b.jobs_of(w, o)
+    line_c = next(ln for ln in o.lines if ln.item_id == c.id)
+    msgs = sales.cancel_order_line(db, o, line_c)
+    assert job.status != "cancelled"
+    assert any("일부 라인만" in m for m in msgs)
+
+
+# ---- 2. 플렉소 재주문: 수지판 재사용·사용횟수
+
+
+FLEXO: list[b.Step] = [("OP01", None, None), ("OP05", None, None), ("OP06", None, None),
+                       ("OP07", None, None), ("OP08", None, None)]  # fmt: skip
+
+
+def _asset(w: b.World, code: str, kind: str, lay, detail: str | None = None) -> Asset:
+    a = Asset(
+        code=code, kind=kind, name=f"시나리오 {kind}", customer_id=w.cust.id, owner="customer",
+        layout_id=lay.id, use_count=0, life_count=None, status="active",
+        process_detail_id=b._detail(w.db, "OP03", detail) if detail else None,
+    )  # fmt: skip
+    w.db.add(a)
+    w.db.flush()
+    return a
+
+
+def test_s02_flexo_reorder_reuses_resin_plate(db: Session) -> None:
+    w = b.world(db)
+    bd = b.sheet(w, "S", "B골 양면 원단 (플렉소)", 900, flute="BD")
+    box = b.product(
+        w, "플렉소 2도 골판지", steps=FLEXO, sheet_item=bd, print_method="flexo", colors=2,
+        structure="A1", blank=(700, 1000),
+    )  # fmt: skip
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 1)], sheet_item=bd)
+    b.design(w, box)
+    o1 = b.order(w, [(box, 1000, 900)], layout_of={box.id: lay})
+    (j1,) = b.jobs_of(w, o1)
+    assert "OP00" not in _codes(j1)  # 플렉소는 소부 없음
+    assert {"PP05", "PP03"} <= {t.task_code for t in j1.prep_tasks}  # 수지판·목형 새로
+    mp = _asset(w, "MP-S02", "MP", lay)  # PP05 수지판 제작 완료 → 자산 등록
+    md_ = _asset(w, "MD-S02", "MD", lay)
+    finish_job(db, j1)
+    sheets1 = mes.result_of(db, planning.wo_of(j1, planning.PRINT)).input_qty  # type: ignore[union-attr, arg-type]
+    assert mp.use_count == sheets1  # 인쇄 시트 수 = 수지판 사용횟수
+    assert md_.use_count > 0
+
+    o2 = b.order(w, [(box, 1000, 900)], layout_of={box.id: lay})  # 재주문
+    (j2,) = b.jobs_of(w, o2)
+    prep2 = {t.task_code for t in j2.prep_tasks}
+    assert "PP05" not in prep2 and "PP03" not in prep2  # 수지판·목형 재사용
+    assert "PP02" not in prep2  # 같은 합판 구성·디자인 → 판배열 재사용
+    finish_job(db, j2)
+    sheets2 = mes.result_of(db, planning.wo_of(j2, planning.PRINT)).input_qty  # type: ignore[union-attr, arg-type]
+    assert mp.use_count == sheets1 + sheets2  # 누적
+
+
+# ---- 5. 박스 + 속지 같은 판, 접착 시 결합
+
+
+def test_s05_insert_same_sheet_combined_at_gluing(db: Session) -> None:
+    w = b.world(db)
+    insert = b.product(
+        w, "5-속지", category="I", sheet_item=w.paper, blank=(200, 250),
+        steps=[("OP00", None, None), ("OP01", None, None), ("OP05", None, None),
+               ("OP06", None, None)],
+    )  # fmt: skip
+    box = b.product(w, "5-박스 (접착 결합)", steps=b.OFFSET_STEPS, sheet_item=w.paper)
+    b.component(w, box, insert, "1", "OP07")
+    b.confirm(w, insert, box)
+    lay = b.layout(w, [(box, 2), (insert, 2)], sheet_item=w.paper)
+    b.design(w, box)
+    b.design(w, insert)
+    o = b.order(w, [(box, 1000, 500)], layout_of={box.id: lay})
+    child = next(ln for ln in o.lines if ln.demand_kind == "bom")
+    assert child.item_id == insert.id and child.supply == "same_sheet" and child.qty == 1000
+    (job,) = b.jobs_of(w, o)
+    assert {ji.item_id for ji in job.items} == {box.id, insert.id}
+
+    finish_job(db, job)
+    box_p, ins_p = _piece(db, job, box), _piece(db, job, insert)
+    glue = next(wo for wo in job.work_orders if wo.piece_lot_id == box_p.id
+                and wo.process_code == "OP07")  # fmt: skip
+    res = mes.result_of(db, glue)
+    assert res is not None
+    used = _usages(db, res, insert)
+    assert used and sum(u.qty for u in used) == res.input_qty  # 박스 1개당 속지 1장 차감
+    lot = db.get(StockLot, used[0].stock_lot_id)
+    assert lot is not None and lot.lot_no == ins_p.code  # Lot 추적: 같은 Job 속지 Lot
+    cost = costing.job_cost(db, job)
+    ib = next(i for i in cost.items if i.ji.item_id == box.id)
+    assert ib.by_element.get("component", D(0)) > 0  # 속지 원가가 박스로 넘어감
+
+
+# ---- 6 + 22. 조립 결합, 후가공 2개 외주 (데모 제품)
+
+
+def test_s06_s22_assembly_and_two_finishing_outsources(db: Session) -> None:
+    w = b.world(db)
+    box = db.scalar(select(Item).where(Item.code == "F0105CB002300"))
+    insert = db.scalar(select(Item).where(Item.code == "I0105005100"))
+    assert box is not None and insert is not None and box.base_layout_id
+    lay = db.get(Layout, box.base_layout_id)
+    assert lay is not None
+    if lay.status != "confirmed":
+        md.submit_layout(db, lay)
+        md.confirm_layout(db, lay)
+    b.confirm(w, insert, box)
+    mt = _asset(w, "MT-S22", "MT", lay, "SILVER")  # 은박판
+    b.design(w, box)
+    b.design(w, insert)
+    o = b.order(w, [(box, 1000, 1500)])
+    (job,) = b.jobs_of(w, o)
+    assert "PP04" not in {t.task_code for t in job.prep_tasks}  # 박판 있음
+
+    # OP03 두 줄 → 순번 작업지시 -040, -050, 외주 발주 2건 (외주처 각각)
+    op03 = [wo for wo in job.work_orders if wo.process_code == "OP03"]
+    assert [wo.code[-4:] for wo in op03] == ["-040", "-050"]
+    assert [wo.detail.code for wo in op03] == ["SILK", "SILVER"]  # type: ignore[union-attr]
+    oss = [mes.os_of(db, wo) for wo in op03]
+    assert all(oss) and len({x.partner_id for x in oss}) == 2  # type: ignore[union-attr]
+
+    finish_job(db, job)
+    # 은박 실적 → 박판 사용횟수 (실크는 해당 없음)
+    silver = mes.result_of(db, op03[1])
+    assert silver is not None and mt.use_count == silver.input_qty
+    # 줄별 외주비·로스: 실크·은박 외주비가 작업지시별 원가 줄로, 불량은 작업지시별 실적으로
+    cost = costing.job_cost(db, job)
+    out_by_wo = {c.wo.id: c.amount for c in cost.common if c.element == "outsource" and c.wo}
+    assert out_by_wo[op03[0].id] > 0 and out_by_wo[op03[1].id] > 0
+    assert len(out_by_wo) == 3  # 코팅·실크·은박
+    silk = mes.result_of(db, op03[0])
+    assert silk is not None and silk.defect_qty > 0 and silver.defect_qty > 0
+    assert silver.input_qty == silk.good_qty  # 실크 양품이 은박으로 이동
+    # OP07은 박스만, OP10에서 속지 투입
+    box_p = _piece(db, job, box)
+    ins_p = _piece(db, job, insert)
+    assert not [wo for wo in job.work_orders if wo.piece_lot_id == ins_p.id
+                and wo.process_code == "OP07"]  # fmt: skip
+    asm = next(wo for wo in job.work_orders if wo.piece_lot_id == box_p.id
+               and wo.process_code == "OP10")  # fmt: skip
+    res = mes.result_of(db, asm)
+    assert res is not None
+    used = _usages(db, res, insert)
+    assert sum(u.qty for u in used) == res.input_qty * 2  # 세트당 속지 2장
+
+
+# ---- 7. 속지 구매 후 조립
+
+
+def test_s07_bought_insert_assembly(db: Session) -> None:
+    w = b.world(db)
+    insert = md.create_item(
+        db, "I",
+        {"customer_id": w.cust.id, "name": "7-구매 속지", "procurement": "buy",
+         "blank_length": 200, "blank_width": 250, "print_method": "none"},
+        allow_duplicate=True,
+    )  # fmt: skip
+    db.add(MaterialPrice(item_id=insert.id, partner_id=w.partner("V0004").id, price_unit="EA",
+                         unit_price=D(35)))  # fmt: skip
+    steps = [*b.OFFSET_STEPS[:-1], ("OP10", None, None), ("OP08", None, None)]
+    box = b.product(w, "7-박스 (구매 속지 조립)", steps=steps, sheet_item=w.paper)
+    b.component(w, box, insert, "2", "OP10")
+    b.confirm(w, insert, box)
+    lay = b.layout(w, [(box, 2)], sheet_item=w.paper)
+    b.design(w, box)
+    o = b.order(w, [(box, 1000, 800)], layout_of={box.id: lay})
+    child = next(ln for ln in o.lines if ln.demand_kind == "bom")
+    assert child.supply == "buy"
+    (job,) = b.jobs_of(w, o)
+    req = next(r for r in db.scalars(select(Requirement).where(Requirement.order_id == o.id))
+               if r.item_id == insert.id)  # fmt: skip
+    assert req.action == "purchase" and req.net_qty == 2000 and req.po_line_id
+
+    # 속지 발주 → 공급사 확약 → 입고 (입고 검사는 아직 없음: 입고 = 합격으로 본다)
+    po_line = db.get(PurchaseOrderLine, req.po_line_id)
+    assert po_line is not None
+    po = db.get(PurchaseOrder, po_line.po_id)
+    assert po is not None
+    mat.send_po(db, po)
+    mat.accept(db, po, po_line, [(po_line.qty, clock.today())], mat.Actor(user_id=None))
+    lot = mat.receive(db, po_line.deliveries[0], po_line.qty, None)
+    assert lot.unit_cost == 35
+    finish_job(db, job)  # 원지 발주·입고 → 생산
+    box_p = _piece(db, job, box)
+    asm = next(wo for wo in job.work_orders if wo.piece_lot_id == box_p.id
+               and wo.process_code == "OP10")  # fmt: skip
+    res = mes.result_of(db, asm)
+    assert res is not None and res.input_qty > 0
+    cost = costing.job_cost(db, job)
+    ib = cost.items[0]
+    # 구성품 원가 = 매입 단가 × 투입 (속지 2장 × 35원)
+    assert ib.by_element["component"] == res.input_qty * 2 * 35
+
+
+# ---- 10. 재주문 (디자인·합판 구성 동일)
+
+
+def test_s10_reorder_same_layout_and_design(db: Session) -> None:
+    w = b.world(db)
+    _, j1 = _offset_job(w, "10-재주문 박스")
+    finish_job(db, j1)  # PP02 완료
+    box = j1.items[0].item
+    first_design = j1.items[0].design_id
+    o2 = b.order(w, [(box, 3000, 120)], layout_of={box.id: j1.layout})
+    line = o2.lines[0]
+    assert line.design_id == first_design  # 기존 컨펌 디자인 자동 선택, 재컨펌 없음
+    (j2,) = b.jobs_of(w, o2)
+    assert "PP02" not in {t.task_code for t in j2.prep_tasks}  # 판배열 생략
+    assert planning.wo_of(j2, planning.PLATE) is not None  # OP00 소부는 다시
+    chk = sales.check_order(db, o2)
+    assert any("판배열 재사용" in n for jp in chk.jobs for n in jp.notes)
+
+
+# ---- 14. 소부 외주(출력소) + 사내 인쇄
+
+
+def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
+    w = b.world(db)
+    steps: list[b.Step] = [("OP00", None, "V0002"), *b.OFFSET_STEPS[1:]]
+    box = b.product(w, "14-출력소 소부", steps=steps, sheet_item=w.paper, blank=(300, 350))
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 4)], sheet_item=w.paper)
+    b.design(w, box)
+    o = b.order(w, [(box, 2000, 120)], layout_of={box.id: lay})
+    (job,) = b.jobs_of(w, o)
+    plate = next(wo for wo in job.work_orders if wo.process_code == "OP00")
+    assert plate.is_outsourced
+    os = mes.os_of(db, plate)
+    assert os is not None and os.required_date == job.due_date  # 편성 전: 납기 기준
+    mes.send_os(db, os)
+    them = mes.Actor(user_id=None, partner_id=os.partner_id, method="portal")
+    mes.os_reply(db, os, them, "accept", start=clock.today(), finish=clock.today())
+
+    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
+    assert p02 is not None
+    printing = _plan_ready(db, job)
+    day = clock.today() + timedelta(days=5)
+    msgs = planning.place(db, printing, p02.id, day)
+    assert os.required_date == day - timedelta(days=1)  # 출력소 납기 = 인쇄 예정일 − 여유
+    assert any("납기" in m for m in msgs)
+    assert _notes(db, "os.due_change") == 1
+    planning.place(db, printing, p02.id, day + timedelta(days=2))  # 인쇄 계획 변경
+    assert os.required_date == day + timedelta(days=1)
+    planning.place(db, printing, p02.id, day + timedelta(days=2), index=0)  # 같은 날 순서만
+    assert _notes(db, "os.due_change") == 2
+
+    # 출력소가 포털에서 소부 실적 → 사내 인쇄
+    plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+    assert plan is not None
+    plan.status, plan.confirmed_at = "confirmed", clock.now()
+    for ln in db.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.job_id == job.id)):
+        ln.status = "confirmed"
+    mes.record_result(db, plate, them, input_qty=D(4), good_qty=D(4))
+    assert os.status == "done"
+    _receive_materials(db, job)  # 원지 입고
+    mes.record_result(db, printing, ME, input_qty=D(500), good_qty=D(500))
+    cost = costing.job_cost(db, job)
+    assert any(c.wo is plate and c.element == "outsource" for c in cost.common)
+
+
+# ---- 21. 수주 후 디자인 변경 (소부 전 / 소부 후)
+
+
+def _new_version(db: Session, item) -> None:
+    cur = db.scalars(select(Design).where(Design.item_id == item.id).order_by(Design.id)).all()[-1]
+    sales.new_design_version(db, cur, "로고 변경")
+
+
+def _reconfirm(db: Session, item) -> None:
+    new = db.scalars(select(Design).where(Design.item_id == item.id).order_by(Design.id)).all()[-1]
+    sales.send_proof(db, new)
+    sales.reply_proof(db, new, "confirmed", replied_by="고객 담당")
+
+
+def test_s21_design_change_before_plate(db: Session) -> None:
+    w = b.world(db)
+    o, job = _offset_job(w, "21-소부 전 변경")
+    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
+    assert p02 is not None
+    printing = _plan_ready(db, job)
+    planning.place(db, printing, p02.id, clock.today() + timedelta(days=3))
+    first_design = o.lines[0].design_id
+
+    _new_version(db, job.items[0].item)
+    assert job.status == "hold" and o.lines[0].on_hold
+    assert db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id)) is None
+    pp02 = next(t for t in job.prep_tasks if t.task_code == "PP02")
+    assert pp02.status == "open"  # 판배열 재작업
+    with pytest.raises(Exception, match="편성할 수 없어요"):
+        planning.place(db, printing, p02.id, clock.today() + timedelta(days=3))
+
+    _reconfirm(db, job.items[0].item)
+    assert job.status == "preparing" and not o.lines[0].on_hold
+    assert o.lines[0].design_id != first_design  # 새 버전으로 교체
+    assert job.items[0].design_id == o.lines[0].design_id
+
+
+def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
+    w = b.world(db)
+    _, job = _offset_job(w, "21-소부 후 변경")
+    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
+    assert p02 is not None
+    printing = _plan_ready(db, job)
+    day = clock.today() + timedelta(days=3)
+    planning.place(db, printing, p02.id, day)
+    plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+    assert plan is not None
+    plan.status, plan.confirmed_at = "confirmed", clock.now()
+    for ln in db.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.job_id == job.id)):
+        ln.status = "confirmed"
+    plate = planning.wo_of(job, planning.PLATE)
+    assert plate is not None
+    mes.record_result(db, plate, ME, input_qty=D(4), good_qty=D(4))
+
+    _new_version(db, job.items[0].item)
+    assert plate.status == "waiting" and "판 폐기" in (plate.note or "")
+    _reconfirm(db, job.items[0].item)
+    _plan_ready(db, job)  # 판배열 재작업 완료
+    planning.place(db, printing, p02.id, day)
+    plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+    assert plan is not None
+    plan.status, plan.confirmed_at = "confirmed", clock.now()
+    mes.record_result(db, plate, ME, input_qty=D(4), good_qty=D(4))  # 재소부
+    assert len(costing._results(db, plate)) == 2
+    cost = costing.job_cost(db, job)
+    assert cost.element_total("loss") > 0  # 버린 첫 판 = 손실 원가
+    assert cost.element_total("plate") > 0
+
+
+# ---- 범위 밖 (보완 단계로 미룬 기능): 결과표에 사유를 남긴다
+
+
+@pytest.mark.skip(reason="#8 속지 단독 Job·충당 순서: 별도 생산(supply=make) Job 생성은 보완 단계")
+def test_s08_separately_made_insert() -> None: ...
+
+
+@pytest.mark.skip(reason="#15 싸바리 외주 직납: 외주사 포털 Split·직납 인수 증빙은 보완 단계")
+def test_s15_sabari_direct_delivery() -> None: ...
+
+
+@pytest.mark.skip(reason="#16 공급사 → 외주 인쇄소 직납: 자재 납품처=외주처 지정은 보완 단계")
+def test_s16_supplier_to_outsourced_printer() -> None: ...

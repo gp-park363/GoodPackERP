@@ -42,6 +42,7 @@ make migrate      # 개발 DB와 테스트 DB에 적용
 
 - `tests/unit`: DB 없이 도는 테스트 (`calc/` 기댓값 테스트 포함)
 - `tests/service`: PostgreSQL이 필요한 테스트 (`@pytest.mark.db`), 테스트마다 롤백
+- `tests/integration`: 설계서 23.2 통합 시나리오 끝-끝 테스트 (`builder.py`로 시나리오별 제품·합판·수주를 만든다). 결과표는 `docs/통합테스트_1차_결과.md`
 - `tests/e2e`: Playwright (`@pytest.mark.e2e`, 기본 실행에서 제외)
 
 ## 구조 (개발 계획 3.2)
@@ -135,6 +136,14 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 - 데모: seed-demo가 두 번째 수주(SO-…-002)를 처음부터 포장까지 돌리고 출하 확정·정산서 작성까지 한다. 기존 데모 Job·인쇄 계획은 건드리지 않는다.
 - 보완 단계로 미룬 것: 바코드 출력(라벨은 Lot 번호 표시), 반품·출하 취소 후 처리, 직납 인수 증빙(포털), 부자재 월 실사 화면, 포털 정산 조회·대사, 공급자 사업자 정보 설정, 준비 비용(디자인비) 원가 반영, 세금계산서.
 
+## 통합 테스트 ① 반영 (9주차)
+
+- 수주·라인 취소(확정 뒤) → Job '취소': 인쇄 편성 해제, 남은 작업지시·외주 발주 취소(보낸 발주는 외주사 알림), 소부한 판은 폐기·손실 원가, Job 지정 자재 발주는 구매 담당 알림. 혼재 Job의 일부 라인만 취소면 Job은 두고 경고 (`production/service.on_lines_cancelled`).
+- 자산 사용횟수: 인쇄 → 플렉소 수지판, 후가공 → 박·형압판(세부 공정 일치), 톰슨 → 목형 (`mes._count_assets`).
+- 출력소(소부 외주) 요청 완료일 = 인쇄 예정일 − `plan.plate_os_lead_days`일, 편성·이동 때 갱신하고 포털로 알림 (`mes.on_print_date`).
+- 재주문: 같은 합판 구성·디자인 버전으로 판배열을 끝낸 Job이 있으면 PP02 생략 (`production/service.layout_reused`). 디자인 변경 보류 땐 PP02 재작업.
+- 원지·원단 차감은 Job의 첫 시트 공정 실적에서 (무지 골판지는 톰슨).
+
 ## 미결 사항을 반영하는 곳
 
 결정 전인 값은 코드 상수로 두지 않는다. 결정되면 아래 위치만 바꾼다.
@@ -147,6 +156,7 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 | T6 | 역할 목록·역할별 권한 | `role`·`role_permission` 테이블 (초기 9+5종은 마이그레이션 시드, sysadmin=`*`만 권한 부여) |
 | 확정 필요 | 누적 수율 반올림 자리수 (7.5 예시는 0.951), 기본 여분 시트 | `setting`의 `calc.yield_decimals`, `production.default_spare_sheets` |
 | 16 | 공동원가 배부 기준 | `setting`의 `costing.allocation_basis` → `calc/allocation.allocate()`에 넘길 가중치 선택 |
+| 확정 필요 (11.3) | 출력소 납기 여유 (인쇄 예정일 − N일) | `setting`의 `plan.plate_os_lead_days` |
 | 가정값 | 세션 유휴 만료(ERP 8시간·포털 1시간)·최대 12시간 | `setting`의 `auth.*` |
 | 2주차 확인 | 태블릿 작업자 지정 (공용 계정 + 사원증 스캔) | `app_user.employee_no`, `floor` 역할 |
 | T4 | 파일 저장 위치 | `GP_FILE_BACKEND`, `GP_FILE_ROOT`, `core/files.py`에 저장 방식 추가 |

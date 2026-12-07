@@ -138,6 +138,7 @@
     </tbody>
   </table>
   <p class="text-sub mt-16">초과분은 그 품목 재고로 들어가고 같은 고객의 다음 수주에서 차감해요 (7.5).</p>
+  {% for n in j.notes %}<p class="text-sub mt-16">{{ n }}</p>{% endfor %}
   {% if j.prep %}
   <h3 class="mt-24">준비 작업 (확정 시 생성)</h3>
   <ul>{% for code, why in j.prep %}<li><span class="text-code">{{ code }}</span> {{ rules.PREP_TASKS[code] }} — <span class="text-sub">{{ why }}</span></li>{% endfor %}</ul>

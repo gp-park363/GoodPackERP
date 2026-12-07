@@ -926,15 +926,16 @@ def cancel_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> list[
     """부분 취소 (7.8). 확정 뒤면 재계산 경고."""
     if line.demand_kind == "bom":
         raise BusinessError("BOM 종속 라인은 상위 라인을 취소하면 같이 취소돼요.")
-    for ln in [line, *_children(o, line)]:
+    lines = [line, *_children(o, line)]
+    for ln in lines:
         ln.status = "cancelled"
     audit.record(db, "cancel_line", "sales_order", o.id, summary=f"{o.code} {line.item.code}")
-    if o.status == "confirmed":
-        return [
-            f"{line.item.code} 부분 취소: Job 투입 시트를 다시 계산해요. "
-            "발주·작업 담당자에게 알려 주세요."
-        ]
-    return []
+    if o.status != "confirmed":
+        return []
+    out: list[str] = []
+    for hook in LINE_CANCEL_HOOKS:
+        out += hook(db, lines, f"{o.code} 라인 취소")
+    return out
 
 
 # ---------------------------------------------------------------- 합판 탭·확정 검증 (7.2·7.3)
@@ -958,6 +959,7 @@ class JobPlan:
     plates: int
     items: list[JobItem]
     prep: list[tuple[str, str]] = field(default_factory=list)  # (PP 코드, 이유)
+    notes: list[str] = field(default_factory=list)  # 안내 (예: 판배열 재사용)
 
 
 @dataclass
@@ -1103,7 +1105,10 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
                 chk.warnings.append(f"{lay.code}: {msg}")
         # 준비 작업 (7.3 끝 두 줄, 10.1)
         printed = [ln for ln in valid if is_printed(ln.item)]
-        if printed:
+        reuse = next((r for h in PREP_REUSE_CHECKS if (r := h(db, lay, printed))), None)
+        if printed and reuse:
+            jp.notes.append(f"판배열 재사용: {reuse} (같은 합판 구성·디자인 버전) → PP02 생략")
+        elif printed:
             jp.prep.append(
                 ("PP02", "인쇄 품목: 같은 합판 구성·디자인 버전 판배열이 없으면 새로 만든다")
             )
@@ -1121,10 +1126,14 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
 
 # M4가 등록: 수주 라인 보류/해제 → Job 보류·인쇄 편성 해제 (7.8, 11.5). (db, lines, held)
 LINE_HOLD_HOOKS: list[Callable[[Session, list[SalesOrderLine], bool], None]] = []
+# M3가 등록: 같은 합판 구성·디자인 버전으로 판배열(PP02)을 끝낸 Job이 있으면 그 Job 번호 (재주문)
+PREP_REUSE_CHECKS: list[Callable[[Session, Layout, list[SalesOrderLine]], str | None]] = []
 # M3(Job·MRP)가 여기에 등록해 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥).
 ORDER_CONFIRMED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck], None]] = []
 # 다른 모듈이 목록 표시 플래그를 더한다 (예: Job 예상 완료일 > 납기 → 'risk').
 ORDER_FLAG_CHECKS: list[Callable[[Session, SalesOrder], list[str]]] = []
+# M3~M5가 등록: 확정 뒤 수주·라인 취소 → Job 취소·편성 해제·외주 취소. 경고·처리 내용을 돌려준다
+LINE_CANCEL_HOOKS: list[Callable[[Session, list[SalesOrderLine], str | None], list[str]]] = []
 
 
 def confirm_order(db: Session, o: SalesOrder, overrun_reason: str | None = None) -> OrderCheck:
@@ -1161,13 +1170,20 @@ def confirm_order(db: Session, o: SalesOrder, overrun_reason: str | None = None)
     return chk
 
 
-def cancel_order(db: Session, o: SalesOrder, reason: str | None = None) -> None:
+def cancel_order(db: Session, o: SalesOrder, reason: str | None = None) -> list[str]:
+    """수주 취소. 확정 뒤면 Job 취소·편성 해제·판 폐기·외주 취소까지 (훅), 처리 내용을 돌려준다."""
     if o.status == "cancelled":
-        return
+        return []
+    was_confirmed = o.status == "confirmed"
     o.status = "cancelled"
     for ln in o.lines:
         ln.status = "cancelled"
     audit.record(db, "cancel", "sales_order", o.id, summary=f"{o.code} {reason or ''}".strip())
+    out: list[str] = []
+    if was_confirmed:
+        for hook in LINE_CANCEL_HOOKS:
+            out += hook(db, list(o.lines), reason or f"{o.code} 수주 취소")
+    return out
 
 
 # ---------------------------------------------------------------- 목록·위험

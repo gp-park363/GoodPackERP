@@ -7,6 +7,7 @@
 - 예정 시작·종료 시각은 저장하지 않고 순번과 예상 작업 시간으로 그때그때 계산한다.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -20,7 +21,14 @@ from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError
 from app.domain.masterdata.models import Equipment
 from app.domain.material import service as material
-from app.domain.production.models import Job, JobItem, PrintPlan, WorkOrder
+from app.domain.production.models import (
+    JOB_ENDED,
+    Job,
+    JobItem,
+    PrepTask,
+    PrintPlan,
+    WorkOrder,
+)
 from app.domain.sales.models import SalesOrderLine
 
 PRINT, PLATE = "OP01", "OP00"
@@ -55,7 +63,7 @@ def create_work_orders(db: Session, job: Job) -> list[WorkOrder]:
 def ensure_work_orders(db: Session) -> int:
     """M4 전에 만든 Job에 작업지시를 붙인다 (데모·이관용)."""
     n = 0
-    for job in db.scalars(select(Job).where(Job.status.notin_(("split", "closed")))).unique():
+    for job in db.scalars(select(Job).where(Job.status.notin_(JOB_ENDED))).unique():
         if not job.work_orders:
             create_work_orders(db, job)
             n += 1
@@ -131,6 +139,8 @@ def blocked_reason(job: Job) -> str | None:
     """편성 불가 (11.2): 판배열 미완료 또는 Job 보류. 디자인 컨펌은 수주 확정 조건이라 이미 충족."""
     if job.status == "hold":
         return f"Job 보류 ({job.hold_reason or '사유 없음'})"
+    if job.status == "cancelled":
+        return "취소된 Job"
     if job.status in ("split", "closed"):
         return "종료된 Job"
     pp02 = next((t for t in job.prep_tasks if t.task_code == "PP02"), None)
@@ -236,7 +246,7 @@ def board(db: Session, start: date, days: int = 5) -> Board:
             WorkOrder.is_outsourced.is_(False),
             WorkOrder.status.in_(("waiting",)),
             WorkOrder.id.notin_(planned_ids),
-            Job.status.notin_(("split", "closed")),
+            Job.status.notin_(JOB_ENDED),
         )
         .order_by(Job.due_date.nulls_last(), Job.code)
     ).unique()
@@ -258,6 +268,10 @@ def _renumber(db: Session, plans: list[PrintPlan]) -> None:
     for i, p in enumerate(plans, start=1):
         p.seq = i
     db.flush()
+
+
+# 인쇄 예정일이 정해지거나 바뀌면 (Job, 새 날짜) → 안내 문구. mes가 출력소 납기를 맞춘다.
+PLAN_DATE_HOOKS: list[Callable[[Session, Job, date], list[str]]] = []
 
 
 def place(
@@ -296,6 +310,10 @@ def place(
         _renumber(db, cell_plans(db, *old_cell))
     db.refresh(plan)
     card = _card(db, wo, plan, clock.today())
+    notes: list[str] = []
+    if old_cell is None or old_cell[1] != plan_date:
+        for hook in PLAN_DATE_HOOKS:
+            notes += hook(db, job, plan_date)
     audit.record(
         db,
         action,
@@ -303,7 +321,7 @@ def place(
         plan.id,
         summary=f"{wo.code} → {eq.code} {plan_date:%m/%d} {plan.seq}번",
     )
-    return card.warnings
+    return [*card.warnings, *notes]
 
 
 def unplace(db: Session, wo: WorkOrder) -> None:
@@ -431,6 +449,26 @@ def _notify_planners(db: Session, title: str, body: str | None, link: str) -> No
 # ================================================================ 변경 처리 (11.5)
 
 
+def _reopen_layout_prep(db: Session, job: Job, why: str | None) -> None:
+    """디자인 변경 → 판배열·출력 데이터(PP02) 재작업 (23.2 #21). 재사용으로 없었으면 새로."""
+    if not any(ji.item.print_method in ("offset", "flexo") for ji in job.items):
+        return
+    note = f"재작업: {why or '디자인 변경'}"
+    task = next((t for t in job.prep_tasks if t.task_code == "PP02"), None)
+    if task is None:
+        job.prep_tasks.append(
+            PrepTask(
+                code=numbering.next_number(db, "prep_task", job_no=job.code, task_code="PP02"),
+                task_code="PP02",
+                reason=note,
+                status="open",
+            )
+        )
+    elif task.status in ("done", "skipped", "working"):
+        task.status, task.done_at, task.note = "open", None, note
+    db.flush()
+
+
 def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
     """디자인 변경으로 수주 라인 보류 → Job 보류·편성 해제·소부한 판 폐기. 해제되면 다시 준비 중."""
     if not lines:
@@ -440,7 +478,7 @@ def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
     )
     for job_id in job_ids:
         job = db.get(Job, job_id)
-        if job is None or job.status in ("split", "closed"):
+        if job is None or job.status in JOB_ENDED:
             continue
         if held:
             job.status = "hold"
@@ -453,6 +491,7 @@ def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
                     removed.append(wo.code)
                 if wo.process_code == PLATE and wo.status in ("working", "done"):
                     wo.status, wo.note = "waiting", "판 폐기 (디자인 변경, 재소부 필요)"
+            _reopen_layout_prep(db, job, lines[0].hold_reason)
             if removed:
                 _notify_planners(
                     db,
@@ -462,8 +501,31 @@ def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
                 )
         elif job.status == "hold":
             job.status, job.hold_reason = "preparing", None
+            for ji in job.items:  # 재컨펌된 디자인 버전으로 (재주문 판배열 재사용 판단 기준)
+                ji.design_id = ji.order_line.design_id
             material.refresh_job_dates(db, job)
         audit.record(db, "hold" if held else "release", "job", job.id, summary=job.code)
+
+
+def cancel_job(db: Session, job: Job, reason: str | None) -> list[str]:
+    """수주 취소 → Job 취소: 편성 해제, 남은 작업지시 취소, 소부한 판 폐기 (손실 원가, 12.1)."""
+    removed, scrapped = [], []
+    for wo in job.work_orders:
+        plan = _plan(db, wo)
+        if plan is not None and plan.status in ACTIVE_PLAN:
+            unplace(db, wo)
+            removed.append(wo.code)
+        if wo.status in ("waiting", "working", "remake"):
+            wo.status = "cancelled"
+        elif wo.process_code == PLATE and wo.status == "done":
+            wo.note = "판 폐기 (Job 취소)"
+            scrapped.append(wo.code)
+    job.status, job.hold_reason = "cancelled", reason or "수주 취소"
+    if removed:
+        body = f"수주 취소로 Job 취소: {', '.join(removed)}"
+        _notify_planners(db, f"편성 해제 {job.code}", body, "/production/plan")
+    audit.record(db, "cancel", "job", job.id, summary=f"{job.code} {reason or ''}".strip())
+    return [f"판 폐기 {c} (손실 원가)" for c in scrapped]
 
 
 def plans_behind_material(db: Session, jobs: list[Job]) -> list[PrintPlan]:

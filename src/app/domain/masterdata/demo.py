@@ -218,18 +218,24 @@ def seed_demo(db: Session) -> list[str]:
                 std_loss_rate=D(loss) if loss else None,
             )
         )
-    db.add(
-        ProcessRate(
-            process_code="OP02",
-            process_detail_id=_detail(db, "OP02", "MATTE"),
-            partner_id=partners["V0001"].id,
-            unit_code="SHT",
-            base_fee=D(0),
-            unit_price=D(40),
-            min_charge=D(50000),
-            std_loss_rate=D("0.01"),
+    # 외주 단가: 코팅·후가공 외주처별 (OP03은 실크·은박 외주처가 다르다, 23.2 #22)
+    for proc, detail, partner, price, minimum, loss in [
+        ("OP02", "MATTE", "V0001", 40, 50000, D("0.01")),
+        ("OP03", "SILK", "V0002", 30, 40000, None),  # 로스율 미정 (예시값 없음)
+        ("OP03", "SILVER", "V0003", 55, 60000, None),
+    ]:
+        db.add(
+            ProcessRate(
+                process_code=proc,
+                process_detail_id=_detail(db, proc, detail),
+                partner_id=partners[partner].id,
+                unit_code="SHT",
+                base_fee=D(0),
+                unit_price=D(price),
+                min_charge=D(minimum),
+                std_loss_rate=loss,
+            )
         )
-    )
     for mat_item, price in ((paper, 180), (board, 260)):  # 원지·합지 원단 (매당)
         db.add(
             MaterialPrice(
