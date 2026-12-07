@@ -1,0 +1,49 @@
+{% extends "layout.html" %}
+{% block page_status %}{% if job.status == "split" %}<span class="chip chip-green">Split 완료</span>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">탈지(OP06)에서 Job Lot(시트)을 품목별 개체 Lot(EA)으로 나눠요. 예상 개체 수 = 완료 시트 × UP. 양품+불량이 예상과 다르면 차이 사유를 넣어요 (8장).</p>{% endblock %}
+{% block content %}
+{% if pieces %}
+<section class="card">
+  <h2 class="card-title">개체 Lot</h2>
+  <table class="table mt-16">
+    <thead><tr><th>개체 Lot</th><th>품목</th><th class="num">UP</th><th class="num">예상</th><th class="num">양품</th><th class="num">불량</th><th>상태</th><th>다음</th></tr></thead>
+    <tbody>
+    {% for p in pieces %}
+      <tr><td class="text-code">{{ p.code }}</td><td>{{ p.item.name }}</td><td class="num">{{ p.up }}</td><td class="num">{{ p.expected_qty | int | num }}</td><td class="num">{{ p.good_qty | int | num }}</td><td class="num">{{ p.defect_qty | int | num }}</td>
+        <td>{{ rules.PIECE_STATUS[p.status] }}</td>
+        <td>{% set nxt = job.work_orders | selectattr("piece_lot_id", "equalto", p.id) | selectattr("status", "equalto", "waiting") | first %}{% if nxt %}<a href="/mes/wo/{{ nxt.id }}">{{ nxt.process.name }}</a>{% elif p.status == "stocked" %}재고 입고{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if pieces[0].diff_reason or pieces[-1].diff_reason %}<p class="text-sub mt-16">차이 사유: {{ pieces[0].diff_reason or pieces[-1].diff_reason }}</p>{% endif %}
+</section>
+{% elif can_edit and split_wo %}
+<section class="card">
+  <form class="form" method="post" action="/mes/split/{{ job.id }}">
+    <div class="form-grid mes-inputs">
+      <label class="field"><span class="field-label">투입 시트 (재공 {{ wip | int | num }}매)</span><input class="input input-xl" name="input_sheets" value="{{ wip | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">완료 시트</span><input class="input input-xl" name="done_sheets" value="{{ done_sheets | int }}" inputmode="numeric" required
+        hx-get="/mes/split/{{ job.id }}" hx-trigger="input changed delay:400ms" hx-target="#split-rows" hx-vals='js:{done: event.target.value}'></label>
+    </div>
+    <div id="split-rows">
+    {% block rows %}
+    <table class="table mt-16">
+      <thead><tr><th>품목</th><th class="num">UP</th><th class="num">예상 개체 수</th><th>양품 (EA)</th><th>불량 (EA)</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr><td><span class="text-code">{{ r.ji.item.code }}</span> {{ r.ji.item.name }}</td><td class="num">{{ r.ji.up }}</td><td class="num"><strong>{{ r.expected | int | num }}</strong></td>
+          <td><input class="input" name="good-{{ r.ji.item_id }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
+          <td><input class="input" name="defect-{{ r.ji.item_id }}" value="0" inputmode="numeric" aria-label="{{ r.ji.item.name }} 불량"></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endblock %}
+    </div>
+    <label class="field"><span class="field-label">차이 사유 (양품+불량 ≠ 예상일 때)</span><input class="input" name="diff_reason"></label>
+    <div><button class="btn btn-primary btn-l" type="submit">Split 확정</button></div>
+  </form>
+</section>
+{% else %}
+<section class="card"><div class="empty-state"><p class="empty-title">Split할 수 없어요</p></div></section>
+{% endif %}
+{% endblock %}

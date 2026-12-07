@@ -57,6 +57,9 @@ class Job(IdMixin, AuditMixin, VersionMixin, Base):
     expected_done: Mapped[date | None] = mapped_column(Date)  # 예상 완료일
     hold_reason: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+    # Job Lot 재공 (7.6): Split 전 시트가 어디(사내/외주처)에 몇 매 있는지. 수령 확인으로만 바뀐다.
+    wip_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    wip_qty: Mapped[Decimal | None] = mapped_column(QTY)
 
     order: Mapped[SalesOrder] = relationship(lazy="joined")
     layout: Mapped[Layout] = relationship(lazy="joined")
@@ -70,7 +73,9 @@ class Job(IdMixin, AuditMixin, VersionMixin, Base):
         cascade="all, delete-orphan", order_by="PrepTask.code", lazy="selectin"
     )
     work_orders: Mapped[list[WorkOrder]] = relationship(
-        cascade="all, delete-orphan", order_by="WorkOrder.routing_seq", lazy="selectin"
+        cascade="all, delete-orphan",
+        order_by="[WorkOrder.piece_lot_id.nulls_first(), WorkOrder.routing_seq]",
+        lazy="selectin",
     )
 
 
@@ -144,13 +149,12 @@ class WorkOrder(IdMixin, AuditMixin, Base):
     """
 
     __tablename__ = "work_order"
-    __table_args__ = (
-        UniqueConstraint("job_id", "routing_seq"),
-        CheckConstraint(f"status IN {WO_STATUSES}", name="status"),
-    )
+    # 번호(code)가 유일하다. Split 뒤 개체 작업지시는 품목마다 라우팅 순번이 겹칠 수 있다.
+    __table_args__ = (CheckConstraint(f"status IN {WO_STATUSES}", name="status"),)
 
     code: Mapped[str] = mapped_column(Text, unique=True)  # SO-…-J01-010 (미결 28)
     job_id: Mapped[int] = mapped_column(ForeignKey("job.id"), index=True)
+    piece_lot_id: Mapped[int | None] = mapped_column(ForeignKey("piece_lot.id"), index=True)
     routing_seq: Mapped[int] = mapped_column(Integer)
     process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
     process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))

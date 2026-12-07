@@ -1,0 +1,881 @@
+"""MES 실적·Split·결합·외주·Lot 이동 (설계서 8·9.2·15·16·17.4, 개발 계획 M5).
+
+흐름 (데모 박스): 소부 → 인쇄 (사내) → 사급 출고 → 코팅·실크·은박 (외주, 직송) → 사내 반입
+→ 합지 → 톰슨 → 탈지 Split → 박스 개체 Lot: 접착 → 조립(속지 투입) → 포장(완제품 Lot)
+                              속지 개체 Lot: 재고 입고 → 조립에서 투입.
+
+원칙 (17.1·17.5)
+- 각자 자기 일만 입력: 외주 공정 실적은 외주사(포털) 또는 대리 입력. 사내 공정은 태블릿.
+- 수량은 받는 쪽이 확인해 확정: 재공(Job Lot·개체 Lot)의 위치는 수령 확인으로만 바뀐다.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import audit, clock, notify, numbering
+from app.core.auth.service import users_with_permission
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata.models import (
+    Asset,
+    BomLine,
+    Item,
+    ProcessMaterial,
+    ProcessRate,
+    RoutingLine,
+)
+from app.domain.material import service as material
+from app.domain.material.models import StockLot
+from app.domain.mes import rules
+from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
+from app.domain.production import planning
+from app.domain.production.models import Job, JobItem, PrintPlan, WorkOrder
+from app.domain.sales.models import SalesOrderLine
+
+ZERO = Decimal(0)
+Actor = material.Actor  # user_id, partner_id(포털), method, is_proxy
+
+# ================================================================ 조회
+
+
+def wo_by_code(db: Session, code: str) -> WorkOrder:
+    """태블릿 바코드 스캔: 작업지시 번호로 찾는다."""
+    wo = db.scalar(select(WorkOrder).where(WorkOrder.code == code.strip()))
+    if wo is None:
+        raise NotFoundError(f"작업지시 {code.strip()}을(를) 찾을 수 없어요.")
+    return wo
+
+
+def job_of(db: Session, wo: WorkOrder) -> Job:
+    job = db.get(Job, wo.job_id)
+    assert job is not None
+    return job
+
+
+def piece_of(db: Session, wo: WorkOrder) -> PieceLot | None:
+    return db.get(PieceLot, wo.piece_lot_id) if wo.piece_lot_id else None
+
+
+def os_of(db: Session, wo: WorkOrder) -> OutsourceOrder | None:
+    return db.scalar(select(OutsourceOrder).where(OutsourceOrder.work_order_id == wo.id))
+
+
+def chain(db: Session, wo: WorkOrder) -> list[WorkOrder]:
+    """같은 흐름의 작업지시 (Split 전 Job 줄, 또는 같은 개체 Lot 줄) 순번순."""
+    job = job_of(db, wo)
+    return [w for w in job.work_orders if w.piece_lot_id == wo.piece_lot_id]
+
+
+def next_wo(db: Session, wo: WorkOrder) -> WorkOrder | None:
+    ws = chain(db, wo)
+    later = [w for w in ws if w.routing_seq > wo.routing_seq and w.status != "cancelled"]
+    return later[0] if later else None
+
+
+def result_of(db: Session, wo: WorkOrder) -> WorkResult | None:
+    return db.scalar(
+        select(WorkResult).where(WorkResult.work_order_id == wo.id).order_by(WorkResult.id.desc())
+    )
+
+
+def holder(db: Session, wo: WorkOrder) -> int | None:
+    """재공이 있는 외주처 (None = 사내)."""
+    piece = piece_of(db, wo)
+    return piece.holder_partner_id if piece else job_of(db, wo).wip_partner_id
+
+
+def open_move(db: Session, job: Job, piece: PieceLot | None) -> LotMove | None:
+    lot = LotMove.piece_lot_id == piece.id if piece else LotMove.piece_lot_id.is_(None)
+    return db.scalar(
+        select(LotMove).where(LotMove.job_id == job.id, lot, LotMove.status == "shipped")
+    )
+
+
+def input_qty(db: Session, wo: WorkOrder) -> Decimal:
+    """기본 투입 수량 = 앞 공정 양품 (없으면 계획 수량). 소부(판)는 판 수."""
+    if wo.process_code == planning.PLATE:
+        return wo.planned_qty
+    piece = piece_of(db, wo)
+    if piece is not None:
+        return piece.qty
+    job = job_of(db, wo)
+    return job.wip_qty if job.wip_qty is not None else wo.planned_qty
+
+
+# ================================================================ 자재 차감·Lot 추적
+
+
+def consume(db: Session, result: WorkResult, item: Item, qty: Decimal) -> Decimal:
+    """재고 Lot에서 먼저 들어온 순으로 차감하고 사용 Lot을 남긴다. 모자란 수량을 돌려준다."""
+    left = Decimal(qty)
+    for lot in db.scalars(
+        select(StockLot)
+        .where(StockLot.item_id == item.id, StockLot.qty > 0)
+        .order_by(StockLot.received_on.nulls_last(), StockLot.id)
+    ):
+        if left <= 0:
+            break
+        take = min(lot.qty, left)
+        lot.qty -= take
+        left -= take
+        db.add(
+            LotUsage(
+                result_id=result.id, stock_lot_id=lot.id, item_id=item.id, qty=take, kind="consume"
+            )
+        )
+    return max(left, ZERO)
+
+
+def _consume_all(
+    db: Session, result: WorkResult, needs: Mapping[int, Decimal], warnings: list[str]
+) -> None:
+    for item_id, qty in needs.items():
+        if qty <= 0:
+            continue
+        item = db.get(Item, item_id)
+        assert item is not None
+        short = consume(db, result, item, qty)
+        if short > 0:
+            warnings.append(f"{item.name} 재고 부족 {short:,.0f}{item.base_unit} (차감 못 함)")
+
+
+def startable_qty(db: Session, wo: WorkOrder) -> Decimal | None:
+    """착수 가능 수량 = MIN(본체 수량, 구성품 가용 ÷ 소요량) (9.2). 개체 작업지시만."""
+    piece = piece_of(db, wo)
+    if piece is None:
+        return None
+    qty = piece.qty
+    for b in db.scalars(
+        select(BomLine).where(
+            BomLine.parent_item_id == piece.item_id,
+            BomLine.input_process_code == wo.process_code,
+            BomLine.material_kind == "component",
+        )
+    ):
+        if b.qty > 0:
+            qty = min(
+                qty,
+                (material.on_hand(db, b.child_item_id) / b.qty).to_integral_value(
+                    rounding="ROUND_FLOOR"
+                ),
+            )
+    return qty
+
+
+# ================================================================ 공정 실적 (15.2)
+
+
+def _check_flow(db: Session, wo: WorkOrder, actor: Actor) -> None:
+    job = job_of(db, wo)
+    if wo.status in ("done", "cancelled"):
+        raise BusinessError(f"{wo.code}은(는) 이미 실적이 있어요.")
+    if wo.process_code == rules.SPLIT and wo.piece_lot_id is None:
+        raise BusinessError("탈지는 Split 화면에서 품목별 양품을 확정해요.")
+    if job.status == "hold":
+        raise BusinessError(f"Job 보류 중이에요: {job.hold_reason or ''}")
+    before = [
+        w
+        for w in chain(db, wo)
+        if w.routing_seq < wo.routing_seq and w.status not in ("done", "cancelled")
+    ]
+    if before:
+        raise BusinessError(f"앞 공정 {before[0].code} {before[0].process.name} 실적이 먼저예요.")
+    where = holder(db, wo)
+    if wo.is_outsourced:
+        if actor.partner_id is not None and actor.partner_id != wo.partner_id:
+            raise NotFoundError("작업지시를 찾을 수 없어요.")
+        if actor.partner_id is None and not actor.is_proxy:
+            raise BusinessError(
+                "외주 공정 실적은 외주사가 포털에서 넣어요.", "전화로 받았으면 대리 입력으로요."
+            )
+        if where != wo.partner_id and wo.process_code != planning.PLATE:
+            raise BusinessError("외주처가 아직 수령 확인을 하지 않았어요.")
+    else:
+        if actor.partner_id is not None:
+            raise NotFoundError("작업지시를 찾을 수 없어요.")
+        if wo.process_code in (planning.PLATE, planning.PRINT, "OP03", "OP05"):
+            unmet = [u for u in planning.start_conditions(db, wo) if not u.startswith("소부(OP00)")]
+            if unmet:
+                raise BusinessError("착수 조건이 안 됐어요: " + ", ".join(unmet))
+        if where is not None and wo.process_code != planning.PLATE:
+            raise BusinessError("재공이 외주처에 있어요. 사내 반입 수령 확인을 먼저 해 주세요.")
+
+
+def record_result(
+    db: Session,
+    wo: WorkOrder,
+    actor: Actor,
+    *,
+    input_qty: Decimal,
+    good_qty: Decimal,
+    defect_qty: Decimal = ZERO,
+    defect_reason: str | None = None,
+    equipment_id: int | None = None,
+    started_at: datetime | None = None,
+    note: str | None = None,
+) -> tuple[WorkResult, list[str]]:
+    """실적 확정 → 작업지시 완료, 재공 수량 갱신, 자재·구성품 차감, 자산 사용횟수 누적."""
+    _check_flow(db, wo, actor)
+    if min(input_qty, good_qty, defect_qty) < 0 or input_qty <= 0:
+        raise BusinessError("수량을 확인해 주세요.")
+    if good_qty + defect_qty > input_qty:
+        raise BusinessError("양품 + 불량이 투입보다 많아요.")
+    if defect_qty > 0 and not defect_reason:
+        raise BusinessError("불량 사유를 골라 주세요.")
+    limit = startable_qty(db, wo)
+    if limit is not None and good_qty > limit:
+        raise BusinessError(f"착수 가능 수량은 {limit:,.0f}EA예요 (구성품 가용 재고 기준).")
+    job, piece = job_of(db, wo), piece_of(db, wo)
+    now = clock.now()
+    res = WorkResult(
+        work_order_id=wo.id,
+        input_qty=input_qty,
+        good_qty=good_qty,
+        defect_qty=defect_qty,
+        defect_reason=defect_reason,
+        worker_user_id=actor.user_id if actor.partner_id is None else None,
+        partner_id=wo.partner_id if wo.is_outsourced else None,
+        is_proxy=actor.is_proxy,
+        equipment_id=equipment_id,
+        started_at=started_at or wo.started_at or now,
+        ended_at=now,
+        note=note,
+    )
+    db.add(res)
+    db.flush()
+    wo.status, wo.done_at = "done", now
+    wo.started_at = wo.started_at or res.started_at
+    warnings: list[str] = []
+    if wo.is_outsourced:
+        finish_os(db, wo)
+    if piece is None:
+        _after_sheet_result(db, job, wo, res, warnings)
+    else:
+        _after_piece_result(db, job, piece, wo, res, warnings)
+    audit.record(
+        db,
+        "result",
+        "work_order",
+        wo.id,
+        summary=f"{wo.code} 투입 {input_qty:,.0f} 양품 {good_qty:,.0f} 불량 {defect_qty:,.0f}"
+        + (" (대리)" if actor.is_proxy else ""),
+    )
+    return res, warnings
+
+
+def _after_sheet_result(
+    db: Session, job: Job, wo: WorkOrder, res: WorkResult, warnings: list[str]
+) -> None:
+    if job.status in ("created", "preparing", "ready"):
+        job.status = "running"
+        for ji in job.items:
+            if ji.order_line.status in ("confirmed", "preparing", "ready"):
+                ji.order_line.status = "producing"
+    needs: dict[int, Decimal] = {}
+    if wo.process_code == planning.PLATE:
+        # 소부 실적 확정 → 판재(Job 자재) 차감 (15.2)
+        for pm in db.scalars(
+            select(ProcessMaterial).where(ProcessMaterial.process_code == wo.process_code)
+        ):
+            needs[pm.item_id] = needs.get(pm.item_id, ZERO) + pm.qty_per_unit * res.good_qty
+        _consume_all(db, res, needs, warnings)
+        return
+    job.wip_qty = res.good_qty  # Job Lot 재공 = 이 공정 양품 (7.6)
+    lay = job.layout
+    if wo.process_code == planning.PRINT:
+        plate = planning.wo_of(job, planning.PLATE)
+        if plate is not None:
+            plate.note = "인쇄 완료: 판 폐기"  # 기본은 OP01 완료 시 폐기 (11.3)
+        plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == wo.id))
+        if plan is not None:
+            plan.status = "done"
+        if lay.sheet_item_id:
+            needs[lay.sheet_item_id] = res.input_qty  # 원지·원단 = 투입 시트
+    if wo.process_code == "OP04" and lay.liner_item_id:
+        needs[lay.liner_item_id] = res.input_qty
+    # BOM 투입 공정 일반 자재 (잉크 등): 품목별 개체 환산 = 양품 시트 × UP
+    for ji in job.items:
+        for b in db.scalars(
+            select(BomLine).where(
+                BomLine.parent_item_id == ji.item_id,
+                BomLine.input_process_code == wo.process_code,
+                BomLine.material_kind == "general",
+            )
+        ):
+            needs[b.child_item_id] = needs.get(b.child_item_id, ZERO) + b.qty * res.good_qty * ji.up
+    _consume_all(db, res, needs, warnings)
+    if wo.process_code == "OP05":
+        # 톰슨 타발 시트 수 → 목형 사용횟수 (15.2)
+        item_ids = [ji.item_id for ji in job.items]
+        for a in db.scalars(
+            select(Asset).where(
+                Asset.kind == "MD",
+                (Asset.layout_id == job.layout_id) | (Asset.item_id.in_(item_ids)),
+            )
+        ):
+            a.use_count = (a.use_count or 0) + int(res.input_qty)
+            if a.life_count and a.use_count >= a.life_count:
+                warnings.append(f"목형 {a.code} 사용 한도 도달 ({a.use_count:,}/{a.life_count:,})")
+
+
+def _after_piece_result(
+    db: Session, job: Job, piece: PieceLot, wo: WorkOrder, res: WorkResult, warnings: list[str]
+) -> None:
+    piece.qty = res.good_qty
+    needs: dict[int, Decimal] = {}
+    for b in db.scalars(
+        select(BomLine).where(
+            BomLine.parent_item_id == piece.item_id,
+            BomLine.input_process_code == wo.process_code,
+            BomLine.material_kind.in_(("component", "general")),
+        )
+    ):
+        needs[b.child_item_id] = needs.get(b.child_item_id, ZERO) + b.qty * res.good_qty
+    _consume_all(db, res, needs, warnings)
+    db.add(
+        LotUsage(
+            result_id=res.id, piece_lot_id=piece.id, item_id=piece.item_id, qty=res.good_qty,
+            kind="consume",
+        )
+    )  # fmt: skip
+    if next_wo(db, wo) is None:
+        _finish_piece(db, piece, res)
+
+
+def _finish_piece(db: Session, piece: PieceLot, res: WorkResult | None) -> StockLot:
+    """마지막 공정(포장) 또는 Split 후 공정이 없는 품목 → 재고 Lot 입고."""
+    lot = StockLot(
+        lot_no=piece.code,
+        item_id=piece.item_id,
+        qty=piece.qty,
+        received_on=clock.today(),
+    )
+    db.add(lot)
+    db.flush()
+    if res is not None:
+        db.add(
+            LotUsage(
+                result_id=res.id, stock_lot_id=lot.id, item_id=piece.item_id, qty=piece.qty,
+                kind="output",
+            )
+        )  # fmt: skip
+    piece.status = "stocked" if res is None else "done"
+    if piece.order_line_id:
+        line = db.get(SalesOrderLine, piece.order_line_id)
+        if line is not None and line.status not in ("shipped", "cancelled"):
+            line.status = "produced"
+    return lot
+
+
+# ================================================================ Split (8장)
+
+
+@dataclass
+class SplitRow:
+    ji: JobItem
+    expected: Decimal  # 완료 시트 × UP
+
+
+def split_preview(db: Session, job: Job, done_sheets: Decimal) -> list[SplitRow]:
+    return [SplitRow(ji, Decimal(done_sheets) * ji.up) for ji in job.items]
+
+
+def split(
+    db: Session,
+    job: Job,
+    actor: Actor,
+    *,
+    input_sheets: Decimal,
+    done_sheets: Decimal,
+    rows: Mapping[int, tuple[Decimal, Decimal]],
+    diff_reason: str | None = None,
+) -> list[PieceLot]:
+    """탈지(Split) 실적: 품목별 양품·불량 확정 → 개체 Lot, Split 후 작업지시 또는 재고 입고."""
+    wo = next(
+        (w for w in job.work_orders if w.process_code == rules.SPLIT and not w.piece_lot_id), None
+    )
+    if wo is None:
+        raise BusinessError("이 Job에는 탈지(OP06) 공정이 없어요.")
+    if wo.status == "done":
+        raise BusinessError("이미 Split 했어요.")
+    before = [w for w in chain(db, wo) if w.routing_seq < wo.routing_seq and w.status != "done"]
+    if before:
+        raise BusinessError(f"앞 공정 {before[0].code} {before[0].process.name} 실적이 먼저예요.")
+    if job.wip_partner_id is not None:
+        raise BusinessError("재공이 외주처에 있어요. 사내 반입 수령 확인을 먼저 해 주세요.")
+    if done_sheets <= 0 or done_sheets > input_sheets:
+        raise BusinessError("완료 시트를 확인해 주세요.")
+    preview = split_preview(db, job, done_sheets)
+    for r in preview:
+        good, defect = rows.get(r.ji.item_id, (ZERO, ZERO))
+        if good < 0 or defect < 0:
+            raise BusinessError("수량을 확인해 주세요.")
+        if good + defect != r.expected and not diff_reason:
+            raise BusinessError(
+                f"{r.ji.item.name}: 양품+불량({good + defect:,.0f})이 예상 개체 수"
+                f"({r.expected:,.0f})와 달라요. 차이 사유를 넣어 주세요."
+            )
+    now = clock.now()
+    res = WorkResult(
+        work_order_id=wo.id,
+        input_qty=input_sheets,
+        good_qty=done_sheets,
+        defect_qty=input_sheets - done_sheets,
+        worker_user_id=actor.user_id,
+        started_at=now,
+        ended_at=now,
+        note=diff_reason,
+    )
+    db.add(res)
+    db.flush()
+    wo.status, wo.done_at = "done", now
+    pieces: list[PieceLot] = []
+    for r in preview:
+        good, defect = rows.get(r.ji.item_id, (ZERO, ZERO))
+        piece = PieceLot(
+            code=numbering.next_number(db, "piece_lot", job_no=job.code),
+            job_id=job.id,
+            item_id=r.ji.item_id,
+            order_line_id=r.ji.order_line_id,
+            up=r.ji.up,
+            expected_qty=r.expected,
+            good_qty=good,
+            defect_qty=defect,
+            diff_reason=diff_reason if good + defect != r.expected else None,
+            qty=good,
+            status="wip",
+        )
+        db.add(piece)
+        db.flush()
+        db.add(
+            LotUsage(
+                result_id=res.id, piece_lot_id=piece.id, item_id=piece.item_id, qty=good,
+                kind="output",
+            )
+        )  # fmt: skip
+        post = [
+            ln
+            for ln in db.scalars(
+                select(RoutingLine)
+                .where(RoutingLine.item_id == r.ji.item_id)
+                .order_by(RoutingLine.seq)
+            )
+            if ln.process.after_split
+        ]
+        for ln in post:
+            job.work_orders.append(
+                WorkOrder(
+                    code=numbering.next_number(
+                        db, "work_order", parent_no=piece.code, routing_seq=ln.seq
+                    ),
+                    piece_lot_id=piece.id,
+                    routing_seq=ln.seq,
+                    process_code=ln.process_code,
+                    process_detail_id=ln.process_detail_id,
+                    is_outsourced=ln.is_outsourced,
+                    partner_id=ln.partner_id,
+                    planned_qty=good,
+                    unit_code="EA",
+                    status="waiting",
+                )
+            )
+        db.flush()
+        if not post:
+            _finish_piece(db, piece, None)  # Split 후 공정 없음 → 재고 입고 (속지)
+        pieces.append(piece)
+    job.status, job.wip_qty = "split", ZERO
+    create_outsource_orders(db, job)  # Split 후 외주 줄 (싸바리·조립 외주 등)
+    audit.record(
+        db,
+        "split",
+        "job",
+        job.id,
+        summary=f"{job.code} 완료 {done_sheets:,.0f}매 → "
+        + ", ".join(f"{p.code} {p.good_qty:,.0f}EA" for p in pieces),
+    )
+    return pieces
+
+
+# ================================================================ 외주 발주 (16장)
+
+
+def os_price(db: Session, wo: WorkOrder, qty: Decimal) -> tuple[Decimal, Decimal]:
+    """외주 단가 = 공정단가표(외주처별), 금액 = MAX(기본비 + 단가 × 수량, 최소 정산) (16.2)."""
+    stmt = select(ProcessRate).where(
+        ProcessRate.process_code == wo.process_code,
+        ProcessRate.partner_id == wo.partner_id,
+        ProcessRate.is_active.is_(True),
+    )
+    rates = list(db.scalars(stmt.order_by(ProcessRate.valid_from.desc().nulls_last())))
+    rate = next((r for r in rates if r.process_detail_id == wo.process_detail_id), None) or (
+        rates[0] if rates else None
+    )
+    if rate is None:
+        return ZERO, ZERO
+    amount = max(rate.base_fee + rate.unit_price * qty, rate.min_charge)
+    return rate.unit_price, amount
+
+
+def create_outsource_orders(db: Session, job: Job) -> list[OutsourceOrder]:
+    """외주 작업지시마다 외주 발주 초안 (작성). 외주 담당이 확인 후 발주."""
+    made = []
+    for wo in job.work_orders:
+        if not wo.is_outsourced or not wo.partner_id or os_of(db, wo) is not None:
+            continue
+        price, amount = os_price(db, wo, wo.planned_qty)
+        os = OutsourceOrder(
+            code=numbering.next_number(db, "outsource_order"),
+            partner_id=wo.partner_id,
+            work_order_id=wo.id,
+            qty=wo.planned_qty,
+            unit_code=wo.unit_code,
+            unit_price=price,
+            amount=amount,
+            required_date=job.due_date,
+            status="draft",
+        )
+        db.add(os)
+        db.flush()
+        made.append(os)
+    return made
+
+
+def ensure_outsource_orders(db: Session) -> int:
+    n = 0
+    for job in db.scalars(select(Job).where(Job.status.notin_(("closed",)))).unique():
+        n += len(create_outsource_orders(db, job))
+    return n
+
+
+def get_os(db: Session, os_id: int, partner_id: int | None = None) -> OutsourceOrder:
+    os = db.get(OutsourceOrder, os_id)
+    if os is None or (
+        partner_id is not None and (os.partner_id != partner_id or os.status == "draft")
+    ):
+        raise NotFoundError("외주 발주를 찾을 수 없어요.")
+    return os
+
+
+def os_wo(db: Session, os: OutsourceOrder) -> WorkOrder:
+    wo = db.get(WorkOrder, os.work_order_id)
+    assert wo is not None
+    return wo
+
+
+def send_os(db: Session, os: OutsourceOrder) -> None:
+    if os.status != "draft":
+        raise BusinessError("작성 상태 외주 발주만 보낼 수 있어요.")
+    os.status, os.sent_at = "sent", clock.now()
+    notify.notify(
+        db,
+        "os.new",
+        f"새 외주 발주 {os.code}",
+        body=f"{os_wo(db, os).process.name} {os.qty:,.0f}{os.unit_code}",
+        link=f"/os/{os.id}",
+        entity="outsource_order",
+        entity_id=os.id,
+        partner_ids=[os.partner_id],
+    )
+    audit.record(db, "send", "outsource_order", os.id, summary=os.code)
+
+
+def _scope(os: OutsourceOrder, actor: Actor) -> None:
+    if actor.partner_id is not None and actor.partner_id != os.partner_id:
+        raise NotFoundError("외주 발주를 찾을 수 없어요.")
+
+
+def _notify_buyer(db: Session, os: OutsourceOrder, title: str, body: str) -> None:
+    ids = [os.created_by] if os.created_by else users_with_permission(db, "outsource.edit")
+    if ids:
+        notify.notify(
+            db,
+            "os.reply",
+            title,
+            body=body,
+            link=f"/outsource/orders/{os.id}",
+            entity="outsource_order",
+            entity_id=os.id,
+            user_ids=ids,
+        )
+
+
+def os_reply(
+    db: Session,
+    os: OutsourceOrder,
+    actor: Actor,
+    kind: str,
+    *,
+    start: date | None = None,
+    finish: date | None = None,
+    reason: str | None = None,
+) -> None:
+    """외주사 회신: 수락(작업 일정) / 조정 요청 / 거절 / 일정 변경(사유 필수). 날짜는 즉시 반영."""
+    _scope(os, actor)
+    if os.status in ("draft", "done", "cancelled"):
+        raise BusinessError("회신할 수 있는 외주 발주가 아니에요.")
+    if kind in ("accept", "change"):
+        if not (start and finish) or finish < start:
+            raise BusinessError("착수·완료 예정일을 넣어 주세요.")
+        if kind == "change" and not reason:
+            raise BusinessError("일정 변경 사유를 넣어 주세요.")
+        old = os.finish_plan
+        os.start_plan, os.finish_plan = start, finish
+        os.status = "accepted"
+        if kind == "change":
+            _notify_buyer(
+                db,
+                os,
+                f"외주 일정 변경 {os.code}",
+                f"완료 {old:%m/%d} → {finish:%m/%d}: {reason}" if old else f"{reason}",
+            )
+    elif kind in ("adjust", "reject"):
+        if not reason:
+            raise BusinessError("사유를 넣어 주세요.")
+        os.status = kind if kind == "adjust" else "rejected"
+        _notify_buyer(db, os, f"외주 {rules.OS_STATUS[os.status]} {os.code}", reason)
+    else:
+        raise BusinessError("알 수 없는 회신이에요.")
+    os.reply_reason = reason or os.reply_reason
+    audit.record(
+        db,
+        kind,
+        "outsource_order",
+        os.id,
+        summary=f"{os.code} {start or ''}~{finish or ''} {reason or ''}".strip()
+        + (" (대리)" if actor.is_proxy else ""),
+    )
+
+
+def mark_os_viewed(os: OutsourceOrder) -> None:
+    if os.viewed_at is None and os.status != "draft":
+        os.viewed_at = clock.now()
+
+
+# ================================================================ Lot 이동 (사급·출고·수령 확인)
+
+
+def _lot(db: Session, wo: WorkOrder) -> tuple[Job, PieceLot | None]:
+    return job_of(db, wo), piece_of(db, wo)
+
+
+def ship(
+    db: Session,
+    wo: WorkOrder,
+    actor: Actor,
+    *,
+    qty: Decimal | None = None,
+    to: str | None = None,
+    note: str | None = None,
+) -> LotMove:
+    """재공 보내기. wo = 다음에 할 작업지시(사급 출고) 또는 방금 끝낸 외주 작업지시(외주 출고).
+
+    - 사내 → 외주처: 다음 작업지시가 외주면 그 외주처로 (사급 출고)
+    - 외주처 → 다음: 다음 공정이 외주면 그 외주처로 직송, 사내면 사내 반입
+    """
+    job, piece = _lot(db, wo)
+    src = holder(db, wo)
+    if actor.partner_id is not None and actor.partner_id != src:
+        raise NotFoundError("재공을 찾을 수 없어요.")
+    if open_move(db, job, piece) is not None:
+        raise BusinessError("이미 출고한 재공이 수령 확인을 기다리고 있어요.")
+    if src is None:  # 사내에서 사급 출고: wo는 받을 외주 작업지시
+        if not wo.is_outsourced or wo.status != "waiting":
+            raise BusinessError("사급 출고는 아직 시작 전인 외주 공정으로만 해요.")
+        target, to_kind, os = wo, "partner", os_of(db, wo)
+        if os is None or os.status not in ("sent", "accepted"):
+            raise BusinessError("외주 발주를 먼저 보내 주세요.")
+    else:  # 외주처에서 출고: wo는 끝낸 외주 작업지시
+        if wo.status != "done" or wo.partner_id != src:
+            raise BusinessError("작업 실적을 넣은 뒤에 출고해요.")
+        target = next_wo(db, wo)
+        if to == "inhouse" or target is None or not target.is_outsourced:
+            to_kind, os = "inhouse", None
+        else:
+            to_kind, os = "partner", os_of(db, target)
+    amount = qty if qty is not None else (piece.qty if piece else (job.wip_qty or ZERO))
+    if amount <= 0:
+        raise BusinessError("보낼 수량이 없어요.")
+    to_partner = target.partner_id if (to_kind == "partner" and target) else None
+    move = LotMove(
+        job_id=job.id,
+        piece_lot_id=piece.id if piece else None,
+        outsource_order_id=os.id if os else None,
+        from_partner_id=src,
+        to_kind=to_kind,
+        to_partner_id=to_partner,
+        qty=amount,
+        unit_code="EA" if piece else "SHT",
+        shipped_at=clock.now(),
+        status="shipped",
+        is_proxy=actor.is_proxy,
+        note=note,
+    )
+    db.add(move)
+    db.flush()
+    lot_code = piece.code if piece else job.code
+    if to_partner:
+        notify.notify(
+            db,
+            "move.incoming",
+            f"수령 확인 요청 {lot_code}",
+            body=f"{amount:,.0f}{move.unit_code} 출고됨",
+            link=f"/os/{os.id}" if os else "/os",
+            entity="lot_move",
+            entity_id=move.id,
+            partner_ids=[to_partner],
+        )
+    else:
+        ids = users_with_permission(db, "mes.move.receive")
+        if ids:
+            notify.notify(
+                db,
+                "move.incoming",
+                f"사내 반입 예정 {lot_code}",
+                body=f"{amount:,.0f}{move.unit_code}",
+                link="/mes/moves",
+                entity="lot_move",
+                entity_id=move.id,
+                user_ids=ids,
+            )
+    audit.record(
+        db,
+        "ship",
+        "lot_move",
+        move.id,
+        summary=f"{lot_code} {amount:,.0f} → {rules.TO_KIND[to_kind]}"
+        + (f" {move.to_partner.name}" if move.to_partner else ""),
+    )
+    return move
+
+
+def receive_move(
+    db: Session, move: LotMove, actor: Actor, received_qty: Decimal, diff_reason: str | None
+) -> None:
+    """받는 쪽 수령 확인 → 재공 위치 이동. 수량이 다르면 사유와 함께 차이 처리 목록 (17.5)."""
+    if move.status != "shipped":
+        raise BusinessError("수령 확인할 출고가 아니에요.")
+    if move.to_kind == "partner":
+        if actor.partner_id is not None and actor.partner_id != move.to_partner_id:
+            raise NotFoundError("출고를 찾을 수 없어요.")
+        if actor.partner_id is None and not actor.is_proxy:
+            raise BusinessError("외주처 수령 확인은 외주사가 포털에서 해요 (또는 대리 입력).")
+    elif actor.partner_id is not None:
+        raise NotFoundError("출고를 찾을 수 없어요.")
+    if received_qty < 0:
+        raise BusinessError("수량을 확인해 주세요.")
+    diff = received_qty != move.qty
+    if diff and not diff_reason:
+        raise BusinessError(f"보낸 수량({move.qty:,.0f})과 달라요. 차이 사유를 넣어 주세요.")
+    move.status = "diff" if diff else "received"
+    move.received_qty, move.received_at = received_qty, clock.now()
+    move.received_by, move.diff_reason = actor.user_id, diff_reason
+    job = db.get(Job, move.job_id)
+    assert job is not None
+    if move.piece_lot_id:
+        piece = db.get(PieceLot, move.piece_lot_id)
+        assert piece is not None
+        piece.holder_partner_id, piece.qty = move.to_partner_id, received_qty
+    else:
+        job.wip_partner_id, job.wip_qty = move.to_partner_id, received_qty
+    if diff:
+        ids = users_with_permission(db, "mes.move.receive")
+        if ids:
+            notify.notify(
+                db,
+                "move.diff",
+                f"수령 수량 차이 {job.code}",
+                body=f"보냄 {move.qty:,.0f} / 받음 {received_qty:,.0f}: {diff_reason}",
+                link="/mes/moves",
+                entity="lot_move",
+                entity_id=move.id,
+                user_ids=ids,
+            )
+    audit.record(
+        db,
+        "receive",
+        "lot_move",
+        move.id,
+        summary=f"{job.code} {received_qty:,.0f} 수령"
+        + (f" (차이: {diff_reason})" if diff else ""),
+    )
+
+
+def moves(db: Session, *, to_partner: int | None = None, inhouse: bool = False, open_only=True):
+    stmt = select(LotMove)
+    if inhouse:
+        stmt = stmt.where(LotMove.to_kind == "inhouse")
+    if to_partner is not None:
+        stmt = stmt.where(LotMove.to_partner_id == to_partner)
+    if open_only:
+        stmt = stmt.where(LotMove.status == "shipped")
+    return list(db.scalars(stmt.order_by(LotMove.id.desc()).limit(200)).unique())
+
+
+def diff_moves(db: Session) -> list[LotMove]:
+    return list(
+        db.scalars(select(LotMove).where(LotMove.status == "diff").order_by(LotMove.id)).unique()
+    )
+
+
+# ================================================================ 포털 오늘 할 일 (외주사)
+
+
+@dataclass
+class OsToday:
+    to_reply: list[OutsourceOrder]
+    to_receive: list[LotMove]
+    to_work: list[OutsourceOrder]
+    to_ship: list[OutsourceOrder]
+
+
+def portal_os(db: Session, partner_id: int, *, open_only: bool = False) -> list[OutsourceOrder]:
+    stmt = select(OutsourceOrder).where(
+        OutsourceOrder.partner_id == partner_id, OutsourceOrder.status != "draft"
+    )
+    if open_only:  # 실적을 넣어 완료여도 출고 전이면 아직 할 일이 있다
+        stmt = stmt.where(OutsourceOrder.status.notin_(("cancelled", "rejected")))
+    rows = list(db.scalars(stmt.order_by(OutsourceOrder.id.desc()).limit(100)).unique())
+    if open_only:
+        rows = [o for o in rows if o.status != "done" or os_stage(db, o) == "ship"]
+    return rows
+
+
+def os_stage(db: Session, os: OutsourceOrder) -> str:
+    """외주사 화면 단계: reply / receive / work / ship / done."""
+    wo = os_wo(db, os)
+    job, piece = _lot(db, wo)
+    if os.status in ("sent", "adjust"):
+        return "reply"
+    if wo.status == "done":
+        mv = open_move(db, job, piece)
+        if holder(db, wo) == os.partner_id and mv is None:
+            return "ship"
+        return "done"
+    if holder(db, wo) == os.partner_id:
+        return "work"
+    mv = open_move(db, job, piece)
+    if mv is not None and mv.to_partner_id == os.partner_id:
+        return "receive"
+    return "wait"
+
+
+def portal_os_today(db: Session, partner_id: int) -> OsToday:
+    oss = portal_os(db, partner_id, open_only=True)
+    stage = {os.id: os_stage(db, os) for os in oss}
+    return OsToday(
+        to_reply=[o for o in oss if stage[o.id] == "reply"],
+        to_receive=moves(db, to_partner=partner_id),
+        to_work=[o for o in oss if stage[o.id] == "work"],
+        to_ship=[o for o in oss if stage[o.id] == "ship"],
+    )
+
+
+def finish_os(db: Session, wo: WorkOrder) -> None:
+    """외주 실적이 들어오면 외주 발주 완료."""
+    os = os_of(db, wo)
+    if os is not None and os.status not in ("cancelled",):
+        os.status = "done"

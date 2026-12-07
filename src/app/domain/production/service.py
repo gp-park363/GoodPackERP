@@ -14,6 +14,7 @@ from app.core import audit, clock, numbering
 from app.core.errors import BusinessError
 from app.domain.masterdata.models import RoutingLine
 from app.domain.material import service as material
+from app.domain.mes import service as mes
 from app.domain.production import planning
 from app.domain.production.models import Job, JobItem, JobRouting, PrepTask
 from app.domain.sales import service as sales
@@ -70,6 +71,7 @@ def create_jobs(db: Session, order: SalesOrder, chk: sales.OrderCheck) -> list[J
             )
         db.flush()
         planning.create_work_orders(db, job)  # 작업지시 (M4, 일정 없음)
+        mes.create_outsource_orders(db, job)  # 외주 줄마다 외주 발주 초안 (M5)
         for code, why in jp.prep:
             job.prep_tasks.append(
                 PrepTask(

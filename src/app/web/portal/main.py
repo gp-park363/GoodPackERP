@@ -1,6 +1,6 @@
 """FastAPI 앱 ②: 협력사 포털 (외부 노출). 내부 ERP 라우터는 등록하지 않는다 (개발 계획 3.1)."""
 
-from app.web.portal.routers import po, today
+from app.web.portal.routers import os, po, today
 from app.web.portal.templating import templates
 from app.web.shared.app_factory import create_base_app
 from app.web.shared.auth_routes import make_auth_router
@@ -9,3 +9,4 @@ app = create_base_app("좋은상자 협력사 포털", "portal")
 app.include_router(make_auth_router("portal", templates, "좋은상자 협력사 포털"))
 app.include_router(today.router)
 app.include_router(po.router)
+app.include_router(os.router)

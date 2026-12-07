@@ -1,0 +1,493 @@
+"""MES 화면 (설계서 8·15·16, 개발 계획 M5): 태블릿 실적·Split·사내 반입·재공 현황·외주 발주.
+
+태블릿은 작업지시서 바코드를 스캔(= 번호 입력)해서 들어간다. 큰 글씨·큰 버튼.
+"""
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import RedirectResponse, Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import audit, clock
+from app.core.auth.permissions import DATA_PRICE
+from app.core.auth.service import AuthInfo
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata.models import Equipment
+from app.domain.material import rules as mat_rules
+from app.domain.mes import permissions as perm
+from app.domain.mes import rules
+from app.domain.mes import service as mes
+from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot, WorkResult
+from app.domain.production import permissions as prod_perm
+from app.domain.production import planning
+from app.domain.production import rules as prod_rules
+from app.domain.production.models import Job, WorkOrder
+from app.web.erp.routers.masters import flash_redirect, require_perm
+from app.web.erp.templating import templates
+from app.web.shared.auth import current_auth
+from app.web.shared.deps import DB, form_dict
+from app.web.shared.templating import render
+
+router = APIRouter()
+
+
+def _dec(v: Any, label: str, *, required: bool = True) -> Decimal:
+    s = str(v or "").replace(",", "").strip()
+    if not s:
+        if required:
+            raise BusinessError(f"{label}을(를) 넣어 주세요.")
+        return Decimal(0)
+    try:
+        return Decimal(s)
+    except InvalidOperation:
+        raise BusinessError(f"{label}은(는) 숫자로 넣어 주세요.") from None
+
+
+def _wo(db: Session, wo_id: int) -> WorkOrder:
+    wo = db.get(WorkOrder, wo_id)
+    if wo is None:
+        raise NotFoundError("작업지시를 찾을 수 없어요.")
+    return wo
+
+
+def _actor(auth: AuthInfo, data: dict[str, Any] | None = None) -> mes.Actor:
+    """사내 입력. 외주 공정을 우리가 넣으면 대리 입력 (17.1)."""
+    proxy = bool(data and data.get("proxy"))
+    method = str((data or {}).get("method") or "phone") if proxy else "portal"
+    return mes.Actor(auth.user_id, method=method, is_proxy=proxy)
+
+
+def ready_work(db: Session) -> list[WorkOrder]:
+    """지금 사내에서 할 수 있는 작업: 대기 + 앞 공정 완료 + 재공 사내 (태블릿 첫 화면)."""
+    out = []
+    for wo in db.scalars(
+        select(WorkOrder)
+        .join(Job)
+        .where(
+            WorkOrder.status == "waiting",
+            WorkOrder.is_outsourced.is_(False),
+            Job.status.notin_(("hold", "closed")),
+        )
+        .order_by(Job.due_date.nulls_last(), WorkOrder.code)
+    ).unique():
+        chain = mes.chain(db, wo)
+        if any(w.routing_seq < wo.routing_seq and w.status != "done" for w in chain):
+            continue
+        if wo.process_code != planning.PLATE and mes.holder(db, wo) is not None:
+            continue
+        if wo.piece_lot_id is None and wo.process_code == planning.PLATE:
+            continue  # 소부는 소부 작업 목록에서
+        out.append(wo)
+    return out
+
+
+# ================================================================ 태블릿 실적
+
+
+@router.get("/mes")
+def mes_home(
+    request: Request, db: DB, code: str | None = None, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, prod_perm.JOB_VIEW)
+    if code:
+        wo = mes.wo_by_code(db, code)
+        if wo.process_code == rules.SPLIT and wo.piece_lot_id is None:
+            return RedirectResponse(f"/mes/split/{wo.job_id}", status_code=303)
+        return RedirectResponse(f"/mes/wo/{wo.id}", status_code=303)
+    return render(
+        templates,
+        request,
+        "mes/home.html",
+        {
+            "page_title": "공정 실적",
+            "ready": ready_work(db),
+            "rules": rules,
+            "SPLIT": rules.SPLIT,
+            "holder": lambda w: mes.holder(db, w),
+        },
+    )
+
+
+def _wo_page(
+    request: Request, db: Session, wo: WorkOrder, auth: AuthInfo, status_code: int = 200
+) -> Response:
+    job = mes.job_of(db, wo)
+    flow = mes.chain(db, wo)
+    results = {w.id: mes.result_of(db, w) for w in flow}
+    return render(
+        templates,
+        request,
+        "mes/wo.html",
+        {
+            "page_title": wo.code,
+            "wo": wo,
+            "job": job,
+            "piece": mes.piece_of(db, wo),
+            "flow": flow,
+            "results": results,
+            "default_input": mes.input_qty(db, wo),
+            "startable": mes.startable_qty(db, wo),
+            "unmet": planning.start_conditions(db, wo) if wo.piece_lot_id is None else [],
+            "holder_id": mes.holder(db, wo),
+            "os": mes.os_of(db, wo),
+            "equipments": list(
+                db.scalars(
+                    select(Equipment)
+                    .where(
+                        Equipment.process_code == wo.process_code,
+                        Equipment.is_active.is_(True),
+                    )
+                    .order_by(Equipment.code)
+                )
+            ),
+            "rules": rules,
+            "prod_rules": prod_rules,
+            "mat_rules": mat_rules,
+            "can_edit": auth.can(perm.RESULT_EDIT),
+            "can_proxy": auth.can(perm.OS_EDIT),
+            "SPLIT": rules.SPLIT,
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/mes/wo/{wo_id}")
+def wo_page(
+    request: Request, wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, prod_perm.JOB_VIEW)
+    return _wo_page(request, db, _wo(db, wo_id), auth)
+
+
+@router.post("/mes/wo/{wo_id}")
+def wo_result(
+    wo_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    wo = _wo(db, wo_id)
+    require_perm(auth, perm.OS_EDIT if wo.is_outsourced else perm.RESULT_EDIT)
+    eq = str(data.get("equipment_id") or "")
+    _, warnings = mes.record_result(
+        db,
+        wo,
+        _actor(auth, data),
+        input_qty=_dec(data.get("input_qty"), "투입 수량"),
+        good_qty=_dec(data.get("good_qty"), "양품 수량"),
+        defect_qty=_dec(data.get("defect_qty"), "불량 수량", required=False),
+        defect_reason=data.get("defect_reason") or None,
+        equipment_id=int(eq) if eq.isdigit() else None,
+        note=(data.get("note") or "").strip() or None,
+    )
+    nxt = mes.next_wo(db, wo)
+    msg = "result_warn" if warnings else "result"
+    if nxt is not None and not nxt.is_outsourced and mes.holder(db, nxt) is None:
+        if nxt.process_code == rules.SPLIT and nxt.piece_lot_id is None:
+            return flash_redirect(f"/mes/split/{wo.job_id}", msg)
+        return flash_redirect(f"/mes/wo/{nxt.id}", msg)
+    return flash_redirect("/mes", msg)
+
+
+# ================================================================ Split
+
+
+@router.get("/mes/split/{job_id}")
+def split_page(
+    request: Request,
+    job_id: int,
+    db: DB,
+    done: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, prod_perm.JOB_VIEW)
+    job = db.get(Job, job_id)
+    if job is None:
+        raise NotFoundError("Job을 찾을 수 없어요.")
+    wip = job.wip_qty or Decimal(0)
+    done_sheets = _dec(done, "완료 시트", required=False) if done else wip
+    pieces = list(db.scalars(select(PieceLot).where(PieceLot.job_id == job.id)))
+    return render(
+        templates,
+        request,
+        "mes/split.html",
+        {
+            "page_title": f"Split {job.code}",
+            "job": job,
+            "wip": wip,
+            "done_sheets": done_sheets,
+            "rows": mes.split_preview(db, job, done_sheets),
+            "pieces": pieces,
+            "split_wo": next(
+                (
+                    w
+                    for w in job.work_orders
+                    if w.process_code == rules.SPLIT and not w.piece_lot_id
+                ),
+                None,
+            ),
+            "can_edit": auth.can(perm.RESULT_EDIT),
+            "rules": rules,
+        },
+        block="rows" if request.headers.get("HX-Target") == "split-rows" else "content",
+    )
+
+
+@router.post("/mes/split/{job_id}")
+def split(
+    job_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.RESULT_EDIT)
+    job = db.get(Job, job_id)
+    if job is None:
+        raise NotFoundError("Job을 찾을 수 없어요.")
+    rows = {
+        ji.item_id: (
+            _dec(data.get(f"good-{ji.item_id}"), f"{ji.item.name} 양품"),
+            _dec(data.get(f"defect-{ji.item_id}"), "불량", required=False),
+        )
+        for ji in job.items
+    }
+    mes.split(
+        db,
+        job,
+        _actor(auth),
+        input_sheets=_dec(data.get("input_sheets"), "투입 시트"),
+        done_sheets=_dec(data.get("done_sheets"), "완료 시트"),
+        rows=rows,
+        diff_reason=(data.get("diff_reason") or "").strip() or None,
+    )
+    return flash_redirect(f"/mes/split/{job_id}", "split")
+
+
+# ================================================================ 사내 반입·수량 차이
+
+
+@router.get("/mes/moves")
+def moves_page(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, prod_perm.JOB_VIEW)
+    recent = list(db.scalars(select(LotMove).order_by(LotMove.id.desc()).limit(30)).unique())
+    return render(
+        templates,
+        request,
+        "mes/moves.html",
+        {
+            "page_title": "사내 반입·Lot 이동",
+            "incoming": mes.moves(db, inhouse=True),
+            "diffs": mes.diff_moves(db),
+            "recent": recent,
+            "jobs": {m.job_id: db.get(Job, m.job_id) for m in recent},
+            "pieces": {
+                p.id: p
+                for p in db.scalars(
+                    select(PieceLot).where(
+                        PieceLot.id.in_([m.piece_lot_id for m in recent if m.piece_lot_id])
+                    )
+                )
+            },
+            "rules": rules,
+            "can_receive": auth.can(perm.MOVE_RECEIVE),
+        },
+    )
+
+
+@router.post("/mes/moves/{move_id}/receive")
+def receive(
+    move_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    move = db.get(LotMove, move_id)
+    if move is None:
+        raise NotFoundError("출고를 찾을 수 없어요.")
+    # 사내 반입은 현장, 외주처 수령 대리 입력은 외주 담당
+    require_perm(auth, perm.MOVE_RECEIVE if move.to_kind == "inhouse" else perm.OS_EDIT)
+    mes.receive_move(
+        db,
+        move,
+        mes.Actor(auth.user_id, is_proxy=move.to_kind != "inhouse"),
+        _dec(data.get("received_qty"), "받은 수량"),
+        (data.get("diff_reason") or "").strip() or None,
+    )
+    back = str(data.get("back") or "/mes/moves")
+    return flash_redirect(back if back.startswith("/") else "/mes/moves", "received_lot")
+
+
+@router.post("/mes/moves/{move_id}/settle")
+def settle(
+    move_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """수량 차이 처리 완료 (손실 처리·재발송 결정은 메모로 남긴다, 정산은 M6)."""
+    require_perm(auth, perm.MOVE_RECEIVE)
+    move = db.get(LotMove, move_id)
+    if move is None or move.status != "diff":
+        raise NotFoundError("차이 건을 찾을 수 없어요.")
+    note = (data.get("note") or "").strip()
+    if not note:
+        raise BusinessError("처리 내용을 넣어 주세요 (예: 손실 처리, 재발송 요청).")
+    move.status, move.note = "received", f"차이 처리: {note}"
+    audit.record(db, "settle", "lot_move", move.id, summary=note)
+    return flash_redirect("/mes/moves", "saved")
+
+
+# ================================================================ 재공 현황
+
+
+@router.get("/mes/wip")
+def wip(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """Job × 공정별 재공 (7.6): 어느 공정까지 몇 매/EA, 지금 어디(사내/외주처)에 있는지."""
+    require_perm(auth, prod_perm.JOB_VIEW)
+    jobs = list(
+        db.scalars(
+            select(Job).where(Job.status.in_(("running", "split"))).order_by(Job.due_date)
+        ).unique()
+    )
+    pieces = {j.id: list(db.scalars(select(PieceLot).where(PieceLot.job_id == j.id))) for j in jobs}
+    results: dict[int, WorkResult | None] = {}
+    for j in jobs:
+        for w in j.work_orders:
+            results[w.id] = mes.result_of(db, w)
+    return render(
+        templates,
+        request,
+        "mes/wip.html",
+        {
+            "page_title": "재공 현황",
+            "jobs": jobs,
+            "pieces": pieces,
+            "results": results,
+            "open_move": lambda j, p=None: mes.open_move(db, j, p),
+            "rules": rules,
+            "prod_rules": prod_rules,
+        },
+    )
+
+
+# ================================================================ 외주 발주
+
+
+@router.get("/outsource/orders")
+def os_list(
+    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.OS_VIEW)
+    stmt = select(OutsourceOrder)
+    if view != "all":
+        stmt = stmt.where(OutsourceOrder.status.notin_(("done", "cancelled")))
+    oss = list(db.scalars(stmt.order_by(OutsourceOrder.id.desc()).limit(300)).unique())
+    return render(
+        templates,
+        request,
+        "mes/os_list.html",
+        {
+            "page_title": "외주 발주",
+            "oss": oss,
+            "wos": {o.id: mes.os_wo(db, o) for o in oss},
+            "stage": {o.id: mes.os_stage(db, o) for o in oss},
+            "view": view,
+            "rules": rules,
+            "can_price": auth.can(DATA_PRICE),
+        },
+    )
+
+
+@router.get("/outsource/orders/{os_id}")
+def os_detail(
+    request: Request, os_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.OS_VIEW)
+    os = mes.get_os(db, os_id)
+    wo = mes.os_wo(db, os)
+    job = mes.job_of(db, wo)
+    piece = mes.piece_of(db, wo)
+    return render(
+        templates,
+        request,
+        "mes/os_detail.html",
+        {
+            "page_title": os.code,
+            "os": os,
+            "wo": wo,
+            "job": job,
+            "piece": piece,
+            "stage": mes.os_stage(db, os),
+            "holder_id": mes.holder(db, wo),
+            "move": mes.open_move(db, job, piece),
+            "result": mes.result_of(db, wo),
+            "default_input": mes.input_qty(db, wo),
+            "prev_done": all(
+                w.status == "done" for w in mes.chain(db, wo) if w.routing_seq < wo.routing_seq
+            ),
+            "logs": list(
+                db.scalars(
+                    select(audit.AuditLog)
+                    .where(
+                        audit.AuditLog.entity == "outsource_order",
+                        audit.AuditLog.entity_id == os.id,
+                    )
+                    .order_by(audit.AuditLog.id.desc())
+                    .limit(30)
+                )
+            ),
+            "today": clock.today(),
+            "rules": rules,
+            "can_edit": auth.can(perm.OS_EDIT),
+            "can_price": auth.can(DATA_PRICE),
+        },
+    )
+
+
+@router.post("/outsource/orders/{os_id}/send")
+def os_send(os_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.OS_EDIT)
+    mes.send_os(db, mes.get_os(db, os_id))
+    return flash_redirect(f"/outsource/orders/{os_id}", "os_sent")
+
+
+@router.post("/outsource/orders/{os_id}/ship")
+def os_ship(os_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """사급 출고 (사내 → 외주처). 외주처에서 다음으로 보내는 출고는 대리 입력."""
+    require_perm(auth, perm.OS_EDIT)
+    os = mes.get_os(db, os_id)
+    wo = mes.os_wo(db, os)
+    proxy = mes.holder(db, wo) is not None
+    actor = mes.Actor(auth.user_id, method="phone", is_proxy=proxy)
+    mes.ship(db, wo, actor)
+    return flash_redirect(f"/outsource/orders/{os_id}", "shipped_lot")
+
+
+@router.post("/outsource/orders/{os_id}/reply")
+def os_proxy_reply(
+    os_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.OS_EDIT)
+    os = mes.get_os(db, os_id)
+
+    def d(k: str) -> date | None:
+        v = str(data.get(k) or "")
+        return date.fromisoformat(v) if v else None
+
+    mes.os_reply(
+        db,
+        os,
+        mes.Actor(auth.user_id, method=str(data.get("method") or "phone"), is_proxy=True),
+        str(data.get("kind") or ""),
+        start=d("start_plan"),
+        finish=d("finish_plan"),
+        reason=(data.get("reason") or "").strip() or None,
+    )
+    return flash_redirect(f"/outsource/orders/{os_id}", "replied")

@@ -8,6 +8,7 @@ from app.web.erp.routers import (
     jobs,
     layouts,
     masters,
+    mes,
     orders,
     planning,
     purchase,
@@ -31,3 +32,4 @@ app.include_router(orders.router)
 app.include_router(jobs.router)
 app.include_router(planning.router)
 app.include_router(purchase.router)
+app.include_router(mes.router)

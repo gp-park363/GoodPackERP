@@ -111,6 +111,16 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 - 작업지시서 출력 `/production/jobs/{id}/print` (브라우저 인쇄).
 - 데모: seed-demo가 인쇄기 P01·P02를 넣고 데모 Job을 내일 P01 1번으로 편성·확정한다.
 
+## MES·Split·외주·외주사 포털 (M5)
+
+- 실적 입력 `/mes` (태블릿): 작업지시서 바코드 스캔(= 번호 입력) → 투입·양품·불량(사유)·설비 → 확정. 공정 순서를 건너뛰거나 재공이 외주처에 있으면 막는다. 실적과 함께 자재를 FIFO로 차감하고 Lot 사용 이력(`lot_usage`)을 남긴다: 소부 = 판재, 인쇄 = 원지(판은 '판 폐기'), 합지 = 원단, 톰슨 = 목형 사용횟수 누적 (`domain/mes/service.py`).
+- Split `/mes/split/{job}` (탈지 OP06): 완료 시트 × UP = 예상 개체 수, 양품+불량이 다르면 차이 사유 필수. 품목별 개체 Lot(`<Job>-S01`)을 만들고, 뒤 공정이 있으면 개체 Lot 작업지시(`<Lot>-090`…), 없으면 바로 재고 입고(구성품 속지 등). 조립은 착수 가능 수량 = MIN(본체, 구성품 재고 ÷ 소요)로 보여 주고 구성품을 차감한다. 마지막 공정(포장)이 끝나면 완제품 Lot 입고, 수주 라인 '생산 완료'.
+- 외주 발주 `/outsource/orders`: Job 생성 때 외주 공정마다 초안 (단가표 MAX(기본 + 단위 × 수량, 최소 정산)). 사급 출고(사내 → 외주처), 외주처 → 다음 외주처 직송, 외주처 → 사내 반입. 받는 쪽이 수령 확인해야 재공 위치가 바뀌고, 수량이 다르면 사유와 함께 '수량 차이 처리' 목록에 남는다. 전화로 받은 회신·실적·출고는 ERP에서 대리 입력('대리').
+- 재공 현황 `/mes/wip`, 사내 반입 `/mes/moves`.
+- 외주사 포털 `/os`: 열람 = 수신 → 수락(작업 일정)·조정·거절·일정 변경 → 재공 수령 확인 → 작업 실적 → 출고. '오늘 할 일'에 회신·수령·작업·출고가 모인다. 요청 완료일만 보이고 고객명은 마스킹한다(설정).
+- 데모: seed-demo가 기존 Job의 외주 발주 초안을 만들고 첫 외주(코팅)를 발주한다. 외주사 포털 시험 사용자: `uv run goodpackerp create-user <로그인> <이름> --partner V0001 --role partner_reply --role partner_result --role partner_ship`.
+- 보완 단계로 미룬 것: 현장 사진 첨부, 작업 파일 워터마크·다운로드 기록, 고객 직납 증빙, 외주 정산(M6), 작업자 사원증 스캔.
+
 ## 미결 사항을 반영하는 곳
 
 결정 전인 값은 코드 상수로 두지 않는다. 결정되면 아래 위치만 바꾼다.
@@ -148,6 +158,10 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 | 확정 필요 | 인쇄 작업 시작 시각, 인쇄 속도 기본값, 전환 준비 시간 | `setting`의 `plan.day_start`·`plan.sheets_per_hour`·`plan.makeready_minutes`, 설비별 속도는 기준정보 인쇄기·설비 |
 | 28 | 작업지시 번호 (Job 번호 + 라우팅 순번) | `number_format`의 `work_order` |
 | T6 | 인쇄 계획·소부 권한 | `role_permission` (`production.plan.edit`·`production.plate.edit`, 마이그레이션 시드는 제안값) |
+| 28 | 외주 발주·개체 Lot 번호 (`OS-날짜-일련`, `<Job>-S01`) | `number_format`의 `outsource_order`·`piece_lot` |
+| 12 | 외주사 포털 고객명 마스킹 | `setting`의 `portal.mask_customer_name` |
+| T6 | 실적·반입·외주·포털 외주 권한 | `role_permission` (`mes.*`·`outsource.*`·`portal.os.*`, 마이그레이션 시드는 제안값) |
+| 상태 이름 | 외주 발주·Lot 이동 상태, 불량 사유 | `domain/mes/rules.py` |
 | D4 | 바로채널 연동 방식 | `GP_BAROCHANNEL_URL/TOKEN`, `core/notify.py`의 `BaroChannelNotifier` |
 
 - 형식·설정 기본값에는 근거 미결 번호(`decision`)가 붙어 있다. 확정되면 기본값과 함께 갱신한다.

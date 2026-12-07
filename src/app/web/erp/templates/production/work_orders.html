@@ -15,7 +15,7 @@
     <tbody>
     {% for w in wos %}{% set j = jobs[w.job_id] %}
       <tr>
-        <td class="text-code"><a href="/production/jobs/{{ w.job_id }}">{{ w.code }}</a></td>
+        <td class="text-code"><a href="/mes/wo/{{ w.id }}">{{ w.code }}</a></td>
         <td><span class="text-code">{{ w.process_code }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
         <td>{% if w.is_outsourced %}외주{% if w.partner %} · {{ w.partner.name }}{% endif %}{% else %}사내{% endif %}</td>
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>

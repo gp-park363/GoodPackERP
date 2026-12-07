@@ -1,0 +1,56 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-{{ 'green' if wo.status == 'done' else 'grey' }}">{{ prod_rules.WO_STATUS[wo.status] }}</span>{% if wo.is_outsourced %} <span class="chip chip-yellow">외주 {{ wo.partner.name if wo.partner else "" }}</span>{% endif %}{% endblock %}
+{% block page_desc %}
+<p class="page-desc">
+  <span><strong>{{ wo.process.name }}</strong>{% if wo.detail %} · {{ wo.detail.name }}{% endif %}</span>
+  <span>Job <a href="/production/jobs/{{ job.id }}">{{ job.code }}</a></span>
+  {% if piece %}<span>개체 Lot {{ piece.code }} ({{ piece.item.name }} {{ piece.qty | int | num }}EA)</span>{% endif %}
+  <span>재공 위치 {{ "사내" if holder_id is none else "외주처" }}</span>
+</p>
+{% endblock %}
+{% block content %}
+<div class="mes-grid">
+<section class="card">
+  {% set res = results[wo.id] %}
+  {% if res %}
+  <h2 class="card-title">실적 (확정)</h2>
+  <div class="stats mt-16">
+    <div><p class="stat-label">투입</p><p class="stat">{{ res.input_qty | int | num }}</p></div>
+    <div><p class="stat-label">양품</p><p class="stat">{{ res.good_qty | int | num }}</p></div>
+    <div><p class="stat-label">불량</p><p class="stat">{{ res.defect_qty | int | num }}</p></div>
+  </div>
+  <p class="text-sub mt-16">{{ res.ended_at | dt }}{% if res.defect_reason %} · {{ rules.DEFECT_REASONS.get(res.defect_reason, res.defect_reason) }}{% endif %}{% if res.is_proxy %} · 대리 입력{% endif %}{% if res.partner_id %} · 외주사 입력{% endif %}</p>
+  {% elif wo.is_outsourced and not can_proxy %}
+  <div class="empty-state"><p class="empty-title">외주 공정이에요</p><p class="text-sub">외주사가 포털에서 실적을 넣어요.</p></div>
+  {% elif can_edit or (wo.is_outsourced and can_proxy) %}
+  <h2 class="card-title">실적 입력</h2>
+  {% if unmet %}<div class="notice notice-warn mt-16">착수 조건: {{ unmet | join(", ") }}</div>{% endif %}
+  {% if startable is not none %}<p class="text-sub mt-16">착수 가능 수량 <strong>{{ startable | int | num }}EA</strong> (본체·구성품 가용 재고 기준)</p>{% endif %}
+  <form class="form mt-16" method="post" action="/mes/wo/{{ wo.id }}">
+    <div class="form-grid mes-inputs">
+      <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input input-xl" name="input_qty" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">양품</span><input class="input input-xl" name="good_qty" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">불량</span><input class="input input-xl" name="defect_qty" value="0" inputmode="numeric"></label>
+      <label class="field"><span class="field-label">불량 사유</span>
+        <select class="input input-xl" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      {% if equipments %}<label class="field"><span class="field-label">설비</span>
+        <select class="input input-xl" name="equipment_id">{% for e in equipments %}<option value="{{ e.id }}">{{ e.code }} {{ e.name }}</option>{% endfor %}</select></label>{% endif %}
+    </div>
+    {% if wo.is_outsourced %}<input type="hidden" name="proxy" value="1"><p class="text-sub">외주사 대신 넣어요 (대리 입력으로 남아요).</p>{% endif %}
+    <div><button class="btn btn-primary btn-l" type="submit">실적 확정</button></div>
+  </form>
+  {% endif %}
+</section>
+<section class="card">
+  <h2 class="card-title">공정 흐름</h2>
+  <ol class="flow mt-16">
+  {% for w in flow %}{% set r = results[w.id] %}
+    <li class="flow-step{% if w.id == wo.id %} is-current{% endif %}{% if w.status == 'done' %} is-done{% endif %}">
+      <a href="{{ '/mes/split/' ~ w.job_id if (w.process_code == SPLIT and not w.piece_lot_id) else '/mes/wo/' ~ w.id }}"><span class="text-code">{{ "%03d" | format(w.routing_seq) }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</a>
+      <span class="text-sub">{% if w.is_outsourced %}외주 {{ w.partner.name if w.partner else "" }}{% else %}사내{% endif %}{% if r %} · 양품 {{ r.good_qty | int | num }}{% endif %}</span>
+    </li>
+  {% endfor %}
+  </ol>
+</section>
+</div>
+{% endblock %}

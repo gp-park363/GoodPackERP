@@ -1,0 +1,38 @@
+{% extends "layout.html" %}
+{% from "mes/_os.html" import os_status %}
+{% block page_status %}<span class="chip chip-grey">{{ oss | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">Job을 만들 때 외주 공정마다 외주 발주 초안이 생겨요 (단가표: 기본 + 단위 × 수량, 최소 정산). 발주하면 외주사 포털로 알림이 가요.</p>{% endblock %}
+{% block content %}
+{% set STAGE = {"reply": "회신 대기", "receive": "재공 수령 대기", "work": "외주 작업 중", "ship": "출고 대기", "done": "완료", "wait": "앞 공정 대기"} %}
+<section class="card">
+  <div class="toolbar">
+    <div class="seg" role="radiogroup" aria-label="보기">
+      <a class="{{ 'is-active' if view != 'all' }}" href="/outsource/orders">진행 중</a>
+      <a class="{{ 'is-active' if view == 'all' }}" href="/outsource/orders?view=all">전체</a>
+    </div>
+  </div>
+  {% if oss %}
+  <table class="table">
+    <thead><tr><th>외주 발주</th><th>외주사</th><th>공정</th><th>Job·Lot</th><th class="num">수량</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>요청 완료일</th><th>회신 일정</th><th>상태</th><th>단계</th></tr></thead>
+    <tbody>
+    {% for o in oss %}{% set w = wos[o.id] %}
+      <tr{% if o.status == "cancelled" %} class="is-off"{% endif %}>
+        <td class="text-code"><a href="/outsource/orders/{{ o.id }}">{{ o.code }}</a></td>
+        <td><span class="text-code">{{ o.partner.code }}</span> {{ o.partner.name }}</td>
+        <td>{{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
+        <td class="text-code">{{ w.code }}</td>
+        <td class="num">{{ o.qty | int | num }}{{ o.unit_code }}</td>
+        {% if can_price %}<td class="num">{{ o.amount | int | num }}</td>{% endif %}
+        <td class="nowrap">{{ o.required_date or "" }}</td>
+        <td class="nowrap text-sub">{% if o.start_plan %}{{ o.start_plan.strftime("%m/%d") }}~{{ o.finish_plan.strftime("%m/%d") if o.finish_plan else "" }}{% endif %}</td>
+        <td>{{ os_status(o.status, rules) }}</td>
+        <td class="text-sub">{{ STAGE[stage[o.id]] if o.status not in ("draft", "cancelled", "rejected") else "" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">외주 발주가 없어요</p></div>
+  {% endif %}
+</section>
+{% endblock %}

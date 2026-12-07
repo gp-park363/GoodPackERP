@@ -68,6 +68,13 @@ FLASH_MESSAGES = {
     "schedule_late": "일정을 바꿨어요. 납기 위험 Job이 있어요",
     "received": "입고했어요. 자재 Lot을 만들었어요",
     "shipped": "출하 통지를 보냈어요",
+    # MES·외주 (M5)
+    "result": "실적을 확정했어요",
+    "result_warn": "실적을 확정했어요. 자재 재고 부족 경고가 있어요",
+    "split": "Split했어요. 개체 Lot을 만들었어요",
+    "received_lot": "수령을 확인했어요",
+    "os_sent": "외주 발주했어요. 외주사 포털로 알림이 갔어요",
+    "shipped_lot": "출고했어요. 받는 곳에서 수령 확인하면 재공 위치가 바뀌어요",
 }
 
 

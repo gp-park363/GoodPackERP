@@ -62,6 +62,7 @@ def _seed_demo() -> None:
     import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
     from app.core.db import SessionLocal
     from app.domain.masterdata.demo import seed_demo
+    from app.domain.mes.demo import seed_mes_demo
     from app.domain.production.demo import seed_production_demo
     from app.domain.production.plan_demo import seed_planning_demo
     from app.domain.sales.demo import seed_sales_demo
@@ -71,6 +72,7 @@ def _seed_demo() -> None:
         log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·수주가 없으면 넣는다
         log += seed_production_demo(db)  # 수주 확정 → Job·발주 (M3)
         log += seed_planning_demo(db)  # 인쇄기·작업지시·인쇄 계획 (M4)
+        log += seed_mes_demo(db)  # 외주 발주 (M5)
     print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 0105, 견적, Job).")
 
 

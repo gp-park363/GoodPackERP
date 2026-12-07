@@ -240,3 +240,20 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 .plate-body p { margin: 4px 0 0; }
 .plate-actions { display: flex; gap: var(--sp-8); }
 .btn-l { height: 56px; padding: 0 var(--sp-24); font-size: var(--fs-17); }
+
+/* MES 태블릿 (M5): 큰 입력·스캔·공정 흐름·재공 현황 */
+.input-xl { height: 56px; font-size: var(--fs-17); }
+.scan-form { display: flex; gap: var(--sp-12); }
+.scan-form .input { flex: 1; }
+.mes-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: var(--sp-16); align-items: start; }
+.mes-inputs { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.flow { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-8); }
+.flow-step { display: flex; flex-direction: column; padding: var(--sp-8) var(--sp-12); border-radius: 10px; background: var(--grey-50); border-left: 4px solid var(--grey-300); }
+.flow-step.is-done { border-left-color: #03B26C; }
+.flow-step.is-current { background: var(--blue-50); border-left-color: var(--blue-600); }
+.wip-steps { display: flex; gap: var(--sp-8); overflow-x: auto; }
+.wip-step { min-width: 120px; padding: var(--sp-8) var(--sp-12); border-radius: 10px; background: var(--grey-50); border-top: 3px solid var(--grey-300); }
+.wip-step p { margin: 2px 0 0; }
+.wip-step.is-done { border-top-color: #03B26C; }
+.wip-piece { background: var(--blue-50); border-top-color: var(--blue-600); min-width: 200px; }
+@media (max-width: 900px) { .mes-grid { grid-template-columns: 1fr; } }

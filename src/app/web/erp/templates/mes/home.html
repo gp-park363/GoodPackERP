@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">작업지시서 바코드를 스캔하거나 번호를 넣어요. 아래는 지금 사내에서 바로 할 수 있는 작업이에요 (앞 공정 완료 + 재공 사내).</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form class="scan-form" method="get" action="/mes">
+    <input class="input input-xl" name="code" placeholder="작업지시 번호 스캔 (예: SO-…-J01-060)" aria-label="작업지시 번호" autofocus autocomplete="off">
+    <button class="btn btn-primary btn-l" type="submit">열기</button>
+  </form>
+</section>
+<section class="card">
+  <h2 class="card-title">지금 할 수 있는 작업 <span class="chip chip-grey">{{ ready | length }}</span></h2>
+  {% if ready %}
+  <ul class="list mt-16">
+  {% for w in ready %}
+    <li class="list-row">
+      <a href="{{ '/mes/split/' ~ w.job_id if (w.process_code == SPLIT and not w.piece_lot_id) else '/mes/wo/' ~ w.id }}">
+        <p class="list-title"><span class="text-code">{{ w.code }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</p>
+        <p class="text-sub">계획 {{ w.planned_qty | int | num }}{{ w.unit_code }}</p>
+      </a>
+      <span class="chip chip-blue">{{ "Split" if w.process_code == SPLIT and not w.piece_lot_id else "실적" }}</span>
+    </li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">지금 바로 할 작업이 없어요</p><p class="text-sub">외주에 나가 있거나 앞 공정이 끝나지 않았어요. <a href="/mes/wip">재공 현황</a>을 보세요.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

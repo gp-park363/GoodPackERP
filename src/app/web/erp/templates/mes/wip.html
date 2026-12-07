@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">진행 중인 Job의 공정별 양품과 재공 위치예요. Split 전은 매, 뒤는 개체 Lot별 EA (7.6).</p>{% endblock %}
+{% block content %}
+{% for j in jobs %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title"><a href="/production/jobs/{{ j.id }}">{{ j.code }}</a> <span class="text-sub">{{ j.order.customer.name }} · 납기 {{ j.due_date or "-" }}</span></h2>
+    {% set mv = open_move(j) %}
+    <span>{% if j.status == "split" %}<span class="chip chip-green">Split 완료</span>{% else %}재공 <strong>{{ (j.wip_qty or 0) | int | num }}매</strong> · {{ "사내" if j.wip_partner_id is none else "외주처" }}{% if mv %} <span class="chip chip-yellow">이동 중 → {{ mv.to_partner.name if mv.to_partner else "사내" }}</span>{% endif %}{% endif %}</span>
+  </div>
+  <div class="wip-steps mt-16">
+  {% for w in j.work_orders if not w.piece_lot_id %}{% set r = results[w.id] %}
+    <div class="wip-step{% if w.status == 'done' %} is-done{% endif %}"><p class="text-sub">{{ "%03d" | format(w.routing_seq) }} {{ w.process.name }}{% if w.detail %}·{{ w.detail.name }}{% endif %}</p><p><strong>{{ r.good_qty | int | num if r else "-" }}</strong>{% if w.is_outsourced %} <span class="chip chip-grey">외주</span>{% endif %}</p></div>
+  {% endfor %}
+  </div>
+  {% for p in pieces[j.id] %}
+  <div class="wip-steps mt-8">
+    <div class="wip-step wip-piece"><p class="text-code">{{ p.code }}</p><p>{{ p.item.name }} {{ p.qty | int | num }}EA · {{ rules.PIECE_STATUS[p.status] }}</p></div>
+    {% for w in j.work_orders if w.piece_lot_id == p.id %}{% set r = results[w.id] %}
+      <div class="wip-step{% if w.status == 'done' %} is-done{% endif %}"><p class="text-sub">{{ "%03d" | format(w.routing_seq) }} {{ w.process.name }}</p><p><strong>{{ r.good_qty | int | num if r else "-" }}</strong></p></div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% else %}
+<section class="card"><div class="empty-state"><p class="empty-title">진행 중인 Job이 없어요</p></div></section>
+{% endfor %}
+{% endblock %}

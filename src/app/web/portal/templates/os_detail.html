@@ -1,0 +1,98 @@
+{% extends "layout.html" %}
+{% block content %}
+<p class="page-desc">
+  <span>요청 완료일 <strong>{{ os.required_date or "-" }}</strong></span>
+  <span>상태 {{ rules.OS_STATUS[os.status] }}</span>
+</p>
+<section class="card">
+  <h2 class="card-title">{{ wo.process.name }}{% if wo.detail %} · {{ wo.detail.name }}{% endif %}</h2>
+  <div class="stats mt-16">
+    <div><p class="stat-label">수량</p><p class="stat">{{ os.qty | int | num }}<span class="stat-unit">{{ os.unit_code }}</span></p></div>
+    <div><p class="stat-label">작업 일정</p><p class="stat">{% if os.start_plan %}{{ os.start_plan.strftime("%m/%d") }}~{{ os.finish_plan.strftime("%m/%d") }}{% else %}-{% endif %}</p></div>
+  </div>
+  <p class="text-sub mt-16">Lot <span class="text-code">{{ piece.code if piece else job.code }}</span> · 품목 {% for it in items %}{{ it.name }}{{ ", " if not loop.last }}{% endfor %}{% if customer %} · 고객 {{ customer }}{% endif %}</p>
+  <p class="text-sub">작업 후 보낼 곳: <strong>{{ next_to }}</strong></p>
+</section>
+
+{% if stage == "reply" and can_reply %}
+<section class="card">
+  <h2 class="card-title">회신</h2>
+  <form class="form mt-16" method="post" action="/os/{{ os.id }}/reply">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">착수 예정</span><input class="input" type="date" name="start_plan" value="{{ os.start_plan or '' }}"></label>
+      <label class="field"><span class="field-label">완료 예정</span><input class="input" type="date" name="finish_plan" value="{{ os.finish_plan or os.required_date or '' }}"></label>
+      <label class="field"><span class="field-label">사유 (조정·거절 때)</span><input class="input" name="reason"></label>
+    </div>
+    <div class="row gap-8">
+      <button class="btn btn-primary" type="submit" name="kind" value="accept">수락</button>
+      <button class="btn btn-secondary" type="submit" name="kind" value="adjust">조정 요청</button>
+      <button class="btn btn-secondary" type="submit" name="kind" value="reject">거절</button>
+    </div>
+  </form>
+</section>
+{% elif os.status == "accepted" and can_reply and stage in ("wait", "receive", "work") %}
+<section class="card">
+  <details class="inline-edit"><summary>작업 일정 변경</summary>
+  <form class="form mt-16" method="post" action="/os/{{ os.id }}/reply">
+    <input type="hidden" name="kind" value="change">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">착수 예정</span><input class="input" type="date" name="start_plan" value="{{ os.start_plan or '' }}" required></label>
+      <label class="field"><span class="field-label">완료 예정</span><input class="input" type="date" name="finish_plan" value="{{ os.finish_plan or '' }}" required></label>
+      <label class="field"><span class="field-label">사유 (필수)</span><input class="input" name="reason" required></label>
+    </div>
+    <button class="btn btn-primary btn-s" type="submit">바꾸기</button>
+  </form>
+  </details>
+</section>
+{% endif %}
+
+{% if move and can_result %}
+<section class="card">
+  <h2 class="card-title">재공 수령 확인</h2>
+  <p class="text-sub mt-8">{{ move.from_partner.name if move.from_partner else "좋은상자" }}에서 {{ move.qty | int | num }}{{ move.unit_code }} 보냈어요 ({{ move.shipped_at | dt }}). 받은 수량을 확인해 주세요.</p>
+  <form class="form mt-16" method="post" action="/os/{{ os.id }}/receive/{{ move.id }}">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">받은 수량</span><input class="input" name="received_qty" value="{{ move.qty | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">차이 사유 (다를 때)</span><input class="input" name="diff_reason"></label>
+    </div>
+    <button class="btn btn-primary" type="submit">수령 확인</button>
+  </form>
+</section>
+{% endif %}
+
+{% if stage == "work" and can_result %}
+<section class="card">
+  <h2 class="card-title">작업 실적</h2>
+  <form class="form mt-16" method="post" action="/os/{{ os.id }}/result">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input" name="input_qty" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">양품</span><input class="input" name="good_qty" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">불량</span><input class="input" name="defect_qty" value="0" inputmode="numeric"></label>
+      <label class="field"><span class="field-label">불량 사유</span><select class="input" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+    </div>
+    <button class="btn btn-primary" type="submit">실적 확정</button>
+  </form>
+</section>
+{% endif %}
+
+{% if stage == "ship" and can_ship %}
+<section class="card">
+  <h2 class="card-title">출고</h2>
+  <p class="text-sub mt-8">양품 {{ result.good_qty | int | num if result else "" }}{{ "EA" if piece else "매" }}을(를) <strong>{{ next_to }}</strong>(으)로 보내요. 받는 곳에서 수령 확인하면 끝나요.</p>
+  <form class="form mt-16" method="post" action="/os/{{ os.id }}/ship">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">보낼 수량</span><input class="input" name="qty" value="{{ result.good_qty | int if result else '' }}" inputmode="numeric"></label>
+      <label class="field"><span class="field-label">메모 (차량 등)</span><input class="input" name="note"></label>
+    </div>
+    <button class="btn btn-primary" type="submit">출고</button>
+  </form>
+</section>
+{% endif %}
+
+{% if result %}
+<section class="card">
+  <h2 class="card-title">실적</h2>
+  <p class="mt-8">투입 {{ result.input_qty | int | num }} · 양품 <strong>{{ result.good_qty | int | num }}</strong> · 불량 {{ result.defect_qty | int | num }}{% if result.defect_reason %} ({{ rules.DEFECT_REASONS.get(result.defect_reason, result.defect_reason) }}){% endif %}</p>
+</section>
+{% endif %}
+{% endblock %}

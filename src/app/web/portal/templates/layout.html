@@ -7,7 +7,8 @@
     <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="96" height="30">
     {% if auth %}<nav class="portal-nav" aria-label="포털 메뉴">
       <a href="/"{% if nav == "today" %} aria-current="page"{% endif %}>오늘 할 일</a>
-      <a href="/po"{% if nav == "po" %} aria-current="page"{% endif %}>발주</a>
+      {% if auth.can("portal.po.view") %}<a href="/po"{% if nav == "po" %} aria-current="page"{% endif %}>발주</a>{% endif %}
+      {% if auth.can("portal.os.view") %}<a href="/os"{% if nav == "os" %} aria-current="page"{% endif %}>외주</a>{% endif %}
     </nav>{% endif %}
   </div>
   {% if auth %}

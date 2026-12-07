@@ -1,0 +1,3 @@
+{% macro os_status(s, rules) -%}
+<span class="chip chip-{{ {'draft': 'grey', 'sent': 'blue', 'accepted': 'green', 'adjust': 'orange', 'rejected': 'red', 'done': 'grey', 'cancelled': 'grey'}[s] }}">{{ rules.OS_STATUS[s] }}</span>
+{%- endmacro %}

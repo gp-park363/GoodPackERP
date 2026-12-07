@@ -1,0 +1,87 @@
+{% extends "layout.html" %}
+{% from "mes/_os.html" import os_status %}
+{% set STAGE = {"reply": "외주사 회신 대기", "receive": "외주사 재공 수령 대기", "work": "외주 작업 중", "ship": "외주사 출고 대기", "done": "완료", "wait": "앞 공정 대기"} %}
+{% block page_status %}{{ os_status(os.status, rules) }}{% if os.status not in ("draft", "cancelled", "rejected") %} <span class="chip chip-grey">{{ STAGE[stage] }}</span>{% endif %}{% endblock %}
+{% block page_meta %}{% if os.sent_at %}발주 {{ os.sent_at | dt }}{% endif %}{% if os.viewed_at %} · 외주사 열람 {{ os.viewed_at | dt }}{% endif %}{% endblock %}
+{% block page_actions %}
+  {% if can_edit and os.status == "draft" %}
+  <form method="post" action="/outsource/orders/{{ os.id }}/send"><button class="btn btn-primary" type="submit">발주하기</button></form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}
+<p class="page-desc">
+  <span>외주사 <a href="/masterdata/partners/{{ os.partner.code }}">{{ os.partner.code }}</a> {{ os.partner.name }}</span>
+  <span>Job <a href="/production/jobs/{{ job.id }}">{{ job.code }}</a></span>
+  <span>작업지시 <a href="/mes/wo/{{ wo.id }}">{{ wo.code }}</a></span>
+  {% if piece %}<span>개체 Lot {{ piece.code }}</span>{% endif %}
+</p>
+{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">{{ wo.process.name }}{% if wo.detail %} · {{ wo.detail.name }}{% endif %}</h2>
+  <div class="stats mt-16">
+    <div><p class="stat-label">발주 수량</p><p class="stat">{{ os.qty | int | num }}<span class="stat-unit">{{ os.unit_code }}</span></p></div>
+    <div><p class="stat-label">요청 완료일</p><p class="stat">{{ os.required_date.strftime("%m/%d") if os.required_date else "-" }}</p></div>
+    <div><p class="stat-label">회신 일정</p><p class="stat">{% if os.start_plan %}{{ os.start_plan.strftime("%m/%d") }}~{{ os.finish_plan.strftime("%m/%d") }}{% else %}-{% endif %}</p></div>
+    {% if can_price %}<div><p class="stat-label">단가</p><p class="stat">{{ os.unit_price | round(1) }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">금액 (최소 정산 적용)</p><p class="stat">{{ os.amount | int | num }}<span class="stat-unit">원</span></p></div>{% endif %}
+  </div>
+  {% if os.status in ("adjust", "rejected") %}
+  <div class="notice notice-{{ 'warn' if os.status == 'adjust' else 'error' }} mt-16">외주사 {{ rules.OS_STATUS[os.status] }}: {{ os.reply_reason }}</div>
+  {% endif %}
+  {% if result %}
+  <p class="text-sub mt-16">실적: 투입 {{ result.input_qty | int | num }} · 양품 <strong>{{ result.good_qty | int | num }}</strong> · 불량 {{ result.defect_qty | int | num }}{% if result.defect_reason %} ({{ rules.DEFECT_REASONS.get(result.defect_reason, result.defect_reason) }}){% endif %}{% if result.is_proxy %} · 대리 입력{% endif %}</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">재공 흐름</h2>
+  <p class="text-sub mt-8">지금 재공 위치: <strong>{{ "사내" if holder_id is none else ("이 외주사" if holder_id == os.partner_id else "다른 외주처") }}</strong>
+    {% if move %} · 이동 중 {{ move.qty | int | num }}{{ move.unit_code }} → {{ move.to_partner.name if move.to_partner else "사내" }} ({{ move.shipped_at | dt }}){% endif %}</p>
+  {% if can_edit %}
+  <div class="row gap-8 mt-16">
+    {% if os.status == "accepted" and holder_id is none and not move and prev_done and wo.status != "done" %}
+    <form method="post" action="/outsource/orders/{{ os.id }}/ship"><button class="btn btn-primary" type="submit">사급 출고 (사내 → {{ os.partner.name }})</button></form>
+    {% endif %}
+    {% if move and move.to_partner_id == os.partner_id %}
+    <form class="row gap-8" method="post" action="/mes/moves/{{ move.id }}/receive">
+      <input type="hidden" name="back" value="/outsource/orders/{{ os.id }}">
+      <input class="input" name="received_qty" value="{{ move.qty | int }}" inputmode="numeric" aria-label="받은 수량" style="width:7rem">
+      <input class="input" name="diff_reason" placeholder="차이 사유 (다를 때)" aria-label="차이 사유">
+      <button class="btn btn-secondary" type="submit">외주사 수령 대리 확인</button>
+    </form>
+    {% endif %}
+    {% if stage == "work" %}<a class="btn btn-secondary" href="/mes/wo/{{ wo.id }}">실적 대리 입력</a>{% endif %}
+    {% if stage == "ship" %}
+    <form method="post" action="/outsource/orders/{{ os.id }}/ship"><button class="btn btn-secondary" type="submit">외주사 출고 대리 입력</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{% if can_edit and os.status in ("sent", "adjust", "accepted") %}
+<section class="card">
+  <details class="inline-edit"{% if os.status == "sent" %} open{% endif %}><summary>회신 대리 입력 (전화·문자로 받은 경우)</summary>
+  <form class="form mt-16" method="post" action="/outsource/orders/{{ os.id }}/reply">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">회신</span><select class="input" name="kind">
+        <option value="accept">수락</option><option value="change">일정 변경</option><option value="adjust">조정 요청</option><option value="reject">거절</option></select></label>
+      <label class="field"><span class="field-label">착수 예정</span><input class="input" type="date" name="start_plan" value="{{ os.start_plan or today }}"></label>
+      <label class="field"><span class="field-label">완료 예정</span><input class="input" type="date" name="finish_plan" value="{{ os.finish_plan or os.required_date or today }}"></label>
+      <label class="field"><span class="field-label">받은 수단</span><select class="input" name="method"><option value="phone">전화</option><option value="mail">메일</option><option value="messenger">메신저</option></select></label>
+      <label class="field"><span class="field-label">사유 (변경·조정·거절 필수)</span><input class="input" name="reason"></label>
+    </div>
+    <div><button class="btn btn-primary btn-s" type="submit">회신 기록</button></div>
+  </form>
+  </details>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2 class="card-title">이력</h2>
+  <ul class="list mt-16">
+  {% for l in logs %}<li class="list-row"><p>{{ l.summary or l.action }}</p><span class="text-sub">{{ l.occurred_at | dt }}</span></li>
+  {% else %}<li class="text-sub">아직 없어요.</li>{% endfor %}
+  </ul>
+</section>
+{% endblock %}

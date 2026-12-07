@@ -1,0 +1,197 @@
+"""M5: 실적 → 외주 직송 → 사내 반입 → Split → 결합 → 포장 (견적부터 이어지는 흐름 검증의 생산 구간).
+
+통합 시나리오 2·5·6·15~18 (개발 계획 M5) 를 서비스 수준에서 확인한다.
+"""
+
+from decimal import Decimal as D
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import app.core.models  # noqa: F401
+from app.core import clock
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata.demo import seed_demo
+from app.domain.masterdata.models import Asset, Item, Partner
+from app.domain.material import service as mat
+from app.domain.material.models import PurchaseOrder, StockLot
+from app.domain.mes import service as mes
+from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot
+from app.domain.production.demo import seed_production_demo
+from app.domain.production.models import Job, WorkOrder
+from app.domain.production.plan_demo import seed_planning_demo
+from app.domain.sales.demo import seed_sales_demo
+
+pytestmark = pytest.mark.db
+
+ME = mes.Actor(user_id=None)  # 사내 작업자 (태블릿)
+
+
+@pytest.fixture
+def m5(db: Session) -> Session:
+    assert seed_demo(db)
+    assert seed_sales_demo(db)
+    assert seed_production_demo(db)
+    assert seed_planning_demo(db)
+    po = db.scalar(select(PurchaseOrder))
+    assert po is not None
+    for ln in po.lines:  # 원지·원단 확약 → 입고
+        mat.accept(db, po, ln, [(ln.qty, clock.today())], mat.Actor(user_id=None))
+        mat.receive(db, ln.deliveries[0], ln.qty, None)
+    return db
+
+
+def _job(db: Session) -> Job:
+    job = db.scalar(select(Job))
+    assert job is not None
+    return job
+
+
+def _wo(job: Job, process: str, nth: int = 0) -> WorkOrder:
+    return [w for w in job.work_orders if w.process_code == process and not w.piece_lot_id][nth]
+
+
+def _partner(db: Session, code: str) -> mes.Actor:
+    pid = db.scalar(select(Partner.id).where(Partner.code == code))
+    assert pid is not None
+    return mes.Actor(user_id=None, partner_id=pid)
+
+
+def _outsource(db: Session, wo: WorkOrder, code: str, good: int, *, first: bool = False) -> None:
+    """외주처 code: (사급 출고면 사내가 보냄) 수령 확인 → 실적 → 다음으로 출고."""
+    them = _partner(db, code)
+    if first:
+        mes.ship(db, wo, ME)
+    mv = db.scalar(select(LotMove).where(LotMove.status == "shipped"))
+    assert mv is not None and mv.to_partner_id == them.partner_id
+    mes.receive_move(db, mv, them, mv.qty, None)
+    mes.record_result(
+        db, wo, them, input_qty=mv.qty, good_qty=D(good), defect_qty=mv.qty - good,
+        defect_reason="coating" if mv.qty > good else None,
+    )  # fmt: skip
+    mes.ship(db, wo, them)
+
+
+def test_outsource_orders_created_with_rate(m5: Session) -> None:
+    job = _job(m5)
+    oss = list(m5.scalars(select(OutsourceOrder).order_by(OutsourceOrder.id)))
+    assert [o.partner.code for o in oss] == ["V0001", "V0002", "V0003"]
+    coat = oss[0]
+    assert coat.qty == job.input_sheets and coat.status == "draft"
+    # 코팅 단가 40원/매, 최소 정산 50,000원 → MAX(0 + 40 × 1,011, 50,000)
+    assert coat.unit_price == 40 and coat.amount == 50000
+
+
+def test_full_flow_to_finished_lot(m5: Session) -> None:
+    job = _job(m5)
+    for os in m5.scalars(select(OutsourceOrder)):
+        mes.send_os(m5, os)
+        them = mes.Actor(user_id=None, partner_id=os.partner_id)
+        mes.os_reply(m5, os, them, "accept", start=clock.today(), finish=clock.today())
+    # 소부 → 인쇄 (사내)
+    _, warn = mes.record_result(m5, _wo(job, "OP00"), ME, input_qty=D(4), good_qty=D(4))
+    assert any("CTP 판재 재고 부족" in w for w in warn)  # 판재 재고 없음 → 경고만
+    printing = _wo(job, "OP01")
+    mes.record_result(
+        m5, printing, ME, input_qty=D(1011), good_qty=D(1000), defect_qty=D(11),
+        defect_reason="print",
+    )  # fmt: skip
+    assert job.status == "running" and job.wip_qty == 1000
+    assert "판 폐기" in (_wo(job, "OP00").note or "")
+    paper = m5.scalar(select(Item).where(Item.code == "PMNL35007881091"))
+    assert paper and mat.on_hand(m5, paper.id) == 0  # 원지 1,011매 투입 차감
+    # 다음 공정(합지)은 재공이 외주로 나가기 전엔 순서상 막힌다
+    with pytest.raises(BusinessError, match="앞 공정"):
+        mes.record_result(m5, _wo(job, "OP04"), ME, input_qty=D(1), good_qty=D(1))
+    # 코팅(A) → 실크(B) → 은박(C) 직송 → 사내 반입
+    _outsource(m5, _wo(job, "OP02"), "V0001", 995, first=True)
+    _outsource(m5, _wo(job, "OP03", 0), "V0002", 990)
+    _outsource(m5, _wo(job, "OP03", 1), "V0003", 985)
+    back = m5.scalar(select(LotMove).where(LotMove.status == "shipped"))
+    assert back is not None and back.to_kind == "inhouse" and job.wip_partner_id is not None
+    with pytest.raises(BusinessError, match="차이 사유"):
+        mes.receive_move(m5, back, ME, D(980), None)
+    mes.receive_move(m5, back, ME, D(980), "운송 중 파손 5매")
+    assert job.wip_partner_id is None and job.wip_qty == 980 and back.status == "diff"
+    assert mes.diff_moves(m5) == [back]
+    assert all(o.status == "done" for o in m5.scalars(select(OutsourceOrder)))
+    # 합지 → 톰슨 (목형 사용횟수 누적)
+    mes.record_result(m5, _wo(job, "OP04"), ME, input_qty=D(980), good_qty=D(978), defect_qty=D(2),
+                      defect_reason="etc")  # fmt: skip
+    die = m5.scalar(select(Asset).where(Asset.kind == "MD"))
+    before = die.use_count if die else 0
+    mes.record_result(m5, _wo(job, "OP05"), ME, input_qty=D(978), good_qty=D(975), defect_qty=D(3),
+                      defect_reason="die")  # fmt: skip
+    assert die is not None and die.use_count == before + 978
+    # 탈지 Split: 박스 2UP, 속지 4UP
+    box, ins = sorted(job.items, key=lambda ji: ji.up)
+    with pytest.raises(BusinessError, match="차이 사유"):
+        mes.split(m5, job, ME, input_sheets=D(975), done_sheets=D(970),
+                  rows={box.item_id: (D(1930), D(0)), ins.item_id: (D(3880), D(0))})  # fmt: skip
+    pieces = mes.split(
+        m5, job, ME, input_sheets=D(975), done_sheets=D(970),
+        rows={box.item_id: (D(1930), D(10)), ins.item_id: (D(3870), D(10))},
+    )  # fmt: skip
+    assert [p.code for p in pieces] == [f"{job.code}-S01", f"{job.code}-S02"]
+    assert job.status == "split"
+    s_box, s_ins = pieces
+    assert s_ins.status == "stocked" and mat.on_hand(m5, ins.item_id) == 3870  # 속지 재고 입고
+    piece_wos = [w for w in job.work_orders if w.piece_lot_id == s_box.id]
+    assert [w.code for w in piece_wos] == [f"{s_box.code}-090", f"{s_box.code}-100",
+                                           f"{s_box.code}-110"]  # fmt: skip
+    glue, assemble, pack = piece_wos
+    mes.record_result(m5, glue, ME, input_qty=D(1930), good_qty=D(1925), defect_qty=D(5),
+                      defect_reason="glue")  # fmt: skip
+    # 조립: 착수 가능 = MIN(본체 1,925, 속지 3,870 ÷ 2 = 1,935)
+    assert mes.startable_qty(m5, assemble) == 1925
+    mes.record_result(m5, assemble, ME, input_qty=D(1925), good_qty=D(1925))
+    assert mat.on_hand(m5, ins.item_id) == 3870 - 2 * 1925  # 속지 투입 차감
+    used = m5.scalars(select(LotUsage).where(LotUsage.item_id == ins.item_id)).all()
+    assert any(u.kind == "consume" and u.qty == 3850 for u in used)  # Lot 추적
+    mes.record_result(m5, pack, ME, input_qty=D(1925), good_qty=D(1925))
+    fg = m5.scalar(select(StockLot).where(StockLot.lot_no == s_box.code))
+    assert fg is not None and fg.qty == 1925 and s_box.status == "done"
+    line = next(ji.order_line for ji in job.items if ji.item_id == box.item_id)
+    assert line.status == "produced"
+
+
+def test_outsource_isolation_and_rules(m5: Session) -> None:
+    job = _job(m5)
+    coat = _wo(job, "OP02")
+    os = mes.os_of(m5, coat)
+    assert os is not None
+    with pytest.raises(NotFoundError):
+        mes.get_os(m5, os.id, partner_id=os.partner_id)  # 발주 전(작성)은 포털에 없다
+    mes.send_os(m5, os)
+    other = _partner(m5, "V0002")
+    with pytest.raises(NotFoundError):
+        mes.os_reply(m5, os, other, "accept", start=clock.today(), finish=clock.today())
+    with pytest.raises(BusinessError, match="사유"):
+        mes.os_reply(m5, os, _partner(m5, "V0001"), "reject")
+    # 외주 실적은 사내 태블릿에서 못 넣는다 (대리 입력만)
+    with pytest.raises(BusinessError):
+        mes.record_result(m5, coat, ME, input_qty=D(1), good_qty=D(1))
+    assert m5.scalar(select(PieceLot)) is None
+
+
+def test_portal_today_stages(m5: Session) -> None:
+    job = _job(m5)
+    mes.record_result(m5, _wo(job, "OP00"), ME, input_qty=D(4), good_qty=D(4))
+    mes.record_result(m5, _wo(job, "OP01"), ME, input_qty=D(1011), good_qty=D(1011))
+    coat = _wo(job, "OP02")
+    os = mes.os_of(m5, coat)
+    assert os is not None
+    mes.send_os(m5, os)
+    a = _partner(m5, "V0001")
+    assert assert_ids(mes.portal_os_today(m5, a.partner_id).to_reply) == [os.id]  # type: ignore[arg-type]
+    mes.os_reply(m5, os, a, "accept", start=clock.today(), finish=clock.today())
+    mes.ship(m5, coat, ME)  # 사급 출고
+    t = mes.portal_os_today(m5, a.partner_id)  # type: ignore[arg-type]
+    assert len(t.to_receive) == 1 and t.to_work == []
+    mes.receive_move(m5, t.to_receive[0], a, D(1011), None)
+    assert assert_ids(mes.portal_os_today(m5, a.partner_id).to_work) == [os.id]  # type: ignore[arg-type]
+
+
+def assert_ids(rows: list[OutsourceOrder]) -> list[int]:
+    return [r.id for r in rows]

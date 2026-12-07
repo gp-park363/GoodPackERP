@@ -1,6 +1,34 @@
 {% extends "layout.html" %}
 {% block content %}
-{% if t and (t.to_reply or t.to_ship) %}
+{% set has_po = t and (t.to_reply or t.to_ship) %}
+{% set has_os = o and (o.to_reply or o.to_receive or o.to_work or o.to_ship) %}
+{% if has_os %}
+  {% for title, rows, chip in [("회신할 외주 발주", o.to_reply, "새 발주"), ("작업할 외주", o.to_work, "작업 중"), ("출고할 외주", o.to_ship, "출고 필요")] if rows %}
+  <section class="card">
+    <h2 class="card-title">{{ title }} {{ rows | length }}건</h2>
+    <ul class="list">
+    {% for os in rows %}{% set w = wo_of(os) %}
+      <li class="list-row"><a href="/os/{{ os.id }}"><div><p class="list-title">{{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %} {{ os.qty | int | num }}{{ os.unit_code }}</p>
+        <p class="text-sub">요청 완료일 {{ os.required_date or "-" }}</p></div></a>
+        <span class="chip chip-blue">{{ chip }}</span></li>
+    {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+  {% if o.to_receive %}
+  <section class="card">
+    <h2 class="card-title">수령 확인할 재공 {{ o.to_receive | length }}건</h2>
+    <ul class="list">
+    {% for mv in o.to_receive %}
+      <li class="list-row"><a href="{{ '/os/' ~ os_of_move[mv.id] if os_of_move[mv.id] else '/os' }}"><div><p class="list-title">{{ mv.from_partner.name if mv.from_partner else "좋은상자" }}에서 {{ mv.qty | int | num }}{{ mv.unit_code }}</p>
+        <p class="text-sub">출고 {{ mv.shipped_at | dt }}</p></div></a>
+        <span class="chip chip-yellow">수령 확인</span></li>
+    {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+{% endif %}
+{% if has_po %}
   {% if t.to_reply %}
   <section class="card">
     <h2 class="card-title">회신할 발주 {{ t.to_reply | length }}건</h2>
@@ -25,7 +53,7 @@
     </ul>
   </section>
   {% endif %}
-{% else %}
+{% elif not has_os %}
   <div class="empty-state">
     <p class="empty-title">오늘 할 일이 없어요</p>
     <p class="text-sub">새 발주가 오면 여기에 보여 드릴게요.</p>

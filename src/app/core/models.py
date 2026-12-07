@@ -8,6 +8,7 @@ from app.core.auth import models as auth_models
 from app.core.db import Base
 from app.domain.masterdata import models as masterdata_models
 from app.domain.material import models as material_models
+from app.domain.mes import models as mes_models
 from app.domain.production import models as production_models
 from app.domain.production import service as _production_hooks  # noqa: F401  수주 확정 → Job 훅 등록
 from app.domain.sales import models as sales_models
@@ -19,6 +20,7 @@ __all__ = [
     "files",
     "masterdata_models",
     "material_models",
+    "mes_models",
     "notify",
     "numbering",
     "production_models",

@@ -1,0 +1,49 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">외주처에서 사내로 보낸 재공을 받아 수량을 확인해요. 수령 확인해야 재공 위치가 사내로 바뀌어요. 보낸 수량과 다르면 사유를 넣고 차이 처리 목록에 남아요 (17.5).</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">사내 반입 대기 <span class="chip chip-grey">{{ incoming | length }}</span></h2>
+  {% if incoming %}
+  <table class="table mt-16">
+    <thead><tr><th>Lot</th><th>보낸 곳</th><th class="num">보낸 수량</th><th>출고</th>{% if can_receive %}<th>수령 확인</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for m in incoming %}
+      <tr><td class="text-code">{{ pieces[m.piece_lot_id].code if m.piece_lot_id and m.piece_lot_id in pieces else jobs[m.job_id].code if m.job_id in jobs else m.job_id }}</td>
+        <td>{{ m.from_partner.name if m.from_partner else "사내" }}</td><td class="num">{{ m.qty | int | num }}{{ m.unit_code }}</td><td>{{ m.shipped_at | dt }}</td>
+        {% if can_receive %}<td><form class="row gap-8" method="post" action="/mes/moves/{{ m.id }}/receive">
+          <input class="input" name="received_qty" value="{{ m.qty | int }}" inputmode="numeric" aria-label="받은 수량" style="width:7rem">
+          <input class="input" name="diff_reason" placeholder="차이 사유 (다를 때)" aria-label="차이 사유">
+          <button class="btn btn-primary btn-s" type="submit">수령 확인</button></form></td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">반입 대기가 없어요</p></div>{% endif %}
+</section>
+{% if diffs %}
+<section class="card">
+  <h2 class="card-title">수량 차이 처리 <span class="chip chip-red">{{ diffs | length }}</span></h2>
+  <table class="table mt-16">
+    <thead><tr><th>보낸 곳 → 받은 곳</th><th class="num">보냄</th><th class="num">받음</th><th>사유</th>{% if can_receive %}<th>처리</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for m in diffs %}
+      <tr><td>{{ m.from_partner.name if m.from_partner else "사내" }} → {{ m.to_partner.name if m.to_partner else "사내" }}</td><td class="num">{{ m.qty | int | num }}</td><td class="num">{{ m.received_qty | int | num }}</td><td>{{ m.diff_reason }}</td>
+        {% if can_receive %}<td><form class="row gap-8" method="post" action="/mes/moves/{{ m.id }}/settle"><input class="input" name="note" placeholder="손실 처리 / 재발송" aria-label="처리 내용" required><button class="btn btn-secondary btn-s" type="submit">처리 완료</button></form></td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+<section class="card">
+  <h2 class="card-title">최근 Lot 이동</h2>
+  <table class="table table-compact mt-16">
+    <thead><tr><th>Lot</th><th>보낸 곳</th><th>받는 곳</th><th class="num">수량</th><th>상태</th><th>출고</th></tr></thead>
+    <tbody>
+    {% for m in recent %}
+      <tr><td class="text-code">{{ pieces[m.piece_lot_id].code if m.piece_lot_id in pieces else jobs[m.job_id].code }}</td><td>{{ m.from_partner.name if m.from_partner else "사내" }}{% if m.is_proxy %} <span class="chip chip-grey">대리</span>{% endif %}</td>
+        <td>{{ rules.TO_KIND[m.to_kind] }}{% if m.to_partner %} · {{ m.to_partner.name }}{% endif %}</td><td class="num">{{ m.qty | int | num }}{% if m.received_qty is not none and m.received_qty != m.qty %} → {{ m.received_qty | int | num }}{% endif %}</td>
+        <td>{{ rules.MOVE_STATUS[m.status] }}</td><td>{{ m.shipped_at | dt }}</td></tr>
+    {% else %}<tr><td colspan="6" class="text-sub">아직 없어요.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

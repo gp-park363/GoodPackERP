@@ -95,7 +95,7 @@
 
 <section class="card">
   <div class="between">
-    <h2 class="card-title">작업지시 (확정 라우팅, Split 전)</h2>
+    <h2 class="card-title">작업지시 <span class="text-sub">Split 뒤는 개체 Lot별</span></h2>
     <a class="btn btn-secondary btn-s" href="/production/jobs/{{ job.id }}/print" target="_blank">작업지시서 출력</a>
   </div>
   <table class="table table-compact mt-16">
@@ -103,7 +103,7 @@
     <tbody>
     {% for w in job.work_orders %}
       <tr>
-        <td class="text-code">{{ w.code }}</td>
+        <td class="text-code"><a href="/mes/wo/{{ w.id }}">{{ w.code }}</a></td>
         <td><span class="text-code">{{ w.process_code }}</span> {{ w.process.name }}</td>
         <td>{{ w.detail.name if w.detail else "" }}</td>
         <td>{% if w.is_outsourced %}외주{% if w.partner %} · {{ w.partner.name }}{% endif %}{% else %}사내{% endif %}</td>
