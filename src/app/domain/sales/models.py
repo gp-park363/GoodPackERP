@@ -203,7 +203,9 @@ class SalesOrder(IdMixin, AuditMixin, VersionMixin, Base):
     customer: Mapped[Customer] = relationship(lazy="joined")
     quote: Mapped[Quote | None] = relationship(lazy="joined")
     lines: Mapped[list[SalesOrderLine]] = relationship(
-        cascade="all, delete-orphan", order_by="SalesOrderLine.seq", lazy="selectin"
+        cascade="all, delete-orphan",
+        order_by="[SalesOrderLine.seq, SalesOrderLine.id]",
+        lazy="selectin",
     )
 
 

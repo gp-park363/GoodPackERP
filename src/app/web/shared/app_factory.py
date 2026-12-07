@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm.exc import StaleDataError
 
+import app.core.models  # noqa: F401  모든 테이블·M3 훅 등록 (포털은 라우터만으로는 다 안 읽힌다)
 from app.core.auth.service import AppName
 from app.core.config import BASE_DIR, get_settings
 from app.core.db import engine

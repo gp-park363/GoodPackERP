@@ -91,7 +91,16 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 - 견적 산출은 `calc/quote.py` (설계서 13.2, DB 없음). 서비스(`domain/sales/service.py`)가 품목·합판 구성·라우팅·공정단가표·자재 단가에서 입력을 채우고 수량 구간별로 저장한다. 세트(박스 + 속지 같은 판)는 배부 비율에 속지 몫을 합친다.
 - 디자인(PP01): 접수 → 작업 중 → 시안 발송 → 수정 요청 / 컨펌 완료 → 확정. 컨펌은 일시·고객 담당자·컨펌한 시안 파일로 고정한다. 컨펌 뒤 인쇄 내용을 바꾸면 새 버전(D02…)이고, 확정 수주 라인은 보류됐다가 재컨펌되면 새 버전으로 바뀐다 (7.8).
 - 수주: 견적 원클릭 전환, 박스를 넣으면 BOM 종속 속지 자동 추가. 확정 검증 7가지(7.3)와 합판 탭(Job별 투입 시트·예상 생산·준비 작업)은 `check_order()` 하나가 만든다.
-- Job·준비 작업·발주서 저장은 M3가 `ORDER_CONFIRMED_HOOKS`에 등록해 이어 받는다. 판배열(PP02) 재사용 판단도 M3에서 판배열 테이블이 생기면 붙인다.
+- Job·준비 작업·발주서 저장은 M3가 `ORDER_CONFIRMED_HOOKS`에 등록해 이어 받는다.
+
+## Job·구매·발주·공급사 포털 (M3)
+
+- 수주 확정 → `domain/production/service.create_jobs` (훅): Job·Job 상세·확정 라우팅(Split 전)·준비 작업(PP02~05) → `domain/material/service.plan_materials`: 소요량(시트·판재·일반·부속·구성품) → 가용 재고 충당 → 공급사별 발주서 초안.
+- 화면: Job `/production/jobs`, 발주 `/purchase/orders` (확인할 것: 발주 전·회신 기한 초과·조정/거절), 입고 `/purchase/receiving` (자재 Lot 생성). 수주 '합판' 탭과 '확인할 일'에도 이어진다.
+- 공급사 포털 `/po`: 열람 = 수신, 수락(분할 납품 일정 확약)·조정 요청·거절·일정 변경(사유 필수)·출하 통지. 모든 조회는 로그인한 협력사 범위로 강제한다 (다른 협력사 발주는 404). 전화·메일 회신은 ERP 발주 화면에서 대리 입력하고 '대리'로 남는다.
+- 편성 가능일 = 시트 자재 누적 확약이 투입 시트에 닿는 날 + 준비 여유, 예상 완료일 = + 인쇄 이후 리드타임. 예상 완료 > 납기면 수주·Job에 '납기 위험'이 뜨고 구매 담당에게 알림이 간다.
+- 데모: `uv run goodpackerp seed-demo`가 수주를 확정(이미 확정된 수주는 Job만 만듦)하고 발주를 보낸다. 포털 시험 사용자는 `uv run goodpackerp create-user <로그인> <이름> --partner V0004 --role partner_reply --role partner_ship`, 포털은 `uv run goodpackerp portal` (8200).
+- 보완 단계로 미룬 것: 바코드 라벨, 부자재 안전재고 보충·실사, 판배열 파일 관리(PP02 재사용 판단), 구성품 별도 Job.
 
 ## 미결 사항을 반영하는 곳
 
@@ -119,6 +128,13 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 | 확정 필요 | 견적 목표 마진율·수량 구간·유효 기간, 컨펌 경고 기준(리드타임), 납기 위험 기준 | `setting`의 `sales.*` (가정값) |
 | 6.1 | 견적 반올림 규칙 (항목별 원 단위, 단가 올림) | `calc/quote.py` (실제 견적 3~5건 검산 후 확정, 테스트 `tests/unit/test_quote_calc.py`에 추가) |
 | T6 | 영업 역할별 권한 | `role_permission` (마이그레이션 시드는 제안값) |
+| 14 | 공급사 회신 기한 (발주일 + N일, 마감 시각) | `setting`의 `purchase.reply_deadline_days`·`purchase.reply_cutoff_time` |
+| 15 | 입고 후 인쇄까지 준비 여유 | `setting`의 `plan.prep_buffer_days` |
+| 확정 필요 | 요청 입고일 = 납기 − 생산 리드타임, 인쇄 이후 리드타임 | `setting`의 `purchase.production_lead_days`·`production.after_print_lead_days` |
+| 11 | 포털 단가 노출 (자기 단가만 / 안 보임) | `setting`의 `portal.price_exposure` |
+| 28 | 발주·Job·준비 작업·자재 Lot 번호 | `number_format`의 `purchase_order`·`job`·`prep_task`·`lot` |
+| T6 | 구매·생산·포털 역할별 권한 | `role_permission` (마이그레이션 시드는 제안값) |
+| 상태 이름 | 발주 라인·Job 상태 표시 이름 | `domain/material/rules.py`, `domain/production/rules.py` |
 | D4 | 바로채널 연동 방식 | `GP_BAROCHANNEL_URL/TOKEN`, `core/notify.py`의 `BaroChannelNotifier` |
 
 - 형식·설정 기본값에는 근거 미결 번호(`decision`)가 붙어 있다. 확정되면 기본값과 함께 갱신한다.

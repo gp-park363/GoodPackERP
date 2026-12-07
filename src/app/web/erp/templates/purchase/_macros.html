@@ -1,0 +1,31 @@
+{# 발주·Job 상태 칩. 블록 안에서 import 해서 쓴다 (부분 렌더링). #}
+{% macro po_status(s, rules) -%}
+{% set tone = {"draft": "blue", "sent": "yellow", "closed": "green", "cancelled": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.PO_STATUS[s] }}</span>
+{%- endmacro %}
+
+{% macro line_status(s, rules) -%}
+{% set tone = {"draft": "blue", "ordered": "yellow", "received": "yellow", "confirmed": "green", "adjust": "orange", "rejected": "red", "shipped": "blue", "partial": "blue", "done": "green", "cancelled": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.LINE_STATUS[s] }}</span>
+{%- endmacro %}
+
+{% macro attention_chips(flags, attention) -%}
+{% for f in flags %}<span class="chip chip-{{ attention[f][1] }}">{{ attention[f][0] }}</span> {% endfor %}
+{%- endmacro %}
+
+{% macro qty(v) -%}{{ (v | round(0) | int) | num if v == (v | round(0)) else v | float }}{%- endmacro %}
+
+{% macro job_status(s, rules) -%}
+{% set tone = {"created": "grey", "preparing": "yellow", "ready": "green", "running": "blue", "hold": "orange", "split": "blue", "closed": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.JOB_STATUS[s] }}</span>
+{%- endmacro %}
+
+{% macro schedule_inputs(n=3, prefix="") -%}
+<table class="table table-compact">
+  <thead><tr><th>차수</th><th>수량</th><th>입고일</th></tr></thead>
+  <tbody>
+  {% for i in range(1, n + 1) %}
+  <tr><td>{{ i }}차</td>
+    <td><input class="input" name="qty-{{ i }}" inputmode="decimal" aria-label="{{ i }}차 수량"></td>
+    <td><input class="input" type="date" name="date-{{ i }}" aria-label="{{ i }}차 입고일"></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{%- endmacro %}

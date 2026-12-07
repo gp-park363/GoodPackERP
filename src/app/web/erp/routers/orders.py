@@ -15,6 +15,8 @@ from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import NotFoundError
 from app.domain.masterdata.models import Customer, Layout
+from app.domain.production import rules as job_rules
+from app.domain.production import service as prod
 from app.domain.sales import permissions as perm
 from app.domain.sales import rules
 from app.domain.sales import service as svc
@@ -229,6 +231,9 @@ def _detail(
             for ln in lines
         }
         ctx["options"] = field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS)
+    elif ctx["tab"] == "jobs":
+        ctx["jobs"] = {j.layout_id: j for j in prod.order_jobs(db, o.id)}
+        ctx["job_rules"] = job_rules
     elif ctx["tab"] == "history":
         ctx["logs"] = _history(db, o)
     return render(

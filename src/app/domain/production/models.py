@@ -1,0 +1,121 @@
+"""Job·준비 작업 (설계서 7.4·10.1, 개발 계획 M3).
+
+Job은 수주 확정 시 같은 합판 구성을 지정한 라인 묶음마다 하나 생긴다. 항상 수주 1건에 속한다.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
+from app.domain.masterdata.models import QTY, RATE, Item, Layout, Partner, Process, ProcessDetail
+from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
+
+JOB_STATUSES = ("created", "preparing", "ready", "running", "hold", "split", "closed")
+
+
+class Job(IdMixin, AuditMixin, VersionMixin, Base):
+    __tablename__ = "job"
+    __table_args__ = (
+        CheckConstraint(f"status IN {JOB_STATUSES}", name="status"),
+        UniqueConstraint("order_id", "layout_id"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)  # SO-20261126-001-J01 (미결 28)
+    order_id: Mapped[int] = mapped_column(ForeignKey("sales_order.id"), index=True)
+    layout_id: Mapped[int] = mapped_column(ForeignKey("layout.id"))
+    status: Mapped[str] = mapped_column(Text, default="created")
+    input_sheets: Mapped[int] = mapped_column(Integer)  # 계획 투입 시트 (여분 포함, 7.5)
+    spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
+    plates: Mapped[int] = mapped_column(Integer, default=0)  # 계획 판 수
+    yield_rate: Mapped[Decimal] = mapped_column(RATE)  # 누적 수율
+    due_date: Mapped[date | None] = mapped_column(Date)  # 라인 납기 중 가장 빠른 날
+    ready_date: Mapped[date | None] = mapped_column(Date)  # 편성 가능일 (14.4), 확약 대기면 비움
+    expected_done: Mapped[date | None] = mapped_column(Date)  # 예상 완료일
+    hold_reason: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    order: Mapped[SalesOrder] = relationship(lazy="joined")
+    layout: Mapped[Layout] = relationship(lazy="joined")
+    items: Mapped[list[JobItem]] = relationship(
+        cascade="all, delete-orphan", order_by="JobItem.id", lazy="selectin"
+    )
+    routing: Mapped[list[JobRouting]] = relationship(
+        cascade="all, delete-orphan", order_by="JobRouting.seq", lazy="selectin"
+    )
+    prep_tasks: Mapped[list[PrepTask]] = relationship(
+        cascade="all, delete-orphan", order_by="PrepTask.code", lazy="selectin"
+    )
+
+
+class JobItem(IdMixin, AuditMixin, Base):
+    """Job 상세: 합판 구성 품목별 필요·예상·초과 수량 (7.4)."""
+
+    __tablename__ = "job_item"
+    __table_args__ = (CheckConstraint("demand_kind IN ('order','bom')", name="demand_kind"),)
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("job.id"), index=True)
+    order_line_id: Mapped[int] = mapped_column(ForeignKey("sales_order_line.id"))
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    demand_kind: Mapped[str] = mapped_column(Text)
+    design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"))
+    up: Mapped[int] = mapped_column(Integer)
+    required_qty: Mapped[Decimal] = mapped_column(QTY)
+    expected_qty: Mapped[Decimal] = mapped_column(QTY)
+    overrun_qty: Mapped[Decimal] = mapped_column(QTY)
+
+    item: Mapped[Item] = relationship(lazy="joined")
+    order_line: Mapped[SalesOrderLine] = relationship(lazy="joined")
+    design: Mapped[Design | None] = relationship(lazy="joined")
+
+
+class JobRouting(IdMixin, AuditMixin, Base):
+    """확정 라우팅: Split 전 공통 구간, 공정별 사내/외주·외주처 (7.4, 4.4 ③)."""
+
+    __tablename__ = "job_routing"
+    __table_args__ = (UniqueConstraint("job_id", "seq"),)
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("job.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
+    process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
+    is_outsourced: Mapped[bool] = mapped_column(Boolean, default=False)
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+
+    process: Mapped[Process] = relationship(lazy="joined")
+    detail: Mapped[ProcessDetail | None] = relationship(lazy="joined")
+    partner: Mapped[Partner | None] = relationship(lazy="joined")
+
+
+class PrepTask(IdMixin, AuditMixin, Base):
+    """준비 작업 PP02~05 (10.1). 해당 공정의 착수 조건으로 연결된다 (11.4, M4)."""
+
+    __tablename__ = "prep_task"
+    __table_args__ = (
+        UniqueConstraint("job_id", "task_code"),
+        CheckConstraint("status IN ('open','working','done','skipped')", name="status"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)  # SO-…-J01-PP02
+    job_id: Mapped[int] = mapped_column(ForeignKey("job.id"), index=True)
+    task_code: Mapped[str] = mapped_column(Text)  # PP02 ~ PP05
+    reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default="open")
+    due_date: Mapped[date | None] = mapped_column(Date)
+    assignee_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(Text)

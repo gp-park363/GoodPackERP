@@ -1,6 +1,17 @@
 """FastAPI 앱 ①: 내부 ERP (사내망 전용)."""
 
-from app.web.erp.routers import admin, designs, home, items, layouts, masters, orders, quotes
+from app.web.erp.routers import (
+    admin,
+    designs,
+    home,
+    items,
+    jobs,
+    layouts,
+    masters,
+    orders,
+    purchase,
+    quotes,
+)
 from app.web.erp.templating import templates
 from app.web.shared.app_factory import create_base_app
 from app.web.shared.auth_routes import make_auth_router
@@ -16,3 +27,5 @@ app.include_router(masters.router)
 app.include_router(quotes.router)
 app.include_router(designs.router)
 app.include_router(orders.router)
+app.include_router(jobs.router)
+app.include_router(purchase.router)

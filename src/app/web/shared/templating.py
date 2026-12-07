@@ -61,6 +61,13 @@ FLASH_MESSAGES = {
     "fix": "확정했어요",
     "order_confirmed": "수주를 확정했어요",
     "cancelled": "취소했어요",
+    # Job·구매·발주 (M3)
+    "po_sent": "발주했어요. 공급사 포털로 알림이 갔어요",
+    "replied": "회신을 기록했어요",
+    "adjust_approved": "조정을 받아들여 확약했어요",
+    "schedule_late": "일정을 바꿨어요. 납기 위험 Job이 있어요",
+    "received": "입고했어요. 자재 Lot을 만들었어요",
+    "shipped": "출하 통지를 보냈어요",
 }
 
 

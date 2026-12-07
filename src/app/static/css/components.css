@@ -117,6 +117,10 @@ select.input { padding-right: var(--sp-8); }
 .table a { color: var(--blue-600); text-decoration: none; font-weight: var(--fw-semibold); }
 .table tr.is-off td { color: var(--grey-400); }
 .table form { display: inline; }
+.table form.row, .table form.form { display: flex; }
+.table-compact td { padding: var(--sp-8) var(--sp-12); }
+.mt-8 { margin-top: var(--sp-8); }
+.text-danger { color: var(--red-500); }
 .pager { display: flex; gap: var(--sp-8); justify-content: center; align-items: center; margin-top: var(--sp-16); }
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sp-16); }
 .stat-label { color: var(--grey-500); font-size: var(--fs-13); margin: 0 0 var(--sp-4); }

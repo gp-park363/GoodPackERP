@@ -121,6 +121,9 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
     "outsource_order": NumberFormat(
         "OS-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="외주 발주", decision="미결 28"
     ),
+    "lot": NumberFormat(
+        "LT-{date:%Y%m%d}-{seq:04d}", "{date:%Y%m%d}", label="자재 Lot", decision="미결 28"
+    ),
     "shipment": NumberFormat(
         "SH-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="출하", decision="미결 28"
     ),

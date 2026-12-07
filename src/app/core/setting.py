@@ -190,4 +190,18 @@ ORDER_RISK_DAYS = define(
     "납기 위험: 확정 전 수주의 납기가 N일 안이면 위험 표시 (가정값, M3 편성 가능일로 대체)",
     "확정 필요 (14.4)",
 )
+PRODUCTION_LEAD_DAYS = define(
+    "purchase.production_lead_days",
+    int,
+    7,
+    "요청 입고일 = 수주 납기 − 생산 리드타임(일) (가정값, 14.3)",
+    "확정 필요 (14.3)",
+)
+AFTER_PRINT_LEAD_DAYS = define(
+    "production.after_print_lead_days",
+    int,
+    3,
+    "예상 완료일 = 편성 가능일 + 인쇄 이후 표준 리드타임(일) (가정값, 14.4)",
+    "확정 필요 (14.4)",
+)
 NOTIFY_MAX_ATTEMPTS = define("notify.max_attempts", int, 3, "알림 발송 재시도 횟수", None)

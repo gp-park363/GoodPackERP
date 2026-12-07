@@ -1090,7 +1090,7 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
         printed = [ln for ln in valid if is_printed(ln.item)]
         if printed:
             jp.prep.append(
-                ("PP02", "판배열 (같은 합판 구성·디자인 버전 판배열이 없으면, M3에서 확인)")
+                ("PP02", "인쇄 품목: 같은 합판 구성·디자인 버전 판배열이 없으면 새로 만든다")
             )
         if not _has_asset(db, "MD", lay.id):
             jp.prep.append(("PP03", "이 합판 구성의 목형이 없어요"))
@@ -1106,6 +1106,8 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
 
 # M3(Job·MRP)가 여기에 등록해 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥).
 ORDER_CONFIRMED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck], None]] = []
+# 다른 모듈이 목록 표시 플래그를 더한다 (예: Job 예상 완료일 > 납기 → 'risk').
+ORDER_FLAG_CHECKS: list[Callable[[Session, SalesOrder], list[str]]] = []
 
 
 def confirm_order(db: Session, o: SalesOrder, overrun_reason: str | None = None) -> OrderCheck:
@@ -1173,6 +1175,8 @@ def order_flags(db: Session, o: SalesOrder, today: date | None = None) -> list[s
         out.append("design")
     if any(ln.on_hold for ln in lines):
         out.append("hold")
+    for check in ORDER_FLAG_CHECKS:  # M3: 확약 입고일로 본 납기 위험 (14.4)
+        out += [f for f in check(db, o) if f not in out]
     return out
 
 

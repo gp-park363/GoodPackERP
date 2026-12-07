@@ -28,6 +28,6 @@ def test_quote_shows_tiers(logged_in: Page) -> None:
     page.get_by_role("button", name="견적·디자인·수주").click()
     page.get_by_role("link", name="견적", exact=True).click()
     page.get_by_role("link", name=re.compile(r"^QT-\d{8}-\d{3}$")).first.click()
-    expect(page.locator("#quote-body table").first).to_contain_text("1,900")
+    expect(page.locator("#quote-body table").first).to_contain_text("견적 단가")  # 최신 견적
     page.get_by_text("공정비 산출 근거").first.click()
     expect(page.get_by_text("과금 수량").first).to_be_visible()

@@ -73,7 +73,15 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("수주", "/sales/orders"),
                 ),
             ),
-            NavGroup("Job·구매·발주", "cart", ready=False, milestone="01/08"),
+            NavGroup(
+                "Job·구매·발주",
+                "cart",
+                items=(
+                    NavItem("Job", "/production/jobs", perm="production.job.view"),
+                    NavItem("발주", "/purchase/orders", perm="purchase.view"),
+                    NavItem("입고", "/purchase/receiving", perm="purchase.view"),
+                ),
+            ),
             NavGroup("인쇄 계획·작업지시", "calendar", ready=False, milestone="01/15"),
             NavGroup("생산·외주 (MES)", "factory", ready=False, milestone="01/22"),
             NavGroup("출하·원가", "truck", ready=False, milestone="01/29"),
@@ -127,6 +135,8 @@ def visible_nav(request: Request) -> list[tuple[NavSection, list[NavGroup]]]:
             for g in section.groups
             if _can(request, g.perm)
         ]
+        # 하위 메뉴가 모두 권한 밖이면 묶음도 숨긴다 (묶음 권한 없이 메뉴별 권한만 둔 경우)
+        groups = [g for g in groups if g.href or g.items or not g.ready]
         if groups:
             out.append((section, groups))
     return out

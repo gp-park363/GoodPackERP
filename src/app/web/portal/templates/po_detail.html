@@ -1,0 +1,105 @@
+{% extends "layout.html" %}
+{% block content %}
+<p class="page-desc">
+  <span>발주일 {{ po.order_date or "" }}</span>
+  {% if po.reply_due_at %}<span>회신 기한 <strong>{{ po.reply_due_at | dt }}</strong></span>{% endif %}
+  {% if po.ship_to %}<span>입고지 {{ po.ship_to }}</span>{% endif %}
+  <span>상태 {{ rules.PO_STATUS[po.status] }}</span>
+</p>
+{% for ln in po.lines %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">{{ ln.item.name }} <span class="text-sub">{{ ln.item.code }}</span></h2>
+    <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span>
+  </div>
+  <div class="stats mt-16">
+    <div><p class="stat-label">발주 수량</p><p class="stat">{{ ln.qty | int | num }}<span class="stat-unit">{{ ln.unit_code }}</span></p></div>
+    <div><p class="stat-label">요청 입고일</p><p class="stat">{{ ln.required_date.strftime("%m/%d") if ln.required_date else "-" }}</p></div>
+    {% if show_price %}<div><p class="stat-label">단가</p><p class="stat">{{ ln.unit_price | round(1) }}<span class="stat-unit">원</span></p></div>{% endif %}
+  </div>
+
+  {% if ln.deliveries %}
+  <table class="table mt-16">
+    <thead><tr><th>차수</th><th class="num">수량</th><th>확약 입고일</th><th>상태</th><th></th></tr></thead>
+    <tbody>
+    {% for d in ln.deliveries %}
+      <tr>
+        <td>{{ d.seq }}차</td>
+        <td class="num">{{ d.qty | int | num }}</td>
+        <td class="nowrap">{{ d.confirmed_date }}</td>
+        <td>{{ {"confirmed": "확약", "shipped": "출하 통지", "received": "입고", "cancelled": "취소"}[d.status] }}{% if d.shipped_on %} {{ d.shipped_on }}{% endif %}</td>
+        <td>
+          {% if po.status == "sent" and d.status == "confirmed" %}
+          {% if can_ship %}
+          <details class="inline-edit"><summary>출하 통지</summary>
+            <form class="form mt-16" method="post" action="/po/{{ po.id }}/lines/{{ ln.id }}/deliveries/{{ d.id }}/ship">
+              <div class="form-grid">
+                <label class="field"><span class="field-label">출하일</span><input class="input" type="date" name="shipped_on" required></label>
+                <label class="field"><span class="field-label">수량</span><input class="input" name="qty" value="{{ d.qty | int }}" inputmode="decimal"></label>
+                <label class="field"><span class="field-label">차량</span><input class="input" name="vehicle"></label>
+                <label class="field"><span class="field-label">Lot 번호</span><input class="input" name="supplier_lot"></label>
+              </div>
+              <button class="btn btn-primary btn-s" type="submit">출하 통지</button>
+            </form>
+          </details>
+          {% endif %}
+          {% if can_reply %}
+          <details class="inline-edit"><summary>일정 변경</summary>
+            <form class="form mt-16" method="post" action="/po/{{ po.id }}/lines/{{ ln.id }}/deliveries/{{ d.id }}/change">
+              <div class="form-grid">
+                <label class="field"><span class="field-label">새 입고일</span><input class="input" type="date" name="new_date" value="{{ d.confirmed_date }}" required></label>
+                <label class="field"><span class="field-label">사유 (필수)</span><input class="input" name="reason" required></label>
+              </div>
+              <button class="btn btn-primary btn-s" type="submit">바꾸기</button>
+            </form>
+          </details>
+          {% endif %}
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if can_reply and po.status == "sent" and ln.status in ("ordered", "received") %}
+  <div class="card mt-16" style="background:var(--grey-50)" x-data="{ kind: 'accept' }">
+    <h3>회신</h3>
+    <div class="seg mt-8" role="radiogroup" aria-label="회신 종류">
+      <label><input type="radio" value="accept" x-model="kind" checked><span>수락</span></label>
+      <label><input type="radio" value="adjust" x-model="kind"><span>조정 요청</span></label>
+      <label><input type="radio" value="reject" x-model="kind"><span>거절</span></label>
+    </div>
+    <form class="form mt-16" method="post" action="/po/{{ po.id }}/lines/{{ ln.id }}/accept" x-show="kind === 'accept'">
+      <p class="text-sub">납품할 날짜와 수량을 넣어 주세요. 나눠서 보내면 여러 줄로 넣어요. 합이 {{ ln.qty | int | num }}{{ ln.unit_code }}이어야 해요.</p>
+      <table class="table table-compact">
+        <thead><tr><th>차수</th><th>수량</th><th>입고일</th></tr></thead>
+        <tbody>
+        {% for i in range(1, 4) %}
+        <tr><td>{{ i }}차</td>
+          <td><input class="input" name="qty-{{ i }}" inputmode="decimal" aria-label="{{ i }}차 수량"{% if i == 1 %} value="{{ ln.qty | int }}"{% endif %}></td>
+          <td><input class="input" type="date" name="date-{{ i }}" aria-label="{{ i }}차 입고일"{% if i == 1 and ln.required_date %} value="{{ ln.required_date }}"{% endif %}></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <div><button class="btn btn-primary" type="submit">수락하고 일정 확약</button></div>
+    </form>
+    <form class="form mt-16" method="post" action="/po/{{ po.id }}/lines/{{ ln.id }}/adjust" x-show="kind === 'adjust'" x-cloak>
+      <div class="form-grid">
+        <label class="field"><span class="field-label">가능 수량</span><input class="input" name="adjust_qty" inputmode="decimal"></label>
+        <label class="field"><span class="field-label">가능 날짜</span><input class="input" type="date" name="adjust_date"></label>
+        <label class="field"><span class="field-label">사유 (필수)</span><input class="input" name="reason" required></label>
+      </div>
+      <div><button class="btn btn-primary" type="submit">조정 요청</button></div>
+    </form>
+    <form class="form mt-16" method="post" action="/po/{{ po.id }}/lines/{{ ln.id }}/reject" x-show="kind === 'reject'" x-cloak>
+      <label class="field"><span class="field-label">거절 사유 (필수)</span><input class="input" name="reason" required></label>
+      <div><button class="btn btn-secondary" type="submit">거절</button></div>
+    </form>
+  </div>
+  {% elif ln.status == "adjust" %}
+  <p class="text-sub mt-16">조정 요청을 보냈어요. 구매 담당이 확인하면 알려 드릴게요.</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

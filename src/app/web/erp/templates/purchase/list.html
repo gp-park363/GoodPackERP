@@ -1,0 +1,42 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ pos | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">수주 확정 때 MRP가 공급사별 발주서 초안을 만들어요. 확인 후 발주하면 공급사 포털로 알림이 가요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/purchase/orders" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="발주번호·공급사" aria-label="검색">
+    <div class="seg" role="radiogroup" aria-label="보기">
+      {% for v, label in views.items() %}
+      <label><input type="radio" name="view" value="{{ v }}"{% if view == v %} checked{% endif %}><span>{{ label }}</span></label>
+      {% endfor %}
+    </div>
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "purchase/_macros.html" import po_status, attention_chips %}
+    {% if pos %}
+    <table class="table">
+      <thead><tr><th>발주번호</th><th>공급사</th><th>발주일</th><th>회신 기한</th><th>품목</th><th>상태</th><th></th></tr></thead>
+      <tbody>
+      {% for po in pos %}
+        <tr{% if po.status == "cancelled" %} class="is-off"{% endif %}>
+          <td class="text-code"><a href="/purchase/orders/{{ po.id }}">{{ po.code }}</a></td>
+          <td><span class="text-code">{{ po.partner.code }}</span> {{ po.partner.name }}</td>
+          <td class="nowrap">{{ po.order_date or "" }}</td>
+          <td class="nowrap">{{ po.reply_due_at | dt if po.reply_due_at else "" }}</td>
+          <td>{% for ln in po.lines[:2] %}{{ ln.item.name }} {{ ln.qty | int | num }}{{ ln.unit_code }}{{ ", " if not loop.last }}{% endfor %}{% if po.lines | length > 2 %} 외 {{ po.lines | length - 2 }}{% endif %}</td>
+          <td>{{ po_status(po.status, rules) }}</td>
+          <td class="nowrap">{{ attention_chips(flags[po.id], attention) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "확인할 발주가 없어요" if view == "attention" and not q else "찾는 발주가 없어요" }}</p>
+      {% if view == "attention" %}<p class="text-sub">발주 전 초안, 회신 기한이 지난 발주, 조정·거절 요청이 여기에 모여요.</p>{% endif %}</div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

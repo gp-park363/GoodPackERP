@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ orders | length | num }}건</span>{% endblock %}
 {% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/orders/new">새 수주</a>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">납기 순이에요. 확정하면 같은 합판 구성 라인끼리 Job이 만들어져요 (M3).</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">납기 순이에요. 확정하면 같은 합판 구성 라인끼리 Job이 생기고, 자재 발주서 초안이 만들어져요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/sales/orders" hx-target="#results"

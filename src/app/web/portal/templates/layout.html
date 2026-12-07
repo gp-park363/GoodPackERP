@@ -5,13 +5,17 @@
 <header class="portal-top">
   <div class="row gap-8">
     <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="96" height="30">
-    <h1 class="page-title">{{ page_title }}</h1>
+    {% if auth %}<nav class="portal-nav" aria-label="포털 메뉴">
+      <a href="/"{% if nav == "today" %} aria-current="page"{% endif %}>오늘 할 일</a>
+      <a href="/po"{% if nav == "po" %} aria-current="page"{% endif %}>발주</a>
+    </nav>{% endif %}
   </div>
   {% if auth %}
   <form method="post" action="/logout"><button class="btn btn-secondary btn-s" type="submit">로그아웃</button></form>
   {% endif %}
 </header>
 <main id="content" class="portal-content">
+  <h1 class="page-title">{{ page_title }}</h1>
   {% block content %}{% endblock %}
 </main>
 {% endblock %}

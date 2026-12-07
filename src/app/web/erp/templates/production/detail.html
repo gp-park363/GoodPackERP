@@ -1,0 +1,107 @@
+{% extends "layout.html" %}
+{% block page_status %}{% from "purchase/_macros.html" import job_status %}{{ job_status(job.status, rules) }}{% if risk %} <span class="chip chip-{{ risk_labels[risk][1] }}">{{ risk_labels[risk][0] }}</span>{% endif %}{% endblock %}
+{% block page_desc %}
+<p class="page-desc">
+  <span>수주 <a href="/sales/orders/{{ job.order.id }}?tab=jobs">{{ job.order.code }}</a></span>
+  <span>고객 {{ job.order.customer.code }} {{ job.order.customer.name }}</span>
+  <span>합판 구성 <a href="/masterdata/layouts/{{ job.layout.id }}">{{ job.layout.code }}</a> {{ job.layout.name }}</span>
+</p>
+{% endblock %}
+{% block content %}
+{% from "purchase/_macros.html" import line_status %}
+<section class="card">
+  <div class="stats">
+    <div><p class="stat-label">투입 시트</p><p class="stat">{{ job.input_sheets | num }}<span class="stat-unit">매 (여분 {{ job.spare_sheets }})</span></p></div>
+    <div><p class="stat-label">계획 판 수</p><p class="stat">{{ job.plates }}<span class="stat-unit">판</span></p></div>
+    <div><p class="stat-label">납기</p><p class="stat">{{ job.due_date.strftime("%m/%d") if job.due_date else "-" }}</p></div>
+    <div><p class="stat-label">편성 가능일</p><p class="stat">{{ job.ready_date.strftime("%m/%d") if job.ready_date else "확약 대기" }}</p></div>
+    <div><p class="stat-label">예상 완료</p><p class="stat{% if risk == 'late' %} text-danger{% endif %}">{{ job.expected_done.strftime("%m/%d") if job.expected_done else "-" }}</p></div>
+  </div>
+  {% if risk == "late" %}
+  <div class="notice notice-error mt-16" role="alert">예상 완료일이 납기보다 {{ (job.expected_done - job.due_date).days }}일 늦어요. 자재 일정을 당기거나 고객과 납기를 협의해 주세요.</div>
+  {% elif risk == "waiting" %}
+  <div class="notice notice-warn mt-16">시트 자재 확약이 아직 없어 편성 가능일을 계산하지 못했어요. 공급사 회신을 기다리는 중이에요.</div>
+  {% endif %}
+  <table class="table mt-16">
+    <thead><tr><th>품목</th><th>구분</th><th class="num">UP</th><th class="num">필요 수량</th><th class="num">예상 생산</th><th class="num">초과</th><th>디자인</th></tr></thead>
+    <tbody>
+    {% for ji in job.items %}
+      <tr>
+        <td><span class="text-code">{{ ji.item.code }}</span> {{ ji.item.name }}</td>
+        <td>{{ sales_rules.DEMAND_KIND[ji.demand_kind] }}</td>
+        <td class="num">{{ ji.up }}</td>
+        <td class="num">{{ ji.required_qty | int | num }}</td>
+        <td class="num">{{ ji.expected_qty | int | num }}</td>
+        <td class="num">{{ ji.overrun_qty | int | num }}</td>
+        <td>{% if ji.design %}<a href="/sales/designs/{{ ji.design.id }}">{{ ji.design.code }}</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2 class="card-title">준비 작업</h2>
+  {% if job.prep_tasks %}
+  <table class="table mt-16">
+    <thead><tr><th>작업</th><th>사유</th><th>상태</th><th>메모</th>{% if can_prep %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for t in job.prep_tasks %}
+      <tr>
+        <td><span class="text-code">{{ t.task_code }}</span> {{ sales_rules.PREP_TASKS[t.task_code] }}</td>
+        <td class="text-sub">{{ t.reason or "" }}</td>
+        <td><span class="chip chip-{{ {'open': 'grey', 'working': 'blue', 'done': 'green', 'skipped': 'grey'}[t.status] }}">{{ rules.PREP_STATUS[t.status] }}</span></td>
+        <td class="text-sub">{{ t.note or "" }}{% if t.done_at %} · {{ t.done_at | dt }}{% endif %}</td>
+        {% if can_prep %}<td>
+          <form class="row gap-8" method="post" action="/production/jobs/{{ job.id }}/prep/{{ t.id }}">
+            <input class="input" name="note" placeholder="메모 (생략이면 사유)" aria-label="메모" style="width:12rem">
+            {% if t.status == "open" %}<button class="btn btn-secondary btn-s" name="status" value="working" type="submit">시작</button>{% endif %}
+            {% if t.status in ("open", "working") %}<button class="btn btn-primary btn-s" name="status" value="done" type="submit">완료</button>
+            <button class="btn btn-secondary btn-s" name="status" value="skipped" type="submit">생략</button>{% endif %}
+            {% if t.status in ("done", "skipped") %}<button class="btn btn-secondary btn-s" name="status" value="open" type="submit">되돌리기</button>{% endif %}
+          </form>
+        </td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-sub mt-16">필요한 준비 작업이 없어요 (판배열·목형·판을 그대로 써요).</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">자재 소요 (MRP)</h2>
+  <table class="table mt-16">
+    <thead><tr><th>구분</th><th>자재</th><th class="num">총소요</th><th class="num">재고 충당</th><th class="num">순소요</th><th>필요일</th><th>조치</th><th>발주·확약</th></tr></thead>
+    <tbody>
+    {% for r in reqs %}
+      {% set pl = po_lines.get(r.id) %}
+      <tr>
+        <td>{{ mat_rules.REQ_KIND[r.kind] }}</td>
+        <td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td>
+        <td class="num">{{ r.gross_qty | int | num }}{{ r.unit_code }}</td>
+        <td class="num">{{ r.allocated_qty | int | num }}</td>
+        <td class="num">{{ r.net_qty | int | num }}</td>
+        <td class="nowrap">{{ r.need_date or "" }}</td>
+        <td>{{ mat_rules.REQ_ACTION[r.action] }}</td>
+        <td>{% if pl %}{% if can_purchase %}<a class="text-code" href="/purchase/orders/{{ pl.po_id }}">발주서</a> {% endif %}{{ line_status(pl.status, mat_rules) }}
+          {% for d in pl.deliveries %}<span class="text-sub nowrap"> {{ d.qty | int | num }}·{{ d.confirmed_date.strftime("%m/%d") }}</span>{% endfor %}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2 class="card-title">확정 라우팅 (Split 전)</h2>
+  <table class="table table-compact mt-16">
+    <thead><tr><th>순서</th><th>공정</th><th>세부</th><th>구분</th></tr></thead>
+    <tbody>
+    {% for r in job.routing %}
+      <tr><td>{{ r.seq }}</td><td><span class="text-code">{{ r.process_code }}</span> {{ r.process.name }}</td><td>{{ r.detail.name if r.detail else "" }}</td><td>{% if r.is_outsourced %}외주{% if r.partner %} · {{ r.partner.name }}{% endif %}{% else %}사내{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,349 @@
+"""발주·입고 화면 (설계서 14.3·14.5·17.5).
+
+발주 목록은 '확인할 것'이 먼저: 작성(발주 전) · 회신 기한 초과 · 조정 요청/거절.
+공급사 회신은 포털이 기본이고, 전화·메일로 받으면 여기서 대리 입력한다 (대리 표시가 남는다).
+"""
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.core import audit, clock
+from app.core.auth.models import AppUser
+from app.core.auth.permissions import DATA_PRICE
+from app.core.auth.service import AuthInfo
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata.models import Location, Partner
+from app.domain.material import permissions as perm
+from app.domain.material import rules
+from app.domain.material import service as mat
+from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine
+from app.domain.production import rules as job_rules
+from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
+from app.web.erp.templating import templates
+from app.web.shared.auth import current_auth
+from app.web.shared.deps import DB
+from app.web.shared.templating import render
+
+router = APIRouter(prefix="/purchase")
+
+VIEWS = {"attention": "확인할 것", "open": "진행 중", "all": "전체"}
+
+
+def _po(db: Session, po_id: int) -> PurchaseOrder:
+    return mat.get_po(db, po_id)
+
+
+def _dec(v: Any, label: str) -> Decimal | None:
+    s = str(v or "").replace(",", "").strip()
+    if not s:
+        return None
+    try:
+        return Decimal(s)
+    except InvalidOperation:
+        raise BusinessError(f"{label}은(는) 숫자로 넣어 주세요.") from None
+
+
+def _date(v: Any, label: str) -> date | None:
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        raise BusinessError(f"{label} 형식이 맞지 않아요 (예: 2026-12-20).") from None
+
+
+def _method(data: dict[str, Any]) -> str:
+    m = str(data.get("method") or "")
+    return m if m in rules.REPLY_METHOD else "phone"
+
+
+def attention(db: Session, po: PurchaseOrder, now: Any = None) -> list[str]:
+    """목록 강조: 작성(발주 전) · 회신 기한 초과 · 구매 담당 확인 필요."""
+    now = now or clock.now()
+    out = []
+    if po.status == "draft":
+        out.append("draft")
+    if po.status == "sent":
+        waiting = any(ln.status in rules.WAITING_REPLY for ln in po.lines)
+        if waiting and po.reply_due_at and po.reply_due_at < now:
+            out.append("overdue")
+        elif waiting:
+            out.append("waiting")
+        if any(ln.status in rules.NEEDS_BUYER for ln in po.lines):
+            out.append("buyer")
+    return out
+
+
+ATTENTION = {
+    "draft": ("발주 전", "blue"),
+    "overdue": ("회신 기한 초과", "red"),
+    "waiting": ("회신 대기", "yellow"),
+    "buyer": ("조정·거절 확인", "orange"),
+}
+
+
+@router.get("/orders")
+def list_pos(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    view: str = "attention",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    view = view if view in VIEWS else "attention"
+    stmt = select(PurchaseOrder).join(Partner)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(PurchaseOrder.code.ilike(like), Partner.name.ilike(like), Partner.code.ilike(like))
+        )
+    if view != "all":
+        stmt = stmt.where(PurchaseOrder.status.in_(("draft", "sent")))
+    pos = list(db.scalars(stmt.order_by(PurchaseOrder.id.desc()).limit(300)).unique())
+    now = clock.now()
+    flags = {po.id: attention(db, po, now) for po in pos}
+    if view == "attention":
+        pos = [po for po in pos if set(flags[po.id]) & {"draft", "overdue", "buyer"}]
+    order = {"overdue": 0, "buyer": 1, "draft": 2, "waiting": 3}
+    pos.sort(key=lambda p: min((order[f] for f in flags[p.id]), default=9))
+    return render(
+        templates,
+        request,
+        "purchase/list.html",
+        {
+            "page_title": "발주",
+            "pos": pos,
+            "flags": flags,
+            "attention": ATTENTION,
+            "q": q or "",
+            "view": view,
+            "views": VIEWS,
+            "rules": rules,
+            "can_price": auth.can(DATA_PRICE),
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
+
+
+def _detail(request: Request, db: Session, po: PurchaseOrder, auth: AuthInfo) -> Response:
+    users = {r.user_id for ln in po.lines for r in ln.replies if r.user_id}  # 회신자 이름
+    names = (
+        dict(db.execute(select(AppUser.id, AppUser.name).where(AppUser.id.in_(users))).all())
+        if users
+        else {}
+    )
+    jobs = {ln.id: mat.jobs_of_line(db, ln.id) for ln in po.lines}  # 이 발주를 기다리는 Job
+    return render(
+        templates,
+        request,
+        "purchase/detail.html",
+        {
+            "page_title": po.code,
+            "po": po,
+            "flags": attention(db, po),
+            "attention": ATTENTION,
+            "rules": rules,
+            "job_rules": job_rules,
+            "names": names,
+            "jobs": jobs,
+            "today": clock.today(),
+            "can_edit": auth.can(perm.ORDER_EDIT),
+            "can_price": auth.can(DATA_PRICE),
+            "logs": list(
+                db.scalars(
+                    select(audit.AuditLog)
+                    .where(
+                        audit.AuditLog.entity == "purchase_order", audit.AuditLog.entity_id == po.id
+                    )
+                    .order_by(audit.AuditLog.id.desc())
+                    .limit(50)
+                )
+            ),
+        },
+    )
+
+
+@router.get("/orders/{po_id}")
+def po_detail(
+    request: Request, po_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    return _detail(request, db, _po(db, po_id), auth)
+
+
+@router.post("/orders/{po_id}/send")
+def send(po_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.ORDER_EDIT)
+    mat.send_po(db, _po(db, po_id))
+    return flash_redirect(f"/purchase/orders/{po_id}", "po_sent")
+
+
+@router.post("/orders/{po_id}/cancel")
+def cancel(
+    po_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ORDER_EDIT)
+    mat.cancel_po(db, _po(db, po_id), data.get("reason") or None)
+    return flash_redirect(f"/purchase/orders/{po_id}", "cancelled")
+
+
+@router.post("/orders/{po_id}/lines/{line_id}")
+def edit_line(
+    po_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """발주 전(작성) 수량·단가·요청 입고일 고치기."""
+    require_perm(auth, perm.ORDER_EDIT)
+    po = _po(db, po_id)
+    mat.update_po_line(
+        db,
+        po,
+        mat.get_line(po, line_id),
+        {
+            "qty": _dec(data.get("qty"), "수량"),
+            "unit_price": _dec(data.get("unit_price"), "단가") if auth.can(DATA_PRICE) else None,
+            "required_date": _date(data.get("required_date"), "요청 입고일"),
+        },
+    )
+    return flash_redirect(f"/purchase/orders/{po_id}", "saved")
+
+
+@router.post("/orders/{po_id}/lines/{line_id}/reply")
+def proxy_reply(
+    po_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """전화·메일로 받은 회신을 대신 넣는다 (17.1 대리 입력)."""
+    require_perm(auth, perm.ORDER_EDIT)
+    po = _po(db, po_id)
+    line = mat.get_line(po, line_id)
+    method = _method(data)
+    actor = mat.Actor(auth.user_id, method=method, is_proxy=True)
+    kind = data.get("kind")
+    reason = (data.get("reason") or "").strip() or None
+    if kind == "accept":
+        mat.accept(db, po, line, mat.parse_schedule(data), actor)
+    elif kind == "adjust":
+        mat.request_adjust(
+            db,
+            po,
+            line,
+            actor,
+            qty=_dec(data.get("adjust_qty"), "수량"),
+            on=_date(data.get("adjust_date"), "날짜"),
+            reason=reason,
+        )
+    elif kind == "reject":
+        mat.reject(db, po, line, actor, reason)
+    else:
+        raise BusinessError("회신 종류를 골라 주세요.")
+    return flash_redirect(f"/purchase/orders/{po_id}", "replied")
+
+
+@router.post("/orders/{po_id}/lines/{line_id}/approve")
+def approve(po_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.ORDER_EDIT)
+    po = _po(db, po_id)
+    mat.approve_adjust(db, po, mat.get_line(po, line_id), auth.user_id)
+    return flash_redirect(f"/purchase/orders/{po_id}", "adjust_approved")
+
+
+@router.post("/orders/{po_id}/deliveries/{delivery_id}/change")
+def change(
+    po_id: int,
+    delivery_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ORDER_EDIT)
+    po = _po(db, po_id)
+    d = db.get(Delivery, delivery_id)
+    line = db.get(PurchaseOrderLine, d.line_id) if d else None
+    if d is None or line is None or line.po_id != po.id:
+        raise NotFoundError("납품 일정을 찾을 수 없어요.")
+    new = _date(data.get("new_date"), "새 날짜")
+    if new is None:
+        raise BusinessError("새 날짜를 넣어 주세요.")
+    method = _method(data)
+    late = mat.change_schedule(
+        db,
+        po,
+        line,
+        d,
+        new,
+        (data.get("reason") or "").strip() or None,
+        mat.Actor(auth.user_id, method=method, is_proxy=True),
+    )
+    return flash_redirect(f"/purchase/orders/{po_id}", "schedule_late" if late else "saved")
+
+
+# ================================================================ 입고
+
+
+@router.get("/receiving")
+def receiving(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.VIEW)
+    rows = []
+    for d in mat.expected_receipts(db):
+        line = db.get(PurchaseOrderLine, d.line_id)
+        assert line is not None
+        po = db.get(PurchaseOrder, line.po_id)
+        rows.append((d, line, po))
+    locations = list(db.scalars(select(Location).where(Location.is_active.is_(True))))
+    return render(
+        templates,
+        request,
+        "purchase/receiving.html",
+        {
+            "page_title": "입고",
+            "rows": rows,
+            "rules": rules,
+            "locations": locations,
+            "today": clock.today(),
+            "can_receive": auth.can(perm.RECEIVE),
+            "lots": mat.recent_lots(db),
+        },
+    )
+
+
+@router.post("/receiving/{delivery_id}")
+def receive(
+    delivery_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.RECEIVE)
+    d = db.get(Delivery, delivery_id)
+    if d is None:
+        raise NotFoundError("납품 일정을 찾을 수 없어요.")
+    qty = _dec(data.get("qty"), "입고 수량")
+    if qty is None:
+        raise BusinessError("입고 수량을 넣어 주세요.")
+    loc = str(data.get("location_id") or "")
+    mat.receive(
+        db,
+        d,
+        qty,
+        int(loc) if loc.isdigit() else None,
+        _date(data.get("received_on"), "입고일"),
+    )
+    return flash_redirect("/purchase/receiving", "received")

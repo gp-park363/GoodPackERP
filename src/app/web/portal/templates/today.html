@@ -1,11 +1,30 @@
 {% extends "layout.html" %}
 {% block content %}
-{% if tasks %}
-  <ul class="list">
-  {% for t in tasks %}
-    <li class="list-row"><div><p class="list-title">{{ t.title }}</p><p class="text-sub">{{ t.sub }}</p></div><span class="list-value">{{ t.value }}</span></li>
-  {% endfor %}
-  </ul>
+{% if t and (t.to_reply or t.to_ship) %}
+  {% if t.to_reply %}
+  <section class="card">
+    <h2 class="card-title">회신할 발주 {{ t.to_reply | length }}건</h2>
+    <ul class="list">
+    {% for ln in t.to_reply %}
+      <li class="list-row"><a href="/po/{{ ln.po_id }}"><div><p class="list-title">{{ ln.item.name }} {{ ln.qty | int | num }}{{ ln.unit_code }}</p>
+        <p class="text-sub">요청 입고일 {{ ln.required_date or "-" }}</p></div></a>
+        <span class="chip chip-{{ 'yellow' if ln.status == 'received' else 'blue' }}">{{ "회신 대기" if ln.status == "received" else "새 발주" }}</span></li>
+    {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% if t.to_ship %}
+  <section class="card">
+    <h2 class="card-title">7일 안 출하할 납품 {{ t.to_ship | length }}건</h2>
+    <ul class="list">
+    {% for ln, d in t.to_ship %}
+      <li class="list-row"><a href="/po/{{ ln.po_id }}"><div><p class="list-title">{{ ln.item.name }} {{ d.seq }}차 {{ d.qty | int | num }}{{ ln.unit_code }}</p>
+        <p class="text-sub">확약 입고일 {{ d.confirmed_date }}</p></div></a>
+        <span class="list-value">{{ d.confirmed_date.strftime("%m/%d") }}</span></li>
+    {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 {% else %}
   <div class="empty-state">
     <p class="empty-title">오늘 할 일이 없어요</p>

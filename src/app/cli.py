@@ -34,6 +34,16 @@ def _create_user(args: argparse.Namespace) -> None:
         sys.exit("비밀번호가 서로 달라요.")
     try:
         with SessionLocal.begin() as db:
+            if args.partner:
+                from sqlalchemy import select
+
+                import app.core.models  # noqa: F401
+                from app.domain.masterdata.models import Partner
+
+                p = db.scalar(select(Partner).where(Partner.code == args.partner))
+                if p is None:
+                    sys.exit(f"협력사 {args.partner}이(가) 없어요.")
+                args.partner_id = p.id
             user = create_user(
                 db,
                 args.login,
@@ -52,12 +62,14 @@ def _seed_demo() -> None:
     import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
     from app.core.db import SessionLocal
     from app.domain.masterdata.demo import seed_demo
+    from app.domain.production.demo import seed_production_demo
     from app.domain.sales.demo import seed_sales_demo
 
     with SessionLocal.begin() as db:  # 작업자 = system
         log = seed_demo(db)
         log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·수주가 없으면 넣는다
-    print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 0105, 견적).")
+        log += seed_production_demo(db)  # 수주 확정 → Job·발주 (M3)
+    print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 0105, 견적, Job).")
 
 
 def main() -> None:
@@ -71,9 +83,10 @@ def main() -> None:
     cu.add_argument("name")
     cu.add_argument("--role", action="append", default=[], help="역할 코드 (여러 번 가능)")
     cu.add_argument("--partner-id", type=int, help="협력사 사용자면 협력사 ID")
+    cu.add_argument("--partner", help="협력사 사용자면 협력사 코드 (예: V0004)")
     cu.add_argument("--password", help="생략하면 입력을 받는다 (스크립트용)")
 
-    sub.add_parser("seed-demo", help="설계서 예시 기준정보·견적·수주 넣기")
+    sub.add_parser("seed-demo", help="설계서 예시 기준정보·견적·수주·Job·발주 넣기")
 
     args = parser.parse_args()
     cmd = args.cmd or "erp"  # 인자 없이 실행하면 내부 ERP

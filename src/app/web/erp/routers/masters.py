@@ -31,17 +31,11 @@ from app.web.erp.masters.engine import (
 from app.web.erp.masters.specs import SPECS
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
-from app.web.shared.deps import DB
+from app.web.shared.deps import DB, form_dict
 from app.web.shared.templating import render
 
 router = APIRouter(prefix="/masterdata")
 PAGE_SIZE = 50
-
-
-async def form_dict(request: Request) -> dict[str, Any]:
-    """폼 값을 dict로 (동기 라우터에서 쓰려고 의존성으로 읽는다)."""
-    form = await request.form()
-    return {k: v for k, v in form.multi_items() if not hasattr(v, "read")}
 
 
 def get_spec(key: str) -> MasterSpec:

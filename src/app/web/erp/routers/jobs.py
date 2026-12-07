@@ -1,0 +1,142 @@
+"""Job 화면 (설계서 7.4·10.1·14.4).
+
+Job은 수주 확정 시 생긴다. 여기서는 준비 작업(판배열·목형·판 제작)을 처리하고,
+자재 확약으로 계산된 편성 가능일·예상 완료일과 납기 위험을 본다.
+"""
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.core import clock
+from app.core.auth.service import AuthInfo
+from app.core.errors import NotFoundError
+from app.domain.material import rules as mat_rules
+from app.domain.material import service as mat
+from app.domain.material.models import PurchaseOrderLine
+from app.domain.production import permissions as perm
+from app.domain.production import rules
+from app.domain.production import service as prod
+from app.domain.production.models import Job, PrepTask
+from app.domain.sales import rules as sales_rules
+from app.domain.sales.models import SalesOrder
+from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
+from app.web.erp.templating import templates
+from app.web.shared.auth import current_auth
+from app.web.shared.deps import DB
+from app.web.shared.templating import render
+
+router = APIRouter(prefix="/production/jobs")
+
+VIEWS = {"open": "진행 중", "risk": "납기 위험", "waiting": "자재 확약 대기", "all": "전체"}
+
+
+def _job(db: Session, job_id: int) -> Job:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise NotFoundError("Job을 찾을 수 없어요.")
+    return job
+
+
+def job_risk(job: Job) -> str | None:
+    """'late' 예상 완료 > 납기, 'waiting' 자재 확약 대기(편성 가능일 계산 불가)."""
+    if job.status in ("split", "closed"):
+        return None
+    if job.ready_date is None:
+        return "waiting"
+    if job.expected_done and job.due_date and job.expected_done > job.due_date:
+        return "late"
+    return None
+
+
+RISK = {"late": ("납기 위험", "red"), "waiting": ("자재 확약 대기", "yellow")}
+
+
+@router.get("")
+def list_jobs(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    view: str = "open",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.JOB_VIEW)
+    view = view if view in VIEWS else "open"
+    stmt = select(Job).join(SalesOrder)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Job.code.ilike(like), SalesOrder.customer_po.ilike(like)))
+    if view != "all":
+        stmt = stmt.where(Job.status.notin_(("split", "closed")))
+    jobs = list(db.scalars(stmt.order_by(Job.due_date.nulls_last(), Job.code).limit(300)).unique())
+    risks = {j.id: job_risk(j) for j in jobs}
+    if view == "risk":
+        jobs = [j for j in jobs if risks[j.id] == "late"]
+    elif view == "waiting":
+        jobs = [j for j in jobs if risks[j.id] == "waiting"]
+    return render(
+        templates,
+        request,
+        "production/list.html",
+        {
+            "page_title": "Job",
+            "jobs": jobs,
+            "risks": risks,
+            "risk_labels": RISK,
+            "q": q or "",
+            "view": view,
+            "views": VIEWS,
+            "rules": rules,
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
+
+
+@router.get("/{job_id}")
+def job_detail(
+    request: Request, job_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.JOB_VIEW)
+    job = _job(db, job_id)
+    reqs = mat.requirements(db, job_id=job.id)
+    po_lines = {r.id: db.get(PurchaseOrderLine, r.po_line_id) for r in reqs if r.po_line_id}
+    return render(
+        templates,
+        request,
+        "production/detail.html",
+        {
+            "page_title": job.code,
+            "job": job,
+            "rules": rules,
+            "mat_rules": mat_rules,
+            "sales_rules": sales_rules,
+            "risk": job_risk(job),
+            "risk_labels": RISK,
+            "reqs": reqs,
+            "po_lines": po_lines,
+            "today": clock.today(),
+            "can_prep": auth.can(perm.PREP_EDIT),
+            "can_purchase": auth.can("purchase.view"),
+        },
+    )
+
+
+@router.post("/{job_id}/prep/{task_id}")
+def prep_status(
+    job_id: int,
+    task_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.PREP_EDIT)
+    task = db.get(PrepTask, task_id)
+    if task is None or task.job_id != job_id:
+        raise NotFoundError("준비 작업을 찾을 수 없어요.")
+    prod.set_prep_status(
+        db, task, str(data.get("status") or ""), (data.get("note") or "").strip() or None
+    )
+    return flash_redirect(f"/production/jobs/{job_id}", "saved")

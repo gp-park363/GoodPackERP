@@ -111,7 +111,9 @@
 <section class="card">
   <div class="between">
     <h2 class="card-title">Job {{ "%02d" | format(j.no) }} · <a href="/masterdata/layouts/{{ j.layout.id }}">{{ j.layout.code }}</a> {{ j.layout.name }}</h2>
-    <span class="text-sub">{{ "확정되면 이 Job이 생겨요 (M3)" if o.status == "draft" else "M3에서 Job으로 이어 받아요" }}</span>
+    {% set real = jobs.get(j.layout.id) %}
+    {% if real %}{% from "purchase/_macros.html" import job_status %}<span class="row gap-8"><a class="text-code" href="/production/jobs/{{ real.id }}">{{ real.code }}</a> {{ job_status(real.status, job_rules) }}{% if real.ready_date %}<span class="text-sub">편성 가능 {{ real.ready_date.strftime("%m/%d") }}</span>{% endif %}</span>
+    {% else %}<span class="text-sub">{{ "확정되면 이 Job이 생겨요" if o.status == "draft" else "" }}</span>{% endif %}
   </div>
   <div class="stats mt-16">
     <div><p class="stat-label">투입 시트</p><p class="stat">{{ j.input_sheets | num }}<span class="stat-unit">매 (여분 {{ j.spare_sheets }})</span></p></div>
@@ -147,7 +149,7 @@
 {% if chk.buy_lines %}
 <section class="card">
   <h2 class="card-title">구매로 조달하는 속지</h2>
-  <ul>{% for ln in chk.buy_lines %}<li><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }} {{ ln.qty | num }}EA — 발주는 M3(MRP)에서</li>{% endfor %}</ul>
+  <ul>{% for ln in chk.buy_lines %}<li><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }} {{ ln.qty | num }}EA — 발주는 MRP가 만들어요</li>{% endfor %}</ul>
 </section>
 {% endif %}
 

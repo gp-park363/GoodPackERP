@@ -1,0 +1,761 @@
+"""MRP·발주·회신·입고·편성 가능일 (설계서 14장, 17.3·17.5, 개발 계획 M3).
+
+- 소요량은 수주 확정(Job 생성) 시점에 확정한다 (14.1). 가소요(선발주)는 두지 않는다.
+- 회신·확약·일정 변경·출하 통지는 포털(공급사)과 내부 대리 입력이 같은 함수를 쓴다.
+  포털에서 부를 때는 partner_id로 범위를 강제한다 (다른 협력사 거래는 '없음'으로 보인다).
+- 날짜(확약 입고일)는 공급사 입력 즉시 반영하고 이력과 알림을 남긴다.
+  조정·거절은 구매 담당이 확인한다 (17.5).
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.calc import ceil_int
+from app.core import audit, clock, notify, numbering, setting
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata.models import BomLine, Item, MaterialPrice, ProcessMaterial
+from app.domain.material import rules
+from app.domain.material.models import (
+    Delivery,
+    PoReply,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Requirement,
+    StockLot,
+)
+from app.domain.production.models import Job
+from app.domain.sales.models import SalesOrder
+
+ZERO = Decimal(0)
+
+
+@dataclass(frozen=True)
+class Actor:
+    """회신한 사람: 포털 협력사 사용자 또는 대리 입력한 우리 담당자."""
+
+    user_id: int | None
+    partner_id: int | None = None  # 포털이면 협력사 ID (범위 강제)
+    method: str = "portal"
+    is_proxy: bool = False
+
+
+# ================================================================ 재고·단가
+
+
+def on_hand(db: Session, item_id: int) -> Decimal:
+    return db.scalar(select(func.sum(StockLot.qty)).where(StockLot.item_id == item_id)) or ZERO
+
+
+def allocated(db: Session, item_id: int) -> Decimal:
+    """다른 Job이 이미 재고로 충당한 수량 (아직 투입 전)."""
+    return (
+        db.scalar(
+            select(func.sum(Requirement.allocated_qty))
+            .outerjoin(Job, Requirement.job_id == Job.id)
+            .where(
+                Requirement.item_id == item_id,
+                (Job.status.notin_(("split", "closed"))) | (Requirement.job_id.is_(None)),
+            )
+        )
+        or ZERO
+    )
+
+
+def available(db: Session, item_id: int) -> Decimal:
+    return max(on_hand(db, item_id) - allocated(db, item_id), ZERO)
+
+
+def supplier_price(db: Session, item: Item) -> tuple[int, Decimal] | None:
+    """기본 공급사와 기준 단위당 단가 (현재 단가, J42). 원지 연 단가는 ÷ 500."""
+    p = db.scalars(
+        select(MaterialPrice)
+        .where(MaterialPrice.item_id == item.id, MaterialPrice.is_active.is_(True))
+        .order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
+    ).first()
+    if p is None:
+        return None
+    price = p.unit_price
+    if p.price_unit == "REAM" and item.base_unit == "SHT":
+        price = price / 500
+    elif p.price_unit == "M2" and item.sheet_length and item.sheet_width:
+        price = price * Decimal(item.sheet_length * item.sheet_width) / 1_000_000
+    return p.partner_id, price
+
+
+# ================================================================ MRP (14.1·14.2)
+
+
+def _req(
+    db: Session,
+    order: SalesOrder,
+    job: Job | None,
+    item: Item,
+    kind: str,
+    gross: Decimal,
+    need: date | None,
+    *,
+    action: str | None = None,
+    note: str | None = None,
+) -> Requirement:
+    alloc = ZERO if action in ("same_sheet", "make") else min(gross, available(db, item.id))
+    net = gross - alloc
+    if action is None:
+        if kind == "plate":
+            action = "refill"  # CTP 판재는 Job마다 발주하지 않고 안전재고로 보충 (14.1)
+        elif net <= 0:
+            action = "stock"
+        else:
+            action = "purchase" if supplier_price(db, item) else "none"
+    r = Requirement(
+        job_id=job.id if job else None,
+        order_id=order.id,
+        item_id=item.id,
+        kind=kind,
+        gross_qty=gross,
+        allocated_qty=alloc,
+        net_qty=net,
+        unit_code=item.base_unit,
+        need_date=need,
+        action=action,
+        note=note,
+    )
+    db.add(r)
+    return r
+
+
+def plan_materials(db: Session, order: SalesOrder, jobs: Sequence[Job]) -> list[Requirement]:
+    """수주 확정 시 소요량 계산 → 재고 충당 → 공급사별 발주서 초안."""
+    lead = setting.get(db, setting.PRODUCTION_LEAD_DAYS)
+
+    def _need_date(due: date | None) -> date | None:
+        """요청 입고일 = 납기 − 생산 리드타임 (14.3)."""
+        return due - timedelta(days=lead) if due else None
+
+    reqs: list[Requirement] = []
+    for job in jobs:
+        need = _need_date(job.due_date)
+        lay = job.layout
+        # 시트 자재 = Job 투입 시트 (합지면 원지·원단 둘 다)
+        for sheet_id in (lay.sheet_item_id, lay.liner_item_id):
+            if sheet_id:
+                sheet = db.get(Item, sheet_id)
+                assert sheet is not None
+                reqs.append(_req(db, order, job, sheet, "sheet", Decimal(job.input_sheets), need))
+        # Job 자재 = 계획 판 수 × 공정 소모량
+        if job.plates:
+            for pm in db.scalars(
+                select(ProcessMaterial).where(ProcessMaterial.process_code == "OP00")
+            ):
+                item = db.get(Item, pm.item_id)
+                assert item is not None
+                reqs.append(_req(db, order, job, item, "plate", pm.qty_per_unit * job.plates, need))
+        # 일반 자재(Job 생산 수량 기준)·부속품(수주 수량 기준): BOM 전개
+        totals: dict[tuple[int, str], Decimal] = {}
+        for ji in job.items:
+            for b in db.scalars(
+                select(BomLine).where(
+                    BomLine.parent_item_id == ji.item_id, BomLine.material_kind == "general"
+                )
+            ):
+                kind = "accessory" if b.child.category == "A" else "general"
+                base = ji.required_qty if kind == "accessory" else ji.expected_qty
+                key = (b.child_item_id, kind)
+                totals[key] = totals.get(key, ZERO) + b.qty * base
+        for (item_id, kind), qty in totals.items():
+            item = db.get(Item, item_id)
+            assert item is not None
+            reqs.append(_req(db, order, job, item, kind, qty, need))
+    # 구성품(속지): 같은 판은 Job이 만든다. 구매·별도 생산만 여기서 (14.2 ①→③)
+    due = min((j.due_date for j in jobs if j.due_date), default=order.due_date)
+    for ln in order.lines:
+        if ln.demand_kind != "bom" or ln.status == "cancelled" or ln.supply == "same_sheet":
+            continue
+        if ln.supply == "make":
+            note = "별도 Job (보완 단계)"
+            need = _need_date(due)
+            reqs.append(
+                _req(db, order, None, ln.item, "component", ln.qty, need, action="make", note=note)
+            )
+        else:
+            reqs.append(_req(db, order, None, ln.item, "component", ln.qty, _need_date(due)))
+    db.flush()
+    draft_purchase_orders(db, reqs)
+    return reqs
+
+
+def draft_purchase_orders(db: Session, reqs: Iterable[Requirement]) -> list[PurchaseOrder]:
+    """순소요를 공급사별로 묶어 발주서 초안 (구매 담당이 확인 후 발주)."""
+    by_partner: dict[int, list[tuple[Requirement, Decimal]]] = {}
+    for r in reqs:
+        if r.action != "purchase" or r.net_qty <= 0:
+            continue
+        sp = supplier_price(db, r.item)
+        if sp is None:
+            continue
+        by_partner.setdefault(sp[0], []).append((r, sp[1]))
+    pos: list[PurchaseOrder] = []
+    for partner_id, rows in by_partner.items():
+        po = PurchaseOrder(
+            code=numbering.next_number(db, "purchase_order"),
+            partner_id=partner_id,
+            status="draft",
+            ship_to="본사 자재창고",
+        )
+        db.add(po)
+        db.flush()
+        for i, (r, price) in enumerate(rows, start=1):
+            line = PurchaseOrderLine(
+                seq=i * 10,
+                item_id=r.item_id,
+                job_id=r.job_id,
+                qty=r.net_qty,
+                unit_code=r.unit_code,
+                unit_price=price,
+                required_date=r.need_date,
+                status="draft",
+            )
+            po.lines.append(line)
+            db.flush()
+            r.po_line_id = line.id
+        audit.record(db, "create", "purchase_order", po.id, summary=f"{po.code} (MRP 초안)")
+        pos.append(po)
+    return pos
+
+
+# ================================================================ 발주 (14.3)
+
+
+def reply_deadline(db: Session, sent: datetime) -> datetime:
+    """회신 기한 = 발주일 + N일의 마감 시각 (미결 14, 기본 당일 18:00)."""
+    days = setting.get(db, setting.REPLY_DEADLINE_DAYS)
+    cutoff = time.fromisoformat(setting.get(db, setting.REPLY_CUTOFF_TIME))
+    local = clock.to_local(sent).date() + timedelta(days=days)
+    return datetime.combine(local, cutoff, tzinfo=clock.local_tz())
+
+
+def send_po(db: Session, po: PurchaseOrder) -> None:
+    if po.status != "draft":
+        raise BusinessError("작성 상태 발주서만 발주할 수 있어요.")
+    if not po.lines:
+        raise BusinessError("발주 품목이 없어요.")
+    po.status = "sent"
+    po.order_date = clock.today()
+    sent = clock.now()
+    po.sent_at = sent
+    due = reply_deadline(db, sent)
+    po.reply_due_at = due
+    for ln in po.lines:
+        ln.status = "ordered"
+    notify.notify(
+        db,
+        "po.new",
+        f"새 발주 {po.code}",
+        body=f"품목 {len(po.lines)}건. 회신 기한 {clock.to_local(due):%m/%d %H:%M}",
+        link=f"/po/{po.id}",
+        entity="purchase_order",
+        entity_id=po.id,
+        partner_ids=[po.partner_id],
+    )
+    audit.record(db, "send", "purchase_order", po.id, summary=po.code)
+
+
+def update_po_line(db: Session, po: PurchaseOrder, line: PurchaseOrderLine, values: dict) -> None:
+    if po.status != "draft":
+        raise BusinessError(
+            "발주한 뒤에는 수량·날짜를 바꿀 수 없어요.", "공급사 조정 요청으로 바꿔요."
+        )
+    for k in ("qty", "unit_price", "required_date", "note"):
+        if k in values and values[k] is not None:
+            setattr(line, k, values[k])
+    if line.qty <= 0:
+        raise BusinessError("수량은 0보다 커야 해요.")
+
+
+def cancel_po(db: Session, po: PurchaseOrder, reason: str | None = None) -> None:
+    if any(d.status == "received" for ln in po.lines for d in ln.deliveries):
+        raise BusinessError("입고된 발주는 취소할 수 없어요.")
+    was_sent = po.status == "sent"
+    po.status = "cancelled"
+    for ln in po.lines:
+        ln.status = "cancelled"
+    if was_sent:
+        notify.notify(
+            db,
+            "po.cancelled",
+            f"발주 취소 {po.code}",
+            body=reason,
+            link=f"/po/{po.id}",
+            entity="purchase_order",
+            entity_id=po.id,
+            partner_ids=[po.partner_id],
+        )
+    audit.record(db, "cancel", "purchase_order", po.id, summary=f"{po.code} {reason or ''}")
+
+
+def overdue(db: Session, now: datetime | None = None) -> list[PurchaseOrder]:
+    """미회신 목록: 회신 기한이 지났는데 회신 대기 라인이 남은 발주 (14.3)."""
+    now = now or clock.now()
+    return [
+        po
+        for po in db.scalars(
+            select(PurchaseOrder)
+            .where(PurchaseOrder.status == "sent", PurchaseOrder.reply_due_at < now)
+            .order_by(PurchaseOrder.reply_due_at)
+        ).unique()
+        if any(ln.status in rules.WAITING_REPLY for ln in po.lines)
+    ]
+
+
+# ================================================================ 회신·확약 (포털·대리 입력)
+
+
+def get_po(db: Session, po_id: int, partner_id: int | None = None) -> PurchaseOrder:
+    """partner_id를 주면(포털) 그 협력사의 발주한 건만. 아니면 없는 것처럼 404."""
+    po = db.get(PurchaseOrder, po_id)
+    if po is None or (
+        partner_id is not None and (po.partner_id != partner_id or po.status == "draft")
+    ):
+        raise NotFoundError("발주를 찾을 수 없어요.")
+    return po
+
+
+def get_line(po: PurchaseOrder, line_id: int) -> PurchaseOrderLine:
+    line = next((ln for ln in po.lines if ln.id == line_id), None)
+    if line is None:
+        raise NotFoundError("발주 품목을 찾을 수 없어요.")
+    return line
+
+
+def mark_viewed(db: Session, po: PurchaseOrder) -> None:
+    """포털 열람 = 수신 (17.3). 처음 한 번만."""
+    if po.viewed_at is None and po.status == "sent":
+        po.viewed_at = clock.now()
+        for ln in po.lines:
+            if ln.status == "ordered":
+                ln.status = "received"
+
+
+def parse_schedule(form: Mapping[str, Any], rows: int = 4) -> list[tuple[Decimal, date]]:
+    """화면의 납품 일정 칸(qty-1/date-1 …)을 (수량, 날짜) 목록으로. 빈 줄은 건너뛴다."""
+    out: list[tuple[Decimal, date]] = []
+    for i in range(1, rows + 1):
+        q = str(form.get(f"qty-{i}") or "").replace(",", "").strip()
+        d = str(form.get(f"date-{i}") or "").strip()
+        if not q and not d:
+            continue
+        if not (q and d):
+            raise BusinessError(f"{i}번째 일정에 수량과 날짜를 같이 넣어 주세요.")
+        try:
+            out.append((Decimal(q), date.fromisoformat(d)))
+        except ArithmeticError, ValueError:
+            raise BusinessError(f"{i}번째 일정의 수량이나 날짜 형식이 맞지 않아요.") from None
+    return out
+
+
+def _history(
+    line: PurchaseOrderLine, actor: Actor, kind: str, summary: str, reason: str | None = None
+) -> None:
+    line.replies.append(
+        PoReply(
+            at=clock.now(),
+            user_id=actor.user_id,
+            method=actor.method,
+            is_proxy=actor.is_proxy,
+            kind=kind,
+            summary=summary,
+            reason=reason,
+        )
+    )
+
+
+def _check_scope(po: PurchaseOrder, actor: Actor) -> None:
+    if actor.partner_id is not None and actor.partner_id != po.partner_id:
+        raise NotFoundError("발주를 찾을 수 없어요.")
+    if po.status != "sent":
+        raise BusinessError("발주 상태가 아니에요.")
+
+
+def _schedule_text(rows: Iterable[tuple[Decimal, date]], unit: str) -> str:
+    return ", ".join(f"{q:,f}".rstrip("0").rstrip(".") + f"{unit} {d:%m/%d}" for q, d in rows)
+
+
+def _notify_buyer(db: Session, po: PurchaseOrder, kind: str, title: str, body: str) -> None:
+    if po.created_by:
+        notify.notify(
+            db,
+            kind,
+            title,
+            body=body,
+            link=f"/purchase/orders/{po.id}",
+            entity="purchase_order",
+            entity_id=po.id,
+            user_ids=[po.created_by],
+        )
+
+
+def accept(
+    db: Session,
+    po: PurchaseOrder,
+    line: PurchaseOrderLine,
+    schedule: Sequence[tuple[Decimal, date]],
+    actor: Actor,
+) -> None:
+    """수락 + 납품 일정 확약 (분할 가능). 수량 합이 발주 수량과 같아야 한다 (다르면 조정 요청)."""
+    _check_scope(po, actor)
+    if line.status not in ("ordered", "received", "confirmed"):
+        raise BusinessError(f"'{rules.LINE_STATUS[line.status]}' 상태에서는 확약할 수 없어요.")
+    rows = [(Decimal(q), d) for q, d in schedule if q and d]
+    if not rows:
+        raise BusinessError("납품 일정을 하나 이상 넣어 주세요.")
+    if any(q <= 0 for q, _ in rows):
+        raise BusinessError("수량은 0보다 커야 해요.")
+    if sum(q for q, _ in rows) != line.qty:
+        raise BusinessError(
+            f"일정 수량 합이 발주 수량({line.qty:,f})과 달라요.".replace(".000", ""),
+            "수량을 바꾸려면 '조정 요청'으로 보내 주세요.",
+        )
+    if any(d.status != "confirmed" for d in line.deliveries):
+        raise BusinessError("출하·입고가 시작된 뒤에는 '일정 변경'으로 바꿔 주세요.")
+    line.deliveries.clear()
+    db.flush()
+    for i, (q, d) in enumerate(sorted(rows, key=lambda r: r[1]), start=1):
+        line.deliveries.append(
+            Delivery(seq=i, qty=q, confirmed_date=d, first_confirmed_date=d, status="confirmed")
+        )
+    line.status = "confirmed"
+    _history(line, actor, "accept", _schedule_text(rows, line.item.base_unit))
+    db.flush()
+    refresh_jobs_for(db, [line])
+
+
+def request_adjust(
+    db: Session,
+    po: PurchaseOrder,
+    line: PurchaseOrderLine,
+    actor: Actor,
+    *,
+    qty: Decimal | None,
+    on: date | None,
+    reason: str | None,
+) -> None:
+    _check_scope(po, actor)
+    if not reason:
+        raise BusinessError("조정 사유를 넣어 주세요.")
+    if qty is None and on is None:
+        raise BusinessError("바꿀 수량이나 날짜를 넣어 주세요.")
+    line.status = "adjust"
+    line.adjust_qty, line.adjust_date, line.adjust_reason = qty, on, reason
+    parts = ([f"수량 {qty:,f}".rstrip("0").rstrip(".")] if qty else []) + (
+        [f"날짜 {on:%m/%d}"] if on else []
+    )
+    _history(line, actor, "adjust", " · ".join(parts), reason)
+    _notify_buyer(db, po, "po.adjust", f"조정 요청 {po.code}", f"{line.item.name}: {reason}")
+
+
+def reject(
+    db: Session, po: PurchaseOrder, line: PurchaseOrderLine, actor: Actor, reason: str | None
+) -> None:
+    _check_scope(po, actor)
+    if not reason:
+        raise BusinessError("거절 사유를 넣어 주세요.")
+    if line.status not in ("ordered", "received", "adjust"):
+        raise BusinessError("확약 뒤에는 거절할 수 없어요. 일정 변경으로 알려 주세요.")
+    line.status = "rejected"
+    _history(line, actor, "reject", "거절", reason)
+    _notify_buyer(db, po, "po.reject", f"발주 거절 {po.code}", f"{line.item.name}: {reason}")
+
+
+def approve_adjust(db: Session, po: PurchaseOrder, line: PurchaseOrderLine, user_id: int | None):
+    """구매 담당이 조정 요청을 받아들인다 → 조정 수량·날짜로 확약."""
+    if line.status != "adjust":
+        raise BusinessError("조정 요청 상태가 아니에요.")
+    qty = line.adjust_qty or line.qty
+    on = line.adjust_date or line.required_date or clock.today()
+    line.qty = qty
+    line.deliveries.clear()
+    db.flush()
+    line.deliveries.append(
+        Delivery(seq=1, qty=qty, confirmed_date=on, first_confirmed_date=on, status="confirmed")
+    )
+    line.status = "confirmed"
+    line.adjust_qty = line.adjust_date = None
+    _history(
+        line,
+        Actor(user_id, method="portal"),
+        "approve_adjust",
+        _schedule_text([(qty, on)], line.item.base_unit),
+    )
+    db.flush()
+    refresh_jobs_for(db, [line])
+
+
+def change_schedule(
+    db: Session,
+    po: PurchaseOrder,
+    line: PurchaseOrderLine,
+    delivery: Delivery,
+    new_date: date,
+    reason: str | None,
+    actor: Actor,
+) -> list[str]:
+    """일정 변경: 새 날짜 + 사유(필수). 즉시 반영 → Job 편성 가능일 갱신, 영향 있으면 알림."""
+    _check_scope(po, actor)
+    if not reason:
+        raise BusinessError("일정 변경 사유를 넣어 주세요.")
+    if delivery not in line.deliveries or delivery.status == "received":
+        raise BusinessError("바꿀 수 있는 납품 일정이 아니에요.")
+    old = delivery.confirmed_date
+    delivery.confirmed_date = new_date
+    _history(line, actor, "change", f"{delivery.seq}차 {old:%m/%d} → {new_date:%m/%d}", reason)
+    db.flush()
+    affected = refresh_jobs_for(db, [line])
+    late = [
+        j.code for j in affected if j.expected_done and j.due_date and j.expected_done > j.due_date
+    ]
+    _notify_buyer(
+        db,
+        po,
+        "po.schedule_change",
+        f"납품 일정 변경 {po.code}",
+        f"{line.item.name} {old:%m/%d} → {new_date:%m/%d}: {reason}"
+        + (f" (납기 위험: {', '.join(late)})" if late else ""),
+    )
+    return late
+
+
+def ship_notice(
+    db: Session,
+    po: PurchaseOrder,
+    line: PurchaseOrderLine,
+    delivery: Delivery,
+    actor: Actor,
+    *,
+    shipped_on: date,
+    qty: Decimal,
+    vehicle: str | None = None,
+    supplier_lot: str | None = None,
+) -> None:
+    _check_scope(po, actor)
+    if delivery not in line.deliveries or delivery.status != "confirmed":
+        raise BusinessError("확약된 납품 일정에만 출하 통지를 할 수 있어요.")
+    if qty <= 0:
+        raise BusinessError("출하 수량은 0보다 커야 해요.")
+    delivery.status = "shipped"
+    delivery.shipped_on, delivery.ship_qty = shipped_on, qty
+    delivery.vehicle, delivery.supplier_lot = vehicle, supplier_lot
+    line.status = "shipped"
+    _history(
+        line,
+        actor,
+        "ship",
+        f"{delivery.seq}차 {qty:,f}".rstrip("0").rstrip(".") + f" 출하 {shipped_on:%m/%d}",
+    )
+
+
+# ================================================================ 입고 (14.5)
+
+
+def expected_receipts(db: Session) -> list[Delivery]:
+    return list(
+        db.scalars(
+            select(Delivery)
+            .join(PurchaseOrderLine)
+            .join(PurchaseOrder)
+            .where(PurchaseOrder.status == "sent", Delivery.status.in_(("confirmed", "shipped")))
+            .order_by(Delivery.confirmed_date, Delivery.id)
+        )
+    )
+
+
+def receive(
+    db: Session,
+    delivery: Delivery,
+    qty: Decimal,
+    location_id: int | None,
+    received_on: date | None = None,
+) -> StockLot:
+    """입고: 자재 Lot 생성, 라인·발주 상태 갱신, Job 편성 가능일 갱신."""
+    if delivery.status not in ("confirmed", "shipped"):
+        raise BusinessError("입고할 수 있는 납품 일정이 아니에요.")
+    if qty <= 0:
+        raise BusinessError("입고 수량은 0보다 커야 해요.")
+    line = db.get(PurchaseOrderLine, delivery.line_id)
+    assert line is not None
+    po = db.get(PurchaseOrder, line.po_id)
+    assert po is not None
+    on = received_on or clock.today()
+    delivery.status, delivery.received_qty, delivery.received_on = "received", qty, on
+    lot = StockLot(
+        lot_no=numbering.next_number(db, "lot", date=on),
+        item_id=line.item_id,
+        location_id=location_id,
+        qty=qty,
+        received_on=on,
+        delivery_id=delivery.id,
+        supplier_lot=delivery.supplier_lot,
+    )
+    db.add(lot)
+    got = sum((d.received_qty or ZERO) for d in line.deliveries)
+    line.status = "done" if got >= line.qty else "partial"
+    if all(ln.status in ("done", "cancelled", "rejected") for ln in po.lines):
+        po.status = "closed"
+    db.flush()
+    audit.record(
+        db,
+        "receive",
+        "purchase_order",
+        po.id,
+        summary=f"{po.code} {line.item.code} {qty:,f} → {lot.lot_no}",
+    )
+    refresh_jobs_for(db, [line])
+    return lot
+
+
+# ================================================================ 편성 가능일 (14.4)
+
+
+def _covered_on(r: Requirement, line: PurchaseOrderLine | None, today: date) -> date | None:
+    """Job 투입 시트를 채우는 날 (분할 납품이면 누적이 총소요에 닿는 날). 확약이 모자라면 None."""
+    if r.net_qty <= 0:
+        return today
+    if line is None or line.status in ("draft", "ordered", "received", "adjust", "rejected"):
+        return None
+    have = r.allocated_qty
+    for d in sorted(line.deliveries, key=lambda x: x.received_on or x.confirmed_date):
+        have += d.received_qty if d.status == "received" and d.received_qty else d.qty
+        if have >= r.gross_qty:
+            return d.received_on or d.confirmed_date
+    return None
+
+
+def refresh_job_dates(db: Session, job: Job) -> None:
+    """편성 가능일 = MAX(시트 자재가 채워지는 날) + 준비 여유.
+
+    예상 완료일 = 편성 가능일 + 인쇄 이후 리드타임.
+    """
+    today = clock.today()
+    dates: list[date | None] = []
+    for r in db.scalars(
+        select(Requirement).where(Requirement.job_id == job.id, Requirement.kind == "sheet")
+    ):
+        line = db.get(PurchaseOrderLine, r.po_line_id) if r.po_line_id else None
+        dates.append(_covered_on(r, line, today))
+    if not dates or any(d is None for d in dates):
+        job.ready_date = job.expected_done = None
+    else:
+        buffer = ceil_int(setting.get(db, setting.PREP_BUFFER_DAYS))
+        ready = max(d for d in dates if d) + timedelta(days=buffer)
+        job.ready_date = ready
+        job.expected_done = ready + timedelta(days=setting.get(db, setting.AFTER_PRINT_LEAD_DAYS))
+    prep_open = any(t.status in ("open", "working") for t in job.prep_tasks)
+    if job.status in ("created", "preparing", "ready"):
+        job.status = "ready" if job.ready_date and not prep_open else "preparing"
+
+
+def refresh_jobs_for(db: Session, lines: Iterable[PurchaseOrderLine]) -> list[Job]:
+    job_ids = {
+        r.job_id
+        for ln in lines
+        for r in db.scalars(select(Requirement).where(Requirement.po_line_id == ln.id))
+        if r.job_id
+    }
+    jobs = [j for j in (db.get(Job, i) for i in job_ids) if j is not None]
+    for j in jobs:
+        refresh_job_dates(db, j)
+    return jobs
+
+
+# ================================================================ 포털 오늘 할 일 (17.7)
+
+
+@dataclass
+class PortalToday:
+    to_reply: list[PurchaseOrderLine]
+    to_ship: list[tuple[PurchaseOrderLine, Delivery]]
+    pos: list[PurchaseOrder]
+
+
+def portal_pos(db: Session, partner_id: int, *, open_only: bool = False) -> list[PurchaseOrder]:
+    stmt = select(PurchaseOrder).where(
+        PurchaseOrder.partner_id == partner_id, PurchaseOrder.status != "draft"
+    )
+    if open_only:
+        stmt = stmt.where(PurchaseOrder.status == "sent")
+    return list(db.scalars(stmt.order_by(PurchaseOrder.id.desc()).limit(100)).unique())
+
+
+def portal_today(db: Session, partner_id: int, days: int = 7) -> PortalToday:
+    pos = portal_pos(db, partner_id, open_only=True)
+    horizon = clock.today() + timedelta(days=days)
+    return PortalToday(
+        to_reply=[ln for po in pos for ln in po.lines if ln.status in rules.WAITING_REPLY],
+        to_ship=[
+            (ln, d)
+            for po in pos
+            for ln in po.lines
+            for d in ln.deliveries
+            if d.status == "confirmed" and d.confirmed_date <= horizon
+        ],
+        pos=pos,
+    )
+
+
+@dataclass
+class PurchaseTodo:
+    drafts: list[PurchaseOrder]
+    overdue: list[PurchaseOrder]
+    needs_buyer: list[PurchaseOrderLine]
+
+
+def todo(db: Session, limit: int = 50) -> PurchaseTodo:
+    """구매 담당 '확인할 일': 발주 전 초안 · 회신 기한 초과 · 조정 요청/거절 (14.3·17.5)."""
+    return PurchaseTodo(
+        drafts=list(
+            db.scalars(
+                select(PurchaseOrder)
+                .where(PurchaseOrder.status == "draft")
+                .order_by(PurchaseOrder.id)
+                .limit(limit)
+            ).unique()
+        ),
+        overdue=overdue(db)[:limit],
+        needs_buyer=list(
+            db.scalars(
+                select(PurchaseOrderLine)
+                .where(PurchaseOrderLine.status.in_(rules.NEEDS_BUYER))
+                .order_by(PurchaseOrderLine.id)
+                .limit(limit)
+            ).unique()
+        ),
+    )
+
+
+def jobs_of_line(db: Session, line_id: int) -> list[Job]:
+    """이 발주 라인을 기다리는 Job (소요량 → 발주 라인 연결)."""
+    return list(
+        db.scalars(
+            select(Job)
+            .join(Requirement, Requirement.job_id == Job.id)
+            .where(Requirement.po_line_id == line_id)
+            .order_by(Job.code)
+        ).unique()
+    )
+
+
+def recent_lots(db: Session, limit: int = 30) -> list[StockLot]:
+    return list(db.scalars(select(StockLot).order_by(StockLot.id.desc()).limit(limit)))
+
+
+def requirements(db: Session, *, job_id: int | None = None, order_id: int | None = None):
+    stmt = select(Requirement)
+    if job_id is not None:
+        stmt = stmt.where(Requirement.job_id == job_id)
+    if order_id is not None:
+        stmt = stmt.where(Requirement.order_id == order_id)
+    return list(db.scalars(stmt.order_by(Requirement.kind, Requirement.id)))

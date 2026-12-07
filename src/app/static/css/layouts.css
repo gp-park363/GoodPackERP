@@ -94,6 +94,18 @@
 .layout-portal { max-width: 480px; margin: 0 auto; background: #fff; min-height: 100vh; }
 .portal-top { padding: var(--sp-24) var(--sp-20) var(--sp-16); }
 .portal-content { padding: 0 var(--sp-20) 96px; }
+.portal-content > .page-title { margin: var(--sp-8) 0 var(--sp-16); }
+.portal-nav { display: flex; gap: var(--sp-12); margin-left: var(--sp-8); }
+.portal-nav a { color: var(--grey-600); text-decoration: none; font-size: var(--fs-15); }
+.portal-nav a[aria-current="page"] { color: var(--blue-600); font-weight: var(--fw-bold); }
+.portal-content .table { font-size: var(--fs-13); }
+.portal-content .table th, .portal-content .table td { padding: var(--sp-8); }
+.portal-content .stats { grid-template-columns: repeat(2, 1fr); }
+.portal-content .list-row > a { color: inherit; text-decoration: none; flex: 1; }
+.portal-content .table .input { min-width: 0; width: 100%; padding-left: var(--sp-8); padding-right: var(--sp-8); }
+.portal-content .table td:first-child { white-space: nowrap; }
+.portal-content .card .card { padding: var(--sp-16); }
+.portal-content .card { overflow-x: auto; }
 
 /* 출력물 */
 @media print {

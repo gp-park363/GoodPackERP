@@ -85,7 +85,7 @@ def test_unconfirmed_design_blocks_order(demo: Session) -> None:
     svc.reply_proof(demo, _design(demo, "I0105005100"), "confirmed", replied_by="김담당")
     chk = svc.confirm_order(demo, o)
     assert o.status == "confirmed"
-    assert {ln.status for ln in o.lines} == {"confirmed"}
+    assert {ln.status for ln in o.lines} == {"preparing"}  # M3 훅: Job 생성 → 준비 중
     (job,) = chk.jobs
     assert job.layout.code == "L0105001201"
     assert [it.plan.up for it in job.items] == [2, 4]

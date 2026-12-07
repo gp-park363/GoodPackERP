@@ -1,0 +1,27 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+  <div class="seg" role="radiogroup" aria-label="보기">
+    <a class="btn btn-s {{ 'btn-primary' if view != 'all' else 'btn-secondary' }}" href="/po">진행 중</a>
+    <a class="btn btn-s {{ 'btn-primary' if view == 'all' else 'btn-secondary' }}" href="/po?view=all">전체</a>
+  </div>
+  {% if pos %}
+  <table class="table mt-16">
+    <thead><tr><th>발주번호</th><th>발주일</th><th>회신 기한</th><th>품목</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for po in pos %}
+      <tr>
+        <td class="text-code"><a href="/po/{{ po.id }}">{{ po.code }}</a></td>
+        <td class="nowrap">{{ po.order_date or "" }}</td>
+        <td class="nowrap">{{ po.reply_due_at | dt if po.reply_due_at else "" }}</td>
+        <td>{% for ln in po.lines %}{{ ln.item.name }} <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
+        <td>{{ rules.PO_STATUS[po.status] }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">발주가 없어요</p></div>
+  {% endif %}
+</section>
+{% endblock %}

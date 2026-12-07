@@ -13,6 +13,10 @@ from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as md_svc
 from app.domain.masterdata.models import Customer, Item, Layout, Partner
+from app.domain.material import permissions as mat_perm
+from app.domain.material import service as mat_svc
+from app.domain.production import permissions as prod_perm
+from app.domain.production import service as prod_svc
 from app.domain.sales import permissions as sales_perm
 from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Design, Quote, SalesOrder
@@ -80,6 +84,8 @@ def todo(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
             "lists": md_svc.todo_lists(db),
             "sales": sales_svc.todo(db) if auth.can(sales_perm.VIEW) else None,
             "design_alert": lambda d: sales_svc.design_alert(db, d),
+            "purchase": mat_svc.todo(db) if auth.can(mat_perm.VIEW) else None,
+            "late_jobs": prod_svc.late_jobs(db) if auth.can(prod_perm.JOB_VIEW) else [],
             "can_confirm_item": auth.can(md_perm.ITEM_CONFIRM),
             "can_confirm_layout": auth.can(md_perm.LAYOUT_CONFIRM),
             "rules": rules,
