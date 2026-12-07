@@ -1,7 +1,7 @@
 """견적 산출 (설계서 13.2).
 
     시트 수   = 올림(수량 ÷ UP ÷ 누적 수율) + 여분 시트
-    자재비    = 시트 수 × 시트 단가 × 배부 비율
+    자재비    = 시트 수 × (원지 단가 + 합지 원단 단가) × 배부 비율   ※ 원단도 원지처럼 면적 배부
     판비      = 판 수 × 판 단가 × 배부 비율                     ※ 고정비 (오프셋)
     공정비    = Σ MAX(기본비 + 단위단가 × 과금 수량, 최소정산) × (Split 전 공정이면 배부 비율)
     구성비    = 개당 구성품·부속품 원가 × 수량
@@ -48,6 +48,7 @@ class QuoteInput:
     yield_: Decimal  # 누적 수율 (Split 전 시트 공정 로스)
     spare_sheets: int
     sheet_price: Decimal  # 시트 1매 단가 (원지: 연 단가 ÷ 500, 원단: 매·㎡ 환산)
+    liner_price: Decimal = Decimal(0)  # 합지 원단 1매 단가 (합지 공정이 있을 때)
     allocation_ratio: Decimal = Decimal(1)  # 합판 시 이 품목의 배부 비율
     plates: int = 0
     plate_price: Decimal = Decimal(0)  # 판재 + 소부
@@ -91,7 +92,7 @@ def estimate(q: QuoteInput) -> QuoteResult:
         raise ValueError("배부 비율은 0 초과 1 이하여야 해요")
     sheets = required_sheets(q.qty, q.up, q.yield_) + q.spare_sheets
     ratio = q.allocation_ratio
-    material = won(sheets * q.sheet_price * ratio)
+    material = won(sheets * (q.sheet_price + q.liner_price) * ratio)
     plate = won(q.plates * q.plate_price * ratio)
     lines: list[ProcessLine] = []
     for p in q.processes:

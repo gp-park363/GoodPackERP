@@ -103,7 +103,19 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("외주 발주", "/outsource/orders", perm="outsource.view"),
                 ),
             ),
-            NavGroup("출하·원가", "truck", ready=False, milestone="01/29"),
+            NavGroup(
+                "출하·원가",
+                "truck",
+                items=(
+                    NavItem("출하 대기", "/shipping", perm="shipping.view"),
+                    NavItem("출하", "/shipping/shipments", perm="shipping.view"),
+                    NavItem("재고 조회", "/inventory", perm="shipping.view"),
+                    NavItem("Job 원가", "/costing/jobs", perm="costing.view"),
+                    NavItem("매입·외주 정산", "/costing/settlements", perm="costing.view"),
+                    NavItem("월 마감", "/costing/close", perm="costing.view"),
+                    NavItem("손익 리포트", "/costing/pnl", perm="costing.view"),
+                ),
+            ),
         ),
     ),
     NavSection(

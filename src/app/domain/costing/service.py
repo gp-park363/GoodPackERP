@@ -1,0 +1,681 @@
+"""원가·정산·월 마감 (설계서 12장·16.2, 개발 계획 M6).
+
+Job 원가는 실적(WorkResult)과 Lot 사용 이력(LotUsage)에서 그때그때 계산한다.
+
+    Split 전 공동원가 = 자재비(원지·원단·부자재) + 판비(판재 + 소부) + 사내 가공비 + 외주비
+    품목 배부액      = 공동원가 × 배부 비율 (기본 점유 면적, 미결 16)
+    완제품 개당 원가 = (배부액 + Split 후 가공·외주비 + 투입 구성품 원가) ÷ 완성 양품
+
+- 사내 가공비는 공정단가표 표준 단가 MAX(기본비 + 단가 × 투입, 최소 정산) (미결 19).
+- 외주비는 정산 금액 = 받는 쪽 확인 수량 × 단가, 최소 정산 (16.2). 아직 안 받았으면 실적 양품.
+- 손실 원가: 재소부·디자인 변경으로 버린 판(마지막이 아닌 소부 실적)은 따로 모아 공동원가에 넣는다.
+- 불량품 원가는 같은 품목의 양품이 흡수한다 (12.2).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, time
+from decimal import ROUND_HALF_UP, Decimal
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.calc import UNIT_PRICE_PLACES, WON
+from app.calc.allocation import allocate
+from app.core import audit, clock, setting
+from app.core.errors import BusinessError
+from app.domain.costing.models import (
+    CLOSE_STEPS,
+    CostSnapshot,
+    MonthClose,
+    Settlement,
+    SettlementLine,
+)
+from app.domain.masterdata.models import Item, LayoutLine, ProcessRate
+from app.domain.material import service as material
+from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine, StockLot
+from app.domain.mes import service as mes
+from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
+from app.domain.production.models import Job, JobItem, WorkOrder
+from app.domain.sales.models import QuoteTier, SalesOrder, SalesOrderLine
+from app.domain.shipping.models import Shipment, ShipmentLine, ShipmentPick
+
+ZERO = Decimal(0)
+ELEMENTS = {
+    "material": "자재비",
+    "plate": "판비",
+    "process": "사내 가공비",
+    "outsource": "외주비",
+    "loss": "손실 원가",
+    "component": "구성품·부속품",
+}
+
+
+def won(v: Decimal) -> Decimal:
+    return v.quantize(WON, rounding=ROUND_HALF_UP)
+
+
+# ================================================================ 단가
+
+
+def lot_unit_cost(db: Session, lot_id: int | None, item: Item) -> Decimal:
+    """Lot 단가: 입고 = 발주 단가, 확정된 완제품·구성품 = 원가 확정 단가, 없으면 현재 단가."""
+    if lot_id is not None:
+        lot = db.get(StockLot, lot_id)
+        if lot is not None and lot.unit_cost is not None:
+            return lot.unit_cost
+    sp = material.supplier_price(db, item)
+    return sp[1] if sp else ZERO
+
+
+def inhouse_amount(db: Session, wo: WorkOrder, qty: Decimal) -> Decimal:
+    """사내 가공비 = 공정단가표(사내 줄) MAX(기본비 + 단가 × 수량, 최소 정산) (미결 19)."""
+    rates = list(
+        db.scalars(
+            select(ProcessRate)
+            .where(
+                ProcessRate.process_code == wo.process_code,
+                ProcessRate.partner_id.is_(None),
+                ProcessRate.is_active.is_(True),
+            )
+            .order_by(ProcessRate.valid_from.desc().nulls_last(), ProcessRate.id.desc())
+        )
+    )
+    rate = next((r for r in rates if r.process_detail_id == wo.process_detail_id), None) or (
+        rates[0] if rates else None
+    )
+    if rate is None:
+        return ZERO
+    return won(max(rate.base_fee + rate.unit_price * qty, rate.min_charge))
+
+
+@dataclass
+class OsSettle:
+    os: OutsourceOrder
+    qty: Decimal  # 정산 수량
+    unit_price: Decimal
+    amount: Decimal
+    confirmed: bool  # 받는 쪽이 확인한 수량인가
+    received_at: datetime | None
+    note: str | None
+
+
+def os_settle(db: Session, os: OutsourceOrder) -> OsSettle | None:
+    """외주 정산 금액 (16.2): 받는 쪽 확인 수량 × 단가, 최소 정산. 실적 전이면 None."""
+    wo = mes.os_wo(db, os)
+    res = mes.result_of(db, wo)
+    if res is None:
+        return None
+    lot = (
+        LotMove.piece_lot_id == wo.piece_lot_id
+        if wo.piece_lot_id
+        else LotMove.piece_lot_id.is_(None)
+    )
+    mv = db.scalar(
+        select(LotMove)
+        .where(
+            LotMove.job_id == mes.job_of(db, wo).id,
+            lot,
+            LotMove.from_partner_id == os.partner_id,
+            LotMove.status.in_(("received", "diff")),
+        )
+        .order_by(LotMove.id.desc())
+    )
+    qty = mv.received_qty if mv is not None and mv.received_qty is not None else res.good_qty
+    price, amount = mes.os_price(db, wo, qty)
+    raw = price * qty
+    note = "최소 정산 적용" if amount > raw else None
+    return OsSettle(
+        os, qty, price, won(amount), mv is not None, mv.received_at if mv else None, note
+    )
+
+
+# ================================================================ Job 원가 (12.1~12.3)
+
+
+@dataclass
+class CostLine:
+    element: str
+    label: str
+    amount: Decimal
+    wo: WorkOrder | None = None
+    same_job_item: int | None = None  # 같은 Job에서 나온 구성품이면 그 품목
+
+
+@dataclass
+class ItemCost:
+    ji: JobItem
+    piece: PieceLot | None
+    weight: Decimal
+    ratio: Decimal = ZERO  # 배부 비율
+    allocated: Decimal = ZERO  # 공동원가 배부액
+    split_qty: Decimal = ZERO  # Split 양품 (배부액을 나누는 수량)
+    lines: list[CostLine] = field(default_factory=list)  # Split 후 가공·외주·구성품
+    final_qty: Decimal = ZERO  # 완성 양품
+    by_element: dict[str, Decimal] = field(default_factory=dict)  # 배부 포함 요소별
+
+    @property
+    def split_unit(self) -> Decimal:
+        return (
+            (self.allocated / self.split_qty).quantize(UNIT_PRICE_PLACES)
+            if self.split_qty
+            else ZERO
+        )
+
+    @property
+    def total(self) -> Decimal:
+        return self.allocated + sum((c.amount for c in self.lines), ZERO)
+
+    @property
+    def unit_cost(self) -> Decimal:
+        return (self.total / self.final_qty).quantize(UNIT_PRICE_PLACES) if self.final_qty else ZERO
+
+
+@dataclass
+class JobCost:
+    job: Job
+    basis: str
+    common: list[CostLine]
+    items: list[ItemCost]
+    done: bool  # 모든 개체 Lot이 끝났나 (원가 확정 가능)
+
+    @property
+    def common_total(self) -> Decimal:
+        return sum((c.amount for c in self.common), ZERO)
+
+    def element_total(self, element: str) -> Decimal:
+        return sum((c.amount for c in self.common if c.element == element), ZERO)
+
+
+def _results(db: Session, wo: WorkOrder) -> list[WorkResult]:
+    return list(
+        db.scalars(
+            select(WorkResult).where(WorkResult.work_order_id == wo.id).order_by(WorkResult.id)
+        )
+    )
+
+
+def _wo_lines(
+    db: Session, wo: WorkOrder, piece_units: dict[int, Decimal], *, post: bool
+) -> list[CostLine]:
+    """작업지시 하나의 원가 줄: 자재·구성품 사용 + 사내 가공비 또는 외주비.
+
+    마지막이 아닌 소부 실적(버린 판) = 손실.
+    """
+    out: list[CostLine] = []
+    results = _results(db, wo)
+    name = wo.process.name + (f"·{wo.detail.name}" if wo.detail else "")
+    for i, res in enumerate(results):
+        lost = wo.process_code == "OP00" and i < len(results) - 1
+        for u in db.scalars(
+            select(LotUsage).where(LotUsage.result_id == res.id, LotUsage.kind == "consume")
+        ):
+            if u.piece_lot_id is not None:
+                continue  # 개체 Lot 자신의 흐름 기록 (원가 아님)
+            same_unit = piece_units.get(u.stock_lot_id) if u.stock_lot_id else None
+            same_job = same_unit is not None
+            # 같은 Job(같은 판)에서 나온 구성품은 그 품목 배부 단가
+            unit = same_unit if same_job else lot_unit_cost(db, u.stock_lot_id, u.item)
+            amount = won(u.qty * unit)
+            if not amount:
+                continue  # 단가가 없는 자재 (잉크·접착제 등, 자재 단가에 넣으면 잡힌다)
+            if post:
+                el = "component"
+            elif wo.process_code == "OP00":
+                el = "plate"
+            else:
+                el = "material"
+            out.append(
+                CostLine(
+                    "loss" if lost else el,
+                    f"{name}: {u.item.name} {u.qty:,.0f}{u.item.base_unit}",
+                    amount,
+                    wo,
+                    u.item_id if same_job else None,
+                )
+            )
+        if wo.is_outsourced:
+            os = mes.os_of(db, wo)
+            st = os_settle(db, os) if os else None
+            amount = st.amount if st else ZERO
+            label = f"{name} 외주 {wo.partner.name if wo.partner else ''}".strip()
+            if st:
+                label += f" ({st.qty:,.0f} × {st.unit_price:,.1f}"
+                label += f", {st.note})" if st.note else ")"
+            out.append(CostLine("loss" if lost else "outsource", label, amount, wo))
+        else:
+            amount = inhouse_amount(db, wo, res.input_qty)
+            el = "plate" if wo.process_code == "OP00" else "process"
+            out.append(
+                CostLine(
+                    "loss" if lost else el,
+                    f"{name} 가공 {res.input_qty:,.0f}{wo.unit_code}",
+                    amount,
+                    wo,
+                )
+            )
+    return out
+
+
+def _weights(db: Session, job: Job, basis: str, pieces: dict[int, PieceLot]) -> list[Decimal]:
+    lines = {ln.item_id: ln for ln in db.scalars(
+        select(LayoutLine).where(LayoutLine.layout_id == job.layout_id)
+    )}  # fmt: skip
+    out = []
+    for ji in job.items:
+        p = pieces.get(ji.item_id)
+        if basis == "quantity":
+            out.append(p.good_qty if p else ji.expected_qty)
+        elif basis == "sheet":
+            out.append(Decimal(ji.up))
+        else:
+            ln = lines.get(ji.item_id)
+            out.append((ln.occupied_area or ln.piece_area * ln.up) if ln else Decimal(ji.up))
+    return out
+
+
+def job_cost(db: Session, job: Job) -> JobCost:
+    basis = str(setting.get(db, setting.ALLOCATION_BASIS))
+    pieces = {p.item_id: p for p in db.scalars(select(PieceLot).where(PieceLot.job_id == job.id))}
+    common: list[CostLine] = []
+    for wo in job.work_orders:
+        if wo.piece_lot_id is None:
+            common += _wo_lines(db, wo, {}, post=False)
+    weights = _weights(db, job, basis, pieces)
+    total = sum((c.amount for c in common), ZERO)
+    shares = allocate(total, weights) if sum(weights, ZERO) > 0 else [ZERO] * len(weights)
+    wsum = sum(weights, ZERO) or Decimal(1)
+    items = []
+    for ji, w, share in zip(job.items, weights, shares, strict=True):
+        p = pieces.get(ji.item_id)
+        ic = ItemCost(ji, p, w, (w / wsum).quantize(Decimal("0.0001")), share)
+        ic.split_qty = p.good_qty if p else ZERO
+        ic.final_qty = p.qty if p else ZERO
+        for el in ELEMENTS:  # 배부액을 요소별로도 나눠 둔다 (견적 대비 실제)
+            ic.by_element[el] = won(
+                sum((c.amount for c in common if c.element == el), ZERO) * w / wsum
+            )
+        items.append(ic)
+    # 같은 Job에서 나온 구성품 Lot(속지)의 단가 = 그 품목 배부액 ÷ Split 양품
+    piece_units: dict[int, Decimal] = {}
+    for ic in items:
+        if ic.piece is None:
+            continue
+        lot_id = db.scalar(select(StockLot.id).where(StockLot.lot_no == ic.piece.code))
+        if lot_id is not None and ic.split_qty:
+            piece_units[lot_id] = ic.split_unit
+    for ic in items:
+        if ic.piece is None:
+            continue
+        for wo in job.work_orders:
+            if wo.piece_lot_id == ic.piece.id:
+                ic.lines += _wo_lines(db, wo, piece_units, post=True)
+        for c in ic.lines:
+            ic.by_element[c.element] = ic.by_element.get(c.element, ZERO) + c.amount
+    done = bool(pieces) and all(p.status in ("stocked", "done") for p in pieces.values())
+    return JobCost(job, basis, common, items, done)
+
+
+# ================================================================ 견적 대비 실제 (12.5)
+
+
+@dataclass
+class Compare:
+    line: SalesOrderLine
+    tier: QuoteTier | None
+    item: ItemCost | None
+    quote: dict[str, Decimal]  # 수주 수량으로 환산한 견적 원가
+    actual: dict[str, Decimal]  # 완성 양품 기준이 아니라 수주 수량 기준 (개당 원가 × 수주 수량)
+
+
+COMPARE_KEYS = {
+    "material": "자재비",
+    "plate": "판비",
+    "process": "가공비 (사내+외주)",
+    "component": "구성품비",
+}
+
+
+def compare_line(db: Session, line: SalesOrderLine, cost: JobCost | None) -> Compare:
+    tier = db.get(QuoteTier, line.quote_tier_id) if line.quote_tier_id else None
+    ic = next((i for i in cost.items if i.ji.order_line_id == line.id), None) if cost else None
+    quote: dict[str, Decimal] = {}
+    if tier is not None and tier.qty:
+        f = line.qty / tier.qty
+        quote = {
+            "material": won(tier.material_cost * f),
+            "plate": won(tier.plate_cost * f),
+            "process": won(tier.process_cost * f),
+            "component": won(tier.component_cost * f),
+        }
+        quote["total"] = sum(quote.values(), ZERO)
+    actual: dict[str, Decimal] = {}
+    if ic is not None and ic.final_qty and cost is not None:
+        f = line.qty / ic.final_qty
+        e = dict(ic.by_element)
+        # 같은 판에서 나온 구성품(속지)은 견적에서도 판 원가에 들어 있다 → 요소별로 되돌린다
+        for c in ic.lines:
+            src = next((i for i in cost.items if i.ji.item_id == c.same_job_item), None)
+            if c.same_job_item is None or src is None or not src.allocated:
+                continue
+            e["component"] = e.get("component", ZERO) - c.amount
+            for el, v in src.by_element.items():
+                if el != "component":
+                    e[el] = e.get(el, ZERO) + v * c.amount / src.allocated
+        actual = {
+            "material": won(e.get("material", ZERO) * f),
+            "plate": won((e.get("plate", ZERO) + e.get("loss", ZERO)) * f),
+            "process": won((e.get("process", ZERO) + e.get("outsource", ZERO)) * f),
+            "component": won(e.get("component", ZERO) * f),
+        }
+        actual["total"] = sum(actual.values(), ZERO)
+    return Compare(line, tier, ic, quote, actual)
+
+
+# ================================================================ 정산 (16.2, 17.6)
+
+
+def _span(month: str) -> tuple[date, date]:
+    y, m = (int(x) for x in month.split("-"))
+    start = date(y, m, 1)
+    end = date(y + (m == 12), m % 12 + 1, 1)
+    return start, end
+
+
+def _settlement(db: Session, month: str, partner_id: int, kind: str) -> Settlement:
+    s = db.scalar(
+        select(Settlement).where(
+            Settlement.month == month, Settlement.partner_id == partner_id, Settlement.kind == kind
+        )
+    )
+    if s is None:
+        s = Settlement(month=month, partner_id=partner_id, kind=kind, status="draft")
+        db.add(s)
+        db.flush()
+    return s
+
+
+def build_settlements(db: Session, month: str) -> list[Settlement]:
+    """그 달 정산서를 (다시) 만든다. 확정된 정산서는 그대로 둔다."""
+    start, end = _span(month)
+    rows: dict[tuple[int, str], list[SettlementLine]] = defaultdict(list)
+    for d, ln, po in db.execute(
+        select(Delivery, PurchaseOrderLine, PurchaseOrder)
+        .join(PurchaseOrderLine, Delivery.line_id == PurchaseOrderLine.id)
+        .join(PurchaseOrder, PurchaseOrderLine.po_id == PurchaseOrder.id)
+        .where(
+            Delivery.status == "received",
+            Delivery.received_on >= start,
+            Delivery.received_on < end,
+        )
+        .order_by(Delivery.received_on, Delivery.id)
+    ).all():
+        qty = d.received_qty or ZERO
+        rows[(po.partner_id, "purchase")].append(
+            SettlementLine(
+                delivery_id=d.id,
+                ref=po.code,
+                description=f"{ln.item.name} 입고 {d.received_on:%m/%d}",
+                qty=qty,
+                unit_code=ln.unit_code,
+                unit_price=ln.unit_price,
+                amount=won(qty * ln.unit_price),
+            )
+        )
+    lo = datetime.combine(start, time.min, tzinfo=clock.now().tzinfo)
+    hi = datetime.combine(end, time.min, tzinfo=clock.now().tzinfo)
+    for os in db.scalars(select(OutsourceOrder).where(OutsourceOrder.status == "done")):
+        st = os_settle(db, os)
+        if st is None or not st.confirmed or st.received_at is None:
+            continue  # 받는 쪽 확인 전이면 다음 달로
+        if not (lo <= st.received_at < hi):
+            continue
+        wo = mes.os_wo(db, os)
+        rows[(os.partner_id, "outsource")].append(
+            SettlementLine(
+                outsource_order_id=os.id,
+                ref=os.code,
+                description=f"{wo.process.name} {wo.code}",
+                qty=st.qty,
+                unit_code=os.unit_code,
+                unit_price=st.unit_price,
+                amount=st.amount,
+                note=st.note,
+            )
+        )
+    out = []
+    for (partner_id, kind), lines in rows.items():
+        s = _settlement(db, month, partner_id, kind)
+        if s.status == "confirmed":
+            out.append(s)
+            continue
+        s.lines.clear()
+        db.flush()
+        s.lines.extend(lines)
+        s.amount = sum((x.amount for x in lines), ZERO)
+        out.append(s)
+    # 근거가 없어진 작성 정산서는 지운다
+    for s in db.scalars(
+        select(Settlement).where(Settlement.month == month, Settlement.status == "draft")
+    ):
+        if (s.partner_id, s.kind) not in rows:
+            db.delete(s)
+    db.flush()
+    return sorted(out, key=lambda s: (s.kind, s.partner.code))
+
+
+def settlements(db: Session, month: str) -> list[Settlement]:
+    return list(
+        db.scalars(select(Settlement).where(Settlement.month == month).order_by(Settlement.kind))
+    )
+
+
+def confirm_settlement(db: Session, s: Settlement) -> None:
+    if s.status != "draft":
+        raise BusinessError("작성 상태 정산서만 확정할 수 있어요.")
+    s.status, s.confirmed_at = "confirmed", clock.now()
+    audit.record(
+        db, "confirm", "settlement", s.id, summary=f"{s.month} {s.partner.name} {s.amount:,.0f}"
+    )
+
+
+# ================================================ 월 마감 (매출 → 정산 → 실사 → 원가 → 잠금)
+
+
+STEP_LABEL = {
+    "sales": "매출 확정",
+    "settle": "정산 확정",
+    "count": "재고 실사",
+    "cost": "원가 확정",
+    "lock": "잠금",
+}
+
+
+def month_close(db: Session, month: str) -> MonthClose:
+    mc = db.scalar(select(MonthClose).where(MonthClose.month == month))
+    if mc is None:
+        mc = MonthClose(month=month)
+        db.add(mc)
+        db.flush()
+    return mc
+
+
+def revenue(db: Session, month: str) -> Decimal:
+    start, end = _span(month)
+    return (
+        db.scalar(
+            select(func.sum(ShipmentLine.amount))
+            .join(Shipment, ShipmentLine.shipment_id == Shipment.id)
+            .where(
+                Shipment.status == "confirmed",
+                Shipment.ship_date >= start,
+                Shipment.ship_date < end,
+            )
+        )
+        or ZERO
+    )
+
+
+def close_blockers(db: Session, mc: MonthClose, step: str) -> list[str]:
+    """그 단계를 끝낼 수 없는 이유. 앞 단계가 안 끝났으면 그것부터."""
+    i = CLOSE_STEPS.index(step)
+    for prev in CLOSE_STEPS[:i]:
+        if not mc.done(prev):
+            return [f"앞 단계 '{STEP_LABEL[prev]}'부터 끝내 주세요."]
+    start, end = _span(mc.month)
+    out = []
+    if step == "sales":
+        n = db.scalar(
+            select(func.count(Shipment.id)).where(
+                Shipment.status == "draft", Shipment.ship_date >= start, Shipment.ship_date < end
+            )
+        )
+        if n:
+            out.append(f"확정하지 않은 출하 지시가 {n}건 있어요.")
+    elif step == "settle":
+        draft = [s for s in settlements(db, mc.month) if s.status == "draft"]
+        if draft:
+            out.append(f"확정하지 않은 정산서가 {len(draft)}건 있어요.")
+    return out
+
+
+def finish_step(
+    db: Session, mc: MonthClose, step: str, user_id: int | None, note: str | None = None
+) -> None:
+    if mc.done(step):
+        raise BusinessError("이미 끝낸 단계예요.")
+    blockers = close_blockers(db, mc, step)
+    if blockers:
+        raise BusinessError(blockers[0])
+    if step == "sales":
+        mc.revenue = revenue(db, mc.month)
+    elif step == "count":
+        mc.count_note = note or "부자재 월 실사 확인"
+    elif step == "cost":
+        fix_costs(db, mc.month)
+    setattr(mc, f"{step}_at", clock.now())
+    mc.closed_by = user_id
+    audit.record(
+        db, f"close_{step}", "month_close", mc.id, summary=f"{mc.month} {STEP_LABEL[step]}"
+    )
+
+
+def unlock(db: Session, mc: MonthClose, reason: str) -> None:
+    if not reason:
+        raise BusinessError("잠금을 푸는 사유를 넣어 주세요.")
+    if mc.lock_at is None:
+        raise BusinessError("잠긴 달이 아니에요.")
+    mc.lock_at = None
+    mc.note = f"잠금 해제: {reason}"
+    audit.record(db, "unlock", "month_close", mc.id, summary=f"{mc.month} {reason}")
+
+
+def fix_costs(db: Session, month: str) -> int:
+    """원가 확정: 끝난 Job의 품목 원가를 남기고 완제품·구성품 Lot 단가로 고정한다."""
+    n = 0
+    now = clock.now()
+    for job in db.scalars(
+        select(Job).where(Job.status.in_(("split", "running", "closed")))
+    ).unique():
+        cost = job_cost(db, job)
+        if not cost.done:
+            continue
+        for ic in cost.items:
+            if ic.piece is None or not ic.final_qty:
+                continue
+            e = ic.by_element
+            snap = db.scalar(
+                select(CostSnapshot).where(
+                    CostSnapshot.job_id == job.id, CostSnapshot.item_id == ic.ji.item_id
+                )
+            )
+            if snap is not None:
+                continue  # 이미 확정 (다른 달)
+            db.add(
+                CostSnapshot(
+                    month=month,
+                    job_id=job.id,
+                    order_line_id=ic.ji.order_line_id,
+                    item_id=ic.ji.item_id,
+                    qty=ic.final_qty,
+                    **{k: e.get(k, ZERO) for k in ELEMENTS},
+                    total=ic.total,
+                    unit_cost=ic.unit_cost,
+                    fixed_at=now,
+                )
+            )
+            lot = db.scalar(select(StockLot).where(StockLot.lot_no == ic.piece.code))
+            if lot is not None:
+                lot.unit_cost = ic.unit_cost if ic.piece.status == "done" else ic.split_unit
+                _recost_picks(db, lot)
+            n += 1
+    db.flush()
+    return n
+
+
+def _recost_picks(db: Session, lot: StockLot) -> None:
+    """원가 확정 전에 출하한 라인의 매출 원가를 확정 단가로 다시 매긴다."""
+    lines = {
+        p.line_id
+        for p in db.scalars(select(ShipmentPick).where(ShipmentPick.stock_lot_id == lot.id))
+    }
+    for line_id in lines:
+        sl = db.get(ShipmentLine, line_id)
+        if sl is not None:
+            sl.cost_amount = won(sum((p.qty * (p.lot.unit_cost or ZERO) for p in sl.picks), ZERO))
+
+
+# ============================================================ 손익 리포트 (수주·고객·제품군별)
+
+
+@dataclass
+class PnlRow:
+    key: str
+    label: str
+    revenue: Decimal = ZERO
+    cost: Decimal = ZERO
+    qty: Decimal = ZERO
+
+    @property
+    def profit(self) -> Decimal:
+        return self.revenue - self.cost
+
+    @property
+    def margin(self) -> Decimal | None:
+        return (self.profit / self.revenue * 100).quantize(Decimal("0.1")) if self.revenue else None
+
+
+def shipped_lines(db: Session, month: str | None = None) -> list[tuple[ShipmentLine, Shipment]]:
+    stmt = (
+        select(ShipmentLine, Shipment)
+        .join(Shipment, ShipmentLine.shipment_id == Shipment.id)
+        .where(Shipment.status == "confirmed")
+    )
+    if month:
+        start, end = _span(month)
+        stmt = stmt.where(Shipment.ship_date >= start, Shipment.ship_date < end)
+    return [(sl, sh) for sl, sh in db.execute(stmt.order_by(Shipment.ship_date)).all()]
+
+
+GROUPS = {"order": "수주별", "customer": "고객별", "group": "제품군별"}
+
+
+def pnl(db: Session, month: str | None, by: str) -> list[PnlRow]:
+    rows: dict[str, PnlRow] = {}
+    for sl, sh in shipped_lines(db, month):
+        order = db.get(SalesOrder, sh.order_id)
+        assert order is not None
+        if by == "customer":
+            key, label = str(sh.customer_id), sh.customer.name
+        elif by == "group":
+            key = sl.item.structure or sl.item.sub_category or sl.item.category
+            label = key
+        else:
+            key, label = order.code, f"{order.code} · {sh.customer.name}"
+        r = rows.setdefault(key, PnlRow(key, label))
+        r.revenue += sl.amount
+        r.cost += sl.cost_amount or ZERO
+        r.qty += sl.qty
+    return sorted(rows.values(), key=lambda r: r.revenue, reverse=True)

@@ -1,0 +1,23 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">실적·자재 사용 Lot에서 계산한 Job 원가예요. Split 전 공동원가를 점유 면적으로 배부하고, Split 뒤 가공비·구성품을 더해 완제품 개당 원가를 내요 (12장). 월 마감 '원가 확정'에서 고정돼요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  {% if rows %}
+  <table class="table">
+    <thead><tr><th>Job</th><th>고객</th><th>상태</th><th class="num">공동원가</th><th>품목별 개당 원가</th><th></th></tr></thead>
+    <tbody>
+    {% for c in rows %}
+      <tr>
+        <td class="text-code"><a href="/costing/jobs/{{ c.job.id }}">{{ c.job.code }}</a></td>
+        <td>{{ c.job.order.customer.name }}</td>
+        <td>{{ prod_rules.JOB_STATUS.get(c.job.status, c.job.status) }}</td>
+        <td class="num">{{ c.common_total | int | num }}</td>
+        <td>{% for i in c.items %}{{ i.ji.item.name }} {% if i.final_qty %}<strong>{{ i.unit_cost | round(1) }}</strong>원{% else %}-{% endif %}{{ " · " if not loop.last }}{% endfor %}</td>
+        <td>{% if c.job.id in fixed %}<span class="chip chip-green">확정</span>{% elif c.done %}<span class="chip chip-blue">완료 (확정 전)</span>{% else %}<span class="chip chip-grey">진행 중</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">실적이 있는 Job이 없어요</p></div>{% endif %}
+</section>
+{% endblock %}

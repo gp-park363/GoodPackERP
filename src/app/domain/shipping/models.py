@@ -1,0 +1,73 @@
+"""출하 (설계서 18장, 개발 계획 M6): 출하 지시 → 완제품 Lot 할당 → 출하 확정(= 매출)·거래명세서.
+
+- 출하 지시는 수주 라인 단위로 낸다. 한 출하에 같은 수주의 여러 라인을 담을 수 있다.
+- 출하 확정 때 할당한 Lot 수량을 차감하고 거래명세서를 발행한다. 매출은 출하일 기준.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Integer, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
+from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Customer, Item
+from app.domain.material.models import StockLot
+
+SHIPMENT_STATUSES = ("draft", "confirmed", "cancelled")
+
+
+class Shipment(IdMixin, AuditMixin, VersionMixin, Base):
+    """출하 (SH-날짜-일련, 미결 28). 확정 = 매출 확정, 거래명세서 발행."""
+
+    __tablename__ = "shipment"
+    __table_args__ = (CheckConstraint(f"status IN {SHIPMENT_STATUSES}", name="status"),)
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("sales_order.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    ship_date: Mapped[date] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    ship_to: Mapped[str | None] = mapped_column(Text)
+    vehicle: Mapped[str | None] = mapped_column(Text)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship(lazy="joined")
+    lines: Mapped[list[ShipmentLine]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", order_by="ShipmentLine.seq"
+    )
+
+
+class ShipmentLine(IdMixin, AuditMixin, Base):
+    """출하 라인 = 수주 라인 × 수량. 금액 = 수량 × 수주 단가."""
+
+    __tablename__ = "shipment_line"
+
+    shipment_id: Mapped[int] = mapped_column(ForeignKey("shipment.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    order_line_id: Mapped[int] = mapped_column(ForeignKey("sales_order_line.id"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    qty: Mapped[Decimal] = mapped_column(QTY)
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    cost_amount: Mapped[Decimal | None] = mapped_column(MONEY)  # 매출 원가 (Lot 단가 × 수량)
+
+    item: Mapped[Item] = relationship(lazy="joined")
+    picks: Mapped[list[ShipmentPick]] = relationship(lazy="selectin", cascade="all, delete-orphan")
+
+
+class ShipmentPick(IdMixin, Base):
+    """출하 라인에 할당한 완제품 Lot (스캔 적재). 확정 때 Lot 수량을 차감한다."""
+
+    __tablename__ = "shipment_pick"
+
+    line_id: Mapped[int] = mapped_column(ForeignKey("shipment_line.id"), index=True)
+    stock_lot_id: Mapped[int] = mapped_column(ForeignKey("stock_lot.id"))
+    qty: Mapped[Decimal] = mapped_column(QTY)
+    loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 스캔 적재
+
+    lot: Mapped[StockLot] = relationship(lazy="joined")

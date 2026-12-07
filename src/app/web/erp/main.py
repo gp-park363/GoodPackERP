@@ -2,6 +2,7 @@
 
 from app.web.erp.routers import (
     admin,
+    costing,
     designs,
     home,
     items,
@@ -13,6 +14,7 @@ from app.web.erp.routers import (
     planning,
     purchase,
     quotes,
+    shipping,
 )
 from app.web.erp.templating import templates
 from app.web.shared.app_factory import create_base_app
@@ -33,3 +35,5 @@ app.include_router(jobs.router)
 app.include_router(planning.router)
 app.include_router(purchase.router)
 app.include_router(mes.router)
+app.include_router(shipping.router)
+app.include_router(costing.router)

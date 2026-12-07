@@ -301,6 +301,8 @@ def add_quote_line(
         raise BusinessError(f"합판 구성 {lay.code}에 {item.code}이(가) 없어요.")
     sheet_id = (lay.sheet_item_id if lay else None) or item.base_sheet_item_id
     sheet = db.get(Item, sheet_id) if sheet_id else None
+    liner_id = (lay.liner_item_id if lay else None) or item.base_liner_item_id
+    liner = db.get(Item, liner_id) if liner_id else None
     line = QuoteLine(
         quote_id=q.id,
         seq=(max((ln.seq for ln in q.lines), default=0) + 10),
@@ -310,6 +312,8 @@ def add_quote_line(
         allocation_ratio=quote_ratio(db, lay, item.id),
         sheet_item_id=sheet.id if sheet else None,
         sheet_price=sheet_unit_price(db, sheet),
+        liner_item_id=liner.id if liner else None,
+        liner_price=sheet_unit_price(db, liner),
         spare_sheets=setting.get(db, setting.DEFAULT_SPARE_SHEETS),
         plates=plate_count(item),
         plate_price=plate_unit_price(db),
@@ -328,6 +332,7 @@ LINE_EDITABLE = (
     "up",
     "allocation_ratio",
     "sheet_price",
+    "liner_price",
     "spare_sheets",
     "plates",
     "plate_price",
@@ -387,6 +392,7 @@ def quote_input(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc.
         yield_=rc.yield_,
         spare_sheets=line.spare_sheets,
         sheet_price=line.sheet_price,
+        liner_price=line.liner_price,
         allocation_ratio=line.allocation_ratio,
         plates=line.plates,
         plate_price=line.plate_price,
@@ -438,6 +444,8 @@ def quote_warnings(db: Session, q: Quote) -> list[str]:
             )
         if ln.sheet_price == 0:
             out.append(f"{ln.item.code}: 시트 단가가 0원이에요. 자재 단가를 확인해 주세요.")
+        if ln.liner_item_id and ln.liner_price == 0:
+            out.append(f"{ln.item.code}: 합지 원단 단가가 0원이에요. 자재 단가를 확인해 주세요.")
         if not rc.processes and not rc.missing_rates:
             out.append(f"{ln.item.code}: 라우팅이 없어 공정비가 0원이에요.")
     return out

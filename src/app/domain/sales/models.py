@@ -70,6 +70,8 @@ class QuoteLine(IdMixin, AuditMixin, Base):
     allocation_ratio: Mapped[Decimal] = mapped_column(RATE, default=Decimal(1))
     sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
     sheet_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))  # 매당
+    liner_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 합지 원단
+    liner_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))  # 매당
     spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
     plates: Mapped[int] = mapped_column(Integer, default=0)
     plate_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
@@ -82,6 +84,7 @@ class QuoteLine(IdMixin, AuditMixin, Base):
     item: Mapped[Item] = relationship(foreign_keys=[item_id], lazy="joined")
     layout: Mapped[Layout | None] = relationship(lazy="joined")
     sheet_item: Mapped[Item | None] = relationship(foreign_keys=[sheet_item_id], lazy="joined")
+    liner_item: Mapped[Item | None] = relationship(foreign_keys=[liner_item_id], lazy="joined")
     tiers: Mapped[list[QuoteTier]] = relationship(
         cascade="all, delete-orphan", order_by="QuoteTier.qty", lazy="selectin"
     )

@@ -93,6 +93,8 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 - 수주: 견적 원클릭 전환, 박스를 넣으면 BOM 종속 속지 자동 추가. 확정 검증 7가지(7.3)와 합판 탭(Job별 투입 시트·예상 생산·준비 작업)은 `check_order()` 하나가 만든다.
 - Job·준비 작업·발주서 저장은 M3가 `ORDER_CONFIRMED_HOOKS`에 등록해 이어 받는다.
 
+- 견적 자재비 = 시트 수 × (원지 단가 + 합지 원단 단가) × 배부 비율. 원단도 원지처럼 면적으로 나눈다 (M6에서 추가, 그전에 만든 견적 줄은 원단 단가 0으로 둔다).
+
 ## Job·구매·발주·공급사 포털 (M3)
 
 - 수주 확정 → `domain/production/service.create_jobs` (훅): Job·Job 상세·확정 라우팅(Split 전)·준비 작업(PP02~05) → `domain/material/service.plan_materials`: 소요량(시트·판재·일반·부속·구성품) → 가용 재고 충당 → 공급사별 발주서 초안.
@@ -120,6 +122,18 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 - 외주사 포털 `/os`: 열람 = 수신 → 수락(작업 일정)·조정·거절·일정 변경 → 재공 수령 확인 → 작업 실적 → 출고. '오늘 할 일'에 회신·수령·작업·출고가 모인다. 요청 완료일만 보이고 고객명은 마스킹한다(설정).
 - 데모: seed-demo가 기존 Job의 외주 발주 초안을 만들고 첫 외주(코팅)를 발주한다. 외주사 포털 시험 사용자: `uv run goodpackerp create-user <로그인> <이름> --partner V0001 --role partner_reply --role partner_result --role partner_ship`.
 - 보완 단계로 미룬 것: 현장 사진 첨부, 작업 파일 워터마크·다운로드 기록, 고객 직납 증빙, 외주 정산(M6), 작업자 사원증 스캔.
+
+## 출하·원가·정산·월 마감 (M6)
+
+- 출하 `/shipping` → 출하 지시(완제품 Lot을 먼저 만든 순으로 할당) → 적재 스캔(라벨의 Lot 번호, 스캐너가 없으면 '전부 적재') → 출하 확정 = 매출 확정 (`domain/shipping/service.py`). Lot 수량 차감, 매출 원가(Lot 단가 × 수량), 수주 라인 '출하 완료'. 거래명세서 `/shipping/shipments/{id}/invoice`, 포장·결속 라벨 `/shipping/lots/{id}/label` (EA와 속).
+- 재고 조회 `/inventory`: 사내 Lot 재고(금액 = Lot 단가) + 재공(Split 전 매, 개체 Lot EA)이 사내·외주처 어디 있는지, 이동 중 표시.
+- Job 원가 `/costing/jobs` (`domain/costing/service.py`): 실적·Lot 사용 이력에서 계산한다. Split 전 공동원가(자재비·판비·사내 가공비·외주비·손실) → 점유 면적 배부(`calc/allocation.allocate`) → 완제품 개당 원가 = (배부액 + Split 후 가공비 + 구성품) ÷ 완성 양품. 같은 판 속지는 배부 단가로 박스에 들어간다. 견적 대비 실제는 수주 수량 기준으로 요소별 비교.
+- 입고 Lot에 발주 단가를 남긴다(`stock_lot.unit_cost`). 재고가 모자라 차감 못 한 사용분도 원가에 넣는다(현재 단가).
+- 정산 `/costing/settlements`: 매입 = 그 달 입고 × 발주 단가, 외주 = 받는 쪽 확인 수량 × 단가(최소 정산). 확인 전 외주는 다음 달로.
+- 월 마감 `/costing/close`: 매출 확정 → 정산 확정 → 재고 실사(메모) → 원가 확정(품목 원가 스냅샷·완제품 Lot 단가 고정) → 잠금. 잠긴 달 날짜로는 입고·실적·출하가 막힌다(`domain/costing/period.ensure_open`). 잠금 해제는 사유 필수.
+- 손익 리포트 `/costing/pnl`: 출하 확정 매출 − 매출 원가, 수주별·고객별·제품군(지기구조)별.
+- 데모: seed-demo가 두 번째 수주(SO-…-002)를 처음부터 포장까지 돌리고 출하 확정·정산서 작성까지 한다. 기존 데모 Job·인쇄 계획은 건드리지 않는다.
+- 보완 단계로 미룬 것: 바코드 출력(라벨은 Lot 번호 표시), 반품·출하 취소 후 처리, 직납 인수 증빙(포털), 부자재 월 실사 화면, 포털 정산 조회·대사, 공급자 사업자 정보 설정, 준비 비용(디자인비) 원가 반영, 세금계산서.
 
 ## 미결 사항을 반영하는 곳
 
@@ -162,6 +176,10 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 | 12 | 외주사 포털 고객명 마스킹 | `setting`의 `portal.mask_customer_name` |
 | T6 | 실적·반입·외주·포털 외주 권한 | `role_permission` (`mes.*`·`outsource.*`·`portal.os.*`, 마이그레이션 시드는 제안값) |
 | 상태 이름 | 외주 발주·Lot 이동 상태, 불량 사유 | `domain/mes/rules.py` |
+| 16 | 공동원가 배부 기준 (점유 면적 / UP / 개체 수) | `setting`의 `costing.allocation_basis` (Job 원가 화면에 표시) |
+| 19 | 1차 사내 가공비 산정 | 공정단가표의 사내 줄(외주처 비움) 표준 단가 → `costing.service.inhouse_amount` |
+| 28 | 출하 번호 (`SH-날짜-일련`) | `number_format`의 `shipment` |
+| T6 | 출하·원가·정산·마감 권한 | `role_permission` (`shipping.*`·`costing.*`, 마이그레이션 시드는 제안값) |
 | D4 | 바로채널 연동 방식 | `GP_BAROCHANNEL_URL/TOKEN`, `core/notify.py`의 `BaroChannelNotifier` |
 
 - 형식·설정 기본값에는 근거 미결 번호(`decision`)가 붙어 있다. 확정되면 기본값과 함께 갱신한다.

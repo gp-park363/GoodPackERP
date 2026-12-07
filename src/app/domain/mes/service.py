@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.core import audit, clock, notify, numbering
 from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.costing import period
 from app.domain.masterdata.models import (
     Asset,
     BomLine,
@@ -127,6 +128,8 @@ def consume(db: Session, result: WorkResult, item: Item, qty: Decimal) -> Decima
                 result_id=result.id, stock_lot_id=lot.id, item_id=item.id, qty=take, kind="consume"
             )
         )
+    if left > 0:  # 재고 부족분도 사용으로 남긴다 (원가는 현재 단가, Lot 추적 없음)
+        db.add(LotUsage(result_id=result.id, item_id=item.id, qty=left, kind="consume"))
     return max(left, ZERO)
 
 
@@ -220,6 +223,7 @@ def record_result(
 ) -> tuple[WorkResult, list[str]]:
     """실적 확정 → 작업지시 완료, 재공 수량 갱신, 자재·구성품 차감, 자산 사용횟수 누적."""
     _check_flow(db, wo, actor)
+    period.ensure_open(db, clock.today(), "실적 입력")
     if min(input_qty, good_qty, defect_qty) < 0 or input_qty <= 0:
         raise BusinessError("수량을 확인해 주세요.")
     if good_qty + defect_qty > input_qty:

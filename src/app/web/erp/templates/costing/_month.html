@@ -1,0 +1,8 @@
+{% macro month_picker(action, month, months, extra="") -%}
+<form class="toolbar" method="get" action="{{ action }}">
+  <select class="input" name="month" aria-label="월" onchange="this.form.submit()">
+    {% for m in months %}<option value="{{ m }}"{% if m == month %} selected{% endif %}>{{ m }}</option>{% endfor %}
+  </select>
+  {{ extra | safe }}
+</form>
+{%- endmacro %}

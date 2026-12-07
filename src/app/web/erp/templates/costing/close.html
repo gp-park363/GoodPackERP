@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% from "costing/_month.html" import month_picker %}
+{% block page_status %}{% if mc.lock_at %}<span class="chip chip-red">잠금</span>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">순서대로 끝내요: 매출 확정 → 정산 확정 → 재고 실사 → 원가 확정 → 잠금 (12.5). 잠긴 달의 날짜로는 입고·실적·출하를 할 수 없어요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  {{ month_picker("/costing/close", month, months) }}
+  <div class="stats mt-16">
+    <div><p class="stat-label">{{ month }} 매출 (출하 확정)</p><p class="stat">{{ revenue | int | num }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">정산 합계</p><p class="stat">{{ settle_total | int | num }}<span class="stat-unit">원</span></p></div>
+    {% if mc.revenue is not none %}<div><p class="stat-label">마감 매출</p><p class="stat">{{ mc.revenue | int | num }}<span class="stat-unit">원</span></p></div>{% endif %}
+  </div>
+</section>
+<section class="card">
+  <ol class="flow">
+  {% for key, label, at, blockers in steps %}
+    <li class="flow-step{% if at %} is-done{% elif not blockers %} is-current{% endif %}">
+      <div class="between">
+        <div><strong>{{ loop.index }}. {{ label }}</strong>
+          <p class="text-sub">{% if at %}완료 {{ at | dt }}{% if key == "count" and mc.count_note %} · {{ mc.count_note }}{% endif %}
+            {% elif blockers %}{{ blockers | join(" ") }}
+            {% elif key == "sales" %}출하 확정분을 이 달 매출로 확정해요.
+            {% elif key == "settle" %}<a href="/costing/settlements?month={{ month }}">정산서</a>를 모두 확정해야 해요.
+            {% elif key == "count" %}부자재 월 실사 결과를 메모로 남겨요 (실사 화면은 보완 단계).
+            {% elif key == "cost" %}끝난 Job의 품목 원가를 확정하고 완제품 Lot 단가로 고정해요.
+            {% else %}이 달 날짜로 입력하지 못하게 잠가요.{% endif %}</p></div>
+        {% if can_close and not at and not blockers %}
+        <form class="row gap-8" method="post" action="/costing/close/{{ month }}/{{ key }}">
+          {% if key == "count" %}<input class="input" name="note" placeholder="실사 메모" aria-label="실사 메모">{% endif %}
+          <button class="btn btn-primary btn-s" type="submit">{{ label }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+  {% endfor %}
+  </ol>
+  {% if mc.note %}<p class="text-sub mt-16">{{ mc.note }}</p>{% endif %}
+  {% if can_close and mc.lock_at %}
+  <details class="inline-edit mt-16"><summary>잠금 풀기</summary>
+    <form class="row gap-8 mt-8" method="post" action="/costing/close/{{ month }}/unlock">
+      <input class="input" name="reason" placeholder="사유 (필수)" aria-label="잠금 해제 사유" required>
+      <button class="btn btn-secondary btn-s" type="submit">잠금 풀기</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endblock %}

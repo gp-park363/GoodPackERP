@@ -1,0 +1,258 @@
+"""출하·재고 화면 (설계서 18장, 개발 계획 M6): 출하 대기 → 출하 지시 → 스캔 적재 → 출하 확정.
+
+포장·결속 라벨과 재고 조회(사내·외주처)도 여기서.
+"""
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import clock
+from app.core.auth.permissions import DATA_PRICE
+from app.core.auth.service import AuthInfo
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import rules as md_rules
+from app.domain.material.models import StockLot
+from app.domain.mes.models import PieceLot
+from app.domain.sales.models import SalesOrder
+from app.domain.shipping import permissions as perm
+from app.domain.shipping import service as shipping
+from app.domain.shipping.models import Shipment
+from app.web.erp.routers.masters import flash_redirect, require_perm
+from app.web.erp.templating import templates
+from app.web.shared.auth import current_auth
+from app.web.shared.deps import DB, form_dict
+from app.web.shared.templating import render
+
+router = APIRouter()
+
+STATUS = {"draft": "출하 지시", "confirmed": "출하 확정", "cancelled": "취소"}
+
+
+def _dec(v: Any) -> Decimal:
+    s = str(v or "").replace(",", "").strip()
+    try:
+        return Decimal(s) if s else Decimal(0)
+    except InvalidOperation:
+        raise BusinessError("수량은 숫자로 넣어 주세요.") from None
+
+
+def _date(v: Any) -> date | None:
+    s = str(v or "").strip()
+    try:
+        return date.fromisoformat(s) if s else None
+    except ValueError:
+        raise BusinessError("날짜 형식이 맞지 않아요.") from None
+
+
+@router.get("/shipping")
+def ready(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.VIEW)
+    rows = shipping.ready_lines(db)
+    by_order: dict[int, list[shipping.ReadyLine]] = {}
+    for r in rows:
+        by_order.setdefault(r.order.id, []).append(r)
+    return render(
+        templates,
+        request,
+        "shipping/ready.html",
+        {
+            "page_title": "출하 대기",
+            "groups": list(by_order.values()),
+            "today": clock.today(),
+            "can_edit": auth.can(perm.EDIT),
+        },
+    )
+
+
+@router.post("/shipping/shipments")
+def create(
+    db: DB, data: dict[str, Any] = Depends(form_dict), auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.EDIT)
+    order = db.get(SalesOrder, int(str(data.get("order_id") or 0)))
+    if order is None:
+        raise NotFoundError("수주를 찾을 수 없어요.")
+    qtys = {
+        int(k.removeprefix("qty-")): _dec(v)
+        for k, v in data.items()
+        if k.startswith("qty-") and k.removeprefix("qty-").isdigit()
+    }
+    sh = shipping.create_shipment(
+        db,
+        order,
+        qtys,
+        ship_date=_date(data.get("ship_date")),
+        vehicle=(data.get("vehicle") or "").strip() or None,
+        note=(data.get("note") or "").strip() or None,
+    )
+    return flash_redirect(f"/shipping/shipments/{sh.id}", "ship_created")
+
+
+@router.get("/shipping/shipments")
+def shipments(
+    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    stmt = select(Shipment)
+    if view != "all":
+        stmt = stmt.where(Shipment.status == "draft")
+    rows = list(db.scalars(stmt.order_by(Shipment.id.desc()).limit(300)).unique())
+    return render(
+        templates,
+        request,
+        "shipping/list.html",
+        {
+            "page_title": "출하",
+            "rows": rows,
+            "orders": {
+                o.id: o
+                for o in db.scalars(
+                    select(SalesOrder).where(SalesOrder.id.in_({r.order_id for r in rows}))
+                ).unique()
+            },
+            "view": view,
+            "STATUS": STATUS,
+            "can_price": auth.can(DATA_PRICE),
+        },
+    )
+
+
+def _shipment(db: Session, shipment_id: int) -> Shipment:
+    return shipping.get(db, shipment_id)
+
+
+@router.get("/shipping/shipments/{shipment_id}")
+def detail(
+    request: Request, shipment_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    sh = _shipment(db, shipment_id)
+    picks = [p for sl in sh.lines for p in sl.picks]
+    return render(
+        templates,
+        request,
+        "shipping/detail.html",
+        {
+            "page_title": sh.code,
+            "sh": sh,
+            "order": db.get(SalesOrder, sh.order_id),
+            "loaded": sum(1 for p in picks if p.loaded_at),
+            "total_picks": len(picks),
+            "STATUS": STATUS,
+            "can_edit": auth.can(perm.EDIT),
+            "can_price": auth.can(DATA_PRICE),
+        },
+    )
+
+
+@router.post("/shipping/shipments/{shipment_id}/load")
+def load(
+    shipment_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """스캔 적재: Lot 번호 하나, 또는 all=1이면 전부 (스캐너 없을 때)."""
+    require_perm(auth, perm.EDIT)
+    sh = _shipment(db, shipment_id)
+    lot_no = None if data.get("all") else str(data.get("lot_no") or "").strip()
+    if lot_no == "":
+        raise BusinessError("Lot 번호를 스캔해 주세요.")
+    shipping.load(db, sh, lot_no)
+    return flash_redirect(f"/shipping/shipments/{shipment_id}", "loaded")
+
+
+@router.post("/shipping/shipments/{shipment_id}/confirm")
+def confirm(shipment_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.EDIT)
+    shipping.confirm(db, _shipment(db, shipment_id), auth.user_id)
+    return flash_redirect(f"/shipping/shipments/{shipment_id}", "ship_confirmed")
+
+
+@router.post("/shipping/shipments/{shipment_id}/cancel")
+def cancel(shipment_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.EDIT)
+    shipping.cancel(db, _shipment(db, shipment_id))
+    return flash_redirect(f"/shipping/shipments/{shipment_id}", "cancelled")
+
+
+@router.get("/shipping/shipments/{shipment_id}/invoice")
+def invoice(
+    request: Request, shipment_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """거래명세서 (출하 확정 때 발행, 브라우저 인쇄)."""
+    require_perm(auth, perm.VIEW)
+    sh = _shipment(db, shipment_id)
+    if sh.status != "confirmed":
+        raise BusinessError("거래명세서는 출하 확정 뒤에 발행해요.")
+    supply = sum((sl.amount for sl in sh.lines), Decimal(0))
+    vat = (supply / 10).quantize(Decimal(1))
+    return templates.TemplateResponse(
+        request,
+        "shipping/invoice.html",
+        {
+            "sh": sh,
+            "order": db.get(SalesOrder, sh.order_id),
+            "supply": supply,
+            "vat": vat,
+            "total": supply + vat,
+        },
+    )
+
+
+@router.get("/shipping/lots/{lot_id}/label")
+def label(
+    request: Request, lot_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """포장·결속 라벨: Lot 번호·품목·수량(EA·속). 바코드는 보완 단계 (지금은 번호를 크게)."""
+    require_perm(auth, perm.VIEW)
+    lot = db.get(StockLot, lot_id)
+    if lot is None:
+        raise NotFoundError("Lot을 찾을 수 없어요.")
+    piece = db.scalar(select(PieceLot).where(PieceLot.code == lot.lot_no))
+    bundle = lot.item.bundle_qty or 0
+    return templates.TemplateResponse(
+        request,
+        "shipping/label.html",
+        {
+            "lot": lot,
+            "piece": piece,
+            "customer": lot.item.customer.name if lot.item.customer else "",
+            "bundle": bundle,
+            "bundles": int(lot.qty // bundle) if bundle else None,
+            "rest": int(lot.qty % bundle) if bundle else None,
+            "today": clock.today(),
+        },
+    )
+
+
+@router.get("/inventory")
+def inventory(
+    request: Request,
+    db: DB,
+    category: str | None = None,
+    q: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """재고 조회: 사내 Lot 재고(품목별) + 재공(사내·외주처, 이동 중)."""
+    require_perm(auth, perm.VIEW)
+    return render(
+        templates,
+        request,
+        "shipping/inventory.html",
+        {
+            "page_title": "재고 조회",
+            "rows": shipping.stock(db, category or None, q),
+            "wip": shipping.wip(db),
+            "category": category or "",
+            "q": q or "",
+            "categories": md_rules.CATEGORIES,
+            "can_price": auth.can(DATA_PRICE),
+        },
+    )

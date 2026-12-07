@@ -1,0 +1,59 @@
+{% extends "layout.html" %}
+{% block page_status %}{% if snaps %}<span class="chip chip-green">원가 확정 {{ snaps[0].month }}</span>{% elif cost.done %}<span class="chip chip-blue">완료 · 확정 전</span>{% else %}<span class="chip chip-grey">진행 중 (지금까지)</span>{% endif %}{% endblock %}
+{% block page_desc %}
+<p class="page-desc"><span>Job <a href="/production/jobs/{{ job.id }}">{{ job.code }}</a></span><span>수주 <a href="/sales/orders/{{ job.order_id }}">{{ job.order.code }}</a></span><span>배부 기준 <strong>{{ BASIS.get(cost.basis, cost.basis) }}</strong> (운영 설정)</span></p>
+{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">Split 전 공동원가 <span class="text-sub">{{ cost.common_total | int | num }}원</span></h2>
+  <div class="stats mt-16">
+    {% for k, v in ELEMENTS.items() if k != "component" %}<div><p class="stat-label">{{ v }}</p><p class="stat">{{ cost.element_total(k) | int | num }}<span class="stat-unit">원</span></p></div>{% endfor %}
+  </div>
+  <table class="table table-compact mt-16">
+    <thead><tr><th>구분</th><th>내용</th><th class="num">금액</th></tr></thead>
+    <tbody>
+    {% for c in cost.common %}<tr{% if c.element == "loss" %} class="is-warn"{% endif %}><td>{{ ELEMENTS[c.element] }}</td><td>{{ c.label }}</td><td class="num">{{ c.amount | int | num }}</td></tr>
+    {% else %}<tr><td colspan="3" class="text-sub">아직 실적이 없어요.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2 class="card-title">배부와 완제품 원가 (12.2·12.3)</h2>
+  <table class="table mt-16">
+    <thead><tr><th>품목</th><th class="num">UP</th><th class="num">배부 비율</th><th class="num">배부액</th><th class="num">Split 양품</th><th class="num">배부 단가</th><th class="num">Split 후·구성품</th><th class="num">완성 양품</th><th class="num">개당 원가</th></tr></thead>
+    <tbody>
+    {% for i in cost.items %}
+      <tr><td>{{ i.ji.item.name }}</td><td class="num">{{ i.ji.up }}</td><td class="num">{{ (i.ratio * 100) | round(1) }}%</td><td class="num">{{ i.allocated | int | num }}</td>
+        <td class="num">{{ i.split_qty | int | num }}</td><td class="num">{{ i.split_unit | round(1) }}</td>
+        <td class="num">{{ (i.total - i.allocated) | int | num }}</td><td class="num">{{ i.final_qty | int | num }}</td><td class="num"><strong>{{ i.unit_cost | round(1) }}</strong></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% for i in cost.items if i.lines %}
+  <p class="text-sub mt-16"><strong>{{ i.ji.item.name }}</strong> Split 뒤: {% for c in i.lines %}{{ c.label }} {{ c.amount | int | num }}원{{ " · " if not loop.last }}{% endfor %}</p>
+  {% endfor %}
+  <p class="text-sub mt-8">같은 판에서 나온 구성품(속지)은 배부 단가로 박스에 들어가요. 불량 원가는 같은 품목 양품이 흡수해요.</p>
+</section>
+
+{% for cmp in compares %}
+<section class="card">
+  <h2 class="card-title">견적 대비 실제 · {{ cmp.line.item.name }} {{ cmp.line.qty | int | num }}EA</h2>
+  {% if cmp.quote and cmp.actual %}
+  <table class="table mt-16">
+    <thead><tr><th>항목</th><th class="num">견적 원가</th><th class="num">실제 원가</th><th class="num">차이</th></tr></thead>
+    <tbody>
+    {% for k, v in COMPARE_KEYS.items() %}{% set d = cmp.actual[k] - cmp.quote[k] %}
+      <tr><td>{{ v }}</td><td class="num">{{ cmp.quote[k] | int | num }}</td><td class="num">{{ cmp.actual[k] | int | num }}</td><td class="num {{ 'text-red' if d > 0 else 'text-green' if d < 0 }}">{{ "+" if d > 0 }}{{ d | int | num }}</td></tr>
+    {% endfor %}
+    {% set d = cmp.actual.total - cmp.quote.total %}
+      <tr><td><strong>합계</strong></td><td class="num"><strong>{{ cmp.quote.total | int | num }}</strong></td><td class="num"><strong>{{ cmp.actual.total | int | num }}</strong></td><td class="num {{ 'text-red' if d > 0 else 'text-green' if d < 0 }}"><strong>{{ "+" if d > 0 }}{{ d | int | num }}</strong></td></tr>
+      <tr><td>개당</td><td class="num">{{ (cmp.quote.total / cmp.line.qty) | round(1) }}</td><td class="num">{{ (cmp.actual.total / cmp.line.qty) | round(1) }}</td><td class="text-sub">판매 단가 {{ cmp.line.unit_price | round(1) }}원</td></tr>
+    </tbody>
+  </table>
+  <p class="text-sub mt-8">견적은 수주 수량으로, 실제는 개당 원가 × 수주 수량으로 맞췄어요. 같은 판 속지는 요소별로 되돌려 견적과 같은 기준으로 비교해요. 준비 비용(디자인비 등)은 별도 청구라 빠져요.</p>
+  {% elif not cmp.quote %}<p class="text-sub mt-16">견적 구간이 연결되지 않은 수주 라인이에요.</p>
+  {% else %}<p class="text-sub mt-16">포장까지 끝나면 실제 원가가 나와요.</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

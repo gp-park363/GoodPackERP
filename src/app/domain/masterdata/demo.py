@@ -230,12 +230,16 @@ def seed_demo(db: Session) -> list[str]:
             std_loss_rate=D("0.01"),
         )
     )
-    db.add(
-        MaterialPrice(
-            item_id=paper.id, partner_id=partners["V0004"].id, price_unit="SHT", unit_price=D(180)
+    for mat_item, price in ((paper, 180), (board, 260)):  # 원지·합지 원단 (매당)
+        db.add(
+            MaterialPrice(
+                item_id=mat_item.id,
+                partner_id=partners["V0004"].id,
+                price_unit="SHT",
+                unit_price=D(price),
+            )
         )
-    )
-    log.append("공정단가표 9줄, 자재 단가 1줄")
+    log.append("공정단가표 9줄, 자재 단가 2줄 (원지·원단)")
 
     # ---- 합판 구성 L0105001201 (800×1100, 박스 2UP + 속지 4UP → 90.9%)
     numbering.ensure_at_least(db, "layout", 11, customer="0105")

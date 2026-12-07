@@ -75,6 +75,13 @@ FLASH_MESSAGES = {
     "received_lot": "수령을 확인했어요",
     "os_sent": "외주 발주했어요. 외주사 포털로 알림이 갔어요",
     "shipped_lot": "출고했어요. 받는 곳에서 수령 확인하면 재공 위치가 바뀌어요",
+    # 출하·원가 (M6)
+    "ship_created": "출하 지시를 만들었어요. 완제품 Lot을 할당했어요",
+    "loaded": "적재를 확인했어요",
+    "ship_confirmed": "출하를 확정했어요. 매출이 잡히고 거래명세서를 발행할 수 있어요",
+    "settle_built": "정산서를 만들었어요",
+    "close_step": "마감 단계를 끝냈어요",
+    "unlocked": "잠금을 풀었어요",
 }
 
 

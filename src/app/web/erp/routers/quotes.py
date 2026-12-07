@@ -53,6 +53,7 @@ LINE_FIELDS = [
     Field("up", "UP", "int", required=True),
     Field("allocation_ratio", "배부 비율(%)", "percent", help="세트는 속지 몫 포함"),
     Field("sheet_price", "시트 단가(원/매)", "decimal"),
+    Field("liner_price", "합지 원단 단가(원/매)", "decimal", help="원지처럼 배부 비율로 나눠요"),
     Field("spare_sheets", "여분 시트(매)", "int"),
     Field("plates", "판 수", "int", help="오프셋: 면별 도수 합"),
     Field("plate_price", "판 단가(원)", "decimal", help="판재 + 소부"),

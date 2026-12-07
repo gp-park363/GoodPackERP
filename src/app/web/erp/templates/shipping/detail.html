@@ -1,0 +1,58 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-{{ {'draft': 'blue', 'confirmed': 'green', 'cancelled': 'grey'}[sh.status] }}">{{ STATUS[sh.status] }}</span>{% endblock %}
+{% block page_meta %}{% if sh.confirmed_at %}확정 {{ sh.confirmed_at | dt }}{% endif %}{% endblock %}
+{% block page_actions %}
+  {% if sh.status == "confirmed" %}<a class="btn btn-primary" href="/shipping/shipments/{{ sh.id }}/invoice" target="_blank">거래명세서</a>{% endif %}
+  {% if can_edit and sh.status == "draft" %}
+  <form method="post" action="/shipping/shipments/{{ sh.id }}/confirm"><button class="btn btn-primary" type="submit"{% if loaded < total_picks %} disabled title="적재 스캔을 먼저 해 주세요"{% endif %}>출하 확정 (매출)</button></form>
+  <form method="post" action="/shipping/shipments/{{ sh.id }}/cancel" hx-confirm="출하 지시를 취소할까요? 할당한 Lot이 풀려요."><button class="btn btn-secondary" type="submit">취소</button></form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}
+<p class="page-desc">
+  <span>고객 {{ sh.customer.name }}</span>
+  <span>수주 <a href="/sales/orders/{{ order.id }}">{{ order.code }}</a></span>
+  <span>출하일 <strong>{{ sh.ship_date }}</strong></span>
+  {% if sh.vehicle %}<span>차량 {{ sh.vehicle }}</span>{% endif %}
+  {% if sh.ship_to %}<span>납품처 {{ sh.ship_to }}</span>{% endif %}
+</p>
+{% endblock %}
+{% block content %}
+{% if can_edit and sh.status == "draft" %}
+<section class="card">
+  <h2 class="card-title">적재 스캔 <span class="chip chip-{{ 'green' if loaded == total_picks else 'grey' }}">{{ loaded }} / {{ total_picks }}</span></h2>
+  <div class="row gap-8 mt-16">
+    <form class="scan-form" method="post" action="/shipping/shipments/{{ sh.id }}/load" style="flex:1">
+      <input class="input input-xl" name="lot_no" placeholder="라벨의 Lot 번호 스캔" aria-label="Lot 번호" autofocus autocomplete="off">
+      <button class="btn btn-primary btn-l" type="submit">적재</button>
+    </form>
+    <form method="post" action="/shipping/shipments/{{ sh.id }}/load"><input type="hidden" name="all" value="1"><button class="btn btn-secondary btn-l" type="submit">전부 적재로 표시</button></form>
+  </div>
+</section>
+{% endif %}
+{% for sl in sh.lines %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title"><span class="text-code">{{ sl.item.code }}</span> {{ sl.item.name }}</h2>
+    <span><strong>{{ sl.qty | int | num }}EA</strong>{% if sl.item.bundle_qty %} <span class="text-sub">({{ (sl.qty // sl.item.bundle_qty) | int }}속{% if sl.qty % sl.item.bundle_qty %} + {{ (sl.qty % sl.item.bundle_qty) | int }}EA{% endif %})</span>{% endif %}</span>
+  </div>
+  {% if can_price %}
+  <div class="stats mt-16">
+    <div><p class="stat-label">단가</p><p class="stat">{{ sl.unit_price | round(1) }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">공급가액</p><p class="stat">{{ sl.amount | int | num }}<span class="stat-unit">원</span></p></div>
+    {% if sl.cost_amount is not none %}<div><p class="stat-label">매출 원가</p><p class="stat">{{ sl.cost_amount | int | num }}<span class="stat-unit">원</span></p></div>{% endif %}
+  </div>
+  {% endif %}
+  <table class="table mt-16">
+    <thead><tr><th>완제품 Lot</th><th class="num">할당</th><th>적재</th><th></th></tr></thead>
+    <tbody>
+    {% for p in sl.picks %}
+      <tr><td class="text-code">{{ p.lot.lot_no }}</td><td class="num">{{ p.qty | int | num }}</td>
+        <td>{% if p.loaded_at %}<span class="chip chip-green">적재 {{ p.loaded_at | dt }}</span>{% else %}<span class="chip chip-grey">대기</span>{% endif %}</td>
+        <td><a href="/shipping/lots/{{ p.stock_lot_id }}/label" target="_blank">라벨</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
+{% endblock %}

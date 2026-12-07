@@ -61,6 +61,7 @@ def _create_user(args: argparse.Namespace) -> None:
 def _seed_demo() -> None:
     import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
     from app.core.db import SessionLocal
+    from app.domain.costing.demo import seed_costing_demo
     from app.domain.masterdata.demo import seed_demo
     from app.domain.mes.demo import seed_mes_demo
     from app.domain.production.demo import seed_production_demo
@@ -73,6 +74,7 @@ def _seed_demo() -> None:
         log += seed_production_demo(db)  # 수주 확정 → Job·발주 (M3)
         log += seed_planning_demo(db)  # 인쇄기·작업지시·인쇄 계획 (M4)
         log += seed_mes_demo(db)  # 외주 발주 (M5)
+        log += seed_costing_demo(db)  # 두 번째 수주 끝까지 → 출하·정산 (M6)
     print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 0105, 견적, Job).")
 
 

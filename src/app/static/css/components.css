@@ -257,3 +257,8 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 .wip-step.is-done { border-top-color: #03B26C; }
 .wip-piece { background: var(--blue-50); border-top-color: var(--blue-600); min-width: 200px; }
 @media (max-width: 900px) { .mes-grid { grid-template-columns: 1fr; } }
+
+/* 출하·원가 (M6) */
+.text-red { color: var(--red-500); }
+.text-green { color: #03B26C; }
+.table tr.is-warn td { background: #FFF6E0; }

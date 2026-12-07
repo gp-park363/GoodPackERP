@@ -1,0 +1,30 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">출하 확정 기준 매출과 매출 원가(완제품 Lot 단가 × 출하 수량)예요. 원가 확정 전 Lot은 지금까지의 계산값을 써요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/costing/pnl">
+    <select class="input" name="month" aria-label="월" onchange="this.form.submit()">
+      <option value="all"{% if month == "all" %} selected{% endif %}>전체 기간</option>
+      {% for m in months %}<option value="{{ m }}"{% if m == month %} selected{% endif %}>{{ m }}</option>{% endfor %}
+    </select>
+    <div class="seg">{% for k, v in GROUPS.items() %}<a class="{{ 'is-active' if by == k }}" href="/costing/pnl?month={{ month }}&by={{ k }}">{{ v }}</a>{% endfor %}</div>
+  </form>
+  <div class="stats mt-16">
+    <div><p class="stat-label">매출</p><p class="stat">{{ total.revenue | int | num }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">매출 원가</p><p class="stat">{{ total.cost | int | num }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">매출 총이익</p><p class="stat {{ 'text-red' if total.profit < 0 }}">{{ total.profit | int | num }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">이익률</p><p class="stat">{{ total.margin if total.margin is not none else "-" }}<span class="stat-unit">%</span></p></div>
+  </div>
+  {% if rows %}
+  <table class="table mt-16">
+    <thead><tr><th>{{ GROUPS[by] | replace("별", "") }}</th><th class="num">출하 수량</th><th class="num">매출</th><th class="num">매출 원가</th><th class="num">이익</th><th class="num">이익률</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td>{{ r.label }}</td><td class="num">{{ r.qty | int | num }}</td><td class="num">{{ r.revenue | int | num }}</td><td class="num">{{ r.cost | int | num }}</td>
+        <td class="num {{ 'text-red' if r.profit < 0 }}">{{ r.profit | int | num }}</td><td class="num">{{ r.margin if r.margin is not none else "-" }}%</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">출하 확정 매출이 없어요</p></div>{% endif %}
+</section>
+{% endblock %}

@@ -140,7 +140,7 @@ class PoReply(IdMixin, Base):
 
 
 class StockLot(IdMixin, AuditMixin, Base):
-    """자재 Lot 재고 (입고 시 생성, 14.5). 수불 상세는 M5(MES 차감)에서 넓힌다."""
+    """자재·완제품 Lot 재고 (입고·Split·포장 때 생성, 14.5). 차감은 MES 실적·출하 확정."""
 
     __tablename__ = "stock_lot"
 
@@ -151,6 +151,8 @@ class StockLot(IdMixin, AuditMixin, Base):
     received_on: Mapped[date | None] = mapped_column(Date)
     delivery_id: Mapped[int | None] = mapped_column(ForeignKey("po_delivery.id"))
     supplier_lot: Mapped[str | None] = mapped_column(Text)
+    # 기준 단위당 단가: 입고 = 발주 단가, 완제품·구성품 = 원가 확정 때 (M6). 비면 계산값
+    unit_cost: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)
 
     item: Mapped[Item] = relationship(lazy="joined")
     location: Mapped[Location | None] = relationship(lazy="joined")

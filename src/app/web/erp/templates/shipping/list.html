@@ -1,0 +1,29 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">출하 지시는 적재 스캔 뒤 확정해요. 출하 확정 = 매출 확정이고 거래명세서를 발행해요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="toolbar"><div class="seg">
+    <a class="{{ 'is-active' if view != 'all' }}" href="/shipping/shipments">출하 지시</a>
+    <a class="{{ 'is-active' if view == 'all' }}" href="/shipping/shipments?view=all">전체</a>
+  </div></div>
+  {% if rows %}
+  <table class="table">
+    <thead><tr><th>출하</th><th>출하일</th><th>고객</th><th>수주</th><th>품목</th>{% if can_price %}<th class="num">공급가액</th>{% endif %}<th>상태</th></tr></thead>
+    <tbody>
+    {% for sh in rows %}
+      <tr{% if sh.status == "cancelled" %} class="is-off"{% endif %}>
+        <td class="text-code"><a href="/shipping/shipments/{{ sh.id }}">{{ sh.code }}</a></td>
+        <td class="nowrap">{{ sh.ship_date }}</td>
+        <td>{{ sh.customer.name }}</td>
+        <td class="text-code">{{ orders[sh.order_id].code if sh.order_id in orders else "" }}</td>
+        <td>{% for sl in sh.lines %}{{ sl.item.name }} {{ sl.qty | int | num }}EA{{ ", " if not loop.last }}{% endfor %}</td>
+        {% if can_price %}<td class="num">{{ sh.lines | sum(attribute="amount") | int | num }}</td>{% endif %}
+        <td><span class="chip chip-{{ {'draft': 'blue', 'confirmed': 'green', 'cancelled': 'grey'}[sh.status] }}">{{ STATUS[sh.status] }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">출하 지시가 없어요</p><p class="text-sub"><a href="/shipping">출하 대기</a>에서 만들어요.</p></div>{% endif %}
+</section>
+{% endblock %}

@@ -44,6 +44,13 @@ def test_estimate_breakdown() -> None:
     assert r.amount == D(381900)
 
 
+def test_liner_allocated_by_area_like_sheet() -> None:
+    """합지 원단도 원지처럼 시트 수 × 단가 × 배부 비율 (원지 180 + 원단 260)."""
+    r = quote.estimate(quote.QuoteInput(**{**BOX.__dict__, "liner_price": D(260)}))
+    assert r.material == D(330000)  # 1,000 × (180 + 260) × 0.75
+    assert r.cost == D(318000) + D(195000)
+
+
 def test_fixed_cost_raises_unit_price_for_small_qty() -> None:
     """판비·기본비는 고정비라 수량이 적을수록 개당 단가가 커진다 (13.2)."""
     prices = [

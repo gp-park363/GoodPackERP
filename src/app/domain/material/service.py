@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.calc import ceil_int
 from app.core import audit, clock, notify, numbering, setting
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.costing import period
 from app.domain.masterdata.models import BomLine, Item, MaterialPrice, ProcessMaterial
 from app.domain.material import rules
 from app.domain.material.models import (
@@ -594,6 +595,7 @@ def receive(
     po = db.get(PurchaseOrder, line.po_id)
     assert po is not None
     on = received_on or clock.today()
+    period.ensure_open(db, on, "입고")
     delivery.status, delivery.received_qty, delivery.received_on = "received", qty, on
     lot = StockLot(
         lot_no=numbering.next_number(db, "lot", date=on),
@@ -603,6 +605,7 @@ def receive(
         received_on=on,
         delivery_id=delivery.id,
         supplier_lot=delivery.supplier_lot,
+        unit_cost=line.unit_price,  # 기준 단위당 발주 단가
     )
     db.add(lot)
     got = sum((d.received_qty or ZERO) for d in line.deliveries)
