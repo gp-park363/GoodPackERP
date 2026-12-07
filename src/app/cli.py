@@ -13,8 +13,10 @@ import sys
 def _serve(target: str) -> None:
     import uvicorn
 
+    from app.core.config import get_settings
+
     port = {"erp": 8100, "portal": 8200}[target]
-    uvicorn.run(f"app.web.{target}.main:app", host="127.0.0.1", port=port, reload=True)
+    uvicorn.run(f"app.web.{target}.main:app", host=get_settings().bind_host, port=port, reload=True)
 
 
 def _worker() -> None:

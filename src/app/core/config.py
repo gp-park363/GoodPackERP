@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     file_backend: Literal["local"] = "local"
     file_root: Path = Path("var/files")
 
+    # 개발 서버 바인딩 주소. 다른 기기(사내망·Tailscale)에서 접속하려면 0.0.0.0
+    bind_host: str = "127.0.0.1"
+
     # 알림 링크에 쓰는 내부 ERP 주소 (사내망)
     erp_base_url: str = "http://127.0.0.1:8100"
 
