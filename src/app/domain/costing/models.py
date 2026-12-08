@@ -77,6 +77,7 @@ class MonthClose(IdMixin, AuditMixin, VersionMixin, Base):
     lock_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     revenue: Mapped[Decimal | None] = mapped_column(MONEY)  # 매출 확정 때 합계
+    loss: Mapped[Decimal | None] = mapped_column(MONEY)  # 원가 확정 때 그달 손실 원가 합계
     count_note: Mapped[str | None] = mapped_column(Text)  # 실사 메모 (부자재 월 실사는 보완 단계)
     note: Mapped[str | None] = mapped_column(Text)
 

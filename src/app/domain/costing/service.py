@@ -35,13 +35,16 @@ from app.domain.costing.models import (
     SettlementLine,
 )
 from app.domain.masterdata.models import Item, LayoutLine, ProcessRate
+from app.domain.material import preorder
 from app.domain.material import service as material
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine, StockLot
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
-from app.domain.production.models import Job, JobItem, WorkOrder
+from app.domain.production import die
+from app.domain.production import rules as prod_rules
+from app.domain.production.models import Job, JobItem, PrepTask, WorkOrder
 from app.domain.sales import service as sales
-from app.domain.sales.models import QuoteTier, SalesOrder, SalesOrderLine
+from app.domain.sales.models import DesignRequest, QuoteTier, SalesOrder, SalesOrderLine
 from app.domain.shipping.models import Shipment, ShipmentLine, ShipmentPick
 
 ZERO = Decimal(0)
@@ -598,6 +601,7 @@ def finish_step(
         mc.count_note = note or "부자재 월 실사 확인"
     elif step == "cost":
         fix_costs(db, mc.month)
+        mc.loss = loss_total(db, mc.month)  # 그달 손실 원가 (목형비 무산·선발주 남는 수량)
     setattr(mc, f"{step}_at", clock.now())
     mc.closed_by = user_id
     audit.record(
@@ -668,6 +672,74 @@ def _recost_picks(db: Session, lot: StockLot) -> None:
         sl = db.get(ShipmentLine, line_id)
         if sl is not None:
             sl.cost_amount = won(sum((p.qty * (p.lot.unit_cost or ZERO) for p in sl.picks), ZERO))
+
+
+# ============================================================ 손실 원가 (설계서 12.1·12.4·14.3)
+
+LOSS_KIND = {"die": "목형비 (수주 무산)", "preorder": "선발주 남는 수량"}
+# 목형비 처리 중 손실이 되는 것 (12.4). 고객 청구는 별도 청구 대상, 자산 보유는 다음 수주에서 상각
+DIE_LOSS_OPTIONS = ("company", "dispose")
+
+
+@dataclass
+class LossRow:
+    kind: str  # die / preorder / charge
+    on: date
+    ref: str  # 목형 작업 코드 / 수주 번호
+    customer: str
+    label: str
+    amount: Decimal
+    note: str | None = None
+
+
+def _die_row(db: Session, t: PrepTask) -> LossRow:
+    req = db.get(DesignRequest, t.request_id) if t.request_id else None
+    assert t.cost_decided_at is not None and t.cost_option is not None
+    return LossRow(
+        kind="die" if t.cost_option in DIE_LOSS_OPTIONS else "charge",
+        on=clock.to_local(t.cost_decided_at).date(),
+        ref=t.code,
+        customer=req.customer.name if req else "-",
+        label=f"{prod_rules.COST_OPTION[t.cost_option]}" + (f" · {req.code}" if req else ""),
+        amount=won(t.cost or ZERO),
+        note=t.cost_note,
+    )
+
+
+def losses(db: Session, month: str | None) -> list[LossRow]:
+    """그달(없으면 전체 기간) 손실 원가: 무산된 목형비(회사 부담·폐기) + 선발주 남는 수량 손실."""
+    rows = [
+        _die_row(db, t)
+        for t in die.cost_decisions(db, month)
+        if t.cost_option in DIE_LOSS_OPTIONS and t.cost
+    ]
+    for r in preorder.losses(db, month):
+        order = db.get(SalesOrder, r.order_id)
+        assert order is not None and r.loss_on is not None
+        rows.append(
+            LossRow(
+                kind="preorder",
+                on=r.loss_on,
+                ref=order.code,
+                customer=order.customer.name,
+                label=f"{r.item.code} {r.item.name} {r.written_off_qty:,.0f}{r.unit_code}",
+                amount=won(r.loss_amount),
+            )
+        )
+    return sorted(rows, key=lambda r: (r.on, r.ref))
+
+
+def loss_total(db: Session, month: str | None) -> Decimal:
+    return sum((r.amount for r in losses(db, month)), ZERO)
+
+
+def charges(db: Session, month: str | None) -> list[LossRow]:
+    """무산된 목형비 중 고객 청구로 정한 것 (별도 청구 대상. 출하 매출에는 들어가지 않는다)."""
+    return [
+        _die_row(db, t)
+        for t in die.cost_decisions(db, month)
+        if t.cost_option == "charge" and t.cost
+    ]
 
 
 # ============================================================ 손익 리포트 (수주·고객·제품군별)

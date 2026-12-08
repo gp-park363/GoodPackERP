@@ -1,5 +1,6 @@
 {% extends "layout.html" %}
 {% from "costing/_month.html" import month_picker %}
+{% from "costing/_loss.html" import loss_table %}
 {% block page_status %}{% if mc.lock_at %}<span class="chip chip-red">잠금</span>{% endif %}{% endblock %}
 {% block page_desc %}<p class="page-desc">순서대로 끝내요: 매출 확정 → 정산 확정 → 재고 실사 → 원가 확정 → 잠금 (12.5). 잠긴 달의 날짜로는 입고·실적·출하를 할 수 없어요.</p>{% endblock %}
 {% block content %}
@@ -9,7 +10,19 @@
     <div><p class="stat-label">{{ month }} 매출 (출하 확정)</p><p class="stat">{{ revenue | int | num }}<span class="stat-unit">원</span></p></div>
     <div><p class="stat-label">정산 합계</p><p class="stat">{{ settle_total | int | num }}<span class="stat-unit">원</span></p></div>
     {% if mc.revenue is not none %}<div><p class="stat-label">마감 매출</p><p class="stat">{{ mc.revenue | int | num }}<span class="stat-unit">원</span></p></div>{% endif %}
+    <div><p class="stat-label">손실 원가</p><p class="stat">{{ (losses | sum(attribute="amount")) | int | num }}<span class="stat-unit">원</span></p></div>
+    {% if mc.loss is not none %}<div><p class="stat-label">마감 손실</p><p class="stat">{{ mc.loss | int | num }}<span class="stat-unit">원</span></p></div>{% endif %}
   </div>
+</section>
+<section class="card">
+  <h2 class="card-title">손실 원가</h2>
+  <p class="text-sub">무산된 수주의 목형비(회사 부담·폐기)와 선발주하고 남은 원지·원단(손실 처리)이에요. 원가 확정 때 합계를 이 달 손실로 남겨요 (12.4·14.3).</p>
+  {% if losses %}{{ loss_table(losses, LOSS_KIND) }}{% else %}<p class="text-sub mt-8">이 달 손실이 없어요.</p>{% endif %}
+  {% if charges %}
+  <h3 class="mt-16">고객 청구 대상 목형비</h3>
+  <p class="text-sub">출하 매출에 들어가지 않아요. 별도로 청구해 주세요.</p>
+  {{ loss_table(charges, LOSS_KIND, charge=True) }}
+  {% endif %}
 </section>
 <section class="card">
   <ol class="flow">
@@ -22,7 +35,7 @@
             {% elif key == "sales" %}출하 확정분을 이 달 매출로 확정해요.
             {% elif key == "settle" %}<a href="/costing/settlements?month={{ month }}">정산서</a>를 모두 확정해야 해요.
             {% elif key == "count" %}부자재 월 실사 결과를 메모로 남겨요 (실사 화면은 보완 단계).
-            {% elif key == "cost" %}끝난 Job의 품목 원가를 확정하고 완제품 Lot 단가로 고정해요.
+            {% elif key == "cost" %}끝난 Job의 품목 원가를 확정하고 완제품 Lot 단가로 고정해요. 손실 원가 합계도 남겨요.
             {% else %}이 달 날짜로 입력하지 못하게 잠가요.{% endif %}</p></div>
         {% if can_close and not at and not blockers %}
         <form class="row gap-8" method="post" action="/costing/close/{{ month }}/{{ key }}">

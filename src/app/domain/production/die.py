@@ -252,7 +252,11 @@ def cost_decisions(db: Session, month: str | None = None) -> list[PrepTask]:
     stmt = select(PrepTask).where(PrepTask.cost_option.is_not(None))
     rows = list(db.scalars(stmt.order_by(PrepTask.cost_decided_at)))
     if month:
-        rows = [t for t in rows if t.cost_decided_at and f"{t.cost_decided_at:%Y-%m}" == month]
+        rows = [
+            t
+            for t in rows
+            if t.cost_decided_at and f"{clock.to_local(t.cost_decided_at):%Y-%m}" == month
+        ]
     return rows
 
 

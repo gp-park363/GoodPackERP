@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from "costing/_loss.html" import loss_table %}
 {% block page_desc %}<p class="page-desc">출하 확정 기준 매출과 매출 원가(완제품 Lot 단가 × 출하 수량)예요. 원가 확정 전 Lot은 지금까지의 계산값을 써요.</p>{% endblock %}
 {% block content %}
 <section class="card">
@@ -14,6 +15,8 @@
     <div><p class="stat-label">매출 원가</p><p class="stat">{{ total.cost | int | num }}<span class="stat-unit">원</span></p></div>
     <div><p class="stat-label">매출 총이익</p><p class="stat {{ 'text-red' if total.profit < 0 }}">{{ total.profit | int | num }}<span class="stat-unit">원</span></p></div>
     <div><p class="stat-label">이익률</p><p class="stat">{{ total.margin if total.margin is not none else "-" }}<span class="stat-unit">%</span></p></div>
+    <div><p class="stat-label">손실 원가</p><p class="stat">{{ loss | int | num }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">손실 반영 후 이익</p><p class="stat {{ 'text-red' if net < 0 }}">{{ net | int | num }}<span class="stat-unit">원</span></p></div>
   </div>
   {% if rows %}
   <table class="table mt-16">
@@ -27,4 +30,11 @@
   </table>
   {% else %}<div class="empty-state"><p class="empty-title">출하 확정 매출이 없어요</p></div>{% endif %}
 </section>
+{% if losses %}
+<section class="card">
+  <h2 class="card-title">손실 원가</h2>
+  <p class="text-sub">출하 매출과 묶이지 않는 손실이라 위 표와 따로 보여 줘요.</p>
+  {{ loss_table(losses, LOSS_KIND) }}
+</section>
+{% endif %}
 {% endblock %}

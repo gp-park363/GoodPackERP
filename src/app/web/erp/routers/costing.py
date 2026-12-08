@@ -173,6 +173,9 @@ def close(
             ],
             "revenue": costing.revenue(db, m),
             "settle_total": sum((s.amount for s in costing.settlements(db, m)), 0),
+            "losses": costing.losses(db, m),
+            "charges": costing.charges(db, m),
+            "LOSS_KIND": costing.LOSS_KIND,
             "can_close": auth.can(perm.CLOSE),
         },
     )
@@ -229,6 +232,8 @@ def pnl(
         total.revenue += r.revenue
         total.cost += r.cost
         total.qty += r.qty
+    losses = costing.losses(db, m)
+    loss = sum((r.amount for r in losses), costing.ZERO)
     return render(
         templates,
         request,
@@ -241,5 +246,9 @@ def pnl(
             "GROUPS": costing.GROUPS,
             "rows": rows,
             "total": total,
+            "losses": losses,
+            "loss": loss,
+            "net": total.profit - loss,
+            "LOSS_KIND": costing.LOSS_KIND,
         },
     )

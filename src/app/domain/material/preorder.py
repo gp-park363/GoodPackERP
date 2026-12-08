@@ -276,14 +276,11 @@ def decide_leftover(db: Session, req: Requirement, option: str) -> None:
     )
 
 
-def losses(db: Session, month: str) -> list[Requirement]:
-    """그달 선발주 남는 수량 손실 (원가·손익에서 손실로 본다)."""
-    start = date.fromisoformat(f"{month}-01")
-    end = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
-    return list(
-        db.scalars(
-            select(Requirement)
-            .where(Requirement.loss_on >= start, Requirement.loss_on < end)
-            .order_by(Requirement.loss_on, Requirement.id)
-        )
-    )
+def losses(db: Session, month: str | None = None) -> list[Requirement]:
+    """선발주 남는 수량 손실 (원가·손익에서 손실로 본다). month가 없으면 전체 기간."""
+    stmt = select(Requirement).where(Requirement.loss_on.is_not(None), Requirement.loss_amount > 0)
+    if month:
+        start = date.fromisoformat(f"{month}-01")
+        end = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
+        stmt = stmt.where(Requirement.loss_on >= start, Requirement.loss_on < end)
+    return list(db.scalars(stmt.order_by(Requirement.loss_on, Requirement.id)))
