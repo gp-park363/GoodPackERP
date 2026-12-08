@@ -61,7 +61,11 @@ def test_confirm_creates_job_mrp_and_po(m3: Session) -> None:
     sheets = [r for r in reqs if r.kind == "sheet"]  # 칼라합지: 원지 + 원단
     assert len(sheets) == 2
     assert all(r.gross_qty == job.input_sheets and r.action == "purchase" for r in sheets)
-    assert {r.action for r in reqs if r.kind == "plate"} == {"refill"}  # CTP 판재: 안전재고 보충
+    # 판재도 수주별 소요 (v1.4 3.10): 기본 CTP판 → RPL0001, 재고·공급 단가가 없으면 '확인 필요'
+    plates = [r for r in reqs if r.kind == "plate"]
+    assert [(r.item.code, r.gross_qty, r.action) for r in plates] == [
+        ("RPL0001", job.plates, "none")
+    ]
     po = _po(m3)
     assert po.status == "sent" and po.partner.code == "V0004"
     assert len(po.lines) == 2

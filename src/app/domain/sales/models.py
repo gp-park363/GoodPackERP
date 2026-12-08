@@ -60,6 +60,7 @@ class QuoteLine(IdMixin, AuditMixin, Base):
     __tablename__ = "quote_line"
     __table_args__ = (
         CheckConstraint("prep_billing IN ('separate','included','free')", name="prep_billing"),
+        CheckConstraint("plate_type IN ('CTP','PS')", name="plate_type"),
     )
 
     quote_id: Mapped[int] = mapped_column(ForeignKey("quote.id"), index=True)
@@ -75,6 +76,8 @@ class QuoteLine(IdMixin, AuditMixin, Base):
     spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
     plates: Mapped[int] = mapped_column(Integer, default=0)
     plate_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    # 판 종류 (v1.4 3.6): 판 단가가 달라진다. 수주 라인으로 이어진다
+    plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     component_unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))  # 디자인·목형·판 제작
     prep_billing: Mapped[str] = mapped_column(Text, default="separate")  # 미결 20
@@ -296,6 +299,7 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     __table_args__ = (
         CheckConstraint("demand_kind IN ('order','bom')", name="demand_kind"),
         CheckConstraint("supply IS NULL OR supply IN ('same_sheet','buy','make')", name="supply"),
+        CheckConstraint("plate_type IN ('CTP','PS')", name="plate_type"),
         CheckConstraint(
             "status IN ('registered','confirmed','preparing','ready','producing',"
             "'produced','shipped','cancelled')",
@@ -315,6 +319,8 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"))
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"))
     supply: Mapped[str | None] = mapped_column(Text)  # 구성품 조달: 같은 판 / 구매 / 별도 생산
+    # 판 종류 (v1.4 3.6): 한 Job은 한 종류. 소부 시작 전까지 바꿀 수 있다
+    plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     quote_tier_id: Mapped[int | None] = mapped_column(ForeignKey("quote_tier.id"))
     status: Mapped[str] = mapped_column(Text, default="registered")
     on_hold: Mapped[bool] = mapped_column(Boolean, default=False)  # 수주 후 디자인 변경 (7.8)

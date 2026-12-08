@@ -127,12 +127,14 @@ class ProcessDetail(IdMixin, AuditMixin, Base):
 
 
 class ProcessMaterial(IdMixin, AuditMixin, Base):
-    """공정 단위당 소모 자재 = Job 자재 (설계서 4.2). 예: OP00 판 1장당 CTP 판재 1장."""
+    """공정 단위당 소모 자재 = Job 자재 (설계서 4.2). 예: OP00 CTP 판 1장당 CTP 판재 1장.
+    세부 공정을 지정하면 그 세부 공정일 때만 쓴다 (v1.4 3.10: 판 종류 → 판재 품목)."""
 
     __tablename__ = "process_material"
-    __table_args__ = (UniqueConstraint("process_code", "item_id"),)
+    __table_args__ = (UniqueConstraint("process_code", "process_detail_id", "item_id"),)
 
     process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
+    process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
     qty_per_unit: Mapped[Decimal] = mapped_column(BOM_QTY)
 

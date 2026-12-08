@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core import audit, clock, numbering
 from app.core.errors import BusinessError
+from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Layout, RoutingLine
 from app.domain.material import service as material
 from app.domain.mes import service as mes
@@ -60,11 +61,15 @@ def create_jobs(db: Session, order: SalesOrder, chk: sales.OrderCheck) -> list[J
         ):
             if ln.process.after_split:
                 continue
+            detail_id = ln.process_detail_id
+            if ln.process_code == planning.PLATE:  # 소부 세부 공정 = 판 종류 (v1.4 3.6)
+                pd = md.plate_detail(db, jp.plate_type)
+                detail_id = pd.id if pd else detail_id
             job.routing.append(
                 JobRouting(
                     seq=ln.seq,
                     process_code=ln.process_code,
-                    process_detail_id=ln.process_detail_id,
+                    process_detail_id=detail_id,
                     is_outsourced=ln.is_outsourced,
                     partner_id=ln.partner_id,
                 )
@@ -195,12 +200,48 @@ def on_lines_cancelled(db: Session, lines: list[SalesOrderLine], reason: str | N
     return out
 
 
+def on_plate_type(
+    db: Session, order: SalesOrder, lines: list[SalesOrderLine], plate_type: str
+) -> list[str]:
+    """확정 뒤 판 종류 변경 (v1.4 3.6): 소부 시작 전이면 작업지시 세부 공정과 판재 소요를 바꾼다."""
+    ids = {ln.id for ln in lines}
+    pd = md.plate_detail(db, plate_type)
+    if pd is None:
+        raise BusinessError(
+            f"소부 세부 공정 {plate_type}이(가) 없어요.", "기준정보에서 추가해 주세요."
+        )
+    out: list[str] = []
+    for job in db.scalars(
+        select(Job).join(JobItem, JobItem.job_id == Job.id).where(JobItem.order_line_id.in_(ids))
+    ).unique():
+        if job.status in JOB_ENDED:
+            continue
+        wo = material.plate_wo(job)
+        if wo is None:
+            continue
+        if wo.status != "waiting" or wo.started_at is not None:
+            raise BusinessError(
+                f"{job.code} 소부를 이미 시작해서 판 종류를 바꿀 수 없어요.",
+                "판을 다시 만들어야 하면 생산관리와 상의해 주세요.",
+            )
+        wo.detail, wo.film_done_at = pd, None
+        for r in job.routing:
+            if r.process_code == planning.PLATE:
+                r.detail = pd
+        db.flush()
+        out += material.replan_plates(db, job)
+        audit.record(db, "plate_type", "job", job.id, summary=f"{job.code} 판 → {plate_type}")
+    return out
+
+
 if layout_reused not in sales.PREP_REUSE_CHECKS:
     sales.PREP_REUSE_CHECKS.append(layout_reused)
 if create_jobs not in sales.ORDER_CONFIRMED_HOOKS:
     sales.ORDER_CONFIRMED_HOOKS.append(create_jobs)  # type: ignore[arg-type]
 if job_flags not in sales.ORDER_FLAG_CHECKS:
     sales.ORDER_FLAG_CHECKS.append(job_flags)
+if on_plate_type not in sales.PLATE_TYPE_HOOKS:
+    sales.PLATE_TYPE_HOOKS.append(on_plate_type)
 if on_lines_cancelled not in sales.LINE_CANCEL_HOOKS:
     sales.LINE_CANCEL_HOOKS.append(on_lines_cancelled)
 if mes.on_print_date not in planning.PLAN_DATE_HOOKS:

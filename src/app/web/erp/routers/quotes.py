@@ -12,6 +12,7 @@ from app.core import setting
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Customer, Layout
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
@@ -57,6 +58,7 @@ LINE_FIELDS = [
     Field("liner_price", "합지 원단 단가(원/매)", "decimal", help="원지처럼 배부 비율로 나눠요"),
     Field("spare_sheets", "여분 시트(매)", "int"),
     Field("plates", "판 수", "int", help="오프셋: 면별 도수 합"),
+    Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="바꾸면 판 단가도"),
     Field("plate_price", "판 단가(원)", "decimal", help="판재 + 소부"),
     Field("component_unit_cost", "구성비(원/개)", "decimal", help="구매 속지·부속품"),
     Field("prep_cost", "준비 비용(원)", "decimal", help="디자인·목형·판 제작"),

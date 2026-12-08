@@ -189,6 +189,8 @@ class WorkOrder(IdMixin, AuditMixin, Base):
     urgent: Mapped[bool] = mapped_column(Boolean, default=False)  # 판 불량 재소부 (11.5)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # PS판 필름 출력 완료 (v1.4 3.10): 소부 안에서 먼저 한다. 완료돼야 소부 완료
+    film_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
 
     process: Mapped[Process] = relationship(lazy="joined")

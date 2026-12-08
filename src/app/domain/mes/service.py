@@ -21,10 +21,10 @@ from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
+from app.domain.masterdata import service as md
 from app.domain.masterdata.models import (
     Asset,
     Item,
-    ProcessMaterial,
     ProcessRate,
     ProductComponent,
     RoutingLine,
@@ -280,11 +280,9 @@ def _after_sheet_result(
                 ji.order_line.status = "producing"
     needs: dict[int, Decimal] = {}
     if wo.process_code == planning.PLATE:
-        # 소부 실적 확정 → 판재(Job 자재) 차감 (15.2)
-        for pm in db.scalars(
-            select(ProcessMaterial).where(ProcessMaterial.process_code == wo.process_code)
-        ):
-            needs[pm.item_id] = needs.get(pm.item_id, ZERO) + pm.qty_per_unit * res.good_qty
+        # 소부 실적 확정 → 판 종류별 판재 차감 (15.2, v1.4 3.10). 불량 판도 판재를 썼다
+        for pm in md.plate_materials(db, wo.process_detail_id):
+            needs[pm.item_id] = needs.get(pm.item_id, ZERO) + pm.qty_per_unit * res.input_qty
         _consume_all(db, res, needs, warnings)
         return
     job.wip_qty = res.good_qty  # Job Lot 재공 = 이 공정 양품 (7.6)

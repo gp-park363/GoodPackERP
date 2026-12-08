@@ -52,7 +52,7 @@
         <td class="num">{{ ln.qty | num }}</td>
         {% if can_price %}<td class="num">{{ ln.unit_price | round(0) | int | num if ln.demand_kind == "order" else "" }}</td><td class="num">{{ ln.amount | num if ln.demand_kind == "order" else "" }}</td>{% endif %}
         <td class="nowrap">{{ ln.due_date or "" }}</td>
-        <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% else %}<span class="text-sub">없음</span>{% endif %}</td>
+        <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
         <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">D{{ "%02d" | format(ln.design.version) }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") %}<a class="chip chip-red" href="/sales/designs/new?item={{ ln.item.code }}">디자인 없음</a>{% endif %}</td>
         <td>{{ line_status(ln.status, rules) }}</td>
         {% if can_edit or can_confirm %}<td>
@@ -61,9 +61,9 @@
             <summary>고치기</summary>
             <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}" hx-target="#tab">
               <div class="form-grid">
-                {% for f in line_fields if (o.status == "draft" or f.name == "qty") and (f.name != "supply" or ln.demand_kind == "bom") and (f.name not in ("unit_price",) or ln.demand_kind == "order") %}{{ field_input(f, line_values[ln.id], {}, options, prefix="ln" ~ ln.id ~ "-") }}{% endfor %}
+                {% for f in line_fields if (o.status == "draft" or f.name in ("qty", "plate_type")) and (f.name != "plate_type" or ln.item.print_method == "offset") and (f.name != "supply" or ln.demand_kind == "bom") and (f.name not in ("unit_price",) or ln.demand_kind == "order") %}{{ field_input(f, line_values[ln.id], {}, options, prefix="ln" ~ ln.id ~ "-") }}{% endfor %}
               </div>
-              {% if o.status == "confirmed" %}<p class="text-sub">확정된 수주는 수량만 바꿀 수 있어요. Job 투입 시트를 다시 계산해요.</p>{% endif %}
+              {% if o.status == "confirmed" %}<p class="text-sub">확정된 수주는 수량과 판 종류만 바꿀 수 있어요. 판 종류는 소부 시작 전까지, 같은 합판 구성 라인이 같이 바뀌어요.</p>{% endif %}
               <div class="row gap-8">
                 <button class="btn btn-primary btn-s" type="submit">저장</button>
                 {% if o.status == "draft" and ln.demand_kind == "order" %}
@@ -118,7 +118,7 @@
   <div class="stats mt-16">
     <div><p class="stat-label">투입 시트</p><p class="stat">{{ j.input_sheets | num }}<span class="stat-unit">매 (여분 {{ j.spare_sheets }})</span></p></div>
     <div><p class="stat-label">누적 수율</p><p class="stat">{{ (j.yield_ * 100) | round(1) }}<span class="stat-unit">%</span></p></div>
-    <div><p class="stat-label">계획 판 수</p><p class="stat">{{ j.plates }}<span class="stat-unit">판</span></p></div>
+    <div><p class="stat-label">계획 판 수</p><p class="stat">{{ j.plates }}<span class="stat-unit">판{% if j.plates %} · {{ j.plate_type }}{% endif %}</span></p></div>
     <div><p class="stat-label">사용률</p><p class="stat">{{ ((j.layout.utilization or 0) * 100) | round(1) }}<span class="stat-unit">%</span></p></div>
   </div>
   <table class="table mt-16">

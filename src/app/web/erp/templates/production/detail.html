@@ -115,6 +115,7 @@
             <form class="row gap-8 mt-8" method="post" action="/production/plates/{{ w.id }}">
               <input type="hidden" name="status" value="remake">
               <input class="input" name="note" placeholder="사유 (예: 인쇄 중 판 불량)" required aria-label="재소부 사유">
+              <input class="input input-s" name="plates" type="number" min="1" max="{{ w.planned_qty | int }}" placeholder="판 수 ({{ w.planned_qty | int }})" aria-label="다시 만드는 판 수">
               <button class="btn btn-primary btn-s" type="submit">긴급 추가</button>
             </form>
           </details>{% endif %}</td>{% endif %}

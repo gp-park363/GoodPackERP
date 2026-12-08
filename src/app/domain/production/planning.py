@@ -413,8 +413,30 @@ def plate_list(db: Session, *, preview: bool = False) -> list[PlateRow]:
     return rows
 
 
-def set_plate_status(db: Session, wo: WorkOrder, status: str, note: str | None = None) -> None:
-    """대기 → 소부 중 → 완료(인쇄기 전달) / 불량 재소부(목록 맨 위 긴급 추가, 11.5)."""
+def needs_film(wo: WorkOrder) -> bool:
+    """PS판은 소부 안에서 필름 출력을 먼저 한다 (v1.4 3.10)."""
+    return wo.detail is not None and wo.detail.code == "PS"
+
+
+def film_done(db: Session, wo: WorkOrder) -> None:
+    """PS판 필름 출력 완료 (사내). 소부를 시작한 뒤에 한다."""
+    if wo.process_code != PLATE or not needs_film(wo):
+        raise BusinessError("PS판 소부 작업지시만 필름 출력이 있어요.")
+    if wo.status not in ("working", "remake"):
+        raise BusinessError("소부를 시작한 뒤 필름 출력 완료를 눌러 주세요.")
+    wo.film_done_at = clock.now()
+    audit.record(db, "film_done", "work_order", wo.id, summary=f"{wo.code} 필름 출력 완료")
+
+
+def set_plate_status(
+    db: Session,
+    wo: WorkOrder,
+    status: str,
+    note: str | None = None,
+    plates: int | None = None,
+) -> None:
+    """대기 → 소부 중 → 완료(인쇄기 전달) / 불량 재소부(목록 맨 위 긴급 추가, 11.5).
+    재소부는 다시 만드는 판 수(plates, 비우면 전체)만큼 판재 소요를 더한다 (v1.4 3.10)."""
     if wo.process_code != PLATE:
         raise BusinessError("소부 작업지시가 아니에요.")
     if status == "working":
@@ -425,13 +447,20 @@ def set_plate_status(db: Session, wo: WorkOrder, status: str, note: str | None =
     elif status == "done":
         if wo.status not in ("working", "remake"):
             raise BusinessError("소부 중인 작업만 완료할 수 있어요.")
+        if needs_film(wo) and wo.film_done_at is None:
+            raise BusinessError("PS판은 필름 출력을 먼저 끝내 주세요.")
         wo.done_at, wo.urgent = clock.now(), False
     elif status == "remake":
         if wo.status != "done":
             raise BusinessError("완료된 판만 재소부할 수 있어요.")
         if not note:
             raise BusinessError("재소부 사유를 넣어 주세요 (예: 인쇄 중 판 불량).")
-        wo.urgent, wo.done_at = True, None
+        job = _job(db, wo)
+        n = plates or job.plates
+        if n <= 0 or n > job.plates:
+            raise BusinessError(f"재소부 판 수는 1~{job.plates}장이에요.")
+        wo.urgent, wo.done_at = True, None  # PS 필름은 다시 쓴다
+        material.add_plate_requirement(db, job, n, f"재소부 {n}판: {note}")
         _notify_planners(db, f"재소부 {wo.code}", note, "/production/plates")
     elif status != "waiting":
         raise BusinessError("알 수 없는 상태예요.")

@@ -26,6 +26,8 @@ from app.core import audit, clock, numbering, setting
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
+from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import service as md
 from app.domain.masterdata.models import (
     Asset,
     Customer,
@@ -122,15 +124,32 @@ def _rate(db: Session, line: RoutingLine) -> ProcessRate | None:
     return scored[0][2] if scored else None
 
 
-def plate_unit_price(db: Session) -> Decimal:
-    """판 단가 = 공정단가표 OP00(사내) 단위단가(소부) + 판 기준 원료비(판재 표준 단가)."""
-    r = db.scalars(
-        select(ProcessRate).where(
-            ProcessRate.process_code == "OP00",
+def plate_type_default(db: Session) -> str:
+    return setting.get(db, setting.PLATE_TYPE_DEFAULT)
+
+
+def check_plate_type(plate_type: str | None) -> str:
+    if plate_type not in md_rules.PLATE_TYPE:
+        raise BusinessError("판 종류는 CTP 또는 PS예요.")
+    return plate_type
+
+
+def plate_unit_price(db: Session, plate_type: str | None = None) -> Decimal:
+    """판 단가 = 공정단가표 OP00(사내) 단위단가(소부) + 판 기준 원료비(판재 표준 단가).
+    판 종류(세부 공정)별 행이 있으면 그 행, 없으면 세부 공정 없는 행 (v1.4 3.6)."""
+    detail = md.plate_detail(db, plate_type or plate_type_default(db))
+    rows = db.scalars(
+        select(ProcessRate)
+        .where(
+            ProcessRate.process_code == md_rules.PLATE_PROCESS,
             ProcessRate.partner_id.is_(None),
             ProcessRate.is_active.is_(True),
         )
-    ).first()
+        .order_by(ProcessRate.id)
+    ).all()
+    r = next((x for x in rows if detail and x.process_detail_id == detail.id), None) or next(
+        (x for x in rows if x.process_detail_id is None), None
+    )
     if r is None:
         return Decimal(0)
     return r.unit_price + (r.material_price if r.material_basis == "plate" else Decimal(0))
@@ -341,7 +360,8 @@ def add_quote_line(
         liner_price=sheet_unit_price(db, liner),
         spare_sheets=setting.get(db, setting.DEFAULT_SPARE_SHEETS),
         plates=plate_count(item),
-        plate_price=plate_unit_price(db),
+        plate_type=plate_type_default(db),
+        plate_price=plate_unit_price(db, plate_type_default(db)),
         component_unit_cost=component_unit_cost(db, item),
         prep_billing=setting.get(db, setting.PREP_COST_BILLING),
         design_id=latest_design_id(db, item.id),
@@ -376,6 +396,12 @@ def update_quote_line(
     for k in LINE_EDITABLE:
         if k in values and values[k] is not None:
             setattr(line, k, values[k])
+    pt = values.get("plate_type")
+    if pt and pt != line.plate_type:
+        # 판 종류를 바꾸면 판 단가를 그 종류 단가로 (같이 고친 판 단가가 있으면 그 값)
+        line.plate_type = check_plate_type(pt)
+        if values.get("plate_price") is None:
+            line.plate_price = plate_unit_price(db, pt)
     if line.up <= 0:
         raise BusinessError("UP은 1 이상이어야 해요.")
     if not (Decimal(0) < line.allocation_ratio <= Decimal(1)):
@@ -524,6 +550,7 @@ def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOr
                 "unit_price": tier_price(tier),
                 "layout_id": ln.layout_id,
                 "design_id": ln.design_id,
+                "plate_type": ln.plate_type,
                 "quote_tier_id": tier.id,
             },
         )
@@ -845,6 +872,7 @@ def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesO
         due_date=values.get("due_date") or o.due_date,
         layout_id=layout_id,
         design_id=design_id,
+        plate_type=check_plate_type(values.get("plate_type") or plate_type_default(db)),
         quote_tier_id=values.get("quote_tier_id"),
         note=values.get("note"),
         status="registered",
@@ -878,6 +906,7 @@ def _add_bom_children(db: Session, o: SalesOrder, parent: SalesOrderLine) -> Non
                 amount=Decimal(0),
                 due_date=parent.due_date,
                 layout_id=parent.layout_id if same else child.base_layout_id,
+                plate_type=parent.plate_type,
                 design_id=latest_design_id(db, child.id),
                 supply=supply,
                 status="registered",
@@ -940,6 +969,36 @@ def update_order_line(
     return warnings
 
 
+def set_plate_type(db: Session, o: SalesOrder, line: SalesOrderLine, plate_type: str) -> list[str]:
+    """판 종류 변경 (v1.4 3.6). 한 Job은 한 종류라 같은 합판 구성 라인을 같이 바꾼다.
+    확정 뒤에는 소부 시작 전까지만 (생산이 PLATE_TYPE_HOOKS로 작업지시·판재 소요를 고친다)."""
+    check_plate_type(plate_type)
+    if o.status == "cancelled" or line.status == "cancelled":
+        raise BusinessError("취소된 수주·라인은 고칠 수 없어요.")
+    if line.plate_type == plate_type:
+        return []
+    if line.layout_id is not None:
+        lines = [ln for ln in _active(o) if ln.layout_id == line.layout_id]
+    else:
+        lines = [line, *_children(o, line)]
+    msgs: list[str] = []
+    if o.status == "confirmed":
+        for hook in PLATE_TYPE_HOOKS:
+            msgs += hook(db, o, lines, plate_type)
+    old = line.plate_type
+    for ln in lines:
+        ln.plate_type = plate_type
+    db.flush()
+    audit.record(
+        db,
+        "plate_type",
+        "sales_order",
+        o.id,
+        summary=f"{o.code} {', '.join(ln.item.code for ln in lines)} 판 {old} → {plate_type}",
+    )
+    return msgs
+
+
 def delete_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> None:
     _order_open(o)
     if line.demand_kind == "bom":
@@ -986,6 +1045,7 @@ class JobPlan:
     spare_sheets: int
     plates: int
     items: list[JobItem]
+    plate_type: str = "CTP"
     prep: list[tuple[str, str]] = field(default_factory=list)  # (PP 코드, 이유)
     notes: list[str] = field(default_factory=list)  # 안내 (예: 판배열 재사용)
 
@@ -1099,6 +1159,10 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
         if len(set(steps.values())) > 1:
             desc = ", ".join(f"{ln.item.code} {'>'.join(steps[ln.item_id])}" for ln in glines)
             chk.errors.append(f"합판 구성 {lay.code} 품목의 Split 전 공정이 달라요: {desc}")
+        # 한 Job은 판 종류 하나 (v1.4 3.6)
+        if len({ln.plate_type for ln in glines}) > 1:
+            desc = ", ".join(f"{ln.item.code} {ln.plate_type}" for ln in glines)
+            chk.errors.append(f"합판 구성 {lay.code} 라인의 판 종류가 달라요: {desc}")
         # 투입 시트·예상 생산 (7.4·7.5)
         valid = [ln for ln in glines if ln.item_id in lay_items]
         if not valid:
@@ -1111,6 +1175,7 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
         items = [JobItem(ln, p) for ln, p in zip(valid, plan.items, strict=True)]
         plates = max((plate_count(ln.item) for ln in valid), default=0)
         jp = JobPlan(no, lay, rc.yield_, plan.input_sheets, spare, plates, items)
+        jp.plate_type = valid[0].plate_type
         # ⑤ 초과 생산률
         for it in items:
             if it.plan.overrun_ratio > warn_ratio:
@@ -1160,6 +1225,8 @@ PREP_REUSE_CHECKS: list[Callable[[Session, Layout, list[SalesOrderLine]], str | 
 ORDER_CONFIRMED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck], None]] = []
 # 다른 모듈이 목록 표시 플래그를 더한다 (예: Job 예상 완료일 > 납기 → 'risk').
 ORDER_FLAG_CHECKS: list[Callable[[Session, SalesOrder], list[str]]] = []
+# 생산이 등록: 확정 뒤 판 종류 변경 → 소부 시작 여부 검사, 작업지시 세부 공정·판재 소요 변경
+PLATE_TYPE_HOOKS: list[Callable[[Session, SalesOrder, list[SalesOrderLine], str], list[str]]] = []
 # M3~M5가 등록: 확정 뒤 수주·라인 취소 → Job 취소·편성 해제·외주 취소. 경고·처리 내용을 돌려준다
 LINE_CANCEL_HOOKS: list[Callable[[Session, list[SalesOrderLine], str | None], list[str]]] = []
 

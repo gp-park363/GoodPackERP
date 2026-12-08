@@ -95,6 +95,9 @@ def seed_demo(db: Session) -> list[str]:
     plate = item(
         "R", {"name": "CTP 판재", "sub_category": "PL", "base_unit": "PLATE"}, code="RPL0001"
     )
+    ps_plate = item(
+        "R", {"name": "PS 판재", "sub_category": "PL", "base_unit": "PLATE"}, code="RPL0002"
+    )
     sticker = item("A", {"name": "봉인 스티커", "sub_category": "ST"}, code="AST0001")
 
     # ---- 구성품·완제품 (코드 예시 그대로: 일련 0051, 0023)
@@ -147,8 +150,17 @@ def seed_demo(db: Session) -> list[str]:
                 "input_process_code": "OP10",
             },
         )
-    db.add(ProcessMaterial(process_code="OP00", item_id=plate.id, qty_per_unit=D(1)))
-    log.append("구성품 (속지 2, 스티커 1) + 공정 자재 OP00 ← RPL0001")
+    # 판 종류 → 판재 (v1.4 3.10): CTP판 ← RPL0001, PS판 ← RPL0002
+    for code, pl in (("CTP", plate), ("PS", ps_plate)):
+        db.add(
+            ProcessMaterial(
+                process_code="OP00",
+                process_detail_id=_detail(db, "OP00", code),
+                item_id=pl.id,
+                qty_per_unit=D(1),
+            )
+        )
+    log.append("구성품 (속지 2, 스티커 1) + 판재 OP00 CTP ← RPL0001, PS ← RPL0002")
 
     # ---- 라우팅 (4.4 예시 + 합지·조립)
     steps: list[tuple[str, str | None, str | None]] = [
@@ -212,6 +224,17 @@ def seed_demo(db: Session) -> list[str]:
                 std_loss_rate=D(loss) if loss else None,
             )
         )
+    # PS판 소부 단가 (필름 출력 포함). CTP는 위의 세부 공정 없는 행
+    db.add(
+        ProcessRate(
+            process_code="OP00",
+            process_detail_id=_detail(db, "OP00", "PS"),
+            unit_code="PLATE",
+            base_fee=D(0),
+            unit_price=D(12000),
+            min_charge=D(0),
+        )
+    )
     # 외주 단가: 코팅·후가공 외주처별 (OP03은 실크·은박 외주처가 다르다, 23.2 #22)
     for proc, detail, partner, price, minimum, loss in [
         ("OP02", "MATTE", "V0001", 40, 50000, D("0.01")),

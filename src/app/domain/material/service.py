@@ -20,7 +20,9 @@ from app.calc import ceil_int
 from app.core import audit, clock, notify, numbering, setting
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
-from app.domain.masterdata.models import Item, MaterialPrice, ProcessMaterial, ProductComponent
+from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Item, MaterialPrice, ProductComponent
 from app.domain.material import rules
 from app.domain.material.models import (
     Delivery,
@@ -30,7 +32,7 @@ from app.domain.material.models import (
     Requirement,
     StockLot,
 )
-from app.domain.production.models import JOB_ENDED, Job
+from app.domain.production.models import JOB_ENDED, Job, WorkOrder
 from app.domain.sales.models import SalesOrder
 
 ZERO = Decimal(0)
@@ -108,13 +110,11 @@ def _req(
 ) -> Requirement:
     alloc = ZERO if action in ("same_sheet", "make") else min(gross, available(db, item.id))
     net = gross - alloc
-    if action is None:
-        if kind == "plate":
-            action = "refill"  # CTP 판재는 Job마다 발주하지 않고 안전재고로 보충 (14.1)
-        elif net <= 0:
-            action = "stock"
-        else:
-            action = "purchase" if supplier_price(db, item) else "none"
+    # 판재도 수주별 소요: 재고 먼저 충당하고 모자란 만큼만 발주 (v1.4 3.10)
+    if action is None and net <= 0:
+        action = "stock"
+    elif action is None:
+        action = "purchase" if supplier_price(db, item) else "none"
     r = Requirement(
         job_id=job.id if job else None,
         order_id=order.id,
@@ -132,13 +132,97 @@ def _req(
     return r
 
 
+def need_date(db: Session, due: date | None) -> date | None:
+    """요청 입고일 = 납기 − 생산 리드타임 (14.3)."""
+    lead = setting.get(db, setting.PRODUCTION_LEAD_DAYS)
+    return due - timedelta(days=lead) if due else None
+
+
+def plate_wo(job: Job) -> WorkOrder | None:
+    return next(
+        (
+            w
+            for w in job.work_orders
+            if w.process_code == md_rules.PLATE_PROCESS and w.piece_lot_id is None
+        ),
+        None,
+    )
+
+
+def plate_requirements(
+    db: Session,
+    order: SalesOrder,
+    job: Job,
+    plates: int,
+    need: date | None,
+    note: str | None = None,
+) -> list[Requirement]:
+    """판재 소요 = 판 수 × 판 종류(소부 세부 공정)별 판재 (v1.4 3.10).
+    Job당 한 번 잡고, 재소부는 추가로 잡는다."""
+    wo = plate_wo(job)
+    if plates <= 0 or wo is None:
+        return []
+    out = []
+    for pm in md.plate_materials(db, wo.process_detail_id):
+        item = db.get(Item, pm.item_id)
+        assert item is not None
+        out.append(_req(db, order, job, item, "plate", pm.qty_per_unit * plates, need, note=note))
+    return out
+
+
+def add_plate_requirement(db: Session, job: Job, plates: int, note: str) -> list[Requirement]:
+    """재소부: 다시 만드는 판만큼 판재 소요를 더한다 (재고 먼저, 모자라면 발주 초안)."""
+    reqs = plate_requirements(db, job.order, job, plates, clock.today(), note)
+    db.flush()
+    draft_purchase_orders(db, reqs)
+    return reqs
+
+
+def replan_plates(db: Session, job: Job) -> list[str]:
+    """판 종류가 바뀌면 판재 소요를 다시 잡는다. 초안 발주 라인은 지우고,
+    이미 보낸 발주는 구매 담당에게 알린다 (공급사가 준비했을 수 있어 자동 취소하지 않음)."""
+    msgs: list[str] = []
+    old = list(
+        db.scalars(
+            select(Requirement).where(Requirement.job_id == job.id, Requirement.kind == "plate")
+        )
+    )
+    need = next((r.need_date for r in old), None) or need_date(db, job.due_date)
+    for r in old:
+        if r.po_line_id is not None:
+            line = db.get(PurchaseOrderLine, r.po_line_id)
+            po = db.get(PurchaseOrder, line.po_id) if line else None
+            r.po_line_id = None
+            db.flush()
+            if po is not None and line is not None:
+                if po.status == "draft":
+                    po.lines.remove(line)
+                    db.flush()
+                    if not po.lines:
+                        db.delete(po)
+                else:
+                    _notify_buyer(
+                        db,
+                        po,
+                        "po.plate_type",
+                        f"{po.code} 확인 필요: {job.code} 판 종류 변경",
+                        f"{line.item.code} 판재가 더 필요 없을 수 있어요. "
+                        "취소·재고 입고를 정해 주세요.",
+                    )
+                    msgs.append(f"발주 {po.code} 확인 필요 (구매 담당에게 알림)")
+        db.delete(r)
+    db.flush()
+    reqs = plate_requirements(db, job.order, job, job.plates, need)
+    db.flush()
+    draft_purchase_orders(db, reqs)
+    return msgs
+
+
 def plan_materials(db: Session, order: SalesOrder, jobs: Sequence[Job]) -> list[Requirement]:
     """수주 확정 시 소요량 계산 → 재고 충당 → 공급사별 발주서 초안."""
-    lead = setting.get(db, setting.PRODUCTION_LEAD_DAYS)
 
     def _need_date(due: date | None) -> date | None:
-        """요청 입고일 = 납기 − 생산 리드타임 (14.3)."""
-        return due - timedelta(days=lead) if due else None
+        return need_date(db, due)
 
     reqs: list[Requirement] = []
     for job in jobs:
@@ -150,14 +234,8 @@ def plan_materials(db: Session, order: SalesOrder, jobs: Sequence[Job]) -> list[
                 sheet = db.get(Item, sheet_id)
                 assert sheet is not None
                 reqs.append(_req(db, order, job, sheet, "sheet", Decimal(job.input_sheets), need))
-        # Job 자재 = 계획 판 수 × 공정 소모량
-        if job.plates:
-            for pm in db.scalars(
-                select(ProcessMaterial).where(ProcessMaterial.process_code == "OP00")
-            ):
-                item = db.get(Item, pm.item_id)
-                assert item is not None
-                reqs.append(_req(db, order, job, item, "plate", pm.qty_per_unit * job.plates, need))
+        # 판재 = 계획 판 수 × 판 종류별 판재 (v1.4 3.10)
+        reqs += plate_requirements(db, order, job, job.plates, need)
         # 부속품(패드 등, 수주 수량 기준): 구성품에서. 잉크·접착제 등 공정 원료는
         # 재고로 두지 않고 원료비로만 계산한다 (v1.4 3.4)
         totals: dict[tuple[int, str], Decimal] = {}

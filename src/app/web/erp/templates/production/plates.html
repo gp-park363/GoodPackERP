@@ -3,7 +3,7 @@
 {% block page_actions %}
   {% if preview %}<a class="btn btn-secondary" href="/production/plates">확정분만</a>{% else %}<a class="btn btn-secondary" href="/production/plates?preview=1">계획도 미리 보기</a>{% endif %}
 {% endblock %}
-{% block page_desc %}<p class="page-desc">확정된 인쇄 계획을 따라 위에서부터 처리해요. 필요 시각 = 인쇄 예정 시작 − 소부 리드타임. 재소부는 맨 위에 올라와요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">확정된 인쇄 계획을 따라 위에서부터 처리해요. 필요 시각 = 인쇄 예정 시작 − 소부 리드타임. 재소부는 맨 위에 올라와요. PS판은 필름 출력을 먼저 끝내요.</p>{% endblock %}
 {% block content %}
 {% from "production/_plan_macros.html" import signal_chip %}
 {% if rows %}
@@ -17,15 +17,17 @@
     </div>
     <div class="plate-body">
       <p class="list-title"><a class="text-code" href="/production/jobs/{{ r.job.id }}">{{ r.wo.code }}</a>{% if r.wo.urgent %} <span class="chip chip-red">긴급 재소부</span>{% endif %}{% if r.preview %} <span class="chip chip-grey">계획(미확정)</span>{% endif %}</p>
-      <p>{{ r.job.order.customer.name }} · 판 <strong>{{ r.wo.planned_qty | int }}</strong>장 · {{ r.job.layout.code }}</p>
+      <p>{{ r.job.order.customer.name }} · {{ r.wo.detail.name if r.wo.detail else "판" }} <strong>{{ r.wo.planned_qty | int }}</strong>장 · {{ r.job.layout.code }}</p>
       <p class="row gap-8">{{ signal_chip(r.material, None, rules) }}{% if r.material in ("waiting", "late") %}<span class="text-sub">자재 지연 — 먼저 소부하지 마세요</span>{% endif %}
-        <span class="chip chip-{{ {'waiting': 'grey', 'working': 'blue', 'remake': 'red'}.get(r.wo.status, 'grey') }}">{{ rules.PLATE_STATUS.get(r.wo.status, r.wo.status) }}</span></p>
+        <span class="chip chip-{{ {'waiting': 'grey', 'working': 'blue', 'remake': 'red'}.get(r.wo.status, 'grey') }}">{{ rules.PLATE_STATUS.get(r.wo.status, r.wo.status) }}</span>
+        {% if needs_film(r.wo) %}{% if r.wo.film_done_at %}<span class="chip chip-green">필름 출력 완료</span>{% else %}<span class="chip chip-orange">필름 출력 전</span>{% endif %}{% endif %}</p>
       {% if r.wo.note %}<p class="text-sub">{{ r.wo.note }}</p>{% endif %}
     </div>
     {% if can_edit and not r.preview %}
     <form class="plate-actions" method="post" action="/production/plates/{{ r.wo.id }}">
       {% if r.wo.status == "waiting" %}<button class="btn btn-primary btn-l" name="status" value="working" type="submit">소부 시작</button>{% endif %}
-      {% if r.wo.status in ("working", "remake") %}<button class="btn btn-primary btn-l" name="status" value="done" type="submit">완료 (인쇄기 전달)</button>{% endif %}
+      {% if r.wo.status in ("working", "remake") and needs_film(r.wo) and not r.wo.film_done_at %}<button class="btn btn-primary btn-l" formaction="/production/plates/{{ r.wo.id }}/film" type="submit">필름 출력 완료</button>
+      {% elif r.wo.status in ("working", "remake") %}<button class="btn btn-primary btn-l" name="status" value="done" type="submit">완료 (인쇄기 전달)</button>{% endif %}
     </form>
     {% endif %}
   </li>

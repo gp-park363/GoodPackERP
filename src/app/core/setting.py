@@ -219,6 +219,13 @@ DIE_COST_OPTION = define(
     "수주 무산 시 목형비 처리 기본값 (고객 청구 / 회사 부담 / 자산 보유 / 폐기)",
     "v1.4 3.11 · 7장 4",
 )
+PLATE_TYPE_DEFAULT = define(
+    "production.plate_type_default",
+    Literal["CTP", "PS"],
+    "CTP",
+    "판 종류 기본값 (견적 줄·수주 라인에서 바꿀 수 있음)",
+    "v1.4 3.6",
+)
 QUOTE_TIERS = define(
     "sales.quote_tiers",
     str,

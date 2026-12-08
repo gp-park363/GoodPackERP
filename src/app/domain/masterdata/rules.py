@@ -144,6 +144,9 @@ PRODUCTION_SHEETS: dict[str, tuple[str | None, str | None]] = {
 }
 BOARD_SUPPLY = {"partner": "외주사 조달", "company": "사급"}
 RESIN_PLATE_SUPPLY = {"company": "회사 공급", "partner": "외주사 직접"}
+# 오프셋 판 종류 (v1.4 3.6·3.10) = 소부(OP00) 세부 공정 코드. PS판은 소부 안에서 필름 출력 먼저
+PLATE_TYPE = {"CTP": "CTP판", "PS": "PS판"}
+PLATE_PROCESS = "OP00"
 # 구성품 (v1.4 3.3): 한 단계. 속지·인서트(I)는 같은 판/별도 생산/구매, 부속품(A)은 구매
 COMPONENT_SUPPLY = {"same_sheet": "같은 판", "make": "별도 생산", "buy": "구매"}
 COMPONENT_CATEGORIES = ("I", "A")

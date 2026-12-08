@@ -155,6 +155,7 @@ def plates(
             "preview": preview,
             "rules": rules,
             "now": clock.now(),
+            "needs_film": planning.needs_film,
             "can_edit": auth.can(perm.PLATE_EDIT),
         },
     )
@@ -173,7 +174,16 @@ def plate_status(
         _wo(db, wo_id),
         str(data.get("status") or ""),
         (data.get("note") or "").strip() or None,
+        int(data["plates"]) if str(data.get("plates") or "").isdigit() else None,
     )
+    return flash_redirect("/production/plates", "saved")
+
+
+@router.post("/plates/{wo_id}/film")
+def plate_film(wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """PS판 필름 출력 완료 (v1.4 3.10)."""
+    require_perm(auth, perm.PLATE_EDIT)
+    planning.film_done(db, _wo(db, wo_id))
     return flash_redirect("/production/plates", "saved")
 
 

@@ -27,6 +27,7 @@ from app.domain.masterdata.models import (
     Partner,
     Process,
     ProcessDetail,
+    ProcessMaterial,
     ProcessRate,
     ProductComponent,
     RoutingLine,
@@ -798,6 +799,29 @@ def apply_routing_template(db: Session, item: Item, template_code: str) -> list[
     )
     refresh_completeness(db, item)
     return lines
+
+
+# ================================================================ 판 종류 (v1.4 3.6·3.10)
+
+
+def plate_detail(db: Session, plate_type: str | None) -> ProcessDetail | None:
+    """판 종류 = 소부 세부 공정 (CTP / PS)."""
+    if not plate_type:
+        return None
+    return db.scalar(
+        select(ProcessDetail).where(
+            ProcessDetail.process_code == rules.PLATE_PROCESS, ProcessDetail.code == plate_type
+        )
+    )
+
+
+def plate_materials(db: Session, detail_id: int | None) -> list[ProcessMaterial]:
+    """판 1장당 판재: 그 판 종류에 지정한 판재 + 세부 공정 없이 공통으로 지정한 판재."""
+    q = select(ProcessMaterial).where(ProcessMaterial.process_code == rules.PLATE_PROCESS)
+    cond = ProcessMaterial.process_detail_id.is_(None)
+    if detail_id is not None:
+        cond = cond | (ProcessMaterial.process_detail_id == detail_id)
+    return list(db.scalars(q.where(cond).order_by(ProcessMaterial.id)))
 
 
 def template_for(db: Session, production_type: str | None) -> RoutingTemplate | None:

@@ -84,8 +84,11 @@ def _inhouse_rate(db: Session, wo: WorkOrder) -> ProcessRate | None:
             .order_by(ProcessRate.valid_from.desc().nulls_last(), ProcessRate.id.desc())
         )
     )
-    return next((r for r in rates if r.process_detail_id == wo.process_detail_id), None) or (
-        rates[0] if rates else None
+    # 세부 공정이 같은 줄 → 세부 공정 없는 줄 → 아무 줄 (다른 세부 공정 단가를 먼저 쓰지 않게)
+    return (
+        next((r for r in rates if r.process_detail_id == wo.process_detail_id), None)
+        or next((r for r in rates if r.process_detail_id is None), None)
+        or (rates[0] if rates else None)
     )
 
 

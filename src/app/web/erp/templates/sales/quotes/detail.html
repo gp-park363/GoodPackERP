@@ -47,7 +47,7 @@
     <span>배부 {{ (ln.allocation_ratio * 100) | round(1) }}%</span>
     {% if ln.sheet_item %}<span>시트 {{ ln.sheet_item.code }} {{ ln.sheet_price | round(1) | num }}원/매</span>{% endif %}
     {% if ln.liner_item %}<span>원단 {{ ln.liner_item.code }} {{ ln.liner_price | round(1) | num }}원/매</span>{% endif %}
-    <span>판 {{ ln.plates }}판</span>
+    <span>판 {{ ln.plates }}판{% if ln.plates %} ({{ ln.plate_type }}){% endif %}</span>
     <span>준비 비용 {{ ln.prep_cost | num }}원 ({{ rules.BILLING[ln.prep_billing] }})</span>
     {% if ln.design_id %}<span>디자인 {{ line_values[ln.id].design_id }}</span>{% endif %}
   </p>
