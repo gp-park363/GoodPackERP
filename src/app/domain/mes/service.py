@@ -23,10 +23,10 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
 from app.domain.masterdata.models import (
     Asset,
-    BomLine,
     Item,
     ProcessMaterial,
     ProcessRate,
+    ProductComponent,
     RoutingLine,
 )
 from app.domain.material import service as material
@@ -153,13 +153,12 @@ def startable_qty(db: Session, wo: WorkOrder) -> Decimal | None:
         return None
     qty = piece.qty
     for b in db.scalars(
-        select(BomLine).where(
-            BomLine.parent_item_id == piece.item_id,
-            BomLine.input_process_code == wo.process_code,
-            BomLine.material_kind == "component",
+        select(ProductComponent).where(
+            ProductComponent.parent_item_id == piece.item_id,
+            ProductComponent.input_process_code == wo.process_code,
         )
     ):
-        if b.qty > 0:
+        if b.child.category == "I" and b.qty > 0:
             qty = min(
                 qty,
                 (material.on_hand(db, b.child_item_id) / b.qty).to_integral_value(
@@ -310,16 +309,7 @@ def _after_sheet_result(
         needs[lay.sheet_item_id] = res.input_qty
     if wo.process_code == "OP04" and lay.liner_item_id:
         needs[lay.liner_item_id] = res.input_qty
-    # BOM 투입 공정 일반 자재 (잉크 등): 품목별 개체 환산 = 양품 시트 × UP
-    for ji in job.items:
-        for b in db.scalars(
-            select(BomLine).where(
-                BomLine.parent_item_id == ji.item_id,
-                BomLine.input_process_code == wo.process_code,
-                BomLine.material_kind == "general",
-            )
-        ):
-            needs[b.child_item_id] = needs.get(b.child_item_id, ZERO) + b.qty * res.good_qty * ji.up
+    # 잉크·접착제 등 공정 원료는 재고 차감 없이 원료비로 원가에 잡는다 (v1.4 3.4)
     _consume_all(db, res, needs, warnings)
     _count_assets(db, job, wo, res, warnings)
 
@@ -358,10 +348,9 @@ def _after_piece_result(
     piece.qty = res.good_qty
     needs: dict[int, Decimal] = {}
     for b in db.scalars(
-        select(BomLine).where(
-            BomLine.parent_item_id == piece.item_id,
-            BomLine.input_process_code == wo.process_code,
-            BomLine.material_kind.in_(("component", "general")),
+        select(ProductComponent).where(
+            ProductComponent.parent_item_id == piece.item_id,
+            ProductComponent.input_process_code == wo.process_code,
         )
     ):
         needs[b.child_item_id] = needs.get(b.child_item_id, ZERO) + b.qty * res.good_qty

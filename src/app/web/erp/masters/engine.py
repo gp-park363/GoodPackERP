@@ -57,7 +57,7 @@ class Field:
 
 @dataclass(frozen=True)
 class Upserted:
-    """등록·수정을 스스로 정하는 훅(품목·BOM·라우팅 엑셀)이 무엇을 했는지 알린다."""
+    """등록·수정을 스스로 정하는 훅(품목·구성품·라우팅 엑셀)이 무엇을 했는지 알린다."""
 
     obj: Any
     action: Literal["create", "update"]
@@ -77,7 +77,7 @@ class MasterSpec:
     # 훅: create(db, values, options) / update(db, obj, values). 없으면 기본 저장.
     create: Callable[[Session, dict[str, Any], dict[str, bool]], Any] | None = None
     update: Callable[[Session, Any, dict[str, Any]], Any] | None = None
-    screens: bool = True  # False면 엑셀 일괄 등록만 (전용 화면이 있는 품목·BOM·라우팅)
+    screens: bool = True  # False면 엑셀 일괄 등록만 (전용 화면이 있는 품목·구성품·라우팅)
     has_active: bool = True
     description: str | None = None
     group: str = "기준정보"

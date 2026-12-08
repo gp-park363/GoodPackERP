@@ -1,6 +1,6 @@
 """수주 화면 (설계서 7·13.3).
 
-등록(견적 전환·직접) → 라인(BOM 종속 속지 자동) → 합판 탭 → 확정 검증 → 확정.
+등록(견적 전환·직접) → 라인(구성품 속지 자동) → 합판 탭 → 확정 검증 → 확정.
 """
 
 from typing import Any
@@ -55,7 +55,7 @@ LINE_FIELDS = [
     Field("due_date", "납기", "date"),
     Field("layout_id", "합판 구성", "ref", ref=LAYOUT),
     Field("design_id", "디자인 버전", "ref", ref=DESIGN),
-    Field("supply", "구성품 조달", "choice", choices=rules.SUPPLY, help="BOM 종속 라인만"),
+    Field("supply", "구성품 조달", "choice", choices=rules.SUPPLY, help="구성품 라인만"),
 ]
 TABS = [("lines", "품목"), ("jobs", "합판"), ("check", "확정 검증"), ("history", "변경 이력")]
 FLAG_LABELS = {"risk": "납기 위험", "design": "디자인 대기", "hold": "보류"}

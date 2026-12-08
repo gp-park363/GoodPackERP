@@ -1,4 +1,4 @@
-"""품목 화면: 목록(현행 품번 검색·미완 필터), 분류별 등록, 상세(기본·BOM·라우팅·이력)."""
+"""품목 화면: 목록(현행 품번 검색·미완 필터), 분류별 등록, 상세(기본·구성품·라우팅·사양·이력)."""
 
 from typing import Any
 
@@ -13,9 +13,15 @@ from app.core.units import Unit
 from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as svc
-from app.domain.masterdata.models import BomLine, Item, Process, RoutingLine, RoutingTemplate
+from app.domain.masterdata.models import (
+    Item,
+    Process,
+    ProductComponent,
+    RoutingLine,
+    RoutingTemplate,
+)
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
-from app.web.erp.masters.specs import BOM, ROUTING, item_fields
+from app.web.erp.masters.specs import COMPONENTS, ROUTING, item_fields
 from app.web.erp.routers.masters import (
     field_options,
     flash_redirect,
@@ -30,7 +36,7 @@ from app.web.shared.templating import render
 router = APIRouter(prefix="/masterdata/items")
 PAGE_SIZE = 50
 
-BOM_FORM = [f for f in BOM.fields if f.name != "parent_item_id"]
+COMP_FORM = [f for f in COMPONENTS.fields if f.name != "parent_item_id"]
 ROUTING_FORM = [f for f in ROUTING.fields if f.name != "item_id"]
 
 
@@ -236,11 +242,16 @@ def _detail(
             )
             for f in rules.CODE_LOCKED[item.category]
         ]
-    elif tab == "bom":
-        ctx["nodes"] = svc.flatten(svc.bom_tree(db, item.id))
-        ctx["fields"] = BOM_FORM
-        ctx["options"] = field_options(db, BOM_FORM)
-        ctx["values"] = values or {"material_kind": "general"}
+    elif tab == "components":
+        ctx["comps"] = svc.components(db, item.id)
+        ctx["parents"] = db.scalars(
+            select(Item)
+            .join(ProductComponent, ProductComponent.parent_item_id == Item.id)
+            .where(ProductComponent.child_item_id == item.id)
+        ).all()
+        ctx["fields"] = COMP_FORM
+        ctx["options"] = field_options(db, COMP_FORM)
+        ctx["values"] = values or {}
         ctx["process_names"] = dict(db.execute(select(Process.code, Process.name)).all())
         ctx["unit_names"] = dict(db.execute(select(Unit.code, Unit.name)).all())
     elif tab == "routing":
@@ -256,6 +267,12 @@ def _detail(
             .order_by(RoutingTemplate.sort_order)
         ).all()
         ctx["detail_options"] = field_options(db, [ROUTING.field("process_detail_id")])
+        try:
+            ctx["suggested"] = svc.suggest_routing(db, item)
+            ctx["suggest_error"] = None
+        except BusinessError as e:
+            ctx["suggested"] = []
+            ctx["suggest_error"] = e.message
     elif tab == "history":
         ctx["logs"] = svc.item_history(db, item.id)
     elif tab == "spec":
@@ -292,7 +309,7 @@ def item_detail(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
-    if tab not in ("basic", "bom", "routing", "history", "spec"):
+    if tab not in ("basic", "components", "routing", "history", "spec"):
         tab = "basic"
     item = _item(db, item_id)
     compare = (from_, to) if from_ is not None and to is not None else None
@@ -358,11 +375,18 @@ def set_active(
     return flash_redirect(f"/masterdata/items/{item_id}", "activated" if active else "deactivated")
 
 
-# ================================================================ BOM
+# ================================================================ 구성품 (v1.4 3.3)
 
 
-@router.post("/{item_id}/bom")
-def add_bom(
+def _comp(db: Session, item: Item, comp_id: int) -> ProductComponent:
+    comp = db.get(ProductComponent, comp_id)
+    if comp is None or comp.parent_item_id != item.id:
+        raise NotFoundError("구성품 줄을 찾을 수 없어요.")
+    return comp
+
+
+@router.post("/{item_id}/components")
+def add_component(
     request: Request,
     item_id: int,
     db: DB,
@@ -372,46 +396,45 @@ def add_bom(
     require_perm(auth, perm.ITEM_EDIT)
     item = _item(db, item_id)
     try:
-        values = parse_row(db, BOM, data, BOM_FORM, partial=False)
-        svc.add_bom_line(db, item, values)
+        values = parse_row(db, COMPONENTS, data, COMP_FORM, partial=False)
+        svc.add_component(db, item, values)
     except FieldErrors as e:
         return _detail(
-            request, db, item, auth, "bom", values=data, errors=e.errors, status_code=422
+            request, db, item, auth, "components", values=data, errors=e.errors, status_code=422
         )
-    return _detail(request, db, item, auth, "bom", toast="BOM 줄을 넣었어요")
+    return _detail(request, db, item, auth, "components", toast="구성품을 넣었어요")
 
 
-@router.post("/{item_id}/bom/{line_id}")
-def update_bom(
+@router.post("/{item_id}/components/{comp_id}")
+def update_component(
     request: Request,
     item_id: int,
-    line_id: int,
+    comp_id: int,
     db: DB,
     qty: str = Form(...),
+    supply: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.ITEM_EDIT)
     item = _item(db, item_id)
-    line = db.get(BomLine, line_id)
-    if line is None or line.parent_item_id != item.id:
-        raise NotFoundError("BOM 줄을 찾을 수 없어요.")
-    values = parse_row(db, BOM, {"qty": qty}, [BOM.field("qty")], partial=False)
-    svc.update_bom_line(db, line, values)
-    return _detail(request, db, item, auth, "bom", toast="소요량을 고쳤어요")
+    comp = _comp(db, item, comp_id)
+    fields = [COMPONENTS.field("qty"), COMPONENTS.field("supply")]
+    values = parse_row(db, COMPONENTS, {"qty": qty, "supply": supply}, fields, partial=False)
+    if not values.get("supply"):
+        values.pop("supply", None)
+    svc.update_component(db, comp, values)
+    return _detail(request, db, item, auth, "components", toast="구성품을 고쳤어요")
 
 
-@router.post("/{item_id}/bom/{line_id}/delete")
-def delete_bom(
-    request: Request, item_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+@router.post("/{item_id}/components/{comp_id}/delete")
+def delete_component(
+    request: Request, item_id: int, comp_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     require_perm(auth, perm.ITEM_EDIT)
     item = _item(db, item_id)
-    line = db.get(BomLine, line_id)
-    if line is None or line.parent_item_id != item.id:
-        raise NotFoundError("BOM 줄을 찾을 수 없어요.")
-    svc.delete_bom_line(db, line)
+    svc.delete_component(db, _comp(db, item, comp_id))
     db.flush()
-    return _detail(request, db, item, auth, "bom", toast="BOM 줄을 지웠어요")
+    return _detail(request, db, item, auth, "components", toast="구성품을 뺐어요")
 
 
 # ================================================================ 라우팅
@@ -449,6 +472,20 @@ def apply_template(
     item = _item(db, item_id)
     svc.apply_routing_template(db, item, template)
     return _detail(request, db, item, auth, "routing", toast="표준 라우팅을 적용했어요")
+
+
+@router.post("/{item_id}/routing/generate")
+def generate_routing(
+    request: Request,
+    item_id: int,
+    db: DB,
+    replace: bool = Form(False),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ROUTING_EDIT)
+    item = _item(db, item_id)
+    svc.generate_routing(db, item, replace=replace)
+    return _detail(request, db, item, auth, "routing", toast="사양에서 라우팅을 만들었어요")
 
 
 @router.post("/{item_id}/routing/{line_id}")

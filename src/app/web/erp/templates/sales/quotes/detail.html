@@ -66,7 +66,7 @@
         <td class="num">{{ t.sheets | num }}</td>
         {% if can_price %}
         <td class="num">{{ t.material_cost | num }}</td><td class="num">{{ t.plate_cost | num }}</td>
-        <td class="num">{{ t.process_cost | num }}</td><td class="num">{{ t.component_cost | num }}</td>
+        <td class="num">{{ t.process_cost | num }}{% if t.raw_material_cost %}<br><span class="text-sub">원료 {{ t.raw_material_cost | num }}</span>{% endif %}</td><td class="num">{{ t.component_cost | num }}</td>
         <td class="num">{{ t.prep_cost | num }}</td><td class="num">{{ t.total_cost | num }}</td>
         <td class="num">{{ t.unit_cost | round(1) | num }}</td>
         {% endif %}
@@ -90,11 +90,11 @@
       <thead><tr><th>공정</th>{% for r in breakdown[ln.id] %}<th class="num">{{ r.qty | num }}개</th>{% endfor %}</tr></thead>
       <tbody>
       {% for pl in breakdown[ln.id][0].process_lines %}{% set i = loop.index0 %}
-        <tr><td>{{ pl.label }}</td>{% for r in breakdown[ln.id] %}<td class="num">{{ r.process_lines[i].amount | num }} <span class="text-sub">({{ r.process_lines[i].qty | num }})</span></td>{% endfor %}</tr>
+        <tr><td>{{ pl.label }}</td>{% for r in breakdown[ln.id] %}{% set x = r.process_lines[i] %}<td class="num">{{ x.amount | num }} <span class="text-sub">({{ x.qty | round(2) | num }})</span>{% if x.material %}<br><span class="text-sub">가공 {{ (x.amount - x.material) | num }} · 원료 {{ x.material | num }}</span>{% endif %}</td>{% endfor %}</tr>
       {% endfor %}
       </tbody>
     </table>
-    <p class="text-sub">괄호는 과금 수량(시트·개·판). Split 전 공정은 배부 비율을 곱해요. 판비 = 판 수 × 판 단가 × 배부 비율.</p>
+    <p class="text-sub">괄호는 과금 수량(시트·개·판·매×도수·㎡). 공정비 = 가공비 + 원료비(잉크·접착제 등). Split 전 공정은 배부 비율을 곱해요. 판비 = 판 수 × 판 단가(소부 + 판재) × 배부 비율.</p>
   </details>
   {% endif %}
   {% endif %}
@@ -174,7 +174,7 @@
 {% if can_order and q.lines %}
 <section class="card">
   <h2 class="card-title">수주로 바꾸기</h2>
-  <p class="text-sub">품목마다 수량 구간을 고르면 사양·합판 구성·디자인·단가를 그대로 가져가요. 속지는 BOM으로 자동으로 붙어요.</p>
+  <p class="text-sub">품목마다 수량 구간을 고르면 사양·합판 구성·디자인·단가를 그대로 가져가요. 속지는 구성품으로 자동으로 붙어요.</p>
   <form class="form mt-16" method="post" action="/sales/quotes/{{ q.id }}/convert">
     {% for ln in q.lines %}
     <div class="field">

@@ -3,7 +3,11 @@
     시트 수   = 올림(수량 ÷ UP ÷ 누적 수율) + 여분 시트
     자재비    = 시트 수 × (원지 단가 + 합지 원단 단가) × 배부 비율   ※ 원단도 원지처럼 면적 배부
     판비      = 판 수 × 판 단가 × 배부 비율                     ※ 고정비 (오프셋)
-    공정비    = Σ MAX(기본비 + 단위단가 × 과금 수량, 최소정산) × (Split 전 공정이면 배부 비율)
+    공정비    = Σ (가공비 + 원료비) × (Split 전 공정이면 배부 비율)
+      가공비  = MAX(기본비 + 단위단가 × 과금 수량, 최소정산)
+      원료비  = 원료비 단가 × 원료 기준 수량 (v1.4 3.4: 잉크·접착제 등은 재고 대신 원료비)
+      과금·원료 기준 수량: 매 = 시트 수, 매×도수 = 시트 수 × 도수, ㎡ = 시트 수 × 시트 면적,
+                         판 = 판 수, EA = 수량
     구성비    = 개당 구성품·부속품 원가 × 수량
     제조원가  = 자재비 + 판비 + 공정비 + 구성비 (+ 단가 포함 준비 비용)
     견적단가  = 올림(제조원가 ÷ 수량 × (1 + 목표 마진율))        → 원 단위
@@ -22,7 +26,15 @@ from typing import Literal
 from app.calc import ceil_int
 from app.calc.job import required_sheets
 
-Basis = Literal["sheet", "ea", "plate"]
+Basis = Literal["sheet", "ea", "plate", "sheet_color", "m2"]
+# 공정단가표 과금 단위 → 기준
+UNIT_BASIS: dict[str, Basis] = {
+    "SHT": "sheet",
+    "PLATE": "plate",
+    "EA": "ea",
+    "SHTC": "sheet_color",
+    "M2": "m2",
+}
 
 
 def won(x: Decimal) -> Decimal:
@@ -37,8 +49,10 @@ class ProcessCost:
     base_fee: Decimal
     unit_price: Decimal
     min_charge: Decimal
-    basis: Basis  # 과금 수량: 시트(SHT) / 개(EA) / 판(PLATE)
+    basis: Basis  # 과금 수량: 시트(SHT) / 개(EA) / 판(PLATE) / 매×도수(SHTC) / ㎡(M2)
     pre_split: bool  # Split 전 공정 → 합판 배부 비율을 곱한다
+    material_price: Decimal = Decimal(0)  # 원료비 단가
+    material_basis: Basis | None = None
 
 
 @dataclass(frozen=True)
@@ -56,13 +70,17 @@ class QuoteInput:
     component_unit_cost: Decimal = Decimal(0)  # 속지·부속품 개당 원가 합
     prep_cost_included: Decimal = Decimal(0)  # 단가에 포함하는 준비 비용 (미결 20)
     margin_rate: Decimal = Decimal(0)
+    colors: int = 0  # 인쇄 도수 합 (앞·뒤 도수 + 별색)
+    sheet_area: Decimal = Decimal(0)  # 시트 1매 면적 ㎡
 
 
 @dataclass(frozen=True)
 class ProcessLine:
     label: str
-    qty: int
-    amount: Decimal
+    qty: Decimal  # 과금 수량
+    amount: Decimal  # 가공비 + 원료비
+    material: Decimal = Decimal(0)  # 그중 원료비
+    material_qty: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -72,6 +90,7 @@ class QuoteResult:
     material: Decimal
     plate: Decimal
     process: Decimal
+    raw_material: Decimal  # 공정비 중 원료비
     component: Decimal
     prep: Decimal
     cost: Decimal  # 제조원가
@@ -81,8 +100,25 @@ class QuoteResult:
     process_lines: list[ProcessLine]
 
 
-def process_amount(p: ProcessCost, qty: int) -> Decimal:
+def process_amount(p: ProcessCost, qty: Decimal | int) -> Decimal:
     return max(p.base_fee + p.unit_price * qty, p.min_charge)
+
+
+def basis_qty(
+    basis: Basis, *, sheets: int, qty: int, plates: int, colors: int, sheet_area: Decimal
+) -> Decimal:
+    """기준별 수량. 실제 원가(실적 수량)도 같은 함수를 쓴다."""
+    match basis:
+        case "sheet":
+            return Decimal(sheets)
+        case "ea":
+            return Decimal(qty)
+        case "plate":
+            return Decimal(plates)
+        case "sheet_color":
+            return Decimal(sheets * colors)
+        case "m2":
+            return Decimal(sheets) * sheet_area
 
 
 def estimate(q: QuoteInput) -> QuoteResult:
@@ -95,11 +131,26 @@ def estimate(q: QuoteInput) -> QuoteResult:
     material = won(sheets * (q.sheet_price + q.liner_price) * ratio)
     plate = won(q.plates * q.plate_price * ratio)
     lines: list[ProcessLine] = []
+
+    def n(b: Basis) -> Decimal:
+        return basis_qty(
+            b,
+            sheets=sheets,
+            qty=q.qty,
+            plates=q.plates,
+            colors=q.colors,
+            sheet_area=q.sheet_area,
+        )
+
     for p in q.processes:
-        n = {"sheet": sheets, "ea": q.qty, "plate": q.plates}[p.basis]
-        amt = process_amount(p, n) * (ratio if p.pre_split else Decimal(1))
-        lines.append(ProcessLine(p.label, n, won(amt)))
+        share = ratio if p.pre_split else Decimal(1)
+        cnt = n(p.basis)
+        mq = n(p.material_basis) if p.material_basis and p.material_price else Decimal(0)
+        mat = won(p.material_price * mq * share)
+        amt = won(process_amount(p, cnt) * share) + mat
+        lines.append(ProcessLine(p.label, cnt, amt, mat, mq))
     process = sum((ln.amount for ln in lines), Decimal(0))
+    raw_material = sum((ln.material for ln in lines), Decimal(0))
     component = won(q.component_unit_cost * q.qty)
     prep = won(q.prep_cost_included)
     cost = material + plate + process + component + prep
@@ -111,6 +162,7 @@ def estimate(q: QuoteInput) -> QuoteResult:
         material=material,
         plate=plate,
         process=process,
+        raw_material=raw_material,
         component=component,
         prep=prep,
         cost=cost,

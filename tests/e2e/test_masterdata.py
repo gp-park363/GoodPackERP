@@ -15,9 +15,9 @@ def test_item_tabs_and_save_toast(logged_in: Page) -> None:
     page.get_by_role("link", name="F0105CB002300").click()
     expect(page.get_by_role("heading", level=1)).to_have_text("칼라합지박스 (속지 2장 세트)")
 
-    page.get_by_role("link", name="BOM", exact=True).click()
+    page.get_by_role("link", name="구성품", exact=True).click()
     expect(page.locator("#tab")).to_contain_text("I0105005100")
-    expect(page).to_have_url(re.compile(r"tab=bom"))
+    expect(page).to_have_url(re.compile(r"tab=components"))
     page.get_by_role("link", name="라우팅", exact=True).click()
     expect(page.locator("#tab")).to_contain_text("무광 / 실크 → 은박")
 

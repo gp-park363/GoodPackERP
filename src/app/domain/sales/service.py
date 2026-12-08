@@ -3,7 +3,7 @@
 - 견적: 품목·합판 구성에서 산출 입력을 채우고, 수량 구간별로 calc.quote.estimate를 돌려 저장한다.
 - 디자인(PP01): 접수 → 작업 중 → 시안 발송 → 수정 요청 → 컨펌 완료 → 확정.
   컨펌은 일시·컨펌자·시안 파일로 고정한다.
-- 수주: 견적 원클릭 전환, BOM 종속 속지 자동 추가, 확정 검증 7가지(7.3), 합판 탭(Job 예상).
+- 수주: 견적 원클릭 전환, 구성품 속지 자동 추가, 확정 검증 7가지(7.3), 합판 탭(Job 예상).
   Job·준비 작업 저장은 M3가 ORDER_CONFIRMED_HOOKS로 이어 받는다.
 
 미결 값(마진율·수량 구간·초과 생산 기준·청구 방식 …)은 core.setting에서 읽는다.
@@ -28,12 +28,12 @@ from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
 from app.domain.masterdata.models import (
     Asset,
-    BomLine,
     Customer,
     Item,
     Layout,
     MaterialPrice,
     ProcessRate,
+    ProductComponent,
     RoutingLine,
 )
 from app.domain.sales import rules
@@ -123,7 +123,7 @@ def _rate(db: Session, line: RoutingLine) -> ProcessRate | None:
 
 
 def plate_unit_price(db: Session) -> Decimal:
-    """판 단가(판재 + 소부) = 공정단가표 OP00 단위단가 (사내)."""
+    """판 단가 = 공정단가표 OP00(사내) 단위단가(소부) + 판 기준 원료비(판재 표준 단가)."""
     r = db.scalars(
         select(ProcessRate).where(
             ProcessRate.process_code == "OP00",
@@ -131,7 +131,9 @@ def plate_unit_price(db: Session) -> Decimal:
             ProcessRate.is_active.is_(True),
         )
     ).first()
-    return r.unit_price if r else Decimal(0)
+    if r is None:
+        return Decimal(0)
+    return r.unit_price + (r.material_price if r.material_basis == "plate" else Decimal(0))
 
 
 def plate_count(item: Item) -> int:
@@ -176,32 +178,59 @@ def routing_cost(db: Session, item_id: int) -> RoutingCost:
         if rate is None:
             missing.append(label)
             continue
-        basis: quote_calc.Basis = (
-            "sheet" if rate.unit_code == "SHT" else "plate" if rate.unit_code == "PLATE" else "ea"
-        )
         procs.append(
             quote_calc.ProcessCost(
                 label,
                 rate.base_fee,
                 rate.unit_price,
                 rate.min_charge,
-                basis,
+                quote_calc.UNIT_BASIS.get(rate.unit_code, "ea"),
                 pre_split=not ln.process.after_split,
+                material_price=rate.material_price or Decimal(0),
+                material_basis=_material_basis(rate),
             )
         )
     decimals = setting.get(db, setting.YIELD_DECIMALS)
     return RoutingCost(procs, loss_calc.cumulative_yield(losses, decimals), missing)
 
 
+def _material_basis(rate: ProcessRate) -> quote_calc.Basis | None:
+    b = rate.material_basis
+    return b if b in ("plate", "sheet", "sheet_color", "m2", "ea") else None  # type: ignore[return-value]
+
+
+def colors_of(item: Item) -> int:
+    """인쇄 도수 합 (매×도수 기준). 무지면 0."""
+    if item.print_method not in ("offset", "flexo"):
+        return 0
+    return sum(
+        x or 0 for x in (item.front_colors, item.front_spot, item.back_colors, item.back_spot)
+    )
+
+
+def sheet_area_m2(sheet: Item | None) -> Decimal:
+    if sheet is None or not (sheet.sheet_length and sheet.sheet_width):
+        return Decimal(0)
+    return Decimal(sheet.sheet_length * sheet.sheet_width) / 1_000_000
+
+
+def _components(db: Session, item_id: int) -> list[ProductComponent]:
+    return list(
+        db.scalars(
+            select(ProductComponent)
+            .where(ProductComponent.parent_item_id == item_id)
+            .order_by(ProductComponent.seq)
+        )
+    )
+
+
 def component_unit_cost(db: Session, item: Item) -> Decimal:
-    """구성비 = Σ 구매 구성품·부속품 단가 × 소요량.
-    같은 판에서 만드는 속지는 그 품목의 견적 줄로 따로 계산한다."""
+    """구성비 = Σ 구매 구성품(패드·구매 속지) 단가 × 개수 (v1.4 3.3).
+    같은 판·별도 생산 속지는 합판 배부 몫으로 제품 단가에 들어간다."""
     total = Decimal(0)
-    for b in db.scalars(select(BomLine).where(BomLine.parent_item_id == item.id)):
+    for b in _components(db, item.id):
         child = b.child
-        if child.category == "I" and child.procurement != "buy":
-            continue
-        if child.category not in ("I", "A"):
+        if b.supply != "buy":
             continue
         price = db.scalars(
             select(MaterialPrice.unit_price)
@@ -222,7 +251,7 @@ def layout_line_of(lay: Layout | None, item_id: int) -> Any:
 
 
 def quote_ratio(db: Session, lay: Layout | None, item_id: int) -> Decimal:
-    """견적 배부 비율 기본값 = 품목 배부 비율 + 같은 판에 앉은 BOM 종속 구성품(속지) 배부 비율.
+    """견적 배부 비율 기본값 = 품목 배부 비율 + 같은 판에 앉은 구성품(속지) 배부 비율.
 
     세트(박스 + 속지 같은 판)는 박스 단가에 속지 몫까지 들어가야 하므로 시트 몫을 합친다.
     """
@@ -230,11 +259,7 @@ def quote_ratio(db: Session, lay: Layout | None, item_id: int) -> Decimal:
     if lay is None or ll is None:
         return Decimal(1)
     total = ll.allocation_ratio or Decimal(0)
-    for b in db.scalars(
-        select(BomLine).where(
-            BomLine.parent_item_id == item_id, BomLine.material_kind == "component"
-        )
-    ):
+    for b in _components(db, item_id):
         child = layout_line_of(lay, b.child_item_id)
         if child is not None:
             total += child.allocation_ratio or Decimal(0)
@@ -386,7 +411,10 @@ def set_tiers(db: Session, q: Quote, line: QuoteLine, text: str) -> None:
 
 def quote_input(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc.QuoteInput:
     rc = routing_cost(db, line.item_id)
+    sheet = db.get(Item, line.sheet_item_id) if line.sheet_item_id else None
     return quote_calc.QuoteInput(
+        colors=colors_of(line.item),
+        sheet_area=sheet_area_m2(sheet),
         qty=qty,
         up=line.up,
         yield_=rc.yield_,
@@ -408,6 +436,7 @@ def recalc_line(db: Session, q: Quote, line: QuoteLine) -> None:
         r = quote_calc.estimate(quote_input(db, q, line, t.qty))
         t.sheets = r.sheets
         t.material_cost, t.plate_cost, t.process_cost = r.material, r.plate, r.process
+        t.raw_material_cost = r.raw_material
         t.component_cost, t.prep_cost, t.total_cost = r.component, r.prep, r.cost
         t.unit_cost, t.unit_price, t.amount = r.unit_cost, r.unit_price, r.amount
         if t.price_override is not None:
@@ -473,7 +502,7 @@ def transition_quote(db: Session, q: Quote, action: str, reason: str | None = No
 
 def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOrder:
     """견적 → 수주 원클릭 전환 (13.3 ①). selections = {견적 줄 id: 수량 구간 id}.
-    사양·합판 구성·디자인·단가를 승계하고 BOM 종속 속지를 붙인다."""
+    사양·합판 구성·디자인·단가를 승계하고 구성품 속지를 붙인다."""
     if q.status not in ("draft", "sent"):
         raise BusinessError("작성·제출 상태 견적만 수주로 바꿀 수 있어요.")
     if not selections:
@@ -794,13 +823,13 @@ def _active(o: SalesOrder) -> list[SalesOrderLine]:
 
 
 def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesOrderLine:
-    """수주 라인. 박스만 넣으면 BOM 종속 속지가 자동으로 붙는다 (13.3 ⑤)."""
+    """수주 라인. 박스만 넣으면 구성품 속지가 자동으로 붙는다 (13.3 ⑤)."""
     _order_open(o)
     item = _product(db, values.get("item_id"), o.customer_id)
     if item.category == "I" and not item.sellable:
         raise BusinessError(
             f"{item.code}은(는) 단품 판매 품목이 아니에요.",
-            "박스를 넣으면 BOM으로 자동으로 붙어요.",
+            "박스를 넣으면 구성품으로 자동으로 붙어요.",
         )
     qty = Decimal(values.get("qty") or 0)
     if qty <= 0:
@@ -829,17 +858,15 @@ def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesO
 
 
 def _add_bom_children(db: Session, o: SalesOrder, parent: SalesOrderLine) -> None:
+    """구성품(속지·인서트)을 종속 라인으로. 부속품(패드 등)은 자재라 MRP에서 (v1.4 3.3)."""
     lay = db.get(Layout, parent.layout_id) if parent.layout_id else None
-    for b in db.scalars(
-        select(BomLine).where(
-            BomLine.parent_item_id == parent.item_id, BomLine.material_kind == "component"
-        )
-    ):
+    for b in _components(db, parent.item_id):
         child = b.child
         if child.category != "I":
-            continue  # 부속품(A)은 자재 (M3 MRP)
+            continue
         same = layout_line_of(lay, child.id) is not None
-        supply = "same_sheet" if same else rules.SUPPLY_DEFAULT.get(child.procurement or "", "buy")
+        # 합판에 같이 앉았으면 같은 판, 아니면 구성품 조달 방법 (합판은 나중에 고를 수 있다)
+        supply = "same_sheet" if same else b.supply
         o.lines.append(
             SalesOrderLine(
                 seq=parent.seq,
@@ -916,7 +943,7 @@ def update_order_line(
 def delete_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> None:
     _order_open(o)
     if line.demand_kind == "bom":
-        raise BusinessError("BOM 종속 라인은 상위 라인을 빼면 같이 빠져요.")
+        raise BusinessError("구성품 라인은 상위 라인을 빼면 같이 빠져요.")
     for ch in _children(o, line):
         o.lines.remove(ch)
     o.lines.remove(line)
@@ -926,7 +953,7 @@ def delete_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> None:
 def cancel_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> list[str]:
     """부분 취소 (7.8). 확정 뒤면 재계산 경고."""
     if line.demand_kind == "bom":
-        raise BusinessError("BOM 종속 라인은 상위 라인을 취소하면 같이 취소돼요.")
+        raise BusinessError("구성품 라인은 상위 라인을 취소하면 같이 취소돼요.")
     lines = [line, *_children(o, line)]
     for ln in lines:
         ln.status = "cancelled"
@@ -1022,7 +1049,7 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
             continue
         if item.status != "confirmed":
             chk.errors.append(f"{item.code} 품목이 아직 확인 전이에요 (기준정보 품목 확인).")
-        # ⑦ 디자인 컨펌: 인쇄가 있는 품목(BOM 종속 속지 포함)
+        # ⑦ 디자인 컨펌: 인쇄가 있는 품목(구성품 속지 포함)
         if is_printed(item):
             if ln.design is None:
                 chk.errors.append(
@@ -1048,7 +1075,7 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
         # ① 합판 구성 확정
         if lay.status != "confirmed":
             chk.errors.append(f"합판 구성 {lay.code}이(가) 확정 상태가 아니에요.")
-        # ② 합판 구성 품목 = 수주 라인·BOM 종속 품목
+        # ② 합판 구성 품목 = 수주 라인·구성품
         lay_items = {ll.item_id: ll for ll in lay.lines}
         line_items = {ln.item_id for ln in glines}
         for ll in lay.lines:
@@ -1091,7 +1118,7 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
                     f"{it.line.item.code} 초과 생산 {it.plan.overrun_qty:,}EA "
                     f"({it.plan.overrun_ratio * 100:.1f}% > 기준 {warn_ratio * 100:g}%)"
                 )
-        # ⑥ 세트 UP 비율 = BOM 비율
+        # ⑥ 세트 UP 비율 = 구성품 개수 비율
         for ln in valid:
             if ln.demand_kind != "bom" or ln.parent_line_id is None:
                 continue

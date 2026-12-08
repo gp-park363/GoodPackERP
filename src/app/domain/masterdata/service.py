@@ -1,10 +1,10 @@
-"""기준정보 서비스: 품목 채번·등록·확인·리비전, BOM, 라우팅, 합판 구성.
+"""기준정보 서비스: 품목 채번·등록·확인·리비전, 구성품, 라우팅, 합판 구성.
 
 입력은 화면·엑셀에서 이미 타입 변환된 dict. 업무 규칙 검사는 여기서 한다.
 """
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -12,13 +12,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.calc import layout as layout_calc
-from app.core import audit, clock, numbering
+from app.calc import routing as routing_calc
+from app.core import audit, clock, numbering, setting
 from app.core.audit import snapshot
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules
 from app.domain.masterdata.models import (
-    BomLine,
     CodeValue,
     Customer,
     Item,
@@ -27,6 +27,8 @@ from app.domain.masterdata.models import (
     Partner,
     Process,
     ProcessDetail,
+    ProcessRate,
+    ProductComponent,
     RoutingLine,
     RoutingTemplate,
     SpecRevision,
@@ -174,6 +176,7 @@ def routing_state(db: Session, item_id: int | None) -> rules.RoutingState:
         missing_detail=any(
             ln.process.requires_detail and ln.process_detail_id is None for ln in lines
         ),
+        missing_partner=any(ln.is_outsourced and ln.partner_id is None for ln in lines),
     )
 
 
@@ -240,6 +243,7 @@ def create_item(
         )
     _check_code_values(db, category, values)
     _fill_blank_area(values)
+    _check_product_spec(db, category, values, values)
 
     ctx = _code_context(db, category, values)
     fmt = numbering.get_format(db, f"item.{category}")
@@ -274,6 +278,55 @@ def create_item(
     return item
 
 
+def _detail_codes(db: Session, process_code: str) -> set[str]:
+    return set(
+        db.scalars(select(ProcessDetail.code).where(ProcessDetail.process_code == process_code))
+    )
+
+
+def _check_product_spec(
+    db: Session, category: str, values: dict[str, Any], merged: dict[str, Any]
+) -> None:
+    """생산 타입·자재 칸·코팅·후가공 (v1.4 3.1). values에 기본값을 채운다."""
+    if category not in rules.SPEC_CATEGORIES:
+        return
+    ptype = merged.get("production_type")
+    if ptype is not None and ptype not in rules.PRODUCTION_TYPE:
+        raise BusinessError(f"알 수 없는 생산 타입이에요: {ptype}")
+    if values.get("coating"):
+        values["coating"] = str(values["coating"]).strip().upper()
+        if values["coating"] not in _detail_codes(db, "OP02"):
+            raise BusinessError(f"코팅 세부 공정에 없는 코드예요: {values['coating']}")
+    if values.get("finishes"):
+        codes = routing_calc.split_codes(values["finishes"])
+        unknown = [c for c in codes if c not in _detail_codes(db, "OP03")]
+        if unknown:
+            raise BusinessError(f"후가공 세부 공정에 없는 코드예요: {', '.join(unknown)}")
+        values["finishes"] = ", ".join(dict.fromkeys(codes)) or None
+    if ptype is None:
+        return
+    sheet_cat, liner_cat = rules.PRODUCTION_SHEETS[ptype]
+    label = rules.PRODUCTION_TYPE[ptype]
+    for f, want in (("base_sheet_item_id", sheet_cat), ("base_liner_item_id", liner_cat)):
+        ref_id = merged.get(f)
+        if not ref_id or (f not in values and "production_type" not in values):
+            continue
+        ref = db.get(Item, ref_id)
+        if ref is None:
+            continue
+        if want is None:
+            raise BusinessError(f"{label} 타입은 {rules.FIELD_LABELS[f]}을(를) 쓰지 않아요.")
+        if ref.category != want:
+            raise BusinessError(
+                f"{label} 타입의 {rules.FIELD_LABELS[f]}은(는) "
+                f"{rules.CATEGORIES[want]}이어야 해요: {ref.code}"
+            )
+    if ptype == "sabari" and not merged.get("board_supply"):
+        values["board_supply"] = setting.get(db, setting.SABARI_BOARD_SUPPLY)
+    if ptype == "board" and not merged.get("resin_plate_supply"):
+        values["resin_plate_supply"] = setting.get(db, setting.RESIN_PLATE_SUPPLY)
+
+
 def update_item(
     db: Session,
     item: Item,
@@ -300,6 +353,7 @@ def update_item(
         _fill_blank_area(merged)
         values["blank_area"] = merged["blank_area"]
     before = snapshot(item)
+    _check_product_spec(db, item.category, values, {**before, **values})
     if not allow_duplicate and item.category in ("F", "I"):
         merged_all = {**before, **values}
         if dups := find_duplicates(db, item.category, merged_all, exclude_id=item.id):
@@ -434,7 +488,7 @@ def confirm_item(db: Session, item: Item) -> None:
 
 
 def revise_item(db: Session, item: Item) -> Item:
-    """리비전 올리기 (J6~J8): 같은 일련, 리비전 +1. BOM·라우팅을 복사하고 '작성' 상태로 시작한다."""
+    """리비전 올리기 (J6~J8): 같은 일련, 리비전 +1. 구성품·라우팅을 복사하고 '작성'으로 시작."""
     if item.category not in ("F", "I") or item.serial is None:
         raise BusinessError("리비전은 완제품·구성품만 올릴 수 있어요.")
     latest = db.scalar(
@@ -459,13 +513,8 @@ def revise_item(db: Session, item: Item) -> Item:
     )
     db.add(new)
     db.flush()
-    for ln in db.scalars(select(BomLine).where(BomLine.parent_item_id == item.id)):
-        db.add(
-            BomLine(
-                parent_item_id=new.id,
-                **{k: getattr(ln, k) for k in _BOM_COPY},
-            )
-        )
+    for c in components(db, item.id):
+        db.add(ProductComponent(parent_item_id=new.id, **{k: getattr(c, k) for k in _COMP_COPY}))
     for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == item.id)):
         db.add(RoutingLine(item_id=new.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
     refresh_completeness(db, new)
@@ -483,7 +532,7 @@ def item_history(db: Session, item_id: int) -> list[audit.AuditLog]:
     return list(
         db.scalars(
             select(audit.AuditLog)
-            .where(audit.AuditLog.entity.in_(("item", "bom_line", "routing_line")))
+            .where(audit.AuditLog.entity.in_(("item", "product_component", "routing_line")))
             .where(
                 (audit.AuditLog.entity_id == item_id)
                 | (audit.AuditLog.summary.like(f"item#{item_id} %"))
@@ -501,159 +550,126 @@ def open_order_usage(db: Session, item_id: int) -> list[str]:
     return open_orders_using(db, item_id)
 
 
-# ================================================================ BOM
+# ================================================================ 구성품 (v1.4 3.3)
 
-_BOM_COPY = (
-    "seq",
-    "child_item_id",
-    "qty",
-    "unit_code",
-    "material_kind",
-    "input_process_code",
-    "loss_rate",
-    "note",
-)
+_COMP_COPY = ("seq", "child_item_id", "qty", "supply", "input_process_code", "note")
 
 
-def _check_bom(db: Session, parent: Item, values: dict[str, Any], line_id: int | None) -> Item:
-    if parent.category not in ("F", "I"):
-        raise BusinessError("BOM은 완제품·구성품에만 만들 수 있어요.")
-    child = _get(db, Item, values["child_item_id"], "하위 품목")
+def components(db: Session, item_id: int) -> list[ProductComponent]:
+    return list(
+        db.scalars(
+            select(ProductComponent)
+            .where(ProductComponent.parent_item_id == item_id)
+            .order_by(ProductComponent.seq, ProductComponent.id)
+        )
+    )
+
+
+def default_supply(child: Item) -> str:
+    """부속품은 구매, 속지는 조달 구분(구매 → 구매, 그 외 → 같은 판)."""
+    if child.category == "A" or child.procurement == "buy":
+        return "buy"
+    return "same_sheet"
+
+
+def _check_component(
+    db: Session, parent: Item, values: dict[str, Any], comp_id: int | None
+) -> Item:
+    if parent.category not in rules.SPEC_CATEGORIES:
+        raise BusinessError("구성품은 완제품·구성품에만 넣을 수 있어요.")
+    child = _get(db, Item, values["child_item_id"], "구성품")
     if child.id == parent.id:
-        raise BusinessError("자기 자신을 하위 품목으로 넣을 수 없어요.")
+        raise BusinessError("자기 자신을 구성품으로 넣을 수 없어요.")
+    if child.category not in rules.COMPONENT_CATEGORIES:
+        raise BusinessError(
+            f"구성품은 구성품(속지·인서트)이나 부속품(패드 등)만 넣을 수 있어요: {child.code}",
+            "원지·원단은 기준 원지·원단 칸에, 잉크·접착제는 공정 원료비로 계산해요.",
+        )
     if not child.is_active:
         raise BusinessError(f"사용하지 않는 품목이에요: {child.code}")
-    kind = values["material_kind"]
-    if child.category not in rules.MATERIAL_KIND_CATEGORIES[kind]:
-        raise BusinessError(
-            f"{rules.MATERIAL_KIND[kind]} 줄에는 "
-            f"{'·'.join(rules.CATEGORIES[c] for c in sorted(rules.MATERIAL_KIND_CATEGORIES[kind]))}"
-            f"만 넣을 수 있어요: {child.code}({rules.CATEGORIES[child.category]})"
-        )
+    if db.scalar(
+        select(ProductComponent.id).where(ProductComponent.parent_item_id == child.id).limit(1)
+    ) or db.scalar(
+        select(ProductComponent.id).where(ProductComponent.child_item_id == parent.id).limit(1)
+    ):
+        raise BusinessError("구성품은 한 단계만 둘 수 있어요 (구성품의 구성품은 안 돼요).")
     if Decimal(values["qty"]) <= 0:
-        raise BusinessError("소요량은 0보다 커야 해요.")
-    if values.get("loss_rate") not in (None, "") and kind != "general":
-        raise BusinessError("BOM 로스율은 일반 자재에만 넣어요. 시트 로스는 공정단가표로 계산해요.")
+        raise BusinessError("개수는 0보다 커야 해요.")
+    supply = values.get("supply") or default_supply(child)
+    if supply not in rules.COMPONENT_SUPPLY:
+        raise BusinessError(f"알 수 없는 조달 방법이에요: {supply}")
+    if child.category == "A" and supply != "buy":
+        raise BusinessError("부속품은 구매로만 조달해요.")
+    values["supply"] = supply
     if db.get(Process, values["input_process_code"]) is None:
-        raise BusinessError("투입 공정을 찾을 수 없어요.")
-    if parent.id in _descendants(db, child.id):
-        raise BusinessError(
-            f"{child.code}의 하위에 {parent.code}이(가) 있어 순환이 생겨요.",
-            "BOM 구조를 확인해 주세요.",
-        )
-    dup = select(BomLine.id).where(
-        BomLine.parent_item_id == parent.id,
-        BomLine.child_item_id == child.id,
-        BomLine.input_process_code == values["input_process_code"],
+        raise BusinessError("결합 공정을 찾을 수 없어요.")
+    dup = select(ProductComponent.id).where(
+        ProductComponent.parent_item_id == parent.id,
+        ProductComponent.child_item_id == child.id,
     )
-    if line_id:
-        dup = dup.where(BomLine.id != line_id)
+    if comp_id:
+        dup = dup.where(ProductComponent.id != comp_id)
     if db.scalar(dup):
-        raise BusinessError("같은 품목·투입 공정 줄이 이미 있어요. 소요량을 고쳐 주세요.")
+        raise BusinessError(f"{child.code}은(는) 이미 구성품에 있어요. 개수를 고쳐 주세요.")
     return child
 
 
-def _descendants(db: Session, item_id: int, limit: int = 20) -> set[int]:
-    seen: set[int] = set()
-    frontier = {item_id}
-    for _ in range(limit):
-        rows = set(
-            db.scalars(select(BomLine.child_item_id).where(BomLine.parent_item_id.in_(frontier)))
-        )
-        frontier = rows - seen
-        if not frontier:
-            break
-        seen |= frontier
-    return seen
-
-
-def add_bom_line(db: Session, parent: Item, values: dict[str, Any]) -> BomLine:
-    child = _check_bom(db, parent, values, None)
+def add_component(db: Session, parent: Item, values: dict[str, Any]) -> ProductComponent:
+    values = dict(values)
+    child = _check_component(db, parent, values, None)
     if values.get("seq") in (None, ""):
-        last = db.scalar(select(func.max(BomLine.seq)).where(BomLine.parent_item_id == parent.id))
+        last = db.scalar(
+            select(func.max(ProductComponent.seq)).where(
+                ProductComponent.parent_item_id == parent.id
+            )
+        )
         values["seq"] = (last or 0) + 10
-    values.setdefault("unit_code", child.base_unit)
-    if not values.get("unit_code"):
-        values["unit_code"] = child.base_unit
-    line = BomLine(parent_item_id=parent.id, **values)
-    db.add(line)
+    comp = ProductComponent(parent_item_id=parent.id, **values)
+    db.add(comp)
     db.flush()
     audit.record(
         db,
         "create",
-        "bom_line",
-        line.id,
-        after=snapshot(line),
+        "product_component",
+        comp.id,
+        after=snapshot(comp),
         summary=f"item#{parent.id} {parent.code} + {child.code}",
     )
-    return line
+    return comp
 
 
-def update_bom_line(db: Session, line: BomLine, values: dict[str, Any]) -> BomLine:
-    parent = _get(db, Item, line.parent_item_id, "상위 품목")
-    merged = {k: getattr(line, k) for k in _BOM_COPY} | values
-    _check_bom(db, parent, merged, line.id)
-    before = snapshot(line)
-    for k, v in values.items():
-        setattr(line, k, v)
+def update_component(
+    db: Session, comp: ProductComponent, values: dict[str, Any]
+) -> ProductComponent:
+    parent = _get(db, Item, comp.parent_item_id, "상위 품목")
+    merged = {k: getattr(comp, k) for k in _COMP_COPY} | values
+    _check_component(db, parent, merged, comp.id)
+    before = snapshot(comp)
+    for k in _COMP_COPY:
+        setattr(comp, k, merged[k])
     db.flush()
     audit.record(
         db,
         "update",
-        "bom_line",
-        line.id,
+        "product_component",
+        comp.id,
         before=before,
-        after=snapshot(line),
+        after=snapshot(comp),
         summary=f"item#{parent.id} {parent.code}",
     )
-    return line
+    return comp
 
 
-def delete_bom_line(db: Session, line: BomLine) -> None:
+def delete_component(db: Session, comp: ProductComponent) -> None:
     audit.record(
         db,
         "delete",
-        "bom_line",
-        line.id,
-        before=snapshot(line),
-        summary=f"item#{line.parent_item_id} 줄 삭제",
+        "product_component",
+        comp.id,
+        before=snapshot(comp),
+        summary=f"item#{comp.parent_item_id} 구성품 삭제",
     )
-    db.delete(line)
-
-
-@dataclass
-class BomNode:
-    line: BomLine
-    level: int
-    children: list[BomNode] = field(default_factory=list)
-
-
-def bom_tree(db: Session, item_id: int, max_depth: int = 10) -> list[BomNode]:
-    """다단계 BOM 트리 (J33)."""
-
-    def walk(parent_id: int, level: int, path: frozenset[int]) -> list[BomNode]:
-        if level > max_depth:
-            return []
-        lines = db.scalars(
-            select(BomLine).where(BomLine.parent_item_id == parent_id).order_by(BomLine.seq)
-        ).all()
-        nodes = []
-        for ln in lines:
-            node = BomNode(ln, level)
-            if ln.child_item_id not in path:
-                node.children = walk(ln.child_item_id, level + 1, path | {ln.child_item_id})
-            nodes.append(node)
-        return nodes
-
-    return walk(item_id, 1, frozenset({item_id}))
-
-
-def flatten(nodes: Iterable[BomNode]) -> list[BomNode]:
-    out: list[BomNode] = []
-    for n in nodes:
-        out.append(n)
-        out.extend(flatten(n.children))
-    return out
+    db.delete(comp)
 
 
 # ================================================================ 라우팅
@@ -779,6 +795,105 @@ def apply_routing_template(db: Session, item: Item, template_code: str) -> list[
         "routing_line",
         None,
         summary=f"item#{item.id} {item.code} ← {tpl.code}",
+    )
+    refresh_completeness(db, item)
+    return lines
+
+
+def template_for(db: Session, production_type: str | None) -> RoutingTemplate | None:
+    if not production_type:
+        return None
+    return db.scalar(
+        select(RoutingTemplate).where(
+            RoutingTemplate.production_type == production_type,
+            RoutingTemplate.is_active.is_(True),
+        )
+    )
+
+
+def suggest_routing(db: Session, item: Item) -> list[routing_calc.Step]:
+    """사양(생산 타입·인쇄·코팅·후가공·구성품)에서 라우팅 안 (v1.4 3.3)."""
+    if item.category not in rules.SPEC_CATEGORIES:
+        raise BusinessError("라우팅은 완제품·구성품에만 만들 수 있어요.")
+    if not item.production_type:
+        raise BusinessError("생산 타입을 먼저 넣어 주세요.")
+    tpl = template_for(db, item.production_type)
+    if tpl is None:
+        raise BusinessError(
+            f"{rules.PRODUCTION_TYPE[item.production_type]} 타입 표준 라우팅이 없어요.",
+            "기준정보 → 표준 라우팅에서 생산 타입을 지정해 주세요.",
+        )
+    after_split = set(db.scalars(select(Process.code).where(Process.after_split.is_(True))))
+    is_component = item.category == "I" or bool(
+        db.scalar(
+            select(ProductComponent.id).where(ProductComponent.child_item_id == item.id).limit(1)
+        )
+    )
+    assembly = any(c.input_process_code == routing_calc.ASSEMBLY for c in components(db, item.id))
+    return routing_calc.suggest(
+        parse_steps(tpl.steps),
+        routing_calc.parse_outsourced(tpl.outsourced_steps),
+        print_method=item.print_method,
+        coating=item.coating,
+        finishes=routing_calc.split_codes(item.finishes),
+        assembly=assembly,
+        component=is_component,
+        after_split=after_split,
+    )
+
+
+def _rate_partner(db: Session, process_code: str, detail_id: int | None) -> int | None:
+    rows = db.scalars(
+        select(ProcessRate).where(
+            ProcessRate.process_code == process_code,
+            ProcessRate.partner_id.is_not(None),
+            ProcessRate.is_active.is_(True),
+        )
+    ).all()
+    exact = [r for r in rows if r.process_detail_id == detail_id]
+    pick = (exact or [r for r in rows if r.process_detail_id is None] or [None])[0]
+    return pick.partner_id if pick else None
+
+
+def generate_routing(db: Session, item: Item, *, replace: bool = False) -> list[RoutingLine]:
+    """사양에서 라우팅을 만든다. 기존 줄이 있으면 replace=True일 때만 지우고 새로 만든다.
+    만든 뒤에는 사용자가 고칠 수 있고, 고친 내용은 그 품목의 라우팅으로 남는다."""
+    steps = suggest_routing(db, item)
+    existing = routing_lines(db, item.id)
+    if existing and not replace:
+        raise BusinessError(
+            "이미 라우팅 줄이 있어요.", "다시 만들면 지금 줄을 지우고 사양 기준으로 새로 만들어요."
+        )
+    for ln in existing:
+        db.delete(ln)
+    db.flush()
+    details = {(d.process_code, d.code): d.id for d in db.scalars(select(ProcessDetail))}
+    partners = {p.code: p.id for p in db.scalars(select(Partner))}
+    lines = []
+    for i, st in enumerate(steps, start=1):
+        detail_id = details.get((st.process_code, st.detail)) if st.detail else None
+        partner_id = None
+        if st.outsourced:  # 템플릿 외주처 → 공정단가표에 외주 단가가 있는 곳. 없으면 미완 표시
+            partner_id = (partners.get(st.partner) if st.partner else None) or _rate_partner(
+                db, st.process_code, detail_id
+            )
+        ln = RoutingLine(
+            item_id=item.id,
+            seq=i * 10,
+            process_code=st.process_code,
+            process_detail_id=detail_id,
+            is_outsourced=st.outsourced,
+            partner_id=partner_id,
+        )
+        db.add(ln)
+        lines.append(ln)
+    db.flush()
+    audit.record(
+        db,
+        "generate",
+        "routing_line",
+        None,
+        summary=f"item#{item.id} {item.code} ← 사양 ({len(lines)}줄)",
     )
     refresh_completeness(db, item)
     return lines
@@ -927,17 +1042,13 @@ def recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
 
 
 def layout_warnings(db: Session, lay: Layout) -> list[str]:
-    """사용률 초과, 세트 UP 비율이 BOM과 다름 (설계서 6.2)."""
+    """사용률 초과, 세트 UP 비율이 구성품 개수와 다름 (설계서 6.2)."""
     warns: list[str] = []
     if lay.utilization and lay.utilization > 1:
         warns.append("유효 면적이 시트 면적보다 커요. UP·개체 면적을 확인해 주세요.")
     by_item = {ln.item_id: ln for ln in lay.lines}
     for ln in lay.lines:
-        for b in db.scalars(
-            select(BomLine).where(
-                BomLine.parent_item_id == ln.item_id, BomLine.material_kind == "component"
-            )
-        ):
+        for b in components(db, ln.item_id):
             comp = by_item.get(b.child_item_id)
             if comp is not None:
                 msg = layout_calc.check_set_ratio(ln.up, comp.up, b.qty)
@@ -1087,7 +1198,7 @@ def todo_lists(db: Session, limit: int = 50) -> dict[str, list[Any]]:
 def recent_changes(db: Session, q: str | None = None, limit: int = 10) -> list[audit.AuditLog]:
     stmt = select(audit.AuditLog).where(
         audit.AuditLog.entity.in_(
-            ("item", "bom_line", "routing_line", "layout", "customer", "partner")
+            ("item", "product_component", "routing_line", "layout", "customer", "partner")
         )
     )
     if q:

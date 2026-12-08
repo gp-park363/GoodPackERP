@@ -147,7 +147,7 @@ def _apply(db: Session, spec: MasterSpec, row: Row, options: dict[str, bool]) ->
         return "update", update_obj(db, spec, existing, partial)
     full = parse_row(db, spec, row.raw, fields, partial=False)
     obj = create_obj(db, spec, full, options)
-    if isinstance(obj, Upserted):  # 품목·BOM·라우팅 훅은 안에서 등록/수정을 정한다
+    if isinstance(obj, Upserted):  # 품목·구성품·라우팅 훅은 안에서 등록/수정을 정한다
         return obj.action, obj.obj
     return "create", obj
 

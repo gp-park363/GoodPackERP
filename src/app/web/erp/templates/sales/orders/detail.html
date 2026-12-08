@@ -87,7 +87,7 @@
   {% if open %}
   <form class="form card mt-24" style="background:var(--grey-50)" hx-post="/sales/orders/{{ o.id }}/lines" hx-target="#tab">
     <h3>품목 넣기</h3>
-    <p class="text-sub">박스만 넣으면 BOM의 속지가 자동으로 붙어요. 같은 합판 구성에 있으면 '같은 판', 아니면 품목의 조달 구분을 따라요.</p>
+    <p class="text-sub">박스만 넣으면 구성품(속지)이 자동으로 붙어요. 같은 합판 구성에 있으면 '같은 판', 아니면 구성품의 조달 방법을 따라요.</p>
     <div class="form-grid">
       {% for f in add_fields %}{{ field_input(f, add_values, errors, options, prefix="add-") }}{% endfor %}
     </div>
@@ -176,11 +176,11 @@
   {% endif %}
   <ol class="text-sub mt-24">
     <li>합판 구성이 확정 상태</li>
-    <li>합판 구성 품목 = 수주 라인·BOM 종속 품목</li>
+    <li>합판 구성 품목 = 수주 라인·구성품</li>
     <li>같은 Job 품목의 시트 자재가 같음</li>
     <li>같은 Job 품목의 Split 전 공정이 같음</li>
     <li>초과 생산률이 기준 이하 (넘으면 사유)</li>
-    <li>세트 UP 비율 = BOM 비율 (다르면 경고)</li>
+    <li>세트 UP 비율 = 구성품 개수 비율 (다르면 경고)</li>
     <li>인쇄 품목의 디자인이 컨펌 완료</li>
   </ol>
 </section>

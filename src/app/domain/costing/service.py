@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.calc import UNIT_PRICE_PLACES, WON
+from app.calc import quote as quote_calc
 from app.calc.allocation import allocate
 from app.core import audit, clock, setting
 from app.core.errors import BusinessError
@@ -39,6 +40,7 @@ from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLin
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
 from app.domain.production.models import Job, JobItem, WorkOrder
+from app.domain.sales import service as sales
 from app.domain.sales.models import QuoteTier, SalesOrder, SalesOrderLine
 from app.domain.shipping.models import Shipment, ShipmentLine, ShipmentPick
 
@@ -70,8 +72,7 @@ def lot_unit_cost(db: Session, lot_id: int | None, item: Item) -> Decimal:
     return sp[1] if sp else ZERO
 
 
-def inhouse_amount(db: Session, wo: WorkOrder, qty: Decimal) -> Decimal:
-    """사내 가공비 = 공정단가표(사내 줄) MAX(기본비 + 단가 × 수량, 최소 정산) (미결 19)."""
+def _inhouse_rate(db: Session, wo: WorkOrder) -> ProcessRate | None:
     rates = list(
         db.scalars(
             select(ProcessRate)
@@ -83,12 +84,43 @@ def inhouse_amount(db: Session, wo: WorkOrder, qty: Decimal) -> Decimal:
             .order_by(ProcessRate.valid_from.desc().nulls_last(), ProcessRate.id.desc())
         )
     )
-    rate = next((r for r in rates if r.process_detail_id == wo.process_detail_id), None) or (
+    return next((r for r in rates if r.process_detail_id == wo.process_detail_id), None) or (
         rates[0] if rates else None
     )
+
+
+def inhouse_amount(db: Session, wo: WorkOrder, qty: Decimal) -> Decimal:
+    """사내 가공비 = 공정단가표(사내 줄) MAX(기본비 + 단가 × 수량, 최소 정산) (미결 19)."""
+    rate = _inhouse_rate(db, wo)
     if rate is None:
         return ZERO
     return won(max(rate.base_fee + rate.unit_price * qty, rate.min_charge))
+
+
+def raw_material_amount(db: Session, job: Job, wo: WorkOrder, qty: Decimal) -> Decimal:
+    """공정 원료비 = 실적 수량 × 표준 원료비 (v1.4 3.4). 판재는 재고로 잡으므로 소부는 뺀다."""
+    rate = _inhouse_rate(db, wo)
+    if rate is None or not rate.material_price or wo.process_code == "OP00":
+        return ZERO
+    basis = rate.material_basis
+    if basis not in ("sheet", "sheet_color", "m2", "ea", "plate"):
+        return ZERO
+    sheet = db.get(Item, job.layout.sheet_item_id) if job.layout.sheet_item_id else None
+    area = sales.sheet_area_m2(sheet)
+    if basis == "m2":  # ㎡는 소수까지
+        mq = qty * area
+    else:
+        n = int(qty)
+        colors = max((sales.colors_of(ji.item) for ji in job.items), default=0)
+        mq = quote_calc.basis_qty(
+            basis,  # type: ignore[arg-type]
+            sheets=n,
+            qty=n,
+            plates=n,
+            colors=colors,
+            sheet_area=area,
+        )
+    return won(rate.material_price * mq)
 
 
 @dataclass
@@ -261,6 +293,9 @@ def _wo_lines(
                     wo,
                 )
             )
+            raw = raw_material_amount(db, mes.job_of(db, wo), wo, res.input_qty)
+            if raw:
+                out.append(CostLine("loss" if lost else el, f"{name} 원료", raw, wo))
     return out
 
 

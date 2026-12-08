@@ -27,7 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 
 QTY = Numeric(14, 3)
-BOM_QTY = Numeric(14, 4)  # 상위 1EA당 소요량 (0.25매, 1.5g …)
+BOM_QTY = Numeric(14, 4)  # 상위 1단위당 수량 (구성품 개수, 판 1장당 판재 …)
 MONEY = Numeric(14, 0)
 UNIT_PRICE = Numeric(14, 4)
 RATE = Numeric(9, 6)
@@ -145,6 +145,10 @@ class RoutingTemplate(AuditMixin, Base):
     code: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text)
     steps: Mapped[str] = mapped_column(Text)  # "OP00>OP01>OP02>OP03>OP05>OP06>OP07>OP08"
+    # 생산 타입별 기본 템플릿 (v1.4 3.1). 사양에서 라우팅을 만들 때 이 타입의 템플릿을 쓴다
+    production_type: Mapped[str | None] = mapped_column(Text, unique=True)
+    # 기본 외주 공정: "OP01" 또는 "OP09:V0004" (공정[:외주처 코드]), 쉼표로 여러 개
+    outsourced_steps: Mapped[str | None] = mapped_column(Text)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
@@ -211,6 +215,18 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
         CheckConstraint(
             "print_method IS NULL OR print_method IN ('offset','flexo','none')", name="print_method"
         ),
+        CheckConstraint(
+            "production_type IS NULL OR "
+            "production_type IN ('paper','board','paper_board','sabari')",
+            name="production_type",
+        ),
+        CheckConstraint(
+            "board_supply IS NULL OR board_supply IN ('partner','company')", name="board_supply"
+        ),
+        CheckConstraint(
+            "resin_plate_supply IS NULL OR resin_plate_supply IN ('company','partner')",
+            name="resin_plate_supply",
+        ),
     )
 
     code: Mapped[str] = mapped_column(Text, unique=True)
@@ -251,6 +267,13 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     sub_category: Mapped[str | None] = mapped_column(Text)
 
     # 완제품(F)·구성품(I)
+    # 생산 타입 (v1.4 3.1): 원지 / 원단 / 원지+원단 / 싸바리. 자재 칸·기본 라우팅이 정해진다
+    production_type: Mapped[str | None] = mapped_column(Text)
+    coating: Mapped[str | None] = mapped_column(Text)  # 코팅 (OP02 세부 공정 코드)
+    finishes: Mapped[str | None] = mapped_column(Text)  # 후가공 (OP03 세부 공정 코드, 쉼표)
+    board_spec: Mapped[str | None] = mapped_column(Text)  # 싸바리 보드 사양 (두께·재질·규격)
+    board_supply: Mapped[str | None] = mapped_column(Text)  # 싸바리 보드 조달: 외주사 / 사급
+    resin_plate_supply: Mapped[str | None] = mapped_column(Text)  # 원단 외주 인쇄 수지판
     structure: Mapped[str | None] = mapped_column(Text)  # 지기구조 (F)
     procurement: Mapped[str | None] = mapped_column(Text)  # 구매/제조/혼용 (I)
     sellable: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -311,24 +334,25 @@ class ItemUnitConversion(IdMixin, AuditMixin, Base):
     factor: Mapped[Decimal] = mapped_column(Numeric(18, 6))
 
 
-class BomLine(IdMixin, AuditMixin, Base):
-    """BOM 줄 (설계서 4.2). 소요량은 상위 1단위당 (J29)."""
+class ProductComponent(IdMixin, AuditMixin, Base):
+    """제품 구성품 (v1.4 3.3). BOM 대신 한 단계 목록: 속지·인서트(I), 패드 등 부속품(A).
 
-    __tablename__ = "bom_line"
+    시트 자재는 품목의 기준 원지·원단에서, 공정 원료(잉크·접착제)는 공정 원료비로 계산한다.
+    """
+
+    __tablename__ = "product_component"
     __table_args__ = (
-        UniqueConstraint("parent_item_id", "child_item_id", "input_process_code"),
-        CheckConstraint("material_kind IN ('sheet','general','component')", name="material_kind"),
+        UniqueConstraint("parent_item_id", "child_item_id"),
+        CheckConstraint("supply IN ('same_sheet','make','buy')", name="supply"),
         CheckConstraint("parent_item_id <> child_item_id", name="not_self"),
     )
 
     parent_item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=10)
     child_item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
-    qty: Mapped[Decimal] = mapped_column(BOM_QTY)
-    unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))
-    material_kind: Mapped[str] = mapped_column(Text)
-    input_process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
-    loss_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 일반 자재만 (J31)
+    qty: Mapped[Decimal] = mapped_column(BOM_QTY)  # 상위 1EA당 개수
+    supply: Mapped[str] = mapped_column(Text)  # 같은 판 / 별도 생산 / 구매
+    input_process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))  # 결합 공정
     note: Mapped[str | None] = mapped_column(Text)
 
     child: Mapped[Item] = relationship(foreign_keys=[child_item_id], lazy="joined")
@@ -363,6 +387,12 @@ class ProcessRate(IdMixin, AuditMixin, Base):
     """공정단가표: 공정 + 세부 공정 + 작업장(사내)·외주처 행 (설계서 4.4, 13.2, 16.2)."""
 
     __tablename__ = "process_rate"
+    __table_args__ = (
+        CheckConstraint(
+            "material_basis IS NULL OR material_basis IN ('plate','sheet','sheet_color','m2','ea')",
+            name="material_basis",
+        ),
+    )
 
     process_code: Mapped[str] = mapped_column(ForeignKey("process.code"), index=True)
     process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
@@ -372,6 +402,9 @@ class ProcessRate(IdMixin, AuditMixin, Base):
     base_fee: Mapped[Decimal] = mapped_column(MONEY, default=0)  # 기본비
     unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=0)  # 단위단가
     min_charge: Mapped[Decimal] = mapped_column(MONEY, default=0)  # 최소 정산 금액
+    # 공정 원료비 (v1.4 3.4): 잉크·접착제 등은 재고로 두지 않고 기준 수량 × 원료비 단가
+    material_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=0, server_default="0")
+    material_basis: Mapped[str | None] = mapped_column(Text)  # 판 / 매×도수 / ㎡ / 매 / EA
     std_loss_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 표준 로스율 (4.5)
     lead_time_days: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
     valid_from: Mapped[date | None] = mapped_column(Date)

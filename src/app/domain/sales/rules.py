@@ -41,10 +41,8 @@ LINE_STATUS = {
     "shipped": "출하 완료",
     "cancelled": "취소",
 }
-DEMAND_KIND = {"order": "수주 라인", "bom": "BOM 종속"}
+DEMAND_KIND = {"order": "수주 라인", "bom": "구성품"}
 SUPPLY = {"same_sheet": "같은 판", "buy": "구매", "make": "별도 생산"}
-# 품목 조달 구분(I) → 수주 라인 구성품 조달 기본값 (7.2)
-SUPPLY_DEFAULT = {"make": "same_sheet", "buy": "buy", "mixed": "same_sheet"}
 
 # 준비 작업 (10.1). 수주 확정 시 Job에 생성된다 (M3에서 Job과 함께 저장).
 PREP_TASKS = {

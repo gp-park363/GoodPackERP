@@ -56,8 +56,15 @@ FIELD_LABELS: dict[str, str] = {
     "sellable": "판매 가능",
     "pallet_bundles": "파레트 적재수",
     "bundle_qty": "결속단위",
+    "production_type": "생산 타입",
+    "coating": "코팅",
+    "finishes": "후가공",
+    "board_spec": "싸바리 보드 사양",
+    "board_supply": "보드 조달",
+    "resin_plate_supply": "수지판 조달",
     "routing": "기본 라우팅",
     "routing_detail": "라우팅 세부 공정",
+    "routing_partner": "라우팅 외주처",
 }
 
 CODE_FIELDS: dict[str, tuple[str, ...]] = {
@@ -81,6 +88,7 @@ CODE_LOCKED: dict[str, tuple[str, ...]] = {
 
 REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
     "F": (
+        "production_type",
         "length",
         "width",
         "height",
@@ -120,9 +128,33 @@ FIELD_CODE_TYPE: dict[str, dict[str, str]] = {
 
 PROCUREMENT = {"buy": "구매", "make": "제조", "mixed": "혼용"}
 PRINT_METHOD = {"offset": "오프셋", "flexo": "플렉소", "none": "무지"}
-MATERIAL_KIND = {"sheet": "시트 자재", "general": "일반 자재", "component": "구성품"}
-# BOM 자재 구분별 하위 품목 분류 (설계서 4.2)
-MATERIAL_KIND_CATEGORIES = {"sheet": {"P", "S"}, "general": {"R", "A"}, "component": {"I", "A"}}
+# 생산 타입 (v1.4 3.1): 자재 칸과 기본 라우팅이 정해진다
+PRODUCTION_TYPE = {
+    "paper": "원지",
+    "board": "원단",
+    "paper_board": "원지+원단",
+    "sabari": "싸바리",
+}
+# 생산 타입별 기준 원지·원단 칸 분류 (base_sheet, base_liner). None = 쓰지 않음
+PRODUCTION_SHEETS: dict[str, tuple[str | None, str | None]] = {
+    "paper": ("P", None),
+    "board": ("S", None),  # 원단 공급사가 시트 규격으로 재단
+    "paper_board": ("P", "S"),  # 인쇄면 원지 + 합지 원단
+    "sabari": ("P", None),  # 싸개지. 보드는 글자 사양
+}
+BOARD_SUPPLY = {"partner": "외주사 조달", "company": "사급"}
+RESIN_PLATE_SUPPLY = {"company": "회사 공급", "partner": "외주사 직접"}
+# 구성품 (v1.4 3.3): 한 단계. 속지·인서트(I)는 같은 판/별도 생산/구매, 부속품(A)은 구매
+COMPONENT_SUPPLY = {"same_sheet": "같은 판", "make": "별도 생산", "buy": "구매"}
+COMPONENT_CATEGORIES = ("I", "A")
+# 공정 원료비 기준 (v1.4 3.4)
+MATERIAL_BASIS = {
+    "plate": "판",
+    "sheet": "매",
+    "sheet_color": "매×도수",
+    "m2": "㎡",
+    "ea": "EA",
+}
 ITEM_STATUS = {"draft": "작성", "confirmed": "확인"}
 LAYOUT_TYPE = {"single": "단독(1UP)", "multi": "다면취", "mixed": "이종 혼재", "set": "세트"}
 LAYOUT_STATUS = {
@@ -140,6 +172,7 @@ ASSET_STATUS = {"active": "사용", "repair": "수리", "disposed": "폐기"}
 class RoutingState:
     has_lines: bool
     missing_detail: bool
+    missing_partner: bool = False
 
 
 def missing_fields(category: str, values: dict[str, object], routing: RoutingState) -> list[str]:
@@ -148,6 +181,11 @@ def missing_fields(category: str, values: dict[str, object], routing: RoutingSta
     printed = category in ("F", "I") and values.get("print_method") in ("offset", "flexo")
     if printed and values.get("front_colors") in (None, ""):
         missing.append("front_colors")
+    makes = category == "I" and values.get("procurement") in ("make", "mixed")
+    if makes and values.get("production_type") in (None, ""):
+        missing.append("production_type")
+    if values.get("production_type") == "sabari" and values.get("board_spec") in (None, ""):
+        missing.append("board_spec")
     needs_routing = category == "F" or (
         category == "I" and values.get("procurement") in ("make", "mixed")
     )
@@ -156,6 +194,8 @@ def missing_fields(category: str, values: dict[str, object], routing: RoutingSta
             missing.append("routing")
         elif routing.missing_detail:
             missing.append("routing_detail")
+        if routing.has_lines and routing.missing_partner:
+            missing.append("routing_partner")
     return missing
 
 
@@ -186,6 +226,12 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "bundle_qty": ("출하",),
     "pallet_bundles": ("출하",),
     "base_layout_id": ("합판·목형", "견적"),
+    "production_type": ("디자인", "합판·목형", "선발주", "견적"),
+    "coating": ("디자인", "견적"),
+    "finishes": ("디자인", "합판·목형", "견적"),
+    "board_spec": ("견적",),
+    "board_supply": ("견적",),
+    "resin_plate_supply": ("견적",),
 }
 SPEC_CATEGORIES = ("F", "I")
 SPEC_REASON_KIND = {"customer": "고객 요청", "internal": "내부 검토", "design": "디자인부"}

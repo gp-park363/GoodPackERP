@@ -132,7 +132,7 @@
     <table class="table mt-16">
       <thead><tr><th>일시</th><th>구분</th><th>동작</th><th>내용</th></tr></thead>
       <tbody>
-      {% set ENT = {"item": "품목", "bom_line": "BOM", "routing_line": "라우팅", "layout": "합판 구성", "customer": "고객", "partner": "협력사"} %}
+      {% set ENT = {"item": "품목", "product_component": "구성품", "routing_line": "라우팅", "layout": "합판 구성", "customer": "고객", "partner": "협력사"} %}
       {% set ACT = {"create": "등록", "update": "수정", "delete": "삭제", "confirm": "확인", "revise": "리비전", "submit": "확인 요청", "reject": "반려", "stop": "중지", "new_version": "새 버전", "apply_template": "표준 라우팅", "activate": "다시 사용", "deactivate": "사용 안 함"} %}
       {% for log in changes %}
         <tr>

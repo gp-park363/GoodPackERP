@@ -68,14 +68,14 @@ def analyze(length_mm: int, width_mm: int, lines: Sequence[LayoutLine]) -> Layou
 
 
 def check_set_ratio(parent_up: int, component_up: int, bom_qty: Decimal) -> str | None:
-    """세트 합판: 구성품 UP이 '본체 UP × BOM 소요량'과 다르면 경고 문구 (설계서 6.2).
+    """세트 합판: 구성품 UP이 '본체 UP × 구성품 개수'과 다르면 경고 문구 (설계서 6.2).
 
-    예: 박스 2UP, BOM 속지 2EA → 속지는 4UP이어야 시트마다 세트가 맞는다.
+    예: 박스 2UP, 구성품 속지 2EA → 속지는 4UP이어야 시트마다 세트가 맞는다.
     """
     expected = Decimal(parent_up) * bom_qty
     if Decimal(component_up) == expected:
         return None
     return (
-        f"구성품 UP({component_up}UP)이 BOM 소요량과 맞지 않아요. "
+        f"구성품 UP({component_up}UP)이 구성품 개수와 맞지 않아요. "
         f"본체 {parent_up}UP × 소요량 {bom_qty:g} = {expected:g}UP이어야 해요."
     )

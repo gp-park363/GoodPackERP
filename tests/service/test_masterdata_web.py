@@ -91,10 +91,11 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
     assert "F0105CB002300" in page
     box = db.scalar(select(Item).where(Item.code == "F0105CB002300"))
     assert box is not None
-    for tab in ("basic", "bom", "routing", "history"):
+    for tab in ("basic", "components", "routing", "history", "spec"):
         ok(client, f"/masterdata/items/{box.id}?tab={tab}")
     part = client.get(
-        f"/masterdata/items/{box.id}?tab=bom", headers={"HX-Request": "true", "HX-Target": "tab"}
+        f"/masterdata/items/{box.id}?tab=components",
+        headers={"HX-Request": "true", "HX-Target": "tab"},
     )
     assert "I0105005100" in part.text and "<html" not in part.text
     lay = db.scalar(select(Layout).where(Layout.code == "L0105001201"))
@@ -115,8 +116,8 @@ def test_item_codes_show_names(client: TestClient, db: Session) -> None:
     assert re.search(rf"<dd>{box.structure} \S+</dd>", page)  # 지기구조 코드 + 이름
     listing = ok(client, "/masterdata/items?category=F")
     assert f"{box.customer.code}</span> {box.customer.name}" in listing
-    bom = ok(client, f"/masterdata/items/{box.id}?tab=bom")
-    assert re.search(r"<td>OP\d\d \S+</td>", bom)  # 투입 공정 코드 + 이름
+    comps = ok(client, f"/masterdata/items/{box.id}?tab=components")
+    assert re.search(r"<td>OP\d\d \S+</td>", comps)  # 결합 공정 코드 + 이름
 
 
 def test_create_customer_by_form(client: TestClient, db: Session) -> None:

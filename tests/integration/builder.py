@@ -1,7 +1,8 @@
 """통합 시나리오용 데이터 빌더: 데모 기준정보(고객 0105·협력사·원지·원단) 위에 제품을 만든다.
 
 시나리오마다 다른 제품(무지 골판지, 플렉소, 이종 혼재, 구매 속지 …)이 필요해서
-품목 → BOM → 라우팅 → 합판 구성 → 디자인 컨펌 → 수주 확정까지 한 번에 만든다.
+품목(생산 타입·기준 원지) → 구성품 → 라우팅 → 합판 구성 → 디자인 컨펌 → 수주 확정을
+한 번에 만든다.
 """
 
 from __future__ import annotations
@@ -131,6 +132,9 @@ def product(
         values["front_colors"] = colors
     if liner is not None:
         values["base_liner_item_id"] = liner.id
+    values["production_type"] = (
+        "paper_board" if liner is not None else "board" if sheet_item.category == "S" else "paper"
+    )
     if category == "F":
         values |= {
             "structure": structure,
@@ -144,27 +148,6 @@ def product(
         values |= {"procurement": procurement or "make", "sellable": sellable}
     it = md.create_item(w.db, category, values, allow_duplicate=True)
     w.db.flush()
-    md.add_bom_line(
-        w.db,
-        it,
-        {
-            "child_item_id": sheet_item.id,
-            "qty": D(1),
-            "material_kind": "sheet",
-            "input_process_code": "OP01" if print_method != "none" else steps[0][0],
-        },
-    )
-    if liner is not None:
-        md.add_bom_line(
-            w.db,
-            it,
-            {
-                "child_item_id": liner.id,
-                "qty": D(1),
-                "material_kind": "sheet",
-                "input_process_code": "OP04",
-            },
-        )
     for i, (proc, detail, partner) in enumerate(steps, start=1):
         md.add_routing_line(
             w.db,
@@ -182,15 +165,10 @@ def product(
 
 
 def component(w: World, parent: Item, child: Item, qty: str, process: str) -> None:
-    md.add_bom_line(
+    md.add_component(
         w.db,
         parent,
-        {
-            "child_item_id": child.id,
-            "qty": D(qty),
-            "material_kind": "component",
-            "input_process_code": process,
-        },
+        {"child_item_id": child.id, "qty": D(qty), "input_process_code": process},
     )
 
 

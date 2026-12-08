@@ -78,7 +78,7 @@ def test_layout_needs_lines() -> None:
 
 
 def test_set_ratio_matches_bom() -> None:
-    # 박스 2UP, 속지 4UP, BOM 속지 2EA → 일치
+    # 박스 2UP, 속지 4UP, 구성품 속지 2EA → 일치
     assert layout.check_set_ratio(parent_up=2, component_up=4, bom_qty=D(2)) is None
 
 

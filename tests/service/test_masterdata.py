@@ -10,7 +10,7 @@ import app.core.models  # noqa: F401
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import BomLine, Customer, Item, Layout, RoutingLine
+from app.domain.masterdata.models import Customer, Item, Layout, ProductComponent, RoutingLine
 
 pytestmark = pytest.mark.db
 
@@ -113,54 +113,53 @@ def test_code_locked_fields_cannot_change(demo: Session) -> None:
         svc.update_item(demo, item(demo, "F0105CB002300"), {"structure": "A1"})
 
 
-def test_revision_copies_bom_and_routing(demo: Session) -> None:
+def test_revision_copies_components_and_routing(demo: Session) -> None:
     box = item(demo, "F0105CB002300")
     rev = svc.revise_item(demo, box)
     assert rev.code == "F0105CB002301" and rev.status == "draft"
     count = lambda model, col, id_: len(demo.scalars(select(model).where(col == id_)).all())  # noqa: E731
-    assert count(BomLine, BomLine.parent_item_id, rev.id) == 6
+    assert count(ProductComponent, ProductComponent.parent_item_id, rev.id) == 2
     assert count(RoutingLine, RoutingLine.item_id, rev.id) == 11
 
 
-def test_bom_cycle_is_blocked(demo: Session) -> None:
-    insert = item(demo, "I0105005100")
+def _link(db: Session, parent: Item, child: Item, **extra: object) -> ProductComponent:
+    return svc.add_component(
+        db,
+        parent,
+        {"child_item_id": child.id, "qty": Decimal(1), "input_process_code": "OP10", **extra},
+    )
+
+
+def test_components_are_one_level(demo: Session) -> None:
+    """v1.4 3.3: 구성품은 한 단계. 구성품의 구성품, 이미 구성품인 제품에 구성품 넣기는 안 된다."""
+    box, insert = item(demo, "F0105CB002300"), item(demo, "I0105005100")
     sub = svc.create_item(demo, "I", {"name": "속지 안 칸막이", "customer_id": customer_id(demo)})
-
-    def link(parent: Item, child: Item) -> None:
-        svc.add_bom_line(
-            demo,
-            parent,
-            {
-                "child_item_id": child.id,
-                "qty": Decimal(1),
-                "material_kind": "component",
-                "input_process_code": "OP10",
-            },
-        )
-
-    link(insert, sub)
-    with pytest.raises(BusinessError, match="순환"):
-        link(sub, insert)
+    with pytest.raises(BusinessError, match="한 단계"):
+        _link(demo, insert, sub)  # 속지는 이미 박스의 구성품
+    pad = svc.create_item(demo, "A", {"name": "EVA 패드", "sub_category": "ST"})
+    _link(demo, sub, pad)  # 칸막이에 패드
+    with pytest.raises(BusinessError, match="한 단계"):
+        _link(demo, box, sub)  # 구성품이 있는 품목은 구성품이 될 수 없다
 
 
-def test_bom_material_kind_must_match_category(demo: Session) -> None:
-    with pytest.raises(BusinessError, match="시트 자재"):
-        svc.add_bom_line(
-            demo,
-            item(demo, "F0105CB002300"),
-            {
-                "child_item_id": item(demo, "RIK0001").id,
-                "qty": Decimal(1),
-                "material_kind": "sheet",
-                "input_process_code": "OP01",
-            },
-        )
-
-
-def test_multi_level_bom_tree(demo: Session) -> None:
-    nodes = svc.flatten(svc.bom_tree(demo, item(demo, "F0105CB002300").id))
-    nested = [(n.level, n.line.child.code) for n in nodes if n.level == 2]
-    assert nested == [(2, "PMNL35007881091"), (2, "RIK0001")]
+def test_component_categories_and_supply(demo: Session) -> None:
+    box = item(demo, "F0105CB002300")
+    with pytest.raises(BusinessError, match="부속품"):
+        _link(demo, box, item(demo, "RIK0001"))  # 잉크는 공정 원료비
+    with pytest.raises(BusinessError, match="부속품"):
+        _link(demo, box, item(demo, "PMNL35007881091"))  # 원지는 기준 원지 칸
+    with pytest.raises(BusinessError, match="이미 구성품"):
+        _link(demo, box, item(demo, "I0105005100"))
+    pad = svc.create_item(demo, "A", {"name": "EVA 패드", "sub_category": "ST"})
+    with pytest.raises(BusinessError, match="구매로만"):
+        _link(demo, box, pad, supply="same_sheet")
+    comp = _link(demo, box, pad)
+    assert comp.supply == "buy"  # 부속품 기본 = 구매
+    svc.update_component(demo, comp, {"qty": Decimal(2)})
+    assert comp.qty == 2
+    svc.delete_component(demo, comp)
+    demo.flush()
+    assert len(svc.components(demo, box.id)) == 2
 
 
 @pytest.mark.parametrize(

@@ -16,7 +16,6 @@ from app.domain.masterdata import rules
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
     Asset,
-    BomLine,
     CodeValue,
     Customer,
     Equipment,
@@ -28,6 +27,7 @@ from app.domain.masterdata.models import (
     Process,
     ProcessDetail,
     ProcessRate,
+    ProductComponent,
     RoutingLine,
     RoutingTemplate,
     Warehouse,
@@ -265,6 +265,20 @@ ROUTING_TEMPLATES = MasterSpec(
         Field(
             "steps", "공정 순서", required=True, in_list=True, help="예: 00>01>02>03>05>06>07>08"
         ),
+        Field(
+            "production_type",
+            "생산 타입",
+            "choice",
+            choices=rules.PRODUCTION_TYPE,
+            in_list=True,
+            help="사양에서 라우팅을 만들 때 이 타입의 템플릿을 써요 (타입마다 하나)",
+        ),
+        Field(
+            "outsourced_steps",
+            "기본 외주 공정",
+            in_list=True,
+            help="예: OP01 또는 OP09:V0004 (공정:외주처 코드), 쉼표로 여러 개",
+        ),
         Field("sort_order", "정렬", "int", default=0),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
@@ -278,7 +292,9 @@ PROCESS_RATES = MasterSpec(
     edit_perm=perm.PROCESS_EDIT,
     view_perm="data.price",
     description="공정 + 세부 공정 + 사내(설비)·외주처별 단가와 표준 로스율 (설계서 4.4·13.2). "
-    "공정비 = MAX(기본비 + 단위단가 × 수량, 최소 정산).",
+    "공정비 = MAX(기본비 + 단위단가 × 수량, 최소 정산) "
+    "+ 원료비 단가 × 원료비 기준 수량 (v1.4 3.4). "
+    "과금 단위 SHTC = 매×도수, M2 = ㎡.",
     search=("process_code", "note"),
     order_by=("process_code", "id"),
     key_fields=("process_code", "process_detail_id", "partner_id", "equipment_id", "valid_from"),
@@ -291,6 +307,21 @@ PROCESS_RATES = MasterSpec(
         Field("base_fee", "기본비(원)", "decimal", default=0, in_list=True),
         Field("unit_price", "단위단가(원)", "decimal", default=0, in_list=True),
         Field("min_charge", "최소 정산(원)", "decimal", default=0, in_list=True),
+        Field(
+            "material_price",
+            "원료비 단가(원)",
+            "decimal",
+            default=0,
+            in_list=True,
+            help="잉크·접착제·코팅제 등. 외주 단가에 원료가 포함되면 비워 둬요",
+        ),
+        Field(
+            "material_basis",
+            "원료비 기준",
+            "choice",
+            choices=rules.MATERIAL_BASIS,
+            in_list=True,
+        ),
         Field("std_loss_rate", "표준 로스율(%)", "percent", in_list=True),
         Field("lead_time_days", "리드타임(일)", "decimal"),
         Field("valid_from", "적용 시작일", "date"),
@@ -443,7 +474,7 @@ LOCATIONS = MasterSpec(
 )
 
 
-# ---------------------------------------------------------------- 품목·BOM·라우팅 (엑셀 전용)
+# ---------------------------------------------------------------- 품목·구성품·라우팅 (엑셀 전용)
 
 _ITEM_COMMON = [
     Field("code", "품목코드", auto=True, help="비우면 자동 채번, 넣으면 형식 확인 후 그대로 (J26)"),
@@ -476,6 +507,13 @@ _ITEM_FIELDS: dict[str, list[Field]] = {
 }
 _PRODUCT_FIELDS = [
     Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER),
+    Field(
+        "production_type",
+        "생산 타입",
+        "choice",
+        choices=rules.PRODUCTION_TYPE,
+        help="원지·원단·원지+원단·싸바리. 자재 칸과 기본 라우팅이 정해져요",
+    ),
     Field("length", "장(내치수 mm)", "int"),
     Field("width", "폭(내치수 mm)", "int"),
     Field("height", "고(내치수 mm)", "int"),
@@ -487,12 +525,25 @@ _PRODUCT_FIELDS = [
         "기준 원지·원단",
         "ref",
         ref=Ref(Item, where=lambda m: m.category.in_(("P", "S"))),
+        help="원지·원지+원단·싸바리 = 원지, 원단 = 원단",
+    ),
+    Field(
+        "base_liner_item_id",
+        "합지 원단",
+        "ref",
+        ref=Ref(Item, where=lambda m: m.category == "S"),
+        help="원지+원단 타입만",
     ),
     Field("print_method", "인쇄 방식", "choice", choices=rules.PRINT_METHOD),
     Field("front_colors", "앞면 도수", "int"),
     Field("front_spot", "앞면 별색", "int"),
     Field("back_colors", "뒷면 도수", "int"),
     Field("back_spot", "뒷면 별색", "int"),
+    Field("coating", "코팅", help="코팅 세부 공정 코드 (예: MATTE). 비우면 코팅 없음"),
+    Field("finishes", "후가공", help="후가공 세부 공정 코드, 쉼표로 (예: SILK, SILVER)"),
+    Field("board_spec", "싸바리 보드 사양", help="두께·재질·규격 (싸바리 타입)"),
+    Field("board_supply", "보드 조달", "choice", choices=rules.BOARD_SUPPLY),
+    Field("resin_plate_supply", "수지판 조달", "choice", choices=rules.RESIN_PLATE_SUPPLY),
 ]
 _ITEM_FIELDS["F"] = [
     _PRODUCT_FIELDS[0],
@@ -558,20 +609,19 @@ def _item_spec(category: str) -> MasterSpec:
     )
 
 
-def _bom_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+def _component_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
     parent = db.get(Item, values.pop("parent_item_id"))
     assert parent is not None
     existing = db.scalar(
-        select(BomLine).where(
-            BomLine.parent_item_id == parent.id,
-            BomLine.child_item_id == values["child_item_id"],
-            BomLine.input_process_code == values["input_process_code"],
+        select(ProductComponent).where(
+            ProductComponent.parent_item_id == parent.id,
+            ProductComponent.child_item_id == values["child_item_id"],
         )
     )
     if existing:
         changes = {k: v for k, v in values.items() if v is not None}
-        return Upserted(svc.update_bom_line(db, existing, changes), "update")
-    return Upserted(svc.add_bom_line(db, parent, values), "create")
+        return Upserted(svc.update_component(db, existing, changes), "update")
+    return Upserted(svc.add_component(db, parent, values), "create")
 
 
 def _routing_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
@@ -586,24 +636,34 @@ def _routing_create(db: Session, values: dict[str, Any], options: dict[str, bool
     return Upserted(svc.add_routing_line(db, item, values), "create")
 
 
-BOM = MasterSpec(
-    key="bom",
-    title="BOM",
-    model=BomLine,
+COMPONENTS = MasterSpec(
+    key="components",
+    title="구성품",
+    model=ProductComponent,
     edit_perm=perm.ITEM_EDIT,
     screens=False,
     key_fields=(),
-    description="상위 1EA당 소요량 (J29). 속지·부속품·부자재가 들어가는 품목만 (J28). "
-    "같은 상위·하위·투입 공정 줄이 있으면 고쳐요.",
-    create=_bom_create,
+    description="제품 구성품 한 단계 (v1.4 3.3): 속지·인서트, 패드 등 부속품. 상위 1EA당 개수. "
+    "같은 상위·구성품 줄이 있으면 고쳐요.",
+    create=_component_create,
     fields=[
-        Field("parent_item_id", "상위 품목", "ref", required=True, ref=PRODUCT),
-        Field("child_item_id", "하위 품목", "ref", required=True, ref=ITEM),
-        Field("qty", "소요량", "decimal", required=True),
-        Field("unit_code", "단위", "ref", ref=UNIT, help="비우면 하위 품목 기준 단위"),
-        Field("material_kind", "자재 구분", "choice", required=True, choices=rules.MATERIAL_KIND),
-        Field("input_process_code", "투입 공정", "ref", required=True, ref=PROCESS),
-        Field("loss_rate", "로스율(%)", "percent", help="일반 자재만 (J31)"),
+        Field("parent_item_id", "상위 제품", "ref", required=True, ref=PRODUCT),
+        Field(
+            "child_item_id",
+            "구성품",
+            "ref",
+            required=True,
+            ref=Ref(Item, where=lambda m: m.category.in_(rules.COMPONENT_CATEGORIES)),
+        ),
+        Field("qty", "개수(상위 1EA당)", "decimal", required=True),
+        Field(
+            "supply",
+            "조달",
+            "choice",
+            choices=rules.COMPONENT_SUPPLY,
+            help="비우면 부속품·구매 속지 = 구매, 그 외 = 같은 판",
+        ),
+        Field("input_process_code", "결합 공정", "ref", required=True, ref=PROCESS),
         Field("seq", "순번", "int"),
         NOTE,
     ],
@@ -649,7 +709,7 @@ SPECS: dict[str, MasterSpec] = {
         LOCATIONS,
         CODES,
         *(_item_spec(c) for c in rules.CATEGORIES),
-        BOM,
+        COMPONENTS,
         ROUTING,
     ]
 }

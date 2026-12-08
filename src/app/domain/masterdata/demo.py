@@ -1,4 +1,4 @@
-"""데모 데이터: 설계서 예시(3.2 코드, 4.3 BOM, 4.4 라우팅, 6장 합판 구성, 4.5 로스율).
+"""데모 데이터: 설계서 예시(3.2 코드, 구성품, 4.4 라우팅, 6장 합판 구성, 4.5 로스율).
 
 `uv run goodpackerp seed-demo` 로 넣는다. 고객 0105가 이미 있으면 아무것도 하지 않는다.
 판정 회의 뒤 기준이 바뀌면 이 파일의 값만 고친다.
@@ -89,10 +89,9 @@ def seed_demo(db: Session) -> list[str]:
             "sheet_width": 1091,
         },
     )
-    ink = item(
-        "R", {"name": "오프셋 잉크(먹)", "sub_category": "IK", "base_unit": "KG"}, code="RIK0001"
-    )
-    glue = item("R", {"name": "접착제", "sub_category": "GL", "base_unit": "KG"}, code="RGL0001")
+    # 잉크·접착제는 재고로 쓰지 않고 공정 원료비로 계산한다 (v1.4 3.4). 매입 품목으로만 둔다
+    item("R", {"name": "오프셋 잉크(먹)", "sub_category": "IK", "base_unit": "KG"}, code="RIK0001")
+    item("R", {"name": "접착제", "sub_category": "GL", "base_unit": "KG"}, code="RGL0001")
     plate = item(
         "R", {"name": "CTP 판재", "sub_category": "PL", "base_unit": "PLATE"}, code="RPL0001"
     )
@@ -106,6 +105,7 @@ def seed_demo(db: Session) -> list[str]:
             **common,
             "name": "속지",
             "procurement": "make",
+            "production_type": "paper",
             "blank_length": 200,
             "blank_width": 250,
             "base_sheet_item_id": paper.id,
@@ -118,6 +118,9 @@ def seed_demo(db: Session) -> list[str]:
             **common,
             "name": "칼라합지박스 (속지 2장 세트)",
             "structure": "CB",
+            "production_type": "paper_board",  # 인쇄면 원지 + 합지 원단
+            "coating": "MATTE",
+            "finishes": "SILK, SILVER",
             "length": 150,
             "width": 100,
             "height": 120,
@@ -132,29 +135,20 @@ def seed_demo(db: Session) -> list[str]:
         code="F0105CB002300",
     )
 
-    # ---- BOM (설계서 4.3, 잉크·접착제는 g → kg)
-    def bom(parent: Item, child: Item, qty: str, kind: str, process: str) -> None:
-        svc.add_bom_line(
+    # ---- 구성품 (v1.4 3.3: BOM 대신 한 단계). 원지·원단은 기준 칸, 잉크·접착제는 원료비
+    for child, qty, supply in ((insert, "2", "same_sheet"), (sticker, "1", "buy")):
+        svc.add_component(
             db,
-            parent,
+            box,
             {
                 "child_item_id": child.id,
                 "qty": D(qty),
-                "material_kind": kind,
-                "input_process_code": process,
+                "supply": supply,
+                "input_process_code": "OP10",
             },
         )
-
-    bom(box, paper, "0.5", "sheet", "OP01")
-    bom(box, board, "0.5", "sheet", "OP04")
-    bom(box, ink, "0.002", "general", "OP01")
-    bom(box, glue, "0.0015", "general", "OP07")
-    bom(box, insert, "2", "component", "OP10")
-    bom(box, sticker, "1", "general", "OP10")
-    bom(insert, paper, "0.25", "sheet", "OP01")
-    bom(insert, ink, "0.0005", "general", "OP01")
     db.add(ProcessMaterial(process_code="OP00", item_id=plate.id, qty_per_unit=D(1)))
-    log.append("BOM (4.3) + 공정 자재 OP00 ← RPL0001")
+    log.append("구성품 (속지 2, 스티커 1) + 공정 자재 OP00 ← RPL0001")
 
     # ---- 라우팅 (4.4 예시 + 합지·조립)
     steps: list[tuple[str, str | None, str | None]] = [

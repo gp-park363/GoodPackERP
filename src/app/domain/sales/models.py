@@ -101,7 +101,10 @@ class QuoteTier(IdMixin, AuditMixin, Base):
     sheets: Mapped[int] = mapped_column(Integer, default=0)
     material_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     plate_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
-    process_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    process_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))  # 가공비 + 원료비
+    raw_material_cost: Mapped[Decimal] = mapped_column(
+        MONEY, default=Decimal(0), server_default="0"
+    )  # 공정비 중 원료비 (v1.4 3.4)
     component_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     total_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
@@ -287,7 +290,7 @@ class SalesOrder(IdMixin, AuditMixin, VersionMixin, Base):
 
 
 class SalesOrderLine(IdMixin, AuditMixin, Base):
-    """수주 라인 (7.2). BOM 종속 속지는 parent_line_id로 상위 라인에 붙는다 (13.3 ⑤)."""
+    """수주 라인 (7.2). 구성품 속지는 parent_line_id로 상위 라인에 붙는다 (13.3 ⑤)."""
 
     __tablename__ = "sales_order_line"
     __table_args__ = (

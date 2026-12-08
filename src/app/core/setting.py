@@ -183,7 +183,8 @@ QUOTE_MARGIN_RATE = define(
 REQUEST_REQUIRED_F = define(
     "sales.request_required_f",
     str,
-    "name, structure, length, width, height, base_sheet_item_id, print_method, front_colors",
+    "name, structure, production_type, length, width, height, base_sheet_item_id, "
+    "print_method, front_colors",
     "디자인 의뢰 제출 필수 칸 (완제품)",
     "v1.4 3.8 안",
 )
@@ -196,6 +197,20 @@ REQUEST_REQUIRED_I = define(
 )
 REQUEST_REQUIRE_DUE = define(
     "sales.request_require_due", bool, True, "디자인 의뢰 제출 시 희망 납기 필수", "v1.4 3.8 안"
+)
+SABARI_BOARD_SUPPLY = define(
+    "masterdata.sabari_board_supply",
+    Literal["partner", "company"],
+    "partner",
+    "싸바리 보드 조달 기본값 (외주사 조달 / 사급)",
+    "v1.4 3.1",
+)
+RESIN_PLATE_SUPPLY = define(
+    "masterdata.resin_plate_supply",
+    Literal["company", "partner"],
+    "company",
+    "원단 외주 인쇄 수지판 조달 기본값 (회사 공급 / 외주사 직접)",
+    "v1.4 3.1",
 )
 QUOTE_TIERS = define(
     "sales.quote_tiers",

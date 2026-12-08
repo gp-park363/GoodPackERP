@@ -20,7 +20,7 @@ from app.calc import ceil_int
 from app.core import audit, clock, notify, numbering, setting
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
-from app.domain.masterdata.models import BomLine, Item, MaterialPrice, ProcessMaterial
+from app.domain.masterdata.models import Item, MaterialPrice, ProcessMaterial, ProductComponent
 from app.domain.material import rules
 from app.domain.material.models import (
     Delivery,
@@ -158,18 +158,17 @@ def plan_materials(db: Session, order: SalesOrder, jobs: Sequence[Job]) -> list[
                 item = db.get(Item, pm.item_id)
                 assert item is not None
                 reqs.append(_req(db, order, job, item, "plate", pm.qty_per_unit * job.plates, need))
-        # 일반 자재(Job 생산 수량 기준)·부속품(수주 수량 기준): BOM 전개
+        # 부속품(패드 등, 수주 수량 기준): 구성품에서. 잉크·접착제 등 공정 원료는
+        # 재고로 두지 않고 원료비로만 계산한다 (v1.4 3.4)
         totals: dict[tuple[int, str], Decimal] = {}
         for ji in job.items:
             for b in db.scalars(
-                select(BomLine).where(
-                    BomLine.parent_item_id == ji.item_id, BomLine.material_kind == "general"
-                )
+                select(ProductComponent).where(ProductComponent.parent_item_id == ji.item_id)
             ):
-                kind = "accessory" if b.child.category == "A" else "general"
-                base = ji.required_qty if kind == "accessory" else ji.expected_qty
-                key = (b.child_item_id, kind)
-                totals[key] = totals.get(key, ZERO) + b.qty * base
+                if b.child.category != "A":
+                    continue  # 속지·인서트는 수주 종속 라인으로 (아래)
+                key = (b.child_item_id, "accessory")
+                totals[key] = totals.get(key, ZERO) + b.qty * ji.required_qty
         for (item_id, kind), qty in totals.items():
             item = db.get(Item, item_id)
             assert item is not None
