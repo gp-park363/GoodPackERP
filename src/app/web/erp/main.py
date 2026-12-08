@@ -14,6 +14,7 @@ from app.web.erp.routers import (
     planning,
     purchase,
     quotes,
+    requests,
     shipping,
 )
 from app.web.erp.templating import templates
@@ -29,6 +30,7 @@ app.include_router(items.router)
 app.include_router(layouts.router)
 app.include_router(masters.router)
 app.include_router(quotes.router)
+app.include_router(requests.router)
 app.include_router(designs.router)
 app.include_router(orders.router)
 app.include_router(jobs.router)

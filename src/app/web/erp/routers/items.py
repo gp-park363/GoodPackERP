@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -189,6 +189,7 @@ def _detail(
     duplicates: list[Item] | None = None,
     status_code: int = 200,
     toast: str | None = None,
+    compare: tuple[int, int] | None = None,
 ) -> Response:
     fields = _fields(item.category, editing=True)
     ctx: dict[str, Any] = {
@@ -257,6 +258,17 @@ def _detail(
         ctx["detail_options"] = field_options(db, [ROUTING.field("process_detail_id")])
     elif tab == "history":
         ctx["logs"] = svc.item_history(db, item.id)
+    elif tab == "spec":
+        revs = svc.spec_revisions(db, item.id)
+        ctx["revs"] = revs
+        ctx["spec_label"] = svc.spec_label
+        ctx["spec_value"] = lambda f, v: svc.spec_value(db, f, v)
+        ctx["reason_kinds"] = rules.SPEC_REASON_KIND
+        ctx["impacts"] = rules.SPEC_FIELDS
+        cmp_from, cmp_to = compare or (None, None)
+        if revs and cmp_from and cmp_to and cmp_from != cmp_to:
+            lo, hi = sorted((cmp_from, cmp_to))
+            ctx["compare"] = (lo, hi, svc.spec_diff(db, item.id, lo, hi))
     target = request.headers.get("HX-Target")
     return render(
         templates,
@@ -275,12 +287,20 @@ def item_detail(
     item_id: int,
     db: DB,
     tab: str = "basic",
+    from_: int | None = Query(None, alias="from"),
+    to: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
-    if tab not in ("basic", "bom", "routing", "history"):
+    if tab not in ("basic", "bom", "routing", "history", "spec"):
         tab = "basic"
-    return _detail(request, db, _item(db, item_id), auth, tab)
+    item = _item(db, item_id)
+    compare = (from_, to) if from_ is not None and to is not None else None
+    if tab == "spec" and compare is None and item.spec_rev > 1:
+        compare = (item.spec_rev - 1, item.spec_rev)  # 기본: 직전 차수와 비교
+    if compare and compare[0] == 0:  # 확인한 차수가 없으면(0) 1차부터
+        compare = (1, compare[1])
+    return _detail(request, db, item, auth, tab, compare=compare)
 
 
 @router.post("/{item_id}")
@@ -296,7 +316,14 @@ def update_item(
     fields = _fields(item.category, editing=True)
     try:
         values = parse_row(db, None, data, fields, partial=False)
-        svc.update_item(db, item, values, allow_duplicate=data.get("allow_duplicate") == "on")
+        svc.update_item(
+            db,
+            item,
+            values,
+            allow_duplicate=data.get("allow_duplicate") == "on",
+            reason=data.get("spec_reason"),
+            reason_kind=data.get("spec_reason_kind") or None,
+        )
     except FieldErrors as e:
         return _detail(
             request, db, item, auth, "basic", values=data, errors=e.errors, status_code=422

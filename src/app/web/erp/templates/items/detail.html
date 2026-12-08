@@ -32,7 +32,7 @@
 {% endblock %}
 {% block page_tabs %}
 <nav class="tabs" hx-target="#tab" hx-push-url="true">
-  {% set tabs = [("basic", "기본 정보")] + ([("bom", "BOM"), ("routing", "라우팅")] if has_product_tabs else []) + [("history", "변경 이력")] %}
+  {% set tabs = [("basic", "기본 정보")] + ([("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("bom", "BOM"), ("routing", "라우팅")] if has_product_tabs else []) + [("history", "변경 이력")] %}
   {% for key, label in tabs %}
   <a class="tab{% if tab == key %} is-active{% endif %}" href="/masterdata/items/{{ item.id }}?tab={{ key }}"
     hx-get="/masterdata/items/{{ item.id }}?tab={{ key }}"
@@ -61,6 +61,18 @@
       <div class="form-grid">
         {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not can_edit, labels=labels) }}{% endfor %}
       </div>
+      {% if can_edit and has_product_tabs %}
+      <div class="form-grid">
+        <div class="field"><label class="field-label" for="f-spec_reason_kind">사양 변경 구분</label>
+          <select id="f-spec_reason_kind" class="input" name="spec_reason_kind">
+            <option value="">선택 안 함</option>
+            <option value="customer">고객 요청</option><option value="internal">내부 검토</option><option value="design">디자인부</option>
+          </select></div>
+        <div class="field field-wide"><label class="field-label" for="f-spec_reason">사양 변경 사유</label>
+          <input id="f-spec_reason" class="input" name="spec_reason" placeholder="예: 고객 요청으로 높이 50 → 60">
+          <p class="field-help">사양 칸이 바뀌면 사양 {{ item.spec_rev + 1 }}차로 기록되고, 진행 중인 디자인 의뢰의 담당자에게 알려요.</p></div>
+      </div>
+      {% endif %}
       {% if can_edit %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
     </form>
 
@@ -170,6 +182,49 @@
       </div>
       <div><button class="btn btn-primary" type="submit">넣기</button></div>
     </form>
+    {% endif %}
+
+  {% elif tab == "spec" %}
+    <p class="text-sub">사양이 바뀔 때마다 차수가 올라가요. 견적·디자인 의뢰·시안이 어느 차수를 기준으로 했는지 이 번호로 맞춰 봐요.</p>
+    {% if compare %}
+    {% set lo, hi, rows = compare %}
+    <h3 class="mt-16">{{ lo }}차 → {{ hi }}차에서 바뀐 칸</h3>
+    {% if rows %}
+    <table class="table mt-8">
+      <thead><tr><th>칸</th><th>{{ lo }}차</th><th>{{ hi }}차</th><th>영향</th></tr></thead>
+      <tbody>
+      {% for f, a, b, imp in rows %}
+        <tr><td>{{ spec_label(f) }}</td><td>{{ spec_value(f, a) }}</td><td><strong>{{ spec_value(f, b) }}</strong></td>
+          <td>{% for x in imp %}<span class="chip chip-orange">{{ x }}</span> {% endfor %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="text-sub mt-8">바뀐 사양 칸이 없어요.</p>{% endif %}
+    {% endif %}
+    {% if revs %}
+    <form class="row gap-8 mt-24" hx-get="/masterdata/items/{{ item.id }}" hx-target="#tab" hx-push-url="true">
+      <input type="hidden" name="tab" value="spec">
+      <select class="input" name="from" aria-label="비교 기준">{% for r in revs %}<option value="{{ r.rev_no }}"{% if compare and compare[0] == r.rev_no %} selected{% endif %}>{{ r.rev_no }}차</option>{% endfor %}</select>
+      <span>→</span>
+      <select class="input" name="to" aria-label="비교 대상">{% for r in revs %}<option value="{{ r.rev_no }}"{% if compare and compare[1] == r.rev_no %} selected{% endif %}>{{ r.rev_no }}차</option>{% endfor %}</select>
+      <button class="btn btn-secondary" type="submit">비교</button>
+    </form>
+    <table class="table mt-16">
+      <thead><tr><th class="num">차수</th><th>일시</th><th>구분</th><th>바뀐 칸</th><th>사유</th></tr></thead>
+      <tbody>
+      {% for r in revs %}
+        <tr>
+          <td class="num">{{ r.rev_no }}차</td>
+          <td>{{ r.created_at | dt }}</td>
+          <td>{{ reason_kinds.get(r.reason_kind, "") if r.reason_kind else "" }}</td>
+          <td>{% if r.changes %}{% for f in r.changes %}{{ spec_label(f) }}{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="text-sub">처음 기록</span>{% endif %}</td>
+          <td>{{ r.reason or "" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">사양 기록이 없어요</p></div>
     {% endif %}
 
   {% elif tab == "history" %}

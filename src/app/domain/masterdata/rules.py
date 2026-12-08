@@ -47,6 +47,14 @@ FIELD_LABELS: dict[str, str] = {
     "blank_area": "전개 면적",
     "print_method": "인쇄 방식",
     "front_colors": "앞면 도수",
+    "front_spot": "앞면 별색",
+    "back_colors": "뒷면 도수",
+    "back_spot": "뒷면 별색",
+    "base_sheet_item_id": "기준 원지·원단",
+    "base_liner_item_id": "합지 원단",
+    "base_layout_id": "기준 합판 구성",
+    "sellable": "판매 가능",
+    "pallet_bundles": "파레트 적재수",
     "bundle_qty": "결속단위",
     "routing": "기본 라우팅",
     "routing_detail": "라우팅 세부 공정",
@@ -153,3 +161,31 @@ def missing_fields(category: str, values: dict[str, object], routing: RoutingSta
 
 def labels(fields: Iterable[str]) -> str:
     return ", ".join(FIELD_LABELS.get(f, f) for f in fields)
+
+
+# ---------------------------------------------------------------- 사양 차수 (설계 v1.4 3.2)
+# 완제품·구성품에서 이 칸이 바뀌면 사양 차수를 올린다. 칸 → 영향받는 곳 (화면 표시용)
+SPEC_FIELDS: dict[str, tuple[str, ...]] = {
+    "name": (),
+    "structure": ("디자인", "합판·목형", "견적"),
+    "procurement": ("견적",),
+    "sellable": (),
+    "length": ("디자인", "합판·목형", "견적"),
+    "width": ("디자인", "합판·목형", "견적"),
+    "height": ("디자인", "합판·목형", "견적"),
+    "blank_length": ("디자인", "합판·목형", "견적"),
+    "blank_width": ("디자인", "합판·목형", "견적"),
+    "blank_area": ("합판·목형", "견적"),
+    "base_sheet_item_id": ("합판·목형", "선발주", "견적"),
+    "base_liner_item_id": ("합판·목형", "선발주", "견적"),
+    "print_method": ("디자인", "견적"),
+    "front_colors": ("디자인", "견적"),
+    "front_spot": ("디자인", "견적"),
+    "back_colors": ("디자인", "견적"),
+    "back_spot": ("디자인", "견적"),
+    "bundle_qty": ("출하",),
+    "pallet_bundles": ("출하",),
+    "base_layout_id": ("합판·목형", "견적"),
+}
+SPEC_CATEGORIES = ("F", "I")
+SPEC_REASON_KIND = {"customer": "고객 요청", "internal": "내부 검토", "design": "디자인부"}

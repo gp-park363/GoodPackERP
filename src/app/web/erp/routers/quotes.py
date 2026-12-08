@@ -14,6 +14,7 @@ from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata.models import Customer, Layout
 from app.domain.sales import permissions as perm
+from app.domain.sales import request as req_svc
 from app.domain.sales import rules
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, Quote, QuoteLine
@@ -219,6 +220,10 @@ def _detail(
             "can_edit": auth.can(perm.QUOTE_EDIT),
             "can_order": auth.can("sales.order.edit") and q.status in ("draft", "sent"),
             "can_price": auth.can(DATA_PRICE),
+            # 디자인 의뢰 (v1.4 3.8): 이 견적의 의뢰, 줄마다 들어 있는 진행 중 의뢰
+            "requests": req_svc.requests_of_quote(db, q.id),
+            "line_request": {ln.id: req_svc.active_request_of(db, ln.item_id) for ln in q.lines},
+            "can_request": auth.can(perm.REQUEST_EDIT) and q.status in ("draft", "sent"),
         },
         status_code=status_code,
         block="quote_body" if request.headers.get("HX-Target") == "quote-body" else "content",

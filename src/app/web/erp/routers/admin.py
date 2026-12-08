@@ -1,14 +1,21 @@
-"""시스템 관리: 운영 설정·번호 형식 (지금은 조회만, 변경 화면은 M1 이후)."""
+"""시스템 관리: 운영 설정·번호 형식(조회), 사용자·역할·권한 관리 (설계 v1.4 개정안 3.13)."""
 
-from fastapi import APIRouter, Depends, Request
+from typing import Any
+
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import select
 
 from app.core import numbering, setting
-from app.core.auth.permissions import ADMIN_SETTINGS
+from app.core.auth import admin as svc
+from app.core.auth.permissions import ADMIN_SETTINGS, ADMIN_USERS
 from app.core.auth.service import AuthInfo
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata.models import Partner
+from app.web.erp.routers.masters import flash_redirect
 from app.web.erp.templating import templates
 from app.web.shared.auth import require
-from app.web.shared.deps import DB
+from app.web.shared.deps import DB, form_dict
 from app.web.shared.templating import render
 
 router = APIRouter(prefix="/admin")
@@ -30,3 +37,278 @@ def settings_page(
             "formats": numbering.current_formats(db),
         },
     )
+
+
+# ================================================================ 역할
+
+
+@router.get("/roles", response_class=HTMLResponse)
+def roles_page(
+    request: Request, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
+) -> Response:
+    return render(
+        templates,
+        request,
+        "admin/roles.html",
+        {
+            "page_title": "역할·권한",
+            "roles": svc.list_roles(db),
+            "scopes": svc.SCOPES,
+            "groups": svc.grouped("erp") + svc.grouped("portal"),
+        },
+    )
+
+
+@router.post("/roles/new")
+def create_role(
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    _auth: AuthInfo = Depends(require(ADMIN_USERS)),
+) -> Response:
+    role = svc.create_role(
+        db,
+        data.get("code", ""),
+        data.get("name", ""),
+        data.get("scope") or "erp",
+        data.get("description"),
+        copy_from=data.get("copy_from") or None,
+    )
+    return flash_redirect(f"/admin/roles/{role.code}", "created")
+
+
+@router.get("/roles/{code}", response_class=HTMLResponse)
+def role_detail(
+    request: Request, code: str, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
+) -> Response:
+    role = svc.get_role(db, code)
+    rows, patterns, unknown = svc.grant_table(db, role)
+    return render(
+        templates,
+        request,
+        "admin/role_detail.html",
+        {
+            "page_title": role.name,
+            "role": role,
+            "rows": rows,
+            "patterns": patterns,
+            "unknown": unknown,
+            "members": svc.role_members(db, code),
+            "history": svc.role_history(db, code),
+            "scopes": svc.SCOPES,
+        },
+    )
+
+
+@router.post("/roles/{code}")
+def update_role(
+    code: str,
+    db: DB,
+    name: str = Form(""),
+    description: str | None = Form(None),
+    _auth: AuthInfo = Depends(require(ADMIN_USERS)),
+) -> Response:
+    svc.update_role(db, svc.get_role(db, code), name, description)
+    return flash_redirect(f"/admin/roles/{code}", "saved")
+
+
+@router.post("/roles/{code}/permissions")
+async def set_role_permissions(
+    request: Request,
+    code: str,
+    db: DB,
+    _auth: AuthInfo = Depends(require(ADMIN_USERS)),
+) -> Response:
+    form = await request.form()
+    codes = [str(v) for v in form.getlist("perm")]
+    svc.set_role_permissions(db, svc.get_role(db, code), codes, str(form.get("patterns") or ""))
+    return flash_redirect(f"/admin/roles/{code}", "saved")
+
+
+@router.post("/roles/{code}/{action}")
+def role_action(
+    code: str, action: str, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
+) -> Response:
+    role = svc.get_role(db, code)
+    match action:
+        case "activate" | "deactivate":
+            svc.set_role_active(db, role, action == "activate")
+        case _:
+            raise NotFoundError("없는 동작이에요.")
+    return flash_redirect(f"/admin/roles/{code}", f"{action}d")
+
+
+@router.get("/permissions/{code}", response_class=HTMLResponse)
+def permission_holders(
+    request: Request, code: str, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
+) -> Response:
+    role_rows, users = svc.holders(db, code)
+    perm = svc.load_registry()[code]
+    return render(
+        templates,
+        request,
+        "admin/permission.html",
+        {"page_title": perm.label, "perm": perm, "role_rows": role_rows, "users": users},
+    )
+
+
+# ================================================================ 사용자
+
+
+def _partners(db: Any) -> list[Partner]:
+    return list(
+        db.scalars(select(Partner).where(Partner.is_active.is_(True)).order_by(Partner.code))
+    )
+
+
+@router.get("/users", response_class=HTMLResponse)
+def users_page(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    kind: str | None = None,
+    active: str | None = None,
+    _auth: AuthInfo = Depends(require(ADMIN_USERS)),
+) -> Response:
+    users = svc.list_users(db, q, kind, active)
+    return render(
+        templates,
+        request,
+        "admin/users.html",
+        {
+            "page_title": "사용자",
+            "users": users,
+            "q": q or "",
+            "kind": kind or "",
+            "active": active or "",
+            "kinds": svc.USER_KINDS,
+            "role_names": {r.code: r.name for r, _, _ in svc.list_roles(db)},
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
+
+
+def _new_user_page(
+    request: Request,
+    db: Any,
+    values: dict[str, Any] | None = None,
+    roles_checked: list[str] | None = None,
+    error: str | None = None,
+    status_code: int = 200,
+) -> Response:
+    return render(
+        templates,
+        request,
+        "admin/user_new.html",
+        {
+            "page_title": "사용자 등록",
+            "values": values or {"kind": "internal"},
+            "roles_checked": roles_checked or [],
+            "roles": [r for r, _, _ in svc.list_roles(db) if r.is_active],
+            "partners": _partners(db),
+            "kinds": svc.USER_KINDS,
+            "error": error,
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/users/new", response_class=HTMLResponse)
+def new_user(request: Request, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))) -> Response:
+    return _new_user_page(request, db)
+
+
+@router.post("/users/new")
+async def create_user(
+    request: Request, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
+) -> Response:
+    form = await request.form()
+    values = {k: str(v) for k, v in form.items() if k != "role"}
+    roles = [str(v) for v in form.getlist("role")]
+    partner_id = None
+    if values.get("kind") == "partner" and values.get("partner_id"):
+        try:
+            partner_id = int(values["partner_id"])
+        except ValueError:
+            partner_id = None
+    try:
+        user = svc.add_user(
+            db,
+            values.get("login", ""),
+            values.get("name", ""),
+            values.get("password", ""),
+            kind=values.get("kind") or "internal",
+            partner_id=partner_id,
+            roles=roles,
+            email=values.get("email"),
+            phone=values.get("phone"),
+            employee_no=values.get("employee_no"),
+        )
+    except BusinessError as e:
+        values.pop("password", None)
+        return _new_user_page(request, db, values, roles, e.display(), status_code=422)
+    return flash_redirect(f"/admin/users/{user.id}", "created")
+
+
+@router.get("/users/{user_id}", response_class=HTMLResponse)
+def user_detail(
+    request: Request, user_id: int, db: DB, auth: AuthInfo = Depends(require(ADMIN_USERS))
+) -> Response:
+    user = svc.get_user(db, user_id)
+    scope = svc.KIND_SCOPE[user.kind]
+    return render(
+        templates,
+        request,
+        "admin/user_detail.html",
+        {
+            "page_title": user.name,
+            "user": user,
+            "partner": db.get(Partner, user.partner_id) if user.partner_id else None,
+            "kinds": svc.USER_KINDS,
+            "roles": [r for r, _, _ in svc.list_roles(db) if r.scope == scope],
+            "user_roles": svc.user_role_codes(user),
+            "effective": svc.effective_permissions(db, user),
+            "history": svc.user_history(db, user.id),
+            "is_me": user.id == auth.user_id,
+        },
+    )
+
+
+@router.post("/users/{user_id}")
+def update_user(
+    user_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    _auth: AuthInfo = Depends(require(ADMIN_USERS)),
+) -> Response:
+    svc.update_user(db, svc.get_user(db, user_id), data)
+    return flash_redirect(f"/admin/users/{user_id}", "saved")
+
+
+@router.post("/users/{user_id}/roles")
+async def set_user_roles(
+    request: Request, user_id: int, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
+) -> Response:
+    form = await request.form()
+    svc.set_user_roles(db, svc.get_user(db, user_id), [str(v) for v in form.getlist("role")])
+    return flash_redirect(f"/admin/users/{user_id}", "saved")
+
+
+@router.post("/users/{user_id}/password")
+def reset_password(
+    user_id: int,
+    db: DB,
+    password: str = Form(""),
+    _auth: AuthInfo = Depends(require(ADMIN_USERS)),
+) -> Response:
+    svc.reset_password(db, svc.get_user(db, user_id), password)
+    return flash_redirect(f"/admin/users/{user_id}", "password_reset")
+
+
+@router.post("/users/{user_id}/{action}")
+def user_action(
+    user_id: int, action: str, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
+) -> Response:
+    if action not in ("activate", "deactivate"):
+        raise NotFoundError("없는 동작이에요.")
+    svc.set_user_active(db, svc.get_user(db, user_id), action == "activate")
+    return flash_redirect(f"/admin/users/{user_id}", f"{action}d")

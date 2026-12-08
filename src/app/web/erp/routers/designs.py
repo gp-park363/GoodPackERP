@@ -20,7 +20,7 @@ from app.domain.masterdata.rules import PRINT_METHOD
 from app.domain.sales import permissions as perm
 from app.domain.sales import rules
 from app.domain.sales import service as svc
-from app.domain.sales.models import Design
+from app.domain.sales.models import Design, DesignRequest, DesignRequestItem
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
 from app.web.erp.masters.specs import PRODUCT
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -28,6 +28,14 @@ from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
 from app.web.shared.deps import DB
 from app.web.shared.templating import render
+
+
+def _request_of(db: Session, d: Design) -> DesignRequest | None:
+    if d.request_item_id is None:
+        return None
+    ri = db.get(DesignRequestItem, d.request_item_id)
+    return db.get(DesignRequest, ri.request_id) if ri else None
+
 
 router = APIRouter(prefix="/sales/designs")
 
@@ -184,6 +192,7 @@ def _detail(
         request,
         "sales/designs/detail.html",
         {
+            "request_": _request_of(db, d),
             "page_title": d.code,
             "d": d,
             "rules": rules,

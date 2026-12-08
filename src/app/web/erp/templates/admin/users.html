@@ -1,0 +1,44 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% block page_actions %}<a class="btn btn-primary" href="/admin/users/new">사용자 등록</a>{% endblock %}
+{% block page_desc %}<p class="page-desc">로그인 계정과 받은 역할이에요. 권한은 역할로 줘요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/admin/users" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="이름·아이디·이메일" aria-label="검색">
+    <select class="input" name="kind" aria-label="구분" style="min-width:0">
+      <option value="">구분 전체</option>
+      {% for k, label in kinds.items() %}<option value="{{ k }}"{% if kind == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <select class="input" name="active" aria-label="상태" style="min-width:0">
+      <option value="">상태 전체</option>
+      <option value="y"{% if active == "y" %} selected{% endif %}>사용</option>
+      <option value="n"{% if active == "n" %} selected{% endif %}>사용 안 함</option>
+    </select>
+  </form>
+  <div id="results">
+  {% block results %}
+    {% if users %}
+    <table class="table">
+      <thead><tr><th>이름</th><th>아이디</th><th>구분</th><th>역할</th><th>마지막 로그인</th><th>상태</th></tr></thead>
+      <tbody>
+      {% for u in users %}
+        <tr{% if not u.is_active %} class="is-off"{% endif %}>
+          <td><a href="/admin/users/{{ u.id }}">{{ u.name }}</a></td>
+          <td class="text-code">{{ u.login }}</td>
+          <td>{{ kinds[u.kind] }}</td>
+          <td>{% for ur in u.roles %}<span class="chip chip-grey">{{ role_names.get(ur.role_code, ur.role_code) }}</span> {% endfor %}</td>
+          <td>{{ u.last_login_at | dt if u.last_login_at else "" }}</td>
+          <td>{{ status_chip("사용", "green") if u.is_active else status_chip("사용 안 함") }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "찾는 사용자가 없어요" if q else "아직 사용자가 없어요" }}</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

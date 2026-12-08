@@ -27,6 +27,8 @@
   <span>품목 <a href="/masterdata/items/{{ d.item.id }}">{{ d.item.code }}</a> {{ d.item.name }}</span>
   {% if d.item.customer %}<span>고객 {{ d.item.customer.code }} {{ d.item.customer.name }}</span>{% endif %}
   <span>{{ rules.DESIGN_SOURCE[d.source] }}</span>
+  {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
+  <span>사양 <a href="/masterdata/items/{{ d.item.id }}?tab=spec">{{ d.item.spec_rev }}차</a></span>
   {% if deadline %}<span>컨펌 기한 {{ deadline }}</span>{% endif %}
   {% if versions | length > 1 %}<span>버전:
     {% for v in versions %}{% if v.id == d.id %}<strong>D{{ "%02d" | format(v.version) }}</strong>{% else %}<a href="/sales/designs/{{ v.id }}">D{{ "%02d" | format(v.version) }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
@@ -39,13 +41,19 @@
 <section class="card">
   <h2 class="card-title">시안·교정 이력</h2>
   <p class="text-sub">고객 컨펌은 일시·컨펌자·컨펌한 시안 파일을 고정해 인쇄 사고 때 근거로 써요.</p>
+  {% set last_rev = (d.proofs | map(attribute="spec_rev") | select | list | last) if d.proofs else none %}
+  {% if last_rev and d.item.spec_rev > last_rev and d.status not in ("fixed", "stopped") %}
+  <div class="notice notice-warn" role="alert">마지막 시안은 사양 {{ last_rev }}차 기준이에요. 지금 사양은 {{ d.item.spec_rev }}차예요.
+    <a href="/masterdata/items/{{ d.item.id }}?tab=spec&from={{ last_rev }}&to={{ d.item.spec_rev }}">바뀐 칸 보기</a></div>
+  {% endif %}
   {% if d.proofs %}
   <table class="table mt-16">
-    <thead><tr><th class="num">회차</th><th>발송일</th><th>시안 파일</th><th>회신일</th><th>결과</th><th>고객 담당자</th><th>수정 요청 내용</th></tr></thead>
+    <thead><tr><th class="num">회차</th><th class="num">기준 사양</th><th>발송일</th><th>시안 파일</th><th>회신일</th><th>결과</th><th>고객 담당자</th><th>수정 요청 내용</th></tr></thead>
     <tbody>
     {% for p in d.proofs %}
       <tr>
         <td class="num">{{ p.round }}차</td>
+        <td class="num">{{ (p.spec_rev ~ "차") if p.spec_rev else "" }}</td>
         <td>{{ p.sent_on }}</td>
         <td>{% if p.file_id and files.get(p.file_id) %}<a href="/sales/designs/{{ d.id }}/files/{{ p.file_id }}" hx-boost="false">{{ files[p.file_id].original_name }}</a>{% if p.file_id == d.confirmed_file_id %} <span class="chip chip-green">컨펌본</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
         <td>{{ p.replied_on or "" }}</td>

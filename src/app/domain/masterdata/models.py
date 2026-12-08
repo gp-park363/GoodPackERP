@@ -7,6 +7,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
@@ -229,6 +231,9 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     is_incomplete: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     missing_fields: Mapped[str | None] = mapped_column(Text)  # "장, 폭, 결속단위"
 
+    # 사양 차수 (설계 v1.4 3.2): 완제품·구성품 사양이 바뀔 때마다 +1, 스냅샷은 spec_revision
+    spec_rev: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
     legacy_code: Mapped[str | None] = mapped_column(Text, index=True)  # 현행 품번 (N5, J26)
     last_order_date: Mapped[date | None] = mapped_column(Date)  # J27
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -269,6 +274,29 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     )
 
     customer: Mapped[Customer | None] = relationship(lazy="joined")
+
+
+class SpecRevision(IdMixin, AuditMixin, Base):
+    """제품 사양 차수 (설계 v1.4 3.2). 견적·디자인 의뢰가 같은 이력을 본다.
+
+    snapshot = 그 차수의 사양 전체, changes = {칸: [이전,이후]} (1차는 빈 dict).
+    """
+
+    __tablename__ = "spec_revision"
+    __table_args__ = (
+        UniqueConstraint("item_id", "rev_no"),
+        CheckConstraint(
+            "reason_kind IS NULL OR reason_kind IN ('customer','internal','design')",
+            name="reason_kind",
+        ),
+    )
+
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    rev_no: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    changes: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    reason: Mapped[str | None] = mapped_column(Text)
+    reason_kind: Mapped[str | None] = mapped_column(Text)  # 고객 요청 / 내부 검토 / 디자인부
 
 
 class ItemUnitConversion(IdMixin, AuditMixin, Base):

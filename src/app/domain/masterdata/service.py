@@ -3,7 +3,7 @@
 입력은 화면·엑셀에서 이미 타입 변환된 dict. 업무 규칙 검사는 여기서 한다.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -29,6 +29,7 @@ from app.domain.masterdata.models import (
     ProcessDetail,
     RoutingLine,
     RoutingTemplate,
+    SpecRevision,
 )
 
 MM2_PER_M2 = Decimal(1_000_000)
@@ -204,6 +205,7 @@ ITEM_FIELDS = {
         "created_by",
         "updated_by",
         "row_version",
+        "spec_rev",
     }
 }
 
@@ -268,12 +270,22 @@ def create_item(
     db.add(item)
     refresh_completeness(db, item)
     audit.record(db, "create", "item", item.id, after=snapshot(item), summary=code)
+    record_spec(db, item, None, "등록")
     return item
 
 
 def update_item(
-    db: Session, item: Item, values: dict[str, Any], *, allow_duplicate: bool = False
+    db: Session,
+    item: Item,
+    values: dict[str, Any],
+    *,
+    allow_duplicate: bool = False,
+    reason: str | None = None,
+    reason_kind: str | None = None,
 ) -> Item:
+    """품목 수정. 완제품·구성품의 사양 칸이 바뀌면 사양 차수를 올린다 (reason = 변경 사유)."""
+    if reason_kind and reason_kind not in rules.SPEC_REASON_KIND:
+        raise BusinessError("변경 구분은 고객 요청·내부 검토·디자인부 중 하나예요.")
     values = _clean(values)
     for f in rules.CODE_LOCKED[item.category]:
         if f in values and values[f] != getattr(item, f):
@@ -292,13 +304,117 @@ def update_item(
         merged_all = {**before, **values}
         if dups := find_duplicates(db, item.category, merged_all, exclude_id=item.id):
             raise DuplicateItemWarning(dups)
+    spec_before = spec_snapshot(item)
     for k, v in values.items():
         setattr(item, k, v)
     refresh_completeness(db, item)
     audit.record(
         db, "update", "item", item.id, before=before, after=snapshot(item), summary=item.code
     )
+    record_spec(db, item, spec_before, (reason or "").strip() or None, reason_kind or None)
     return item
+
+
+# ================================================================ 사양 차수 (설계 v1.4 3.2)
+
+# 영업(sales)이 등록: 사양이 바뀌면 진행 중인 디자인 의뢰의 담당에게 알린다. (db, item, 새 차수)
+SPEC_CHANGE_HOOKS: list[Callable[[Session, Item, SpecRevision], None]] = []
+
+
+def spec_snapshot(item: Item) -> dict[str, Any]:
+    full = snapshot(item)
+    return {k: full.get(k) for k in rules.SPEC_FIELDS}
+
+
+def record_spec(
+    db: Session,
+    item: Item,
+    before: dict[str, Any] | None,
+    reason: str | None = None,
+    reason_kind: str | None = None,
+) -> SpecRevision | None:
+    """사양 차수를 올리고 스냅샷을 남긴다. before=None이면 1차(등록), 바뀐 칸이 없으면 안 남긴다."""
+    if item.category not in rules.SPEC_CATEGORIES:
+        return None
+    db.flush()
+    after = spec_snapshot(item)
+    changes = (
+        {}
+        if before is None
+        else {k: [before.get(k), v] for k, v in after.items() if before.get(k) != v}
+    )
+    if before is not None and not changes:
+        return None
+    item.spec_rev = (item.spec_rev or 0) + 1
+    rev = SpecRevision(
+        item_id=item.id,
+        rev_no=item.spec_rev,
+        snapshot=after,
+        changes=changes,
+        reason=reason,
+        reason_kind=reason_kind,
+    )
+    db.add(rev)
+    db.flush()
+    if before is not None:
+        for hook in SPEC_CHANGE_HOOKS:
+            hook(db, item, rev)
+    return rev
+
+
+def spec_revisions(db: Session, item_id: int) -> list[SpecRevision]:
+    return list(
+        db.scalars(
+            select(SpecRevision)
+            .where(SpecRevision.item_id == item_id)
+            .order_by(SpecRevision.rev_no.desc())
+        )
+    )
+
+
+def spec_revision(db: Session, item_id: int, rev_no: int) -> SpecRevision:
+    rev = db.scalar(
+        select(SpecRevision).where(SpecRevision.item_id == item_id, SpecRevision.rev_no == rev_no)
+    )
+    if rev is None:
+        raise NotFoundError(f"{rev_no}차 사양이 없어요.")
+    return rev
+
+
+def spec_diff(
+    db: Session, item_id: int, from_rev: int, to_rev: int
+) -> list[tuple[str, Any, Any, tuple[str, ...]]]:
+    """두 차수 사이에 바뀐 칸: (칸, 이전, 이후, 영향). 칸 순서는 SPEC_FIELDS."""
+    a = spec_revision(db, item_id, from_rev).snapshot
+    b = spec_revision(db, item_id, to_rev).snapshot
+    return [
+        (k, a.get(k), b.get(k), impacts)
+        for k, impacts in rules.SPEC_FIELDS.items()
+        if a.get(k) != b.get(k)
+    ]
+
+
+def spec_label(field_name: str) -> str:
+    return rules.FIELD_LABELS.get(field_name, field_name)
+
+
+def spec_value(db: Session, field_name: str, value: Any) -> str:
+    """사양 값 보기용 (품목 참조는 코드, 선택 값은 이름)."""
+    if value is None or value == "":
+        return "—"
+    if field_name in ("base_sheet_item_id", "base_liner_item_id"):
+        ref = db.get(Item, value)
+        return f"{ref.code} {ref.name}" if ref else str(value)
+    if field_name == "base_layout_id":
+        lay = db.get(Layout, value)
+        return lay.code if lay else str(value)
+    if field_name == "print_method":
+        return rules.PRINT_METHOD.get(value) or str(value)
+    if field_name == "procurement":
+        return rules.PROCUREMENT.get(value) or str(value)
+    if isinstance(value, bool):
+        return "예" if value else "아니요"
+    return str(value)
 
 
 def confirm_item(db: Session, item: Item) -> None:
@@ -354,6 +470,7 @@ def revise_item(db: Session, item: Item) -> Item:
         db.add(RoutingLine(item_id=new.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
     refresh_completeness(db, new)
     audit.record(db, "revise", "item", new.id, summary=f"{item.code} → {code}")
+    record_spec(db, new, None, f"{item.code} 리비전")
     return new
 
 

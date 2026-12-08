@@ -1,0 +1,1 @@
+{% set tone = {"draft": "blue", "submitted": "yellow", "accepted": "green", "returned": "orange", "done": "grey", "stopped": "grey"}[r.status] %}<span class="chip chip-{{ tone }}">{{ rules.REQUEST_STATUS[r.status] }}</span>

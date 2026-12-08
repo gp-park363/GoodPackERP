@@ -1,0 +1,44 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% block page_desc %}<p class="page-desc"><span class="text-code">{{ perm.code }}</span><span>{{ perm.group }}</span></p>{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">이 권한을 주는 역할</h2>
+  {% if role_rows %}
+  <table class="table mt-16">
+    <thead><tr><th>역할</th><th>부여 값</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for role, values in role_rows %}
+      <tr{% if not role.is_active %} class="is-off"{% endif %}>
+        <td><a href="/admin/roles/{{ role.code }}">{{ role.name }}</a></td>
+        <td class="text-code">{{ values | join(", ") }}</td>
+        <td>{{ status_chip("사용", "green") if role.is_active else status_chip("사용 안 함") }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">이 권한을 주는 역할이 없어요</p></div>
+  {% endif %}
+</section>
+<section class="card">
+  <h2 class="card-title">이 권한을 가진 사람 <span class="chip chip-grey">{{ users | length }}명</span></h2>
+  <p class="text-sub">사용 중인 사용자와 사용 중인 역할만 세요.</p>
+  {% if users %}
+  <table class="table mt-16">
+    <thead><tr><th>이름</th><th>아이디</th><th>받은 역할</th></tr></thead>
+    <tbody>
+    {% for h in users %}
+      <tr>
+        <td><a href="/admin/users/{{ h.user.id }}">{{ h.user.name }}</a></td>
+        <td class="text-code">{{ h.user.login }}</td>
+        <td>{% for r in h.roles %}<span class="chip chip-grey">{{ r.name }}</span> {% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">이 권한을 가진 사람이 없어요</p></div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -624,6 +624,7 @@ def send_proof(
         round=len(d.proofs) + 1,
         sent_on=sent_on or clock.today(),
         file_id=file.id if file else None,
+        spec_rev=d.item.spec_rev,  # 시안 기준 사양 차수 (v1.4 3.2)
     )
     d.proofs.append(p)
     db.flush()

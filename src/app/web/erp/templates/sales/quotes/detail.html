@@ -130,6 +130,47 @@
 </section>
 {% endif %}
 
+{% if q.lines and (requests or can_request) %}
+<section class="card">
+  <h2 class="card-title">디자인 의뢰</h2>
+  <p class="text-sub">합판할 수 있다고 보는 제품을 골라 디자인부에 의뢰해요. 의뢰는 이 견적에만 연결되고, 한 제품은 진행 중인 의뢰 하나에만 들어가요.</p>
+  {% if requests %}
+  <table class="table mt-16">
+    <thead><tr><th>의뢰</th><th>제목</th><th>제품</th><th>희망 납기</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for r in requests %}
+      <tr{% if r.status in ("done", "stopped") %} class="is-off"{% endif %}>
+        <td class="text-code"><a href="/sales/requests/{{ r.id }}">{{ r.code }}</a></td>
+        <td>{{ r.title or "" }}</td>
+        <td>{% for ri in r.items %}<span class="text-code">{{ ri.item.code }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
+        <td>{{ r.due_date or "" }}</td>
+        <td>{% include "sales/requests/_status.html" %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if can_request %}
+  <form class="form mt-24" method="post" action="/sales/requests/from-quote/{{ q.id }}">
+    <div class="row gap-8">
+      {% for ln in q.lines %}
+      {% set other = line_request[ln.id] %}
+      <label class="check"><input type="checkbox" name="line" value="{{ ln.id }}"{% if other %} disabled{% endif %}>
+        {{ ln.item.code }} {{ ln.item.name }}{% if other %} <span class="text-sub">({{ other.code }} 진행 중)</span>{% endif %}</label>
+      {% endfor %}
+    </div>
+    <div class="form-grid">
+      <div class="field"><label class="field-label" for="rq-title">의뢰 제목</label><input id="rq-title" class="input" name="title"></div>
+      <div class="field"><label class="field-label" for="rq-due">희망 납기</label><input id="rq-due" class="input" type="date" name="due_date"></div>
+      <div class="field"><label class="field-label" for="rq-contact">고객 담당자</label><input id="rq-contact" class="input" name="contact_name"></div>
+      <div class="field field-wide"><label class="field-label" for="rq-note">요청 사항</label><textarea id="rq-note" class="input" name="note" rows="2"></textarea></div>
+    </div>
+    <div><button class="btn btn-primary" type="submit">디자인 의뢰 요청</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if can_order and q.lines %}
 <section class="card">
   <h2 class="card-title">수주로 바꾸기</h2>

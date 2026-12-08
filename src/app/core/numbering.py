@@ -104,6 +104,9 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
     "quote": NumberFormat(
         "QT-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="견적", decision="미결 28"
     ),
+    "design_request": NumberFormat(
+        "DR-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="디자인 의뢰", decision="미결 28"
+    ),
     "sales_order": NumberFormat(
         "SO-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="수주", decision="미결 28"
     ),

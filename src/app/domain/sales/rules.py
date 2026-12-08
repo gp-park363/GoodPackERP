@@ -55,3 +55,17 @@ PREP_TASKS = {
 }
 # 박·형압판이 필요한 후가공 세부 공정 (OP03)
 FOIL_DETAILS = ("GOLD", "SILVER", "COLOR", "HOLO", "PRESS", "EMBOSS", "FOIL_PRESS")
+
+# 디자인 의뢰 (설계 v1.4 3.8)
+REQUEST_STATUS = {
+    "draft": "작성",
+    "submitted": "제출",
+    "accepted": "접수",
+    "returned": "보완 요청",
+    "done": "완료",
+    "stopped": "중지",
+}
+REQUEST_ACTIVE = ("draft", "submitted", "accepted", "returned")  # 한 제품은 이 상태 의뢰 1건에만
+REQUEST_EDITABLE = ("draft", "returned")  # 영업이 제품을 빼거나 머리글을 고칠 수 있는 상태
+REQUEST_TRACKED = ("submitted", "accepted")  # 사양 변경을 디자인부가 확인해야 하는 상태
+REQ_LAYOUT = {"single": "단독", "gang": "합판"}

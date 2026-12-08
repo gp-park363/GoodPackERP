@@ -179,6 +179,24 @@ QUOTE_MARGIN_RATE = define(
     "견적 목표 마진율 기본값 (가정값, 견적마다 바꿀 수 있음)",
     "확정 필요 (실제 견적 검산, 진행 계획 6.1)",
 )
+# 디자인 의뢰 제출 시 필수 칸 (설계 v1.4 3.8). 품목 칸 이름을 쉼표로
+REQUEST_REQUIRED_F = define(
+    "sales.request_required_f",
+    str,
+    "name, structure, length, width, height, base_sheet_item_id, print_method, front_colors",
+    "디자인 의뢰 제출 필수 칸 (완제품)",
+    "v1.4 3.8 안",
+)
+REQUEST_REQUIRED_I = define(
+    "sales.request_required_i",
+    str,
+    "name, base_sheet_item_id, print_method",
+    "디자인 의뢰 제출 필수 칸 (구성품)",
+    "v1.4 3.8 안",
+)
+REQUEST_REQUIRE_DUE = define(
+    "sales.request_require_due", bool, True, "디자인 의뢰 제출 시 희망 납기 필수", "v1.4 3.8 안"
+)
 QUOTE_TIERS = define(
     "sales.quote_tiers",
     str,

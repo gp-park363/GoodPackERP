@@ -1,0 +1,45 @@
+{% extends "layout.html" %}
+{% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/requests/new">제품에서 의뢰</a>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">견적에서 요청하거나 제품에서 바로 만든 디자인 의뢰예요. 사양이 바뀌면 "변경 확인"이 붙어요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/sales/requests" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="의뢰 번호·제목·고객" aria-label="검색">
+    <select class="input" name="status" aria-label="상태" style="min-width:0">
+      <option value="active"{% if status == "active" %} selected{% endif %}>진행 중</option>
+      <option value=""{% if not status %} selected{% endif %}>전체</option>
+      {% for s, label in rules.REQUEST_STATUS.items() %}<option value="{{ s }}"{% if status == s %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </form>
+  <div id="results">
+  {% block results %}
+    {% if reqs %}
+    <table class="table">
+      <thead><tr><th>의뢰</th><th>제목</th><th>고객</th><th>견적</th><th class="num">제품</th><th>희망 납기</th><th>상태</th><th></th></tr></thead>
+      <tbody>
+      {% for r in reqs %}
+        <tr{% if r.status in ("done", "stopped") %} class="is-off"{% endif %}>
+          <td class="text-code"><a href="/sales/requests/{{ r.id }}">{{ r.code }}</a></td>
+          <td>{{ r.title or "" }}</td>
+          <td>{{ r.customer.name }}</td>
+          <td>{% if r.quote %}<a class="text-code" href="/sales/quotes/{{ r.quote.id }}">{{ r.quote.code }}</a>{% else %}<span class="text-sub">제품에서</span>{% endif %}</td>
+          <td class="num">{{ r.items | length }}</td>
+          <td>{{ r.due_date or "" }}</td>
+          <td>{% include "sales/requests/_status.html" %}</td>
+          <td>
+            {% if unacked[r.id] %}<span class="chip chip-orange">변경 확인 {{ unacked[r.id] }}</span>{% endif %}
+            {% if lost[r.id] %}<span class="chip chip-red">견적 실주</span>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "찾는 의뢰가 없어요" if q else "디자인 의뢰가 없어요" }}</p>
+      <p class="text-sub">견적 화면의 "디자인 의뢰 요청"이나 "제품에서 의뢰"로 만들어요.</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% if history %}
+<table class="table table-compact mt-16">
+  <thead><tr><th>일시</th><th>동작</th><th>내용</th></tr></thead>
+  <tbody>
+  {% for h in history %}
+    <tr>
+      <td>{{ h.occurred_at | dt }}</td>
+      <td>{{ {"create": "등록", "update": "수정", "set_permissions": "권한 변경", "set_roles": "역할 변경",
+              "activate": "다시 사용", "deactivate": "사용 안 함", "reset_password": "비밀번호 변경",
+              "login_denied": "로그인 거부"}.get(h.action, h.action) }}</td>
+      <td class="text-sub">
+        {%- if h.action == "set_permissions" -%}
+          {% if h.after and h.after.added %}추가 {{ h.after.added | join(", ") }}{% endif %}
+          {% if h.before and h.before.removed %} · 삭제 {{ h.before.removed | join(", ") }}{% endif %}
+        {%- elif h.action == "set_roles" -%}
+          {{ (h.before.roles | join(", ")) or "없음" }} → {{ (h.after.roles | join(", ")) or "없음" }}
+        {%- elif h.action == "update" and h.after -%}
+          {% for k, v in h.after.items() %}{{ k }}: {{ h.before.get(k) or "—" }} → {{ v or "—" }}{% if not loop.last %}, {% endif %}{% endfor %}
+        {%- else -%}{{ h.summary or "" }}{%- endif -%}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="empty-state"><p class="empty-title">변경 이력이 없어요</p></div>
+{% endif %}

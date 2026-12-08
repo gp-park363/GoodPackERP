@@ -1,0 +1,126 @@
+{% extends "layout.html" %}
+{% block page_status %}{% set r = req %}{% include "sales/requests/_status.html" %}{% endblock %}
+{% block page_meta %}{% if req.submitted_at %}제출 {{ req.submitted_at | dt }}{% endif %}{% if req.accepted_at %} · 접수 {{ req.accepted_at | dt }}{% endif %}{% endblock %}
+{% block page_actions %}
+  {% if req.status in ("draft", "returned") and can_edit %}
+  <form method="post" action="/sales/requests/{{ req.id }}/submit"><button class="btn btn-primary" type="submit"{% if missing %} disabled title="빠진 정보를 채워 주세요"{% endif %}>디자인부에 제출</button></form>
+  {% endif %}
+  {% if req.status == "submitted" and can_accept %}
+  <form method="post" action="/sales/requests/{{ req.id }}/accept"><button class="btn btn-primary" type="submit">접수</button></form>
+  {% endif %}
+  {% if req.status == "accepted" and can_accept %}
+  <form method="post" action="/sales/requests/{{ req.id }}/done" hx-confirm="의뢰를 완료할까요? 제품은 다른 의뢰에 넣을 수 있게 돼요."><button class="btn btn-secondary" type="submit">완료</button></form>
+  {% endif %}
+  {% if req.status in ("submitted", "accepted") and can_accept %}
+  <form class="row gap-8" method="post" action="/sales/requests/{{ req.id }}/return">
+    <input class="input" name="reason" placeholder="보완할 내용" aria-label="보완할 내용" required>
+    <button class="btn btn-secondary" type="submit">보완 요청</button>
+  </form>
+  {% endif %}
+  {% if active and (can_edit or can_accept) %}
+  <form class="row gap-8" method="post" action="/sales/requests/{{ req.id }}/stop" hx-confirm="의뢰를 중지할까요? 디자인 이력과 품목코드는 남아요.">
+    <input class="input" name="reason" placeholder="중지 사유" aria-label="중지 사유">
+    <button class="btn btn-weak" type="submit">중지</button>
+  </form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}
+<p class="page-desc">
+  <span class="text-code">{{ req.code }}</span>
+  <span>고객 {{ req.customer.code }} {{ req.customer.name }}</span>
+  {% if req.quote %}<span>견적 <a class="text-code" href="/sales/quotes/{{ req.quote.id }}">{{ req.quote.code }}</a></span>{% else %}<span>제품에서 의뢰</span>{% endif %}
+  {% if req.due_date %}<span>희망 납기 {{ req.due_date }}</span>{% endif %}
+  {% if assignee %}<span>담당 {{ assignee.name }}</span>{% endif %}
+</p>
+{% endblock %}
+{% block content %}
+{% from "masters/_macros.html" import field_input, errors_notice %}
+{% from "sales/_macros.html" import design_status %}
+{% if req.status == "returned" and req.return_reason %}
+<div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">디자인부 보완 요청: {{ req.return_reason }}</div>
+{% endif %}
+{% if lost %}
+<div class="notice notice-error" role="alert" style="margin:0 0 var(--sp-16)">연결된 견적이 실주됐어요. 의뢰를 중지할지 확인해 주세요. 중지하면 목형비 등 준비 비용 처리도 함께 정해요.</div>
+{% endif %}
+{% if missing %}
+<div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">제출하려면 채워 주세요
+  <ul>{% for m in missing %}<li>{{ m }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if unacked %}
+<div class="notice notice-warn between" role="alert" style="margin:0 0 var(--sp-16)">
+  <span>디자인부가 아직 확인하지 않은 사양 변경이 {{ unacked }}건 있어요. 제품별 "변경 보기"에서 바뀐 칸을 확인해 주세요.</span>
+  {% if can_accept %}<form method="post" action="/sales/requests/{{ req.id }}/ack"><button class="btn btn-primary btn-s" type="submit">변경 확인</button></form>{% endif %}
+</div>
+{% endif %}
+
+<section class="card">
+  <h2 class="card-title">제품 <span class="chip chip-grey">{{ req.items | length }}개</span></h2>
+  <p class="text-sub">사양은 품목에 있어요. 견적·의뢰 어디서 고쳐도 같은 사양 차수가 올라가요. 합판 여부는 영업이 판단해 요청하고 디자인부가 합판 구성으로 확정해요.</p>
+  {% for ri in req.items %}
+  <div class="card mt-16" style="background:var(--grey-50)">
+    <div class="between">
+      <h3><a class="text-code" href="/masterdata/items/{{ ri.item.id }}">{{ ri.item.code }}</a> {{ ri.item.name }}</h3>
+      <p class="row gap-8">
+        <a class="chip chip-grey" href="/masterdata/items/{{ ri.item.id }}?tab=spec">사양 {{ ri.item.spec_rev }}차</a>
+        {% if item_unacked[ri.id] and req.status in ("submitted", "accepted") %}
+        <a class="chip chip-orange" href="/masterdata/items/{{ ri.item.id }}?tab=spec&from={{ ri.ack_rev }}&to={{ ri.item.spec_rev }}">변경 보기 ({{ ri.ack_rev }}차 → {{ ri.item.spec_rev }}차)</a>
+        {% endif %}
+        {% if ri.quote_line_id %}<span class="chip chip-blue">견적 줄</span>{% endif %}
+        {% if editable and req.items | length > 1 %}
+        <form method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}/delete" hx-confirm="이 제품을 의뢰에서 뺄까요?"><button class="btn btn-secondary btn-s" type="submit">빼기</button></form>
+        {% endif %}
+      </p>
+    </div>
+    <p class="meta-row">
+      {% for d in designs[ri.id] %}<span><a class="text-code" href="/sales/designs/{{ d.id }}">{{ d.code }}</a> {{ design_status(d.status, rules) }}</span>{% else %}<span class="text-sub">디자인 작업 전</span>{% endfor %}
+      {% if req.status == "accepted" and can_accept %}
+      <form method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}/design"><button class="btn btn-weak btn-s" type="submit">{{ "디자인 작업 열기" if designs[ri.id] else "디자인 작업 시작" }}</button></form>
+      {% endif %}
+    </p>
+    <form class="form mt-16" method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}">
+      {% if error_item == ri.id %}{{ errors_notice(errors) }}{% endif %}
+      <div class="form-grid">
+        {% for f in item_fields %}{{ field_input(f, item_values[ri.id], errors if error_item == ri.id else {}, options, readonly=not (active and (can_edit or can_accept)), prefix="ri" ~ ri.id ~ "-") }}{% endfor %}
+      </div>
+      {% if active and (can_edit or can_accept) %}<div><button class="btn btn-secondary btn-s" type="submit">합판 요청 저장</button></div>{% endif %}
+    </form>
+  </div>
+  {% endfor %}
+
+  {% if active and can_edit %}
+    {% if req.quote %}
+      {% if candidates %}
+      <form class="form mt-24" method="post" action="/sales/requests/{{ req.id }}/link">
+        <h3>견적 줄 연결</h3>
+        <p class="text-sub">이 의뢰는 견적 {{ req.quote.code }}에서 만들었어요. 제품을 더하려면 견적에 넣은 뒤 여기서 연결해요.</p>
+        <div class="row gap-8">{% for ln in candidates %}<label class="check"><input type="checkbox" name="line" value="{{ ln.id }}"> {{ ln.item.code }} {{ ln.item.name }}</label>{% endfor %}</div>
+        <div><button class="btn btn-secondary" type="submit">연결</button></div>
+      </form>
+      {% else %}
+      <p class="text-sub mt-24">제품을 더하려면 <a href="/sales/quotes/{{ req.quote.id }}">견적 {{ req.quote.code }}</a>에 먼저 넣어 주세요.</p>
+      {% endif %}
+    {% else %}
+    <form class="form mt-24" method="post" action="/sales/requests/{{ req.id }}/items">
+      <h3>제품 더하기</h3>
+      <div class="row gap-8">
+        <input class="input" name="items" list="add-items-list" autocomplete="off" placeholder="제품 코드 (여러 개는 쉼표)" aria-label="제품 코드" required>
+        <datalist id="add-items-list">{% for code, label in options.get("item_id", []) %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</datalist>
+        <button class="btn btn-secondary" type="submit">넣기</button>
+      </div>
+    </form>
+    {% endif %}
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">의뢰 정보</h2>
+  <form class="form mt-16" method="post" action="/sales/requests/{{ req.id }}">
+    {% if error_item is none %}{{ errors_notice(errors) }}{% endif %}
+    <div class="form-grid">
+      {% for f in header_fields %}{{ field_input(f, header_values, errors if error_item is none else {}, options, readonly=not (active and can_edit), prefix="hd-") }}{% endfor %}
+    </div>
+    {% if active and can_edit %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
+  </form>
+</section>
+{% endblock %}

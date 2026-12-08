@@ -1,0 +1,88 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% block page_status %}{{ status_chip("사용", "green") if role.is_active else status_chip("사용 안 함") }}{% endblock %}
+{% block page_actions %}
+  <form method="post" action="/admin/roles/{{ role.code }}/{{ 'deactivate' if role.is_active else 'activate' }}"
+    {% if role.is_active %}hx-confirm="사용 안 함으로 바꾸면 이 역할의 권한이 모든 사용자에게서 빠져요."{% endif %}>
+    <button class="btn btn-secondary" type="submit">{{ "사용 안 함" if role.is_active else "다시 사용" }}</button>
+  </form>
+{% endblock %}
+{% block page_desc %}
+<p class="page-desc"><span class="text-code">{{ role.code }}</span><span>{{ scopes[role.scope] }}</span><span>사용자 {{ members | length }}명</span></p>
+{% endblock %}
+{% block content %}
+<nav class="tabs">
+  <a class="tab is-active" href="#perms">권한</a>
+  <a class="tab" href="#members">사용자</a>
+  <a class="tab" href="#info">기본 정보</a>
+  <a class="tab" href="#history">변경 이력</a>
+</nav>
+
+<section class="card" id="perms">
+  <h2 class="card-title">권한</h2>
+  <p class="text-sub">체크한 권한을 이 역할에 줘요. 패턴으로 이미 들어 있는 권한은 "패턴 포함"으로 보여요.</p>
+  {% if unknown %}
+  <div class="notice notice-warn" role="alert">지금 코드에 없는 권한이 남아 있어요. 그대로 두지만 효과는 없어요.
+    <ul>{% for u in unknown %}<li class="text-code">{{ u }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <form method="post" action="/admin/roles/{{ role.code }}/permissions">
+    {% for group, grants in rows %}
+    <table class="table table-compact mt-16">
+      <thead><tr><th style="width:48px"></th><th>{{ group }}</th><th>코드</th><th></th></tr></thead>
+      <tbody>
+      {% for g in grants %}
+        <tr>
+          <td><input type="checkbox" name="perm" value="{{ g.perm.code }}" aria-label="{{ g.perm.label }}"{% if g.direct %} checked{% endif %}></td>
+          <td>{{ g.perm.label }}</td>
+          <td class="text-code"><a href="/admin/permissions/{{ g.perm.code }}">{{ g.perm.code }}</a></td>
+          <td>{% for pt in g.via %}<span class="chip chip-blue">패턴 포함 {{ pt }}</span> {% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endfor %}
+    <div class="field field-wide mt-24">
+      <label class="field-label" for="patterns">패턴 (한 줄에 하나)</label>
+      <textarea id="patterns" class="input" name="patterns" rows="3" placeholder="sales.*&#10;*.view">{{ patterns | join("\n") }}</textarea>
+      <p class="field-help">* 는 전체, sales.* 는 영업 전체, *.view 는 모든 조회예요. 새로 생기는 권한도 패턴에 맞으면 자동으로 들어가요.</p>
+    </div>
+    <div class="mt-16"><button class="btn btn-primary" type="submit">권한 저장</button></div>
+  </form>
+</section>
+
+<section class="card" id="members">
+  <h2 class="card-title">이 역할을 가진 사용자</h2>
+  {% if members %}
+  <table class="table mt-16">
+    <thead><tr><th>이름</th><th>아이디</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for u in members %}
+      <tr{% if not u.is_active %} class="is-off"{% endif %}>
+        <td><a href="/admin/users/{{ u.id }}">{{ u.name }}</a></td>
+        <td class="text-code">{{ u.login }}</td>
+        <td>{{ status_chip("사용", "green") if u.is_active else status_chip("사용 안 함") }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">아직 이 역할을 가진 사람이 없어요</p></div>
+  {% endif %}
+</section>
+
+<section class="card" id="info">
+  <h2 class="card-title">기본 정보</h2>
+  <form class="form-grid mt-16" method="post" action="/admin/roles/{{ role.code }}">
+    <div class="field"><label class="field-label" for="r-name">이름 <span class="req">*</span></label>
+      <input id="r-name" class="input" name="name" value="{{ role.name }}" required></div>
+    <div class="field field-wide"><label class="field-label" for="r-desc">설명</label>
+      <input id="r-desc" class="input" name="description" value="{{ role.description or '' }}"></div>
+    <div class="field-wide"><button class="btn btn-primary" type="submit">저장</button></div>
+  </form>
+</section>
+
+<section class="card" id="history">
+  <h2 class="card-title">변경 이력</h2>
+  {% include "admin/_history.html" %}
+</section>
+{% endblock %}

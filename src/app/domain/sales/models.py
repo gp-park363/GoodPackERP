@@ -134,6 +134,14 @@ class Design(IdMixin, AuditMixin, VersionMixin, Base):
     quote_line_id: Mapped[int | None] = mapped_column(
         ForeignKey("quote_line.id", use_alter=True, name="fk_design_quote_line_id_quote_line")
     )
+    request_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "design_request_item.id",
+            use_alter=True,
+            name="fk_design_request_item_id_design_request_item",
+        ),
+        index=True,
+    )
     status: Mapped[str] = mapped_column(Text, default="received")
     source: Mapped[str] = mapped_column(Text, default="inhouse")
     due_date: Mapped[date | None] = mapped_column(Date)  # 고객 희망 납기 (컨펌 대기 경고 기준)
@@ -180,6 +188,72 @@ class DesignProof(IdMixin, AuditMixin, Base):
     result: Mapped[str | None] = mapped_column(Text)
     changes: Mapped[str | None] = mapped_column(Text)  # 수정 요청 내용
     replied_by: Mapped[str | None] = mapped_column(Text)  # 고객 담당자
+    spec_rev: Mapped[int | None] = mapped_column(Integer)  # 시안 기준 사양 차수 (v1.4 3.2)
+
+
+# ---------------------------------------------------------------- 디자인 의뢰 (v1.4 3.8)
+
+
+class DesignRequest(IdMixin, AuditMixin, VersionMixin, Base):
+    """디자인 의뢰: 업체 1곳 + 제품 여러 개. 견적에서 요청하면 그 견적 1건에만 연결한다."""
+
+    __tablename__ = "design_request"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft','submitted','accepted','returned','done','stopped')",
+            name="status",
+        ),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)  # DR-날짜-일련
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    quote_id: Mapped[int | None] = mapped_column(ForeignKey("quote.id"), index=True)
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    title: Mapped[str | None] = mapped_column(Text)
+    due_date: Mapped[date | None] = mapped_column(Date)  # 희망 납기
+    contact_name: Mapped[str | None] = mapped_column(Text)  # 고객 담당자
+    assignee_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    return_reason: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship(lazy="joined")
+    quote: Mapped[Quote | None] = relationship(lazy="joined")
+    items: Mapped[list[DesignRequestItem]] = relationship(
+        cascade="all, delete-orphan",
+        order_by="[DesignRequestItem.seq, DesignRequestItem.id]",
+        lazy="selectin",
+    )
+
+
+class DesignRequestItem(IdMixin, AuditMixin, Base):
+    """의뢰 제품. 사양은 품목에 있고(사양 차수), 여기에는 합판 요청값과 확인한 차수만 둔다."""
+
+    __tablename__ = "design_request_item"
+    __table_args__ = (
+        UniqueConstraint("request_id", "item_id"),
+        CheckConstraint("req_layout IN ('single','gang')", name="req_layout"),
+    )
+
+    request_id: Mapped[int] = mapped_column(ForeignKey("design_request.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    quote_line_id: Mapped[int | None] = mapped_column(ForeignKey("quote_line.id"))
+    # 합판 요청값 (영업 판단, 디자인부가 합판 구성으로 최종 확정)
+    req_layout: Mapped[str] = mapped_column(Text, default="single")
+    req_up: Mapped[int | None] = mapped_column(Integer)
+    req_sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+    req_sheet_length: Mapped[int | None] = mapped_column(Integer)
+    req_sheet_width: Mapped[int | None] = mapped_column(Integer)
+    est_qty: Mapped[str | None] = mapped_column(Text)  # 예상 수량 (견적 수량 구간)
+    ack_rev: Mapped[int] = mapped_column(Integer, default=0)  # 디자인부가 확인한 사양 차수
+    note: Mapped[str | None] = mapped_column(Text)
+
+    item: Mapped[Item] = relationship(foreign_keys=[item_id], lazy="joined")
+    req_sheet_item: Mapped[Item | None] = relationship(
+        foreign_keys=[req_sheet_item_id], lazy="joined"
+    )
 
 
 # ---------------------------------------------------------------- 수주 (7·13.3)
@@ -252,6 +326,8 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
 __all__ = [
     "Design",
     "DesignProof",
+    "DesignRequest",
+    "DesignRequestItem",
     "Quote",
     "QuoteLine",
     "QuoteTier",

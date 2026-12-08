@@ -1,0 +1,41 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">처음 비밀번호를 정해서 본인에게 알려 주세요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+  <form class="form-grid mt-16" method="post" action="/admin/users/new">
+    <div class="field"><label class="field-label" for="u-kind">구분</label>
+      <select id="u-kind" class="input" name="kind">
+        {% for k, label in kinds.items() %}<option value="{{ k }}"{% if values.kind == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label class="field-label" for="u-partner">소속 협력사</label>
+      <select id="u-partner" class="input" name="partner_id">
+        <option value="">내부 사용자는 비워 두세요</option>
+        {% for p in partners %}<option value="{{ p.id }}"{% if (values.partner_id | string) == (p.id | string) %} selected{% endif %}>{{ p.code }} {{ p.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label class="field-label" for="u-login">아이디 <span class="req">*</span></label>
+      <input id="u-login" class="input" name="login" value="{{ values.login or '' }}" required autocomplete="off"></div>
+    <div class="field"><label class="field-label" for="u-name">이름 <span class="req">*</span></label>
+      <input id="u-name" class="input" name="name" value="{{ values.name or '' }}" required></div>
+    <div class="field"><label class="field-label" for="u-pw">처음 비밀번호 <span class="req">*</span></label>
+      <input id="u-pw" class="input" type="password" name="password" required autocomplete="new-password">
+      <p class="field-help">8자 이상</p></div>
+    <div class="field"><label class="field-label" for="u-email">이메일</label>
+      <input id="u-email" class="input" name="email" value="{{ values.email or '' }}"></div>
+    <div class="field"><label class="field-label" for="u-phone">휴대폰</label>
+      <input id="u-phone" class="input" name="phone" value="{{ values.phone or '' }}"></div>
+    <div class="field"><label class="field-label" for="u-emp">사원번호</label>
+      <input id="u-emp" class="input" name="employee_no" value="{{ values.employee_no or '' }}">
+      <p class="field-help">태블릿 사원증 스캔에 써요</p></div>
+    <div class="field field-wide"><span class="field-label">역할</span>
+      <div class="row gap-8" style="flex-wrap:wrap">
+        {% for r in roles %}
+        <label class="check"><input type="checkbox" name="role" value="{{ r.code }}"{% if r.code in roles_checked %} checked{% endif %}>
+          {{ r.name }} <span class="text-sub">{{ "포털" if r.scope == "portal" else "" }}</span></label>
+        {% endfor %}
+      </div>
+      <p class="field-help">협력사 사용자에게는 포털 역할만 줄 수 있어요</p></div>
+    <div class="field-wide"><button class="btn btn-primary" type="submit">등록</button></div>
+  </form>
+</section>
+{% endblock %}

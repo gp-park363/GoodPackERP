@@ -1,0 +1,72 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% block page_status %}{{ status_chip("사용", "green") if user.is_active else status_chip("사용 안 함") }}{% endblock %}
+{% block page_meta %}{% if user.last_login_at %}마지막 로그인 {{ user.last_login_at | dt }}{% endif %}{% endblock %}
+{% block page_actions %}
+  {% if not is_me or not user.is_active %}
+  <form method="post" action="/admin/users/{{ user.id }}/{{ 'deactivate' if user.is_active else 'activate' }}"
+    {% if user.is_active %}hx-confirm="사용 안 함으로 바꾸면 바로 로그아웃되고 다시 로그인할 수 없어요."{% endif %}>
+    <button class="btn btn-secondary" type="submit">{{ "사용 안 함" if user.is_active else "다시 사용" }}</button>
+  </form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}
+<p class="page-desc"><span class="text-code">{{ user.login }}</span><span>{{ kinds[user.kind] }}</span>
+  {% if partner %}<span>{{ partner.code }} {{ partner.name }}</span>{% endif %}
+  {% if user.locked_until %}<span class="chip chip-orange">잠김 {{ user.locked_until | dt }}까지</span>{% endif %}</p>
+{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">역할</h2>
+  <form method="post" action="/admin/users/{{ user.id }}/roles">
+    <div class="row gap-8 mt-16" style="flex-wrap:wrap">
+      {% for r in roles %}
+      <label class="check"><input type="checkbox" name="role" value="{{ r.code }}"{% if r.code in user_roles %} checked{% endif %}>
+        <a href="/admin/roles/{{ r.code }}">{{ r.name }}</a>{% if not r.is_active %} <span class="chip chip-grey">사용 안 함</span>{% endif %}</label>
+      {% endfor %}
+    </div>
+    <div class="mt-16"><button class="btn btn-primary" type="submit">역할 저장</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="card-title">실제로 가진 권한 <span class="chip chip-grey">{{ effective | length }}개</span></h2>
+  <p class="text-sub">사용 중인 역할의 권한을 합친 결과예요.</p>
+  {% if effective %}
+  <p class="row gap-8 mt-16" style="flex-wrap:wrap">
+    {% for p in effective %}<a class="chip chip-grey" href="/admin/permissions/{{ p.code }}" title="{{ p.code }}">{{ p.group }} · {{ p.label }}</a>{% endfor %}
+  </p>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">아직 권한이 없어요</p></div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">기본 정보</h2>
+  <form class="form-grid mt-16" method="post" action="/admin/users/{{ user.id }}">
+    <div class="field"><label class="field-label" for="u-name">이름 <span class="req">*</span></label>
+      <input id="u-name" class="input" name="name" value="{{ user.name }}" required></div>
+    <div class="field"><label class="field-label" for="u-email">이메일</label>
+      <input id="u-email" class="input" name="email" value="{{ user.email or '' }}"></div>
+    <div class="field"><label class="field-label" for="u-phone">휴대폰</label>
+      <input id="u-phone" class="input" name="phone" value="{{ user.phone or '' }}"></div>
+    <div class="field"><label class="field-label" for="u-emp">사원번호</label>
+      <input id="u-emp" class="input" name="employee_no" value="{{ user.employee_no or '' }}"></div>
+    <div class="field-wide"><button class="btn btn-primary" type="submit">저장</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="card-title">비밀번호 바꾸기</h2>
+  <p class="text-sub">새 비밀번호를 정해 본인에게 알려 주세요. 로그인 중인 화면은 모두 끊기고 잠금도 풀려요.</p>
+  <form class="row gap-8 mt-16" method="post" action="/admin/users/{{ user.id }}/password">
+    <input class="input" type="password" name="password" placeholder="새 비밀번호 (8자 이상)" aria-label="새 비밀번호" autocomplete="new-password" required>
+    <button class="btn btn-secondary" type="submit">비밀번호 바꾸기</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="card-title">변경 이력</h2>
+  {% include "admin/_history.html" %}
+</section>
+{% endblock %}

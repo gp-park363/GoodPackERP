@@ -1,0 +1,60 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% block page_desc %}<p class="page-desc">역할에 권한을 주고, 사용자에게 역할을 줘요. 한 사람에게 역할을 여러 개 줄 수 있어요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">역할</h2>
+  <table class="table mt-16">
+    <thead><tr><th>역할</th><th>코드</th><th>범위</th><th class="num">사용자</th><th class="num">부여</th><th>설명</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for role, users, grants in roles %}
+      <tr{% if not role.is_active %} class="is-off"{% endif %}>
+        <td><a href="/admin/roles/{{ role.code }}">{{ role.name }}</a></td>
+        <td class="text-code">{{ role.code }}</td>
+        <td>{{ scopes[role.scope] }}</td>
+        <td class="num">{{ users }}</td>
+        <td class="num">{{ grants }}</td>
+        <td class="text-sub">{{ role.description or "" }}</td>
+        <td>{{ status_chip("사용", "green") if role.is_active else status_chip("사용 안 함") }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2 class="card-title">새 역할</h2>
+  <p class="text-sub">기존 역할을 복사하면 그 역할의 권한을 그대로 가져와요. 예: 디자인 → 디자인 팀장</p>
+  <form class="form-grid mt-16" method="post" action="/admin/roles/new">
+    <div class="field"><label class="field-label" for="r-code">코드 <span class="req">*</span></label>
+      <input id="r-code" class="input" name="code" placeholder="design_lead" required>
+      <p class="field-help">영문 소문자·숫자·밑줄</p></div>
+    <div class="field"><label class="field-label" for="r-name">이름 <span class="req">*</span></label>
+      <input id="r-name" class="input" name="name" placeholder="디자인 팀장" required></div>
+    <div class="field"><label class="field-label" for="r-copy">복사할 역할</label>
+      <select id="r-copy" class="input" name="copy_from">
+        <option value="">복사 안 함 (빈 역할)</option>
+        {% for role, _, _ in roles %}<option value="{{ role.code }}">{{ role.name }} ({{ scopes[role.scope] }})</option>{% endfor %}
+      </select></div>
+    <div class="field"><label class="field-label" for="r-scope">범위</label>
+      <select id="r-scope" class="input" name="scope">
+        {% for code, label in scopes.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+      </select>
+      <p class="field-help">복사하면 복사한 역할의 범위를 따라요</p></div>
+    <div class="field field-wide"><label class="field-label" for="r-desc">설명</label>
+      <input id="r-desc" class="input" name="description"></div>
+    <div class="field-wide"><button class="btn btn-primary" type="submit">역할 만들기</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="card-title">권한별 보유자</h2>
+  <p class="text-sub">권한을 누르면 그 권한을 가진 역할과 사람을 보여 줘요.</p>
+  {% for group, perms in groups %}
+  <p class="mt-16"><strong>{{ group }}</strong></p>
+  <p class="row gap-8" style="flex-wrap:wrap">
+    {% for p in perms %}<a class="chip chip-grey" href="/admin/permissions/{{ p.code }}" title="{{ p.code }}">{{ p.label }}</a>{% endfor %}
+  </p>
+  {% endfor %}
+</section>
+{% endblock %}
