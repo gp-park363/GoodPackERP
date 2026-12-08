@@ -226,6 +226,12 @@ def _detail(
             "requests": req_svc.requests_of_quote(db, q.id),
             "line_request": {ln.id: req_svc.active_request_of(db, ln.item_id) for ln in q.lines},
             "can_request": auth.can(perm.REQUEST_EDIT) and q.status in ("draft", "sent"),
+            # 견적 연동 (v1.4 3.12): 산출 기준, 다시 산출 경고, 견적 차수
+            "basis_label": svc.BASIS_LABEL,
+            "stale": {
+                ln.id: svc.stale_reasons(ln) if q.status == "draft" else [] for ln in q.lines
+            },
+            "versions": svc.quote_versions(db, q.id),
         },
         status_code=status_code,
         block="quote_body" if request.headers.get("HX-Target") == "quote-body" else "content",
@@ -348,6 +354,61 @@ def convert(
     }
     order = svc.quote_to_order(db, q, selections)
     return flash_redirect(f"/sales/orders/{order.id}", "converted")
+
+
+@router.post("/{quote_id}/lines/{line_id}/refresh")
+def refresh_line(
+    request: Request,
+    quote_id: int,
+    line_id: int,
+    db: DB,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """다시 산출: 지금 사양·인쇄 사양·합판 구성으로 (v1.4 3.12)."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    svc.refresh_quote_line(db, q, _line(q, line_id))
+    return _detail(request, db, q, auth, toast="다시 산출했어요")
+
+
+@router.get("/{quote_id}/versions/{ver_no}")
+def version_compare(
+    request: Request,
+    quote_id: int,
+    ver_no: int,
+    db: DB,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    q = _quote(db, quote_id)
+    v = next((x for x in svc.quote_versions(db, q.id) if x.ver_no == ver_no), None)
+    if v is None:
+        raise NotFoundError("견적 차수를 찾을 수 없어요.")
+    return render(
+        templates,
+        request,
+        "sales/quotes/version.html",
+        {
+            "page_title": f"{q.code} {ver_no}차 비교",
+            "q": q,
+            "v": v,
+            "rows": svc.compare_version(q, v),
+        },
+    )
+
+
+@router.get("/{quote_id}/document")
+def document(
+    request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """고객용 견적서 (v1.4 3.12): 제품 단가 하나 (인서트·패드·판비 포함). 내역은 사내 화면만."""
+    require_perm(auth, perm.VIEW)
+    q = _quote(db, quote_id)
+    return templates.TemplateResponse(
+        request,
+        "sales/quotes/document.html",
+        {"q": q, "tier_price": svc.tier_price, "rules": rules},
+    )
 
 
 @router.post("/{quote_id}/{action}")

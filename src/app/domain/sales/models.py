@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -19,6 +20,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
@@ -83,6 +85,11 @@ class QuoteLine(IdMixin, AuditMixin, Base):
     prep_billing: Mapped[str] = mapped_column(Text, default="separate")  # 미결 20
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"))
     note: Mapped[str | None] = mapped_column(Text)
+    # 산출 기준 (v1.4 3.12): 그때의 사양 차수, 인쇄 사양(confirmed/requested),
+    # 합판 구성(confirmed/draft). 지금과 다르면 '다시 산출해 주세요'
+    spec_rev: Mapped[int | None] = mapped_column(Integer)
+    print_basis: Mapped[str | None] = mapped_column(Text)
+    layout_basis: Mapped[str | None] = mapped_column(Text)
 
     item: Mapped[Item] = relationship(foreign_keys=[item_id], lazy="joined")
     layout: Mapped[Layout | None] = relationship(lazy="joined")
@@ -91,6 +98,19 @@ class QuoteLine(IdMixin, AuditMixin, Base):
     tiers: Mapped[list[QuoteTier]] = relationship(
         cascade="all, delete-orphan", order_by="QuoteTier.qty", lazy="selectin"
     )
+
+
+class QuoteVersion(IdMixin, AuditMixin, Base):
+    """견적 차수 (v1.4 3.12): 제출할 때마다 고객에게 보낸 내용을 스냅샷으로 남긴다.
+    snapshot = {"valid_until", "margin_rate", "lines": [{item, spec_rev, plate_type,
+    tiers: [{qty, unit_price, amount}]}]}"""
+
+    __tablename__ = "quote_version"
+    __table_args__ = (UniqueConstraint("quote_id", "ver_no"),)
+
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quote.id"), index=True)
+    ver_no: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
 
 
 class QuoteTier(IdMixin, AuditMixin, Base):
@@ -343,6 +363,7 @@ __all__ = [
     "Quote",
     "QuoteLine",
     "QuoteTier",
+    "QuoteVersion",
     "SalesOrder",
     "SalesOrderLine",
 ]

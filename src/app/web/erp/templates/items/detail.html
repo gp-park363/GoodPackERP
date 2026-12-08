@@ -81,6 +81,34 @@
       {% if can_edit %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
     </form>
 
+    {% if has_product_tabs %}
+    <section class="card mt-24" id="print-spec">
+      <div class="between">
+        <h2 class="card-title">인쇄 사양</h2>
+        {% if item.print_confirmed_at %}<span class="chip chip-green">디자인부 확정 {{ item.print_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">요청값 (디자인부 확정 전)</span>{% endif %}
+      </div>
+      <p class="text-sub">영업이 넣은 인쇄 방식·도수는 요청값이에요. 디자인부가 확정하면 견적 판 수·판비와 선발주가 확정값을 써요. 확정 뒤 인쇄 칸을 바꾸면 다시 요청값이 돼요.</p>
+      {% if item.print_requested %}
+      <div class="notice notice-warn">요청값과 다르게 확정했어요: {% for f, v in item.print_requested.items() if v != (item|attr(f)) %}{{ print_labels[f] }} {{ v if v is not none else "—" }} → {{ (item|attr(f)) if (item|attr(f)) is not none else "—" }}{% if not loop.last %}, {% endif %}{% endfor %}. 사유: {{ item.print_confirm_reason }}</div>
+      {% endif %}
+      {% if can_print_confirm %}
+      <form class="form mt-16" method="post" action="/masterdata/items/{{ item.id }}/print-confirm">
+        <div class="form-grid">
+          <div class="field"><label class="field-label" for="pc-print_method">인쇄 방식</label>
+            <select id="pc-print_method" class="input" name="print_method">{% for k, v in rules.PRINT_METHOD.items() %}<option value="{{ k }}"{% if item.print_method == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+          {% for f in ("front_colors", "front_spot", "back_colors", "back_spot") %}
+          <div class="field"><label class="field-label" for="pc-{{ f }}">{{ print_labels[f] }}</label>
+            <input id="pc-{{ f }}" class="input" name="{{ f }}" type="number" min="0" value="{{ (item|attr(f)) if (item|attr(f)) is not none else '' }}"></div>
+          {% endfor %}
+          <div class="field field-wide"><label class="field-label" for="pc-reason">사유 (요청값과 다르게 확정할 때)</label>
+            <input id="pc-reason" class="input" name="reason" placeholder="예: 별색 1도 추가 필요"></div>
+        </div>
+        <div><button class="btn btn-primary" type="submit">인쇄 사양 확정</button></div>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+
   {% elif tab == "components" %}
     <p class="text-sub">한 단계 구성품이에요. 속지·인서트(구성품)와 패드 등 부속품만 넣어요. 개수는 상위 1EA당이에요.
       원지·원단은 기본 정보의 기준 원지·원단 칸에서, 잉크·접착제는 공정단가표 원료비로 계산해요.</p>

@@ -1,0 +1,20 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc"><span><a href="/sales/quotes/{{ q.id }}">{{ q.code }}</a></span><span>{{ v.ver_no }}차 제출 {{ v.created_at | dt }}</span><span>고객에게 보낸 단가와 지금 단가</span></p>{% endblock %}
+{% block content %}
+<section class="card">
+  <table class="table">
+    <thead><tr><th>제품</th><th class="num">수량</th><th class="num">{{ v.ver_no }}차 단가</th><th class="num">지금 단가</th><th class="num">차이</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr{% if r.changed %} class="is-changed"{% endif %}>
+        <td><span class="text-code">{{ r.item }}</span> {{ r.name }}</td>
+        <td class="num">{{ r.qty | num }}</td>
+        <td class="num">{{ r.then | round(0) | int | num if r.then is not none else "없음" }}</td>
+        <td class="num">{{ r.now | round(0) | int | num if r.now is not none else "뺌" }}</td>
+        <td class="num">{% if r.then is not none and r.now is not none and r.changed %}<strong>{{ (r.now - r.then) | round(0) | int | num }}</strong>{% elif r.changed %}—{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

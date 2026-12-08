@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>견적서 {{ q.code }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='fonts/pretendard/pretendardvariable.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/components.css') }}">
+  <style>
+    body { background: #fff; padding: 24px; max-width: 900px; margin: 0 auto; }
+    .doc-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid var(--grey-900); padding-bottom: 12px; }
+    .doc-title { font-size: 26px; font-weight: var(--fw-bold); }
+    .doc-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; margin: 16px 0; }
+    .doc-meta p { margin: 0; }
+    .no-print { margin-bottom: 16px; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}">견적으로</a></div>
+  <div class="doc-head">
+    <div><p class="doc-title">견적서</p><p class="text-code">{{ q.code }}</p></div>
+    <img src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="120">
+  </div>
+  <div class="doc-meta">
+    <p><span class="stat-label">수신</span><br>{{ q.customer.name }} 귀중</p>
+    <p><span class="stat-label">견적일</span><br>{{ q.quote_date }}</p>
+    <p><span class="stat-label">유효 기한</span><br>{{ q.valid_until or "" }}</p>
+  </div>
+  {# 제품 단가 하나: 인서트·패드·판비·가공비를 합친 단가만 보여 준다 (v1.4 3.12, 2장 결정 37) #}
+  <table class="table">
+    <thead><tr><th>제품</th><th class="num">수량</th><th class="num">단가(원)</th><th class="num">금액(원)</th></tr></thead>
+    <tbody>
+    {% for ln in q.lines %}{% for t in ln.tiers %}
+      <tr>
+        <td>{% if loop.first %}{{ ln.item.name }}{% if ln.item.length %} <span class="text-sub">({{ ln.item.length }}×{{ ln.item.width }}×{{ ln.item.height }})</span>{% endif %}{% endif %}</td>
+        <td class="num">{{ t.qty | num }}</td>
+        <td class="num">{{ tier_price(t) | round(0) | int | num }}</td>
+        <td class="num">{{ (tier_price(t) * t.qty) | round(0) | int | num }}</td>
+      </tr>
+    {% endfor %}
+    {% if ln.prep_billing == "separate" and ln.prep_cost %}
+      <tr><td class="indent-1 text-sub">준비 비용 (디자인·목형·판 제작, 별도)</td><td class="num">1식</td><td class="num">{{ ln.prep_cost | num }}</td><td class="num">{{ ln.prep_cost | num }}</td></tr>
+    {% endif %}
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="text-sub mt-16">부가세 별도. 수량 구간 중 하나를 골라 주문해 주세요.{% if q.note %} {{ q.note }}{% endif %}</p>
+</body>
+</html>

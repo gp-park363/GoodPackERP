@@ -236,4 +236,6 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "resin_plate_supply": ("견적",),
 }
 SPEC_CATEGORIES = ("F", "I")
+# 인쇄 사양: 영업 요청, 디자인부 확정 (v1.4 3.2)
+PRINT_FIELDS = ("print_method", "front_colors", "front_spot", "back_colors", "back_spot")
 SPEC_REASON_KIND = {"customer": "고객 요청", "internal": "내부 검토", "design": "디자인부"}

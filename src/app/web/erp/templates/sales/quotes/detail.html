@@ -1,6 +1,7 @@
 {% extends "layout.html" %}
 {% block page_status %}{% from "sales/_macros.html" import quote_status %}{{ quote_status(q.status, rules) }}{% endblock %}
 {% block page_actions %}
+  {% if q.lines %}<a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}/document" target="_blank">고객용 견적서</a>{% endif %}
   {% if q.status == "draft" and can_edit %}
   <form method="post" action="/sales/quotes/{{ q.id }}/send"><button class="btn btn-primary" type="submit">제출</button></form>
   {% endif %}
@@ -51,6 +52,16 @@
     <span>준비 비용 {{ ln.prep_cost | num }}원 ({{ rules.BILLING[ln.prep_billing] }})</span>
     {% if ln.design_id %}<span>디자인 {{ line_values[ln.id].design_id }}</span>{% endif %}
   </p>
+  <p class="meta-row text-sub">
+    <span>산출 기준: 사양 {{ ln.spec_rev if ln.spec_rev is not none else "—" }}차</span>
+    {% if ln.print_basis %}<span>도수 {{ basis_label[ln.print_basis] }}</span>{% endif %}
+    {% if ln.layout_basis %}<span>합판 {{ basis_label[ln.layout_basis] }}</span>{% endif %}
+  </p>
+  {% if stale[ln.id] %}
+  <div class="notice notice-warn row gap-8 between">다시 산출해 주세요: {{ stale[ln.id] | join(", ") }}
+    {% if editable %}<button class="btn btn-primary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/refresh" hx-target="#quote-body">다시 산출</button>{% endif %}
+  </div>
+  {% endif %}
 
   {% if ln.tiers %}
   <table class="table mt-16">
@@ -187,6 +198,23 @@
     {% endfor %}
     <div><button class="btn btn-primary" type="submit">수주로 바꾸기</button></div>
   </form>
+</section>
+{% endif %}
+
+{% if versions %}
+<section class="card">
+  <h2 class="card-title">견적 차수</h2>
+  <p class="text-sub">제출할 때마다 고객에게 보낸 내용을 남겨요. 지금 견적과 단가를 비교할 수 있어요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>차수</th><th>제출</th><th>품목</th><th></th></tr></thead>
+    <tbody>
+    {% for v in versions %}
+      <tr><td>{{ v.ver_no }}차</td><td>{{ v.created_at | dt }}</td>
+        <td>{% for l in v.snapshot.lines %}<span class="text-code">{{ l.item }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
+        <td><a href="/sales/quotes/{{ q.id }}/versions/{{ v.ver_no }}">지금과 비교</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
 </section>
 {% endif %}
 

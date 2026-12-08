@@ -362,11 +362,60 @@ def update_item(
     spec_before = spec_snapshot(item)
     for k, v in values.items():
         setattr(item, k, v)
+    if item.print_confirmed_at and any(
+        spec_before.get(f) != getattr(item, f) for f in rules.PRINT_FIELDS
+    ):
+        # 확정 뒤 인쇄 칸이 바뀌면 다시 요청값 (디자인부가 다시 확정)
+        item.print_confirmed_at = item.print_confirmed_by = None
+        item.print_requested = item.print_confirm_reason = None
     refresh_completeness(db, item)
     audit.record(
         db, "update", "item", item.id, before=before, after=snapshot(item), summary=item.code
     )
     record_spec(db, item, spec_before, (reason or "").strip() or None, reason_kind or None)
+    return item
+
+
+# ================================================================ 인쇄 사양 확정 (설계 v1.4 3.2)
+
+
+def print_values(item: Item) -> dict[str, Any]:
+    return {f: getattr(item, f) for f in rules.PRINT_FIELDS}
+
+
+def print_source(item: Item) -> str:
+    """견적·선발주가 쓰는 인쇄 사양: 'confirmed'(디자인부 확정) / 'requested'(요청값)."""
+    return "confirmed" if item.print_confirmed_at else "requested"
+
+
+def confirm_print(
+    db: Session, item: Item, values: dict[str, Any] | None = None, reason: str | None = None
+) -> Item:
+    """디자인부가 인쇄 방식·도수를 확정한다. 요청값과 다르게 확정하면 사유를 남기고,
+    사양 차수가 올라 영향받는 문서(견적 판 수 등)에 '다시 산출' 경고가 뜬다."""
+    if item.category not in rules.SPEC_CATEGORIES:
+        raise BusinessError("완제품·구성품만 인쇄 사양을 확정해요.")
+    requested = print_values(item)
+    changed = {
+        f: v for f, v in (values or {}).items() if f in rules.PRINT_FIELDS and v != requested[f]
+    }
+    reason = (reason or "").strip() or None
+    if changed and not reason:
+        raise BusinessError("요청값과 다르게 확정하면 사유를 넣어 주세요.")
+    if changed:
+        update_item(db, item, changed, allow_duplicate=True, reason=reason, reason_kind="design")
+    item.print_requested = requested if changed else None
+    item.print_confirm_reason = reason if changed else None
+    item.print_confirmed_at = clock.now()
+    item.print_confirmed_by = current_actor().user_id
+    audit.record(
+        db,
+        "print_confirm",
+        "item",
+        item.id,
+        summary=f"{item.code} 인쇄 사양 확정"
+        + (f" (요청값과 다름: {', '.join(changed)} · {reason})" if changed else ""),
+    )
     return item
 
 

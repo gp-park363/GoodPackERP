@@ -206,6 +206,8 @@ def _detail(
         "can_edit": auth.can(perm.ITEM_EDIT),
         "can_confirm": auth.can(perm.ITEM_CONFIRM),
         "can_routing": auth.can(perm.ROUTING_EDIT),
+        "can_print_confirm": auth.can(perm.PRINT_CONFIRM),
+        "print_labels": {f: rules.FIELD_LABELS.get(f, f) for f in rules.PRINT_FIELDS},
         "has_product_tabs": item.category in ("F", "I"),
         "errors": errors or {},
         "duplicates": duplicates or [],
@@ -358,6 +360,30 @@ def confirm(item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Res
     require_perm(auth, perm.ITEM_CONFIRM)
     svc.confirm_item(db, _item(db, item_id))
     return flash_redirect(f"/masterdata/items/{item_id}", "confirmed")
+
+
+@router.post("/{item_id}/print-confirm")
+def print_confirm(
+    item_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """디자인부 인쇄 사양 확정 (v1.4 3.2)."""
+    require_perm(auth, perm.PRINT_CONFIRM)
+    values: dict[str, Any] = {}
+    for f in rules.PRINT_FIELDS:
+        raw = str(data.get(f) or "").strip()
+        if f == "print_method":
+            values[f] = raw or None
+        elif raw:
+            if not raw.isdigit():
+                raise BusinessError("도수는 0 이상의 숫자로 넣어 주세요.")
+            values[f] = int(raw)
+        else:
+            values[f] = None
+    svc.confirm_print(db, _item(db, item_id), values, data.get("reason"))
+    return flash_redirect(f"/masterdata/items/{item_id}", "print_confirmed")
 
 
 @router.post("/{item_id}/revise")

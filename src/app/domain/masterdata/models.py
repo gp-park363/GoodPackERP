@@ -292,6 +292,12 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     front_spot: Mapped[int | None] = mapped_column(Integer)
     back_colors: Mapped[int | None] = mapped_column(Integer)
     back_spot: Mapped[int | None] = mapped_column(Integer)
+    # 인쇄 사양 확정 (v1.4 3.2): 영업이 넣은 값이 요청값, 디자인부가 확정하면 그 값이 확정값.
+    # 확정 때 바꿨으면 원래 요청값과 사유를 남긴다. 확정 뒤 인쇄 칸이 바뀌면 확정이 풀린다
+    print_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    print_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    print_requested: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    print_confirm_reason: Mapped[str | None] = mapped_column(Text)
     bundle_qty: Mapped[int | None] = mapped_column(Integer)  # 결속단위 EA/속
     pallet_bundles: Mapped[int | None] = mapped_column(Integer)  # 파레트 적재수 (속)
     base_layout_id: Mapped[int | None] = mapped_column(

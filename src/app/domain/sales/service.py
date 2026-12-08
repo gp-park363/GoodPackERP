@@ -45,6 +45,7 @@ from app.domain.sales.models import (
     Quote,
     QuoteLine,
     QuoteTier,
+    QuoteVersion,
     SalesOrder,
     SalesOrderLine,
 )
@@ -343,33 +344,86 @@ def add_quote_line(
     ll = layout_line_of(lay, item.id)
     if lay is not None and ll is None:
         raise BusinessError(f"합판 구성 {lay.code}에 {item.code}이(가) 없어요.")
-    sheet_id = (lay.sheet_item_id if lay else None) or item.base_sheet_item_id
-    sheet = db.get(Item, sheet_id) if sheet_id else None
-    liner_id = (lay.liner_item_id if lay else None) or item.base_liner_item_id
-    liner = db.get(Item, liner_id) if liner_id else None
     line = QuoteLine(
         quote_id=q.id,
         seq=(max((ln.seq for ln in q.lines), default=0) + 10),
         item_id=item.id,
-        layout_id=lay.id if lay else None,
-        up=ll.up if ll else 1,
-        allocation_ratio=quote_ratio(db, lay, item.id),
-        sheet_item_id=sheet.id if sheet else None,
-        sheet_price=sheet_unit_price(db, sheet),
-        liner_item_id=liner.id if liner else None,
-        liner_price=sheet_unit_price(db, liner),
         spare_sheets=setting.get(db, setting.DEFAULT_SPARE_SHEETS),
-        plates=plate_count(item),
         plate_type=plate_type_default(db),
-        plate_price=plate_unit_price(db, plate_type_default(db)),
-        component_unit_cost=component_unit_cost(db, item),
         prep_billing=setting.get(db, setting.PREP_COST_BILLING),
         design_id=latest_design_id(db, item.id),
+        **_derived(db, item, lay, plate_type_default(db)),
     )
     q.lines.append(line)
     db.flush()
     set_tiers(db, q, line, tiers or setting.get(db, setting.QUOTE_TIERS))
     audit.record(db, "add_line", "quote", q.id, summary=f"{q.code} {item.code}")
+    return line
+
+
+def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> dict[str, Any]:
+    """제품 사양·합판 구성에서 가져오는 산출 입력 (확정값이 있으면 확정값, 없으면 요청값)."""
+    ll = layout_line_of(lay, item.id)
+    sheet_id = (lay.sheet_item_id if lay else None) or item.base_sheet_item_id
+    sheet = db.get(Item, sheet_id) if sheet_id else None
+    liner_id = (lay.liner_item_id if lay else None) or item.base_liner_item_id
+    liner = db.get(Item, liner_id) if liner_id else None
+    return {
+        "layout_id": lay.id if lay else None,
+        "up": ll.up if ll else 1,
+        "allocation_ratio": quote_ratio(db, lay, item.id),
+        "sheet_item_id": sheet.id if sheet else None,
+        "sheet_price": sheet_unit_price(db, sheet),
+        "liner_item_id": liner.id if liner else None,
+        "liner_price": sheet_unit_price(db, liner),
+        "plates": plate_count(item),  # 디자인부 확정 도수 (없으면 요청값)
+        "plate_price": plate_unit_price(db, plate_type),
+        "component_unit_cost": component_unit_cost(db, item),
+        **_basis(item, lay),
+    }
+
+
+def _basis(item: Item, lay: Layout | None) -> dict[str, Any]:
+    return {
+        "spec_rev": item.spec_rev,
+        "print_basis": md.print_source(item) if is_printed(item) else None,
+        "layout_basis": ("confirmed" if lay.status == "confirmed" else "draft") if lay else None,
+    }
+
+
+BASIS_LABEL = {"confirmed": "확정값", "requested": "요청값", "draft": "작성 중(요청값)"}
+
+
+def stale_reasons(line: QuoteLine) -> list[str]:
+    """산출 뒤 바뀐 기준: 사양 차수, 인쇄 사양 확정, 합판 구성 확정 (v1.4 3.12)."""
+    now = _basis(line.item, line.layout)
+    out = []
+    if line.spec_rev is not None and now["spec_rev"] != line.spec_rev:
+        out.append(f"사양 {line.spec_rev}차 → {now['spec_rev']}차")
+    if line.print_basis and now["print_basis"] != line.print_basis:
+        out.append(f"인쇄 사양 {BASIS_LABEL[line.print_basis]} → {BASIS_LABEL[now['print_basis']]}")
+    if line.layout_basis and now["layout_basis"] != line.layout_basis:
+        out.append(
+            f"합판 구성 {BASIS_LABEL[line.layout_basis]} → "
+            f"{BASIS_LABEL.get(now['layout_basis'] or '', '없음')}"
+        )
+    if line.plates != plate_count(line.item):
+        out.append(f"판 수 {line.plates} → {plate_count(line.item)} (도수)")
+    return out
+
+
+def refresh_quote_line(db: Session, q: Quote, line: QuoteLine) -> QuoteLine:
+    """'다시 산출': 지금 사양·인쇄 사양·합판 구성으로 산출 입력을 다시 가져와 계산한다.
+    영업이 고친 단가 조정(price_override)은 그대로 둔다."""
+    _quote_editable(q)
+    lay = line.layout
+    if lay is not None and lay.status == "stopped":
+        lay = None
+    for k, v in _derived(db, line.item, lay, line.plate_type).items():
+        setattr(line, k, v)
+    db.flush()
+    recalc_line(db, q, line)
+    audit.record(db, "refresh_line", "quote", q.id, summary=f"{q.code} {line.item.code} 다시 산출")
     return line
 
 
@@ -492,6 +546,8 @@ def quote_detail(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc
 def quote_warnings(db: Session, q: Quote) -> list[str]:
     out: list[str] = []
     for ln in q.lines:
+        if q.status == "draft" and (why := stale_reasons(ln)):
+            out.append(f"{ln.item.code}: 다시 산출해 주세요 ({', '.join(why)})")
         rc = routing_cost(db, ln.item_id)
         if rc.missing_rates:
             out.append(
@@ -513,6 +569,8 @@ def transition_quote(db: Session, q: Quote, action: str, reason: str | None = No
             if not q.lines or not any(ln.tiers for ln in q.lines):
                 raise BusinessError("품목과 수량 구간을 넣은 뒤 제출해 주세요.")
             q.status = "sent"
+            v = save_quote_version(db, q)
+            reason = f"{v.ver_no}차"
         case "lost":
             if q.status not in ("draft", "sent"):
                 raise BusinessError("작성·제출 상태 견적만 실주로 바꿀 수 있어요.")
@@ -524,6 +582,88 @@ def transition_quote(db: Session, q: Quote, action: str, reason: str | None = No
         case _:
             raise NotFoundError("없는 동작이에요.")
     audit.record(db, action, "quote", q.id, summary=f"{q.code} {reason or ''}".strip())
+
+
+# ---------------------------------------------------------------- 견적 차수 (v1.4 3.12)
+
+
+def quote_snapshot(q: Quote) -> dict[str, Any]:
+    """고객에게 보낸 내용: 제품별 수량 구간 단가 (인서트·판비 포함 제품 단가 하나)."""
+    return {
+        "valid_until": q.valid_until.isoformat() if q.valid_until else None,
+        "margin_rate": str(q.margin_rate),
+        "lines": [
+            {
+                "item_id": ln.item_id,
+                "item": ln.item.code,
+                "name": ln.item.name,
+                "spec_rev": ln.spec_rev,
+                "plate_type": ln.plate_type,
+                "prep_cost": str(ln.prep_cost) if ln.prep_billing == "separate" else "0",
+                "tiers": [
+                    {"qty": t.qty, "unit_price": str(tier_price(t)), "amount": str(t.amount)}
+                    for t in ln.tiers
+                ],
+            }
+            for ln in q.lines
+        ],
+    }
+
+
+def save_quote_version(db: Session, q: Quote) -> QuoteVersion:
+    no = (
+        db.scalar(select(func.max(QuoteVersion.ver_no)).where(QuoteVersion.quote_id == q.id)) or 0
+    ) + 1
+    v = QuoteVersion(quote_id=q.id, ver_no=no, snapshot=quote_snapshot(q))
+    db.add(v)
+    db.flush()
+    return v
+
+
+def quote_versions(db: Session, quote_id: int) -> list[QuoteVersion]:
+    return list(
+        db.scalars(
+            select(QuoteVersion)
+            .where(QuoteVersion.quote_id == quote_id)
+            .order_by(QuoteVersion.ver_no.desc())
+        )
+    )
+
+
+@dataclass
+class VersionDiff:
+    item: str
+    name: str
+    qty: int
+    then: Decimal | None  # 그 차수 단가 (없으면 새로 넣은 구간)
+    now: Decimal | None  # 지금 단가 (없으면 뺀 구간)
+
+    @property
+    def changed(self) -> bool:
+        return self.then != self.now
+
+
+def compare_version(q: Quote, v: QuoteVersion) -> list[VersionDiff]:
+    """고객에게 보낸 차수와 지금 견적의 제품·수량 구간별 단가 비교."""
+    then: dict[tuple[str, int], tuple[str, Decimal]] = {}
+    for ln in v.snapshot.get("lines", []):
+        for t in ln["tiers"]:
+            then[(ln["item"], t["qty"])] = (ln["name"], Decimal(t["unit_price"]))
+    now: dict[tuple[str, int], tuple[str, Decimal]] = {}
+    for ln in q.lines:
+        for t in ln.tiers:
+            now[(ln.item.code, t.qty)] = (ln.item.name, tier_price(t))
+    keys = sorted(set(then) | set(now))
+    return [
+        VersionDiff(
+            k[0],
+            (now.get(k) or then[k])[0],
+            k[1],
+            then[k][1] if k in then else None,
+            now[k][1] if k in now else None,
+        )
+        for k in keys
+    ]
 
 
 def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOrder:
