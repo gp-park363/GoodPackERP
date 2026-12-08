@@ -261,6 +261,8 @@ def on_plate_type(
     return out
 
 
+if material.component_stock not in sales.COMPONENT_STOCK_CHECKS:
+    sales.COMPONENT_STOCK_CHECKS.append(material.component_stock)
 if layout_reused not in sales.PREP_REUSE_CHECKS:
     sales.PREP_REUSE_CHECKS.append(layout_reused)
 if create_jobs not in sales.ORDER_CONFIRMED_HOOKS:

@@ -33,7 +33,7 @@ from app.domain.material.models import (
     StockLot,
 )
 from app.domain.production.models import JOB_ENDED, Job, WorkOrder
-from app.domain.sales.models import SalesOrder
+from app.domain.sales.models import SalesOrder, SalesOrderLine
 
 ZERO = Decimal(0)
 # 확약일이 바뀐 Job 목록을 받는 훅 (M4 인쇄 계획이 등록한다)
@@ -320,16 +320,47 @@ def plan_materials(
         if ln.demand_kind != "bom" or ln.status == "cancelled" or ln.supply == "same_sheet":
             continue
         if ln.supply == "make":
-            note = "별도 Job (보완 단계)"
-            need = _need_date(due)
-            reqs.append(
-                _req(db, order, None, ln.item, "component", ln.qty, need, action="make", note=note)
-            )
+            reqs.append(_make_req(db, order, jobs, ln, _need_date(due)))
         else:
             reqs.append(_req(db, order, None, ln.item, "component", ln.qty, _need_date(due)))
     db.flush()
     draft_purchase_orders(db, reqs)
     return reqs
+
+
+def component_stock(db: Session, order: SalesOrder, line: SalesOrderLine) -> Decimal:
+    """별도 생산 속지의 가용 재고 (수주 확정 검증이 Job 수량을 줄이는 데 쓴다, 14.2 ①)."""
+    own = db.scalar(  # 이 수주가 이미 충당한 수량은 다시 검증할 때 되돌려 본다
+        select(func.sum(Requirement.allocated_qty)).where(
+            Requirement.order_id == order.id, Requirement.item_id == line.item_id
+        )
+    )
+    return available(db, line.item_id, order.customer_id) + (own or ZERO)
+
+
+def _make_req(
+    db: Session, order: SalesOrder, jobs: Sequence[Job], line: SalesOrderLine, need: date | None
+) -> Requirement:
+    """별도 생산 속지: 재고로 채운 만큼은 충당, 나머지는 그 속지의 단독 Job이 만든다 (9.1 ③)."""
+    ji = next((ji for j in jobs for ji in j.items if ji.order_line_id == line.id), None)
+    job = next((j for j in jobs if ji in j.items), None) if ji else None
+    made = Decimal(ji.required_qty) if ji else ZERO
+    alloc = max(line.qty - made, ZERO)
+    r = Requirement(
+        job_id=job.id if job else None,
+        order_id=order.id,
+        item_id=line.item_id,
+        kind="component",
+        gross_qty=line.qty,
+        allocated_qty=alloc,
+        net_qty=made,
+        unit_code=line.item.base_unit,
+        need_date=need,
+        action="make" if made else "stock",
+        note=f"별도 Job {job.code}" if job else "재고로 모두 충당",
+    )
+    db.add(r)
+    return r
 
 
 def draft_purchase_orders(db: Session, reqs: Iterable[Requirement]) -> list[PurchaseOrder]:

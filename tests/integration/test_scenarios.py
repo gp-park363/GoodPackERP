@@ -433,6 +433,59 @@ def test_s07_bought_insert_assembly(db: Session) -> None:
     assert ib.by_element["component"] == res.input_qty * 2 * 35
 
 
+# ---- 8. 속지 별도 생산 후 조립 (속지 단독 Job, 충당 순서)
+
+
+def _insert_stock(db: Session, item: Item, qty: int, no: str) -> None:
+    db.add(StockLot(lot_no=no, item_id=item.id, qty=D(qty), received_on=clock.today()))
+    db.flush()
+
+
+def test_s08_separately_made_insert(db: Session) -> None:
+    w = b.world(db)
+    insert = b.product(w, "8-별도 속지", category="I", steps=b.OFFSET_STEPS[:4],
+                       sheet_item=w.paper, blank=(200, 250))  # fmt: skip
+    steps = [*b.OFFSET_STEPS[:-1], ("OP10", None, None), ("OP08", None, None)]
+    box = b.product(w, "8-박스 (별도 속지 조립)", steps=steps, sheet_item=w.paper)
+    md.add_component(db, box, {"child_item_id": insert.id, "qty": D(2),
+                               "input_process_code": "OP10", "supply": "make"})  # fmt: skip
+    b.confirm(w, insert, box)
+    lay_box = b.layout(w, [(box, 2)], sheet_item=w.paper)
+    b.layout(w, [(insert, 4)], sheet_item=w.paper, name="속지 합판")
+    b.design(w, box)
+    b.design(w, insert)
+    _insert_stock(db, insert, 500, "S08-LOT-1")
+
+    # ① 재고 500 먼저 충당 → 남은 1,500만 속지 단독 Job
+    o = b.order(w, [(box, 1000, 900)], layout_of={box.id: lay_box})
+    child = next(ln for ln in o.lines if ln.demand_kind == "bom")
+    assert child.supply == "make" and child.qty == 2000
+    jobs = b.jobs_of(w, o)
+    assert len(jobs) == 2
+    ins_job = next(j for j in jobs if j.items[0].item_id == insert.id)
+    assert [ji.item_id for ji in ins_job.items] == [insert.id]  # 박스와 섞지 않은 단독 Job
+    assert ins_job.items[0].required_qty == 1500
+    req = db.scalar(select(Requirement).where(Requirement.order_id == o.id,
+                                              Requirement.item_id == insert.id))  # fmt: skip
+    assert req is not None and req.action == "make" and req.job_id == ins_job.id
+    assert req.allocated_qty == 500 and req.net_qty == 1500
+    assert req.note == f"별도 Job {ins_job.code}"
+    assert mat.available(db, insert.id) == 0  # 충당한 재고는 다른 수주가 못 쓴다
+    chk = sales.check_order(db, o)  # 다시 검증해도 자기 충당분은 재고로 본다
+    assert chk.stock_cover[child.id] == 500
+    assert any("재고 500EA 먼저 충당" in n for jp in chk.jobs for n in jp.notes)
+
+    # ② 재고가 넉넉하면 속지 Job을 만들지 않고 재고로 모두 충당
+    _insert_stock(db, insert, 3000, "S08-LOT-2")
+    o2 = b.order(w, [(box, 500, 900)], layout_of={box.id: lay_box})
+    (j2,) = b.jobs_of(w, o2)
+    assert [ji.item_id for ji in j2.items] == [box.id]
+    req2 = db.scalar(select(Requirement).where(Requirement.order_id == o2.id,
+                                               Requirement.item_id == insert.id))  # fmt: skip
+    assert req2 is not None and req2.action == "stock" and req2.allocated_qty == 1000
+    assert mat.available(db, insert.id) == 2000
+
+
 # ---- 10. 재주문 (디자인·합판 구성 동일)
 
 
@@ -579,10 +632,6 @@ def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
 
 
 # ---- 범위 밖 (보완 단계로 미룬 기능): 결과표에 사유를 남긴다
-
-
-@pytest.mark.skip(reason="#8 속지 단독 Job·충당 순서: 별도 생산(supply=make) Job 생성은 보완 단계")
-def test_s08_separately_made_insert() -> None: ...
 
 
 @pytest.mark.skip(reason="#15 싸바리 외주 직납: 외주사 포털 Split·직납 인수 증빙은 보완 단계")

@@ -1213,6 +1213,8 @@ class OrderCheck:
     overrun: list[str] = field(default_factory=list)  # 초과 생산 경고 (사유 필요)
     jobs: list[JobPlan] = field(default_factory=list)
     buy_lines: list[SalesOrderLine] = field(default_factory=list)  # 구매로 조달하는 속지
+    # 별도 생산 속지 중 재고로 충당하는 수량 (14.2 ①). 다 채우면 Job을 만들지 않는다
+    stock_cover: dict[int, Decimal] = field(default_factory=dict)
     # 디자인 컨펌 전 라인 (조건부 확정 권한자에게는 경고, v1.4 3.6)
     design_pending: list[str] = field(default_factory=list)
 
@@ -1279,6 +1281,13 @@ def check_order(db: Session, o: SalesOrder, can_conditional: bool = False) -> Or
         if ln.demand_kind == "bom" and ln.supply == "buy":
             chk.buy_lines.append(ln)
             continue
+        if ln.demand_kind == "bom" and ln.supply == "make":
+            # 충당 순서 (14.2): 가용 재고 → 남은 수량만 별도 Job
+            stock = min(sum((h(db, o, ln) for h in COMPONENT_STOCK_CHECKS), Decimal(0)), ln.qty)
+            if stock > 0:
+                chk.stock_cover[ln.id] = stock
+            if stock >= ln.qty:
+                continue
         if item.status != "confirmed":
             chk.errors.append(f"{item.code} 품목이 아직 확인 전이에요 (기준정보 품목 확인).")
         # ⑦ 디자인 컨펌: 인쇄가 있는 품목(구성품 속지 포함)
@@ -1342,13 +1351,24 @@ def check_order(db: Session, o: SalesOrder, can_conditional: bool = False) -> Or
             continue
         rc = routing_cost(db, valid[0].item_id)
         demands = [
-            job_calc.ItemDemand(ln.item.code, int(ln.qty), lay_items[ln.item_id].up) for ln in valid
+            job_calc.ItemDemand(
+                ln.item.code,
+                int(ln.qty - chk.stock_cover.get(ln.id, Decimal(0))),
+                lay_items[ln.item_id].up,
+            )
+            for ln in valid
         ]
         plan = job_calc.plan_input(demands, rc.yield_, spare)
         items = [JobItem(ln, p) for ln, p in zip(valid, plan.items, strict=True)]
         plates = max((plate_count(ln.item) for ln in valid), default=0)
         jp = JobPlan(no, lay, rc.yield_, plan.input_sheets, spare, plates, items)
         jp.plate_type = valid[0].plate_type
+        for ln in valid:
+            if ln.id in chk.stock_cover:
+                jp.notes.append(
+                    f"{ln.item.code} 재고 {chk.stock_cover[ln.id]:,.0f}EA 먼저 충당, "
+                    f"남은 {ln.qty - chk.stock_cover[ln.id]:,.0f}EA 생산 (14.2)"
+                )
         # ⑤ 초과 생산률
         for it in items:
             if it.plan.overrun_ratio > warn_ratio:
@@ -1390,6 +1410,8 @@ def check_order(db: Session, o: SalesOrder, can_conditional: bool = False) -> Or
     return chk
 
 
+# M3가 등록: 별도 생산 속지 라인의 가용 재고 (충당 순서 14.2 ①). (db, 수주, 라인) → 수량
+COMPONENT_STOCK_CHECKS: list[Callable[[Session, SalesOrder, SalesOrderLine], Decimal]] = []
 # M4가 등록: 수주 라인 보류/해제 → Job 보류·인쇄 편성 해제 (7.8, 11.5). (db, lines, held)
 LINE_HOLD_HOOKS: list[Callable[[Session, list[SalesOrderLine], bool], None]] = []
 # 생산이 등록: 디자인 변경 시 소부를 이미 시작한 Job의 수주 라인 id (그 라인만 보류, v1.4 3.6)
