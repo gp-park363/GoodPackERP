@@ -233,6 +233,13 @@ CONDITIONAL_CONFIRM = define(
     "디자인 컨펌 전 조건부 수주 확정 허용 (권한자만, 사유·컨펌 기한 필수)",
     "v1.4 3.6 · 7장 1",
 )
+PREORDER_LEFTOVER = define(
+    "purchase.preorder_leftover",
+    Literal["stock", "loss"],
+    "stock",
+    "선발주하고 남은 원지·원단 처리 기본값 (고객 재고 / 그달 손실). 건별로 바꿀 수 있음",
+    "v1.4 3.10",
+)
 PLATE_TYPE_DEFAULT = define(
     "production.plate_type_default",
     Literal["CTP", "PS"],

@@ -40,6 +40,9 @@
 {% from "sales/_macros.html" import design_status, line_status %}
 
 {% if tab == "lines" %}
+{% if customer_stock %}
+<div class="notice">이 고객의 사용 가능한 재고: {% for it, q in customer_stock %}<strong>{{ it.code }}</strong> {{ q | num }}{{ it.base_unit }}{% if not loop.last %}, {% endif %}{% endfor %} (선발주 남은 원지·원단)</div>
+{% endif %}
 <section class="card">
   {{ errors_notice(errors) }}
   {% if o.lines %}
@@ -190,6 +193,66 @@
     <li>세트 UP 비율 = 구성품 개수 비율 (다르면 경고)</li>
     <li>인쇄 품목의 디자인이 컨펌 완료 (권한자는 사유·컨펌 기한을 넣고 조건부 확정)</li>
   </ol>
+</section>
+
+{% elif tab == "preorder" %}
+{% if customer_stock %}
+<div class="notice">이 고객의 사용 가능한 재고: {% for it, q in customer_stock %}<strong>{{ it.code }}</strong> {{ it.name }} {{ q | num }}{{ it.base_unit }}{% if not loop.last %}, {% endif %}{% endfor %} — 확정하면 MRP가 먼저 충당해요.</div>
+{% endif %}
+<section class="card">
+  <h2 class="card-title">원지·원단 선발주</h2>
+  <p class="text-sub">가수주에서 합판 구성이 확정되기 전에도 먼저 발주해요. 들어온 원지는 이 고객 전용 재고가 되고, 수주를 확정하면 Job 투입 시트와 맞춰 봐요.</p>
+  {% if preorders %}
+  <table class="table mt-16">
+    <thead><tr><th>원지·원단</th><th class="num">수량</th><th>발주</th><th>Job</th><th class="num">남는 수량</th><th>처리</th><th></th></tr></thead>
+    <tbody>
+    {% for r, line in preorders %}
+      <tr>
+        <td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td>
+        <td class="num">{{ (line.qty if line else r.gross_qty) | num }}</td>
+        <td>{% if line %}<a href="/purchase/orders/{{ line.po_id }}">발주서</a> {{ line.status }}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
+        <td>{% if r.matched_at %}{% if r.job_id %}연결 {{ r.gross_qty | num }}매{% else %}<span class="text-sub">연결 없음</span>{% endif %}{% else %}<span class="chip chip-orange">합판 미확정</span>{% endif %}</td>
+        <td class="num">{{ r.leftover_qty | num if r.leftover_qty else "" }}</td>
+        <td>{% if r.leftover_qty %}
+          {% if can_preorder and not r.written_off_qty %}
+          <form class="row gap-8" hx-post="/sales/orders/{{ o.id }}/preorders/{{ r.id }}/leftover" hx-target="#tab">
+            <select class="input input-s" name="option" aria-label="남는 수량 처리">{% for k, v in leftover_labels.items() %}<option value="{{ k }}"{% if r.leftover_option == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+            <button class="btn btn-secondary btn-s" type="submit">바꾸기</button>
+          </form>
+          {% else %}{{ leftover_labels.get(r.leftover_option, "") }}{% endif %}
+          {% if r.written_off_qty %}<span class="text-sub">손실 {{ r.written_off_qty | num }}매 · {{ r.loss_amount | num }}원</span>{% endif %}
+        {% endif %}</td>
+        <td>{% if can_preorder and not r.matched_at %}<button class="btn btn-secondary btn-s" hx-post="/sales/orders/{{ o.id }}/preorders/{{ r.id }}/cancel" hx-target="#tab" hx-confirm="선발주를 취소할까요?">취소</button>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if o.status == "draft" and can_preorder %}
+  {% if suggestions %}
+  <h3 class="mt-24">제안 (규격·자재 = 확정값 → 요청값, 수량 = 견적 산출 시트 수)</h3>
+  <table class="table">
+    <thead><tr><th>원지·원단</th><th class="num">수량</th><th>근거</th><th></th></tr></thead>
+    <tbody>
+    {% for s in suggestions %}
+      <tr>
+        <td><span class="text-code">{{ s.item.code }}</span> {{ s.item.name }}</td>
+        <td class="num">{{ s.qty | num if s.qty else "직접 입력" }}</td>
+        <td class="text-sub">{{ s.source }} · {{ s.lines | join(", ") }}</td>
+        <td>{% if s.qty %}<form hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab"><input type="hidden" name="item_id" value="{{ s.item.code }}"><input type="hidden" name="qty" value="{{ s.qty }}"><button class="btn btn-primary btn-s" type="submit">이대로 선발주</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {{ errors_notice(errors) }}
+  <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab">
+    <div class="form-grid">{% for f in pre_fields %}{{ field_input(f, {}, errors, options) }}{% endfor %}</div>
+    <button class="btn btn-primary" type="submit">선발주</button>
+  </form>
+  {% elif not preorders %}
+  <p class="text-sub mt-16">선발주가 없어요.</p>
+  {% endif %}
 </section>
 
 {% elif tab == "history" %}

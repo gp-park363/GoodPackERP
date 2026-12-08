@@ -16,7 +16,11 @@ from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
-from app.domain.masterdata.models import Customer, Layout
+from app.domain.masterdata.models import Customer, Item, Layout
+from app.domain.material import permissions as mat_perm
+from app.domain.material import preorder
+from app.domain.material import service as mat
+from app.domain.material.models import Requirement
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
 from app.domain.sales import permissions as perm
@@ -61,7 +65,19 @@ LINE_FIELDS = [
     Field("supply", "구성품 조달", "choice", choices=rules.SUPPLY, help="구성품 라인만"),
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="소부 시작 전까지"),
 ]
-TABS = [("lines", "품목"), ("jobs", "합판"), ("check", "확정 검증"), ("history", "변경 이력")]
+TABS = [
+    ("lines", "품목"),
+    ("jobs", "합판"),
+    ("check", "확정 검증"),
+    ("preorder", "선발주"),
+    ("history", "변경 이력"),
+]
+SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))
+PREORDER_FIELDS = [
+    Field("item_id", "원지·원단", "ref", required=True, ref=SHEET),
+    Field("qty", "수량(매)", "decimal", required=True, help="견적 산출 시트 수 또는 직접"),
+    Field("note", "비고"),
+]
 FLAG_LABELS = {
     "risk": "납기 위험",
     "design": "디자인 대기",
@@ -244,8 +260,17 @@ def _detail(
     elif ctx["tab"] == "jobs":
         ctx["jobs"] = {j.layout_id: j for j in prod.order_jobs(db, o.id)}
         ctx["job_rules"] = job_rules
+    elif ctx["tab"] == "preorder":
+        ctx["preorders"] = [(r, preorder.po_line_of(db, r)) for r in preorder.preorders(db, o.id)]
+        ctx["suggestions"] = preorder.suggest(db, o) if o.status == "draft" else []
+        ctx["pre_fields"] = PREORDER_FIELDS
+        ctx["options"] = field_options(db, PREORDER_FIELDS)
+        ctx["leftover_labels"] = preorder.LEFTOVER
+        ctx["can_preorder"] = auth.can(mat_perm.PREORDER)
     elif ctx["tab"] == "history":
         ctx["logs"] = _history(db, o)
+    if ctx["tab"] in ("lines", "preorder") and o.status == "draft":
+        ctx["customer_stock"] = mat.customer_stock(db, o.customer_id)
     return render(
         templates,
         request,
@@ -285,6 +310,59 @@ def update_order(
         return _detail(request, db, o, auth, errors=e.errors, status_code=422)
     svc.update_order(db, o, values)
     return _detail(request, db, o, auth, toast="저장했어요")
+
+
+# ---------------------------------------------------------------- 원지·원단 선발주 (v1.4 3.10)
+
+
+def _preorder(o: SalesOrder, db: Session, req_id: int) -> Requirement:
+    r = db.get(Requirement, req_id)
+    if r is None or r.order_id != o.id or not r.preorder:
+        raise NotFoundError("선발주를 찾을 수 없어요.")
+    return r
+
+
+@router.post("/{order_id}/preorders")
+def add_preorder(
+    request: Request,
+    order_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, mat_perm.PREORDER)
+    o = _order(db, order_id)
+    try:
+        values = parse_row(db, None, data, PREORDER_FIELDS, partial=False)
+    except FieldErrors as e:
+        return _detail(request, db, o, auth, "preorder", errors=e.errors, status_code=422)
+    preorder.create(db, o, values["item_id"], values["qty"], note=values.get("note"))
+    return _detail(request, db, o, auth, "preorder", toast="선발주 발주서 초안을 만들었어요")
+
+
+@router.post("/{order_id}/preorders/{req_id}/cancel")
+def cancel_preorder(
+    request: Request, order_id: int, req_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, mat_perm.PREORDER)
+    o = _order(db, order_id)
+    preorder.cancel(db, _preorder(o, db, req_id))
+    return _detail(request, db, o, auth, "preorder", toast="선발주를 취소했어요")
+
+
+@router.post("/{order_id}/preorders/{req_id}/leftover")
+def preorder_leftover(
+    request: Request,
+    order_id: int,
+    req_id: int,
+    db: DB,
+    option: str = Form(...),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, mat_perm.PREORDER)
+    o = _order(db, order_id)
+    preorder.decide_leftover(db, _preorder(o, db, req_id), option)
+    return _detail(request, db, o, auth, "preorder", toast="남는 수량 처리를 바꿨어요")
 
 
 @router.post("/{order_id}/lines")

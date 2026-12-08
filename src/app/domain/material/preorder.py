@@ -1,0 +1,289 @@
+"""원지·원단 선발주와 맞춰 보기, 남는 수량 처리 (v1.4 3.10, 2장 결정 34).
+
+가수주(등록 상태 수주)에서 권한자가 원지·원단을 먼저 발주한다.
+합판 구성이 확정되기 전에도 된다.
+    규격·자재 = 확정값(합판 구성 시트 자재) → 없으면 요청값
+                (의뢰 제품의 희망 원지·원단, 품목 기준 원지)
+    수량 = 수주 라인이 고른 견적 수량 구간의 산출 시트 수 → 없으면 직접 입력
+발주 줄에는 "선발주 · 합판 미확정"을 적고, 소요량은 수주에 연결한다 (Job은 비워 둔다).
+들어온 원지는 그 고객 전용 재고가 된다.
+
+수주 확정 때 Job 투입 시트와 맞춰 본다 (production.create_jobs → reconcile):
+    규격·자재 같음, 수량 같거나 많음 → Job에 연결. 남는 수량은 옵션대로
+    수량 부족 → 모자란 만큼 MRP가 재고 충당 → 추가 발주 초안
+    규격·자재 다름 → 발주 초안이면 지우고 MRP가 맞는 자재로 새로.
+                     이미 보냈으면 경고 + 남는 수량 옵션
+남는 수량 옵션 (설정 기본값 + 건별): 고객 재고로 둔다 / 그달 손실로 뺀다.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import audit, clock, setting
+from app.core.errors import BusinessError
+from app.domain.masterdata.models import Item
+from app.domain.material import service as mat
+from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement
+from app.domain.production.models import Job
+from app.domain.sales.models import DesignRequestItem, QuoteTier, SalesOrder
+
+ZERO = Decimal(0)
+SHEET_CATEGORIES = ("P", "S")  # 원지 / 원단
+NOTE = "선발주 · 합판 미확정"
+LEFTOVER = {"stock": "고객 재고", "loss": "손실 처리"}
+
+
+@dataclass
+class Suggestion:
+    item: Item
+    qty: int | None  # 견적 산출 시트 수 (없으면 직접 입력)
+    source: str  # "합판 구성 확정값" / "의뢰 요청값" / "품목 기준 원지"
+    lines: list[str]  # 근거 수주 라인 품목 코드
+
+
+def _requested_sheet(db: Session, item_id: int) -> int | None:
+    return db.scalar(
+        select(DesignRequestItem.req_sheet_item_id)
+        .where(
+            DesignRequestItem.item_id == item_id,
+            DesignRequestItem.req_sheet_item_id.is_not(None),
+        )
+        .order_by(DesignRequestItem.id.desc())
+        .limit(1)
+    )
+
+
+def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
+    """선발주 기본값: 시트 자재별 수량. 같은 합판 구성 라인은 시트를 같이 쓰므로 한 번만 센다."""
+    groups: dict[tuple[str, int], tuple[list[int], int | None, str, list[str]]] = {}
+    for ln in order.lines:
+        if ln.status == "cancelled" or ln.demand_kind != "order":
+            continue
+        lay = ln.layout
+        if lay is not None and lay.status == "confirmed" and lay.sheet_item_id:
+            ids = [i for i in (lay.sheet_item_id, lay.liner_item_id) if i]
+            source = "합판 구성 확정값"
+        else:
+            req = _requested_sheet(db, ln.item_id)
+            base = ln.item.base_sheet_item_id
+            ids = [i for i in (req or base, ln.item.base_liner_item_id) if i]
+            source = "의뢰 요청값" if req else "품목 기준 원지"
+        if not ids:
+            continue
+        tier = db.get(QuoteTier, ln.quote_tier_id) if ln.quote_tier_id else None
+        sheets = tier.sheets if tier and tier.sheets else None
+        key = ("layout", ln.layout_id) if ln.layout_id else ("line", ln.id)
+        if key in groups:
+            old_ids, old_qty, old_src, codes = groups[key]
+            qty = max(q for q in (old_qty, sheets) if q is not None) if old_qty or sheets else None
+            groups[key] = (old_ids, qty, old_src, [*codes, ln.item.code])
+        else:
+            groups[key] = (ids, sheets, source, [ln.item.code])
+    by_item: dict[int, Suggestion] = {}
+    for ids, qty, source, codes in groups.values():
+        for item_id in ids:
+            s = by_item.get(item_id)
+            if s is None:
+                item = db.get(Item, item_id)
+                assert item is not None
+                by_item[item_id] = Suggestion(item, qty, source, list(codes))
+            else:
+                s.qty = (s.qty or 0) + (qty or 0) or None
+                s.lines += codes
+    return sorted(by_item.values(), key=lambda s: s.item.code)
+
+
+def preorders(db: Session, order_id: int) -> list[Requirement]:
+    return list(
+        db.scalars(
+            select(Requirement)
+            .where(Requirement.order_id == order_id, Requirement.preorder)
+            .order_by(Requirement.id)
+        )
+    )
+
+
+def po_line_of(db: Session, req: Requirement) -> PurchaseOrderLine | None:
+    return db.get(PurchaseOrderLine, req.po_line_id) if req.po_line_id else None
+
+
+def create(
+    db: Session,
+    order: SalesOrder,
+    item_id: int,
+    qty: Decimal,
+    need: date | None = None,
+    note: str | None = None,
+) -> Requirement:
+    """가수주에서 원지·원단 선발주 → 발주서 초안 (구매 담당이 확인 후 발주)."""
+    if order.status != "draft":
+        raise BusinessError("선발주는 확정 전(등록 상태) 수주에서만 해요.")
+    item = db.get(Item, item_id)
+    if item is None or item.category not in SHEET_CATEGORIES:
+        raise BusinessError("원지·원단 품목만 선발주할 수 있어요.")
+    if qty <= 0:
+        raise BusinessError("수량은 0보다 커야 해요.")
+    if mat.supplier_price(db, item) is None:
+        raise BusinessError(
+            f"{item.code} 공급 단가가 없어요.", "기준정보 자재 단가에서 공급사를 넣어 주세요."
+        )
+    req = Requirement(
+        order_id=order.id,
+        item_id=item.id,
+        kind="sheet",
+        gross_qty=qty,
+        allocated_qty=ZERO,
+        net_qty=qty,
+        unit_code=item.base_unit,
+        need_date=need or mat.need_date(db, order.due_date),
+        action="purchase",
+        note=f"{NOTE}{f' · {note}' if note else ''}",
+        preorder=True,
+    )
+    db.add(req)
+    db.flush()
+    (po,) = mat.draft_purchase_orders(db, [req])
+    line = po_line_of(db, req)
+    assert line is not None
+    line.preorder_order_id, line.note = order.id, NOTE
+    audit.record(
+        db,
+        "preorder",
+        "sales_order",
+        order.id,
+        summary=f"{order.code} {item.code} {qty:,.0f}{item.base_unit} 선발주 → {po.code}",
+    )
+    return req
+
+
+def _drop_draft_line(db: Session, req: Requirement) -> bool:
+    """발주 초안이면 발주 줄을 지운다 (발주서가 비면 발주서도). 이미 보냈으면 False."""
+    line = po_line_of(db, req)
+    if line is None:
+        return True
+    po = db.get(PurchaseOrder, line.po_id)
+    if po is None or po.status != "draft":
+        return False
+    req.po_line_id = None
+    db.flush()
+    po.lines.remove(line)
+    db.flush()
+    if not po.lines:
+        db.delete(po)
+    return True
+
+
+def cancel(db: Session, req: Requirement) -> None:
+    """선발주 취소: 발주서를 보내기 전에만."""
+    if not req.preorder or req.matched_at is not None:
+        raise BusinessError("맞춰 보기 전 선발주만 취소할 수 있어요.")
+    if not _drop_draft_line(db, req):
+        raise BusinessError("이미 보낸 발주예요. 구매 담당이 공급사와 취소를 정해 주세요.")
+    audit.record(db, "preorder_cancel", "sales_order", req.order_id, summary=req.item.code)
+    db.delete(req)
+    db.flush()
+
+
+def reconcile(
+    db: Session, order: SalesOrder, jobs: Sequence[Job]
+) -> tuple[dict[tuple[int, int], Decimal], list[str]]:
+    """수주 확정: 선발주를 Job 투입 시트와 맞춰 본다. (Job, 품목)별 채운 수량과 안내를 돌려준다."""
+    default = setting.get(db, setting.PREORDER_LEFTOVER)
+    needs: list[tuple[Job, int, Decimal]] = []
+    for job in jobs:
+        for sheet_id in (job.layout.sheet_item_id, job.layout.liner_item_id):
+            if sheet_id:
+                needs.append((job, sheet_id, Decimal(job.input_sheets)))
+    covered: dict[tuple[int, int], Decimal] = {}
+    msgs: list[str] = []
+    for pre in preorders(db, order.id):
+        if pre.matched_at is not None:
+            continue
+        left = pre.gross_qty
+        for job, item_id, need in needs:
+            if item_id != pre.item_id or left <= 0:
+                continue
+            key = (job.id, item_id)
+            take = min(left, need - covered.get(key, ZERO))
+            if take <= 0:
+                continue
+            covered[key] = covered.get(key, ZERO) + take
+            left -= take
+            if pre.job_id is None:
+                pre.job_id = job.id
+                line = po_line_of(db, pre)
+                if line is not None:
+                    line.job_id = job.id
+        used = pre.gross_qty - left
+        code = pre.item.code
+        if used == 0 and _drop_draft_line(db, pre):
+            msgs.append(f"선발주 {code}: 합판 구성 시트 자재와 달라 발주 초안을 지웠어요.")
+            audit.record(db, "preorder_drop", "sales_order", order.id, summary=f"{code} 자재 다름")
+            db.delete(pre)
+            continue
+        pre.matched_at = clock.now()
+        if used == 0:
+            msgs.append(
+                f"선발주 {code}: 합판 구성 시트 자재와 달라요. 이미 보낸 발주라 "
+                f"{pre.gross_qty:,.0f}매를 남는 수량({LEFTOVER[default]})으로 둬요."
+            )
+        elif left > 0:
+            msgs.append(
+                f"선발주 {code}: {used:,.0f}매 Job에 연결, 남는 {left:,.0f}매 → {LEFTOVER[default]}"
+            )
+        else:
+            msgs.append(f"선발주 {code}: {used:,.0f}매 Job에 연결")
+        # 소요량은 Job이 쓰는 만큼으로 줄이고, 남는 수량은 따로 (발주 수량은 그대로)
+        pre.gross_qty = pre.net_qty = used
+        if left > 0:
+            pre.leftover_qty, pre.leftover_option = left, default
+            mat.write_off_leftover(db, pre)
+    for (job_id, item_id), qty in covered.items():
+        need = next(n for j, i, n in needs if j.id == job_id and i == item_id)
+        if qty < need:
+            item = db.get(Item, item_id)
+            assert item is not None
+            msgs.append(
+                f"선발주 {item.code}: {need - qty:,.0f}매 모자라 추가 발주 초안을 만들어요."
+            )
+    if msgs:
+        audit.record(db, "preorder_match", "sales_order", order.id, summary="; ".join(msgs))
+    db.flush()
+    return covered, msgs
+
+
+def decide_leftover(db: Session, req: Requirement, option: str) -> None:
+    """남는 수량 처리를 건별로 바꾼다. 손실로 이미 뺀 수량은 되돌리지 않는다."""
+    if option not in LEFTOVER:
+        raise BusinessError("남는 수량은 고객 재고 또는 손실 처리예요.")
+    if not req.preorder or req.leftover_qty <= 0:
+        raise BusinessError("남는 수량이 없는 선발주예요.")
+    if req.written_off_qty > 0 and option == "stock":
+        raise BusinessError("이미 손실로 처리한 수량이 있어요.")
+    req.leftover_option = option
+    mat.write_off_leftover(db, req)
+    audit.record(
+        db,
+        "leftover",
+        "mrp_requirement",
+        req.id,
+        summary=f"{req.item.code} 남는 {req.leftover_qty:,.0f} → {LEFTOVER[option]}",
+    )
+
+
+def losses(db: Session, month: str) -> list[Requirement]:
+    """그달 선발주 남는 수량 손실 (원가·손익에서 손실로 본다)."""
+    start = date.fromisoformat(f"{month}-01")
+    end = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
+    return list(
+        db.scalars(
+            select(Requirement)
+            .where(Requirement.loss_on >= start, Requirement.loss_on < end)
+            .order_by(Requirement.loss_on, Requirement.id)
+        )
+    )

@@ -110,13 +110,19 @@ def input_qty(db: Session, wo: WorkOrder) -> Decimal:
 # ================================================================ 자재 차감·Lot 추적
 
 
-def consume(db: Session, result: WorkResult, item: Item, qty: Decimal) -> Decimal:
-    """재고 Lot에서 먼저 들어온 순으로 차감하고 사용 Lot을 남긴다. 모자란 수량을 돌려준다."""
+def consume(
+    db: Session, result: WorkResult, item: Item, qty: Decimal, customer_id: int | None = None
+) -> Decimal:
+    """재고 Lot에서 먼저 들어온 순으로 차감하고 사용 Lot을 남긴다. 모자란 수량을 돌려준다.
+    고객 전용 재고(선발주 원지)는 그 고객 Job만 쓰고, 그 고객 재고를 먼저 쓴다 (v1.4 3.10)."""
     left = Decimal(qty)
+    mine = StockLot.customer_id.is_(None)
+    if customer_id is not None:
+        mine = mine | (StockLot.customer_id == customer_id)
     for lot in db.scalars(
         select(StockLot)
-        .where(StockLot.item_id == item.id, StockLot.qty > 0)
-        .order_by(StockLot.received_on.nulls_last(), StockLot.id)
+        .where(StockLot.item_id == item.id, StockLot.qty > 0, mine)
+        .order_by(StockLot.customer_id.is_(None), StockLot.received_on.nulls_last(), StockLot.id)
     ):
         if left <= 0:
             break
@@ -133,6 +139,12 @@ def consume(db: Session, result: WorkResult, item: Item, qty: Decimal) -> Decima
     return max(left, ZERO)
 
 
+def _customer_of(db: Session, result: WorkResult) -> int | None:
+    wo = db.get(WorkOrder, result.work_order_id)
+    job = db.get(Job, wo.job_id) if wo else None
+    return job.order.customer_id if job else None
+
+
 def _consume_all(
     db: Session, result: WorkResult, needs: Mapping[int, Decimal], warnings: list[str]
 ) -> None:
@@ -141,7 +153,7 @@ def _consume_all(
             continue
         item = db.get(Item, item_id)
         assert item is not None
-        short = consume(db, result, item, qty)
+        short = consume(db, result, item, qty, _customer_of(db, result))
         if short > 0:
             warnings.append(f"{item.name} 재고 부족 {short:,.0f}{item.base_unit} (차감 못 함)")
 

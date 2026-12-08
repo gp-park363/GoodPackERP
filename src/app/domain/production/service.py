@@ -10,10 +10,12 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import audit, clock, numbering
+from app.core import audit, clock, notify, numbering
+from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Layout, RoutingLine
+from app.domain.material import preorder
 from app.domain.material import service as material
 from app.domain.mes import service as mes
 from app.domain.production import die, planning
@@ -97,10 +99,28 @@ def create_jobs(db: Session, order: SalesOrder, chk: sales.OrderCheck) -> list[J
             summary=f"{job.code} 투입 {job.input_sheets}매, 준비 작업 {len(job.prep_tasks)}건",
         )
         jobs.append(job)
-    material.plan_materials(db, order, jobs)
+    covered, msgs = preorder.reconcile(db, order, jobs)  # 선발주 맞춰 보기 (v1.4 3.10)
+    material.plan_materials(db, order, jobs, covered)
+    if msgs:
+        _notify_buyers(db, order, msgs)
     for job in jobs:
         material.refresh_job_dates(db, job)
     return jobs
+
+
+def _notify_buyers(db: Session, order: SalesOrder, msgs: list[str]) -> None:
+    ids = users_with_permission(db, "purchase.order.edit")
+    if ids:
+        notify.notify(
+            db,
+            "po.preorder_match",
+            f"선발주 맞춰 보기 {order.code}",
+            body="\n".join(msgs),
+            link=f"/sales/orders/{order.id}?tab=preorder",
+            entity="sales_order",
+            entity_id=order.id,
+            user_ids=ids,
+        )
 
 
 def layout_reused(db: Session, lay: Layout, lines: list[SalesOrderLine]) -> str | None:

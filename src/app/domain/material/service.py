@@ -57,6 +57,29 @@ def on_hand(db: Session, item_id: int) -> Decimal:
     return db.scalar(select(func.sum(StockLot.qty)).where(StockLot.item_id == item_id)) or ZERO
 
 
+def _lots_by_customer(db: Session, item_id: int) -> dict[int | None, Decimal]:
+    rows = db.execute(
+        select(StockLot.customer_id, func.sum(StockLot.qty))
+        .where(StockLot.item_id == item_id)
+        .group_by(StockLot.customer_id)
+    )
+    return {c: q or ZERO for c, q in rows}
+
+
+def _alloc_by_customer(db: Session, item_id: int) -> dict[int, Decimal]:
+    rows = db.execute(
+        select(SalesOrder.customer_id, func.sum(Requirement.allocated_qty))
+        .join(SalesOrder, Requirement.order_id == SalesOrder.id)
+        .outerjoin(Job, Requirement.job_id == Job.id)
+        .where(
+            Requirement.item_id == item_id,
+            (Job.status.notin_(JOB_ENDED)) | (Requirement.job_id.is_(None)),
+        )
+        .group_by(SalesOrder.customer_id)
+    )
+    return {c: q or ZERO for c, q in rows}
+
+
 def allocated(db: Session, item_id: int) -> Decimal:
     """다른 Job이 이미 재고로 충당한 수량 (아직 투입 전)."""
     return (
@@ -72,8 +95,35 @@ def allocated(db: Session, item_id: int) -> Decimal:
     )
 
 
-def available(db: Session, item_id: int) -> Decimal:
-    return max(on_hand(db, item_id) - allocated(db, item_id), ZERO)
+def available(db: Session, item_id: int, customer_id: int | None = None) -> Decimal:
+    """가용 재고. 고객 전용 재고(선발주 남은 원지)는 그 고객만 쓴다 (v1.4 3.10).
+    다른 고객의 충당은 그 고객 전용 재고를 먼저 쓰고 모자란 만큼 일반 재고를 쓴 것으로 본다."""
+    lots = _lots_by_customer(db, item_id)
+    allocs = _alloc_by_customer(db, item_id)
+    general = lots.get(None, ZERO)
+    for c, a in allocs.items():
+        if c != customer_id:
+            general -= max(a - lots.get(c, ZERO), ZERO)
+    own = lots.get(customer_id, ZERO) if customer_id is not None else ZERO
+    mine = allocs.get(customer_id, ZERO) if customer_id is not None else ZERO
+    return max(own + max(general, ZERO) - mine, ZERO)
+
+
+def customer_stock(db: Session, customer_id: int) -> list[tuple[Item, Decimal]]:
+    """고객 전용 재고 중 아직 그 고객 수주가 충당하지 않은 수량 ("사용 가능한 재고 N매")."""
+    out = []
+    for item_id in db.scalars(
+        select(StockLot.item_id)
+        .where(StockLot.customer_id == customer_id, StockLot.qty > 0)
+        .distinct()
+    ):
+        own = _lots_by_customer(db, item_id).get(customer_id, ZERO)
+        free = own - _alloc_by_customer(db, item_id).get(customer_id, ZERO)
+        if free > 0:
+            item = db.get(Item, item_id)
+            assert item is not None
+            out.append((item, free))
+    return sorted(out, key=lambda r: r[0].code)
 
 
 def supplier_price(db: Session, item: Item) -> tuple[int, Decimal] | None:
@@ -108,7 +158,11 @@ def _req(
     action: str | None = None,
     note: str | None = None,
 ) -> Requirement:
-    alloc = ZERO if action in ("same_sheet", "make") else min(gross, available(db, item.id))
+    alloc = (
+        ZERO
+        if action in ("same_sheet", "make")
+        else min(gross, available(db, item.id, order.customer_id))
+    )
     net = gross - alloc
     # 판재도 수주별 소요: 재고 먼저 충당하고 모자란 만큼만 발주 (v1.4 3.10)
     if action is None and net <= 0:
@@ -218,8 +272,15 @@ def replan_plates(db: Session, job: Job) -> list[str]:
     return msgs
 
 
-def plan_materials(db: Session, order: SalesOrder, jobs: Sequence[Job]) -> list[Requirement]:
-    """수주 확정 시 소요량 계산 → 재고 충당 → 공급사별 발주서 초안."""
+def plan_materials(
+    db: Session,
+    order: SalesOrder,
+    jobs: Sequence[Job],
+    covered: Mapping[tuple[int, int], Decimal] | None = None,
+) -> list[Requirement]:
+    """수주 확정 시 소요량 계산 → 재고 충당 → 공급사별 발주서 초안.
+    covered: 선발주로 이미 채운 (Job, 품목) 수량 (v1.4 3.10). 모자란 만큼만 새로 잡는다."""
+    covered = covered or {}
 
     def _need_date(due: date | None) -> date | None:
         return need_date(db, due)
@@ -233,7 +294,9 @@ def plan_materials(db: Session, order: SalesOrder, jobs: Sequence[Job]) -> list[
             if sheet_id:
                 sheet = db.get(Item, sheet_id)
                 assert sheet is not None
-                reqs.append(_req(db, order, job, sheet, "sheet", Decimal(job.input_sheets), need))
+                gross = Decimal(job.input_sheets) - covered.get((job.id, sheet_id), ZERO)
+                if gross > 0:
+                    reqs.append(_req(db, order, job, sheet, "sheet", gross, need))
         # 판재 = 계획 판 수 × 판 종류별 판재 (v1.4 3.10)
         reqs += plate_requirements(db, order, job, job.plates, need)
         # 부속품(패드 등, 수주 수량 기준): 구성품에서. 잉크·접착제 등 공정 원료는
@@ -712,7 +775,17 @@ def receive(
         supplier_lot=delivery.supplier_lot,
         unit_cost=line.unit_price,  # 기준 단위당 발주 단가
     )
+    pre = None
+    if line.preorder_order_id is not None:  # 선발주 원지 = 그 고객 전용 재고 (v1.4 3.10)
+        order = db.get(SalesOrder, line.preorder_order_id)
+        lot.customer_id = order.customer_id if order else None
+        pre = db.scalar(
+            select(Requirement).where(Requirement.po_line_id == line.id, Requirement.preorder)
+        )
     db.add(lot)
+    db.flush()
+    if pre is not None:
+        write_off_leftover(db, pre)
     got = sum((d.received_qty or ZERO) for d in line.deliveries)
     line.status = "done" if got >= line.qty else "partial"
     if all(ln.status in ("done", "cancelled", "rejected") for ln in po.lines):
@@ -727,6 +800,48 @@ def receive(
     )
     refresh_jobs_for(db, [line])
     return lot
+
+
+def write_off_leftover(db: Session, req: Requirement) -> Decimal:
+    """선발주 남는 수량을 손실로 처리하기로 했으면, 들어온 고객 재고에서 그만큼 빼고
+    손실 금액을 남긴다.
+    아직 안 들어왔으면 입고될 때 마저 뺀다. 뺀 수량을 돌려준다."""
+    if req.leftover_option != "loss":
+        return ZERO
+    todo = req.leftover_qty - req.written_off_qty
+    line = db.get(PurchaseOrderLine, req.po_line_id) if req.po_line_id else None
+    if todo <= 0 or line is None:
+        return ZERO
+    order = db.get(SalesOrder, req.order_id)
+    assert order is not None
+    taken = ZERO
+    for lot in db.scalars(
+        select(StockLot)
+        .join(Delivery, StockLot.delivery_id == Delivery.id)
+        .where(
+            Delivery.line_id == line.id,
+            StockLot.customer_id == order.customer_id,
+            StockLot.qty > 0,
+        )
+        .order_by(StockLot.id.desc())
+    ):
+        take = min(lot.qty, todo - taken)
+        if take <= 0:
+            break
+        lot.qty -= take
+        taken += take
+        req.loss_amount += (take * (lot.unit_cost or line.unit_price)).quantize(Decimal(1))
+    if taken:
+        req.written_off_qty += taken
+        req.loss_on = clock.today()
+        audit.record(
+            db,
+            "write_off",
+            "mrp_requirement",
+            req.id,
+            summary=f"선발주 남는 {line.item.code} {taken:,.0f} 손실 처리",
+        )
+    return taken
 
 
 # ================================================================ 편성 가능일 (14.4)
