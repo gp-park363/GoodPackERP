@@ -132,7 +132,7 @@ def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
 
 
 def test_stopped_request_die_cost_decision(demo: Session) -> None:
-    boss = create_user(demo, "boss-t", "팀장", "test-password-1", roles=("management",))
+    boss = create_user(demo, "boss-t", "팀장", "test-password-1", roles=("sales", "sales_lead"))
     req = _accepted_request(demo)
     lay = rq.create_layout(demo, req)
     md.confirm_layout(demo, lay)

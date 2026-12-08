@@ -21,6 +21,7 @@ from app.domain.material import permissions as mat_perm
 from app.domain.material import preorder
 from app.domain.material import service as mat
 from app.domain.material.models import Requirement
+from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
 from app.domain.sales import permissions as perm
@@ -267,6 +268,7 @@ def _detail(
         ctx["options"] = field_options(db, PREORDER_FIELDS)
         ctx["leftover_labels"] = preorder.LEFTOVER
         ctx["can_preorder"] = auth.can(mat_perm.PREORDER)
+        ctx["can_leftover"] = auth.can(prod_perm.COST_DECIDE)
     elif ctx["tab"] == "history":
         ctx["logs"] = _history(db, o)
     if ctx["tab"] in ("lines", "preorder") and o.status == "draft":
@@ -359,7 +361,7 @@ def preorder_leftover(
     option: str = Form(...),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, mat_perm.PREORDER)
+    require_perm(auth, prod_perm.COST_DECIDE)
     o = _order(db, order_id)
     preorder.decide_leftover(db, _preorder(o, db, req_id), option)
     return _detail(request, db, o, auth, "preorder", toast="남는 수량 처리를 바꿨어요")

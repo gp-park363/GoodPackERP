@@ -214,7 +214,7 @@
         <td>{% if r.matched_at %}{% if r.job_id %}연결 {{ r.gross_qty | num }}매{% else %}<span class="text-sub">연결 없음</span>{% endif %}{% else %}<span class="chip chip-orange">합판 미확정</span>{% endif %}</td>
         <td class="num">{{ r.leftover_qty | num if r.leftover_qty else "" }}</td>
         <td>{% if r.leftover_qty %}
-          {% if can_preorder and not r.written_off_qty %}
+          {% if can_leftover and not r.written_off_qty %}
           <form class="row gap-8" hx-post="/sales/orders/{{ o.id }}/preorders/{{ r.id }}/leftover" hx-target="#tab">
             <select class="input input-s" name="option" aria-label="남는 수량 처리">{% for k, v in leftover_labels.items() %}<option value="{{ k }}"{% if r.leftover_option == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
             <button class="btn btn-secondary btn-s" type="submit">바꾸기</button>

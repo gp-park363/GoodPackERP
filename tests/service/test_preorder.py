@@ -1,5 +1,6 @@
 """v1.4 7단계: 원지·원단 선발주, 수주 확정 때 맞춰 보기, 남는 수량 처리, 고객 전용 재고 (3.10)."""
 
+from collections.abc import Callable
 from decimal import Decimal as D
 
 import pytest
@@ -9,6 +10,8 @@ from sqlalchemy.orm import Session
 
 import app.core.models  # noqa: F401
 from app.core import clock, setting
+from app.core.auth.models import AppUser
+from app.core.db import get_db
 from app.core.errors import BusinessError
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Item, MaterialPrice
@@ -19,6 +22,8 @@ from app.domain.production.models import Job
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import Design, SalesOrder
+from app.web.erp.main import app as erp_app
+from tests.service.test_auth import csrf_of, login
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
 pytestmark = pytest.mark.db
@@ -213,3 +218,37 @@ def test_web_preorder_tab(client: TestClient, db: Session) -> None:  # noqa: F81
     (req,) = preorder.preorders(db, o.id)
     _receive(db, req)
     assert "사용 가능한 재고" in ok(client, f"/sales/orders/{o.id}")
+
+
+def test_web_leftover_needs_cost_decide(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    """개정안 3.13: 선발주 = 영업, 남는 수량 처리 결정 = 영업 팀장급·재무."""
+    assert seed_sales_demo(db)
+    o = _order(db)
+    req = preorder.create(db, o, _item(db, PAPER).id, D(1500))
+    _confirm(db, o)
+    assert req.leftover_qty > 0
+    url = f"/sales/orders/{o.id}/preorders/{req.id}/leftover"
+
+    def as_user(roles: tuple[str, ...]) -> None:
+        client.cookies.clear()
+        client.headers.pop("X-CSRF-Token", None)
+        override = erp_app.dependency_overrides.pop(get_db)  # 로그인은 커밋된 사용자로
+        try:
+            login(client, make_user(roles=roles))
+            client.headers["X-CSRF-Token"] = csrf_of(client.get("/").text)
+        finally:
+            erp_app.dependency_overrides[get_db] = override
+
+    as_user(("sales",))
+    assert url not in ok(client, f"/sales/orders/{o.id}?tab=preorder")
+    r = client.post(url, data={"option": "loss"}, headers={"HX-Request": "true"})
+    assert r.status_code == 403 and req.leftover_option == "stock"
+
+    as_user(("sales", "sales_lead"))
+    assert url in ok(client, f"/sales/orders/{o.id}?tab=preorder")
+    r = client.post(url, data={"option": "loss"}, headers={"HX-Request": "true"})
+    assert r.status_code == 200 and req.leftover_option == "loss"

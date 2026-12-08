@@ -7,9 +7,7 @@ G = "구매"
 VIEW = define("purchase.view", "발주·입고 조회", G)
 ORDER_EDIT = define("purchase.order.edit", "발주서 작성·발주·대리 입력·조정 승인", G)
 RECEIVE = define("purchase.receive", "입고 처리", G)
-PREORDER = define(
-    "purchase.preorder", "원지·원단 선발주 (가수주, 합판 미확정 가능)·남는 수량 처리", G
-)
+PREORDER = define("purchase.preorder", "원지·원단 선발주 (가수주, 합판 미확정 가능, 영업)", G)
 
 P = "포털"
 PORTAL_PO_VIEW = define("portal.po.view", "포털: 발주 조회", P)
