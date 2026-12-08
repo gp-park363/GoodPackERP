@@ -157,9 +157,12 @@ class StockLot(IdMixin, AuditMixin, Base):
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customer.id"), index=True)
     # 기준 단위당 단가: 입고 = 발주 단가, 완제품·구성품 = 원가 확정 때 (M6). 비면 계산값
     unit_cost: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)
+    # 외주처에 있는 완제품 (싸바리 외주 입고 Split 등). 비면 사내. 직납은 그 외주처만 출하한다
+    holder_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"), index=True)
 
     item: Mapped[Item] = relationship(lazy="joined")
     location: Mapped[Location | None] = relationship(lazy="joined")
+    holder_partner: Mapped[Partner | None] = relationship(lazy="joined")
 
 
 class Requirement(IdMixin, AuditMixin, Base):

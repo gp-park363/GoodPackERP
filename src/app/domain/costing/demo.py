@@ -93,7 +93,7 @@ def finish_job(db: Session, job: Job) -> None:
     for wo in list(job.work_orders):
         if wo.piece_lot_id is not None or wo.status == "done":
             continue
-        if wo.process_code == "OP06":
+        if mes.is_split(wo):
             break
         if wo.is_outsourced:
             _outsource_step(db, wo, first=first_out)
@@ -110,11 +110,20 @@ def finish_job(db: Session, job: Job) -> None:
             db, wo, ME, input_qty=qty, good_qty=qty - loss, defect_qty=loss,
             defect_reason="print" if loss else None,
         )  # fmt: skip
+    swo = mes.split_wo(job)
+    who = ME
+    if swo is not None and swo.is_outsourced:  # 싸바리: 외주 입고 때 외주사가 Split
+        who = mes.Actor(user_id=None, partner_id=swo.partner_id, method="portal")
+        mv = mes.open_move(db, job, None) or mes.ship(db, swo, ME)
+        mes.receive_move(db, mv, who, mv.qty, None)
     sheets = job.wip_qty or ZERO
     rows = {ji.item_id: (sheets * ji.up, ZERO) for ji in job.items}
-    pieces = mes.split(db, job, ME, input_sheets=sheets, done_sheets=sheets, rows=rows)
+    pieces = mes.split(db, job, who, input_sheets=sheets, done_sheets=sheets, rows=rows)
     for p in pieces:
         for wo in [w for w in job.work_orders if w.piece_lot_id == p.id]:
+            if p.holder_partner_id is not None and not wo.is_outsourced:  # 사내 반입
+                mv = mes.ship(db, wo, who)
+                mes.receive_move(db, mv, ME, mv.qty, None)
             qty = mes.input_qty(db, wo)
             limit = mes.startable_qty(db, wo)
             if limit is not None:

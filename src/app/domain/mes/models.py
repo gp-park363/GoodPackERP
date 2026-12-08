@@ -39,6 +39,7 @@ class PieceLot(IdMixin, AuditMixin, VersionMixin, Base):
     holder_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))  # None = 사내
 
     item: Mapped[Item] = relationship(lazy="joined")
+    holder_partner: Mapped[Partner | None] = relationship(lazy="joined")
 
 
 class WorkResult(IdMixin, AuditMixin, Base):

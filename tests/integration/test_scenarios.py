@@ -14,16 +14,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import clock
-from app.core.errors import BusinessError
+from app.core.errors import BusinessError, NotFoundError
 from app.core.notify import Notification
 from app.domain.costing import service as costing
 from app.domain.costing.demo import _receive_materials, finish_job
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Asset, Equipment, Item, Layout, MaterialPrice
+from app.domain.masterdata.models import Asset, Equipment, Item, Layout, MaterialPrice, ProcessRate
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
 from app.domain.mes import service as mes
-from app.domain.mes.models import LotUsage, PieceLot
+from app.domain.mes.models import LotMove, LotUsage, PieceLot
 from app.domain.production import planning
 from app.domain.production import service as prod
 from app.domain.production.models import PrintPlan, WorkOrder
@@ -634,8 +634,89 @@ def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
 # ---- 범위 밖 (보완 단계로 미룬 기능): 결과표에 사유를 남긴다
 
 
-@pytest.mark.skip(reason="#15 싸바리 외주 직납: 외주사 포털 Split·직납 인수 증빙은 보완 단계")
-def test_s15_sabari_direct_delivery() -> None: ...
+# ---- 15. 싸바리 외주 직납 (외주사 포털 Split, 직납 인수 증빙)
+
+SABARI: list[b.Step] = [("OP00", None, None), ("OP01", None, None), ("OP09", None, "V0005")]
+
+
+def _sabari(w: b.World, name: str, steps: list[b.Step]) -> tuple[Item, Layout]:
+    box = b.product(w, name, steps=steps, sheet_item=w.paper, structure="SB", blank=(300, 350))
+    box.production_type, box.board_spec = "sabari", "그레이보드 2mm"
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 4)], sheet_item=w.paper)
+    b.design(w, box)
+    return box, lay
+
+
+def test_s15_sabari_direct_delivery(db: Session) -> None:
+    w = b.world(db)
+    sab = w.partner("V0005")
+    db.add(ProcessRate(process_code="OP09", partner_id=sab.id, unit_code="SHT", base_fee=D(0),
+                       unit_price=D(300), min_charge=D(0)))  # fmt: skip
+    box, lay = _sabari(w, "15-싸바리박스 (직납)", SABARI)
+    o = b.order(w, [(box, 1000, 2500)], layout_of={box.id: lay})
+    (job,) = b.jobs_of(w, o)
+    swo = mes.split_wo(job)
+    assert swo is not None and swo.process_code == "OP09" and swo.is_outsourced
+    os = mes.os_of(db, swo)
+    assert os is not None and os.partner_id == sab.id
+    them = mes.Actor(user_id=None, partner_id=sab.id, method="portal")
+    with pytest.raises(BusinessError, match="Split"):  # 싸바리 입고는 실적이 아니라 Split
+        mes.record_result(db, swo, them, input_qty=D(10), good_qty=D(10))
+
+    # 소부 → 인쇄 (사내) → 사급 출고 → 외주사 수령 → 포털 Split (품목별 양품 확정)
+    finish_job(db, job)
+    res = mes.result_of(db, swo)
+    assert res is not None and res.partner_id == sab.id and not res.is_proxy
+    assert os.status == "done" and job.status == "split" and job.wip_partner_id is None
+    p = _piece(db, job, box)
+    assert p.holder_partner_id == sab.id and p.status == "stocked"  # Split 후 공정 없음
+    lot = db.scalar(select(StockLot).where(StockLot.lot_no == p.code))
+    assert lot is not None and lot.holder_partner_id == sab.id and lot.qty == p.qty
+    assert mes.os_stage(db, os) == "deliver"
+    assert os in mes.portal_os_today(db, sab.id).to_ship
+
+    # 사내 출하는 외주처 재고를 쓰지 않는다 → 직납만
+    with pytest.raises(BusinessError, match="모자라요"):
+        shipping.create_shipment(db, o, {o.lines[0].id: D(100)})
+    with pytest.raises(NotFoundError):  # 다른 외주사는 못 본다
+        shipping.direct_ship(db, w.partner("V0001").id, lot, D(100))
+    sh = shipping.direct_ship(db, sab.id, lot, D(1000))
+    assert sh.direct_partner_id == sab.id and sh.status == "draft"
+    assert all(pk.loaded_at for sl in sh.lines for pk in sl.picks)
+    assert shipping.direct_drafts(db, sab.id, [o.lines[0].id]) == [sh]
+    with pytest.raises(BusinessError, match="인수 증빙"):  # 증빙 없이 사내에서 확정 불가
+        shipping.confirm(db, sh, None)
+    with pytest.raises(BusinessError, match="인수자"):
+        shipping.confirm_direct(db, sh, sab.id, None, receiver_name=" ")
+
+    # 인수 증빙 → 출하 확정 = 매출, 거래명세서, 출하 담당 알림
+    before = _notes(db, "shipment.direct")
+    shipping.confirm_direct(db, sh, sab.id, None, receiver_name="고객 물류 김OO")
+    assert sh.status == "confirmed" and sh.receiver_name == "고객 물류 김OO"
+    assert o.lines[0].status == "shipped" and lot.qty == p.qty - 1000
+    assert sh.lines[0].amount == 1000 * 2500 and (sh.lines[0].cost_amount or 0) > 0
+    assert _notes(db, "shipment.direct") > before  # 출하 권한자마다
+    cost = costing.job_cost(db, job)
+    assert cost.element_total("outsource") > 0  # 싸바리 외주비 (Split 전 Job 원가)
+
+
+def test_s15_sabari_then_inhouse_packing(db: Session) -> None:
+    """표준 라우팅(… → OP09 → OP08): 외주처 Split 뒤 개체 Lot을 사내로 보내 포장한다."""
+    w = b.world(db)
+    sab = w.partner("V0005")
+    box, lay = _sabari(w, "15-싸바리박스 (사내 포장)", [*SABARI, ("OP08", None, None)])
+    o = b.order(w, [(box, 800, 2500)], layout_of={box.id: lay})
+    (job,) = b.jobs_of(w, o)
+    finish_job(db, job)
+    p = _piece(db, job, box)
+    back = db.scalar(select(LotMove).where(LotMove.piece_lot_id == p.id))
+    assert back is not None and back.from_partner_id == sab.id and back.to_kind == "inhouse"
+    assert back.status == "received" and p.holder_partner_id is None
+    pack = next(wo for wo in job.work_orders if wo.piece_lot_id == p.id)
+    assert pack.process_code == "OP08" and pack.status == "done"
+    lot = db.scalar(select(StockLot).where(StockLot.lot_no == p.code))
+    assert lot is not None and lot.holder_partner_id is None  # 사내 재고 → 일반 출하
 
 
 @pytest.mark.skip(reason="#16 공급사 → 외주 인쇄소 직납: 자재 납품처=외주처 지정은 보완 단계")

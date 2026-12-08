@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}{% if job.status == "split" %}<span class="chip chip-green">Split 완료</span>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">탈지(OP06)에서 Job Lot(시트)을 품목별 개체 Lot(EA)으로 나눠요. 예상 개체 수 = 완료 시트 × UP. 양품+불량이 예상과 다르면 차이 사유를 넣어요 (8장).</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">탈지(OP06) 또는 싸바리(OP09) 외주 입고에서 Job Lot(시트)을 품목별 개체 Lot(EA)으로 나눠요. 예상 개체 수 = 완료 시트 × UP. 양품+불량이 예상과 다르면 차이 사유를 넣어요 (8장).</p>{% endblock %}
 {% block content %}
 {% if pieces %}
 <section class="card">
@@ -11,7 +11,7 @@
     {% for p in pieces %}
       <tr><td class="text-code">{{ p.code }}</td><td>{{ p.item.name }}</td><td class="num">{{ p.up }}</td><td class="num">{{ p.expected_qty | int | num }}</td><td class="num">{{ p.good_qty | int | num }}</td><td class="num">{{ p.defect_qty | int | num }}</td>
         <td>{{ rules.PIECE_STATUS[p.status] }}</td>
-        <td>{% set nxt = job.work_orders | selectattr("piece_lot_id", "equalto", p.id) | selectattr("status", "equalto", "waiting") | first %}{% if nxt %}<a href="/mes/wo/{{ nxt.id }}">{{ nxt.process.name }}</a>{% elif p.status == "stocked" %}재고 입고{% endif %}</td></tr>
+        <td>{% set nxt = job.work_orders | selectattr("piece_lot_id", "equalto", p.id) | selectattr("status", "equalto", "waiting") | first %}{% if nxt %}<a href="/mes/wo/{{ nxt.id }}">{{ nxt.process.name }}</a>{% elif p.status == "stocked" %}재고 입고{% endif %}{% if p.holder_partner %} · {{ p.holder_partner.name }} 보관{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -40,6 +40,7 @@
     {% endblock %}
     </div>
     <label class="field"><span class="field-label">차이 사유 (양품+불량 ≠ 예상일 때)</span><input class="input" name="diff_reason"></label>
+    {% if outsourced %}<input type="hidden" name="proxy" value="1"><p class="text-sub">{{ split_wo.process.name }} Split은 {{ split_wo.partner.name if split_wo.partner else "외주사" }}가 포털에서 넣어요. 여기서 넣으면 대리 입력으로 남아요.</p>{% endif %}
     <div><button class="btn btn-primary btn-l" type="submit">Split 확정</button></div>
   </form>
 </section>

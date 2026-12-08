@@ -13,7 +13,7 @@ from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
-from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Customer, Item
+from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Customer, Item, Partner
 from app.domain.material.models import StockLot
 
 SHIPMENT_STATUSES = ("draft", "confirmed", "cancelled")
@@ -35,8 +35,13 @@ class Shipment(IdMixin, AuditMixin, VersionMixin, Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     note: Mapped[str | None] = mapped_column(Text)
+    # 외주처 → 고객 직납 (16.1 ③, 18장): 외주사가 포털에서 인수 증빙을 올리면 확정
+    direct_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"), index=True)
+    receiver_name: Mapped[str | None] = mapped_column(Text)  # 인수자 (서명 대신 성명)
+    proof_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))  # 인수 사진
 
     customer: Mapped[Customer] = relationship(lazy="joined")
+    direct_partner: Mapped[Partner | None] = relationship(lazy="joined")
     lines: Mapped[list[ShipmentLine]] = relationship(
         lazy="selectin", cascade="all, delete-orphan", order_by="ShipmentLine.seq"
     )

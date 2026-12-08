@@ -95,7 +95,7 @@ def mes_home(
     require_perm(auth, prod_perm.JOB_VIEW)
     if code:
         wo = mes.wo_by_code(db, code)
-        if wo.process_code == rules.SPLIT and wo.piece_lot_id is None:
+        if mes.is_split(wo):
             return RedirectResponse(f"/mes/split/{wo.job_id}", status_code=303)
         return RedirectResponse(f"/mes/wo/{wo.id}", status_code=303)
     return render(
@@ -106,7 +106,7 @@ def mes_home(
             "page_title": "공정 실적",
             "ready": ready_work(db),
             "rules": rules,
-            "SPLIT": rules.SPLIT,
+            "is_split": mes.is_split,
             "holder": lambda w: mes.holder(db, w),
         },
     )
@@ -149,7 +149,7 @@ def _wo_page(
             "mat_rules": mat_rules,
             "can_edit": auth.can(perm.RESULT_EDIT),
             "can_proxy": auth.can(perm.OS_EDIT),
-            "SPLIT": rules.SPLIT,
+            "is_split": mes.is_split,
         },
         status_code=status_code,
     )
@@ -187,7 +187,7 @@ def wo_result(
     nxt = mes.next_wo(db, wo)
     msg = "result_warn" if warnings else "result"
     if nxt is not None and not nxt.is_outsourced and mes.holder(db, nxt) is None:
-        if nxt.process_code == rules.SPLIT and nxt.piece_lot_id is None:
+        if mes.is_split(nxt):
             return flash_redirect(f"/mes/split/{wo.job_id}", msg)
         return flash_redirect(f"/mes/wo/{nxt.id}", msg)
     return flash_redirect("/mes", msg)
@@ -211,6 +211,8 @@ def split_page(
     wip = job.wip_qty or Decimal(0)
     done_sheets = _dec(done, "완료 시트", required=False) if done else wip
     pieces = list(db.scalars(select(PieceLot).where(PieceLot.job_id == job.id)))
+    swo = mes.split_wo(job)
+    outsourced = swo is not None and swo.is_outsourced
     return render(
         templates,
         request,
@@ -222,15 +224,10 @@ def split_page(
             "done_sheets": done_sheets,
             "rows": mes.split_preview(db, job, done_sheets),
             "pieces": pieces,
-            "split_wo": next(
-                (
-                    w
-                    for w in job.work_orders
-                    if w.process_code == rules.SPLIT and not w.piece_lot_id
-                ),
-                None,
-            ),
-            "can_edit": auth.can(perm.RESULT_EDIT),
+            "split_wo": swo,
+            # 외주처 Split(싸바리)은 외주사가 포털에서. 사내는 외주 담당의 대리 입력만
+            "can_edit": auth.can(perm.OS_EDIT if outsourced else perm.RESULT_EDIT),
+            "outsourced": outsourced,
             "rules": rules,
         },
         block="rows" if request.headers.get("HX-Target") == "split-rows" else "content",
@@ -244,10 +241,11 @@ def split(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.RESULT_EDIT)
     job = db.get(Job, job_id)
     if job is None:
         raise NotFoundError("Job을 찾을 수 없어요.")
+    swo = mes.split_wo(job)
+    require_perm(auth, perm.OS_EDIT if swo is not None and swo.is_outsourced else perm.RESULT_EDIT)
     rows = {
         ji.item_id: (
             _dec(data.get(f"good-{ji.item_id}"), f"{ji.item.name} 양품"),
@@ -258,7 +256,7 @@ def split(
     mes.split(
         db,
         job,
-        _actor(auth),
+        _actor(auth, data),
         input_sheets=_dec(data.get("input_sheets"), "투입 시트"),
         done_sheets=_dec(data.get("done_sheets"), "완료 시트"),
         rows=rows,

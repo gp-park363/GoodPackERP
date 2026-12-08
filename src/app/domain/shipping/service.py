@@ -14,7 +14,8 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core import audit, clock, numbering
+from app.core import audit, clock, notify, numbering
+from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
 from app.domain.costing import service as costing
@@ -59,14 +60,27 @@ def _picked_draft(db: Session, lot_id: int, exclude: int | None = None) -> Decim
     return db.scalar(stmt) or ZERO
 
 
+def free_qty(db: Session, lot: StockLot) -> Decimal:
+    """Lot에서 아직 출하 지시가 잡지 않은 수량."""
+    return lot.qty - _picked_draft(db, lot.id)
+
+
 def free_lots(
-    db: Session, item_id: int, exclude: int | None = None
+    db: Session, item_id: int, exclude: int | None = None, partner_id: int | None = None
 ) -> list[tuple[StockLot, Decimal]]:
-    """출하에 쓸 수 있는 Lot과 남은 수량 (다른 출하 지시가 잡은 수량 제외), 먼저 만든 순."""
+    """출하에 쓸 수 있는 Lot과 남은 수량 (다른 출하 지시가 잡은 수량 제외), 먼저 만든 순.
+
+    partner_id가 없으면 사내 재고만, 있으면 그 외주처에 있는 재고만 (고객 직납, 16.1 ③).
+    """
+    where = (
+        StockLot.holder_partner_id.is_(None)
+        if partner_id is None
+        else StockLot.holder_partner_id == partner_id
+    )
     out = []
     for lot in db.scalars(
         select(StockLot)
-        .where(StockLot.item_id == item_id, StockLot.qty > 0)
+        .where(StockLot.item_id == item_id, StockLot.qty > 0, where)
         .order_by(StockLot.received_on.nulls_last(), StockLot.id)
     ):
         free = lot.qty - _picked_draft(db, lot.id, exclude)
@@ -132,8 +146,11 @@ def create_shipment(
     ship_to: str | None = None,
     vehicle: str | None = None,
     note: str | None = None,
+    partner_id: int | None = None,
 ) -> Shipment:
-    """출하 지시: 라인별 수량만큼 완제품 Lot을 먼저 만든 순으로 할당한다."""
+    """출하 지시: 라인별 수량만큼 완제품 Lot을 먼저 만든 순으로 할당한다.
+
+    partner_id = 외주처 직납: 그 외주처에 있는 재고에서 할당한다."""
     if order.status != "confirmed":
         raise BusinessError("확정된 수주만 출하할 수 있어요.")
     qtys = {k: v for k, v in qtys.items() if v and v > 0}
@@ -149,6 +166,7 @@ def create_shipment(
         ship_to=ship_to or order.customer.address,
         vehicle=vehicle,
         note=note,
+        direct_partner_id=partner_id,
     )
     db.add(sh)
     db.flush()
@@ -169,14 +187,15 @@ def create_shipment(
             amount=costing.won(qty * ol.unit_price),
         )
         need = qty
-        for lot, free in free_lots(db, ol.item_id, exclude=sh.id):
+        for lot, free in free_lots(db, ol.item_id, exclude=sh.id, partner_id=partner_id):
             take = min(free, need)
             sl.picks.append(ShipmentPick(stock_lot_id=lot.id, qty=take))
             need -= take
             if need <= 0:
                 break
         if need > 0:
-            raise BusinessError(f"{ol.item.name}: 완제품 재고가 {need:,.0f}EA 모자라요.")
+            where = "외주처 보관 " if partner_id else ""
+            raise BusinessError(f"{ol.item.name}: {where}완제품 재고가 {need:,.0f}EA 모자라요.")
         sh.lines.append(sl)
     db.flush()
     audit.record(db, "create", "shipment", sh.id, summary=f"{sh.code} {order.code}")
@@ -216,6 +235,8 @@ def confirm(db: Session, sh: Shipment, user_id: int | None) -> None:
     if sh.status != "draft":
         raise BusinessError("출하 지시 상태에서만 확정할 수 있어요.")
     period.ensure_open(db, sh.ship_date, "출하 확정")
+    if sh.direct_partner_id and not (sh.receiver_name or sh.proof_file_id):
+        raise BusinessError("외주처 직납은 인수 증빙(인수자 또는 사진)이 있어야 확정해요.")
     left = [p.lot.lot_no for sl in sh.lines for p in sl.picks if p.loaded_at is None]
     if left:
         raise BusinessError(f"적재 스캔하지 않은 Lot이 있어요: {', '.join(left[:3])}")
@@ -240,6 +261,83 @@ def confirm(db: Session, sh: Shipment, user_id: int | None) -> None:
         sh.id,
         summary=f"{sh.code} 매출 {sum((sl.amount for sl in sh.lines), ZERO):,.0f}원",
     )
+
+
+# ======================================================== 외주처 → 고객 직납 (16.1 ③, 17.4, 18장)
+
+
+def direct_ship(
+    db: Session, partner_id: int, lot: StockLot, qty: Decimal, *, note: str | None = None
+) -> Shipment:
+    """외주사가 포털에서 고객 직납 출고: 보관 중인 완제품으로 출하 지시를 만들고 적재까지."""
+    if lot.holder_partner_id != partner_id:
+        raise NotFoundError("재고를 찾을 수 없어요.")
+    piece = db.scalar(select(PieceLot).where(PieceLot.code == lot.lot_no))
+    line = db.get(SalesOrderLine, piece.order_line_id) if piece and piece.order_line_id else None
+    if line is None or line.demand_kind != "order":
+        raise BusinessError("고객 수주에 바로 납품하는 품목이 아니에요. 사내로 보내 주세요.")
+    if qty <= 0 or qty > free_qty(db, lot):
+        raise BusinessError("보낼 수량을 확인해 주세요.")
+    order = db.get(SalesOrder, line.order_id)
+    assert order is not None
+    sh = create_shipment(
+        db, order, {line.id: qty}, partner_id=partner_id, note=note or "외주처 직납"
+    )
+    load(db, sh)  # 외주처가 싣고 출발 (스캔 대신 출고 등록)
+    audit.record(db, "direct_ship", "shipment", sh.id, summary=f"{sh.code} 직납 출고 {qty:,.0f}EA")
+    return sh
+
+
+def direct_drafts(db: Session, partner_id: int, order_line_ids: list[int]) -> list[Shipment]:
+    """외주사가 인수 증빙을 올릴 직납 출고 (작성 상태)."""
+    if not order_line_ids:
+        return []
+    return list(
+        db.scalars(
+            select(Shipment)
+            .join(ShipmentLine, ShipmentLine.shipment_id == Shipment.id)
+            .where(
+                Shipment.direct_partner_id == partner_id,
+                Shipment.status == "draft",
+                ShipmentLine.order_line_id.in_(order_line_ids),
+            )
+            .order_by(Shipment.id)
+        ).unique()
+    )
+
+
+def confirm_direct(
+    db: Session,
+    sh: Shipment,
+    partner_id: int | None,
+    user_id: int | None,
+    *,
+    receiver_name: str | None,
+    proof_file_id: int | None = None,
+) -> None:
+    """인수 증빙(인수자 성명 또는 사진) → 출하 확정(매출)·거래명세서. partner_id None = 대리."""
+    if sh.direct_partner_id is None or (
+        partner_id is not None and sh.direct_partner_id != partner_id
+    ):
+        raise NotFoundError("출하를 찾을 수 없어요.")
+    receiver_name = (receiver_name or "").strip() or None
+    if not receiver_name and proof_file_id is None:
+        raise BusinessError("인수자 이름이나 인수 사진을 올려 주세요.")
+    sh.receiver_name, sh.proof_file_id = receiver_name, proof_file_id
+    confirm(db, sh, user_id)
+    ids = users_with_permission(db, "shipping.edit")
+    if ids:
+        notify.notify(
+            db,
+            "shipment.direct",
+            f"직납 인수 확인 {sh.code}",
+            body=f"{sh.direct_partner.name if sh.direct_partner else '외주처'} → 고객, "
+            f"인수자 {receiver_name or '사진 증빙'}",
+            link=f"/shipping/shipments/{sh.id}",
+            entity="shipment",
+            entity_id=sh.id,
+            user_ids=ids,
+        )
 
 
 def cancel(db: Session, sh: Shipment) -> None:

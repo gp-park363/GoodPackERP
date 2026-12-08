@@ -4,7 +4,9 @@
 {% block page_actions %}
   {% if sh.status == "confirmed" %}<a class="btn btn-primary" href="/shipping/shipments/{{ sh.id }}/invoice" target="_blank">거래명세서</a>{% endif %}
   {% if can_edit and sh.status == "draft" %}
+  {% if not sh.direct_partner_id %}
   <form method="post" action="/shipping/shipments/{{ sh.id }}/confirm"><button class="btn btn-primary" type="submit"{% if loaded < total_picks %} disabled title="적재 스캔을 먼저 해 주세요"{% endif %}>출하 확정 (매출)</button></form>
+  {% endif %}
   <form method="post" action="/shipping/shipments/{{ sh.id }}/cancel" hx-confirm="출하 지시를 취소할까요? 할당한 Lot이 풀려요."><button class="btn btn-secondary" type="submit">취소</button></form>
   {% endif %}
 {% endblock %}
@@ -15,10 +17,29 @@
   <span>출하일 <strong>{{ sh.ship_date }}</strong></span>
   {% if sh.vehicle %}<span>차량 {{ sh.vehicle }}</span>{% endif %}
   {% if sh.ship_to %}<span>납품처 {{ sh.ship_to }}</span>{% endif %}
+  {% if sh.direct_partner %}<span>직납 <strong>{{ sh.direct_partner.name }}</strong> → 고객</span>{% endif %}
 </p>
 {% endblock %}
 {% block content %}
-{% if can_edit and sh.status == "draft" %}
+{% if sh.direct_partner_id %}
+<section class="card">
+  <h2 class="card-title">외주처 직납 인수 증빙</h2>
+  {% if sh.status == "confirmed" %}
+  <p class="mt-8">인수자 <strong>{{ sh.receiver_name or "-" }}</strong>{% if sh.proof_file_id %} · <a href="/shipping/shipments/{{ sh.id }}/proof" hx-boost="false" target="_blank">인수 사진</a>{% endif %}</p>
+  {% elif sh.status == "draft" %}
+  <p class="text-sub mt-8">{{ sh.direct_partner.name }}이(가) 고객에게 바로 납품해요. 외주사가 포털에서 인수 증빙을 올리면 출하가 확정돼요 (매출·거래명세서).</p>
+  {% if can_edit %}
+  <form class="form mt-16" method="post" action="/shipping/shipments/{{ sh.id }}/confirm">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">인수자 (전화로 확인했을 때 대리 입력)</span><input class="input" name="receiver_name" required></label>
+    </div>
+    <button class="btn btn-secondary" type="submit">대리 확정 (매출)</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% if can_edit and sh.status == "draft" and not sh.direct_partner_id %}
 <section class="card">
   <h2 class="card-title">적재 스캔 <span class="chip chip-{{ 'green' if loaded == total_picks else 'grey' }}">{{ loaded }} / {{ total_picks }}</span></h2>
   <div class="row gap-8 mt-16">

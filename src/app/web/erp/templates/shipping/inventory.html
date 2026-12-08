@@ -15,7 +15,7 @@
     {% for r in rows %}
       <tr><td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td><td>{{ categories.get(r.item.category, r.item.category) }}</td>
         <td class="num">{{ r.qty | num }} {{ r.item.base_unit }}</td>{% if can_price %}<td class="num">{{ r.value | int | num }}</td>{% endif %}
-        <td class="text-sub">{% for lot in r.lots[:3] %}{% if r.item.category in ("F", "I") %}<a class="text-code" href="/shipping/lots/{{ lot.id }}/label" target="_blank">{{ lot.lot_no }}</a>{% else %}<span class="text-code">{{ lot.lot_no }}</span>{% endif %} {{ lot.qty | num }}{{ ", " if not loop.last }}{% endfor %}{% if r.lots | length > 3 %} 외 {{ r.lots | length - 3 }}{% endif %}</td></tr>
+        <td class="text-sub">{% for lot in r.lots[:3] %}{% if r.item.category in ("F", "I") %}<a class="text-code" href="/shipping/lots/{{ lot.id }}/label" target="_blank">{{ lot.lot_no }}</a>{% else %}<span class="text-code">{{ lot.lot_no }}</span>{% endif %} {{ lot.qty | num }}{% if lot.holder_partner %} <span class="chip chip-grey">{{ lot.holder_partner.name }} 보관</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if r.lots | length > 3 %} 외 {{ r.lots | length - 3 }}{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

@@ -11,7 +11,11 @@
     <div><p class="stat-label">작업 일정</p><p class="stat">{% if os.start_plan %}{{ os.start_plan.strftime("%m/%d") }}~{{ os.finish_plan.strftime("%m/%d") }}{% else %}-{% endif %}</p></div>
   </div>
   <p class="text-sub mt-16">Lot <span class="text-code">{{ piece.code if piece else job.code }}</span> · 품목 {% for it in items %}{{ it.name }}{{ ", " if not loop.last }}{% endfor %}{% if customer %} · 고객 {{ customer }}{% endif %}</p>
+  {% if split %}
+  <p class="text-sub">입고 때 품목별 양품을 확정해요 (Split). 그 뒤 완제품은 고객에게 직납하고 인수 증빙을 올리거나, 다음 공정이 있으면 좋은상자로 보내요.</p>
+  {% else %}
   <p class="text-sub">작업 후 보낼 곳: <strong>{{ next_to }}</strong></p>
+  {% endif %}
 </section>
 
 {% if stage == "reply" and can_reply %}
@@ -60,7 +64,30 @@
 </section>
 {% endif %}
 
-{% if stage == "work" and can_result %}
+{% if stage == "work" and can_result and split %}
+<section class="card">
+  <h2 class="card-title">Split: 품목별 양품 확정</h2>
+  <p class="text-sub mt-8">예상 개체 수 = 완료 시트 × UP. 양품+불량이 예상과 다르면 차이 사유를 넣어 주세요.</p>
+  <form class="form mt-16" method="post" action="/os/{{ os.id }}/split">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">투입 시트</span><input class="input" name="input_sheets" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">완료 시트</span><input class="input" name="done_sheets" value="{{ default_input | int }}" inputmode="numeric" required></label>
+    </div>
+    <table class="table mt-16">
+      <thead><tr><th>품목</th><th class="num">UP</th><th class="num">예상 (EA)</th><th>양품 (EA)</th><th>불량 (EA)</th></tr></thead>
+      <tbody>
+      {% for r in split_rows %}
+        <tr><td>{{ r.ji.item.name }}</td><td class="num">{{ r.ji.up }}</td><td class="num">{{ r.expected | int | num }}</td>
+          <td><input class="input" name="good-{{ r.ji.item_id }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
+          <td><input class="input" name="defect-{{ r.ji.item_id }}" value="0" inputmode="numeric" aria-label="{{ r.ji.item.name }} 불량"></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <label class="field"><span class="field-label">차이 사유 (양품+불량 ≠ 예상일 때)</span><input class="input" name="diff_reason"></label>
+    <button class="btn btn-primary" type="submit">Split 확정</button>
+  </form>
+</section>
+{% elif stage == "work" and can_result %}
 <section class="card">
   <h2 class="card-title">작업 실적</h2>
   <form class="form mt-16" method="post" action="/os/{{ os.id }}/result">
@@ -75,7 +102,55 @@
 </section>
 {% endif %}
 
-{% if stage == "ship" and can_ship %}
+{% if split and held %}
+<section class="card">
+  <h2 class="card-title">보관 중인 개체 Lot</h2>
+  <table class="table mt-16">
+    <thead><tr><th>개체 Lot</th><th>품목</th><th class="num">양품</th><th>다음</th></tr></thead>
+    <tbody>
+    {% for p, nwo in held %}
+      <tr><td class="text-code">{{ p.code }}</td><td>{{ p.item.name }}</td><td class="num">{{ p.qty | int | num }}</td>
+        <td>{% if nwo and can_ship %}
+          <form class="row gap-8" method="post" action="/os/{{ os.id }}/pieces/{{ p.id }}/ship">
+            <input class="input" name="qty" value="{{ p.qty | int }}" inputmode="numeric" aria-label="보낼 수량" style="width:7rem">
+            <button class="btn btn-secondary btn-s" type="submit">{{ nwo.partner.name if nwo.is_outsourced and nwo.partner else "좋은상자" }}로 출고 ({{ nwo.process.name }})</button>
+          </form>
+        {% elif nwo is none and p.status == "wip" %}출고함 (수령 확인 대기){% else %}완제품 보관{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if split and (stock or drafts) and can_ship %}
+<section class="card">
+  <h2 class="card-title">고객 직납</h2>
+  <p class="text-sub mt-8">납품지 <strong>{{ deliver_to.address or "-" }}</strong>{% if deliver_to.contact %} · 담당 {{ deliver_to.contact }}{% endif %}</p>
+  {% for lot, free in stock if free > 0 %}
+  <form class="form mt-16" method="post" action="/os/{{ os.id }}/lots/{{ lot.id }}/direct">
+    <p><span class="text-code">{{ lot.lot_no }}</span> {{ lot.item.name }} · 보낼 수 있는 수량 {{ free | int | num }}EA</p>
+    <div class="form-grid">
+      <label class="field"><span class="field-label">납품 수량 (EA)</span><input class="input" name="qty" value="{{ free | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">메모 (차량 등)</span><input class="input" name="note"></label>
+    </div>
+    <button class="btn btn-primary" type="submit">직납 출고</button>
+  </form>
+  {% endfor %}
+  {% for sh in drafts %}
+  <form class="form mt-24" method="post" action="/os/{{ os.id }}/shipments/{{ sh.id }}/proof" enctype="multipart/form-data">
+    <p><strong>인수 증빙</strong> · 출하 <span class="text-code">{{ sh.code }}</span> {% for sl in sh.lines %}{{ sl.item.name }} {{ sl.qty | int | num }}EA{{ ", " if not loop.last }}{% endfor %}</p>
+    <div class="form-grid">
+      <label class="field"><span class="field-label">인수자 이름</span><input class="input" name="receiver_name"></label>
+      <label class="field"><span class="field-label">인수 사진 (서명·적재 사진)</span><input class="input" type="file" name="photo" accept="image/*" capture="environment"></label>
+    </div>
+    <p class="text-sub">이름이나 사진 중 하나는 꼭 넣어 주세요. 올리면 출하가 확정돼요.</p>
+    <button class="btn btn-primary" type="submit">인수 증빙 올리기</button>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if stage == "ship" and can_ship and not split %}
 <section class="card">
   <h2 class="card-title">출고</h2>
   <p class="text-sub mt-8">양품 {{ result.good_qty | int | num if result else "" }}{{ "EA" if piece else "매" }}을(를) <strong>{{ next_to }}</strong>(으)로 보내요. 받는 곳에서 수령 확인하면 끝나요.</p>

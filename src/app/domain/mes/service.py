@@ -89,6 +89,15 @@ def holder(db: Session, wo: WorkOrder) -> int | None:
     return piece.holder_partner_id if piece else job_of(db, wo).wip_partner_id
 
 
+def is_split(wo: WorkOrder) -> bool:
+    """Split 지점 작업지시: 탈지(OP06) 또는 싸바리(OP09) 외주 입고 (2.3, 8.1)."""
+    return wo.piece_lot_id is None and wo.process.is_split_point
+
+
+def split_wo(job: Job) -> WorkOrder | None:
+    return next((w for w in job.work_orders if is_split(w) and w.status != "cancelled"), None)
+
+
 def open_move(db: Session, job: Job, piece: PieceLot | None) -> LotMove | None:
     lot = LotMove.piece_lot_id == piece.id if piece else LotMove.piece_lot_id.is_(None)
     return db.scalar(
@@ -187,8 +196,11 @@ def _check_flow(db: Session, wo: WorkOrder, actor: Actor) -> None:
     job = job_of(db, wo)
     if wo.status in ("done", "cancelled"):
         raise BusinessError(f"{wo.code}은(는) 이미 실적이 있어요.")
-    if wo.process_code == rules.SPLIT and wo.piece_lot_id is None:
-        raise BusinessError("탈지는 Split 화면에서 품목별 양품을 확정해요.")
+    if is_split(wo):
+        raise BusinessError(
+            f"{wo.process.name}은(는) Split이에요. 품목별 양품을 확정해 주세요"
+            + (" (외주사 포털)." if wo.is_outsourced else " (Split 화면).")
+        )
     if job.status == "hold":
         raise BusinessError(f"Job 보류 중이에요: {job.hold_reason or ''}")
     before = [
@@ -382,6 +394,7 @@ def _finish_piece(db: Session, piece: PieceLot, res: WorkResult | None) -> Stock
         item_id=piece.item_id,
         qty=piece.qty,
         received_on=clock.today(),
+        holder_partner_id=piece.holder_partner_id,  # 외주처 Split이면 그 외주처 재고 (직납)
     )
     db.add(lot)
     db.flush()
@@ -423,19 +436,41 @@ def split(
     rows: Mapping[int, tuple[Decimal, Decimal]],
     diff_reason: str | None = None,
 ) -> list[PieceLot]:
-    """탈지(Split) 실적: 품목별 양품·불량 확정 → 개체 Lot, Split 후 작업지시 또는 재고 입고."""
-    wo = next(
-        (w for w in job.work_orders if w.process_code == rules.SPLIT and not w.piece_lot_id), None
-    )
+    """Split 실적: 품목별 양품·불량 확정 → 개체 Lot, Split 후 작업지시 또는 재고 입고.
+
+    탈지(OP06)는 사내 태블릿, 싸바리(OP09)는 외주 입고 때 외주사가 포털에서 (8.1, 17.4).
+    외주처 Split의 개체 Lot·재고는 그 외주처에 있다: 사내 반입하거나 고객에게 직납한다.
+    """
+    wo = split_wo(job)
     if wo is None:
-        raise BusinessError("이 Job에는 탈지(OP06) 공정이 없어요.")
+        raise BusinessError("이 Job에는 Split 공정(탈지·싸바리)이 없어요.")
     if wo.status == "done":
         raise BusinessError("이미 Split 했어요.")
-    before = [w for w in chain(db, wo) if w.routing_seq < wo.routing_seq and w.status != "done"]
+    if job.status == "hold":
+        raise BusinessError(f"Job 보류 중이에요: {job.hold_reason or ''}")
+    before = [
+        w
+        for w in chain(db, wo)
+        if w.routing_seq < wo.routing_seq and w.status not in ("done", "cancelled")
+    ]
     if before:
         raise BusinessError(f"앞 공정 {before[0].code} {before[0].process.name} 실적이 먼저예요.")
-    if job.wip_partner_id is not None:
-        raise BusinessError("재공이 외주처에 있어요. 사내 반입 수령 확인을 먼저 해 주세요.")
+    partner_id = wo.partner_id if wo.is_outsourced else None
+    if partner_id is not None:
+        if actor.partner_id is not None and actor.partner_id != partner_id:
+            raise NotFoundError("작업지시를 찾을 수 없어요.")
+        if actor.partner_id is None and not actor.is_proxy:
+            raise BusinessError(
+                f"{wo.process.name} Split은 외주사가 포털에서 넣어요.",
+                "전화로 받았으면 대리 입력으로요.",
+            )
+        if job.wip_partner_id != partner_id:
+            raise BusinessError("외주처가 아직 수령 확인을 하지 않았어요.")
+    else:
+        if actor.partner_id is not None:
+            raise NotFoundError("작업지시를 찾을 수 없어요.")
+        if job.wip_partner_id is not None:
+            raise BusinessError("재공이 외주처에 있어요. 사내 반입 수령 확인을 먼저 해 주세요.")
     if done_sheets <= 0 or done_sheets > input_sheets:
         raise BusinessError("완료 시트를 확인해 주세요.")
     preview = split_preview(db, job, done_sheets)
@@ -454,14 +489,19 @@ def split(
         input_qty=input_sheets,
         good_qty=done_sheets,
         defect_qty=input_sheets - done_sheets,
-        worker_user_id=actor.user_id,
-        started_at=now,
+        worker_user_id=actor.user_id if actor.partner_id is None else None,
+        partner_id=partner_id,
+        is_proxy=actor.is_proxy,
+        started_at=wo.started_at or now,
         ended_at=now,
         note=diff_reason,
     )
     db.add(res)
     db.flush()
     wo.status, wo.done_at = "done", now
+    wo.started_at = wo.started_at or res.started_at
+    if partner_id is not None:
+        finish_os(db, wo)
     pieces: list[PieceLot] = []
     for r in preview:
         good, defect = rows.get(r.ji.item_id, (ZERO, ZERO))
@@ -477,6 +517,7 @@ def split(
             diff_reason=diff_reason if good + defect != r.expected else None,
             qty=good,
             status="wip",
+            holder_partner_id=partner_id,
         )
         db.add(piece)
         db.flush()
@@ -516,7 +557,11 @@ def split(
         if not post:
             _finish_piece(db, piece, None)  # Split 후 공정 없음 → 재고 입고 (속지)
         pieces.append(piece)
-    job.status, job.wip_qty = "split", ZERO
+    job.status, job.wip_qty, job.wip_partner_id = (
+        "split",
+        ZERO,
+        None,
+    )  # 이제 개체 Lot이 위치를 갖는다
     create_outsource_orders(db, job)  # Split 후 외주 줄 (싸바리·조립 외주 등)
     audit.record(
         db,
@@ -524,7 +569,8 @@ def split(
         "job",
         job.id,
         summary=f"{job.code} 완료 {done_sheets:,.0f}매 → "
-        + ", ".join(f"{p.code} {p.good_qty:,.0f}EA" for p in pieces),
+        + ", ".join(f"{p.code} {p.good_qty:,.0f}EA" for p in pieces)
+        + (" (대리)" if actor.is_proxy else ""),
     )
     return pieces
 
@@ -764,6 +810,15 @@ def ship(
         target, to_kind, os = wo, "partner", os_of(db, wo)
         if os is None or os.status not in ("sent", "accepted"):
             raise BusinessError("외주 발주를 먼저 보내 주세요.")
+    elif piece is not None and wo.status == "waiting" and _first_of_piece(db, wo):
+        # 외주처 Split 직후 개체 Lot: wo는 그 Lot의 다음 작업지시 (사내 포장 등)
+        target = wo
+        if to == "inhouse" or not target.is_outsourced:
+            to_kind, os = "inhouse", None
+        elif target.partner_id == src:
+            raise BusinessError("다음 공정도 같은 외주처예요. 보내지 않고 이어서 작업해요.")
+        else:
+            to_kind, os = "partner", os_of(db, target)
     else:  # 외주처에서 출고: wo는 끝낸 외주 작업지시
         if wo.status != "done" or wo.partner_id != src:
             raise BusinessError("작업 실적을 넣은 뒤에 출고해요.")
@@ -826,6 +881,13 @@ def ship(
         + (f" {move.to_partner.name}" if move.to_partner else ""),
     )
     return move
+
+
+def _first_of_piece(db: Session, wo: WorkOrder) -> bool:
+    """개체 Lot의 첫 작업지시인가 (앞에 취소 안 된 개체 공정이 없다)."""
+    return not any(
+        w.routing_seq < wo.routing_seq and w.status != "cancelled" for w in chain(db, wo)
+    )
 
 
 def receive_move(
@@ -916,17 +978,19 @@ def portal_os(db: Session, partner_id: int, *, open_only: bool = False) -> list[
         stmt = stmt.where(OutsourceOrder.status.notin_(("cancelled", "rejected")))
     rows = list(db.scalars(stmt.order_by(OutsourceOrder.id.desc()).limit(100)).unique())
     if open_only:
-        rows = [o for o in rows if o.status != "done" or os_stage(db, o) == "ship"]
+        rows = [o for o in rows if o.status != "done" or os_stage(db, o) in ("ship", "deliver")]
     return rows
 
 
 def os_stage(db: Session, os: OutsourceOrder) -> str:
-    """외주사 화면 단계: reply / receive / work / ship / done."""
+    """외주사 화면 단계: reply / receive / work / ship / deliver(고객 직납) / done."""
     wo = os_wo(db, os)
     job, piece = _lot(db, wo)
     if os.status in ("sent", "adjust"):
         return "reply"
     if wo.status == "done":
+        if is_split(wo):
+            return _split_stage(db, job, os.partner_id)
         mv = open_move(db, job, piece)
         if holder(db, wo) == os.partner_id and mv is None:
             return "ship"
@@ -939,6 +1003,54 @@ def os_stage(db: Session, os: OutsourceOrder) -> str:
     return "wait"
 
 
+def held_pieces(db: Session, job: Job, partner_id: int) -> list[PieceLot]:
+    """외주처 Split 뒤 그 외주처에 있는 개체 Lot (출고·직납할 것)."""
+    return list(
+        db.scalars(
+            select(PieceLot)
+            .where(PieceLot.job_id == job.id, PieceLot.holder_partner_id == partner_id)
+            .order_by(PieceLot.id)
+        )
+    )
+
+
+def to_ship_wo(db: Session, piece: PieceLot) -> WorkOrder | None:
+    """외주처에 있는 공정 중 개체 Lot의 다음 작업지시 (출고 대상). 보낸 게 있으면 None."""
+    job = db.get(Job, piece.job_id)
+    assert job is not None
+    if piece.status != "wip" or open_move(db, job, piece) is not None:
+        return None
+    return next(
+        (w for w in job.work_orders if w.piece_lot_id == piece.id and w.status == "waiting"),
+        None,
+    )
+
+
+def held_stock(db: Session, job: Job, partner_id: int) -> list[StockLot]:
+    """외주처에 있는 완제품 재고 (Split 후 공정 없음 → 고객 직납 대상)."""
+    codes = [p.code for p in held_pieces(db, job, partner_id) if p.status != "wip"]
+    if not codes:
+        return []
+    return list(
+        db.scalars(
+            select(StockLot).where(
+                StockLot.lot_no.in_(codes),
+                StockLot.holder_partner_id == partner_id,
+                StockLot.qty > 0,
+            )
+        )
+    )
+
+
+def _split_stage(db: Session, job: Job, partner_id: int) -> str:
+    pieces = held_pieces(db, job, partner_id)
+    if any(to_ship_wo(db, p) is not None for p in pieces):
+        return "ship"
+    if held_stock(db, job, partner_id):
+        return "deliver"
+    return "done"
+
+
 def portal_os_today(db: Session, partner_id: int) -> OsToday:
     oss = portal_os(db, partner_id, open_only=True)
     stage = {os.id: os_stage(db, os) for os in oss}
@@ -946,7 +1058,7 @@ def portal_os_today(db: Session, partner_id: int) -> OsToday:
         to_reply=[o for o in oss if stage[o.id] == "reply"],
         to_receive=moves(db, to_partner=partner_id),
         to_work=[o for o in oss if stage[o.id] == "work"],
-        to_ship=[o for o in oss if stage[o.id] == "ship"],
+        to_ship=[o for o in oss if stage[o.id] in ("ship", "deliver")],
     )
 
 

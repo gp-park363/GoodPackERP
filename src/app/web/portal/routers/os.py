@@ -1,5 +1,8 @@
 """포털 외주 (설계서 17.4~17.6): 발주 열람·회신 → 재공 수령 확인 → 작업 실적 → 출고(직송·사내 반입).
 
+싸바리(OP09)처럼 외주 입고가 Split 지점이면 실적 대신 품목별 양품을 확정한다(Split). 그 뒤
+개체 Lot은 사내로 보내거나, 완제품이면 고객에게 직납하고 인수 증빙을 올린다(출하 확정).
+
 모든 조회·입력은 PartnerContext의 partner_id로 범위를 강제한다. 다른 외주사 발주는 '없음'(404).
 외주사에게는 요청 완료일만 보이고, 고객명은 설정(미결 12)에 따라 가린다.
 """
@@ -8,16 +11,19 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 
-from app.core import setting
+from app.core import files, setting
 from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.material.models import StockLot
 from app.domain.mes import permissions as perm
 from app.domain.mes import rules
 from app.domain.mes import service as mes
-from app.domain.mes.models import LotMove
+from app.domain.mes.models import LotMove, PieceLot
+from app.domain.shipping import service as shipping
+from app.domain.shipping.models import Shipment
 from app.web.portal.templating import templates
 from app.web.shared.auth import PartnerContext, current_auth, partner_context
 from app.web.shared.deps import DB, form_dict
@@ -108,6 +114,13 @@ def os_detail(
     piece = mes.piece_of(db, wo)
     move = mes.open_move(db, job, piece)
     nxt = mes.next_wo(db, wo)
+    split = mes.is_split(wo)
+    held = mes.held_pieces(db, job, partner.partner_id) if split else []
+    stock = mes.held_stock(db, job, partner.partner_id) if split else []
+    drafts = shipping.direct_drafts(
+        db, partner.partner_id, [p.order_line_id for p in held if p.order_line_id]
+    )
+    cust = job.order.customer
     return render(
         templates,
         request,
@@ -131,6 +144,17 @@ def os_detail(
             ),
             "rules": rules,
             "nav": "os",
+            # Split (싸바리 외주 입고): 품목별 예상 개체 수, 보관 중인 개체 Lot·완제품, 직납
+            "split": split,
+            "split_rows": mes.split_preview(db, job, job.wip_qty or Decimal(0)) if split else [],
+            "held": [(p, mes.to_ship_wo(db, p)) for p in held],
+            "stock": [(lot, shipping.free_qty(db, lot)) for lot in stock],
+            "drafts": drafts,
+            # 직납 건은 납품지 주소와 담당자 연락처만 (미결 12)
+            "deliver_to": {
+                "address": cust.address,
+                "contact": " ".join(x for x in (cust.contact_name, cust.phone) if x),
+            },
             "can_reply": auth.can(perm.PORTAL_OS_REPLY),
             "can_result": auth.can(perm.PORTAL_OS_RESULT),
             "can_ship": auth.can(perm.PORTAL_OS_SHIP),
@@ -205,6 +229,129 @@ def os_result(
         note=(data.get("note") or "").strip() or None,
     )
     return _back(os_id, "result")
+
+
+@router.post("/{os_id}/split")
+def os_split(
+    os_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """싸바리 등 외주 입고 Split: 품목별 양품·불량 확정 → 개체 Lot (8.1, 17.4)."""
+    _need(auth, perm.PORTAL_OS_RESULT)
+    os = mes.get_os(db, os_id, partner_id=partner.partner_id)
+    job = mes.job_of(db, mes.os_wo(db, os))
+    rows = {
+        ji.item_id: (
+            _dec(data.get(f"good-{ji.item_id}"), f"{ji.item.name} 양품"),
+            _dec(data.get(f"defect-{ji.item_id}"), "불량", required=False),
+        )
+        for ji in job.items
+    }
+    mes.split(
+        db,
+        job,
+        _actor(partner),
+        input_sheets=_dec(data.get("input_sheets"), "투입 시트"),
+        done_sheets=_dec(data.get("done_sheets"), "완료 시트"),
+        rows=rows,
+        diff_reason=(data.get("diff_reason") or "").strip() or None,
+    )
+    return _back(os_id, "split")
+
+
+def _held_piece(db: DB, os_id: int, piece_id: int, partner: PartnerContext) -> PieceLot:
+    os = mes.get_os(db, os_id, partner_id=partner.partner_id)
+    piece = db.get(PieceLot, piece_id)
+    job = mes.job_of(db, mes.os_wo(db, os))
+    if piece is None or piece.job_id != job.id or piece.holder_partner_id != partner.partner_id:
+        raise NotFoundError("개체 Lot을 찾을 수 없어요.")
+    return piece
+
+
+@router.post("/{os_id}/pieces/{piece_id}/ship")
+def os_ship_piece(
+    os_id: int,
+    piece_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """Split 뒤 개체 Lot 출고 (사내 포장 등 다음 공정으로)."""
+    _need(auth, perm.PORTAL_OS_SHIP)
+    piece = _held_piece(db, os_id, piece_id, partner)
+    wo = mes.to_ship_wo(db, piece)
+    if wo is None:
+        raise BusinessError("보낼 개체 Lot이 아니에요.")
+    mes.ship(
+        db,
+        wo,
+        _actor(partner),
+        qty=_dec(data.get("qty"), "보낼 수량") if data.get("qty") else None,
+        note=(data.get("note") or "").strip() or None,
+    )
+    return _back(os_id, "shipped_lot")
+
+
+@router.post("/{os_id}/lots/{lot_id}/direct")
+def os_direct(
+    os_id: int,
+    lot_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """보관 중인 완제품을 고객에게 직납 출고 (16.1 ③). 인수 증빙을 올리면 출하 확정."""
+    _need(auth, perm.PORTAL_OS_SHIP)
+    os = mes.get_os(db, os_id, partner_id=partner.partner_id)
+    lot = db.get(StockLot, lot_id)
+    job = mes.job_of(db, mes.os_wo(db, os))
+    if lot is None or lot not in mes.held_stock(db, job, partner.partner_id):
+        raise NotFoundError("재고를 찾을 수 없어요.")
+    shipping.direct_ship(
+        db,
+        partner.partner_id,
+        lot,
+        _dec(data.get("qty"), "납품 수량"),
+        note=(data.get("note") or "").strip() or None,
+    )
+    return _back(os_id, "direct_shipped")
+
+
+@router.post("/{os_id}/shipments/{shipment_id}/proof")
+def os_proof(
+    os_id: int,
+    shipment_id: int,
+    db: DB,
+    receiver_name: str | None = Form(None),
+    photo: UploadFile | None = File(None),
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """고객 직납 인수 증빙: 인수자 성명 또는 사진 → 출하 확정 (17.4, 18장)."""
+    _need(auth, perm.PORTAL_OS_SHIP)
+    mes.get_os(db, os_id, partner_id=partner.partner_id)
+    sh = db.get(Shipment, shipment_id)
+    if sh is None or sh.direct_partner_id != partner.partner_id:
+        raise NotFoundError("출하를 찾을 수 없어요.")
+    obj = None
+    if photo is not None and photo.filename:
+        if not (photo.content_type or "").startswith("image/"):
+            raise BusinessError("인수 사진은 이미지 파일로 올려 주세요.")
+        obj = files.store(db, photo.file, photo.filename, "photo", photo.content_type)
+    shipping.confirm_direct(
+        db,
+        sh,
+        partner.partner_id,
+        partner.user_id,
+        receiver_name=receiver_name,
+        proof_file_id=obj.id if obj else None,
+    )
+    return _back(os_id, "delivered")
 
 
 @router.post("/{os_id}/ship")

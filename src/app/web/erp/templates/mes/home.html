@@ -13,11 +13,11 @@
   <ul class="list mt-16">
   {% for w in ready %}
     <li class="list-row">
-      <a href="{{ '/mes/split/' ~ w.job_id if (w.process_code == SPLIT and not w.piece_lot_id) else '/mes/wo/' ~ w.id }}">
+      <a href="{{ '/mes/split/' ~ w.job_id if is_split(w) else '/mes/wo/' ~ w.id }}">
         <p class="list-title"><span class="text-code">{{ w.code }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</p>
         <p class="text-sub">계획 {{ w.planned_qty | int | num }}{{ w.unit_code }}</p>
       </a>
-      <span class="chip chip-blue">{{ "Split" if w.process_code == SPLIT and not w.piece_lot_id else "실적" }}</span>
+      <span class="chip chip-blue">{{ "Split" if is_split(w) else "실적" }}</span>
     </li>
   {% endfor %}
   </ul>

@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% set STAGE = {"reply": "회신 필요", "receive": "수령 확인 필요", "work": "작업 중", "ship": "출고 필요", "done": "완료", "wait": "재공 도착 전"} %}
+{% set STAGE = {"reply": "회신 필요", "receive": "수령 확인 필요", "work": "작업 중", "ship": "출고 필요", "deliver": "직납·인수 증빙", "done": "완료", "wait": "재공 도착 전"} %}
 {% block content %}
 <div class="seg" role="radiogroup" aria-label="보기">
   <a class="{{ 'is-active' if view != 'all' }}" href="/os">진행 중</a>
@@ -11,7 +11,7 @@
   <li class="list-row"><a href="/os/{{ o.id }}"><div>
     <p class="list-title">{{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %} {{ o.qty | int | num }}{{ o.unit_code }}</p>
     <p class="text-sub"><span class="text-code">{{ o.code }}</span> · 요청 완료일 {{ o.required_date or "-" }}</p></div></a>
-    <span class="chip chip-{{ 'blue' if stage[o.id] in ('reply', 'receive', 'ship') else 'grey' }}">{{ rules.OS_STATUS[o.status] if o.status in ("rejected", "cancelled", "done") else STAGE[stage[o.id]] }}</span></li>
+    <span class="chip chip-{{ 'blue' if stage[o.id] in ('reply', 'receive', 'ship', 'deliver') else 'grey' }}">{{ rules.OS_STATUS[o.status] if o.status in ("rejected", "cancelled", "done") and stage[o.id] not in ("ship", "deliver") else STAGE[stage[o.id]] }}</span></li>
 {% endfor %}
 </ul>
 {% else %}

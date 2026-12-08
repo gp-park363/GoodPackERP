@@ -46,7 +46,7 @@
   <ol class="flow mt-16">
   {% for w in flow %}{% set r = results[w.id] %}
     <li class="flow-step{% if w.id == wo.id %} is-current{% endif %}{% if w.status == 'done' %} is-done{% endif %}">
-      <a href="{{ '/mes/split/' ~ w.job_id if (w.process_code == SPLIT and not w.piece_lot_id) else '/mes/wo/' ~ w.id }}"><span class="text-code">{{ "%03d" | format(w.routing_seq) }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</a>
+      <a href="{{ '/mes/split/' ~ w.job_id if is_split(w) else '/mes/wo/' ~ w.id }}"><span class="text-code">{{ "%03d" | format(w.routing_seq) }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</a>
       <span class="text-sub">{% if w.is_outsourced %}외주 {{ w.partner.name if w.partner else "" }}{% else %}사내{% endif %}{% if r %} · 양품 {{ r.good_qty | int | num }}{% endif %}</span>
     </li>
   {% endfor %}

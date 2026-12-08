@@ -6,13 +6,14 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import clock
+from app.core import clock, files
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
@@ -169,10 +170,36 @@ def load(
 
 
 @router.post("/shipping/shipments/{shipment_id}/confirm")
-def confirm(shipment_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+def confirm(
+    shipment_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
     require_perm(auth, perm.EDIT)
-    shipping.confirm(db, _shipment(db, shipment_id), auth.user_id)
+    sh = _shipment(db, shipment_id)
+    if sh.direct_partner_id:  # 외주처 직납: 인수 증빙을 전화로 받아 대리 입력
+        shipping.confirm_direct(
+            db, sh, None, auth.user_id, receiver_name=str(data.get("receiver_name") or "")
+        )
+    else:
+        shipping.confirm(db, sh, auth.user_id)
     return flash_redirect(f"/shipping/shipments/{shipment_id}", "ship_confirmed")
+
+
+@router.get("/shipping/shipments/{shipment_id}/proof")
+def proof(shipment_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """직납 인수 사진 (외주사가 포털에서 올린 것)."""
+    require_perm(auth, perm.VIEW)
+    sh = _shipment(db, shipment_id)
+    if sh.proof_file_id is None:
+        raise NotFoundError("인수 사진이 없어요.")
+    obj, fh = files.open_for_download(db, sh.proof_file_id, purpose=f"직납 인수 {sh.code}")
+    return StreamingResponse(
+        fh,
+        media_type=obj.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(obj.original_name)}"},
+    )
 
 
 @router.post("/shipping/shipments/{shipment_id}/cancel")
