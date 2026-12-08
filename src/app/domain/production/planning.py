@@ -7,7 +7,7 @@
 - 예정 시작·종료 시각은 저장하지 않고 순번과 예상 작업 시간으로 그때그때 계산한다.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -29,7 +29,8 @@ from app.domain.production.models import (
     PrintPlan,
     WorkOrder,
 )
-from app.domain.sales.models import SalesOrderLine
+from app.domain.sales import service as sales
+from app.domain.sales.models import SalesOrder, SalesOrderLine
 
 PRINT, PLATE = "OP01", "OP00"
 ACTIVE_PLAN = ("planned", "confirmed")
@@ -83,6 +84,20 @@ def _job(db: Session, wo: WorkOrder) -> Job:
     return job
 
 
+def design_pending(job: Job) -> list[str]:
+    """디자인 컨펌 전 품목 코드 (조건부 확정 수주, v1.4 3.6). 관문: 판배열·소부·외주 인쇄 발주."""
+    return [
+        ji.item.code
+        for ji in job.items
+        if ji.order_line.status != "cancelled" and not sales.design_ready(ji.order_line)
+    ]
+
+
+def design_gate(job: Job) -> str | None:
+    pending = design_pending(job)
+    return f"디자인 컨펌 대기 ({', '.join(pending)})" if pending else None
+
+
 def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
     """착수 조건 (11.4) 중 아직 안 된 것. 빈 목록이면 착수 가능."""
     job = _job(db, wo)
@@ -96,6 +111,9 @@ def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
     if job.status == "hold":
         out.append(f"Job 보류: {job.hold_reason or ''}".strip())
     if wo.process_code == PLATE:
+        gate = design_gate(job)
+        if gate:
+            out.append(gate)
         if prep_open("PP02"):
             out.append("판배열(PP02) 미완료")
         printing = wo_of(job, PRINT)
@@ -135,16 +153,21 @@ def est_minutes(db: Session, wo: WorkOrder, eq: Equipment | None) -> int:
     return setting.get(db, setting.MAKEREADY_MINUTES) + run
 
 
-def blocked_reason(job: Job) -> str | None:
-    """편성 불가 (11.2): 판배열 미완료 또는 Job 보류. 디자인 컨펌은 수주 확정 조건이라 이미 충족."""
+def blocked_reason(job: Job, *, tentative: bool = False) -> str | None:
+    """편성·확정 불가 (11.2): Job 보류, 디자인 컨펌 대기, 판배열 미완료.
+    tentative=True(가편성)면 디자인 미확정 Job은 편성할 수 있다 (판배열은 컨펌 뒤라 미완료여도).
+    확정(confirm)은 디자인 컨펌과 판배열이 끝나야 한다 (v1.4 3.9)."""
     if job.status == "hold":
         return f"Job 보류 ({job.hold_reason or '사유 없음'})"
     if job.status == "cancelled":
         return "취소된 Job"
     if job.status in ("split", "closed"):
         return "종료된 Job"
+    gate = design_gate(job)
+    if gate and not tentative:
+        return gate
     pp02 = next((t for t in job.prep_tasks if t.task_code == "PP02"), None)
-    if pp02 is not None and pp02.status not in ("done", "skipped"):
+    if pp02 is not None and pp02.status not in ("done", "skipped") and not gate:
         return "판배열(PP02) 미완료"
     return None
 
@@ -163,7 +186,7 @@ class Card:
 
 
 def _signal(db: Session, job: Job, plan_date: date | None, today: date) -> tuple[str, date | None]:
-    if blocked_reason(job):
+    if blocked_reason(job, tentative=True):
         return "blocked", None
     return material.sheet_status(db, job, today)
 
@@ -171,6 +194,8 @@ def _signal(db: Session, job: Job, plan_date: date | None, today: date) -> tuple
 def _warnings(card: Card, today: date) -> list[str]:
     out = []
     pd = card.plan.plan_date if card.plan else None
+    if design_pending(card.job):
+        out.append("디자인 미확정 (가편성만)")
     if card.signal == "waiting":
         out.append("자재 회신 대기")
     elif card.signal == "late":
@@ -286,7 +311,7 @@ def place(
     if eq is None or eq.process_code != PRINT:
         raise BusinessError("인쇄기를 골라 주세요.")
     job = _job(db, wo)
-    why = blocked_reason(job)
+    why = blocked_reason(job, tentative=True)
     if why:
         raise BusinessError(f"편성할 수 없어요: {why}")
     plan = _plan(db, wo)
@@ -299,7 +324,7 @@ def place(
     else:
         action = "move"
         plan.equipment_id, plan.plan_date = eq.id, plan_date
-        if plan.status == "confirmed" and plan_date > confirm_until(db):
+        if plan.status == "confirmed" and (plan_date > confirm_until(db) or design_gate(job)):
             plan.status = "planned"  # 확정 범위 밖으로 밀리면 다시 계획
             plan.confirmed_at = None
         db.flush()
@@ -475,6 +500,77 @@ def _notify_planners(db: Session, title: str, body: str | None, link: str) -> No
         notify.notify(db, "plan.change", title, body=body, link=link, user_ids=ids)
 
 
+# ================================================================ 디자인 컨펌 기한 (v1.4 3.6)
+
+
+@dataclass
+class DesignDue:
+    job: Job
+    items: list[str]  # 컨펌 전 품목 코드
+    order_due: date | None  # 조건부 확정 때 넣은 컨펌 기한
+    plan_due: date | None  # 인쇄 시작 − 소부 리드타임 − 판배열 리드타임
+    deadline: date | None  # 둘 중 이른 날
+
+    @property
+    def order(self) -> SalesOrder:
+        return self.job.order
+
+
+def design_due_list(db: Session, jobs: Iterable[Job] | None = None) -> list[DesignDue]:
+    """디자인 컨펌 전인 진행 중 Job과 컨펌 기한 (기한 이른 순). jobs를 주면 그 Job만."""
+    plate_lead = timedelta(minutes=setting.get(db, setting.PLATE_LEAD_MINUTES))
+    prep_lead = timedelta(days=setting.get(db, setting.LAYOUT_PREP_LEAD_DAYS))
+    out: list[DesignDue] = []
+    if jobs is None:
+        jobs = db.scalars(select(Job).where(Job.status.notin_(JOB_ENDED)).order_by(Job.code))
+    for job in jobs:
+        pending = design_pending(job) if job.status not in JOB_ENDED else []
+        if not pending:
+            continue
+        printing = wo_of(job, PRINT)
+        plan = _plan(db, printing) if printing else None
+        plan_due = None
+        if plan is not None and plan.status in ACTIVE_PLAN:
+            start = day_start(db, plan.plan_date) - plate_lead - prep_lead
+            plan_due = clock.to_local(start).date()
+        dues = [d for d in (job.order.design_due, plan_due) if d]
+        out.append(DesignDue(job, pending, job.order.design_due, plan_due, min(dues, default=None)))
+    out.sort(key=lambda r: (r.deadline is None, r.deadline or date.max, r.job.code))
+    return out
+
+
+def design_late(
+    db: Session, today: date | None = None, jobs: Iterable[Job] | None = None
+) -> list[DesignDue]:
+    today = today or clock.today()
+    return [r for r in design_due_list(db, jobs) if r.deadline and r.deadline <= today]
+
+
+def notify_design_due(db: Session, today: date | None = None) -> int:
+    """컨펌 기한이 지난(오늘 포함) Job을 영업(확정자)·디자인·생산관리에 알린다. 매일 아침 작업."""
+    design_ids = users_with_permission(db, "sales.design.edit")
+    plan_ids = users_with_permission(db, "production.plan.edit")
+    n = 0
+    for r in design_late(db, today):
+        ids = {*design_ids, *plan_ids}
+        if r.order.confirmed_by:
+            ids.add(r.order.confirmed_by)
+        if not ids:
+            continue
+        notify.notify(
+            db,
+            "order.design_due",
+            f"디자인 컨펌 기한 {r.deadline:%m/%d} 지남: {r.job.code}",
+            body=f"컨펌 전 {', '.join(r.items)}. 늦어지면 판배열·소부·인쇄 일정이 밀려요.",
+            link=f"/sales/orders/{r.order.id}",
+            entity="job",
+            entity_id=r.job.id,
+            user_ids=sorted(ids),
+        )
+        n += 1
+    return n
+
+
 # ================================================================ 변경 처리 (11.5)
 
 
@@ -496,6 +592,48 @@ def _reopen_layout_prep(db: Session, job: Job, why: str | None) -> None:
     elif task.status in ("done", "skipped", "working"):
         task.status, task.done_at, task.note = "open", None, note
     db.flush()
+
+
+def plate_started_lines(db: Session, lines: list[SalesOrderLine]) -> set[int]:
+    """디자인 변경 때 보류할 라인: 그 Job이 소부(없으면 인쇄)를 시작했는지 (v1.4 3.6 7.8)."""
+    out: set[int] = set()
+    for ln in lines:
+        for ji in db.scalars(select(JobItem).where(JobItem.order_line_id == ln.id)):
+            job = db.get(Job, ji.job_id)
+            if job is None or job.status in JOB_ENDED:
+                continue
+            wo = wo_of(job, PLATE) or wo_of(job, PRINT)
+            if wo is not None and (wo.status != "waiting" or wo.started_at is not None):
+                out.add(ln.id)
+    return out
+
+
+def on_design_swap(db: Session, lines: list[SalesOrderLine], why: str) -> None:
+    """소부 전 디자인 변경: Job 보류 없이 디자인 버전만 바꾸고 판배열(PP02)을 다시 한다.
+    새 버전이 컨펌될 때까지 소부·편성 확정은 관문에서 막힌다."""
+    job_ids = set(
+        db.scalars(select(JobItem.job_id).where(JobItem.order_line_id.in_([ln.id for ln in lines])))
+    )
+    for job_id in job_ids:
+        job = db.get(Job, job_id)
+        if job is None or job.status in JOB_ENDED:
+            continue
+        for ji in job.items:
+            ji.design = ji.order_line.design
+        _reopen_layout_prep(db, job, why)
+        material.refresh_job_dates(db, job)
+        printing = wo_of(job, PRINT)
+        plan = _plan(db, printing) if printing else None
+        if plan is not None and plan.status in ACTIVE_PLAN:
+            if plan.status == "confirmed":
+                plan.status, plan.confirmed_at = "planned", None  # 컨펌·판배열 뒤 다시 확정
+            _notify_planners(
+                db,
+                f"디자인 변경 {job.code}",
+                f"{why}: 판배열 재작업, 재컨펌 전까지 가편성",
+                "/production/plan",
+            )
+        audit.record(db, "design_swap", "job", job.id, summary=f"{job.code} {why}")
 
 
 def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:

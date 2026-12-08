@@ -725,7 +725,8 @@ def reply_proof(
 
 
 def new_design_version(db: Session, d: Design, change_summary: str | None) -> Design:
-    """인쇄 내용 변경 → 디자인 버전 올림 (품목 리비전 유지). 확정 수주 라인은 보류 (7.8)."""
+    """인쇄 내용 변경 → 디자인 버전 올림 (품목 리비전 유지).
+    확정 수주 라인: 소부 전이면 새 버전으로 바꾸고 판배열만 다시, 소부 뒤면 보류 (v1.4 3.6 7.8)."""
     new = create_design(
         db,
         {
@@ -743,6 +744,9 @@ def new_design_version(db: Session, d: Design, change_summary: str | None) -> De
 
 
 def hold_lines_for_design_change(db: Session, item_id: int, new: Design) -> list[SalesOrderLine]:
+    """확정 수주 라인에 디자인 변경 반영. 보류한 라인을 돌려준다.
+    소부를 시작하지 않은 Job의 라인은 보류하지 않고 새 버전으로 바꾼다 (판배열 PP02만 재작업).
+    소부를 시작했으면 지금처럼 보류 → Job 보류·편성 해제·판 폐기 (재컨펌되면 풀림)."""
     lines = db.scalars(
         select(SalesOrderLine)
         .join(SalesOrder)
@@ -752,12 +756,24 @@ def hold_lines_for_design_change(db: Session, item_id: int, new: Design) -> list
             SalesOrderLine.status.notin_(("produced", "shipped", "cancelled")),
         )
     ).all()
-    for ln in lines:
+    started: set[int] = set()
+    for check in PLATE_STARTED_CHECKS:
+        started |= check(db, list(lines))
+    swap = [ln for ln in lines if ln.id not in started]
+    held = [ln for ln in lines if ln.id in started]
+    why = f"디자인 변경 {new.code}"
+    for ln in swap:
+        ln.design = new  # 관계로 바꿔야 같은 세션의 ln.design도 새 버전
+    if swap:
+        db.flush()
+        for hook in DESIGN_SWAP_HOOKS:  # 생산: Job 디자인 버전 교체, 판배열 재작업
+            hook(db, swap, why)
+    for ln in held:
         ln.on_hold = True
-        ln.hold_reason = f"디자인 변경 {new.code} 재컨펌 대기"
+        ln.hold_reason = f"{why} 재컨펌 대기"
     for hook in LINE_HOLD_HOOKS:  # M4: Job 보류·인쇄 편성 해제 (11.5)
-        hook(db, list(lines), True)
-    return list(lines)
+        hook(db, held, True)
+    return held
 
 
 def _release_holds(db: Session, d: Design) -> None:
@@ -1057,6 +1073,8 @@ class OrderCheck:
     overrun: list[str] = field(default_factory=list)  # 초과 생산 경고 (사유 필요)
     jobs: list[JobPlan] = field(default_factory=list)
     buy_lines: list[SalesOrderLine] = field(default_factory=list)  # 구매로 조달하는 속지
+    # 디자인 컨펌 전 라인 (조건부 확정 권한자에게는 경고, v1.4 3.6)
+    design_pending: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -1093,10 +1111,24 @@ def _uses_foil(db: Session, item_id: int) -> bool:
     )
 
 
-def check_order(db: Session, o: SalesOrder) -> OrderCheck:
+def conditional_allowed(db: Session, can_conditional: bool) -> bool:
+    """조건부 확정 = 설정에서 허용 + 권한(sales.order.conditional)이 있는 사람 (v1.4 3.6)."""
+    return can_conditional and bool(setting.get(db, setting.CONDITIONAL_CONFIRM))
+
+
+def design_ready(ln: SalesOrderLine) -> bool:
+    """인쇄 품목이면 컨펌된 디자인 버전이 있어야 한다. 인쇄 없는 품목은 늘 준비됨."""
+    return not is_printed(ln.item) or (
+        ln.design is not None and ln.design.status in rules.DESIGN_USABLE
+    )
+
+
+def check_order(db: Session, o: SalesOrder, can_conditional: bool = False) -> OrderCheck:
     """수주 확정 검증 7가지 + 준비 작업 생성 조건 (7.3).
-    화면의 '확정 검증'·'합판' 탭이 이 결과를 쓴다."""
+    화면의 '확정 검증'·'합판' 탭이 이 결과를 쓴다.
+    ⑦ 디자인 컨펌 전이면 조건부 확정 권한자에게는 경고(design_pending), 아니면 오류."""
     chk = OrderCheck()
+    conditional = conditional_allowed(db, can_conditional)
     lines = _active(o)
     if not lines:
         chk.errors.append("수주 품목이 없어요.")
@@ -1116,10 +1148,11 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
                     f"{item.code} 디자인 버전이 없어요. 디자인 의뢰·컨펌 뒤 확정할 수 있어요."
                 )
             elif ln.design.status not in rules.DESIGN_USABLE:
-                chk.errors.append(
+                msg = (
                     f"{item.code} 디자인 {ln.design.code}이(가) 컨펌 완료가 아니에요 "
                     f"({rules.DESIGN_STATUS[ln.design.status]})."
                 )
+                (chk.design_pending if conditional else chk.errors).append(msg)
         if ln.on_hold:
             chk.errors.append(f"{item.code} 보류 중: {ln.hold_reason}")
         if ln.layout_id is None:
@@ -1219,6 +1252,10 @@ def check_order(db: Session, o: SalesOrder) -> OrderCheck:
 
 # M4가 등록: 수주 라인 보류/해제 → Job 보류·인쇄 편성 해제 (7.8, 11.5). (db, lines, held)
 LINE_HOLD_HOOKS: list[Callable[[Session, list[SalesOrderLine], bool], None]] = []
+# 생산이 등록: 디자인 변경 시 소부를 이미 시작한 Job의 수주 라인 id (그 라인만 보류, v1.4 3.6)
+PLATE_STARTED_CHECKS: list[Callable[[Session, list[SalesOrderLine]], set[int]]] = []
+# 생산이 등록: 소부 전 디자인 변경 → Job 디자인 버전 교체·판배열(PP02) 재작업. (db, lines, 사유)
+DESIGN_SWAP_HOOKS: list[Callable[[Session, list[SalesOrderLine], str], None]] = []
 # M3가 등록: 같은 합판 구성·디자인 버전으로 판배열(PP02)을 끝낸 Job이 있으면 그 Job 번호 (재주문)
 PREP_REUSE_CHECKS: list[Callable[[Session, Layout, list[SalesOrderLine]], str | None]] = []
 # M3(Job·MRP)가 여기에 등록해 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥).
@@ -1231,10 +1268,20 @@ PLATE_TYPE_HOOKS: list[Callable[[Session, SalesOrder, list[SalesOrderLine], str]
 LINE_CANCEL_HOOKS: list[Callable[[Session, list[SalesOrderLine], str | None], list[str]]] = []
 
 
-def confirm_order(db: Session, o: SalesOrder, overrun_reason: str | None = None) -> OrderCheck:
+def confirm_order(
+    db: Session,
+    o: SalesOrder,
+    overrun_reason: str | None = None,
+    *,
+    can_conditional: bool = False,
+    conditional_reason: str | None = None,
+    design_due: date | None = None,
+) -> OrderCheck:
+    """수주 확정. 디자인 컨펌 전 라인이 있으면 조건부 확정: 권한자가 사유와 컨펌 기한을 넣는다
+    (v1.4 3.6, 7장 1). 디자인 관문은 판배열·소부 시작·외주 인쇄 발주로 옮겨 간다."""
     if o.status != "draft":
         raise BusinessError("등록 상태 수주만 확정할 수 있어요.")
-    chk = check_order(db, o)
+    chk = check_order(db, o, can_conditional)
     if chk.errors:
         raise BusinessError(
             f"확정할 수 없어요: {chk.errors[0]}"
@@ -1245,10 +1292,23 @@ def confirm_order(db: Session, o: SalesOrder, overrun_reason: str | None = None)
         raise BusinessError(
             "초과 생산이 기준을 넘어요. 사유를 넣어 주세요.", "; ".join(chk.overrun)
         )
+    if chk.design_pending:
+        if not (conditional_reason or "").strip() or design_due is None:
+            raise BusinessError(
+                "디자인 컨펌 전이에요. 조건부 확정 사유와 컨펌 기한을 넣어 주세요.",
+                "; ".join(chk.design_pending),
+            )
+        if design_due < clock.today():
+            raise BusinessError("컨펌 기한은 오늘 이후로 넣어 주세요.")
     o.status = "confirmed"
     o.confirmed_at = clock.now()
     o.confirmed_by = current_actor().user_id
     o.overrun_reason = overrun_reason if chk.overrun else None
+    if chk.design_pending:
+        o.conditional_reason = (conditional_reason or "").strip()
+        o.design_due = design_due
+    else:
+        o.conditional_reason, o.design_due = None, None
     for ln in _active(o):
         ln.status = "confirmed"
         ln.item.last_order_date = o.order_date
@@ -1260,7 +1320,13 @@ def confirm_order(db: Session, o: SalesOrder, overrun_reason: str | None = None)
         "sales_order",
         o.id,
         summary=f"{o.code} Job {len(chk.jobs)}개 예정"
-        + (f", 초과 사유: {overrun_reason}" if chk.overrun else ""),
+        + (f", 초과 사유: {overrun_reason}" if chk.overrun else "")
+        + (
+            f", 조건부 확정 (디자인 미확정 {len(chk.design_pending)}건, "
+            f"컨펌 기한 {design_due}): {o.conditional_reason}"
+            if chk.design_pending
+            else ""
+        ),
     )
     return chk
 
@@ -1295,11 +1361,7 @@ def order_flags(db: Session, o: SalesOrder, today: date | None = None) -> list[s
     ):
         out.append("risk")
     lines = _active(o)
-    if any(
-        is_printed(ln.item) and (ln.design is None or ln.design.status not in rules.DESIGN_USABLE)
-        for ln in lines
-        if ln.supply != "buy"
-    ):
+    if any(not design_ready(ln) for ln in lines if ln.supply != "buy"):
         out.append("design")
     if any(ln.on_hold for ln in lines):
         out.append("hold")

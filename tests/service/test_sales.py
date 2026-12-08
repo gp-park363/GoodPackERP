@@ -121,11 +121,13 @@ def test_design_flow_and_change_after_order(demo: Session) -> None:
     v2 = svc.new_design_version(demo, d_box, "뒷면 바코드 위치 변경")
     assert v2.code == "F0105CB002300-D02"
     box_line = next(ln for ln in o.lines if ln.demand_kind == "order")
-    assert box_line.on_hold and "D02" in (box_line.hold_reason or "")
+    # 소부 전이면 보류하지 않고 새 버전으로 바꾼다 (v1.4 3.6 7.8). 컨펌 전까지 관문에서 막힌다
+    assert not box_line.on_hold and box_line.design_id == v2.id
+    assert not svc.design_ready(box_line)
 
     svc.send_proof(demo, v2)
     svc.reply_proof(demo, v2, "confirmed", replied_by="김담당")
-    assert not box_line.on_hold and box_line.design_id == v2.id
+    assert not box_line.on_hold and box_line.design_id == v2.id and svc.design_ready(box_line)
     svc.transition_design(demo, v2, "fix")
     assert v2.status == "fixed"
     with pytest.raises(BusinessError):

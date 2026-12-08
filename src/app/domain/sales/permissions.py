@@ -10,5 +10,8 @@ DESIGN_EDIT = define("sales.design.edit", "디자인 작업·시안 발송", G)
 DESIGN_CONFIRM = define("sales.design.confirm", "디자인 컨펌 기록·확정", G)
 ORDER_EDIT = define("sales.order.edit", "수주 등록·수정", G)
 ORDER_CONFIRM = define("sales.order.confirm", "수주 확정·취소", G)
+ORDER_CONDITIONAL = define(
+    "sales.order.conditional", "조건부 수주 확정 (디자인 컨펌 전, 영업 팀장급)", G
+)
 REQUEST_EDIT = define("sales.request.edit", "디자인 의뢰 작성·제출 (견적·제품에서)", G)
 REQUEST_ACCEPT = define("sales.request.accept", "디자인 의뢰 접수·보완 요청·사양 변경 확인", G)

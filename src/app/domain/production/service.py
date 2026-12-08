@@ -131,6 +131,11 @@ def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None =
         raise BusinessError("알 수 없는 상태예요.")
     if status == "skipped" and not note:
         raise BusinessError("생략 사유를 넣어 주세요 (예: 기존 판배열 재사용).")
+    job = db.get(Job, task.job_id) if task.job_id else None
+    if task.task_code == "PP02" and status in ("working", "done") and job is not None:
+        gate = planning.design_gate(job)  # 판배열은 디자인 컨펌 뒤 (v1.4 3.9)
+        if gate:
+            raise BusinessError(f"판배열을 할 수 없어요: {gate}")
     if status == "done" and task.task_code == die.DIE and task.layout_id and not task.asset_id:
         die.complete_die(db, task)  # 의뢰에서 발주한 목형: 완료 = 목형 자산 등록
         task.note = note or task.note
@@ -138,7 +143,6 @@ def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None =
     task.status = status
     task.note = note or task.note
     task.done_at = clock.now() if status in ("done", "skipped") else None
-    job = db.get(Job, task.job_id) if task.job_id else None
     if job is not None:
         material.refresh_job_dates(db, job)
     audit.record(db, status, "prep_task", task.id, summary=f"{task.code} {note or ''}".strip())
@@ -152,10 +156,13 @@ def job_flags(db: Session, order: SalesOrder, today: date | None = None) -> list
     """수주 목록 '납기 위험': Job 예상 완료일이 납기를 넘거나, 자재 확약이 없어 계산이 안 됨."""
     if order.status != "confirmed":
         return []
-    for job in order_jobs(db, order.id):
-        if job.expected_done and job.due_date and job.expected_done > job.due_date:
-            return ["risk"]
-    return []
+    out: list[str] = []
+    jobs = order_jobs(db, order.id)
+    if any(j.expected_done and j.due_date and j.expected_done > j.due_date for j in jobs):
+        out.append("risk")
+    if planning.design_late(db, today, jobs):
+        out.append("design_late")  # 조건부 확정 컨펌 기한 지남 (v1.4 3.6)
+    return out
 
 
 def late_jobs(db: Session, limit: int = 50) -> list[Job]:
@@ -240,6 +247,10 @@ if create_jobs not in sales.ORDER_CONFIRMED_HOOKS:
     sales.ORDER_CONFIRMED_HOOKS.append(create_jobs)  # type: ignore[arg-type]
 if job_flags not in sales.ORDER_FLAG_CHECKS:
     sales.ORDER_FLAG_CHECKS.append(job_flags)
+if planning.plate_started_lines not in sales.PLATE_STARTED_CHECKS:
+    sales.PLATE_STARTED_CHECKS.append(planning.plate_started_lines)
+if planning.on_design_swap not in sales.DESIGN_SWAP_HOOKS:
+    sales.DESIGN_SWAP_HOOKS.append(planning.on_design_swap)
 if on_plate_type not in sales.PLATE_TYPE_HOOKS:
     sales.PLATE_TYPE_HOOKS.append(on_plate_type)
 if on_lines_cancelled not in sales.LINE_CANCEL_HOOKS:

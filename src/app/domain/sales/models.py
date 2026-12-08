@@ -281,6 +281,9 @@ class SalesOrder(IdMixin, AuditMixin, VersionMixin, Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     overrun_reason: Mapped[str | None] = mapped_column(Text)  # 초과 생산 경고 무시 사유
+    # 조건부 확정 (v1.4 3.6): 디자인 컨펌 전 확정한 사유와 컨펌 기한. 관문은 소부·외주 인쇄 발주
+    conditional_reason: Mapped[str | None] = mapped_column(Text)
+    design_due: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
 
     customer: Mapped[Customer] = relationship(lazy="joined")

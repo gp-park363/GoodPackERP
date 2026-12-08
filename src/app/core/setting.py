@@ -96,6 +96,13 @@ PLAN_CONFIRM_DAYS = define(
 PLATE_LEAD_MINUTES = define(
     "plan.plate_lead_minutes", int, 120, "소부 리드타임(분): 인쇄 시작 전", "미결 8"
 )
+LAYOUT_PREP_LEAD_DAYS = define(
+    "plan.layout_prep_lead_days",
+    int,
+    1,
+    "판배열(PP02) 리드타임(일): 디자인 컨펌 기한 = 인쇄 시작 − 소부 리드타임 − 이 일수",
+    "v1.4 3.6 (가정값)",
+)
 PLATE_OS_LEAD_DAYS = define(
     "plan.plate_os_lead_days",
     int,
@@ -218,6 +225,13 @@ DIE_COST_OPTION = define(
     "company",
     "수주 무산 시 목형비 처리 기본값 (고객 청구 / 회사 부담 / 자산 보유 / 폐기)",
     "v1.4 3.11 · 7장 4",
+)
+CONDITIONAL_CONFIRM = define(
+    "sales.conditional_confirm",
+    bool,
+    True,
+    "디자인 컨펌 전 조건부 수주 확정 허용 (권한자만, 사유·컨펌 기한 필수)",
+    "v1.4 3.6 · 7장 1",
 )
 PLATE_TYPE_DEFAULT = define(
     "production.plate_type_default",

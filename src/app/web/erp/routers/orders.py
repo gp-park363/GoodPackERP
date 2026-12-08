@@ -3,6 +3,7 @@
 등록(견적 전환·직접) → 라인(구성품 속지 자동) → 합판 탭 → 확정 검증 → 확정.
 """
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -10,10 +11,10 @@ from fastapi.responses import Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core import audit
+from app.core import audit, clock
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
-from app.core.errors import NotFoundError
+from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Customer, Layout
 from app.domain.production import rules as job_rules
@@ -61,7 +62,12 @@ LINE_FIELDS = [
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="소부 시작 전까지"),
 ]
 TABS = [("lines", "품목"), ("jobs", "합판"), ("check", "확정 검증"), ("history", "변경 이력")]
-FLAG_LABELS = {"risk": "납기 위험", "design": "디자인 대기", "hold": "보류"}
+FLAG_LABELS = {
+    "risk": "납기 위험",
+    "design": "디자인 대기",
+    "design_late": "컨펌 기한 지남",
+    "hold": "보류",
+}
 
 
 def _order(db: Session, order_id: int) -> SalesOrder:
@@ -203,8 +209,9 @@ def _detail(
     status_code: int = 200,
     toast: str | None = None,
 ) -> Response:
-    chk = svc.check_order(db, o)
+    chk = svc.check_order(db, o, auth.can(perm.ORDER_CONDITIONAL))
     ctx: dict[str, Any] = {
+        "today": clock.today(),
         "page_title": o.code,
         "o": o,
         "tab": tab if tab in dict(TABS) else "lines",
@@ -349,10 +356,23 @@ def confirm(
     order_id: int,
     db: DB,
     overrun_reason: str | None = Form(None),
+    conditional_reason: str | None = Form(None),
+    design_due: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.ORDER_CONFIRM)
-    svc.confirm_order(db, _order(db, order_id), overrun_reason)
+    try:
+        due = date.fromisoformat(design_due) if design_due else None
+    except ValueError as e:
+        raise BusinessError("컨펌 기한 날짜를 확인해 주세요.") from e
+    svc.confirm_order(
+        db,
+        _order(db, order_id),
+        overrun_reason,
+        can_conditional=auth.can(perm.ORDER_CONDITIONAL),
+        conditional_reason=conditional_reason,
+        design_due=due,
+    )
     return flash_redirect(f"/sales/orders/{order_id}?tab=jobs", "order_confirmed")
 
 

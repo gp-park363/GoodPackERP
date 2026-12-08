@@ -1,11 +1,13 @@
 {% extends "layout.html" %}
 {% block page_status %}{% from "sales/_macros.html" import order_status, flag_chips %}{{ order_status(o.status, rules) }} {{ flag_chips(flags, flag_labels) }}{% endblock %}
-{% block page_meta %}{% if o.confirmed_at %}확정 {{ o.confirmed_at | dt }}{% endif %}{% endblock %}
+{% block page_meta %}{% if o.confirmed_at %}확정 {{ o.confirmed_at | dt }}{% endif %}{% if o.conditional_reason %} · <span class="chip chip-orange" title="{{ o.conditional_reason }}">조건부 확정 · 컨펌 기한 {{ o.design_due }}</span>{% endif %}{% endblock %}
 {% block page_actions %}
   {% if o.status == "draft" and can_confirm %}
   <form class="row gap-8" method="post" action="/sales/orders/{{ o.id }}/confirm">
     {% if chk.overrun %}<input class="input" name="overrun_reason" placeholder="초과 생산 사유 (필수)" aria-label="초과 생산 사유">{% endif %}
-    <button class="btn btn-primary" type="submit"{% if not chk.ok %} disabled title="확정 검증을 통과하지 못했어요"{% endif %}>확정</button>
+    {% if chk.design_pending %}<input class="input" name="conditional_reason" placeholder="조건부 확정 사유 (필수)" aria-label="조건부 확정 사유" required>
+    <input class="input" type="date" name="design_due" min="{{ today }}" aria-label="디자인 컨펌 기한" title="디자인 컨펌 기한 (필수)" required>{% endif %}
+    <button class="btn btn-primary" type="submit"{% if not chk.ok %} disabled title="확정 검증을 통과하지 못했어요"{% endif %}>{{ "조건부 확정" if chk.design_pending else "확정" }}</button>
   </form>
   {% endif %}
   {% if o.status != "cancelled" and can_confirm %}
@@ -53,7 +55,7 @@
         {% if can_price %}<td class="num">{{ ln.unit_price | round(0) | int | num if ln.demand_kind == "order" else "" }}</td><td class="num">{{ ln.amount | num if ln.demand_kind == "order" else "" }}</td>{% endif %}
         <td class="nowrap">{{ ln.due_date or "" }}</td>
         <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
-        <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">D{{ "%02d" | format(ln.design.version) }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") %}<a class="chip chip-red" href="/sales/designs/new?item={{ ln.item.code }}">디자인 없음</a>{% endif %}</td>
+        <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">D{{ "%02d" | format(ln.design.version) }}</a> {{ design_status(ln.design.status, rules) }}{% if o.status == "confirmed" and ln.status != "cancelled" and ln.design.status not in rules.DESIGN_USABLE %} <span class="chip chip-orange">디자인 미확정</span>{% endif %}{% elif ln.item.print_method in ("offset", "flexo") %}<a class="chip chip-red" href="/sales/designs/new?item={{ ln.item.code }}">디자인 없음</a>{% endif %}</td>
         <td>{{ line_status(ln.status, rules) }}</td>
         {% if can_edit or can_confirm %}<td>
           {% if ln.status != "cancelled" and o.status != "cancelled" and can_edit %}
@@ -164,6 +166,11 @@
   {% else %}
   <div class="notice" style="background:#E5F8F0;color:#028A54">확정 조건을 모두 통과했어요.</div>
   {% endif %}
+  {% if chk.design_pending %}
+  <div class="notice notice-warn">디자인 컨펌 전이에요. 조건부 확정할 때 사유와 컨펌 기한을 넣어 주세요. 판배열·소부·외주 인쇄 발주는 컨펌 뒤에 할 수 있어요.
+    <ul>{% for w in chk.design_pending %}<li>{{ w }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
   {% if chk.overrun %}
   <div class="notice notice-warn">초과 생산 기준을 넘어요. 확정할 때 사유를 넣어 주세요.
     <ul>{% for w in chk.overrun %}<li>{{ w }}</li>{% endfor %}</ul>
@@ -181,7 +188,7 @@
     <li>같은 Job 품목의 Split 전 공정이 같음</li>
     <li>초과 생산률이 기준 이하 (넘으면 사유)</li>
     <li>세트 UP 비율 = 구성품 개수 비율 (다르면 경고)</li>
-    <li>인쇄 품목의 디자인이 컨펌 완료</li>
+    <li>인쇄 품목의 디자인이 컨펌 완료 (권한자는 사유·컨펌 기한을 넣고 조건부 확정)</li>
   </ol>
 </section>
 

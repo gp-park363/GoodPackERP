@@ -622,6 +622,17 @@ def os_wo(db: Session, os: OutsourceOrder) -> WorkOrder:
 def send_os(db: Session, os: OutsourceOrder) -> None:
     if os.status != "draft":
         raise BusinessError("작성 상태 외주 발주만 보낼 수 있어요.")
+    wo = os_wo(db, os)
+    if wo.process_code in (planning.PLATE, planning.PRINT):
+        # 외주 소부·인쇄 발주 관문: 디자인 컨펌 + 판배열 완료 (파일은 포털로, v1.4 3.9)
+        job = db.get(Job, wo.job_id)
+        assert job is not None
+        gate = planning.design_gate(job)
+        pp02 = next((t for t in job.prep_tasks if t.task_code == "PP02"), None)
+        if gate:
+            raise BusinessError(f"외주 발주를 보낼 수 없어요: {gate}")
+        if pp02 is not None and pp02.status not in ("done", "skipped"):
+            raise BusinessError("외주 발주를 보낼 수 없어요: 판배열(PP02) 미완료")
     os.status, os.sent_at = "sent", clock.now()
     notify.notify(
         db,

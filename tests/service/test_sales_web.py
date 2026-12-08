@@ -56,10 +56,10 @@ def test_sales_screens_open(sales: TestClient, db: Session) -> None:
 
 
 def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
-    """시나리오 9를 화면으로: 확정 거부 → 속지 디자인 컨펌 → 확정."""
+    """시나리오 9를 화면으로: 컨펌 전이면 조건부 확정 사유·기한 요구 → 속지 디자인 컨펌 → 확정."""
     o = _one(db, SalesOrder)
     r = sales.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
-    assert r.status_code == 422 and "확정할 수 없어요" in r.text
+    assert r.status_code == 422 and "조건부 확정 사유와 컨펌 기한" in r.text
 
     d = db.scalar(select(Design).where(Design.code == "I0105005100-D01"))
     assert d is not None

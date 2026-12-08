@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.core.errors import BusinessError
 from app.core.notify import Notification
 from app.domain.costing import service as costing
 from app.domain.costing.demo import _receive_materials, finish_job
@@ -467,13 +468,15 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     assert plate.is_outsourced
     os = mes.os_of(db, plate)
     assert os is not None and os.required_date == job.due_date  # 편성 전: 납기 기준
+    with pytest.raises(BusinessError, match="판배열"):  # 외주 소부 관문: 판배열 완료 (v1.4 3.9)
+        mes.send_os(db, os)
+    printing = _plan_ready(db, job)
     mes.send_os(db, os)
     them = mes.Actor(user_id=None, partner_id=os.partner_id, method="portal")
     mes.os_reply(db, os, them, "accept", start=clock.today(), finish=clock.today())
 
     p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
     assert p02 is not None
-    printing = _plan_ready(db, job)
     day = clock.today() + timedelta(days=5)
     msgs = planning.place(db, printing, p02.id, day)
     assert os.required_date == day - timedelta(days=1)  # 출력소 납기 = 인쇄 예정일 − 여유
@@ -521,18 +524,26 @@ def test_s21_design_change_before_plate(db: Session) -> None:
     planning.place(db, printing, p02.id, clock.today() + timedelta(days=3))
     first_design = o.lines[0].design_id
 
+    # 소부 전 변경 (v1.4 3.6 7.8): Job 보류·편성 해제 없이 새 버전으로 바꾸고 판배열만 다시
     _new_version(db, job.items[0].item)
-    assert job.status == "hold" and o.lines[0].on_hold
-    assert db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id)) is None
-    pp02 = next(t for t in job.prep_tasks if t.task_code == "PP02")
-    assert pp02.status == "open"  # 판배열 재작업
-    with pytest.raises(Exception, match="편성할 수 없어요"):
-        planning.place(db, printing, p02.id, clock.today() + timedelta(days=3))
-
-    _reconfirm(db, job.items[0].item)
-    assert job.status == "preparing" and not o.lines[0].on_hold
+    assert job.status != "hold" and not o.lines[0].on_hold
     assert o.lines[0].design_id != first_design  # 새 버전으로 교체
     assert job.items[0].design_id == o.lines[0].design_id
+    plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+    assert plan is not None and plan.status == "planned"  # 가편성으로 남는다
+    pp02 = next(t for t in job.prep_tasks if t.task_code == "PP02")
+    assert pp02.status == "open"  # 판배열 재작업
+    with pytest.raises(BusinessError, match="디자인 컨펌 대기"):
+        prod.set_prep_status(db, pp02, "done", "시나리오")  # 판배열은 컨펌 뒤
+    planning.place(db, printing, p02.id, clock.today() + timedelta(days=1))  # 가편성은 된다
+    n, skipped = planning.confirm(db)
+    assert n == 0 and any("디자인 컨펌 대기" in s for s in skipped)
+
+    _reconfirm(db, job.items[0].item)
+    assert planning.design_gate(job) is None
+    _plan_ready(db, job)  # 판배열 재작업 완료
+    n, _ = planning.confirm(db)
+    assert n == 1
 
 
 def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:

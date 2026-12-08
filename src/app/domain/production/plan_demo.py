@@ -43,7 +43,7 @@ def seed_planning_demo(db: Session) -> list[str]:
     if db.scalar(select(PrintPlan.id).limit(1)):
         return log
     job = db.scalar(select(Job).where(Job.status.notin_(("split", "closed", "hold", "cancelled"))))
-    if job is None:
+    if job is None or planning.design_gate(job):  # 디자인 컨펌 전 Job은 판배열 못 함
         return log
     for t in job.prep_tasks:
         if t.task_code == "PP02" and t.status not in ("done", "skipped"):

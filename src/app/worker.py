@@ -27,3 +27,15 @@ def deliver_notifications(timestamp: int) -> int:
 
     with SessionLocal.begin() as db:
         return deliver_pending(db)
+
+
+@app.periodic(cron="0 8 * * *")
+@app.task(name="production.design_due", queueing_lock="production.design_due")
+def design_due(timestamp: int) -> int:
+    """매일 08:00 디자인 컨펌 기한이 지난 Job을 영업·디자인·생산관리에 알린다 (v1.4 3.6)."""
+    import app.core.models  # noqa: F401  훅·모델 등록
+    from app.core.db import SessionLocal
+    from app.domain.production import planning
+
+    with SessionLocal.begin() as db:
+        return planning.notify_design_due(db)
