@@ -688,6 +688,7 @@ def cancel_job(db: Session, job: Job, reason: str | None) -> list[str]:
             wo.note = "판 폐기 (Job 취소)"
             scrapped.append(wo.code)
     job.status, job.hold_reason = "cancelled", reason or "수주 취소"
+    job.cancelled_at = clock.now()
     if removed:
         body = f"수주 취소로 Job 취소: {', '.join(removed)}"
         _notify_planners(db, f"편성 해제 {job.code}", body, "/production/plan")

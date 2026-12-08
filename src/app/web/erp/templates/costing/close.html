@@ -16,7 +16,7 @@
 </section>
 <section class="card">
   <h2 class="card-title">손실 원가</h2>
-  <p class="text-sub">무산된 수주의 목형비(회사 부담·폐기)와 선발주하고 남은 원지·원단(손실 처리)이에요. 원가 확정 때 합계를 이 달 손실로 남겨요 (12.4·14.3).</p>
+  <p class="text-sub">무산된 수주의 목형비(회사 부담·폐기), 선발주하고 남은 원지·원단(손실 처리), 취소된 Job에서 이미 쓴 판비·가공비예요. 재소부한 판은 Job 원가에 들어가요. 원가 확정 때 합계를 이 달 손실로 남겨요 (12.4·14.3).</p>
   {% if losses %}{{ loss_table(losses, LOSS_KIND) }}{% else %}<p class="text-sub mt-8">이 달 손실이 없어요.</p>{% endif %}
   {% if charges %}
   <h3 class="mt-16">고객 청구 대상 목형비</h3>

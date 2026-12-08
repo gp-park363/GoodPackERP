@@ -601,7 +601,7 @@ def finish_step(
         mc.count_note = note or "부자재 월 실사 확인"
     elif step == "cost":
         fix_costs(db, mc.month)
-        mc.loss = loss_total(db, mc.month)  # 그달 손실 원가 (목형비 무산·선발주 남는 수량)
+        mc.loss = loss_total(db, mc.month)  # 그달 손실 원가 (목형비·선발주·취소 Job)
     setattr(mc, f"{step}_at", clock.now())
     mc.closed_by = user_id
     audit.record(
@@ -676,7 +676,11 @@ def _recost_picks(db: Session, lot: StockLot) -> None:
 
 # ============================================================ 손실 원가 (설계서 12.1·12.4·14.3)
 
-LOSS_KIND = {"die": "목형비 (수주 무산)", "preorder": "선발주 남는 수량"}
+LOSS_KIND = {
+    "die": "목형비 (수주 무산)",
+    "preorder": "선발주 남는 수량",
+    "job": "취소된 Job (판비·가공비)",
+}
 # 목형비 처리 중 손실이 되는 것 (12.4). 고객 청구는 별도 청구 대상, 자산 보유는 다음 수주에서 상각
 DIE_LOSS_OPTIONS = ("company", "dispose")
 
@@ -707,7 +711,7 @@ def _die_row(db: Session, t: PrepTask) -> LossRow:
 
 
 def losses(db: Session, month: str | None) -> list[LossRow]:
-    """그달(없으면 전체 기간) 손실 원가: 무산된 목형비(회사 부담·폐기) + 선발주 남는 수량 손실."""
+    """그달(없으면 전체 기간) 손실 원가: 무산 목형비, 선발주 남는 수량, 취소된 Job."""
     rows = [
         _die_row(db, t)
         for t in die.cost_decisions(db, month)
@@ -726,7 +730,42 @@ def losses(db: Session, month: str | None) -> list[LossRow]:
                 amount=won(r.loss_amount),
             )
         )
+    rows += cancelled_job_losses(db, month)
     return sorted(rows, key=lambda r: (r.on, r.ref))
+
+
+def cancelled_job_losses(db: Session, month: str | None) -> list[LossRow]:
+    """취소된 Job에서 이미 쓴 Split 전 비용(소부한 판, 인쇄·가공 실적) = 취소한 달 손실 (11.5).
+
+    재소부·디자인 변경으로 버린 판은 Job 원가의 '손실 원가' 요소로 제품 원가에 들어가므로 빼고,
+    Split까지 끝난 Job은 개체 Lot이 재고로 남으므로 대상이 아니다.
+    """
+    stmt = select(Job).where(Job.status == "cancelled", Job.cancelled_at.is_not(None))
+    out = []
+    for job in db.scalars(stmt).unique():
+        assert job.cancelled_at is not None
+        on = clock.to_local(job.cancelled_at).date()
+        if month and f"{on:%Y-%m}" != month:
+            continue
+        if db.scalar(select(PieceLot.id).where(PieceLot.job_id == job.id).limit(1)):
+            continue
+        common = [c for wo in job.work_orders for c in _wo_lines(db, wo, {}, post=False)]
+        amount = sum((c.amount for c in common), ZERO)
+        if not amount:
+            continue
+        plate = sum((c.amount for c in common if c.element in ("plate", "loss")), ZERO)
+        out.append(
+            LossRow(
+                kind="job",
+                on=on,
+                ref=job.code,
+                customer=job.order.customer.name,
+                label=f"판비 {plate:,.0f}원 포함",
+                amount=won(amount),
+                note=job.hold_reason,
+            )
+        )
+    return out
 
 
 def loss_total(db: Session, month: str | None) -> Decimal:

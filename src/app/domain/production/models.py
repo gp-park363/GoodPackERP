@@ -59,6 +59,7 @@ class Job(IdMixin, AuditMixin, VersionMixin, Base):
     ready_date: Mapped[date | None] = mapped_column(Date)  # 편성 가능일 (14.4), 확약 대기면 비움
     expected_done: Mapped[date | None] = mapped_column(Date)  # 예상 완료일
     hold_reason: Mapped[str | None] = mapped_column(Text)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 손실 원가 월
     note: Mapped[str | None] = mapped_column(Text)
     # Job Lot 재공 (7.6): Split 전 시트가 어디(사내/외주처)에 몇 매 있는지. 수령 확인으로만 바뀐다.
     wip_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))

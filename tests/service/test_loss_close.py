@@ -14,12 +14,15 @@ from app.domain.costing.models import CLOSE_STEPS
 from app.domain.masterdata import service as md
 from app.domain.material import preorder
 from app.domain.material.models import Requirement
+from app.domain.mes import service as mes
 from app.domain.production import die
 from app.domain.production.models import PrepTask
 from app.domain.sales import request as rq
+from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
 from tests.service.test_die import _accepted_request, _partner
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+from tests.service.test_mes import ME, _job, _wo, m5  # noqa: F401  같은 픽스처
 from tests.service.test_preorder import PAPER, _confirm, _item, _order, _receive
 
 pytestmark = pytest.mark.db
@@ -98,3 +101,20 @@ def test_close_and_pnl_screens_show_losses(client: TestClient, db: Session) -> N
     pnl = ok(client, f"/costing/pnl?month={month}")
     total = DIE_COST + costing.won(pre.loss_amount)
     assert "손실 반영 후 이익" in pnl and f"{int(total):,}" in pnl
+
+
+def test_cancelled_job_costs_become_month_loss(m5: Session) -> None:  # noqa: F811
+    month = period.month_of(clock.today())
+    job = _job(m5)
+    mes.record_result(m5, _wo(job, "OP00"), ME, input_qty=D(4), good_qty=D(4))
+    mes.record_result(m5, _wo(job, "OP01"), ME, input_qty=D(1011), good_qty=D(1000))
+    assert costing.losses(m5, month) == []  # 진행 중인 Job 비용은 손실이 아니다
+    spent = sum((c.amount for c in costing.job_cost(m5, job).common), D(0))
+    assert spent > 0
+
+    msgs = sales.cancel_order(m5, job.order, "고객 취소")
+    assert any("판 폐기" in m for m in msgs) and job.cancelled_at is not None
+    (row,) = costing.losses(m5, month)
+    assert row.kind == "job" and row.ref == job.code and row.amount == costing.won(spent)
+    assert row.note == "고객 취소" and "판비" in row.label
+    assert costing.losses(m5, "2000-01") == []
