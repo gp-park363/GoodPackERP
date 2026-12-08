@@ -205,7 +205,6 @@ def layout(
         md.add_layout_line(w.db, lay, it.id, up)
         if it.base_layout_id is None:
             it.base_layout_id = lay.id
-    md.submit_layout(w.db, lay)
     md.confirm_layout(w.db, lay)
     return lay
 

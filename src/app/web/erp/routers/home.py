@@ -60,7 +60,7 @@ def status(
         ctx["changes"] = md_svc.recent_changes(db, q)
         ctx["warn_layouts"] = [
             (lay, w)
-            for lay in db.scalars(select(Layout).where(Layout.status.in_(("draft", "pending"))))
+            for lay in db.scalars(select(Layout).where(Layout.status == "draft"))
             for w in md_svc.layout_warnings(db, lay)
         ][:3]
     return render(
@@ -87,7 +87,7 @@ def todo(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
             "purchase": mat_svc.todo(db) if auth.can(mat_perm.VIEW) else None,
             "late_jobs": prod_svc.late_jobs(db) if auth.can(prod_perm.JOB_VIEW) else [],
             "can_confirm_item": auth.can(md_perm.ITEM_CONFIRM),
-            "can_confirm_layout": auth.can(md_perm.LAYOUT_CONFIRM),
+            "can_confirm_layout": auth.can(md_perm.LAYOUT_EDIT),
             "rules": rules,
         },
     )

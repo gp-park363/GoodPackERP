@@ -16,6 +16,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Numeric,
     Text,
     UniqueConstraint,
 )
@@ -121,17 +122,37 @@ class JobRouting(IdMixin, AuditMixin, Base):
 
 
 class PrepTask(IdMixin, AuditMixin, Base):
-    """준비 작업 PP02~05 (10.1). 해당 공정의 착수 조건으로 연결된다 (11.4, M4)."""
+    """준비 작업 PP02~05 (10.1). 해당 공정의 착수 조건으로 연결된다 (11.4, M4).
+
+    v1.4 3.8: 목형(PP03)은 디자인 의뢰의 합판 구성에서 수주 전에 시작한다 (Job은 나중에 연결).
+    수주가 무산되면 목형비를 옵션에 따라 처리한다 (3.11).
+    """
 
     __tablename__ = "prep_task"
     __table_args__ = (
         UniqueConstraint("job_id", "task_code"),
         CheckConstraint("status IN ('open','working','done','skipped')", name="status"),
+        CheckConstraint(
+            "cost_option IS NULL OR cost_option IN ('charge','company','asset','dispose')",
+            name="cost_option",
+        ),
     )
 
-    code: Mapped[str] = mapped_column(Text, unique=True)  # SO-…-J01-PP02
-    job_id: Mapped[int] = mapped_column(ForeignKey("job.id"), index=True)
+    code: Mapped[str] = mapped_column(Text, unique=True)  # SO-…-J01-PP02, L…-PP03
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("design_request.id"), index=True)
+    layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"), index=True)
     task_code: Mapped[str] = mapped_column(Text)  # PP02 ~ PP05
+    # 발주 (목형 업체·금액) → 완료 시 자산(MD) 등록
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
+    ordered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("asset.id"))
+    # 수주 무산 시 비용 처리: 고객 청구 / 회사 부담 / 자산 보유 / 폐기 (3.11)
+    cost_option: Mapped[str | None] = mapped_column(Text)
+    cost_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cost_decided_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    cost_note: Mapped[str | None] = mapped_column(Text)
     reason: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="open")
     due_date: Mapped[date | None] = mapped_column(Date)

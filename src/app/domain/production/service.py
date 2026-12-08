@@ -15,7 +15,7 @@ from app.core.errors import BusinessError
 from app.domain.masterdata.models import Layout, RoutingLine
 from app.domain.material import service as material
 from app.domain.mes import service as mes
-from app.domain.production import planning
+from app.domain.production import die, planning
 from app.domain.production.models import JOB_ENDED, Job, JobItem, JobRouting, PrepTask
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder, SalesOrderLine
@@ -73,6 +73,8 @@ def create_jobs(db: Session, order: SalesOrder, chk: sales.OrderCheck) -> list[J
         planning.create_work_orders(db, job)  # 작업지시 (M4, 일정 없음)
         mes.create_outsource_orders(db, job)  # 외주 줄마다 외주 발주 초안 (M5)
         for code, why in jp.prep:
+            if code == die.DIE and die.link_to_job(db, job, why):
+                continue  # 의뢰에서 발주한 목형 작업을 이어서 쓴다 (v1.4 3.8)
             job.prep_tasks.append(
                 PrepTask(
                     code=numbering.next_number(db, "prep_task", job_no=job.code, task_code=code),
@@ -124,12 +126,16 @@ def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None =
         raise BusinessError("알 수 없는 상태예요.")
     if status == "skipped" and not note:
         raise BusinessError("생략 사유를 넣어 주세요 (예: 기존 판배열 재사용).")
+    if status == "done" and task.task_code == die.DIE and task.layout_id and not task.asset_id:
+        die.complete_die(db, task)  # 의뢰에서 발주한 목형: 완료 = 목형 자산 등록
+        task.note = note or task.note
+        return
     task.status = status
     task.note = note or task.note
     task.done_at = clock.now() if status in ("done", "skipped") else None
-    job = db.get(Job, task.job_id)
-    assert job is not None
-    material.refresh_job_dates(db, job)
+    job = db.get(Job, task.job_id) if task.job_id else None
+    if job is not None:
+        material.refresh_job_dates(db, job)
     audit.record(db, status, "prep_task", task.id, summary=f"{task.code} {note or ''}".strip())
 
 

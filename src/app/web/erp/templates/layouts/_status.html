@@ -1,1 +1,1 @@
-{% set tone = {"draft": "blue", "pending": "yellow", "confirmed": "green", "stopped": "grey"}[lay.status] %}<span class="chip chip-{{ tone }}">{{ rules.LAYOUT_STATUS[lay.status] }}</span>
+{% set tone = {"draft": "blue", "confirmed": "green", "stopped": "grey"}[lay.status] %}<span class="chip chip-{{ tone }}">{{ rules.LAYOUT_STATUS[lay.status] }}</span>

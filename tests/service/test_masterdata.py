@@ -186,13 +186,18 @@ def test_missing_detail_makes_item_incomplete(demo: Session) -> None:
 def test_layout_flow_and_new_version(demo: Session) -> None:
     lay = demo.scalar(select(Layout).where(Layout.code == "L0105001201"))
     assert lay is not None
-    with pytest.raises(BusinessError, match="대기"):
+    svc.confirm_layout(demo, lay)  # 디자인부 확정 (생산 확인 단계 없음, v1.4 3.5)
+    with pytest.raises(BusinessError, match="작성 상태"):
         svc.confirm_layout(demo, lay)
-    svc.submit_layout(demo, lay)
-    svc.confirm_layout(demo, lay)
-    with pytest.raises(BusinessError, match="고칠 수 없어요"):
-        svc.update_layout_line(demo, lay, lay.lines[0], 3)
+    svc.update_layout_line(demo, lay, lay.lines[0], 3)  # 목형 발주 전에는 같은 버전에서 고친다
+    assert lay.lines[0].up == 3
+    svc.lock_layout(demo, lay, "목형 발주 테스트")
+    with pytest.raises(BusinessError, match="잠긴"):
+        svc.update_layout_line(demo, lay, lay.lines[0], 2)
+    first = lay.lines[0].item_id
+    assert lay in svc.locked_layouts_of(demo, first)
     new = svc.new_layout_version(demo, lay)
+    assert new.locked_at is None
     assert new.code == "L0105001202" and new.status == "draft"
     assert new.utilization == lay.utilization
 

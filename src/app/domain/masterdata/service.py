@@ -960,10 +960,14 @@ def create_layout(db: Session, values: dict[str, Any]) -> Layout:
 
 
 def _editable(lay: Layout) -> None:
-    if lay.status != "draft":
+    """작성·확정 상태는 고칠 수 있다. 목형을 발주해 잠겼거나 중지면 새 버전으로 (v1.4 3.5)."""
+    if lay.status == "stopped":
+        raise BusinessError("중지된 합판 구성은 고칠 수 없어요.", "새 버전을 만들어 고쳐 주세요.")
+    if lay.locked_at is not None:
+        why = f" ({lay.locked_reason})" if lay.locked_reason else ""
         raise BusinessError(
-            f"{rules.LAYOUT_STATUS[lay.status]} 상태라 고칠 수 없어요.",
-            "새 버전을 만들어 고쳐 주세요." if lay.status == "confirmed" else None,
+            f"목형을 발주해 잠긴 합판 구성이에요{why}.",
+            "UP·배치·시트를 바꾸려면 새 버전을 만들어 주세요 (목형 수정·폐기 비용이 생겨요).",
         )
 
 
@@ -1057,29 +1061,41 @@ def layout_warnings(db: Session, lay: Layout) -> list[str]:
     return warns
 
 
-def submit_layout(db: Session, lay: Layout) -> None:
-    _editable(lay)
-    if not lay.lines:
-        raise BusinessError("품목을 넣은 뒤 생산 확인을 요청해 주세요.")
-    lay.status = "pending"
-    audit.record(db, "submit", "layout", lay.id, summary=lay.code)
-
-
 def confirm_layout(db: Session, lay: Layout) -> None:
-    """생산 담당자 확인 → 확정 (6.3). 확정된 합판 구성만 수주 확정에 쓸 수 있다."""
-    if lay.status != "pending":
-        raise BusinessError("생산 확인 대기 상태에서만 확정할 수 있어요.")
+    """디자인부 확정 (v1.4 3.5). 확정된 합판 구성만 수주 확정에 쓸 수 있다."""
+    if lay.status != "draft":
+        raise BusinessError("작성 상태에서만 확정할 수 있어요.")
+    if not lay.lines:
+        raise BusinessError("품목을 넣은 뒤 확정해 주세요.")
     lay.status = "confirmed"
     lay.confirmed_at = clock.now()
     lay.confirmed_by = current_actor().user_id
     audit.record(db, "confirm", "layout", lay.id, summary=lay.code)
 
 
-def reject_layout(db: Session, lay: Layout, reason: str | None) -> None:
-    if lay.status != "pending":
-        raise BusinessError("생산 확인 대기 상태에서만 되돌릴 수 있어요.")
-    lay.status = "draft"
-    audit.record(db, "reject", "layout", lay.id, summary=f"{lay.code} {reason or ''}".strip())
+def lock_layout(db: Session, lay: Layout, reason: str) -> None:
+    """목형 발주 → 잠금. 그 뒤 UP·배치·시트 변경은 새 버전으로 (v1.4 3.2 잠금 시점)."""
+    if lay.status != "confirmed":
+        raise BusinessError("확정된 합판 구성에서만 목형을 발주할 수 있어요.")
+    if lay.locked_at is None:
+        lay.locked_at = clock.now()
+        lay.locked_reason = reason
+        audit.record(db, "lock", "layout", lay.id, summary=f"{lay.code} {reason}")
+
+
+def locked_layouts_of(db: Session, item_id: int) -> list[Layout]:
+    """이 품목이 들어간, 목형 발주로 잠긴 합판 구성 (구조·치수 변경 경고)."""
+    return list(
+        db.scalars(
+            select(Layout)
+            .join(LayoutLine, LayoutLine.layout_id == Layout.id)
+            .where(
+                LayoutLine.item_id == item_id,
+                Layout.locked_at.is_not(None),
+                Layout.status != "stopped",
+            )
+        ).unique()
+    )
 
 
 def stop_layout(db: Session, lay: Layout) -> None:
@@ -1103,6 +1119,7 @@ def new_layout_version(db: Session, lay: Layout) -> Layout:
         customer_id=lay.customer_id,
         serial=lay.serial,
         layout_version=ver,
+        request_id=lay.request_id,
         **{k: getattr(lay, k) for k in LAYOUT_FIELDS},
     )
     new.lines = [
@@ -1127,7 +1144,7 @@ class Overview:
     by_category: dict[str, tuple[int, int]]  # 분류 → (전체, 확인)
     layouts_total: int
     layouts_confirmed: int
-    layouts_pending: int
+    layouts_draft: int
     avg_utilization: Decimal | None
 
 
@@ -1164,13 +1181,13 @@ def overview(db: Session) -> Overview:
         by_category={k: (v[0], v[1]) for k, v in by_cat.items()},
         layouts_total=sum(lay_rows.values()),
         layouts_confirmed=lay_rows.get("confirmed", 0),
-        layouts_pending=lay_rows.get("pending", 0),
+        layouts_draft=lay_rows.get("draft", 0),
         avg_utilization=avg,
     )
 
 
 def todo_lists(db: Session, limit: int = 50) -> dict[str, list[Any]]:
-    """확인할 일: 확인 대기 품목, 생산 확인 대기 합판 구성, 미완 품목."""
+    """확인할 일: 확인 대기 품목, 확정 전 합판 구성(디자인부), 미완 품목."""
     active = Item.is_active.is_(True)
     return {
         "items_to_confirm": list(
@@ -1181,8 +1198,12 @@ def todo_lists(db: Session, limit: int = 50) -> dict[str, list[Any]]:
                 .limit(limit)
             )
         ),
-        "layouts_pending": list(
-            db.scalars(select(Layout).where(Layout.status == "pending").order_by(Layout.updated_at))
+        "layouts_draft": list(
+            db.scalars(
+                select(Layout)
+                .where(Layout.status == "draft", Layout.is_active.is_(True))
+                .order_by(Layout.updated_at)
+            )
         ),
         "items_incomplete": list(
             db.scalars(

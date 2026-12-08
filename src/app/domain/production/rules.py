@@ -11,6 +11,13 @@ JOB_STATUS = {
     "cancelled": "취소",
 }
 PREP_STATUS = {"open": "대기", "working": "작업 중", "done": "완료", "skipped": "생략"}
+# 수주 무산 시 목형비 처리 (v1.4 3.11)
+COST_OPTION = {
+    "charge": "고객 청구",
+    "company": "회사 부담",
+    "asset": "자산 보유",
+    "dispose": "폐기",
+}
 WO_STATUS = {
     "waiting": "대기",
     "working": "작업 중",

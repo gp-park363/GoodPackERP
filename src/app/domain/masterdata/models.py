@@ -430,12 +430,15 @@ class MaterialPrice(IdMixin, AuditMixin, Base):
 
 
 class Layout(IdMixin, AuditMixin, VersionMixin, Base):
-    """합판 구성 (설계서 6장). 작성 → 생산 확인 대기 → 확정 (6.3, 미결 4)."""
+    """합판 구성 (설계서 6장, v1.4 3.5). 디자인부가 작성 → 확정 (→ 중지).
+
+    확정 뒤에도 목형을 발주하기 전에는 같은 버전 안에서 고칠 수 있다. 목형을 발주하면 잠긴다.
+    """
 
     __tablename__ = "layout"
     __table_args__ = (
         CheckConstraint("layout_type IN ('single','multi','mixed','set')", name="layout_type"),
-        CheckConstraint("status IN ('draft','pending','confirmed','stopped')", name="status"),
+        CheckConstraint("status IN ('draft','confirmed','stopped')", name="status"),
     )
 
     code: Mapped[str] = mapped_column(Text, unique=True)
@@ -455,6 +458,13 @@ class Layout(IdMixin, AuditMixin, VersionMixin, Base):
     status: Mapped[str] = mapped_column(Text, default="draft")
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    # 디자인 의뢰에서 만든 합판 구성 (v1.4 3.8). 의뢰 하나에 합판 구성 여러 개 가능
+    request_id: Mapped[int | None] = mapped_column(
+        ForeignKey("design_request.id", use_alter=True, name="fk_layout_request_id_design_request"),
+        index=True,
+    )
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 목형 발주
+    locked_reason: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
 

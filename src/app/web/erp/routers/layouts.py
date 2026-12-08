@@ -13,6 +13,7 @@ from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import Customer, Item, Layout, LayoutLine
+from app.domain.sales.models import DesignRequest
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -160,11 +161,13 @@ def _detail(
             "line_values": line_values or {},
             "errors": errors or {},
             "options": field_options(db, EDIT_FIELDS + LINE_FIELDS),
-            "editable": lay.status == "draft" and auth.can(perm.LAYOUT_EDIT),
+            "editable": lay.status in ("draft", "confirmed")
+            and lay.locked_at is None
+            and auth.can(perm.LAYOUT_EDIT),
             "can_edit": auth.can(perm.LAYOUT_EDIT),
-            "can_confirm": auth.can(perm.LAYOUT_CONFIRM),
             "sheet": db.get(Item, lay.sheet_item_id) if lay.sheet_item_id else None,
             "liner": db.get(Item, lay.liner_item_id) if lay.liner_item_id else None,
+            "request_": db.get(DesignRequest, lay.request_id) if lay.request_id else None,
         },
         status_code=status_code,
         block="layout_body" if request.headers.get("HX-Target") == "layout-body" else "content",
@@ -253,22 +256,15 @@ def transition(
     layout_id: int,
     action: str,
     db: DB,
-    reason: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     lay = _layout(db, layout_id)
     match action:
-        case "submit":
-            require_perm(auth, perm.LAYOUT_EDIT)
-            svc.submit_layout(db, lay)
         case "confirm":
-            require_perm(auth, perm.LAYOUT_CONFIRM)
+            require_perm(auth, perm.LAYOUT_EDIT)
             svc.confirm_layout(db, lay)
-        case "reject":
-            require_perm(auth, perm.LAYOUT_CONFIRM)
-            svc.reject_layout(db, lay, reason)
         case "stop":
-            require_perm(auth, perm.LAYOUT_CONFIRM)
+            require_perm(auth, perm.LAYOUT_EDIT)
             svc.stop_layout(db, lay)
         case "new-version":
             require_perm(auth, perm.LAYOUT_EDIT)

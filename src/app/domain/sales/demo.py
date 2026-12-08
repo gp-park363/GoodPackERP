@@ -65,8 +65,6 @@ def seed_sales_demo(db: Session) -> list[str]:
             md.confirm_item(db, it)
             log.append(f"품목 확인 {it.code}")
     if lay.status == "draft":
-        md.submit_layout(db, lay)
-    if lay.status == "pending":
         md.confirm_layout(db, lay)
         log.append(f"합판 구성 확정 {lay.code}")
 

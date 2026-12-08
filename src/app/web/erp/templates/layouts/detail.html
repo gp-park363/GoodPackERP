@@ -1,22 +1,15 @@
 {% extends "layout.html" %}
 {% block page_status %}{% include "layouts/_status.html" %}{% endblock %}
-{% block page_meta %}{% if lay.confirmed_at %}확정 {{ lay.confirmed_at | dt }}{% endif %}{% endblock %}
+{% block page_meta %}{% if lay.confirmed_at %}확정 {{ lay.confirmed_at | dt }}{% endif %}{% if lay.locked_at %} · 잠금 {{ lay.locked_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
-  {% if lay.status == "pending" and can_confirm %}
-  <form class="row gap-8" method="post" action="/masterdata/layouts/{{ lay.id }}/reject">
-    <input class="input" name="reason" placeholder="반려 사유" aria-label="반려 사유">
-    <button class="btn btn-secondary" type="submit">반려</button>
-  </form>
+  {% if lay.status == "draft" and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm"><button class="btn btn-primary" type="submit">확정</button></form>
   {% endif %}
-  {% if lay.status == "confirmed" and can_confirm %}
+  {% if lay.status == "confirmed" and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/stop" hx-confirm="중지하면 새 작업에 쓸 수 없어요."><button class="btn btn-secondary" type="submit">중지</button></form>
   {% endif %}
   {% if lay.status in ("confirmed", "stopped") and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/new-version"><button class="btn btn-weak" type="submit">새 버전 만들기</button></form>
-  {% endif %}
-  {% if lay.status == "draft" and can_edit %}
-  <form method="post" action="/masterdata/layouts/{{ lay.id }}/submit"><button class="btn btn-primary" type="submit">생산 확인 요청</button></form>
   {% endif %}
 {% endblock %}
 {% block page_desc %}
@@ -24,7 +17,10 @@
   <span class="text-code">{{ lay.code }}</span><span>버전 {{ lay.layout_version }}</span>
   <span class="chip chip-grey">{{ rules.LAYOUT_TYPE[lay.layout_type] }}</span>
   <span>고객 {{ lay.customer.code }} {{ lay.customer.name }}</span>
+  {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
 </p>
+{% if lay.locked_at %}<div class="notice notice-warn" role="alert">목형을 발주해 잠겼어요{% if lay.locked_reason %} ({{ lay.locked_reason }}){% endif %}. UP·배치·시트를 바꾸려면 새 버전을 만들어 주세요.</div>
+{% elif lay.status == "confirmed" %}<p class="text-sub">확정했지만 목형을 발주하기 전이라 이 버전 안에서 고칠 수 있어요.</p>{% endif %}
 {% endblock %}
 {% block content %}
 <div id="layout-body">

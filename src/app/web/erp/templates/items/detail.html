@@ -49,6 +49,11 @@
   {% block tab %}
   {% from "masters/_macros.html" import field_input, errors_notice %}
   {% if tab == "basic" %}
+    {% if die_locked %}
+    <div class="notice notice-warn" role="alert">목형을 발주한 합판 구성에 들어간 제품이에요:
+      {% for lay in die_locked %}<a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.
+      구조·치수·전개도를 바꾸면 목형 수정·폐기 비용이 생기고 합판 구성 새 버전이 필요해요.</div>
+    {% endif %}
     {% if locked %}
     <dl class="kv">
       {% for label, value in locked %}<div><dt>{{ label }}</dt><dd>{{ value or "—" }}</dd></div>{% endfor %}

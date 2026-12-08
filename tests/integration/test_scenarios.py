@@ -343,7 +343,6 @@ def test_s06_s22_assembly_and_two_finishing_outsources(db: Session) -> None:
     lay = db.get(Layout, box.base_layout_id)
     assert lay is not None
     if lay.status != "confirmed":
-        md.submit_layout(db, lay)
         md.confirm_layout(db, lay)
     b.confirm(w, insert, box)
     mt = _asset(w, "MT-S22", "MT", lay, "SILVER")  # 은박판

@@ -86,13 +86,13 @@
 </section>
 {% endif %}
 <section class="card">
-  <div class="row gap-8"><h2 class="card-title">합판 구성 생산 확인</h2><span class="chip chip-yellow">{{ lists.layouts_pending | length }}건</span></div>
-  <p class="text-sub">생산 담당자가 확인하면 확정돼요.{% if not can_confirm_layout %} (확정 권한이 없어요){% endif %}</p>
-  {% if lists.layouts_pending %}
+  <div class="row gap-8"><h2 class="card-title">합판 구성 확정 대기</h2><span class="chip chip-yellow">{{ lists.layouts_draft | length }}건</span></div>
+  <p class="text-sub">디자인부가 작성 중인 합판 구성이에요. 확정해야 목형 발주와 수주 확정에 쓸 수 있어요.{% if not can_confirm_layout %} (확정 권한이 없어요){% endif %}</p>
+  {% if lists.layouts_draft %}
   <table class="table mt-16">
     <thead><tr><th>코드</th><th>이름</th><th>고객</th><th class="num">총 UP</th><th class="num">사용률</th></tr></thead>
     <tbody>
-    {% for lay in lists.layouts_pending %}
+    {% for lay in lists.layouts_draft %}
       <tr>
         <td class="text-code"><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a></td>
         <td>{{ lay.name }}</td><td>{{ lay.customer.name }}</td>
@@ -102,7 +102,7 @@
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<div class="empty-state"><p class="empty-title">확인 대기 중인 합판 구성이 없어요</p></div>{% endif %}
+  {% else %}<div class="empty-state"><p class="empty-title">확정 대기 중인 합판 구성이 없어요</p></div>{% endif %}
 </section>
 <section class="card">
   <div class="row gap-8"><h2 class="card-title">품목 확인 대기</h2><span class="chip chip-blue">{{ lists.items_to_confirm | length }}건</span></div>

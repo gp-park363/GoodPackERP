@@ -212,6 +212,13 @@ RESIN_PLATE_SUPPLY = define(
     "원단 외주 인쇄 수지판 조달 기본값 (회사 공급 / 외주사 직접)",
     "v1.4 3.1",
 )
+DIE_COST_OPTION = define(
+    "production.die_cost_option",
+    Literal["charge", "company", "asset", "dispose"],
+    "company",
+    "수주 무산 시 목형비 처리 기본값 (고객 청구 / 회사 부담 / 자산 보유 / 폐기)",
+    "v1.4 3.11 · 7장 4",
+)
 QUOTE_TIERS = define(
     "sales.quote_tiers",
     str,

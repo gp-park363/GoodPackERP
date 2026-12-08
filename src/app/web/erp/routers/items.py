@@ -223,6 +223,7 @@ def _detail(
         else [],
     }
     if tab == "basic":
+        ctx["die_locked"] = svc.locked_layouts_of(db, item.id)
         ctx["fields"] = fields
         ctx["values"] = values or {
             f.name: display_value(db, f, getattr(item, f.name)) for f in fields

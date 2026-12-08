@@ -159,7 +159,6 @@ ITEM_STATUS = {"draft": "작성", "confirmed": "확인"}
 LAYOUT_TYPE = {"single": "단독(1UP)", "multi": "다면취", "mixed": "이종 혼재", "set": "세트"}
 LAYOUT_STATUS = {
     "draft": "작성",
-    "pending": "생산 확인 대기",
     "confirmed": "확정",
     "stopped": "중지",
 }

@@ -28,8 +28,8 @@ def todo_count(request: Request) -> int:
             o = md_svc.overview(db)
         if auth.can(md_perm.ITEM_CONFIRM):
             count += o.items_to_confirm
-        if auth.can(md_perm.LAYOUT_CONFIRM):
-            count += o.layouts_pending
+        if auth.can(md_perm.LAYOUT_EDIT):
+            count += o.layouts_draft
     request.state.todo_count = count
     return count
 
