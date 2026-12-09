@@ -149,3 +149,52 @@ def test_full_detail_return_and_dark_mode(v2: TestClient, db: Session) -> None:
     assert "theme-dark" not in ok(v2, "/sales/orders") and "data-ui-theme" in full
     v2.cookies.set("gp-theme", "dark")
     assert "v2-shell theme-v2 theme-dark" in ok(v2, "/sales/orders")
+
+
+def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
+    from sqlalchemy import func
+
+    from app.domain.sales import rules as sales_rules
+    from app.domain.sales.models import Design
+
+    page = ok(v2, "/sales/orders")
+    # 지표는 화면을 그린 뒤 따로 불러온다
+    assert 'hx-get="/ui/stats/menu?m=%EA%B2%AC' in page and 'class="menu-stats"' in page
+    assert 'hx-get="/ui/stats/tab?t=/sales/orders"' in page
+    assert "has-tab-stats" in page
+    assert (
+        'chip chip-grey">' not in page.split('page-title-row"')[1].split("</header>")[0]
+    )  # N건 빼기
+    menu = ok(v2, "/ui/stats/menu?m=견적·디자인·수주")
+    for label in ("견적 제출 대기", "의뢰 접수 대기", "컨펌 대기", "납기 위험"):
+        assert label in menu
+    open_designs = db.scalar(
+        select(func.count()).select_from(Design).where(Design.status.in_(sales_rules.DESIGN_OPEN))
+    )
+    assert f"컨펌 대기</span> <b>{open_designs}</b>" in menu
+    # 1건이면 목록?panel=상세 로 바로 연다
+    draft = db.scalars(select(Quote).where(Quote.status == "draft")).all()
+    if len(draft) == 1:
+        assert f"/sales/quotes?status=draft&amp;panel=%2Fsales%2Fquotes%2F{draft[0].id}" in menu
+    # 탭 지표: 상태 분포 + 주의, 지금 고른 지표 표시
+    tab = ok(v2, "/ui/stats/tab?t=/sales/orders")
+    assert 'class="tab-stat is-active" href="/sales/orders"' in tab and "납기 위험" in tab
+    tab = ok(v2, "/ui/stats/tab?t=/sales/orders&flag=risk")
+    assert 'is-active" href="/sales/orders?flag=risk"' in tab
+    designs = ok(v2, "/ui/stats/tab?t=/sales/designs&view=all&status=sent")
+    assert 'is-active" href="/sales/designs?view=all&amp;status=sent"' in designs
+    # 디자인 목록 상태 필터 (탭 지표에서 누를 때)
+    assert ok(v2, "/sales/designs?view=all&status=sent")
+    # 지표가 없는 대메뉴·탭, 모르는 값
+    assert "stat-pill" not in ok(v2, "/ui/stats/menu?m=관리")
+    assert "tab-stat" not in ok(v2, "/ui/stats/tab?t=/nope")
+    assert "menu-stats" not in ok(v2, "/admin/users")
+
+
+def test_stats_respect_permission(client: TestClient, make_user) -> None:  # noqa: F811
+    from tests.service.test_auth import login
+
+    c = TestClient(client.app)
+    login(c, make_user(roles=()))  # 권한 없는 사용자
+    assert "stat-pill" not in c.get("/ui/stats/menu?m=견적·디자인·수주").text
+    assert "tab-stat" not in c.get("/ui/stats/tab?t=/sales/orders").text

@@ -21,7 +21,7 @@ from app.domain.sales import permissions as sales_perm
 from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Design, Quote, SalesOrder
 from app.web.erp import home_sample as sample
-from app.web.erp import ui
+from app.web.erp import stats, ui
 from app.web.erp.routers.masters import require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -30,6 +30,25 @@ from app.web.shared.responses import is_htmx
 from app.web.shared.templating import render
 
 router = APIRouter()
+
+
+@router.get("/ui/stats/menu", response_class=HTMLResponse)
+def ui_menu_stats(
+    request: Request, db: DB, m: str = "", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """화면 v2 대메뉴 지표 (제목 줄). 화면을 그린 뒤 따로 불러온다."""
+    rows = stats.menu_stats(db, m, auth.can)
+    return templates.TemplateResponse(request, "_ui_stats.html", {"kind": "menu", "stats": rows})
+
+
+@router.get("/ui/stats/tab", response_class=HTMLResponse)
+def ui_tab_stats(
+    request: Request, db: DB, t: str = "", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """화면 v2 탭 지표 (탭 줄 오른쪽). 나머지 쿼리는 지금 목록 필터 (고른 지표 표시)."""
+    query = {k: v for k, v in request.query_params.items() if k != "t"}
+    rows = stats.tab_stats(db, t, query, auth.can)
+    return templates.TemplateResponse(request, "_ui_stats.html", {"kind": "tab", "stats": rows})
 
 
 @router.post("/ui/preview")

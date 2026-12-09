@@ -1,0 +1,17 @@
+{# 화면 v2 상태 지표 조각 (web/erp/stats.py). /ui/stats/menu · /ui/stats/tab 이 그린다 #}
+{% if kind == "menu" %}
+{% for s in stats %}
+<a class="stat-pill{{ ' ' ~ s.tone if s.tone }}{{ ' is-zero' if not s.count }}" href="{{ s.href }}"
+  title="{{ s.label }} {{ s.count }}건{{ ' — 눌러서 바로 열기' if s.count == 1 and s.only }}"><i aria-hidden="true"></i><span class="stat-label">{{ s.label }}</span> <b>{{ s.count | num }}</b></a>
+{% endfor %}
+{% else %}
+{% set states = stats | selectattr("group", "equalto", "state") | list %}
+{% set flags = stats | selectattr("group", "equalto", "flag") | list %}
+{% for s in states %}
+<a class="tab-stat{{ ' is-active' if s.active }}" href="{{ s.href }}"{% if s.active %} aria-current="true"{% endif %}>{{ s.label }} <b>{{ s.count | num }}</b></a>
+{% endfor %}
+{% if flags %}<span class="tab-stat-sep" aria-hidden="true"></span>{% endif %}
+{% for s in flags %}
+<a class="tab-stat{{ ' ' ~ s.tone if s.tone and s.count }}{{ ' is-active' if s.active }}" href="{{ s.href }}"{% if s.active %} aria-current="true"{% endif %}>{{ s.label }} <b>{{ s.count | num }}</b></a>
+{% endfor %}
+{% endif %}

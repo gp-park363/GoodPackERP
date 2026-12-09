@@ -146,6 +146,49 @@
 .theme-v2 .erp-content { padding: var(--sp-24) var(--sp-32) var(--sp-40); max-width: calc(1600px + 64px); }
 .theme-v2 .erp-content > .page-desc { margin: 0 0 var(--sp-16); }
 
+/* ------------------------------------------------------------ 상태 지표 (web/erp/stats.py)
+   대메뉴 지표: 제목과 오른쪽 버튼 사이 (처리할 일, 색 알약) · 탭 지표: 탭 줄 오른쪽 (상태 분포, 글자+숫자) */
+.v2-head .page-title-row > .row { flex-wrap: nowrap; min-width: 0; }
+.menu-stats { display: flex; gap: var(--sp-8); flex-wrap: wrap; margin-left: var(--sp-8); padding-left: var(--sp-16); border-left: 1px solid var(--line); min-height: 34px; }
+.menu-stats:empty { display: none; }
+.stat-pill {
+  display: inline-flex; align-items: center; gap: var(--sp-8); height: 34px; padding: 0 var(--sp-12);
+  border-radius: var(--radius-input); border: 1px solid var(--line); background: var(--bg-card);
+  color: var(--text-secondary); font-size: var(--fs-13); font-weight: var(--fw-semibold); text-decoration: none; white-space: nowrap;
+}
+.stat-pill:hover { filter: brightness(.97); }
+.stat-pill b { font-family: var(--font-mono); font-size: var(--fs-15); color: var(--text-primary); }
+.stat-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--grey-400); }
+.stat-pill.info i { background: var(--info-fg); }
+.stat-pill.warn { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-fg); }
+.stat-pill.crit { border-color: var(--crit-line); background: var(--crit-bg); color: var(--crit-fg); }
+.stat-pill.warn i, .stat-pill.warn b { background: var(--warn-fg); color: var(--warn-fg); }
+.stat-pill.crit i, .stat-pill.crit b { background: var(--crit-fg); color: var(--crit-fg); }
+.stat-pill b { background: none !important; }
+.stat-pill.is-zero { border-color: var(--line); background: var(--bg-card); color: var(--text-muted); opacity: .7; }
+.stat-pill.is-zero i { background: var(--grey-300); }
+.stat-pill.is-zero b { color: var(--text-muted); }
+
+.v2-tabrow { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-8) var(--sp-16); flex-wrap: wrap; }
+.v2-tabrow .tabs { flex: 0 1 auto; min-width: 0; }
+.tab-stats { display: flex; align-items: center; gap: 2px; padding-bottom: var(--sp-8); flex-wrap: wrap; margin-left: auto; min-height: 38px; }
+.tab-stat {
+  display: inline-flex; align-items: baseline; gap: 6px; height: 30px; padding: 6px var(--sp-12); border-radius: var(--radius-chip);
+  color: var(--text-muted); font-size: var(--fs-13); font-weight: var(--fw-semibold); text-decoration: none; white-space: nowrap;
+}
+.tab-stat b { font-family: var(--font-mono); font-size: 14px; color: var(--text-primary); }
+.tab-stat:hover { background: var(--bg-hover); color: var(--text-primary); }
+.tab-stat.is-active { background: var(--text-primary); color: var(--bg-card); }
+.tab-stat.is-active b { color: var(--bg-card); }
+.tab-stat.crit b { color: var(--crit-fg); }
+.tab-stat.warn b { color: var(--warn-fg); }
+.tab-stat-sep { width: 1px; height: 18px; background: var(--line); margin: 0 var(--sp-8); align-self: center; }
+/* 목록 안 필터 칩·상태 선택은 탭 지표가 대신한다 (값은 폼에 남아 검색과 함께 보낸다) */
+.has-tab-stats .toolbar .seg, .has-tab-stats .toolbar select[name="status"] { display: none; }
+@media (max-width: 1280px) {
+  .menu-stats .stat-label { display: none; }  /* 좁으면 숫자만 (이름은 마우스를 올리면) */
+}
+
 /* ------------------------------------------------------------ 오른쪽 패널 (상세·수정) */
 .v2-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(15, 23, 42, .28); backdrop-filter: blur(2px); animation: v2-fade .15s ease-out; }
 .v2-panel {

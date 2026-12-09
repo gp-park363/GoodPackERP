@@ -76,9 +76,12 @@ def list_designs(
     db: DB,
     q: str | None = None,
     view: str = "open",
+    status: str | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """기본은 컨펌 대기(접수~수정 요청)만, 컨펌 기한이 빠른 순."""
+    """기본은 컨펌 대기(접수~수정 요청)만, 컨펌 기한이 빠른 순.
+
+    status를 주면 그 상태만 (화면 v2 탭 지표에서 누를 때)."""
     require_perm(auth, perm.VIEW)
     stmt = select(Design).join(Item).outerjoin(Customer, Item.customer_id == Customer.id)
     if q:
@@ -86,7 +89,9 @@ def list_designs(
         stmt = stmt.where(
             or_(Design.code.ilike(like), Item.name.ilike(like), Customer.name.ilike(like))
         )
-    if view == "open":
+    if status in rules.DESIGN_STATUS:
+        stmt = stmt.where(Design.status == status)
+    elif view == "open":
         stmt = stmt.where(Design.status.in_(rules.DESIGN_OPEN))
     designs = list(
         db.scalars(stmt.order_by(Design.due_date.nulls_last(), Design.id.desc()).limit(300))
@@ -103,6 +108,7 @@ def list_designs(
             "designs": designs,
             "q": q or "",
             "view": view,
+            "status": status if status in rules.DESIGN_STATUS else "",
             "rules": rules,
             "lead": lead,
             "deadline": {d.id: svc.confirm_deadline(d, lead) for d in designs},

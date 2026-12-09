@@ -11,6 +11,7 @@
       <label><input type="radio" name="view" value="all"{% if view != "open" %} checked{% endif %}><span>전체</span></label>
     </div>
     <input class="input" type="search" name="q" value="{{ q }}" placeholder="디자인 번호·품목·고객" aria-label="검색">
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
   </form>
   <div id="results">
   {% block results %}

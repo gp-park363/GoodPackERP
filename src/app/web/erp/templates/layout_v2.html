@@ -94,7 +94,11 @@
           {% endif %}
           {% set title_text = menu.label if on_tab else page_title %}
           <h1 class="page-title{{ ' is-code' if title_text and (title_text | regex_replace("[가-힣]", "")) == title_text }}">{{ title_text }}</h1>
-          {% block page_status %}{% endblock %}
+          {% set tab_stats = on_tab and ui_has_tab_stats(tab.href) %}
+          {% if not tab_stats %}{% block page_status %}{% endblock %}{% endif %}
+          {% if menu and ui_has_menu_stats(menu.label) %}
+          <div class="menu-stats" aria-label="{{ menu.label }} 처리할 일" hx-get="/ui/stats/menu?m={{ menu.label | urlencode }}" hx-trigger="load" hx-swap="innerHTML"></div>
+          {% endif %}
         </div>
         <div class="row gap-8 page-actions">
           {% if full_detail %}
@@ -107,16 +111,21 @@
         </div>
       </div>
       {% if menu and menu.tabs %}
+      <div class="v2-tabrow">
       <nav class="tabs v2-tabs" aria-label="{{ menu.label }} 하위 메뉴">
         {% for t in menu.tabs %}
         <a class="tab{% if tab == t %} is-active{% endif %}" href="{{ t.href }}"{% if tab == t %} aria-current="page"{% endif %}>{{ t.label }}</a>
         {% endfor %}
       </nav>
+      {% if tab_stats %}
+      <div class="tab-stats" aria-label="{{ tab.label }} 상태" hx-get="/ui/stats/tab?t={{ tab.href | urlencode }}{{ '&' ~ request.url.query if request.url.query }}" hx-trigger="load" hx-swap="innerHTML"></div>
+      {% endif %}
+      </div>
       {% else %}
       {{ self.page_tabs() }}
       {% endif %}
     </header>
-    <main id="content" class="erp-content">
+    <main id="content" class="erp-content{{ ' has-tab-stats' if tab_stats }}">
       {% block page_desc %}{% endblock %}
       {% if menu and menu.tabs %}{% block page_tabs %}{% endblock %}{% endif %}
       {% block content %}{% endblock %}
