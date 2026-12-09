@@ -18,11 +18,12 @@ from sqlalchemy.orm import Session
 
 from app.calc import ceil_int
 from app.core import audit, clock, notify, numbering, setting
+from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Item, MaterialPrice, ProductComponent
+from app.domain.masterdata.models import Item, MaterialPrice, Partner, ProductComponent
 from app.domain.material import rules
 from app.domain.material.models import (
     Delivery,
@@ -363,23 +364,51 @@ def _make_req(
     return r
 
 
+def consuming_wo(job: Job, item_id: int) -> WorkOrder | None:
+    """시트 자재를 쓰는 작업지시: 원단(합지 라이너)은 합지, 그 밖은 첫 시트 공정 (소부 제외)."""
+    live = [w for w in job.work_orders if w.status != "cancelled" and w.piece_lot_id is None]
+    if item_id == job.layout.liner_item_id:
+        return next((w for w in live if w.process_code == "OP04"), None)
+    return next((w for w in live if w.process_code != "OP00"), None)
+
+
+def direct_partner(db: Session, r: Requirement) -> int | None:
+    """원지·원단 직납 외주처: 그 자재를 쓰는 공정이 외주면 그 외주처 (2.1, 14.3)."""
+    if r.kind != "sheet" or r.job_id is None or r.preorder:
+        return None
+    if not setting.get(db, setting.DIRECT_TO_OUTSOURCER):
+        return None
+    job = db.get(Job, r.job_id)
+    wo = consuming_wo(job, r.item_id) if job else None
+    return wo.partner_id if wo is not None and wo.is_outsourced else None
+
+
+def ship_to_text(partner: Partner | None) -> str:
+    if partner is None:
+        return "본사 자재창고"
+    return f"외주처 직납: {partner.name}" + (f" ({partner.address})" if partner.address else "")
+
+
 def draft_purchase_orders(db: Session, reqs: Iterable[Requirement]) -> list[PurchaseOrder]:
-    """순소요를 공급사별로 묶어 발주서 초안 (구매 담당이 확인 후 발주)."""
-    by_partner: dict[int, list[tuple[Requirement, Decimal]]] = {}
+    """순소요를 공급사·입고지별로 묶어 발주서 초안 (구매 담당이 확인 후 발주).
+
+    외주 인쇄처럼 자재를 쓰는 공정이 외주면 입고지 = 그 외주처 (직납, 14.3)."""
+    by_partner: dict[tuple[int, int | None], list[tuple[Requirement, Decimal]]] = {}
     for r in reqs:
         if r.action != "purchase" or r.net_qty <= 0:
             continue
         sp = supplier_price(db, r.item)
         if sp is None:
             continue
-        by_partner.setdefault(sp[0], []).append((r, sp[1]))
+        by_partner.setdefault((sp[0], direct_partner(db, r)), []).append((r, sp[1]))
     pos: list[PurchaseOrder] = []
-    for partner_id, rows in by_partner.items():
+    for (partner_id, to_partner), rows in by_partner.items():
         po = PurchaseOrder(
             code=numbering.next_number(db, "purchase_order"),
             partner_id=partner_id,
             status="draft",
-            ship_to="본사 자재창고",
+            ship_to=ship_to_text(db.get(Partner, to_partner) if to_partner else None),
+            deliver_partner_id=to_partner,
         )
         db.add(po)
         db.flush()
@@ -783,8 +812,15 @@ def receive(
     qty: Decimal,
     location_id: int | None,
     received_on: date | None = None,
+    *,
+    actor: Actor | None = None,
+    diff_reason: str | None = None,
 ) -> StockLot:
-    """입고: 자재 Lot 생성, 라인·발주 상태 갱신, Job 편성 가능일 갱신."""
+    """입고: 자재 Lot 생성, 라인·발주 상태 갱신, Job 편성 가능일 갱신.
+
+    외주처 직납이면 그 외주처가 포털에서 수령 확인한다(우리는 대리 입력만). Lot은 외주처
+    보관 재고가 되고, 출하 통지 수량과 다르면 사유를 받아 구매 담당에게 알린다 (14.5, 17.5).
+    """
     if delivery.status not in ("confirmed", "shipped"):
         raise BusinessError("입고할 수 있는 납품 일정이 아니에요.")
     if qty <= 0:
@@ -793,9 +829,25 @@ def receive(
     assert line is not None
     po = db.get(PurchaseOrder, line.po_id)
     assert po is not None
+    to = po.deliver_partner_id
+    if to is not None:
+        if actor is not None and actor.partner_id is not None and actor.partner_id != to:
+            raise NotFoundError("납품 일정을 찾을 수 없어요.")
+        if actor is None or (actor.partner_id is None and not actor.is_proxy):
+            raise BusinessError(
+                "외주처 직납이에요. 외주처가 포털에서 수령 확인해요.",
+                "전화로 받았으면 대리 입력으로요.",
+            )
+    elif actor is not None and actor.partner_id is not None:
+        raise NotFoundError("납품 일정을 찾을 수 없어요.")
+    sent = delivery.ship_qty or delivery.qty
+    diff_reason = (diff_reason or "").strip() or None
+    if to is not None and qty != sent and not diff_reason:
+        raise BusinessError(f"보낸 수량({sent:,f})과 달라요. 차이 사유를 넣어 주세요.")
     on = received_on or clock.today()
     period.ensure_open(db, on, "입고")
     delivery.status, delivery.received_qty, delivery.received_on = "received", qty, on
+    delivery.diff_reason = diff_reason if qty != sent else None
     lot = StockLot(
         lot_no=numbering.next_number(db, "lot", date=on),
         item_id=line.item_id,
@@ -805,6 +857,7 @@ def receive(
         delivery_id=delivery.id,
         supplier_lot=delivery.supplier_lot,
         unit_cost=line.unit_price,  # 기준 단위당 발주 단가
+        holder_partner_id=to,  # 외주처 직납 = 외주처 보관 재고
     )
     pre = None
     if line.preorder_order_id is not None:  # 선발주 원지 = 그 고객 전용 재고 (v1.4 3.10)
@@ -829,8 +882,64 @@ def receive(
         po.id,
         summary=f"{po.code} {line.item.code} {qty:,f} → {lot.lot_no}",
     )
+    if to is not None:
+        _after_direct_receipt(db, po, line, delivery, lot, sent)
     refresh_jobs_for(db, [line])
     return lot
+
+
+def _after_direct_receipt(
+    db: Session,
+    po: PurchaseOrder,
+    line: PurchaseOrderLine,
+    delivery: Delivery,
+    lot: StockLot,
+    sent: Decimal,
+) -> None:
+    """직납 수령 뒤: Job 재공 위치 = 외주처 (그 외주처가 바로 작업), 수량 차이 알림."""
+    job = db.get(Job, line.job_id) if line.job_id else None
+    wo = consuming_wo(job, line.item_id) if job else None
+    if (
+        job is not None
+        and wo is not None
+        and wo.partner_id == po.deliver_partner_id
+        and job.wip_qty is None
+        and job.wip_partner_id is None
+    ):
+        job.wip_partner_id = po.deliver_partner_id
+    if lot.qty != sent:
+        ids = set(users_with_permission(db, "purchase.receive"))
+        if po.created_by:
+            ids.add(po.created_by)
+        if ids:
+            notify.notify(
+                db,
+                "po.receive_diff",
+                f"직납 수령 수량 차이 {po.code}",
+                body=f"{line.item.name} 보냄 {sent:,.0f} / 받음 {lot.qty:,.0f}: "
+                f"{delivery.diff_reason}",
+                link=f"/purchase/orders/{po.id}",
+                entity="purchase_order",
+                entity_id=po.id,
+                user_ids=sorted(ids),
+            )
+
+
+def direct_receipts(db: Session, partner_id: int) -> list[Delivery]:
+    """외주처가 수령 확인할 공급사 직납 (확약·출하 통지된 납품 일정)."""
+    return list(
+        db.scalars(
+            select(Delivery)
+            .join(PurchaseOrderLine)
+            .join(PurchaseOrder)
+            .where(
+                PurchaseOrder.deliver_partner_id == partner_id,
+                PurchaseOrder.status == "sent",
+                Delivery.status.in_(("confirmed", "shipped")),
+            )
+            .order_by(Delivery.confirmed_date, Delivery.id)
+        )
+    )
 
 
 def write_off_leftover(db: Session, req: Requirement) -> Decimal:

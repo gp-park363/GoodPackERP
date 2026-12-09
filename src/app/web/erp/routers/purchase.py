@@ -99,7 +99,7 @@ def list_pos(
 ) -> Response:
     require_perm(auth, perm.VIEW)
     view = view if view in VIEWS else "attention"
-    stmt = select(PurchaseOrder).join(Partner)
+    stmt = select(PurchaseOrder).join(Partner, PurchaseOrder.partner_id == Partner.id)
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(
@@ -339,11 +339,17 @@ def receive(
     if qty is None:
         raise BusinessError("입고 수량을 넣어 주세요.")
     loc = str(data.get("location_id") or "")
+    line = db.get(PurchaseOrderLine, d.line_id)
+    po = db.get(PurchaseOrder, line.po_id) if line else None
+    direct = po is not None and po.deliver_partner_id is not None
     mat.receive(
         db,
         d,
         qty,
         int(loc) if loc.isdigit() else None,
         _date(data.get("received_on"), "입고일"),
+        # 외주처 직납을 우리가 넣으면 대리 입력 (17.1)
+        actor=mat.Actor(auth.user_id, method="phone", is_proxy=True) if direct else None,
+        diff_reason=str(data.get("diff_reason") or "") or None,
     )
     return flash_redirect("/purchase/receiving", "received")

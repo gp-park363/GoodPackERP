@@ -44,9 +44,11 @@ def _receive_materials(db: Session, job: Job) -> None:
                 continue
             if not ln.deliveries:
                 mat.accept(db, po, ln, [(ln.qty, clock.today())], mat.Actor(user_id=None))
+            # 외주처 직납이면 그 외주처가 포털에서 수령 확인 (14.5)
+            who = mat.Actor(user_id=None, partner_id=po.deliver_partner_id)
             for d in ln.deliveries:
                 if d.status in ("confirmed", "shipped"):
-                    mat.receive(db, d, d.qty, None)
+                    mat.receive(db, d, d.qty, None, actor=who if po.deliver_partner_id else None)
 
 
 def _plan(db: Session, job: Job) -> None:
@@ -64,15 +66,19 @@ def _plan(db: Session, job: Job) -> None:
 
 def _outsource_step(db: Session, wo: WorkOrder, *, first: bool) -> None:
     them = mes.Actor(user_id=None, partner_id=wo.partner_id, method="portal")
-    if first:
-        mes.ship(db, wo, ME)  # 사급 출고
     job = mes.job_of(db, wo)
-    mv = mes.open_move(db, job, mes.piece_of(db, wo))
-    assert mv is not None
-    mes.receive_move(db, mv, them, mv.qty, None)
+    if mes.holder(db, wo) == wo.partner_id:  # 원지·원단을 외주처로 직납받았다
+        qty = mes.input_qty(db, wo)
+    else:
+        if first:
+            mes.ship(db, wo, ME)  # 사급 출고
+        mv = mes.open_move(db, job, mes.piece_of(db, wo))
+        assert mv is not None
+        mes.receive_move(db, mv, them, mv.qty, None)
+        qty = mv.qty
     loss = Decimal(5)
     mes.record_result(
-        db, wo, them, input_qty=mv.qty, good_qty=mv.qty - loss, defect_qty=loss,
+        db, wo, them, input_qty=qty, good_qty=qty - loss, defect_qty=loss,
         defect_reason="coating",
     )  # fmt: skip
     mes.ship(db, wo, them)

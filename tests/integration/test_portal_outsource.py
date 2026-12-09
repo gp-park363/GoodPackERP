@@ -1,4 +1,8 @@
-"""시나리오 15 포털 화면: 싸바리 외주사가 수령 확인 → Split → 고객 직납 → 인수 사진 업로드."""
+"""외주사 포털 화면 (통합 시나리오 15·16).
+
+- 15: 싸바리 외주사가 수령 확인 → Split → 고객 직납 → 인수 사진 업로드
+- 16: 외주 인쇄소가 공급사 직납 원단을 수령 확인 (수량 차이는 사유), ERP 입고 화면은 직납 표시
+"""
 
 from __future__ import annotations
 
@@ -16,7 +20,8 @@ from app.core.db import get_db
 from app.core.files import LocalFileStorage
 from app.domain.costing.demo import _plan, _receive_materials
 from app.domain.masterdata.models import Item, RoutingLine
-from app.domain.material.models import StockLot
+from app.domain.material import service as mat
+from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot
 from app.domain.production.models import Job
@@ -156,3 +161,63 @@ def _portal_flow(
     assert sh.status == "confirmed" and sh.proof_file_id is not None
     assert lot.qty == piece.qty - D(1000)
     assert not db.scalar(select(LotMove).where(LotMove.to_kind == "customer"))
+
+
+def test_portal_direct_material_receipt(
+    make_user: Callable[..., AppUser],  # db보다 먼저 (위와 같은 이유)
+    db: Session,
+) -> None:
+    user = make_user(roles=("partner_reply", "partner_result", "partner_ship"), partner=True)
+    assert user.partner_id
+    c = TestClient(portal_app)
+    login(c, user)
+    c.headers["X-CSRF-Token"] = csrf_of(c.get("/").text)
+    erp = TestClient(erp_app)
+    login(erp, make_user(roles=("sysadmin",)))
+
+    w = b.world(db)
+    board = b.sheet(w, "S", "16-원단 (포털)", 420, flute="BD")
+    steps: list[b.Step] = [("OP01", None, "V0002"), *b.OFFSET_STEPS[2:]]
+    box = b.product(w, "16-원단 박스 (포털)", steps=steps, sheet_item=board)
+    for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == box.id)):
+        if ln.process_code == "OP01":
+            ln.partner_id = user.partner_id  # 로그인한 외주사가 외주 인쇄소
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 2)], sheet_item=board)
+    b.design(w, box)
+    o = b.order(w, [(box, 1000, 900)], layout_of={box.id: lay})
+    (job,) = b.jobs_of(w, o)
+    req = db.scalar(
+        select(Requirement).where(Requirement.job_id == job.id, Requirement.item_id == board.id)
+    )
+    assert req is not None and req.po_line_id
+    line = db.get(PurchaseOrderLine, req.po_line_id)
+    assert line is not None
+    po = db.get(PurchaseOrder, line.po_id)
+    assert po is not None and po.deliver_partner_id == user.partner_id
+    mat.send_po(db, po)
+    supplier = mat.Actor(user_id=None, partner_id=po.partner_id)
+    mat.accept(db, po, line, [(line.qty, clock.today())], supplier)
+    d = line.deliveries[0]
+    db.flush()
+
+    portal_app.dependency_overrides[get_db] = _override(db)
+    erp_app.dependency_overrides[get_db] = _override(db)
+    try:
+        page = erp.get("/purchase/receiving").text
+        assert "직납 → 테스트 협력사" in page and "대리 수령 확인" in page
+        assert "수령 확인할 직납 자재" in c.get("/").text
+        got = int(line.qty) - 3
+        r = c.post(f"/receipts/{d.id}", data={"received_qty": got}, follow_redirects=False)
+        assert r.status_code == 422 and d.status == "confirmed"  # 차이 사유 없음
+        r = c.post(f"/receipts/{d.id}", data={"received_qty": got, "diff_reason": "젖음 3매"},
+                   follow_redirects=False)  # fmt: skip
+        assert r.status_code == 303 and d.status == "received"
+        lot = db.scalar(select(StockLot).where(StockLot.delivery_id == d.id))
+        assert lot is not None and lot.holder_partner_id == user.partner_id and lot.qty == got
+        assert job.wip_partner_id == user.partner_id
+        assert "테스트 협력사 보관" in erp.get("/purchase/receiving").text
+        assert c.post(f"/receipts/{d.id}", data={"received_qty": got}).status_code == 404
+    finally:
+        portal_app.dependency_overrides.pop(get_db, None)
+        erp_app.dependency_overrides.pop(get_db, None)

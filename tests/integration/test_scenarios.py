@@ -719,5 +719,77 @@ def test_s15_sabari_then_inhouse_packing(db: Session) -> None:
     assert lot is not None and lot.holder_partner_id is None  # 사내 재고 → 일반 출하
 
 
-@pytest.mark.skip(reason="#16 공급사 → 외주 인쇄소 직납: 자재 납품처=외주처 지정은 보완 단계")
-def test_s16_supplier_to_outsourced_printer() -> None: ...
+# ---- 16. 공급사 → 외주 인쇄소 직납 → 코팅 외주 직송
+
+
+def test_s16_supplier_to_outsourced_printer(db: Session) -> None:
+    w = b.world(db)
+    printer, coater = w.partner("V0002"), w.partner("V0001")
+    board = b.sheet(w, "S", "16-원단 (시트 재단)", 420, flute="BD")
+    steps: list[b.Step] = [("OP01", None, "V0002"), ("OP02", "MATTE", "V0001"),
+                           *b.OFFSET_STEPS[2:]]  # fmt: skip
+    box = b.product(w, "16-원단 박스 (외주 인쇄)", steps=steps, sheet_item=board)
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 2)], sheet_item=board)
+    b.design(w, box)
+    o = b.order(w, [(box, 1000, 900)], layout_of={box.id: lay})
+    (job,) = b.jobs_of(w, o)
+
+    # 원단 발주: 입고지 = 외주 인쇄소 (자재를 쓰는 첫 공정이 외주 인쇄)
+    req = next(r for r in _reqs(db, job) if r.item_id == board.id)
+    assert req.po_line_id is not None
+    line = db.get(PurchaseOrderLine, req.po_line_id)
+    assert line is not None
+    po = db.get(PurchaseOrder, line.po_id)
+    assert po is not None and po.deliver_partner_id == printer.id
+    assert po.ship_to and printer.name in po.ship_to
+    mat.send_po(db, po)
+    supplier = mat.Actor(user_id=None, partner_id=po.partner_id)
+    mat.accept(db, po, line, [(line.qty, clock.today())], supplier)
+    d = line.deliveries[0]
+    mat.ship_notice(db, po, line, d, supplier, shipped_on=clock.today(), qty=line.qty)
+    assert d in mes.portal_os_today(db, printer.id).to_receive_material
+    stock_here = StockLot(lot_no="S16-HOME", item_id=board.id, qty=D(500))  # 사내 재고
+    db.add(stock_here)
+    db.flush()
+
+    # 수령 확인은 외주 인쇄소가 (사내 입고·다른 외주사는 안 됨), 차이는 사유 필수
+    with pytest.raises(BusinessError, match="외주처 직납"):
+        mat.receive(db, d, line.qty, None)
+    with pytest.raises(NotFoundError):
+        mat.receive(db, d, line.qty, None, actor=mat.Actor(None, partner_id=coater.id))
+    them = mat.Actor(user_id=None, partner_id=printer.id)
+    got = line.qty - 10
+    with pytest.raises(BusinessError, match="차이 사유"):
+        mat.receive(db, d, got, None, actor=them)
+    before = _notes(db, "po.receive_diff")
+    lot = mat.receive(db, d, got, None, actor=them, diff_reason="파손 10매")
+    assert lot.holder_partner_id == printer.id and lot.qty == got
+    assert d.diff_reason == "파손 10매" and _notes(db, "po.receive_diff") > before
+    assert job.wip_partner_id == printer.id  # 사급 출고 없이 인쇄소에서 바로 작업
+    assert not mes.portal_os_today(db, printer.id).to_receive_material
+
+    # 외주 인쇄 실적 → 인쇄소 보관 원단에서 차감 (사내 재고는 그대로) → 코팅 외주로 직송
+    p_wo = next(wo for wo in job.work_orders if wo.process_code == "OP01")
+    c_wo = next(wo for wo in job.work_orders if wo.process_code == "OP02")
+    for t in job.prep_tasks:  # 외주 인쇄 발주 관문: 판배열 완료 (11.4)
+        if t.status not in ("done", "skipped"):
+            prod.set_prep_status(db, t, "done", "시나리오")
+    for wo in (p_wo, c_wo):
+        os = mes.os_of(db, wo)
+        assert os is not None
+        mes.send_os(db, os)
+        who = mes.Actor(user_id=None, partner_id=os.partner_id)
+        mes.os_reply(db, os, who, "accept", start=clock.today(), finish=clock.today())
+    pr = mes.Actor(user_id=None, partner_id=printer.id)
+    res, _ = mes.record_result(db, p_wo, pr, input_qty=got, good_qty=got - 5, defect_qty=D(5),
+                               defect_reason="print")  # fmt: skip
+    used = _usages(db, res, board)
+    assert [u.stock_lot_id for u in used] == [lot.id] and lot.qty == 0
+    assert stock_here.qty == 500
+    mv = mes.ship(db, p_wo, pr)
+    assert mv.to_kind == "partner" and mv.to_partner_id == coater.id
+    mes.receive_move(db, mv, mes.Actor(user_id=None, partner_id=coater.id), mv.qty, None)
+    assert job.wip_partner_id == coater.id
+    cost = costing.job_cost(db, job)
+    assert cost.element_total("material") == got * 420  # 직납 원단도 발주 단가로

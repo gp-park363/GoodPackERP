@@ -1,8 +1,26 @@
 {% extends "layout.html" %}
 {% block content %}
 {% set has_po = t and (t.to_reply or t.to_ship) %}
-{% set has_os = o and (o.to_reply or o.to_receive or o.to_work or o.to_ship) %}
+{% set has_os = o and (o.to_reply or o.to_receive or o.to_work or o.to_ship or o.to_receive_material) %}
 {% if has_os %}
+  {% if o.to_receive_material %}
+  <section class="card">
+    <h2 class="card-title">수령 확인할 직납 자재 {{ o.to_receive_material | length }}건</h2>
+    <p class="text-sub mt-8">공급사가 바로 보낸 원지·원단이에요. 받은 수량을 확인하면 귀사 보관 재고로 잡히고 바로 작업할 수 있어요.</p>
+    <ul class="list">
+    {% for d in o.to_receive_material %}{% set ln, po = direct[d.id] %}
+      <li class="list-row"><div><p class="list-title">{{ ln.item.name }} {{ (d.ship_qty or d.qty) | int | num }}{{ ln.unit_code }}</p>
+        <p class="text-sub">{{ po.partner.name }} {{ po.code }} · {% if d.status == "shipped" %}출하 {{ d.shipped_on }}{% if d.vehicle %} · {{ d.vehicle }}{% endif %}{% else %}입고 예정 {{ d.confirmed_date }}{% endif %}</p>
+        <form class="row gap-8 mt-8" method="post" action="/receipts/{{ d.id }}">
+          <input class="input" name="received_qty" value="{{ (d.ship_qty or d.qty) | int }}" inputmode="numeric" aria-label="받은 수량" style="width:7rem">
+          <input class="input" name="diff_reason" placeholder="차이 사유 (다를 때)" aria-label="차이 사유">
+          <button class="btn btn-primary btn-s" type="submit">수령 확인</button>
+        </form></div>
+        <span class="chip chip-yellow">직납 수령</span></li>
+    {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
   {% for title, rows, chip in [("회신할 외주 발주", o.to_reply, "새 발주"), ("작업할 외주", o.to_work, "작업 중"), ("출고할 외주", o.to_ship, "출고 필요")] if rows %}
   <section class="card">
     <h2 class="card-title">{{ title }} {{ rows | length }}건</h2>

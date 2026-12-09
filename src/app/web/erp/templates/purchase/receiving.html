@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">입고 예정 {{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">확약·출하 통지된 납품 일정이에요. 입고하면 자재 Lot이 생기고 Job 편성 가능일이 다시 계산돼요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">확약·출하 통지된 납품 일정이에요. 입고하면 자재 Lot이 생기고 Job 편성 가능일이 다시 계산돼요. 외주처 직납은 외주처가 포털에서 수령 확인해요 (전화로 받았으면 대리 입력).</p>{% endblock %}
 {% block content %}
 <section class="card">
   {% if rows %}
@@ -11,11 +11,20 @@
       <tr>
         <td class="nowrap">{{ d.confirmed_date }}{% if d.confirmed_date < today %} <span class="chip chip-red">지연</span>{% elif d.confirmed_date == today %} <span class="chip chip-blue">오늘</span>{% endif %}</td>
         <td class="text-code"><a href="/purchase/orders/{{ po.id }}">{{ po.code }}</a> {{ d.seq }}차</td>
-        <td>{{ po.partner.name }}</td>
+        <td>{{ po.partner.name }}{% if po.deliver_partner %}<br><span class="chip chip-yellow">직납 → {{ po.deliver_partner.name }}</span>{% endif %}</td>
         <td><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</td>
         <td class="num">{{ d.qty | int | num }}{{ ln.unit_code }}</td>
         <td class="text-sub">{% if d.status == "shipped" %}{{ d.shipped_on }} {{ d.ship_qty | int | num }}{% if d.vehicle %} · {{ d.vehicle }}{% endif %}{% if d.supplier_lot %} · Lot {{ d.supplier_lot }}{% endif %}{% endif %}</td>
-        {% if can_receive %}<td>
+        {% if can_receive and po.deliver_partner_id %}<td>
+          <details class="inline-edit"><summary>외주처 수령 대기 · 대리 입력</summary>
+          <form class="row gap-8 mt-8" method="post" action="/purchase/receiving/{{ d.id }}">
+            <input class="input" name="qty" value="{{ (d.ship_qty or d.qty) | int }}" inputmode="decimal" aria-label="받은 수량" style="width:7rem">
+            <input class="input" name="diff_reason" placeholder="차이 사유 (다를 때)" aria-label="차이 사유">
+            <input class="input" type="date" name="received_on" value="{{ today }}" aria-label="수령일">
+            <button class="btn btn-secondary btn-s" type="submit">대리 수령 확인</button>
+          </form>
+          </details>
+        </td>{% elif can_receive %}<td>
           <form class="row gap-8" method="post" action="/purchase/receiving/{{ d.id }}">
             <input class="input" name="qty" value="{{ (d.ship_qty or d.qty) | int }}" inputmode="decimal" aria-label="입고 수량" style="width:7rem">
             <select class="input" name="location_id" aria-label="보관 위치" style="min-width:0">
@@ -39,7 +48,7 @@
   <h2 class="card-title">최근 입고 Lot</h2>
   <table class="table table-compact mt-16">
     <thead><tr><th>Lot</th><th>품목</th><th class="num">수량</th><th>입고일</th><th>위치</th><th>공급사 Lot</th></tr></thead>
-    <tbody>{% for lot in lots %}<tr><td class="text-code">{{ lot.lot_no }}</td><td>{{ lot.item.code }} {{ lot.item.name }}</td><td class="num">{{ lot.qty | int | num }}</td><td>{{ lot.received_on or "" }}</td><td>{{ lot.location.code if lot.location else "" }}</td><td>{{ lot.supplier_lot or "" }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for lot in lots %}<tr><td class="text-code">{{ lot.lot_no }}</td><td>{{ lot.item.code }} {{ lot.item.name }}</td><td class="num">{{ lot.qty | int | num }}</td><td>{{ lot.received_on or "" }}</td><td>{{ lot.holder_partner.name ~ " 보관" if lot.holder_partner else (lot.location.code if lot.location else "") }}</td><td>{{ lot.supplier_lot or "" }}</td></tr>{% endfor %}</tbody>
   </table>
 </section>
 {% endif %}

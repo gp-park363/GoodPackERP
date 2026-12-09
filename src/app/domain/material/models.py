@@ -54,9 +54,14 @@ class PurchaseOrder(IdMixin, AuditMixin, VersionMixin, Base):
     reply_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 미결 14
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 포털 열람 = 수신
     ship_to: Mapped[str | None] = mapped_column(Text)  # 입고지 (사내 창고 / 외주처 직납)
+    # 외주처 직납 (14.3·14.5): 그 외주처가 포털에서 수령 확인하면 외주처 보관 재고로 입고
+    deliver_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"), index=True)
     note: Mapped[str | None] = mapped_column(Text)
 
-    partner: Mapped[Partner] = relationship(lazy="joined")
+    partner: Mapped[Partner] = relationship(lazy="joined", foreign_keys=[partner_id])
+    deliver_partner: Mapped[Partner | None] = relationship(
+        lazy="joined", foreign_keys=[deliver_partner_id]
+    )
     lines: Mapped[list[PurchaseOrderLine]] = relationship(
         cascade="all, delete-orphan", order_by="PurchaseOrderLine.seq", lazy="selectin"
     )
@@ -118,6 +123,7 @@ class Delivery(IdMixin, AuditMixin, Base):
     # 입고
     received_qty: Mapped[Decimal | None] = mapped_column(QTY)
     received_on: Mapped[date | None] = mapped_column(Date)
+    diff_reason: Mapped[str | None] = mapped_column(Text)  # 출하 통지 수량과 다르게 받았을 때
 
 
 class PoReply(IdMixin, Base):

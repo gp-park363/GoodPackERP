@@ -88,6 +88,7 @@ FLASH_MESSAGES = {
     "result_warn": "실적을 확정했어요. 자재 재고 부족 경고가 있어요",
     "split": "Split했어요. 개체 Lot을 만들었어요",
     "received_lot": "수령을 확인했어요",
+    "received_material": "직납 자재 수령을 확인했어요. 귀사 보관 재고로 잡혔어요",
     "os_sent": "외주 발주했어요. 외주사 포털로 알림이 갔어요",
     "shipped_lot": "출고했어요. 받는 곳에서 수령 확인하면 재공 위치가 바뀌어요",
     "direct_shipped": "고객 직납 출고를 등록했어요. 납품 후 인수 증빙을 올려 주세요",

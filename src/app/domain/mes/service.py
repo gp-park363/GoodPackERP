@@ -30,7 +30,7 @@ from app.domain.masterdata.models import (
     RoutingLine,
 )
 from app.domain.material import service as material
-from app.domain.material.models import StockLot
+from app.domain.material.models import Delivery, StockLot
 from app.domain.mes import rules
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
 from app.domain.production import planning
@@ -123,15 +123,25 @@ def consume(
     db: Session, result: WorkResult, item: Item, qty: Decimal, customer_id: int | None = None
 ) -> Decimal:
     """재고 Lot에서 먼저 들어온 순으로 차감하고 사용 Lot을 남긴다. 모자란 수량을 돌려준다.
-    고객 전용 재고(선발주 원지)는 그 고객 Job만 쓰고, 그 고객 재고를 먼저 쓴다 (v1.4 3.10)."""
+    고객 전용 재고(선발주 원지)는 그 고객 Job만 쓰고, 그 고객 재고를 먼저 쓴다 (v1.4 3.10).
+    외주처 보관 재고(직납 원지·원단)는 그 외주처 실적만 쓰고, 그 외주처 것을 먼저 쓴다 (14.5)."""
     left = Decimal(qty)
     mine = StockLot.customer_id.is_(None)
     if customer_id is not None:
         mine = mine | (StockLot.customer_id == customer_id)
+    at = result.partner_id
+    here = StockLot.holder_partner_id.is_(None)
+    if at is not None:
+        here = here | (StockLot.holder_partner_id == at)
     for lot in db.scalars(
         select(StockLot)
-        .where(StockLot.item_id == item.id, StockLot.qty > 0, mine)
-        .order_by(StockLot.customer_id.is_(None), StockLot.received_on.nulls_last(), StockLot.id)
+        .where(StockLot.item_id == item.id, StockLot.qty > 0, mine, here)
+        .order_by(
+            StockLot.holder_partner_id.is_(None),
+            StockLot.customer_id.is_(None),
+            StockLot.received_on.nulls_last(),
+            StockLot.id,
+        )
     ):
         if left <= 0:
             break
@@ -968,6 +978,7 @@ class OsToday:
     to_receive: list[LotMove]
     to_work: list[OutsourceOrder]
     to_ship: list[OutsourceOrder]
+    to_receive_material: list[Delivery]  # 공급사 직납 원지·원단 (14.5)
 
 
 def portal_os(db: Session, partner_id: int, *, open_only: bool = False) -> list[OutsourceOrder]:
@@ -1059,6 +1070,7 @@ def portal_os_today(db: Session, partner_id: int) -> OsToday:
         to_receive=moves(db, to_partner=partner_id),
         to_work=[o for o in oss if stage[o.id] == "work"],
         to_ship=[o for o in oss if stage[o.id] in ("ship", "deliver")],
+        to_receive_material=material.direct_receipts(db, partner_id),
     )
 
 

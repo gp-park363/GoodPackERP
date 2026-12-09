@@ -205,6 +205,13 @@ REQUEST_REQUIRED_I = define(
 REQUEST_REQUIRE_DUE = define(
     "sales.request_require_due", bool, True, "디자인 의뢰 제출 시 희망 납기 필수", "v1.4 3.8 안"
 )
+DIRECT_TO_OUTSOURCER = define(
+    "material.direct_to_outsourcer",
+    bool,
+    True,
+    "첫 시트 공정(인쇄 등)이 외주면 원지·원단을 그 외주처로 직납 발주",
+    "2.1, 14.3",
+)
 SABARI_BOARD_SUPPLY = define(
     "masterdata.sabari_board_supply",
     Literal["partner", "company"],
