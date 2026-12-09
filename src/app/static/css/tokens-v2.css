@@ -32,6 +32,10 @@
   --text-primary: #0F172A;
   --text-secondary: #475569;
   --text-muted: #64748B;
+  --placeholder: #94A3B8;
+  --bg-shell: #FFFFFF;      /* 상단 바: 이미지 기준 흰색 (색상표 #0F172A 대신, 1차 검토 결정) */
+  --btn-primary-bg: #0070F2;
+  --btn-primary-hover: #005FCC;
 
   /* 상태 (글자 · 배경 · 라인) */
   --ok-fg: #15803D;   --ok-bg: #F0FDF4;   --ok-line: #BBF7D0;    /* 완료·정상 */
@@ -54,4 +58,56 @@
   --shadow-card: 0 1px 2px rgba(15, 23, 42, .04);
   --shadow-float: 0 12px 32px rgba(15, 23, 42, .12);
   --shadow-panel: -16px 0 40px rgba(15, 23, 42, .14);
+}
+
+/* 다크 모드 (UI 폰트 및 색상.md 다크 열). 사용자가 위 바의 달 버튼으로 켠다 (쿠키 gp-theme=dark).
+   회색 단계를 뒤집어 기존 컴포넌트가 그대로 따라오게 한다: 밝은 회색(배경·선) ↔ 어두운 회색(글자). */
+.theme-v2.theme-dark {
+  color-scheme: dark;
+
+  --blue-50: rgba(59, 130, 246, .16);
+  --blue-200: rgba(59, 130, 246, .35);
+  --blue-500: #60A5FA;
+  --blue-600: #93C5FD;
+  --btn-primary-bg: #2563EB;
+  --btn-primary-hover: #3B82F6;
+  --focus: #3B82F6;
+  --focus-ring: rgba(59, 130, 246, .25);
+
+  --grey-50: #162033;   /* 서브 패널 */
+  --grey-100: #1E293B;  /* 호버·입력 */
+  --grey-200: #1E293B;  /* 기본 구조 보더 */
+  --grey-300: #334155;
+  --grey-400: #64748B;
+  --grey-500: #94A3B8;  /* Muted */
+  --grey-600: #CBD5E1;  /* Secondary */
+  --grey-700: #CBD5E1;
+  --grey-800: #E2E8F0;
+  --grey-900: #F8FAFC;  /* Primary */
+
+  --bg-canvas: #0B1120;
+  --bg-card: #111827;
+  --bg-sub: #162033;
+  --bg-hover: #1E293B;
+  --bg-shell: #090D16;  /* 상단 Shell Bar */
+  --line: #1E293B;
+  --line-soft: rgba(148, 163, 184, .12);
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --placeholder: #64748B;
+
+  --ok-fg: #4ADE80;   --ok-bg: rgba(34, 197, 94, .14);   --ok-line: rgba(34, 197, 94, .32);
+  --warn-fg: #FBBF24; --warn-bg: rgba(245, 158, 11, .15); --warn-line: rgba(245, 158, 11, .35);
+  --crit-fg: #F87171; --crit-bg: rgba(239, 68, 68, .15);  --crit-line: rgba(239, 68, 68, .35);
+  --info-fg: #38BDF8; --info-bg: rgba(14, 165, 233, .15); --info-line: rgba(14, 165, 233, .35);
+  --ai-fg: #A5B4FC;   --ai-bg: rgba(99, 102, 241, .18);   --ai-line: rgba(99, 102, 241, .38);
+  --green-500: #4ADE80;
+  --red-500: #F87171;
+  --orange-500: #FBBF24;
+  --yellow-500: #FBBF24;
+
+  --shadow-card: none;
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, .5);
+  --shadow-panel: -16px 0 40px rgba(0, 0, 0, .5);
 }

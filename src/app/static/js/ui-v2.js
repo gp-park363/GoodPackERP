@@ -32,6 +32,12 @@
     return rest !== "" && !rest.includes("/") && rest !== "new";
   }
   const isNew = (url) => url.pathname.endsWith("/new");
+  // 전체 화면 상세에 이 탭 목록에서 왔는가 (브라우저 이동의 referrer로 판단)
+  function fromList(link) {
+    if (!document.referrer) return false;
+    const ref = new URL(document.referrer);
+    return ref.origin === location.origin && ref.pathname === new URL(link.href, location.href).pathname;
+  }
 
   function show(el) {
     el.hidden = false;
@@ -50,7 +56,10 @@
     el.classList.toggle("is-wide", localStorage.getItem("gp-panel-wide") === "on");
     show(el);
     htmx.ajax("GET", href, { source: el, target: el, swap: "innerHTML", headers: { [FRAME]: "panel" } });
-    if (push) history.pushState({ gpPanel: cleanUrl(href) }, "", cleanUrl(href));
+    if (push) {
+      const list = location.pathname + location.search;
+      history.pushState({ gpPanel: cleanUrl(href), gpList: list }, "", cleanUrl(href));
+    }
     return true;
   }
   function openModal(href) {
@@ -86,6 +95,39 @@
         else closePanel();
         return;
       }
+      const full = e.target.closest("[data-ui-full]");
+      if (full) {
+        // 전체 화면: 패널 기록을 목록 주소로 바꿔 두고 이동 → 뒤로 가기·'목록으로'가 그 목록(검색 조건 포함)으로
+        e.preventDefault();
+        e.stopPropagation();
+        const list = history.state && history.state.gpList;
+        if (list) history.replaceState(null, "", list);
+        location.assign(full.href);
+        return;
+      }
+      const back = e.target.closest("[data-ui-back]");
+      if (back && fromList(back)) {
+        e.preventDefault();
+        e.stopPropagation();
+        history.back();
+        return;
+      }
+      const toPanel = e.target.closest("[data-ui-to-panel]");
+      if (toPanel) {
+        // 패널로 보기: 들어온 목록(검색 조건 포함)이 있으면 그 목록 위에 연다
+        e.preventDefault();
+        e.stopPropagation();
+        const target = new URL(fromList(toPanel) ? document.referrer : toPanel.href, location.href);
+        target.searchParams.set("panel", new URL(toPanel.href, location.href).searchParams.get("panel"));
+        location.assign(target.href);
+        return;
+      }
+      const theme = e.target.closest("[data-ui-theme]");
+      if (theme) {
+        const dark = shell().classList.toggle("theme-dark");
+        document.cookie = `gp-theme=${dark ? "dark" : "light"}; path=/; max-age=31536000; samesite=lax`;
+        return;
+      }
       const wide = e.target.closest("[data-ui-wide]");
       if (wide) {
         const on = panel().classList.toggle("is-wide");
@@ -97,7 +139,7 @@
       const a = e.target.closest("a[href]");
       if (!a || !shell() || e.defaultPrevented || e.button !== 0) return;
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-      if (a.target === "_blank" || a.hasAttribute("download") || a.hasAttribute("data-ui-full")) return;
+      if (a.target === "_blank" || a.hasAttribute("download")) return;
       if (a.closest("[data-no-panel]") || a.matches("[hx-get],[hx-post],[data-hx-get]")) return;
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin) return;
@@ -176,6 +218,23 @@
       afterClose();
     }
   }, true);
+
+  // 목록?panel=/상세주소 로 들어오면 그 상세를 패널로 연다 ('패널로 보기')
+  function openFromQuery() {
+    if (!shell()) return;
+    const url = new URL(location.href);
+    const target = url.searchParams.get("panel");
+    if (!target) return;
+    url.searchParams.delete("panel");
+    history.replaceState(history.state, "", url.pathname + url.search);
+    if (target.startsWith("/") && !target.startsWith("//") && isDetail(new URL(target, location.href)))
+      openPanel(target);
+  }
+  // 이 스크립트는 body 안에서 htmx(defer)보다 먼저 실행된다 → htmx 초기화 뒤에 연다
+  document.addEventListener("DOMContentLoaded", () => setTimeout(openFromQuery, 0));
+  document.addEventListener("htmx:afterSettle", (e) => {
+    if (e.detail.target === document.body) openFromQuery();
+  });
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && (isOpen(modal()) || isOpen(panel()))) {

@@ -18,8 +18,8 @@
 .theme-v2 .table a.text-code, .theme-v2 .table .text-code a { color: var(--blue-500); }
 
 /* 버튼 */
-.theme-v2 .btn-primary { background: var(--blue-500); }
-.theme-v2 .btn-primary:hover { background: var(--blue-600); }
+.theme-v2 .btn-primary { background: var(--btn-primary-bg); color: #fff; }
+.theme-v2 .btn-primary:hover { background: var(--btn-primary-hover); }
 .theme-v2 .btn-weak { background: var(--blue-50); color: var(--blue-500); box-shadow: inset 0 0 0 1px var(--blue-200); }
 .theme-v2 .btn-secondary { background: var(--bg-card); color: var(--text-secondary); box-shadow: inset 0 0 0 1px var(--line); }
 .theme-v2 .btn-secondary:hover { background: var(--bg-hover); }
@@ -28,7 +28,7 @@
 /* 입력 */
 .theme-v2 .input { background: var(--bg-hover); border-color: var(--line); }
 .theme-v2 .input:focus { background: var(--bg-card); border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
-.theme-v2 .input::placeholder, .theme-v2 .global-search input::placeholder { color: #94A3B8; }
+.theme-v2 .input::placeholder, .theme-v2 .global-search input::placeholder { color: var(--placeholder); }
 .theme-v2 .input:disabled { background: var(--bg-hover); }
 
 /* 표: 헤더는 서브 패널 색, 행 사이는 미세한 선, 행 호버 */
@@ -76,6 +76,30 @@
 .theme-v2 .tab:hover { color: var(--text-primary); }
 .theme-v2 .tab.is-active { color: var(--blue-500); border-color: var(--blue-500); }
 
+/* 기존 CSS가 흰색으로 박아 둔 면 → 토큰 (다크 모드에서도 맞게) */
+.theme-v2 .card, .theme-v2 .list, .theme-v2 .plan-card, .theme-v2 .menu-pop { background: var(--bg-card); }
+.theme-v2 .menu-pop { box-shadow: var(--shadow-float), 0 0 0 1px var(--line); }
+.theme-v2 .plan-card { border-color: var(--line); }
+.theme-v2 .global-search:focus-within { background: var(--bg-card); box-shadow: 0 0 0 1px var(--focus); }
+.theme-v2 .global-search input { color: var(--text-primary); }
+.theme-v2 .global-search kbd { background: var(--bg-card); border-color: var(--line); color: var(--text-muted); }
+.theme-v2 .icon-btn .dot { border-color: var(--bg-shell); }
+.theme-v2 .cash-dot { fill: var(--bg-card); }
+.theme-v2 .user-text strong { color: var(--text-primary); }
+.theme-v2 .seg a.is-active, .theme-v2 .seg input:checked + span { background: var(--text-primary); color: var(--bg-card); }
+
+/* 다크 모드에서만: 검은 글자 로고·바코드는 밝은 바탕에 둔다 */
+.theme-dark .brand-logo { background: #fff; border-radius: 6px; padding: 2px 6px; box-sizing: content-box; }
+.theme-dark svg.barcode { background: #fff; border-radius: 4px; padding: 4px; }
+.theme-dark .avatar { background: var(--grey-300); color: var(--text-primary); }
+.theme-dark .scrim, .theme-dark .v2-scrim { background: rgba(0, 0, 0, .55); }
+.theme-dark .btn-danger { background: #DC2626; }
+
+/* 테마 전환 버튼: 지금 모드의 반대 아이콘만 보인다 */
+.theme-v2 .theme-icon-sun { display: none; }
+.theme-dark .theme-icon-sun { display: inline-flex; }
+.theme-dark .theme-icon-moon { display: none; }
+
 /* ------------------------------------------------------------ 틀: 위 바 + 왼쪽 대메뉴 + 본문 */
 .v2-shell {
   display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: 60px 1fr;
@@ -84,7 +108,7 @@
 .v2-shell.is-rail { grid-template-columns: 68px minmax(0, 1fr); }
 .v2-topbar {
   grid-area: top; position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: var(--sp-16);
-  padding: 0 var(--sp-20); background: var(--bg-card); border-bottom: 1px solid var(--line);
+  padding: 0 var(--sp-20); background: var(--bg-shell); border-bottom: 1px solid var(--line);
 }
 .v2-topbar .global-search { background: var(--bg-hover); }
 
@@ -143,6 +167,7 @@
 .panel-body > .tabs:first-child, .panel-body > .page-desc + .tabs { margin-top: 0; }
 .panel-body .card { padding: var(--sp-20); overflow-x: auto; }
 .panel-body .table th { white-space: nowrap; }
+.panel-body .table td { word-break: keep-all; }
 .panel-body .stats, .panel-body .kv { gap: var(--sp-12); }
 .panel-foot {
   display: flex; justify-content: space-between; align-items: center; gap: var(--sp-12); flex-wrap: wrap;

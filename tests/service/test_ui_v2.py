@@ -134,3 +134,18 @@ def test_company_setting_and_rollback(client: TestClient, db: Session) -> None: 
     assert db.get(setting.SettingRow, "ui.shell") is None
     r = client.post("/admin/settings/ui-shell", data={"shell": "x"}, headers={"HX-Request": "true"})
     assert r.status_code >= 400
+
+
+def test_full_detail_return_and_dark_mode(v2: TestClient, db: Session) -> None:
+    o = db.scalar(select(SalesOrder))
+    assert o
+    full = ok(v2, f"/sales/orders/{o.id}?tab=lines")
+    # 전체 화면 상세: 목록으로 · 패널로 보기 (같은 상세를 목록 위 패널로)
+    assert 'href="/sales/orders" data-ui-back' in full
+    assert f'href="/sales/orders?panel=/sales/orders/{o.id}%3Ftab%3Dlines" data-ui-to-panel' in full
+    assert "data-ui-back" not in ok(v2, "/sales/orders")  # 목록에는 없다
+    assert "data-ui-to-panel" not in ok(v2, "/sales/orders/new")
+    # 다크 모드: 쿠키로 서버가 처음부터 그린다 (화면 이동 때 깜박임 없음)
+    assert "theme-dark" not in ok(v2, "/sales/orders") and "data-ui-theme" in full
+    v2.cookies.set("gp-theme", "dark")
+    assert "v2-shell theme-v2 theme-dark" in ok(v2, "/sales/orders")
