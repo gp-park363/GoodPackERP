@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import service as md_svc
-from app.web.erp import nav
+from app.web.erp import nav, ui
 from app.web.shared.templating import make_templates
 
 templates = make_templates(Path(__file__).parent / "templates")
@@ -46,5 +46,9 @@ env.globals.update(
     breadcrumbs=nav.breadcrumbs,
     todo_count=todo_count,
     today_label=today_label,
+    ui_shell=ui.shell,
+    ui_frame=ui.frame,
+    ui_menus=ui.menus,
+    ui_current=ui.current_menu,
     env_label=ENV_LABEL.get(get_settings().env, get_settings().env),
 )

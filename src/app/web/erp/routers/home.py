@@ -1,9 +1,9 @@
 """홈(현황 대시보드), 확인할 일, 통합 검색, 화면 견본."""
 
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -21,13 +21,38 @@ from app.domain.sales import permissions as sales_perm
 from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Design, Quote, SalesOrder
 from app.web.erp import home_sample as sample
+from app.web.erp import ui
 from app.web.erp.routers.masters import require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
 from app.web.shared.deps import DB
+from app.web.shared.responses import is_htmx
 from app.web.shared.templating import render
 
 router = APIRouter()
+
+
+@router.post("/ui/preview")
+def ui_preview(
+    request: Request, shell: str = Form(""), _auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """화면 구성 미리보기 (개인 쿠키). 회사 기본값과 같은 값을 고르면 쿠키를 지운다."""
+    ref = urlsplit(request.headers.get("referer", ""))
+    back = (ref.path or "/") + (f"?{ref.query}" if ref.query else "")
+    back = back if back.startswith("/") else "/"
+    # 틀(CSS·JS)이 바뀌므로 전체 새로고침: HTMX 요청이면 HX-Redirect
+    response: Response = (
+        Response(status_code=204, headers={"HX-Redirect": back})
+        if is_htmx(request)
+        else RedirectResponse(back, status_code=303)
+    )
+    if shell not in ui.SHELLS or shell == ui.company_shell():
+        response.delete_cookie(ui.PREVIEW_COOKIE)
+    else:
+        response.set_cookie(
+            ui.PREVIEW_COOKIE, shell, max_age=60 * 60 * 24 * 365, httponly=True, samesite="lax"
+        )
+    return response
 
 
 @router.get("/", response_class=HTMLResponse)

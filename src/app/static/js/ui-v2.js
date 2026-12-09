@@ -1,0 +1,186 @@
+// 화면 구성 v2: 목록의 상세는 오른쪽 패널, 신규는 팝업으로 연다 (web/erp/ui.py, layout_v2.html).
+// 주소·서버 처리는 그대로: 같은 주소를 X-GP-Frame 헤더로 불러오면 서버가 패널·팝업 틀로 감싸 준다.
+// 이 파일이 없거나 오류가 나면 링크는 원래대로 화면 이동한다. 되돌리기: 운영 설정 ui.shell = classic
+(() => {
+  if (window.gpUiV2) return; // hx-boost 이동마다 body의 script가 다시 실행된다 → 한 번만
+  window.gpUiV2 = true;
+  const FRAME = "X-GP-Frame";
+  const $ = (sel) => document.querySelector(sel);
+  const panel = () => $("#gp-panel");
+  const modal = () => $("#gp-modal");
+  const scrim = () => $("[data-ui-scrim]");
+  const shell = () => $(".v2-shell");
+  let dirty = false; // 패널·팝업에서 저장·처리했으면 닫을 때 목록을 새로 읽는다
+
+  const isOpen = (el) => el && !el.hidden;
+  const sync = () => {
+    const any = isOpen(panel()) || isOpen(modal());
+    if (scrim()) scrim().hidden = !any;
+    document.body.classList.toggle("v2-locked", any);
+  };
+  const cleanUrl = (href) => {
+    const u = new URL(href, location.href);
+    u.searchParams.delete("msg");
+    return u.pathname + u.search;
+  };
+
+  // 목록(현재 탭) 바로 아래 한 단계 주소면 상세로 본다: /sales/orders → /sales/orders/123
+  function isDetail(url) {
+    const tab = shell()?.dataset.tab;
+    if (!tab || !url.pathname.startsWith(tab + "/")) return false;
+    const rest = url.pathname.slice(tab.length + 1);
+    return rest !== "" && !rest.includes("/") && rest !== "new";
+  }
+  const isNew = (url) => url.pathname.endsWith("/new");
+
+  function show(el) {
+    el.hidden = false;
+    sync();
+  }
+  function hide(el) {
+    if (!el) return;
+    el.hidden = true;
+    el.innerHTML = "";
+    sync();
+  }
+
+  function openPanel(href, push = true) {
+    const el = panel();
+    if (!el || !window.htmx) return false;
+    el.classList.toggle("is-wide", localStorage.getItem("gp-panel-wide") === "on");
+    show(el);
+    htmx.ajax("GET", href, { source: el, target: el, swap: "innerHTML", headers: { [FRAME]: "panel" } });
+    if (push) history.pushState({ gpPanel: cleanUrl(href) }, "", cleanUrl(href));
+    return true;
+  }
+  function openModal(href) {
+    const el = modal();
+    if (!el || !window.htmx) return false;
+    show(el);
+    htmx.ajax("GET", href, { source: el, target: el, swap: "innerHTML", headers: { [FRAME]: "modal" } });
+    return true;
+  }
+  function afterClose() {
+    if (dirty) location.reload();
+  }
+  function closePanel() {
+    if (history.state && history.state.gpPanel) history.back(); // popstate에서 닫는다
+    else {
+      hide(panel());
+      afterClose();
+    }
+  }
+  function closeTop() {
+    if (isOpen(modal())) hide(modal());
+    else if (isOpen(panel())) closePanel();
+  }
+
+  // 클릭: 신규 → 팝업, 목록의 상세 → 오른쪽 패널 (htmx boost보다 먼저 잡는다)
+  document.addEventListener(
+    "click",
+    (e) => {
+      const close = e.target.closest("[data-ui-close]");
+      if (close) {
+        e.preventDefault();
+        if (close.closest("#gp-modal")) hide(modal());
+        else closePanel();
+        return;
+      }
+      const wide = e.target.closest("[data-ui-wide]");
+      if (wide) {
+        const on = panel().classList.toggle("is-wide");
+        localStorage.setItem("gp-panel-wide", on ? "on" : "off");
+        return;
+      }
+      if (e.target.closest("[data-ui-scrim]")) return closeTop();
+
+      const a = e.target.closest("a[href]");
+      if (!a || !shell() || e.defaultPrevented || e.button !== 0) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (a.target === "_blank" || a.hasAttribute("download") || a.hasAttribute("data-ui-full")) return;
+      if (a.closest("[data-no-panel]") || a.matches("[hx-get],[hx-post],[data-hx-get]")) return;
+      const url = new URL(a.href, location.href);
+      if (url.origin !== location.origin) return;
+      const inFrame = a.closest("#gp-panel, #gp-modal");
+      let opened = false;
+      if (isNew(url) && !a.closest("#gp-modal")) opened = openModal(url.pathname + url.search);
+      else if (!inFrame && isDetail(url)) opened = openPanel(url.pathname + url.search);
+      if (opened) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true,
+  );
+
+  // 패널·팝업을 겨냥한 요청(그 안의 링크·폼 boost 포함)에는 틀 헤더를 붙인다.
+  // 자기 hx-target이 따로 있는 부분 요청(탭 내용, 검색 결과 등)은 그대로 둔다.
+  document.addEventListener("htmx:configRequest", (e) => {
+    // 패널 안의 주소 쌓기(탭 등 hx-push-url)는 바꾸기로: 닫기·뒤로 한 번에 목록으로 돌아간다
+    const pushing = e.detail.elt && e.detail.elt.closest && e.detail.elt.closest("[hx-push-url]");
+    if (pushing && pushing.id !== "gp-panel" && pushing.closest("#gp-panel") && pushing.getAttribute("hx-push-url") === "true") {
+      pushing.setAttribute("hx-push-url", "false");
+      pushing.setAttribute("hx-replace-url", "true");
+    }
+    const t = e.detail.target;
+    if (t && t.id === "gp-panel") e.detail.headers[FRAME] = "panel";
+    if (t && t.id === "gp-modal") e.detail.headers[FRAME] = "modal";
+  });
+
+  document.addEventListener("htmx:beforeSwap", (e) => {
+    const t = e.detail.target;
+    const xhr = e.detail.xhr;
+    if (!t || xhr.status >= 400) return;
+    const verb = (e.detail.requestConfig && e.detail.requestConfig.verb) || "get";
+    if (verb !== "get" && (t.id === "gp-panel" || t.id === "gp-modal")) dirty = true;
+    // 팝업에서 저장 → 서버가 상세로 보냄(리다이렉트) → 팝업을 닫고 그 상세를 패널로 연다
+    if (t.id === "gp-modal" && verb !== "get" && xhr.responseURL) {
+      const to = new URL(xhr.responseURL);
+      const from = new URL(e.detail.requestConfig.path, location.href);
+      if (to.pathname !== from.pathname) {
+        e.detail.shouldSwap = false;
+        hide(modal());
+        if (!openPanel(to.pathname + to.search)) location.assign(to.href);
+      }
+    }
+  });
+
+  // 패널 안에서 다른 화면으로 옮겨 가면 주소도 맞춘다 (새로고침·공유 시 같은 화면)
+  document.addEventListener("htmx:afterSwap", (e) => {
+    const t = e.detail.target;
+    if (!t || t.id !== "gp-panel" || !e.detail.xhr.responseURL) return;
+    const url = cleanUrl(e.detail.xhr.responseURL);
+    if (history.state && history.state.gpPanel && url !== location.pathname + location.search)
+      history.replaceState({ gpPanel: url }, "", url);
+    const first = t.querySelector(".panel-body");
+    if (first) first.scrollTop = 0;
+  });
+
+  // htmx가 패널 안에서 주소를 바꾸면 패널 기록으로 다시 표시한다 (htmx 기록 복원 대상에서 뺀다)
+  document.addEventListener("htmx:replacedInHistory", (e) => {
+    const elt = e.target;
+    if (elt && elt.closest && elt.closest("#gp-panel") && isOpen(panel()))
+      history.replaceState({ gpPanel: location.pathname + location.search }, "", location.href);
+  });
+
+  // 뒤로·앞으로: 패널 열고 닫기. capture로 htmx 기록 복원(window.onpopstate)보다 먼저 처리한다
+  window.addEventListener("popstate", (e) => {
+    if (!shell()) return;
+    if (e.state && e.state.gpPanel) {
+      e.stopImmediatePropagation();
+      openPanel(e.state.gpPanel, false);
+    } else if (isOpen(panel())) {
+      e.stopImmediatePropagation();
+      hide(modal());
+      hide(panel());
+      afterClose();
+    }
+  }, true);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && (isOpen(modal()) || isOpen(panel()))) {
+      if (document.activeElement && document.activeElement.closest("input, textarea, select")) return;
+      closeTop();
+    }
+  });
+})();

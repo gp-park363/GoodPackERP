@@ -2,6 +2,17 @@
 {% block content %}
 {% from "components/status_chip.html" import status_chip %}
 <section class="card">
+  <h2 class="card-title">화면 구성</h2>
+  <p class="text-sub">회사 전체에 보일 화면이에요. 새 화면에서 문제가 있으면 '기존 화면'으로 바꾸면 바로 돌아가요. 사용자는 자기 메뉴에서 따로 미리 볼 수 있어요.</p>
+  <form class="row gap-8 mt-16" method="post" action="/admin/settings/ui-shell">
+    <div class="seg" role="radiogroup" aria-label="화면 구성">
+      <label><input type="radio" name="shell" value="classic"{% if ui_shell_value == "classic" %} checked{% endif %}><span>기존 화면</span></label>
+      <label><input type="radio" name="shell" value="v2"{% if ui_shell_value == "v2" %} checked{% endif %}><span>새 화면 (대메뉴·탭·팝업·오른쪽 패널)</span></label>
+    </div>
+    <button class="btn btn-primary btn-s" type="submit">적용</button>
+  </form>
+</section>
+<section class="card">
   <h2 class="card-title">운영 규칙값</h2>
   <p class="text-sub">결정 전 값은 설계서 제안값이에요. 결정되면 바꿔요. (변경 화면은 준비 중이에요)</p>
   <table class="table mt-16">

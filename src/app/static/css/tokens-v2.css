@@ -1,0 +1,56 @@
+/* 화면 구성 v2 디자인 토큰 (plan/UI 폰트 및 색상.md, 라이트 모드).
+   .theme-v2 아래에서만 기존 토큰 값을 바꾼다 → 기존 화면(tokens.css)은 그대로. 되돌리기: ui.shell = classic
+   다크 모드는 2차: 같은 이름 토큰을 .theme-v2.theme-dark 에서 다시 정의하면 된다. */
+.theme-v2 {
+  /* 주 색상: Primary Brand (SAP Blue) · 포커스 */
+  --blue-50: #EFF6FF;
+  --blue-200: #BFDBFE;
+  --blue-500: #0070F2;
+  --blue-600: #005FCC;
+  --focus: #2563EB;
+  --focus-ring: rgba(37, 99, 235, .15);
+
+  /* 회색 → Slate */
+  --grey-50: #F8FAFC;
+  --grey-100: #F1F5F9;
+  --grey-200: #E2E8F0;
+  --grey-300: #CBD5E1;
+  --grey-400: #94A3B8;
+  --grey-500: #64748B;
+  --grey-600: #475569;
+  --grey-700: #334155;
+  --grey-800: #1E293B;
+  --grey-900: #0F172A;
+
+  /* 역할 토큰 */
+  --bg-canvas: #F4F6F9;     /* 메인 캔버스 */
+  --bg-card: #FFFFFF;       /* 카드·그리드·드로어 */
+  --bg-sub: #F8FAFC;        /* 서브 패널·테이블 헤더 */
+  --bg-hover: #F1F5F9;      /* 호버·입력 필드 */
+  --line: #E2E8F0;          /* 기본 구조 보더 */
+  --line-soft: #F1F5F9;     /* 그리드 내부 디바이더 */
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+
+  /* 상태 (글자 · 배경 · 라인) */
+  --ok-fg: #15803D;   --ok-bg: #F0FDF4;   --ok-line: #BBF7D0;    /* 완료·정상 */
+  --warn-fg: #B45309; --warn-bg: #FFFBEB; --warn-line: #FDE68A;  /* 대기·주의 */
+  --crit-fg: #B91C1C; --crit-bg: #FEF2F2; --crit-line: #FECACA;  /* 지연·보류 */
+  --info-fg: #0369A1; --info-bg: #F0F9FF; --info-line: #BAE6FD;  /* 진행·신규 */
+  --ai-fg: #4F46E5;   --ai-bg: #EEF2FF;   --ai-line: #C7D2FE;    /* AI Copilot */
+  --green-500: #16A34A;
+  --red-500: #DC2626;
+  --orange-500: #D97706;
+  --yellow-500: #F59E0B;
+
+  /* 서체: 본문 Pretendard (공통), 코드·숫자·전표 JetBrains Mono */
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, var(--font-sans);
+  /* 굵기는 기존 값 유지 (+200). 바꾸려면 여기만: --fw-regular: 400; --fw-semibold: 600; --fw-bold: 700; */
+
+  /* 모서리·그림자: 업무 화면 밀도에 맞게 조금 작게 */
+  --radius-input: 8px; --radius-card: 12px; --radius-sheet: 16px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, .04);
+  --shadow-float: 0 12px 32px rgba(15, 23, 42, .12);
+  --shadow-panel: -16px 0 40px rgba(15, 23, 42, .14);
+}

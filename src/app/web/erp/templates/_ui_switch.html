@@ -1,0 +1,8 @@
+{# 사용자 메뉴: 화면 구성 미리보기 켜고 끄기 (개인 쿠키, web/erp/ui.py). 회사 기본값은 운영 설정 ui.shell #}
+<form method="post" action="/ui/preview">
+  {% if ui_shell(request) == "v2" %}
+  <input type="hidden" name="shell" value="classic"><button class="menu-item" type="submit">기존 화면으로 보기</button>
+  {% else %}
+  <input type="hidden" name="shell" value="v2"><button class="menu-item" type="submit">새 화면 미리보기</button>
+  {% endif %}
+</form>

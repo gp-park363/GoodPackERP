@@ -131,8 +131,14 @@ def render(
     toast: str | None = None,
     toast_tone: str | None = None,
 ) -> Response:
-    """HTMX 부분 요청(hx-boost 제외)이면 block만 렌더링한다. toast_tone="error"면 빨간 토스트."""
-    partial = is_htmx(request) and request.headers.get("HX-Boosted") != "true"
+    """HTMX 부분 요청(hx-boost 제외)이면 block만 렌더링한다. toast_tone="error"면 빨간 토스트.
+
+    X-GP-Frame(v2 화면의 오른쪽 패널·팝업) 요청은 틀째 렌더링한다 (틀 고르기는 layout.html)."""
+    partial = (
+        is_htmx(request)
+        and request.headers.get("HX-Boosted") != "true"
+        and not request.headers.get("X-GP-Frame")
+    )
     response = templates.TemplateResponse(
         request,
         name,

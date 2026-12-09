@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% from "components/icon.html" import icon %}
+{# 화면 구성 v2 (plan/화면구성.png, UI 폰트 및 색상.md): 왼쪽 대메뉴 → 오른쪽 위 제목 → 하위 메뉴 탭 → 본문.
+   목록에서 상세는 오른쪽 패널, 신규는 팝업 (static/js/ui-v2.js). 되돌리기: 운영 설정 ui.shell = classic #}
+{% block body_class %}layout-erp{% endblock %}
+{% block body %}
+{# head가 아니라 body에 둔다: hx-boost 이동(로그인 직후 등)은 head를 다시 읽지 않는다 #}
+<link rel="stylesheet" href="{{ url_for('static', path='fonts/jetbrains-mono/jetbrains-mono.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', path='css/tokens-v2.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', path='css/v2.css') }}">
+<script src="{{ url_for('static', path='js/ui-v2.js') }}"></script>
+{% set todo = todo_count(request) if auth else 0 %}
+{% set cur = ui_current(request) %}
+{% set menu = cur[0] if cur else none %}
+{% set tab = cur[1] if cur else none %}
+{% set on_tab = tab is not none and request.url.path == tab.href %}
+{# theme-v2는 body가 아니라 여기: hx-boost 이동은 body의 class를 바꾸지 않는다 #}
+<div class="v2-shell theme-v2" x-data="{ rail: localStorage.getItem('gp-rail') === 'on' }" :class="{ 'is-rail': rail }"
+  data-tab="{{ tab.href if tab and tab in menu.tabs else '' }}">
+  <header class="v2-topbar">
+    <div class="topbar-left">
+      <button class="icon-btn" type="button" aria-label="메뉴 접기·펴기"
+        @click="rail = !rail; localStorage.setItem('gp-rail', rail ? 'on' : 'off')">{{ icon("menu", 20) }}</button>
+      <a class="erp-brand" href="/" aria-label="좋은상자 ERP 홈">
+        <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="102" height="32">
+        <span class="brand-tag">ERP</span>
+      </a>
+    </div>
+    <form class="global-search" action="/search" method="get" role="search">
+      {{ icon("search", 18) }}
+      <input id="global-search" type="search" name="q" value="{{ search_q | default('') }}"
+        placeholder="품목코드, 현행 품번, 고객, 합판 구성 검색…" aria-label="통합 검색" autocomplete="off">
+      <kbd>Ctrl K</kbd>
+    </form>
+    <div class="topbar-right">
+      {% if auth %}
+      <a class="icon-btn" href="/todo" aria-label="확인할 일 {{ todo }}건">{{ icon("bell", 20) }}{% if todo %}<span class="dot" aria-hidden="true"></span>{% endif %}</a>
+      <a class="icon-btn" href="/masterdata" aria-label="도움말: 기준정보 전체">{{ icon("help", 20) }}</a>
+      <div class="user-menu" x-data="{ open: false }" @click.outside="open = false">
+        <button class="user-chip" type="button" @click="open = !open" :aria-expanded="open">
+          <span class="avatar" aria-hidden="true">{{ auth.name[:2] }}</span>
+          <span class="user-text"><strong>{{ auth.name }}</strong><small>{{ auth.login }}</small></span>
+        </button>
+        <div class="menu-pop" x-show="open" x-cloak>
+          {% include "_ui_switch.html" %}
+          <form method="post" action="/logout"><button class="menu-item" type="submit">로그아웃</button></form>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </header>
+
+  <aside class="v2-nav" aria-label="메뉴">
+    <nav>
+      {% for section, ms in ui_menus(request) %}
+      <p class="nav-section">{{ section }}</p>
+      {% for m in ms %}
+      <a class="v2-nav-link{% if menu and menu.label == m.label %} is-active{% endif %}" href="{{ m.href }}" title="{{ m.label }}"
+        {%- if menu and menu.label == m.label %} aria-current="true"{% endif %}>
+        {{ icon(m.icon) }}<span class="v2-nav-label">{{ m.label }}</span>
+        {% if m.href == "/todo" and todo %}<span class="nav-badge">{{ todo }}</span>{% endif %}
+      </a>
+      {% endfor %}
+      {% endfor %}
+    </nav>
+    <div class="nav-foot">
+      <div class="between"><span>오늘</span><strong>{{ today_label() }}</strong></div>
+      <div class="between"><span>접속 서버</span><span class="chip chip-green">{{ env_label }}</span></div>
+    </div>
+  </aside>
+
+  <div class="v2-main">
+    <header class="v2-head">
+      <div class="between">
+        <nav class="crumbs" aria-label="현재 위치">
+          {% if menu %}{% set crumbs = [("좋은상자 ERP", "/"), (menu.label, menu.href)] + ([(tab.label, tab.href)] if tab else []) + ([] if on_tab or (not tab) or not page_title else [(page_title, none)]) %}
+          {% else %}{% set crumbs = breadcrumbs(request, page_title) %}{% endif %}
+          {% for label, href in crumbs %}
+            {% if href and not loop.last %}<a href="{{ href }}">{{ label }}</a>{% else %}<span>{{ label }}</span>{% endif %}
+            {% if not loop.last %}<span class="crumb-sep" aria-hidden="true">›</span>{% endif %}
+          {% endfor %}
+        </nav>
+        <div class="page-meta">{% block page_meta %}{% endblock %}</div>
+      </div>
+      <div class="between page-title-row">
+        <div class="row gap-12">
+          <h1 class="page-title">{{ menu.label if on_tab else page_title }}</h1>
+          {% block page_status %}{% endblock %}
+        </div>
+        <div class="row gap-8 page-actions">
+          {% set own_actions %}{% block page_actions %}{% endblock %}{% endset %}{{ own_actions }}
+          {% if menu %}{% for a in menu.actions if ('href="' ~ a.href ~ '"') not in own_actions and ('>' ~ a.label ~ '<') not in own_actions %}
+          <a class="btn btn-secondary" href="{{ a.href }}">{{ a.label }}</a>
+          {% endfor %}{% endif %}
+        </div>
+      </div>
+      {% if menu and menu.tabs %}
+      <nav class="tabs v2-tabs" aria-label="{{ menu.label }} 하위 메뉴">
+        {% for t in menu.tabs %}
+        <a class="tab{% if tab == t %} is-active{% endif %}" href="{{ t.href }}"{% if tab == t %} aria-current="page"{% endif %}>{{ t.label }}</a>
+        {% endfor %}
+      </nav>
+      {% else %}
+      {{ self.page_tabs() }}
+      {% endif %}
+    </header>
+    <main id="content" class="erp-content">
+      {% block page_desc %}{% endblock %}
+      {% if menu and menu.tabs %}{% block page_tabs %}{% endblock %}{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  {# 오른쪽 패널 (상세·수정) · 팝업 (신규): ui-v2.js가 연다 #}
+  <div class="v2-scrim" data-ui-scrim hidden></div>
+  <aside id="gp-panel" class="v2-panel" role="dialog" aria-modal="true" aria-label="상세" hidden
+    hx-target="#gp-panel" hx-swap="innerHTML" hx-push-url="false"></aside>
+  <div id="gp-modal" class="v2-modal" role="dialog" aria-modal="true" aria-label="신규" hidden
+    hx-target="#gp-modal" hx-swap="innerHTML" hx-push-url="false"></div>
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{# 화면 구성 v2: 오른쪽 패널 틀 (plan/선택화면구성*.png). 상세 템플릿을 그대로 감싼다.
+   위: 구분·상태·제목 / 가운데: 설명·탭·본문 / 아래 고정: 닫기 + 화면의 처리 버튼 #}
+{% from "components/icon.html" import icon %}
+{% set cur = ui_current(request) %}
+<div class="panel-head">
+  <div class="panel-kicker">
+    {% if cur %}<span class="chip chip-blue">{{ (cur[1] or cur[0]).label }}</span>{% endif %}
+    {% block page_status %}{% endblock %}
+  </div>
+  <h2 class="panel-title">{{ page_title }}</h2>
+  <div class="panel-meta">{% block page_meta %}{% endblock %}</div>
+  <div class="panel-tools">
+    <button class="icon-btn" type="button" data-ui-wide aria-label="패널 넓게·좁게" title="넓게·좁게">{{ icon("expand", 18) }}</button>
+    <a class="icon-btn" href="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}" data-ui-full hx-boost="false" aria-label="전체 화면으로 열기" title="전체 화면으로 열기">{{ icon("full", 18) }}</a>
+    <button class="icon-btn" type="button" data-ui-close aria-label="닫기">{{ icon("close", 20) }}</button>
+  </div>
+</div>
+<div class="panel-body">
+  {% block page_desc %}{% endblock %}
+  {% block page_tabs %}{% endblock %}
+  {% block content %}{% endblock %}
+</div>
+<div class="panel-foot">
+  <button class="btn btn-secondary" type="button" data-ui-close>닫기</button>
+  <div class="row gap-8 page-actions">{% block page_actions %}{% endblock %}</div>
+</div>
+{% set flash_message = flash(request) %}
+{% if flash_message %}<template id="flash" data-message="{{ flash_message }}"></template>{% endif %}

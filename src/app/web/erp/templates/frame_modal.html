@@ -1,0 +1,15 @@
+{# 화면 구성 v2: 신규 팝업 틀 (plan/생성화면구성*.png). 신규 템플릿을 그대로 감싼다.
+   저장하면 서버가 상세로 보내고, ui-v2.js가 팝업을 닫고 그 상세를 오른쪽 패널로 연다. #}
+{% from "components/icon.html" import icon %}
+<div class="modal-box">
+  <div class="modal-head">
+    <h2 class="modal-title">{{ page_title }}</h2>
+    <button class="icon-btn" type="button" data-ui-close aria-label="닫기">{{ icon("close", 20) }}</button>
+  </div>
+  <div class="modal-body">
+    {% block page_desc %}{% endblock %}
+    {% block page_tabs %}{% endblock %}
+    {% block content %}{% endblock %}
+  </div>
+  {% if self.page_actions() | trim %}<div class="modal-foot"><div class="row gap-8 page-actions">{% block page_actions %}{% endblock %}</div></div>{% endif %}
+</div>
