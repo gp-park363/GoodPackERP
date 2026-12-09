@@ -84,7 +84,8 @@
       </div>
       <div class="between page-title-row">
         <div class="row gap-12">
-          <h1 class="page-title">{{ menu.label if on_tab else page_title }}</h1>
+          {% set title_text = menu.label if on_tab else page_title %}
+          <h1 class="page-title{{ ' is-code' if title_text and (title_text | regex_replace("[가-힣]", "")) == title_text }}">{{ title_text }}</h1>
           {% block page_status %}{% endblock %}
         </div>
         <div class="row gap-8 page-actions">

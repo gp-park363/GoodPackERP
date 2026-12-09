@@ -112,6 +112,7 @@ select.input { padding-right: var(--sp-8); }
 .tab.is-active { color: var(--grey-900); border-color: var(--grey-900); }
 .notice { background: var(--grey-50); border-radius: var(--radius-input); padding: var(--sp-12) var(--sp-16); margin: var(--sp-16) 0 0; }
 .notice-warn { background: #FFF6E0; color: #8A5E00; }
+.notice-ok { background: #E5F8F0; color: #028A54; }
 .notice-error { background: #FEECEE; color: #B01A28; }
 .notice ul { margin: var(--sp-8) 0 0; padding-left: var(--sp-20); }
 .table a { color: var(--blue-600); text-decoration: none; font-weight: var(--fw-semibold); }

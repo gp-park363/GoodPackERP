@@ -2,7 +2,8 @@
    되돌리기: 운영 설정 ui.shell = classic (이 파일은 v2 화면에서만 불러온다). */
 
 /* ------------------------------------------------------------ 바탕·공통 컴포넌트 다듬기 */
-.theme-v2 { background: var(--bg-canvas); color: var(--text-secondary); min-height: 100vh; }
+.theme-v2 { background: var(--bg-canvas); color: var(--text-secondary); min-height: 100vh; font-family: var(--font-sans); }
+.theme-v2 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .theme-v2 .card { border: 1px solid var(--line); box-shadow: var(--shadow-card); }
 .theme-v2 .card .card { box-shadow: none; }
 .theme-v2 .page-title { color: var(--text-primary); }
@@ -12,6 +13,7 @@
 .theme-v2 .table td.num,
 .theme-v2 .stat,
 .theme-v2 kbd { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.theme-v2 .is-code { font-family: var(--font-mono); letter-spacing: -.01em; }
 .theme-v2 .text-code { color: var(--text-secondary); letter-spacing: -.01em; }
 .theme-v2 .table a.text-code, .theme-v2 .table .text-code a { color: var(--blue-500); }
 
@@ -24,8 +26,9 @@
 .theme-v2 .btn-danger { background: var(--crit-fg); }
 
 /* 입력 */
-.theme-v2 .input { background: var(--bg-card); border-color: var(--line); }
-.theme-v2 .input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
+.theme-v2 .input { background: var(--bg-hover); border-color: var(--line); }
+.theme-v2 .input:focus { background: var(--bg-card); border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
+.theme-v2 .input::placeholder, .theme-v2 .global-search input::placeholder { color: #94A3B8; }
 .theme-v2 .input:disabled { background: var(--bg-hover); }
 
 /* 표: 헤더는 서브 패널 색, 행 사이는 미세한 선, 행 호버 */
@@ -49,6 +52,17 @@
 .theme-v2 .alert-red { background: var(--crit-bg); border-color: var(--crit-line); color: var(--crit-fg); }
 .theme-v2 .alert-blue { background: var(--info-bg); border-color: var(--info-line); color: var(--info-fg); }
 .theme-v2 .text-green { color: var(--ok-fg); }
+.theme-v2 .notice-ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-fg); }
+.theme-v2 .nav-badge { background: var(--warn-bg); color: var(--warn-fg); box-shadow: inset 0 0 0 1px var(--warn-line); }
+.theme-v2 .plan-card.sig-received, .theme-v2 .flow-step.is-done { border-left-color: var(--ok-fg); }
+.theme-v2 .plan-card.sig-confirmed { border-left-color: var(--warn-line); }
+.theme-v2 .plan-card.sig-late { border-left-color: var(--crit-fg); }
+.theme-v2 .wip-step.is-done { border-top-color: var(--ok-fg); }
+.theme-v2 .flow-step.is-current, .theme-v2 .wip-piece { background: var(--info-bg); border-color: var(--blue-500); }
+.theme-v2 .plan-cell, .theme-v2 .flow-step, .theme-v2 .wip-step, .theme-v2 .tile { background: var(--bg-sub); }
+.theme-v2 .tile:hover { background: var(--blue-50); }
+/* AI Copilot (Indigo): AI 진단·추천 버튼 */
+.theme-v2 .btn-ai { background: var(--ai-bg); color: var(--ai-fg); box-shadow: inset 0 0 0 1px var(--ai-line); }
 .theme-v2 .text-red, .theme-v2 .text-danger { color: var(--crit-fg); }
 
 /* 세그먼트(필터 칩): 이미지의 '전체 · 신규접수 · …' 알약 모양 */

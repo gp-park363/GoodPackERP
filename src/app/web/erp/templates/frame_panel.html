@@ -7,7 +7,8 @@
     {% if cur %}<span class="chip chip-blue">{{ (cur[1] or cur[0]).label }}</span>{% endif %}
     {% block page_status %}{% endblock %}
   </div>
-  <h2 class="panel-title">{{ page_title }}</h2>
+  {% set title_is_code = page_title and (page_title | regex_replace("[가-힣]", "")) == page_title %}
+  <h2 class="panel-title{{ ' is-code' if title_is_code }}">{{ page_title }}</h2>
   <div class="panel-meta">{% block page_meta %}{% endblock %}</div>
   <div class="panel-tools">
     <button class="icon-btn" type="button" data-ui-wide aria-label="패널 넓게·좁게" title="넓게·좁게">{{ icon("expand", 18) }}</button>

@@ -167,7 +167,7 @@
     <ul>{% for e in chk.errors %}<li>{{ e }}</li>{% endfor %}</ul>
   </div>
   {% else %}
-  <div class="notice" style="background:#E5F8F0;color:#028A54">확정 조건을 모두 통과했어요.</div>
+  <div class="notice notice-ok">확정 조건을 모두 통과했어요.</div>
   {% endif %}
   {% if chk.design_pending %}
   <div class="notice notice-warn">디자인 컨펌 전이에요. 조건부 확정할 때 사유와 컨펌 기한을 넣어 주세요. 판배열·소부·외주 인쇄 발주는 컨펌 뒤에 할 수 있어요.

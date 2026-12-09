@@ -45,6 +45,7 @@
   --yellow-500: #F59E0B;
 
   /* 서체: 본문 Pretendard (공통), 코드·숫자·전표 JetBrains Mono */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, var(--font-sans);
   /* 굵기는 기존 값 유지 (+200). 바꾸려면 여기만: --fw-regular: 400; --fw-semibold: 600; --fw-bold: 700; */
 
