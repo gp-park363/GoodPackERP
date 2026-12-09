@@ -22,7 +22,7 @@
   <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/shipping/shipments/{{ sh.id }}">출하로</a></div>
   <div class="doc-head">
     <div><p class="doc-title">거래명세서</p><p class="text-code">{{ sh.code }} · 출하일 {{ sh.ship_date }}</p></div>
-    <img src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="120">
+    <img src="{{ url_for('static', path='img/logo-doc.png') }}" alt="(주)좋은상자" width="120">
   </div>
   <div class="parties">
     <div class="party"><p class="stat-label">공급받는 자</p><p><strong>{{ sh.customer.name }}</strong></p>

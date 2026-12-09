@@ -21,7 +21,7 @@
   <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/production/jobs/{{ job.id }}">Job으로</a></div>
   <div class="doc-head">
     <div><p class="doc-title">작업지시서</p><p class="text-code">{{ job.code }}</p></div>
-    <img src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="120">
+    <img src="{{ url_for('static', path='img/logo-doc.png') }}" alt="(주)좋은상자" width="120">
   </div>
   <div class="doc-meta">
     <p><span class="stat-label">고객</span><br>{{ job.order.customer.name }}</p>

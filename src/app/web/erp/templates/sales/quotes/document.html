@@ -20,7 +20,7 @@
   <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}">견적으로</a></div>
   <div class="doc-head">
     <div><p class="doc-title">견적서</p><p class="text-code">{{ q.code }}</p></div>
-    <img src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="120">
+    <img src="{{ url_for('static', path='img/logo-doc.png') }}" alt="(주)좋은상자" width="120">
   </div>
   <div class="doc-meta">
     <p><span class="stat-label">수신</span><br>{{ q.customer.name }} 귀중</p>
