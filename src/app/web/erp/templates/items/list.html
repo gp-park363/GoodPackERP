@@ -11,7 +11,7 @@
 <section class="card">
   <form id="search" class="toolbar" hx-get="/masterdata/items" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
-    <div class="seg" role="radiogroup" aria-label="분류">
+    <div class="seg seg-keep" role="radiogroup" aria-label="분류">
       <label><input type="radio" name="category" value=""{% if not category %} checked{% endif %}><span>전체</span></label>
       {% for c, label in categories.items() %}
       <label><input type="radio" name="category" value="{{ c }}"{% if category == c %} checked{% endif %}><span>{{ label }}</span></label>

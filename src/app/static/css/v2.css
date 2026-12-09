@@ -184,7 +184,8 @@
 .tab-stat.warn b { color: var(--warn-fg); }
 .tab-stat-sep { width: 1px; height: 18px; background: var(--line); margin: 0 var(--sp-8); align-self: center; }
 /* 목록 안 필터 칩·상태 선택은 탭 지표가 대신한다 (값은 폼에 남아 검색과 함께 보낸다) */
-.has-tab-stats .toolbar .seg, .has-tab-stats .toolbar select[name="status"] { display: none; }
+.has-tab-stats .toolbar .seg:not(.seg-keep), .has-tab-stats .toolbar select[name="status"],
+.has-tab-stats .toolbar .check:has(input[name="incomplete"]) { display: none; }
 @media (max-width: 1280px) {
   .menu-stats .stat-label { display: none; }  /* 좁으면 숫자만 (이름은 마우스를 올리면) */
 }

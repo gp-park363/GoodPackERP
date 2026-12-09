@@ -96,10 +96,13 @@ def list_pos(
     db: DB,
     q: str | None = None,
     view: str = "attention",
+    flag: str = "",
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
+    """flag: 그 표시(ATTENTION)가 있는 진행 중 발주만 (화면 v2 지표)."""
     require_perm(auth, perm.VIEW)
     view = view if view in VIEWS else "attention"
+    flag = flag if flag in ATTENTION else ""
     stmt = select(PurchaseOrder).join(Partner, PurchaseOrder.partner_id == Partner.id)
     if q:
         like = f"%{q.strip()}%"
@@ -111,7 +114,9 @@ def list_pos(
     pos = list(db.scalars(stmt.order_by(PurchaseOrder.id.desc()).limit(300)).unique())
     now = clock.now()
     flags = {po.id: attention(db, po, now) for po in pos}
-    if view == "attention":
+    if flag:
+        pos = [po for po in pos if flag in flags[po.id]]
+    elif view == "attention":
         pos = [po for po in pos if set(flags[po.id]) & {"draft", "overdue", "buyer"}]
     order = {"overdue": 0, "buyer": 1, "draft": 2, "waiting": 3}
     pos.sort(key=lambda p: min((order[f] for f in flags[p.id]), default=9))
@@ -127,6 +132,7 @@ def list_pos(
             "q": q or "",
             "view": view,
             "views": VIEWS,
+            "flag": flag,
             "rules": rules,
             "can_price": auth.can(DATA_PRICE),
         },
@@ -301,13 +307,20 @@ def change(
 
 @router.get("/receiving")
 def receiving(
-    request: Request, db: DB, scan: str = "", auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    db: DB,
+    scan: str = "",
+    late: bool = False,
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """입고 예정. 공급사 납품 라벨 바코드를 스캔하면(scan) 그 납품만 보여 준다."""
+    """입고 예정. 공급사 납품 라벨 바코드를 스캔하면(scan) 그 납품만 보여 준다. late: 지연만."""
     require_perm(auth, perm.VIEW)
     rows = []
     found: Delivery | None = None
     expected = mat.expected_receipts(db)
+    if late:
+        today = clock.today()
+        expected = [d for d in expected if d.confirmed_date and d.confirmed_date < today]
     if scan.strip():
         found = mat.find_delivery(db, scan)
         expected = [d for d in expected if found is not None and d.id == found.id]

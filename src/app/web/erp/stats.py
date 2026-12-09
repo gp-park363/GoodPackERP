@@ -5,6 +5,8 @@
 - 탭 지표: 탭 줄 오른쪽. 지금 탭 목록의 상태별 건수(state)와 주의(flag). 누르면 목록을 그 조건으로.
 - 화면을 먼저 그리고 지표는 따로 불러온다 (/ui/stats/*). 계산 결과는 잠깐(TTL) 재사용한다.
 - 대메뉴·탭을 더하려면 MENU_STATS·TAB_STATS에 줄을 더한다. classic 화면은 쓰지 않는다.
+- 목록 화면 판단(위험·확인 표시)은 라우터 함수를 그대로 쓴다 (라우터가 templating을 거쳐 이 모듈을
+  부르므로 함수 안에서 가져온다).
 """
 
 from collections.abc import Callable
@@ -16,12 +18,31 @@ from urllib.parse import urlencode
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import clock
 from app.core.config import get_settings
-from app.domain.masterdata.models import Customer
+from app.domain.costing import period
+from app.domain.costing import permissions as cost_perm
+from app.domain.costing.models import CLOSE_STEPS, MonthClose, Settlement
+from app.domain.masterdata import permissions as md_perm
+from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata.models import Customer, Item, Layout
+from app.domain.material import permissions as mat_perm
+from app.domain.material import service as mat
+from app.domain.material.models import PurchaseOrder
+from app.domain.mes import permissions as mes_perm
+from app.domain.mes import rules as mes_rules
+from app.domain.mes import service as mes
+from app.domain.mes.models import OutsourceOrder
+from app.domain.production import permissions as prod_perm
+from app.domain.production import planning
+from app.domain.production.models import Job
 from app.domain.sales import permissions as sales_perm
 from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Design, DesignRequest, Quote, SalesOrder
+from app.domain.shipping import permissions as ship_perm
+from app.domain.shipping import service as shipping
+from app.domain.shipping.models import Shipment
 
 TTL_SECONDS = 60
 
@@ -36,6 +57,8 @@ class Stat:
     group: str = "state"  # 탭 지표: state(상태 분포) / flag(주의)
     only: str | None = None  # 1건일 때 그 건 상세 주소 (대메뉴 지표 → 패널로)
     active: bool = False
+    perm: str | None = None  # 대메뉴 지표: 이 지표만 따로 필요한 권한 (탭마다 권한이 다른 대메뉴)
+    text: str | None = None  # 건수 대신 보일 글 (예: 마감 2/5 단계)
 
     @property
     def href(self) -> str:
@@ -69,8 +92,13 @@ def _count_one(db: Session, model: Any, *where: Any) -> tuple[int, int | None]:
     return count, one
 
 
-def _by_status(db: Session, col: Any) -> dict[str, int]:
-    return {s: n for s, n in db.execute(select(col, func.count()).group_by(col)).all()}
+def _by_status(db: Session, col: Any, *where: Any) -> dict[str, int]:
+    stmt = select(col, func.count()).where(*where).group_by(col)
+    return {s: n for s, n in db.execute(stmt).all()}
+
+
+def _one(path: str, ids: list[int]) -> str | None:
+    return f"{path}/{ids[0]}" if len(ids) == 1 else None
 
 
 # ------------------------------------------------------------ 견적·디자인·수주
@@ -227,6 +255,344 @@ def _orders_tab(db: Session) -> list[Stat]:
     return cached("tab.orders", build)
 
 
+# ------------------------------------------------------------ 기준정보
+
+
+def _md_menu(db: Session) -> list[Stat]:
+    def build() -> list[Stat]:
+        active = Item.is_active.is_(True)
+        inc, iid = _count_one(db, Item, active, Item.is_incomplete.is_(True))
+        dn, did = _count_one(db, Item, active, Item.status == "draft")
+        ln, lid = _count_one(db, Layout, Layout.is_active.is_(True), Layout.status == "draft")
+        items, layouts = "/masterdata/items", "/masterdata/layouts"
+        return [
+            Stat("미완 품목", inc, items, (("incomplete", "true"),), "warn",
+                 only=f"{items}/{iid}" if iid else None),
+            Stat("품목 확인 대기", dn, items, (("status", "draft"),), "info",
+                 only=f"{items}/{did}" if did else None),
+            Stat("합판 작성 중", ln, layouts, (("status", "draft"),), "info",
+                 only=f"{layouts}/{lid}" if lid else None),
+        ]  # fmt: skip
+
+    return cached("menu.md", build)
+
+
+def _items_tab(db: Session) -> list[Stat]:
+    def build() -> list[Stat]:
+        active = Item.is_active.is_(True)
+        n = _by_status(db, Item.status, active)
+        p = "/masterdata/items"
+        inc = db.scalar(select(func.count()).where(active, Item.is_incomplete.is_(True))) or 0
+        out = [Stat("전체", sum(n.values()), p)]
+        out += [
+            Stat(lb, n.get(s, 0), p, (("status", s),)) for s, lb in md_rules.ITEM_STATUS.items()
+        ]
+        out.append(Stat("미완", inc, p, (("incomplete", "true"),), "warn", "flag"))
+        return out
+
+    return cached("tab.items", build)
+
+
+def _layouts_tab(db: Session) -> list[Stat]:
+    def build() -> list[Stat]:
+        n = _by_status(db, Layout.status)
+        p = "/masterdata/layouts"
+        out = [Stat("전체", sum(n.values()), p)]
+        out += [
+            Stat(lb, n.get(s, 0), p, (("status", s),)) for s, lb in md_rules.LAYOUT_STATUS.items()
+        ]
+        return out
+
+    return cached("tab.layouts", build)
+
+
+# ------------------------------------------------------------ Job·구매·발주
+
+
+def _job_risks(db: Session) -> dict[str, list[int]]:
+    """진행 중 Job(목록 기본 범위)의 위험별 Job id: late 납기 위험 · waiting 자재 확약 대기."""
+    from app.web.erp.routers.jobs import job_risk
+
+    def build() -> dict[str, list[int]]:
+        stmt = (
+            select(Job)
+            .join(SalesOrder)
+            .where(Job.status.notin_(("split", "closed")))
+            .order_by(Job.due_date.nulls_last(), Job.code)
+            .limit(300)
+        )
+        out: dict[str, list[int]] = {}
+        for j in db.scalars(stmt).unique():
+            if r := job_risk(j):
+                out.setdefault(r, []).append(j.id)
+        return out
+
+    return cached("jobs.risks", build)
+
+
+def _po_flags(db: Session) -> dict[str, list[int]]:
+    """진행 중 발주의 확인 표시별 발주 id (발주 목록 attention과 같다)."""
+    from app.web.erp.routers.purchase import attention
+
+    def build() -> dict[str, list[int]]:
+        stmt = (
+            select(PurchaseOrder)
+            .where(PurchaseOrder.status.in_(("draft", "sent")))
+            .order_by(PurchaseOrder.id.desc())
+            .limit(300)
+        )
+        now = clock.now()
+        out: dict[str, list[int]] = {}
+        for po in db.scalars(stmt).unique():
+            for f in attention(db, po, now):
+                out.setdefault(f, []).append(po.id)
+        return out
+
+    return cached("po.flags", build)
+
+
+def _late_receipts(db: Session) -> int:
+    today = clock.today()
+    return cached(
+        "receipts.late",
+        lambda: sum(
+            1 for d in mat.expected_receipts(db) if d.confirmed_date and d.confirmed_date < today
+        ),
+    )
+
+
+def _purchase_menu(db: Session) -> list[Stat]:
+    jobs = _job_risks(db).get("late", [])
+    over = _po_flags(db).get("overdue", [])
+    return [
+        Stat("납기 위험 Job", len(jobs), "/production/jobs", (("view", "risk"),), "crit",
+             only=_one("/production/jobs", jobs), perm=prod_perm.JOB_VIEW),
+        Stat("회신 기한 지남", len(over), "/purchase/orders", (("flag", "overdue"),), "crit",
+             only=_one("/purchase/orders", over), perm=mat_perm.VIEW),
+        Stat("입고 지연", _late_receipts(db), "/purchase/receiving", (("late", "true"),), "warn",
+             perm=mat_perm.VIEW),
+    ]  # fmt: skip
+
+
+JOB_FLAGS = {
+    "risk": ("late", "납기 위험", "crit"),
+    "waiting": ("waiting", "자재 확약 대기", "warn"),
+}
+
+
+def _jobs_tab(db: Session) -> list[Stat]:
+    def build() -> list[Stat]:
+        n = _by_status(db, Job.status)
+        p = "/production/jobs"
+        risks = _job_risks(db)
+        out = [
+            Stat("진행 중", sum(v for s, v in n.items() if s not in ("split", "closed")), p),
+            Stat("전체", sum(n.values()), p, (("view", "all"),)),
+        ]
+        out += [
+            Stat(lb, len(risks.get(r, [])), p, (("view", v),), tone, "flag")
+            for v, (r, lb, tone) in JOB_FLAGS.items()
+        ]
+        return out
+
+    return cached("tab.jobs", build)
+
+
+PO_FLAG_TONE = {"draft": "info", "overdue": "crit", "waiting": "warn", "buyer": "warn"}
+
+
+def _pos_tab(db: Session) -> list[Stat]:
+    from app.web.erp.routers.purchase import ATTENTION, VIEWS
+
+    def build() -> list[Stat]:
+        flags = _po_flags(db)
+        p = "/purchase/orders"
+        attn = {i for f in ("draft", "overdue", "buyer") for i in flags.get(f, [])}
+        out = [Stat(VIEWS["attention"], len(attn), p)]
+        n = _by_status(db, PurchaseOrder.status)
+        out += [
+            Stat(VIEWS["open"], n.get("draft", 0) + n.get("sent", 0), p, (("view", "open"),)),
+            Stat(VIEWS["all"], sum(n.values()), p, (("view", "all"),)),
+        ]
+        out += [
+            Stat(lb, len(flags.get(f, [])), p, (("flag", f),), PO_FLAG_TONE[f], "flag")
+            for f, (lb, _c) in ATTENTION.items()
+        ]
+        return out
+
+    return cached("tab.pos", build)
+
+
+def _receiving_tab(db: Session) -> list[Stat]:
+    p = "/purchase/receiving"
+    return [
+        Stat("입고 예정", len(mat.expected_receipts(db)), p),
+        Stat("지연", _late_receipts(db), p, (("late", "true"),), "crit", "flag"),
+    ]
+
+
+# ------------------------------------------------------------ 인쇄 계획·작업지시
+
+
+def _plan_menu(db: Session) -> list[Stat]:
+    def build() -> list[Stat]:
+        today = clock.today()
+        pool = planning.board(db, today, 1).pool
+        plates = [
+            r
+            for r in planning.plate_list(db)
+            if r.wo.status != "done" and r.need_at.date() <= today
+        ]
+        waiting = _job_risks(db).get("waiting", [])
+        return [
+            Stat("편성 대기", len(pool), "/production/plan", (), "info"),
+            Stat("오늘 소부", len(plates), "/production/plates", (), "info"),
+            Stat("자재 미확약", len(waiting), "/production/jobs", (("view", "waiting"),), "warn",
+                 only=_one("/production/jobs", waiting)),
+        ]  # fmt: skip
+
+    return cached("menu.plan", build)
+
+
+# ------------------------------------------------------------ 생산·외주 (MES)
+
+
+def _mes_menu(db: Session) -> list[Stat]:
+    from app.web.erp.routers.mes import ready_work
+
+    def build() -> list[Stat]:
+        today = clock.today()
+        late = list(
+            db.scalars(
+                select(OutsourceOrder.id).where(
+                    OutsourceOrder.status.notin_(("done", "cancelled")),
+                    OutsourceOrder.required_date < today,
+                )
+            )
+        )
+        return [
+            Stat("지금 할 작업", len(ready_work(db)), "/mes", (), "info", perm=prod_perm.JOB_VIEW),
+            Stat("외주 납기 지남", len(late), "/outsource/orders", (("flag", "late"),), "crit",
+                 only=_one("/outsource/orders", late), perm=mes_perm.OS_VIEW),
+            Stat("반입 대기", len(mes.moves(db, inhouse=True)), "/mes/moves", (), "warn",
+                 perm=prod_perm.JOB_VIEW),
+        ]  # fmt: skip
+
+    return cached("menu.mes", build)
+
+
+OS_OPEN = ("draft", "sent", "accepted", "adjust", "rejected")
+
+
+def _os_tab(db: Session) -> list[Stat]:
+    def build() -> list[Stat]:
+        n = _by_status(db, OutsourceOrder.status)
+        p = "/outsource/orders"
+        late = db.scalar(
+            select(func.count()).where(
+                OutsourceOrder.status.notin_(("done", "cancelled")),
+                OutsourceOrder.required_date < clock.today(),
+            )
+        )
+        out = [Stat("진행 중", sum(v for s, v in n.items() if s not in ("done", "cancelled")), p)]
+        out += [
+            Stat(mes_rules.OS_STATUS[s], n.get(s, 0), p, (("status", s),))
+            for s in (*OS_OPEN[:3], "done")
+        ]
+        out.append(Stat("전체", sum(n.values()), p, (("view", "all"),)))
+        out.append(Stat("납기 지남", late or 0, p, (("flag", "late"),), "crit", "flag"))
+        out += [
+            Stat(mes_rules.OS_STATUS[s], n.get(s, 0), p, (("status", s),), "warn", "flag")
+            for s in ("adjust", "rejected")
+        ]
+        return out
+
+    return cached("tab.os", build)
+
+
+# ------------------------------------------------------------ 출하
+
+
+def _ship_menu(db: Session) -> list[Stat]:
+    def build() -> list[Stat]:
+        orders = {r.order.id for r in shipping.ready_lines(db) if r.remaining > 0}
+        dn, did = _count_one(db, Shipment, Shipment.status == "draft")
+        pn, pid = _count_one(
+            db, Shipment, Shipment.status == "confirmed", Shipment.proof_file_id.is_(None)
+        )
+        p = "/shipping/shipments"
+        return [
+            Stat("출하 대기 수주", len(orders), "/shipping", (), "info"),
+            Stat("출하 지시", dn, p, (), "info", only=f"{p}/{did}" if did else None),
+            Stat("인수 증빙 대기", pn, p, (("flag", "proof"),), "warn",
+                 only=f"{p}/{pid}" if pid else None),
+        ]  # fmt: skip
+
+    return cached("menu.ship", build)
+
+
+def _shipments_tab(db: Session) -> list[Stat]:
+    from app.web.erp.routers.shipping import STATUS
+
+    def build() -> list[Stat]:
+        n = _by_status(db, Shipment.status)
+        p = "/shipping/shipments"
+        proof = db.scalar(
+            select(func.count()).where(
+                Shipment.status == "confirmed", Shipment.proof_file_id.is_(None)
+            )
+        )
+        return [
+            Stat(STATUS["draft"], n.get("draft", 0), p),
+            Stat(STATUS["confirmed"], n.get("confirmed", 0), p, (("status", "confirmed"),)),
+            Stat(STATUS["cancelled"], n.get("cancelled", 0), p, (("status", "cancelled"),)),
+            Stat("전체", sum(n.values()), p, (("view", "all"),)),
+            Stat("인수 증빙 대기", proof or 0, p, (("flag", "proof"),), "warn", "flag"),
+        ]
+
+    return cached("tab.shipments", build)
+
+
+# ------------------------------------------------------------ 원가
+
+
+def _prev_month(m: str) -> str:
+    y, mo = (int(x) for x in m.split("-"))
+    return f"{y - 1:04d}-12" if mo == 1 else f"{y:04d}-{mo - 1:02d}"
+
+
+def _cost_menu(db: Session) -> list[Stat]:
+    def build() -> list[Stat]:
+        drafts = list(
+            db.execute(select(Settlement.id, Settlement.month).where(Settlement.status == "draft"))
+        )
+        first = min((m for _i, m in drafts), default=None)
+        out = [
+            Stat("미확정 정산", len(drafts), "/costing/settlements",
+                 (("month", first),) if first else (), "warn"),
+        ]  # fmt: skip
+        # 지난달 마감이 안 끝났으면 지난달, 끝났으면 이번 달
+        this = period.month_of(clock.today())
+        for m in (_prev_month(this), this):
+            mc = db.scalar(select(MonthClose).where(MonthClose.month == m))
+            done = sum(1 for st in CLOSE_STEPS if mc and getattr(mc, f"{st}_at") is not None)
+            if done < len(CLOSE_STEPS) or m == this:
+                out.append(
+                    Stat(
+                        f"{int(m[5:])}월 마감",
+                        len(CLOSE_STEPS) - done,
+                        "/costing/close",
+                        (("month", m),),
+                        "info" if m == this else "warn",  # 지난달 마감이 남았으면 주의
+                        text=f"{done}/{len(CLOSE_STEPS)}",
+                    )
+                )
+                break
+        return out
+
+    return cached("menu.cost", build)
+
+
 # ------------------------------------------------------------ 등록표
 
 
@@ -238,13 +604,30 @@ class TabSpec:
 
 
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
+    "기준정보": (md_perm.VIEW, _md_menu),
     "견적·디자인·수주": (sales_perm.VIEW, _sales_menu),
+    "Job·구매·발주": (None, _purchase_menu),
+    "인쇄 계획·작업지시": (prod_perm.JOB_VIEW, _plan_menu),
+    "생산·외주 (MES)": (None, _mes_menu),
+    "출하": (ship_perm.VIEW, _ship_menu),
+    "원가": (cost_perm.VIEW, _cost_menu),
 }
 TAB_STATS: dict[str, TabSpec] = {
     "/sales/quotes": TabSpec(sales_perm.VIEW, {"status": ""}, _quotes_tab),
     "/sales/requests": TabSpec(sales_perm.VIEW, {"status": "active"}, _requests_tab),
     "/sales/designs": TabSpec(sales_perm.VIEW, {"view": "open", "status": ""}, _designs_tab),
     "/sales/orders": TabSpec(sales_perm.VIEW, {"status": "", "flag": ""}, _orders_tab),
+    "/masterdata/items": TabSpec(md_perm.VIEW, {"status": "", "incomplete": ""}, _items_tab),
+    "/masterdata/layouts": TabSpec(md_perm.VIEW, {"status": ""}, _layouts_tab),
+    "/production/jobs": TabSpec(prod_perm.JOB_VIEW, {"view": "open"}, _jobs_tab),
+    "/purchase/orders": TabSpec(mat_perm.VIEW, {"view": "attention", "flag": ""}, _pos_tab),
+    "/purchase/receiving": TabSpec(mat_perm.VIEW, {"late": ""}, _receiving_tab),
+    "/outsource/orders": TabSpec(
+        mes_perm.OS_VIEW, {"view": "open", "status": "", "flag": ""}, _os_tab
+    ),
+    "/shipping/shipments": TabSpec(
+        ship_perm.VIEW, {"view": "open", "status": "", "flag": ""}, _shipments_tab
+    ),
 }
 
 
@@ -260,7 +643,7 @@ def menu_stats(db: Session, label: str, can: Callable[[str], bool]) -> list[Stat
     spec = MENU_STATS.get(label)
     if spec is None or (spec[0] and not can(spec[0])):
         return []
-    return spec[1](db)
+    return [st for st in spec[1](db) if not st.perm or can(st.perm)]
 
 
 def tab_stats(

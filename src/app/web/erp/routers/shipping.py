@@ -97,11 +97,21 @@ def create(
 
 @router.get("/shipping/shipments")
 def shipments(
-    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    db: DB,
+    view: str = "open",
+    status: str = "",
+    flag: str = "",
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
+    """status: 그 상태만. flag=proof: 인수 사진 없는 확정 출하 (화면 v2 지표)."""
     require_perm(auth, perm.VIEW)
     stmt = select(Shipment)
-    if view != "all":
+    if flag == "proof":
+        stmt = stmt.where(Shipment.status == "confirmed", Shipment.proof_file_id.is_(None))
+    elif status in STATUS:
+        stmt = stmt.where(Shipment.status == status)
+    elif view != "all":
         stmt = stmt.where(Shipment.status == "draft")
     rows = list(db.scalars(stmt.order_by(Shipment.id.desc()).limit(300)).unique())
     return render(

@@ -198,3 +198,51 @@ def test_stats_respect_permission(client: TestClient, make_user) -> None:  # noq
     login(c, make_user(roles=()))  # 권한 없는 사용자
     assert "stat-pill" not in c.get("/ui/stats/menu?m=견적·디자인·수주").text
     assert "tab-stat" not in c.get("/ui/stats/tab?t=/sales/orders").text
+
+
+MENU_LABELS = {
+    "기준정보": ("미완 품목", "품목 확인 대기", "합판 작성 중"),
+    "Job·구매·발주": ("납기 위험 Job", "회신 기한 지남", "입고 지연"),
+    "인쇄 계획·작업지시": ("편성 대기", "오늘 소부", "자재 미확약"),
+    "생산·외주 (MES)": ("지금 할 작업", "외주 납기 지남", "반입 대기"),
+    "출하": ("출하 대기 수주", "출하 지시", "인수 증빙 대기"),
+    "원가": ("미확정 정산", "월 마감"),
+}
+TAB_PAGES = {
+    "/masterdata/items": ("status=draft", "incomplete=true"),
+    "/masterdata/layouts": ("status=draft",),
+    "/production/jobs": ("view=risk", "view=waiting"),
+    "/purchase/orders": ("flag=overdue", "flag=draft"),
+    "/purchase/receiving": ("late=true",),
+    "/outsource/orders": ("status=sent", "flag=late"),
+    "/shipping/shipments": ("status=confirmed", "flag=proof"),
+}
+
+
+def test_stats_for_every_menu_and_tab(v2: TestClient) -> None:
+    for label, pills in MENU_LABELS.items():
+        menu = ok(v2, f"/ui/stats/menu?m={label}")
+        for p in pills:
+            assert p in menu, (label, p)
+    assert "/5</b>" in ok(v2, "/ui/stats/menu?m=원가")  # 마감 단계 n/5
+    for href, filters in TAB_PAGES.items():
+        assert "has-tab-stats" in ok(v2, href)
+        assert 'class="tab-stat is-active"' in ok(v2, f"/ui/stats/tab?t={href}"), href
+        for f in filters:
+            ok(v2, f"{href}?{f}")  # 지표가 거는 필터를 목록이 받는다
+            tab = ok(v2, f"/ui/stats/tab?t={href}&{f}")
+            assert f'is-active" href="{href}?{f}"' in tab, (href, f)
+
+
+def test_menu_stat_needs_its_own_permission(db: Session) -> None:
+    from app.web.erp import stats
+
+    only_jobs = stats.menu_stats(db, "Job·구매·발주", lambda p: p == "production.job.view")
+    assert [s.label for s in only_jobs] == ["납기 위험 Job"]
+    assert stats.menu_stats(db, "출하", lambda p: False) == []
+
+
+def test_classic_lists_ignore_new_filters_by_default(client: TestClient) -> None:  # noqa: F811
+    # 새 필터는 선택값: classic 목록 주소는 그대로
+    for href in ("/purchase/orders", "/purchase/receiving", "/outsource/orders"):
+        assert "tab-stats" not in ok(client, href)

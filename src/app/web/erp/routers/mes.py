@@ -380,12 +380,22 @@ def wip(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Res
 
 @router.get("/outsource/orders")
 def os_list(
-    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    db: DB,
+    view: str = "open",
+    status: str = "",
+    flag: str = "",
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
+    """status: 그 상태만. flag=late: 요청 완료일이 지난 진행 중 외주 (화면 v2 지표)."""
     require_perm(auth, perm.OS_VIEW)
     stmt = select(OutsourceOrder)
-    if view != "all":
+    if status in rules.OS_STATUS:
+        stmt = stmt.where(OutsourceOrder.status == status)
+    elif view != "all" or flag == "late":
         stmt = stmt.where(OutsourceOrder.status.notin_(("done", "cancelled")))
+    if flag == "late":
+        stmt = stmt.where(OutsourceOrder.required_date < clock.today())
     oss = list(db.scalars(stmt.order_by(OutsourceOrder.id.desc()).limit(300)).unique())
     return render(
         templates,

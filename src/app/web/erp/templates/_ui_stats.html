@@ -2,7 +2,7 @@
 {% if kind == "menu" %}
 {% for s in stats %}
 <a class="stat-pill{{ ' ' ~ s.tone if s.tone }}{{ ' is-zero' if not s.count }}" href="{{ s.href }}"
-  title="{{ s.label }} {{ s.count }}건{{ ' — 눌러서 바로 열기' if s.count == 1 and s.only }}"><i aria-hidden="true"></i><span class="stat-label">{{ s.label }}</span> <b>{{ s.count | num }}</b></a>
+  title="{{ s.label }} {{ s.text or (s.count ~ '건') }}{{ ' — 눌러서 바로 열기' if s.count == 1 and s.only }}"><i aria-hidden="true"></i><span class="stat-label">{{ s.label }}</span> <b>{{ s.text or (s.count | num) }}</b></a>
 {% endfor %}
 {% else %}
 {% set states = stats | selectattr("group", "equalto", "state") | list %}

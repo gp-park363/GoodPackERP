@@ -6,6 +6,7 @@
   <form id="search" class="toolbar" hx-get="/purchase/orders" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
     <input class="input" type="search" name="q" value="{{ q }}" placeholder="발주번호·공급사" aria-label="검색">
+    {% if flag %}<input type="hidden" name="flag" value="{{ flag }}">{% endif %}
     <div class="seg" role="radiogroup" aria-label="보기">
       {% for v, label in views.items() %}
       <label><input type="radio" name="view" value="{{ v }}"{% if view == v %} checked{% endif %}><span>{{ label }}</span></label>
