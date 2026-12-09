@@ -150,7 +150,8 @@ def _portal_flow(
     job: Job,
 ) -> None:
     r = c.post(f"/os/{os.id}/receive/{move.id}", data={"received_qty": str(int(move.qty))},
-               files={"photo": ("box.txt", b"x", "text/plain")}, follow_redirects=False)  # fmt: skip
+               files={"photo": ("box.txt", b"x", "text/plain")},
+               follow_redirects=False)  # fmt: skip
     assert r.status_code != 303 and move.status == "shipped"  # 사진은 이미지만
     r = c.post(f"/os/{os.id}/receive/{move.id}", data={"received_qty": str(int(move.qty))},
                files={"photo": ("box.jpg", b"\xff\xd8\xff\xe0box", "image/jpeg")},
