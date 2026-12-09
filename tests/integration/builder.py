@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.core.auth.service import create_user
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import (
@@ -72,6 +73,8 @@ def world(db: Session) -> World:
     board = db.scalar(select(Item).where(Item.category == "S").order_by(Item.id))
     assert cust and paper and board
     partners = {p.code: p for p in db.scalars(select(Partner))}
+    # 권한자에게 가는 알림(입고 검사·직납 출하 등)의 받는 사람. 빈 DB(CI)에서도 알림이 쌓이게.
+    create_user(db, "it-staff", "통합 테스트 담당", "test-password-1", roles=("sysadmin",))
     return World(db, cust, partners, paper, board)
 
 
