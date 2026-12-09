@@ -26,7 +26,7 @@
     <thead><tr><th>보낸 곳 → 받은 곳</th><th class="num">보냄</th><th class="num">받음</th><th>사유</th>{% if can_receive %}<th>처리</th>{% endif %}</tr></thead>
     <tbody>
     {% for m in diffs %}
-      <tr><td>{{ m.from_partner.name if m.from_partner else "사내" }} → {{ m.to_partner.name if m.to_partner else "사내" }}</td><td class="num">{{ m.qty | int | num }}</td><td class="num">{{ m.received_qty | int | num }}</td><td>{{ m.diff_reason }}</td>
+      <tr><td>{{ m.from_partner.name if m.from_partner else "사내" }} → {{ m.to_partner.name if m.to_partner else "사내" }}</td><td class="num">{{ m.qty | int | num }}</td><td class="num">{{ m.received_qty | int | num }}</td><td>{{ m.diff_reason }}{% if m.photo_file_id %} <a href="/mes/moves/{{ m.id }}/photo" target="_blank">사진</a>{% endif %}</td>
         {% if can_receive %}<td><form class="row gap-8" method="post" action="/mes/moves/{{ m.id }}/settle"><input class="input" name="note" placeholder="손실 처리 / 재발송" aria-label="처리 내용" required><button class="btn btn-secondary btn-s" type="submit">처리 완료</button></form></td>{% endif %}</tr>
     {% endfor %}
     </tbody>

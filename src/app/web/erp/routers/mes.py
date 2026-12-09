@@ -6,13 +6,14 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import audit, clock
+from app.core import audit, clock, files
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
@@ -131,6 +132,7 @@ def _wo_page(
             "results": results,
             "default_input": mes.input_qty(db, wo),
             "startable": mes.startable_qty(db, wo),
+            "input_items": mes.input_items(db, wo),
             "unmet": planning.start_conditions(db, wo) if wo.piece_lot_id is None else [],
             "holder_id": mes.holder(db, wo),
             "os": mes.os_of(db, wo),
@@ -183,6 +185,7 @@ def wo_result(
         defect_reason=data.get("defect_reason") or None,
         equipment_id=int(eq) if eq.isdigit() else None,
         note=(data.get("note") or "").strip() or None,
+        lot_nos=mes.parse_lot_nos(data.get("lot_nos")),
     )
     nxt = mes.next_wo(db, wo)
     msg = "result_warn" if warnings else "result"
@@ -489,3 +492,33 @@ def os_proxy_reply(
         reason=(data.get("reason") or "").strip() or None,
     )
     return flash_redirect(f"/outsource/orders/{os_id}", "replied")
+
+
+def _inline(db: Session, file_id: int | None, purpose: str) -> Response:
+    if file_id is None:
+        raise NotFoundError("사진이 없어요.")
+    obj, fh = files.open_for_download(db, file_id, purpose=purpose)
+    return StreamingResponse(
+        fh,
+        media_type=obj.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(obj.original_name)}"},
+    )
+
+
+@router.get("/mes/moves/{move_id}/photo")
+def move_photo(move_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """수령 차이 사진 (외주사가 포털에서 올린 것)."""
+    require_perm(auth, prod_perm.JOB_VIEW)
+    move = db.get(LotMove, move_id)
+    if move is None:
+        raise NotFoundError("출고를 찾을 수 없어요.")
+    return _inline(db, move.photo_file_id, f"수령 차이 사진 {move.id}")
+
+
+@router.get("/mes/wo/{wo_id}/photo")
+def result_photo(wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """실적 불량 사진."""
+    require_perm(auth, prod_perm.JOB_VIEW)
+    wo = _wo(db, wo_id)
+    res = mes.result_of(db, wo)
+    return _inline(db, res.photo_file_id if res else None, f"불량 사진 {wo.code}")

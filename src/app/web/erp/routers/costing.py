@@ -4,13 +4,15 @@ Job 원가·배부 → 견적 대비 실제 → 매입·외주 정산 → 월 �
 """
 
 import re
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from sqlalchemy import select
 
-from app.core import clock
+from app.core import clock, setting
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
@@ -18,7 +20,7 @@ from app.domain.costing import permissions as perm
 from app.domain.costing import service as costing
 from app.domain.costing.models import CLOSE_STEPS, CostSnapshot, Settlement
 from app.domain.production import rules as prod_rules
-from app.domain.production.models import Job
+from app.domain.production.models import Job, PrepTask
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -174,9 +176,59 @@ def close(
             "revenue": costing.revenue(db, m),
             "settle_total": sum((s.amount for s in costing.settlements(db, m)), 0),
             "losses": costing.losses(db, m),
-            "charges": costing.charges(db, m),
+            "unbilled": costing.unbilled_charges(db),
+            "billed": costing.billed_charges(db, m),
+            "today": clock.today(),
             "LOSS_KIND": costing.LOSS_KIND,
             "can_close": auth.can(perm.CLOSE),
+        },
+    )
+
+
+@router.post("/charges/{task_id}/bill")
+def bill_charge(
+    task_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """고객 청구로 정한 목형비 청구 → 청구일 매출 (12.4)."""
+    require_perm(auth, perm.CLOSE)
+    task = db.get(PrepTask, task_id)
+    if task is None:
+        raise NotFoundError("목형 작업을 찾을 수 없어요.")
+    raw = str(data.get("amount") or "").replace(",", "").strip()
+    try:
+        amount = Decimal(raw) if raw else None
+        on = date.fromisoformat(str(data.get("billed_on"))) if data.get("billed_on") else None
+    except InvalidOperation, ValueError:
+        raise BusinessError("청구 금액·날짜를 확인해 주세요.") from None
+    costing.bill_charge(db, task, auth.user_id, amount=amount, on=on)
+    m = period.month_of(task.billed_on or clock.today())
+    return flash_redirect(f"/costing/close?month={m}", "charge_billed")
+
+
+@router.get("/charges/{task_id}/invoice")
+def charge_invoice(
+    request: Request, task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """준비 비용(목형비) 청구서: 거래명세서 형식, 브라우저 인쇄."""
+    require_perm(auth, perm.VIEW)
+    task = db.get(PrepTask, task_id)
+    if task is None or task.billed_on is None:
+        raise NotFoundError("청구한 목형비가 아니에요.")
+    row = next(r for r in costing.billed_charges(db, None) if r.task.id == task.id)
+    supply = row.amount
+    vat = (supply / 10).quantize(Decimal(1))
+    return templates.TemplateResponse(
+        request,
+        "costing/charge_invoice.html",
+        {
+            "c": row,
+            "supply": supply,
+            "vat": vat,
+            "total": supply + vat,
+            "company": setting.company(db),
         },
     )
 

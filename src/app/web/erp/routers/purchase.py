@@ -19,6 +19,7 @@ from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata.models import Location, Partner
+from app.domain.masterdata.rules import COMPONENT_CATEGORIES
 from app.domain.material import permissions as perm
 from app.domain.material import rules
 from app.domain.material import service as mat
@@ -299,10 +300,18 @@ def change(
 
 
 @router.get("/receiving")
-def receiving(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+def receiving(
+    request: Request, db: DB, scan: str = "", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """입고 예정. 공급사 납품 라벨 바코드를 스캔하면(scan) 그 납품만 보여 준다."""
     require_perm(auth, perm.VIEW)
     rows = []
-    for d in mat.expected_receipts(db):
+    found: Delivery | None = None
+    expected = mat.expected_receipts(db)
+    if scan.strip():
+        found = mat.find_delivery(db, scan)
+        expected = [d for d in expected if found is not None and d.id == found.id]
+    for d in expected:
         line = db.get(PurchaseOrderLine, d.line_id)
         assert line is not None
         po = db.get(PurchaseOrder, line.po_id)
@@ -320,6 +329,10 @@ def receiving(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) 
             "today": clock.today(),
             "can_receive": auth.can(perm.RECEIVE),
             "lots": mat.recent_lots(db),
+            "scan": scan.strip(),
+            "scan_done": found is not None and found.status == "received",
+            "components": COMPONENT_CATEGORIES,
+            "code_of": lambda d: mat.delivery_code(db, d),
         },
     )
 
@@ -351,5 +364,7 @@ def receive(
         # 외주처 직납을 우리가 넣으면 대리 입력 (17.1)
         actor=mat.Actor(auth.user_id, method="phone", is_proxy=True) if direct else None,
         diff_reason=str(data.get("diff_reason") or "") or None,
+        reject_qty=_dec(data.get("reject_qty"), "불합격 수량"),
+        reject_reason=str(data.get("reject_reason") or "") or None,
     )
     return flash_redirect("/purchase/receiving", "received")

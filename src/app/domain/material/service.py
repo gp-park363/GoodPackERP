@@ -806,6 +806,32 @@ def expected_receipts(db: Session) -> list[Delivery]:
     )
 
 
+def delivery_code(db: Session, d: Delivery) -> str:
+    """납품 라벨 바코드 번호: 발주번호-라인-납품차수 (공급사 라벨 → 입고 스캔)."""
+    line = db.get(PurchaseOrderLine, d.line_id)
+    assert line is not None
+    po = db.get(PurchaseOrder, line.po_id)
+    assert po is not None
+    return f"{po.code}-{line.seq}-{d.seq}"
+
+
+def find_delivery(db: Session, code: str) -> Delivery | None:
+    """스캔한 납품 라벨 번호로 납품 일정 찾기."""
+    parts = code.strip().upper().rsplit("-", 2)
+    if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+        return None
+    return db.scalar(
+        select(Delivery)
+        .join(PurchaseOrderLine)
+        .join(PurchaseOrder)
+        .where(
+            func.upper(PurchaseOrder.code) == parts[0],
+            PurchaseOrderLine.seq == int(parts[1]),
+            Delivery.seq == int(parts[2]),
+        )
+    )
+
+
 def receive(
     db: Session,
     delivery: Delivery,
@@ -815,8 +841,13 @@ def receive(
     *,
     actor: Actor | None = None,
     diff_reason: str | None = None,
+    reject_qty: Decimal | None = None,
+    reject_reason: str | None = None,
 ) -> StockLot:
     """입고: 자재 Lot 생성, 라인·발주 상태 갱신, Job 편성 가능일 갱신.
+
+    입고 검사: 받은 수량 중 불합격(reject_qty)은 사유를 받아 Lot에서 빼고 구매 담당에게
+    알린다. 합격 수량만 입고로 잡혀 라인이 덜 차면 재납품 일정을 잡는다 (통합 테스트 G1).
 
     외주처 직납이면 그 외주처가 포털에서 수령 확인한다(우리는 대리 입력만). Lot은 외주처
     보관 재고가 되고, 출하 통지 수량과 다르면 사유를 받아 구매 담당에게 알린다 (14.5, 17.5).
@@ -844,15 +875,29 @@ def receive(
     diff_reason = (diff_reason or "").strip() or None
     if to is not None and qty != sent and not diff_reason:
         raise BusinessError(f"보낸 수량({sent:,f})과 달라요. 차이 사유를 넣어 주세요.")
+    reject = reject_qty or ZERO
+    reject_reason = (reject_reason or "").strip() or None
+    if reject < 0:
+        raise BusinessError("불합격 수량은 0 이상이어야 해요.")
+    if reject > 0 and not reject_reason:
+        raise BusinessError("불합격 사유를 넣어 주세요.")
+    if reject >= qty:
+        raise BusinessError(
+            "합격 수량이 없어요.",
+            "전량 불합격이면 입고하지 말고 공급사에 반품·재납품 일정을 요청해 주세요.",
+        )
+    passed = qty - reject
     on = received_on or clock.today()
     period.ensure_open(db, on, "입고")
-    delivery.status, delivery.received_qty, delivery.received_on = "received", qty, on
+    delivery.status, delivery.received_qty, delivery.received_on = "received", passed, on
     delivery.diff_reason = diff_reason if qty != sent else None
+    delivery.reject_qty = reject if reject > 0 else None
+    delivery.reject_reason = reject_reason if reject > 0 else None
     lot = StockLot(
         lot_no=numbering.next_number(db, "lot", date=on),
         item_id=line.item_id,
         location_id=location_id,
-        qty=qty,
+        qty=passed,
         received_on=on,
         delivery_id=delivery.id,
         supplier_lot=delivery.supplier_lot,
@@ -880,10 +925,20 @@ def receive(
         "receive",
         "purchase_order",
         po.id,
-        summary=f"{po.code} {line.item.code} {qty:,f} → {lot.lot_no}",
+        summary=f"{po.code} {line.item.code} {passed:,f} → {lot.lot_no}"
+        + (f" (불합격 {reject:,f}: {reject_reason})" if reject > 0 else ""),
     )
     if to is not None:
         _after_direct_receipt(db, po, line, delivery, lot, sent)
+    if reject > 0:
+        _notify_receivers(
+            db,
+            po,
+            "po.inspect_reject",
+            f"입고 검사 불합격 {po.code}",
+            f"{line.item.name} 받음 {qty:,.0f} / 불합격 {reject:,.0f}: {reject_reason}. "
+            "공급사 반품·재납품 일정을 잡아 주세요.",
+        )
     refresh_jobs_for(db, [line])
     return lot
 
@@ -907,22 +962,33 @@ def _after_direct_receipt(
         and job.wip_partner_id is None
     ):
         job.wip_partner_id = po.deliver_partner_id
-    if lot.qty != sent:
-        ids = set(users_with_permission(db, "purchase.receive"))
-        if po.created_by:
-            ids.add(po.created_by)
-        if ids:
-            notify.notify(
-                db,
-                "po.receive_diff",
-                f"직납 수령 수량 차이 {po.code}",
-                body=f"{line.item.name} 보냄 {sent:,.0f} / 받음 {lot.qty:,.0f}: "
-                f"{delivery.diff_reason}",
-                link=f"/purchase/orders/{po.id}",
-                entity="purchase_order",
-                entity_id=po.id,
-                user_ids=sorted(ids),
-            )
+    if delivery.diff_reason:
+        _notify_receivers(
+            db,
+            po,
+            "po.receive_diff",
+            f"직납 수령 수량 차이 {po.code}",
+            f"{line.item.name} 보냄 {sent:,.0f} / 받음 "
+            f"{lot.qty + (delivery.reject_qty or ZERO):,.0f}: {delivery.diff_reason}",
+        )
+
+
+def _notify_receivers(db: Session, po: PurchaseOrder, kind: str, title: str, body: str) -> None:
+    """구매 담당(입고 권한자 + 발주 작성자)에게 알림."""
+    ids = set(users_with_permission(db, "purchase.receive"))
+    if po.created_by:
+        ids.add(po.created_by)
+    if ids:
+        notify.notify(
+            db,
+            kind,
+            title,
+            body=body,
+            link=f"/purchase/orders/{po.id}",
+            entity="purchase_order",
+            entity_id=po.id,
+            user_ids=sorted(ids),
+        )
 
 
 def direct_receipts(db: Session, partner_id: int) -> list[Delivery]:

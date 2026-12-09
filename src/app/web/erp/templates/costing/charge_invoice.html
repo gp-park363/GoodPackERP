@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>청구서 {{ c.task.code }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='fonts/pretendard/pretendardvariable.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/components.css') }}">
+  <style>
+    body { background: #fff; padding: 24px; max-width: 900px; margin: 0 auto; }
+    .doc-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid var(--grey-900); padding-bottom: 12px; }
+    .doc-title { font-size: 26px; font-weight: var(--fw-bold); letter-spacing: .3em; }
+    .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+    .party { border: 1px solid var(--grey-300); border-radius: 8px; padding: 12px; }
+    .party p { margin: 2px 0; }
+    .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+    .no-print { margin-bottom: 16px; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/costing/close">월 마감으로</a></div>
+  <div class="doc-head">
+    <div><p class="doc-title">청구서</p><p class="text-code">{{ c.task.code }} · 청구일 {{ c.task.billed_on }}</p></div>
+    <img src="{{ url_for('static', path='img/logo-doc.png') }}" alt="(주)좋은상자" width="120">
+  </div>
+  <div class="parties">
+    <div class="party"><p class="stat-label">공급받는 자</p><p><strong>{{ c.customer }}</strong></p>
+      {% if c.request and c.request.customer.biz_no %}<p>사업자번호 {{ c.request.customer.biz_no }}</p>{% endif %}
+      {% if c.request %}<p class="text-sub">디자인 의뢰 {{ c.request.code }}</p>{% endif %}</div>
+    <div class="party"><p class="stat-label">공급자</p><p><strong>{{ company.name }}</strong>{% if company.ceo %} <span class="text-sub">대표 {{ company.ceo }}</span>{% endif %}</p>{% if company.biz_no %}<p>사업자번호 {{ company.biz_no }}</p>{% endif %}{% if company.address %}<p>{{ company.address }}</p>{% endif %}{% if company.phone %}<p class="text-sub">{{ company.phone }}</p>{% endif %}</div>
+  </div>
+  <table class="table">
+    <thead><tr><th>내용</th><th class="num">수량</th><th class="num">공급가액</th></tr></thead>
+    <tbody>
+      <tr><td>목형 제작비 (준비 비용){% if c.task.cost_note %} — {{ c.task.cost_note }}{% endif %}</td><td class="num">1</td><td class="num">{{ supply | int | num }}</td></tr>
+    </tbody>
+  </table>
+  <div class="sum">
+    <div><p class="stat-label">공급가액</p><p class="stat">{{ supply | int | num }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">세액 (10%)</p><p class="stat">{{ vat | int | num }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">합계</p><p class="stat">{{ total | int | num }}<span class="stat-unit">원</span></p></div>
+  </div>
+  <p class="text-sub mt-16">고객 사정으로 진행이 중지된 건의 목형 제작비를 청구합니다. 목형은 고객 소유로 보관해요.</p>
+</body>
+</html>

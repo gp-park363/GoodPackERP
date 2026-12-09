@@ -13,6 +13,8 @@
     .doc-meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 16px; margin: 16px 0; }
     .doc-meta p { margin: 0; }
     .sign { width: 90px; }
+    .bc-job svg { height: 12mm; width: 60mm; display: block; }
+    .bc-wo svg { height: 8mm; width: 42mm; display: block; }
     .no-print { margin-bottom: 16px; }
     @media print { .no-print { display: none; } body { padding: 0; } }
   </style>
@@ -20,7 +22,7 @@
 <body>
   <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/production/jobs/{{ job.id }}">Job으로</a></div>
   <div class="doc-head">
-    <div><p class="doc-title">작업지시서</p><p class="text-code">{{ job.code }}</p></div>
+    <div><p class="doc-title">작업지시서</p><p class="text-code">{{ job.code }}</p><div class="bc-job">{{ barcode(job.code) }}</div></div>
     <img src="{{ url_for('static', path='img/logo-doc.png') }}" alt="(주)좋은상자" width="120">
   </div>
   <div class="doc-meta">
@@ -42,7 +44,7 @@
     <tbody>
     {% for w in job.work_orders %}
       <tr>
-        <td class="text-code">{{ w.code }}</td>
+        <td class="text-code"><div class="bc-wo">{{ barcode(w.code, 7) }}</div>{{ w.code }}</td>
         <td>{{ w.process_code }} {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
         <td>{% if w.is_outsourced %}외주 {{ w.partner.name if w.partner else "" }}{% else %}사내{% endif %}</td>
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>

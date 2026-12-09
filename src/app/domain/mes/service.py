@@ -9,17 +9,19 @@
 - 수량은 받는 쪽이 확인해 확정: 재공(Job Lot·개체 Lot)의 위치는 수령 확인으로만 바뀐다.
 """
 
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError, NotFoundError
+from app.core.files import FileObject
 from app.domain.costing import period
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import (
@@ -34,7 +36,7 @@ from app.domain.material.models import Delivery, StockLot
 from app.domain.mes import rules
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
 from app.domain.production import planning
-from app.domain.production.models import Job, JobItem, PrintPlan, WorkOrder
+from app.domain.production.models import Job, JobItem, PrepTask, PrintPlan, WorkOrder
 from app.domain.sales.models import SalesOrderLine
 
 ZERO = Decimal(0)
@@ -94,6 +96,57 @@ def is_split(wo: WorkOrder) -> bool:
     return wo.piece_lot_id is None and wo.process.is_split_point
 
 
+@dataclass(frozen=True)
+class WorkFile:
+    label: str  # 판배열 / 디자인 확정 (품목)
+    file_id: int
+    name: str
+
+
+OS_FILE_STATUSES = ("sent", "accepted", "adjust")  # 작업 중인 외주 발주만 내려받기
+
+
+def work_files(db: Session, os: OutsourceOrder) -> list[WorkFile]:
+    """외주처에 전달하는 작업 파일 (G5): Job의 판배열 파일(재사용이면 같은 합판 구성의 최근
+    것)과 품목별 디자인 확정 파일. 작업지시서는 포털 화면으로 본다."""
+    wo = os_wo(db, os)
+    job = job_of(db, wo)
+    out: list[WorkFile] = []
+    task = db.scalar(
+        select(PrepTask)
+        .join(Job, PrepTask.job_id == Job.id)
+        .where(
+            PrepTask.task_code == "PP02",
+            PrepTask.file_id.is_not(None),
+            (PrepTask.job_id == job.id) | (Job.layout_id == job.layout_id),
+        )
+        .order_by((PrepTask.job_id == job.id).desc(), PrepTask.id.desc())
+        .limit(1)
+    )
+    if task is not None and task.file_id is not None:
+        obj = db.get(FileObject, task.file_id)
+        if obj is not None:
+            out.append(WorkFile("판배열", obj.id, obj.original_name))
+    for ji in job.items:
+        d = ji.design
+        if d is not None and d.confirmed_file_id is not None:
+            obj = db.get(FileObject, d.confirmed_file_id)
+            if obj is not None:
+                out.append(WorkFile(f"디자인 확정 {ji.item.name}", obj.id, obj.original_name))
+    return out
+
+
+def work_file(db: Session, os: OutsourceOrder, file_id: int) -> FileObject:
+    """외주처 작업 파일 내려받기 대상 확인: 작업 중인 외주 발주의 작업 파일만."""
+    if os.status not in OS_FILE_STATUSES:
+        raise BusinessError("작업이 끝났거나 아직 발주 전이라 작업 파일을 받을 수 없어요.")
+    if file_id not in {f.file_id for f in work_files(db, os)}:
+        raise NotFoundError("파일을 찾을 수 없어요.")
+    obj = db.get(FileObject, file_id)
+    assert obj is not None
+    return obj
+
+
 def split_wo(job: Job) -> WorkOrder | None:
     return next((w for w in job.work_orders if is_split(w) and w.status != "cancelled"), None)
 
@@ -120,9 +173,15 @@ def input_qty(db: Session, wo: WorkOrder) -> Decimal:
 
 
 def consume(
-    db: Session, result: WorkResult, item: Item, qty: Decimal, customer_id: int | None = None
+    db: Session,
+    result: WorkResult,
+    item: Item,
+    qty: Decimal,
+    customer_id: int | None = None,
+    first: Sequence[StockLot] = (),
 ) -> Decimal:
     """재고 Lot에서 먼저 들어온 순으로 차감하고 사용 Lot을 남긴다. 모자란 수량을 돌려준다.
+    투입 Lot을 스캔했으면(first) 그 Lot부터 쓴다 (15.2 투입 Lot 스캔).
     고객 전용 재고(선발주 원지)는 그 고객 Job만 쓰고, 그 고객 재고를 먼저 쓴다 (v1.4 3.10).
     외주처 보관 재고(직납 원지·원단)는 그 외주처 실적만 쓰고, 그 외주처 것을 먼저 쓴다 (14.5)."""
     left = Decimal(qty)
@@ -133,7 +192,7 @@ def consume(
     here = StockLot.holder_partner_id.is_(None)
     if at is not None:
         here = here | (StockLot.holder_partner_id == at)
-    for lot in db.scalars(
+    rest = db.scalars(
         select(StockLot)
         .where(StockLot.item_id == item.id, StockLot.qty > 0, mine, here)
         .order_by(
@@ -142,7 +201,9 @@ def consume(
             StockLot.received_on.nulls_last(),
             StockLot.id,
         )
-    ):
+    ).all()
+    picked = [lot for lot in first if lot.item_id == item.id]
+    for lot in picked + [lot for lot in rest if lot not in picked]:
         if left <= 0:
             break
         take = min(lot.qty, left)
@@ -164,15 +225,65 @@ def _customer_of(db: Session, result: WorkResult) -> int | None:
     return job.order.customer_id if job else None
 
 
-def _consume_all(
-    db: Session, result: WorkResult, needs: Mapping[int, Decimal], warnings: list[str]
+def parse_lot_nos(text: str | None) -> list[str]:
+    """스캐너 입력(줄바꿈·쉼표·공백 구분) → Lot 번호 목록."""
+    return [t for t in re.split(r"[\s,]+", text or "") if t]
+
+
+def scanned_lots(db: Session, lot_nos: Iterable[str], partner_id: int | None) -> list[StockLot]:
+    """스캔한 투입 Lot 번호 → 재고 Lot. 없거나 다 쓴 Lot, 다른 보관처 Lot은 막는다."""
+    lots: list[StockLot] = []
+    for raw in lot_nos:
+        no = raw.strip()
+        if not no:
+            continue
+        lot = db.scalar(select(StockLot).where(func.upper(StockLot.lot_no) == no.upper()))
+        if lot is None or lot.holder_partner_id not in (None, partner_id):
+            raise BusinessError(f"Lot {no}을(를) 찾을 수 없어요.")
+        if lot.qty <= 0:
+            raise BusinessError(f"Lot {no}은(는) 남은 수량이 없어요.")
+        if lot not in lots:
+            lots.append(lot)
+    return lots
+
+
+def check_scanned(
+    db: Session, wo: WorkOrder, scanned: Sequence[StockLot], needs: Mapping[int, Decimal]
 ) -> None:
+    """스캔한 Lot은 이 공정 투입 자재여야 하고, 고객 전용 재고면 그 고객 Job이어야 한다."""
+    wanted = {i for i, q in needs.items() if q > 0}
+    customer = job_of(db, wo).order.customer_id
+    for lot in scanned:
+        if lot.item_id not in wanted:
+            raise BusinessError(
+                f"Lot {lot.lot_no}({lot.item.name})은(는) 이 공정 투입 자재가 아니에요."
+            )
+        if lot.customer_id not in (None, customer):
+            raise BusinessError(f"Lot {lot.lot_no}은(는) 다른 고객 전용 재고예요.")
+
+
+def _consume_all(
+    db: Session,
+    result: WorkResult,
+    needs: Mapping[int, Decimal],
+    warnings: list[str],
+    scanned: Sequence[StockLot] = (),
+) -> None:
+    """공정 자재 차감 (스캔한 Lot부터). 투입 자재 중 스캔 안 한 것이 있으면 경고한다
+    (합지 = 원지·원단 두 자재 맞춤)."""
+    wanted = {i for i, q in needs.items() if q > 0}
+    customer = _customer_of(db, result)
+    if scanned:
+        got = {lot.item_id for lot in scanned}
+        for item_id in sorted(wanted - got):
+            item = db.get(Item, item_id)
+            warnings.append(f"{item.name if item else item_id} 투입 Lot을 스캔하지 않았어요")
     for item_id, qty in needs.items():
         if qty <= 0:
             continue
         item = db.get(Item, item_id)
         assert item is not None
-        short = consume(db, result, item, qty, _customer_of(db, result))
+        short = consume(db, result, item, qty, customer, scanned)
         if short > 0:
             warnings.append(f"{item.name} 재고 부족 {short:,.0f}{item.base_unit} (차감 못 함)")
 
@@ -253,9 +364,14 @@ def record_result(
     equipment_id: int | None = None,
     started_at: datetime | None = None,
     note: str | None = None,
+    lot_nos: Iterable[str] = (),
+    photo_file_id: int | None = None,
 ) -> tuple[WorkResult, list[str]]:
-    """실적 확정 → 작업지시 완료, 재공 수량 갱신, 자재·구성품 차감, 자산 사용횟수 누적."""
+    """실적 확정 → 작업지시 완료, 재공 수량 갱신, 자재·구성품 차감, 자산 사용횟수 누적.
+
+    lot_nos: 투입 자재 Lot 바코드 스캔 (선택). 그 Lot부터 차감하고 자재가 맞는지 확인한다."""
     _check_flow(db, wo, actor)
+    scanned = scanned_lots(db, lot_nos, wo.partner_id if wo.is_outsourced else None)
     period.ensure_open(db, clock.today(), "실적 입력")
     if min(input_qty, good_qty, defect_qty) < 0 or input_qty <= 0:
         raise BusinessError("수량을 확인해 주세요.")
@@ -266,6 +382,8 @@ def record_result(
     limit = startable_qty(db, wo)
     if limit is not None and good_qty > limit:
         raise BusinessError(f"착수 가능 수량은 {limit:,.0f}EA예요 (구성품 가용 재고 기준).")
+    if scanned:
+        check_scanned(db, wo, scanned, material_needs(db, wo, input_qty, good_qty))
     job, piece = job_of(db, wo), piece_of(db, wo)
     now = clock.now()
     res = WorkResult(
@@ -281,6 +399,7 @@ def record_result(
         started_at=started_at or wo.started_at or now,
         ended_at=now,
         note=note,
+        photo_file_id=photo_file_id,  # 불량 사진 (선택)
     )
     db.add(res)
     db.flush()
@@ -290,9 +409,9 @@ def record_result(
     if wo.is_outsourced:
         finish_os(db, wo)
     if piece is None:
-        _after_sheet_result(db, job, wo, res, warnings)
+        _after_sheet_result(db, job, wo, res, warnings, scanned)
     else:
-        _after_piece_result(db, job, piece, wo, res, warnings)
+        _after_piece_result(db, job, piece, wo, res, warnings, scanned)
     audit.record(
         db,
         "result",
@@ -305,22 +424,23 @@ def record_result(
 
 
 def _after_sheet_result(
-    db: Session, job: Job, wo: WorkOrder, res: WorkResult, warnings: list[str]
+    db: Session,
+    job: Job,
+    wo: WorkOrder,
+    res: WorkResult,
+    warnings: list[str],
+    scanned: Sequence[StockLot] = (),
 ) -> None:
     if job.status in ("created", "preparing", "ready"):
         job.status = "running"
         for ji in job.items:
             if ji.order_line.status in ("confirmed", "preparing", "ready"):
                 ji.order_line.status = "producing"
-    needs: dict[int, Decimal] = {}
+    needs = material_needs(db, wo, res.input_qty, res.good_qty)
     if wo.process_code == planning.PLATE:
-        # 소부 실적 확정 → 판 종류별 판재 차감 (15.2, v1.4 3.10). 불량 판도 판재를 썼다
-        for pm in md.plate_materials(db, wo.process_detail_id):
-            needs[pm.item_id] = needs.get(pm.item_id, ZERO) + pm.qty_per_unit * res.input_qty
-        _consume_all(db, res, needs, warnings)
+        _consume_all(db, res, needs, warnings, scanned)
         return
     job.wip_qty = res.good_qty  # Job Lot 재공 = 이 공정 양품 (7.6)
-    lay = job.layout
     if wo.process_code == planning.PRINT:
         plate = planning.wo_of(job, planning.PLATE)
         if plate is not None:
@@ -328,6 +448,35 @@ def _after_sheet_result(
         plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == wo.id))
         if plan is not None:
             plan.status = "done"
+    _consume_all(db, res, needs, warnings, scanned)
+    _count_assets(db, job, wo, res, warnings)
+
+
+def material_needs(
+    db: Session, wo: WorkOrder, input_qty: Decimal, good_qty: Decimal
+) -> dict[int, Decimal]:
+    """이 공정 실적으로 차감할 자재 (품목 id → 수량).
+
+    소부 = 판재(불량 판도 판재를 썼다), 첫 시트 공정 = 원지·원단(무지면 톰슨 등), 합지 = 합지
+    원단, 개체 공정 = 그 공정에서 넣는 구성품(양품 기준). 잉크·접착제 등 공정 원료는 재고 차감
+    없이 원료비로 원가에 잡는다 (v1.4 3.4)."""
+    needs: dict[int, Decimal] = {}
+    piece = piece_of(db, wo)
+    if piece is not None:
+        for b in db.scalars(
+            select(ProductComponent).where(
+                ProductComponent.parent_item_id == piece.item_id,
+                ProductComponent.input_process_code == wo.process_code,
+            )
+        ):
+            needs[b.child_item_id] = needs.get(b.child_item_id, ZERO) + b.qty * good_qty
+        return needs
+    if wo.process_code == planning.PLATE:
+        for pm in md.plate_materials(db, wo.process_detail_id):
+            needs[pm.item_id] = needs.get(pm.item_id, ZERO) + pm.qty_per_unit * input_qty
+        return needs
+    job = job_of(db, wo)
+    lay = job.layout
     first = next(
         (
             w
@@ -337,13 +486,16 @@ def _after_sheet_result(
         None,
     )
     if lay.sheet_item_id and first is not None and first.id == wo.id:
-        # 원지·원단 = 투입 시트, 첫 시트 공정에서 (인쇄, 무지면 톰슨 등)
-        needs[lay.sheet_item_id] = res.input_qty
+        needs[lay.sheet_item_id] = input_qty
     if wo.process_code == "OP04" and lay.liner_item_id:
-        needs[lay.liner_item_id] = res.input_qty
-    # 잉크·접착제 등 공정 원료는 재고 차감 없이 원료비로 원가에 잡는다 (v1.4 3.4)
-    _consume_all(db, res, needs, warnings)
-    _count_assets(db, job, wo, res, warnings)
+        needs[lay.liner_item_id] = input_qty
+    return needs
+
+
+def input_items(db: Session, wo: WorkOrder) -> list[Item]:
+    """투입 Lot을 스캔할 자재 (실적 화면 안내)."""
+    ids = material_needs(db, wo, Decimal(1), Decimal(1))
+    return [i for i in (db.get(Item, k) for k in ids) if i is not None]
 
 
 # 공정 → 그 공정에서 쓰는 금형·판 자산 (19장): 투입 시트 수만큼 사용횟수가 쌓인다
@@ -375,18 +527,16 @@ def _count_assets(
 
 
 def _after_piece_result(
-    db: Session, job: Job, piece: PieceLot, wo: WorkOrder, res: WorkResult, warnings: list[str]
+    db: Session,
+    job: Job,
+    piece: PieceLot,
+    wo: WorkOrder,
+    res: WorkResult,
+    warnings: list[str],
+    scanned: Sequence[StockLot] = (),
 ) -> None:
     piece.qty = res.good_qty
-    needs: dict[int, Decimal] = {}
-    for b in db.scalars(
-        select(ProductComponent).where(
-            ProductComponent.parent_item_id == piece.item_id,
-            ProductComponent.input_process_code == wo.process_code,
-        )
-    ):
-        needs[b.child_item_id] = needs.get(b.child_item_id, ZERO) + b.qty * res.good_qty
-    _consume_all(db, res, needs, warnings)
+    _consume_all(db, res, material_needs(db, wo, res.input_qty, res.good_qty), warnings, scanned)
     db.add(
         LotUsage(
             result_id=res.id, piece_lot_id=piece.id, item_id=piece.item_id, qty=res.good_qty,
@@ -901,9 +1051,15 @@ def _first_of_piece(db: Session, wo: WorkOrder) -> bool:
 
 
 def receive_move(
-    db: Session, move: LotMove, actor: Actor, received_qty: Decimal, diff_reason: str | None
+    db: Session,
+    move: LotMove,
+    actor: Actor,
+    received_qty: Decimal,
+    diff_reason: str | None,
+    photo_file_id: int | None = None,
 ) -> None:
-    """받는 쪽 수령 확인 → 재공 위치 이동. 수량이 다르면 사유와 함께 차이 처리 목록 (17.5)."""
+    """받는 쪽 수령 확인 → 재공 위치 이동. 수량이 다르면 사유(사진 선택)와 함께 차이 처리
+    목록 (17.5)."""
     if move.status != "shipped":
         raise BusinessError("수령 확인할 출고가 아니에요.")
     if move.to_kind == "partner":
@@ -921,6 +1077,7 @@ def receive_move(
     move.status = "diff" if diff else "received"
     move.received_qty, move.received_at = received_qty, clock.now()
     move.received_by, move.diff_reason = actor.user_id, diff_reason
+    move.photo_file_id = photo_file_id
     job = db.get(Job, move.job_id)
     assert job is not None
     if move.piece_lot_id:

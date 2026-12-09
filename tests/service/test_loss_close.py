@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 import app.core.models  # noqa: F401  모든 테이블 등록 (생산 훅 포함)
 from app.core import clock, setting
+from app.core.errors import BusinessError
 from app.domain.costing import period
 from app.domain.costing import service as costing
 from app.domain.costing.models import CLOSE_STEPS
@@ -72,7 +73,7 @@ def test_losses_summed_and_kept_at_cost_close(demo: Session) -> None:
     assert costing.loss_total(demo, month) == total
     assert costing.loss_total(demo, None) == total  # 전체 기간
     assert costing.losses(demo, "2000-01") == []
-    assert costing.charges(demo, month) == []
+    assert costing.unbilled_charges(demo) == []
 
     mc = costing.month_close(demo, month)
     for step in CLOSE_STEPS[: CLOSE_STEPS.index("cost") + 1]:
@@ -80,12 +81,31 @@ def test_losses_summed_and_kept_at_cost_close(demo: Session) -> None:
     assert mc.loss == total
 
 
-def test_charge_is_not_a_loss(demo: Session) -> None:
+def test_charge_is_not_a_loss_but_revenue_when_billed(demo: Session) -> None:
     month = period.month_of(clock.today())
     task = _stopped_die(demo, "charge")
     assert costing.losses(demo, month) == []
-    (row,) = costing.charges(demo, month)
-    assert row.ref == task.code and row.kind == "charge" and row.amount == DIE_COST
+    (row,) = costing.unbilled_charges(demo)
+    assert row.task is task and row.cost == DIE_COST and row.amount == 0
+    before = costing.revenue(demo, month)
+
+    # 청구 = 청구일 매출 (금액은 원가와 다를 수 있다), 손익 리포트에 원가와 함께
+    with pytest.raises(BusinessError, match="청구 금액"):
+        costing.bill_charge(demo, task, None, amount=D(0))
+    costing.bill_charge(demo, task, None, amount=DIE_COST + 50000)
+    assert task.billed_on == clock.today() and costing.unbilled_charges(demo) == []
+    assert costing.revenue(demo, month) == before + DIE_COST + 50000
+    (billed,) = costing.billed_charges(demo, month)
+    assert billed.amount == DIE_COST + 50000
+    with pytest.raises(BusinessError, match="이미 청구"):
+        costing.bill_charge(demo, task, None)
+    rows = costing.pnl(demo, month, "group")
+    prep = next(r for r in rows if r.key == "준비 비용 청구")
+    assert prep.revenue == DIE_COST + 50000 and prep.cost == DIE_COST and prep.profit == 50000
+    # 회사 부담으로 정한 목형비는 청구할 수 없다
+    other = _stopped_die(demo, "company")
+    with pytest.raises(BusinessError, match="고객 청구로 정한"):
+        costing.bill_charge(demo, other, None)
 
 
 def test_close_and_pnl_screens_show_losses(client: TestClient, db: Session) -> None:  # noqa: F811
@@ -101,6 +121,27 @@ def test_close_and_pnl_screens_show_losses(client: TestClient, db: Session) -> N
     pnl = ok(client, f"/costing/pnl?month={month}")
     total = DIE_COST + costing.won(pre.loss_amount)
     assert "손실 반영 후 이익" in pnl and f"{int(total):,}" in pnl
+
+
+def test_charge_billing_screen_and_invoice(client: TestClient, db: Session) -> None:  # noqa: F811
+    assert seed_sales_demo(db)
+    task = _stopped_die(db, "charge")
+    month = period.month_of(clock.today())
+    close = ok(client, f"/costing/close?month={month}")
+    assert "청구 대기 1건" in close and task.code in close
+    r = client.post(f"/costing/charges/{task.id}/bill", data={"amount": "400,000"},
+                    follow_redirects=False)  # fmt: skip
+    assert r.status_code == 303 and task.billed_amount == 400000
+    close = ok(client, f"/costing/close?month={month}")
+    assert "이 달 청구 매출" in close and "청구 대기" not in close
+    doc = ok(client, f"/costing/charges/{task.id}/invoice")
+    assert "청구서" in doc and "400,000" in doc and "40,000" in doc  # 세액 10%
+    assert "보완 단계" not in doc and "사업자번호 " not in doc  # 회사 정보 미입력이면 칸 생략
+    setting.set_value(db, setting.COMPANY_BIZ_NO, "123-45-67890")
+    setting.set_value(db, setting.COMPANY_ADDRESS, "경기도 테스트시 1")
+    doc = ok(client, f"/costing/charges/{task.id}/invoice")
+    assert "123-45-67890" in doc and "경기도 테스트시 1" in doc  # 공급자 = 운영 설정
+    assert "준비 비용 청구" in ok(client, f"/costing/pnl?month={month}&by=group")
 
 
 def test_cancelled_job_costs_become_month_loss(m5: Session) -> None:  # noqa: F811

@@ -29,6 +29,7 @@
         <td class="nowrap">{{ d.confirmed_date }}</td>
         <td>{{ {"confirmed": "확약", "shipped": "출하 통지", "received": "입고", "cancelled": "취소"}[d.status] }}{% if d.shipped_on %} {{ d.shipped_on }}{% endif %}</td>
         <td>
+          {% if po.status == "sent" and d.status in ("confirmed", "shipped") %}<a class="btn btn-weak btn-s" href="/po/{{ po.id }}/lines/{{ ln.id }}/deliveries/{{ d.id }}/label" target="_blank">납품 라벨</a>{% endif %}
           {% if po.status == "sent" and d.status == "confirmed" %}
           {% if can_ship %}
           <details class="inline-edit"><summary>출하 통지</summary>

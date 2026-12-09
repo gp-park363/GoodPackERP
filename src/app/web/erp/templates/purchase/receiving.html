@@ -1,7 +1,15 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">입고 예정 {{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">확약·출하 통지된 납품 일정이에요. 입고하면 자재 Lot이 생기고 Job 편성 가능일이 다시 계산돼요. 외주처 직납은 외주처가 포털에서 수령 확인해요 (전화로 받았으면 대리 입력).</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">확약·출하 통지된 납품 일정이에요. 입고하면 자재 Lot이 생기고 (구매 구성품은 검사 불합격 수량을 빼고) Job 편성 가능일이 다시 계산돼요. 외주처 직납은 외주처가 포털에서 수령 확인해요 (전화로 받았으면 대리 입력).</p>{% endblock %}
 {% block content %}
+<section class="card">
+  <form class="row gap-8" method="get" action="/purchase/receiving">
+    <input class="input" name="scan" value="{{ scan }}" placeholder="납품 라벨 바코드 스캔 (발주번호-라인-차수)" aria-label="납품 라벨 스캔" autofocus autocomplete="off" style="max-width:24rem">
+    <button class="btn btn-secondary btn-s" type="submit">찾기</button>
+    {% if scan %}<a class="btn btn-weak btn-s" href="/purchase/receiving">전체 보기</a>{% endif %}
+  </form>
+  {% if scan and not rows %}<p class="text-sub mt-8" role="status">{% if scan_done %}이미 입고된 납품이에요: {{ scan }}{% else %}입고 예정에서 찾을 수 없어요: {{ scan }}{% endif %}</p>{% endif %}
+</section>
 <section class="card">
   {% if rows %}
   <table class="table">
@@ -10,7 +18,7 @@
     {% for d, ln, po in rows %}
       <tr>
         <td class="nowrap">{{ d.confirmed_date }}{% if d.confirmed_date < today %} <span class="chip chip-red">지연</span>{% elif d.confirmed_date == today %} <span class="chip chip-blue">오늘</span>{% endif %}</td>
-        <td class="text-code"><a href="/purchase/orders/{{ po.id }}">{{ po.code }}</a> {{ d.seq }}차</td>
+        <td class="text-code"><a href="/purchase/orders/{{ po.id }}">{{ po.code }}</a> {{ d.seq }}차<br><span class="text-sub">{{ code_of(d) }}</span></td>
         <td>{{ po.partner.name }}{% if po.deliver_partner %}<br><span class="chip chip-yellow">직납 → {{ po.deliver_partner.name }}</span>{% endif %}</td>
         <td><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</td>
         <td class="num">{{ d.qty | int | num }}{{ ln.unit_code }}</td>
@@ -32,6 +40,10 @@
               {% for loc in locations %}<option value="{{ loc.id }}">{{ loc.code }} {{ loc.name or "" }}</option>{% endfor %}
             </select>
             <input class="input" type="date" name="received_on" value="{{ today }}" aria-label="입고일">
+            {% if ln.item.category in components %}
+            <input class="input" name="reject_qty" placeholder="불합격" inputmode="decimal" aria-label="입고 검사 불합격 수량" style="width:6rem">
+            <input class="input" name="reject_reason" placeholder="불합격 사유" aria-label="불합격 사유">
+            {% endif %}
             <button class="btn btn-primary btn-s" type="submit">입고</button>
           </form>
         </td>{% endif %}

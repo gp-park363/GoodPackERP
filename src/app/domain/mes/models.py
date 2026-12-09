@@ -52,6 +52,7 @@ class WorkResult(IdMixin, AuditMixin, Base):
     good_qty: Mapped[Decimal] = mapped_column(QTY)
     defect_qty: Mapped[Decimal] = mapped_column(QTY, default=Decimal(0))
     defect_reason: Mapped[str | None] = mapped_column(Text)
+    photo_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))  # 불량 사진
     worker_user_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     equipment_id: Mapped[int | None] = mapped_column(ForeignKey("equipment.id"))
     partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
@@ -133,6 +134,7 @@ class LotMove(IdMixin, AuditMixin, Base):
     received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     received_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     diff_reason: Mapped[str | None] = mapped_column(Text)
+    photo_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))  # 차이 사진
     is_proxy: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str | None] = mapped_column(Text)
 

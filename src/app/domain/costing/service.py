@@ -27,6 +27,7 @@ from app.calc import quote as quote_calc
 from app.calc.allocation import allocate
 from app.core import audit, clock, setting
 from app.core.errors import BusinessError
+from app.domain.costing import period
 from app.domain.costing.models import (
     CLOSE_STEPS,
     CostSnapshot,
@@ -549,19 +550,18 @@ def month_close(db: Session, month: str) -> MonthClose:
 
 
 def revenue(db: Session, month: str) -> Decimal:
+    """그달 매출 = 출하 확정 + 준비 비용 청구(고객 청구로 정한 목형비, 12.4)."""
     start, end = _span(month)
-    return (
-        db.scalar(
-            select(func.sum(ShipmentLine.amount))
-            .join(Shipment, ShipmentLine.shipment_id == Shipment.id)
-            .where(
-                Shipment.status == "confirmed",
-                Shipment.ship_date >= start,
-                Shipment.ship_date < end,
-            )
+    shipped = db.scalar(
+        select(func.sum(ShipmentLine.amount))
+        .join(Shipment, ShipmentLine.shipment_id == Shipment.id)
+        .where(
+            Shipment.status == "confirmed",
+            Shipment.ship_date >= start,
+            Shipment.ship_date < end,
         )
-        or ZERO
     )
+    return (shipped or ZERO) + sum((r.amount for r in billed_charges(db, month)), ZERO)
 
 
 def close_blockers(db: Session, mc: MonthClose, step: str) -> list[str]:
@@ -681,13 +681,13 @@ LOSS_KIND = {
     "preorder": "선발주 남는 수량",
     "job": "취소된 Job (판비·가공비)",
 }
-# 목형비 처리 중 손실이 되는 것 (12.4). 고객 청구는 별도 청구 대상, 자산 보유는 다음 수주에서 상각
+# 목형비 처리 중 손실이 되는 것 (12.4). 고객 청구는 청구하면 매출, 자산 보유는 다음 수주에서 상각
 DIE_LOSS_OPTIONS = ("company", "dispose")
 
 
 @dataclass
 class LossRow:
-    kind: str  # die / preorder / charge
+    kind: str  # die / preorder / job
     on: date
     ref: str  # 목형 작업 코드 / 수주 번호
     customer: str
@@ -700,7 +700,7 @@ def _die_row(db: Session, t: PrepTask) -> LossRow:
     req = db.get(DesignRequest, t.request_id) if t.request_id else None
     assert t.cost_decided_at is not None and t.cost_option is not None
     return LossRow(
-        kind="die" if t.cost_option in DIE_LOSS_OPTIONS else "charge",
+        kind="die",
         on=clock.to_local(t.cost_decided_at).date(),
         ref=t.code,
         customer=req.customer.name if req else "-",
@@ -772,13 +772,63 @@ def loss_total(db: Session, month: str | None) -> Decimal:
     return sum((r.amount for r in losses(db, month)), ZERO)
 
 
-def charges(db: Session, month: str | None) -> list[LossRow]:
-    """무산된 목형비 중 고객 청구로 정한 것 (별도 청구 대상. 출하 매출에는 들어가지 않는다)."""
-    return [
-        _die_row(db, t)
-        for t in die.cost_decisions(db, month)
-        if t.cost_option == "charge" and t.cost
-    ]
+# ------------------------------------------------ 준비 비용 청구 (고객 청구 목형비 = 매출, 12.4)
+
+
+@dataclass
+class ChargeRow:
+    task: PrepTask
+    request: DesignRequest | None
+    customer: str
+    cost: Decimal  # 목형 제작비 (원가)
+
+    @property
+    def amount(self) -> Decimal:  # 청구 금액 (매출). 청구 전이면 0
+        return self.task.billed_amount or ZERO
+
+
+def _charge_row(db: Session, t: PrepTask) -> ChargeRow:
+    req = db.get(DesignRequest, t.request_id) if t.request_id else None
+    return ChargeRow(t, req, req.customer.name if req else "-", won(t.cost or ZERO))
+
+
+def unbilled_charges(db: Session) -> list[ChargeRow]:
+    """고객 청구로 정했지만 아직 청구하지 않은 목형비 (월과 상관없이 모두)."""
+    stmt = select(PrepTask).where(PrepTask.cost_option == "charge", PrepTask.billed_on.is_(None))
+    return [_charge_row(db, t) for t in db.scalars(stmt.order_by(PrepTask.cost_decided_at))]
+
+
+def billed_charges(db: Session, month: str | None) -> list[ChargeRow]:
+    """그달(없으면 전체) 청구한 준비 비용 = 매출."""
+    stmt = select(PrepTask).where(PrepTask.billed_on.is_not(None))
+    if month:
+        start, end = _span(month)
+        stmt = stmt.where(PrepTask.billed_on >= start, PrepTask.billed_on < end)
+    return [_charge_row(db, t) for t in db.scalars(stmt.order_by(PrepTask.billed_on))]
+
+
+def bill_charge(
+    db: Session,
+    task: PrepTask,
+    user_id: int | None,
+    *,
+    amount: Decimal | None = None,
+    on: date | None = None,
+) -> None:
+    """고객 청구로 정한 목형비를 청구한다 → 청구일의 매출 (금액 기본 = 제작비). 청구서 발행."""
+    if task.cost_option != "charge":
+        raise BusinessError("고객 청구로 정한 목형비만 청구할 수 있어요.")
+    if task.billed_on is not None:
+        raise BusinessError("이미 청구했어요.")
+    amount = won(amount if amount is not None else (task.cost or ZERO))
+    if amount <= 0:
+        raise BusinessError("청구 금액을 넣어 주세요.")
+    day = on or clock.today()
+    period.ensure_open(db, day, "준비 비용 청구")
+    task.billed_on, task.billed_amount, task.billed_by = day, amount, user_id
+    audit.record(
+        db, "bill", "prep_task", task.id, summary=f"{task.code} 목형비 청구 {amount:,.0f}원 ({day})"
+    )
 
 
 # ============================================================ 손익 리포트 (수주·고객·제품군별)
@@ -832,4 +882,15 @@ def pnl(db: Session, month: str | None, by: str) -> list[PnlRow]:
         r.revenue += sl.amount
         r.cost += sl.cost_amount or ZERO
         r.qty += sl.qty
+    for c in billed_charges(db, month):  # 준비 비용 청구: 매출 = 청구 금액, 원가 = 목형 제작비
+        if by == "customer" and c.request is not None:
+            key, label = str(c.request.customer_id), c.customer
+        elif by == "group":
+            key = label = "준비 비용 청구"
+        else:
+            key = c.task.code
+            label = f"{c.task.code} 목형비 청구 · {c.customer}"
+        r = rows.setdefault(key, PnlRow(key, label))
+        r.revenue += c.amount
+        r.cost += c.cost
     return sorted(rows.values(), key=lambda r: r.revenue, reverse=True)

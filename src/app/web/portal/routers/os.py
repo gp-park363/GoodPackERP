@@ -10,9 +10,10 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 
 from app.core import files, setting
 from app.core.auth.service import AuthInfo, ForbiddenError
@@ -137,6 +138,9 @@ def os_detail(
             "move": move if move and move.to_partner_id == partner.partner_id else None,
             "result": mes.result_of(db, wo),
             "default_input": mes.input_qty(db, wo),
+            "input_items": mes.input_items(db, wo),
+            "work_files": mes.work_files(db, os),
+            "file_statuses": mes.OS_FILE_STATUSES,
             "next_to": (
                 nxt.partner.name
                 if nxt is not None and nxt.is_outsourced and nxt.partner
@@ -159,6 +163,26 @@ def os_detail(
             "can_result": auth.can(perm.PORTAL_OS_RESULT),
             "can_ship": auth.can(perm.PORTAL_OS_SHIP),
         },
+    )
+
+
+@router.get("/{os_id}/files/{file_id}")
+def os_file(
+    os_id: int,
+    file_id: int,
+    db: DB,
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """외주 작업 파일 내려받기 (판배열·디자인 확정). 다운로드 기록에 외주처가 남는다 (G5)."""
+    _need(auth, perm.PORTAL_OS_VIEW)
+    os = mes.get_os(db, os_id, partner_id=partner.partner_id)
+    mes.work_file(db, os, file_id)
+    obj, fh = files.open_for_download(db, file_id, purpose=f"외주 작업 파일 {os.code}")
+    return StreamingResponse(
+        fh,
+        media_type=obj.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(obj.original_name)}"},
     )
 
 
@@ -190,9 +214,11 @@ def os_receive(
     move_id: int,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
+    photo: UploadFile | None = File(None),
     partner: PartnerContext = Depends(partner_context),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
+    """사급·재공 수령 확인. 수량이 다르면 사유 필수, 사진은 선택 (17.4)."""
     _need(auth, perm.PORTAL_OS_RESULT)
     mes.get_os(db, os_id, partner_id=partner.partner_id)
     move = db.get(LotMove, move_id)
@@ -204,6 +230,7 @@ def os_receive(
         _actor(partner),
         _dec(data.get("received_qty"), "받은 수량"),
         (data.get("diff_reason") or "").strip() or None,
+        _photo(db, photo),
     )
     return _back(os_id, "received_lot")
 
@@ -213,6 +240,7 @@ def os_result(
     os_id: int,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
+    photo: UploadFile | None = File(None),
     partner: PartnerContext = Depends(partner_context),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
@@ -227,8 +255,19 @@ def os_result(
         defect_qty=_dec(data.get("defect_qty"), "불량 수량", required=False),
         defect_reason=data.get("defect_reason") or None,
         note=(data.get("note") or "").strip() or None,
+        lot_nos=mes.parse_lot_nos(data.get("lot_nos")),
+        photo_file_id=_photo(db, photo),
     )
     return _back(os_id, "result")
+
+
+def _photo(db: DB, photo: UploadFile | None) -> int | None:
+    """현장 사진 (선택): 이미지만 받는다."""
+    if photo is None or not photo.filename:
+        return None
+    if not (photo.content_type or "").startswith("image/"):
+        raise BusinessError("사진은 이미지 파일로 올려 주세요.")
+    return files.store(db, photo.file, photo.filename, "photo", photo.content_type).id
 
 
 @router.post("/{os_id}/split")

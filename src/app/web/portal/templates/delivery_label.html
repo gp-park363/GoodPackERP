@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>납품 라벨 {{ code }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='fonts/pretendard/pretendardvariable.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/components.css') }}">
+  <style>
+    body { background: #fff; padding: 24px; }
+    .label { width: 100mm; border: 2px solid var(--grey-900); border-radius: 6px; padding: 5mm; }
+    .label p { margin: 1mm 0; }
+    .bc svg { width: 100%; height: 16mm; display: block; }
+    .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 18px; font-weight: 700; text-align: center; letter-spacing: .04em; }
+    .big { font-size: 26px; font-weight: 700; }
+    .no-print { margin-bottom: 16px; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/po/{{ po.id }}">발주로</a></div>
+  <div class="label">
+    <p class="text-sub">{{ po.partner.name }} → {{ po.ship_to or "(주)좋은상자" }}</p>
+    <p><strong>{{ line.item.name }}</strong> <span class="text-code">{{ line.item.code }}</span></p>
+    <p class="big">{{ (d.ship_qty or d.qty) | int | num }} {{ line.unit_code }}</p>
+    <p class="text-sub">발주 {{ po.code }} · {{ d.seq }}차 · 입고일 {{ d.confirmed_date }}{% if d.supplier_lot %} · Lot {{ d.supplier_lot }}{% endif %}</p>
+    <div class="bc">{{ barcode(code) }}</div>
+    <p class="code">{{ code }}</p>
+  </div>
+</body>
+</html>

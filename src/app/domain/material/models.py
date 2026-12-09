@@ -124,6 +124,9 @@ class Delivery(IdMixin, AuditMixin, Base):
     received_qty: Mapped[Decimal | None] = mapped_column(QTY)
     received_on: Mapped[date | None] = mapped_column(Date)
     diff_reason: Mapped[str | None] = mapped_column(Text)  # 출하 통지 수량과 다르게 받았을 때
+    # 입고 검사 (구매 구성품): 불합격 수량은 Lot에 넣지 않고 공급사 반품·재납품 대상
+    reject_qty: Mapped[Decimal | None] = mapped_column(QTY)
+    reject_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class PoReply(IdMixin, Base):

@@ -117,6 +117,29 @@ def po_detail(
     )
 
 
+@router.get("/{po_id}/lines/{line_id}/deliveries/{delivery_id}/label")
+def delivery_label(
+    request: Request,
+    po_id: int,
+    line_id: int,
+    delivery_id: int,
+    db: DB,
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """납품 라벨: 바코드(발주번호-라인-차수)를 붙여 보내면 입고 때 스캔으로 찾는다."""
+    _need(auth, perm.PORTAL_PO_VIEW)
+    po, line = _scope(db, po_id, line_id, partner)
+    d = _delivery(line, delivery_id)
+    if po.status != "sent" or d.status == "cancelled":
+        raise BusinessError("라벨을 출력할 수 있는 납품 일정이 아니에요.")
+    return templates.TemplateResponse(
+        request,
+        "delivery_label.html",
+        {"po": po, "line": line, "d": d, "code": mat.delivery_code(db, d)},
+    )
+
+
 @router.post("/{po_id}/lines/{line_id}/accept")
 def accept(
     po_id: int,

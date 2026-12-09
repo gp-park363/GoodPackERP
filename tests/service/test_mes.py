@@ -195,3 +195,39 @@ def test_portal_today_stages(m5: Session) -> None:
 
 def assert_ids(rows: list[OutsourceOrder]) -> list[int]:
     return [r.id for r in rows]
+
+
+def test_input_lot_scan(m5: Session) -> None:
+    """투입 Lot 스캔: 스캔한 Lot부터 차감, 없는 Lot·다른 자재 Lot은 막는다 (15.2)."""
+    job = _job(m5)
+    mes.record_result(m5, _wo(job, "OP00"), ME, input_qty=D(4), good_qty=D(4))
+    lay = job.layout
+    assert lay.sheet_item_id and lay.liner_item_id
+    old = m5.scalar(select(StockLot).where(StockLot.item_id == lay.sheet_item_id))
+    assert old is not None
+    later = StockLot(lot_no="SCAN-P2", item_id=lay.sheet_item_id, qty=D(500),
+                     received_on=clock.today())  # fmt: skip
+    liner = StockLot(lot_no="SCAN-L1", item_id=lay.liner_item_id, qty=D(500),
+                     received_on=clock.today())  # fmt: skip
+    m5.add_all([later, liner])
+    m5.flush()
+    printing = _wo(job, "OP01")
+    assert [i.id for i in mes.input_items(m5, printing)] == [lay.sheet_item_id]
+    assert mes.parse_lot_nos(" scan-p2\nX,Y ") == ["scan-p2", "X", "Y"]
+    with pytest.raises(BusinessError, match="찾을 수 없어요"):
+        mes.record_result(m5, printing, ME, input_qty=D(600), good_qty=D(600), lot_nos=["NOPE"])
+    with pytest.raises(BusinessError, match="투입 자재가 아니에요"):
+        mes.record_result(m5, printing, ME, input_qty=D(600), good_qty=D(600),
+                          lot_nos=["SCAN-L1"])  # fmt: skip
+    assert printing.status != "done"
+    before = old.qty
+    res, _ = mes.record_result(m5, printing, ME, input_qty=D(600), good_qty=D(600),
+                               lot_nos=["scan-p2"])  # fmt: skip
+    # 스캔한 Lot 500매를 먼저 다 쓰고, 나머지 100매는 먼저 들어온 Lot에서
+    assert later.qty == 0 and old.qty == before - 100
+    used = {u.stock_lot_id: u.qty for u in m5.scalars(
+        select(LotUsage).where(LotUsage.result_id == res.id))}  # fmt: skip
+    assert used == {later.id: 500, old.id: 100}
+    # 합지: 원지는 첫 공정에서 이미 썼고, 합지 원단 Lot만 맞으면 된다
+    laminate = _wo(job, "OP04")
+    assert [i.id for i in mes.input_items(m5, laminate)] == [lay.liner_item_id]

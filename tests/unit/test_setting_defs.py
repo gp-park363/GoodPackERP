@@ -16,7 +16,7 @@ def test_registry_defaults_match_design_proposals() -> None:
 
 def test_every_open_decision_is_tagged() -> None:
     untagged = [d.key for d in setting.REGISTRY.values() if d.decision is None]
-    assert untagged == ["notify.max_attempts"]
+    assert sorted(untagged) == ["company.name", "notify.max_attempts"]
 
 
 def test_type_is_enforced() -> None:

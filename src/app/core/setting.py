@@ -296,3 +296,23 @@ AFTER_PRINT_LEAD_DAYS = define(
     "확정 필요 (14.4)",
 )
 NOTIFY_MAX_ATTEMPTS = define("notify.max_attempts", int, 3, "알림 발송 재시도 횟수", None)
+
+
+# ------------------------------------------------------------ 회사 정보 (거래명세서·청구서·견적서)
+
+COMPANY_NAME = define("company.name", str, "(주)좋은상자", "회사명 (인쇄 문서 공급자)", None)
+COMPANY_BIZ_NO = define("company.biz_no", str, "", "사업자등록번호", "입력 필요")
+COMPANY_CEO = define("company.ceo", str, "", "대표자", "입력 필요")
+COMPANY_ADDRESS = define("company.address", str, "", "사업장 주소", "입력 필요")
+COMPANY_PHONE = define("company.phone", str, "", "대표 전화·팩스", "입력 필요")
+
+
+def company(db: Session) -> dict[str, str]:
+    """인쇄 문서의 공급자 칸. 운영 설정에서 바꾼다."""
+    return {
+        "name": get(db, COMPANY_NAME),
+        "biz_no": get(db, COMPANY_BIZ_NO),
+        "ceo": get(db, COMPANY_CEO),
+        "address": get(db, COMPANY_ADDRESS),
+        "phone": get(db, COMPANY_PHONE),
+    }

@@ -412,15 +412,27 @@ def test_s07_bought_insert_assembly(db: Session) -> None:
                if r.item_id == insert.id)  # fmt: skip
     assert req.action == "purchase" and req.net_qty == 2000 and req.po_line_id
 
-    # 속지 발주 → 공급사 확약 → 입고 (입고 검사는 아직 없음: 입고 = 합격으로 본다)
+    # 속지 발주 → 공급사 확약 → 입고 검사: 2,100장 왔는데 100장 불합격 → 합격분만 Lot (G1)
     po_line = db.get(PurchaseOrderLine, req.po_line_id)
     assert po_line is not None
     po = db.get(PurchaseOrder, po_line.po_id)
     assert po is not None
     mat.send_po(db, po)
     mat.accept(db, po, po_line, [(po_line.qty, clock.today())], mat.Actor(user_id=None))
-    lot = mat.receive(db, po_line.deliveries[0], po_line.qty, None)
-    assert lot.unit_cost == 35
+    d = po_line.deliveries[0]
+    assert mat.find_delivery(db, mat.delivery_code(db, d).lower()) is d  # 납품 라벨 스캔
+    assert mat.find_delivery(db, "PO-없음") is None
+    came = po_line.qty + 100
+    with pytest.raises(BusinessError, match="불합격 사유"):
+        mat.receive(db, d, came, None, reject_qty=D(100))
+    with pytest.raises(BusinessError, match="합격 수량이 없어요"):
+        mat.receive(db, d, came, None, reject_qty=came, reject_reason="인쇄 번짐")
+    before = _notes(db, "po.inspect_reject")
+    lot = mat.receive(db, d, came, None, reject_qty=D(100), reject_reason="인쇄 번짐")
+    assert lot.unit_cost == 35 and lot.qty == po_line.qty
+    assert d.received_qty == po_line.qty and d.reject_qty == 100 and d.reject_reason == "인쇄 번짐"
+    assert po_line.status == "done"
+    assert _notes(db, "po.inspect_reject") > before  # 구매 담당 알림
     finish_job(db, job)  # 원지 발주·입고 → 생산
     box_p = _piece(db, job, box)
     asm = next(wo for wo in job.work_orders if wo.piece_lot_id == box_p.id

@@ -1,9 +1,9 @@
-{% macro loss_table(rows, LOSS_KIND, charge=False) %}
+{% macro loss_table(rows, LOSS_KIND) %}
 <table class="table mt-8">
-  <thead><tr><th>날짜</th><th>{{ "구분" if not charge else "처리" }}</th><th>근거</th><th>고객</th><th>내용</th><th class="num">금액</th></tr></thead>
+  <thead><tr><th>날짜</th><th>구분</th><th>근거</th><th>고객</th><th>내용</th><th class="num">금액</th></tr></thead>
   <tbody>
   {% for r in rows %}
-    <tr><td>{{ r.on }}</td><td>{{ LOSS_KIND.get(r.kind, "고객 청구") }}</td><td>{{ r.ref }}</td><td>{{ r.customer }}</td>
+    <tr><td>{{ r.on }}</td><td>{{ LOSS_KIND.get(r.kind, r.kind) }}</td><td>{{ r.ref }}</td><td>{{ r.customer }}</td>
       <td>{{ r.label }}{% if r.note %} <span class="text-sub">— {{ r.note }}</span>{% endif %}</td><td class="num">{{ r.amount | int | num }}</td></tr>
   {% endfor %}
   </tbody>

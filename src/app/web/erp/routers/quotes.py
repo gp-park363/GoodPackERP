@@ -407,7 +407,7 @@ def document(
     return templates.TemplateResponse(
         request,
         "sales/quotes/document.html",
-        {"q": q, "tier_price": svc.tier_price, "rules": rules},
+        {"q": q, "tier_price": svc.tier_price, "rules": rules, "company": setting.company(db)},
     )
 
 

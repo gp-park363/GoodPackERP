@@ -12,6 +12,7 @@ from app.core import clock
 from app.core.auth.models import AppUser
 from app.core.db import get_db
 from app.domain.masterdata.models import Partner
+from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, StockLot
 from app.domain.production.demo import seed_production_demo
 from app.domain.production.models import Job
@@ -100,13 +101,25 @@ def test_proxy_reply_and_receive(m3: TestClient, db: Session) -> None:
     receiving = ok(m3, "/purchase/receiving")
     assert po.code in receiving
     d = po.lines[0].deliveries[0]
+    code = mat.delivery_code(db, d)
+    assert code in receiving
+    # 납품 라벨 바코드 스캔 → 그 납품만
+    scanned = ok(m3, f"/purchase/receiving?scan={code}")
+    assert f"/purchase/receiving/{d.id}" in scanned
+    assert f"/purchase/receiving/{po.lines[1].deliveries[0].id}" not in scanned
+    assert "찾을 수 없어요" in ok(m3, "/purchase/receiving?scan=PO-X-1-1")
     r = m3.post(
         f"/purchase/receiving/{d.id}",
         data={"qty": str(int(d.qty)), "received_on": today.isoformat()},
         follow_redirects=False,
     )
     assert r.status_code == 303 and d.status == "received"
-    assert db.scalar(select(StockLot.id))
+    assert "이미 입고된 납품" in ok(m3, f"/purchase/receiving?scan={code}")
+    lot = db.scalar(select(StockLot))
+    assert lot is not None
+    label = ok(m3, f"/shipping/lots/{lot.id}/label")
+    assert 'class="barcode"' in label and lot.lot_no in label
+    assert 'class="barcode"' in ok(m3, f"/production/jobs/{job.id}/print")
 
 
 def test_portal_reply_flow(portal: tuple[TestClient, PurchaseOrder], db: Session) -> None:
@@ -156,6 +169,9 @@ def test_portal_reply_flow(portal: tuple[TestClient, PurchaseOrder], db: Session
         follow_redirects=False,
     )
     assert r.status_code == 303 and line.status == "shipped"
+    d = line.deliveries[0]
+    label = ok(c, f"/po/{po.id}/lines/{line.id}/deliveries/{d.id}/label")
+    assert 'class="barcode"' in label and mat.delivery_code(db, d) in label
 
 
 def test_portal_isolation(portal: tuple[TestClient, PurchaseOrder], db: Session) -> None:

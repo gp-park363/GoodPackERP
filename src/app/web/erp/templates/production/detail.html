@@ -51,7 +51,7 @@
         <td><span class="text-code">{{ t.task_code }}</span> {{ sales_rules.PREP_TASKS[t.task_code] }}</td>
         <td class="text-sub">{{ t.reason or "" }}</td>
         <td><span class="chip chip-{{ {'open': 'grey', 'working': 'blue', 'done': 'green', 'skipped': 'grey'}[t.status] }}">{{ rules.PREP_STATUS[t.status] }}</span></td>
-        <td class="text-sub">{{ t.note or "" }}{% if t.done_at %} · {{ t.done_at | dt }}{% endif %}</td>
+        <td class="text-sub">{{ t.note or "" }}{% if t.done_at %} · {{ t.done_at | dt }}{% endif %}{% if t.file_id %}<br><a href="/production/jobs/{{ job.id }}/prep/{{ t.id }}/file">판배열 파일</a> <span class="text-sub">(외주처 포털 작업 파일)</span>{% endif %}</td>
         {% if can_prep %}<td>
           <form class="row gap-8" method="post" action="/production/jobs/{{ job.id }}/prep/{{ t.id }}">
             <input class="input" name="note" placeholder="메모 (생략이면 사유)" aria-label="메모" style="width:12rem">
@@ -60,6 +60,11 @@
             <button class="btn btn-secondary btn-s" name="status" value="skipped" type="submit">생략</button>{% endif %}
             {% if t.status in ("done", "skipped") %}<button class="btn btn-secondary btn-s" name="status" value="open" type="submit">되돌리기</button>{% endif %}
           </form>
+          {% if t.task_code in file_tasks %}
+          <form class="row gap-8 mt-8" method="post" action="/production/jobs/{{ job.id }}/prep/{{ t.id }}/file" enctype="multipart/form-data">
+            <input class="input" type="file" name="file" aria-label="판배열 파일" required>
+            <button class="btn btn-secondary btn-s" type="submit">{{ "파일 바꾸기" if t.file_id else "판배열 파일 올리기" }}</button>
+          </form>{% endif %}
         </td>{% endif %}
       </tr>
     {% endfor %}

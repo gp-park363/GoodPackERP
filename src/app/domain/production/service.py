@@ -146,6 +146,17 @@ def layout_reused(db: Session, lay: Layout, lines: list[SalesOrderLine]) -> str 
     return None
 
 
+FILE_TASKS = ("PP02",)  # 작업 파일을 붙이는 준비 작업: 판배열
+
+
+def attach_prep_file(db: Session, task: PrepTask, file_id: int) -> None:
+    """판배열 파일 등록 (새로 올리면 바꾼다). 외주처는 포털 작업 파일로 받는다 (G5)."""
+    if task.task_code not in FILE_TASKS:
+        raise BusinessError("파일을 붙일 수 있는 준비 작업이 아니에요 (판배열만).")
+    task.file_id = file_id
+    audit.record(db, "attach_file", "prep_task", task.id, summary=f"{task.code} 파일 등록")
+
+
 def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None = None) -> None:
     if status not in ("open", "working", "done", "skipped"):
         raise BusinessError("알 수 없는 상태예요.")

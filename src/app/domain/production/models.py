@@ -154,6 +154,12 @@ class PrepTask(IdMixin, AuditMixin, Base):
     cost_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cost_decided_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     cost_note: Mapped[str | None] = mapped_column(Text)
+    # 고객 청구로 정한 목형비의 청구 (12.4): 청구일 = 매출일, 금액은 원가와 다를 수 있다
+    billed_on: Mapped[date | None] = mapped_column(Date, index=True)
+    billed_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
+    billed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    # 작업 파일 (판배열 PP02 = 판배열 파일): 외주처 포털에 작업 파일로 전달 (G5)
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
     reason: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="open")
     due_date: Mapped[date | None] = mapped_column(Date)

@@ -5,15 +5,16 @@ Job은 수주 확정 시 생긴다. 여기서는 준비 작업(판배열·목형
 """
 
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.core import clock
+from app.core import clock, files
 from app.core.auth.service import AuthInfo
-from app.core.errors import NotFoundError
+from app.core.errors import BusinessError, NotFoundError
 from app.domain.material import rules as mat_rules
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrderLine
@@ -119,6 +120,7 @@ def job_detail(
             "po_lines": po_lines,
             "today": clock.today(),
             "can_prep": auth.can(perm.PREP_EDIT),
+            "file_tasks": prod.FILE_TASKS,
             "can_purchase": auth.can("purchase.view"),
             "can_plate": auth.can(perm.PLATE_EDIT),
             "unmet": {w.id: planning.start_conditions(db, w) for w in job.work_orders},
@@ -150,3 +152,44 @@ def prep_status(
         db, task, str(data.get("status") or ""), (data.get("note") or "").strip() or None
     )
     return flash_redirect(f"/production/jobs/{job_id}", "saved")
+
+
+def _task(db: DB, job_id: int, task_id: int) -> PrepTask:
+    task = db.get(PrepTask, task_id)
+    if task is None or task.job_id != job_id:
+        raise NotFoundError("준비 작업을 찾을 수 없어요.")
+    return task
+
+
+@router.post("/{job_id}/prep/{task_id}/file")
+def prep_file(
+    job_id: int,
+    task_id: int,
+    db: DB,
+    file: UploadFile | None = File(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """판배열 파일 등록: 외주처 포털에 작업 파일로 전달된다 (G5)."""
+    require_perm(auth, perm.PREP_EDIT)
+    task = _task(db, job_id, task_id)
+    if file is None or not file.filename:
+        raise BusinessError("파일을 골라 주세요.")
+    obj = files.store(db, file.file, file.filename, "imposition", file.content_type)
+    prod.attach_prep_file(db, task, obj.id)
+    return flash_redirect(f"/production/jobs/{job_id}", "saved")
+
+
+@router.get("/{job_id}/prep/{task_id}/file")
+def prep_file_download(
+    job_id: int, task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.JOB_VIEW)
+    task = _task(db, job_id, task_id)
+    if task.file_id is None:
+        raise NotFoundError("파일을 찾을 수 없어요.")
+    obj, fh = files.open_for_download(db, task.file_id, purpose=f"판배열 {task.code}")
+    return StreamingResponse(
+        fh,
+        media_type=obj.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(obj.original_name)}"},
+    )

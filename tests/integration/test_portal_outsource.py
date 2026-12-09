@@ -17,14 +17,14 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.core.auth.models import AppUser
 from app.core.db import get_db
-from app.core.files import LocalFileStorage
+from app.core.files import FileDownloadLog, LocalFileStorage
 from app.domain.costing.demo import _plan, _receive_materials
 from app.domain.masterdata.models import Item, RoutingLine
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot
-from app.domain.production.models import Job
+from app.domain.production.models import Job, PrepTask
 from app.domain.sales.models import SalesOrder
 from app.domain.shipping.models import Shipment
 from app.web.erp.main import app as erp_app
@@ -94,7 +94,10 @@ def test_portal_sabari_split_and_direct_delivery(
     portal_app.dependency_overrides[get_db] = _override(db)
     erp_app.dependency_overrides[get_db] = _override(db)
     try:
+        fid = _work_file(c, erp, db, user, os, job)
         _portal_flow(c, db, user, os, move, box, o, job)
+        assert os.status == "done"
+        assert c.get(f"/os/{os.id}/files/{fid}").status_code != 200  # 작업 끝나면 못 받음
         # ERP 출하 화면: 직납 외주처·인수 증빙·사진, 재고 화면은 외주처 보관 표시
         sh = db.scalar(select(Shipment).where(Shipment.direct_partner_id == user.partner_id))
         assert sh is not None
@@ -104,9 +107,36 @@ def test_portal_sabari_split_and_direct_delivery(
         assert r.status_code == 200 and r.content.startswith(b"\xff\xd8")
         assert "테스트 협력사 보관" in erp.get("/inventory").text
         assert erp.get(f"/mes/split/{job.id}").status_code == 200
+        r = erp.get(f"/mes/moves/{move.id}/photo")
+        assert r.status_code == 200 and r.content.startswith(b"\xff\xd8")
     finally:
         portal_app.dependency_overrides.pop(get_db, None)
         erp_app.dependency_overrides.pop(get_db, None)
+
+
+def _work_file(
+    c: TestClient, erp: TestClient, db: Session, user: AppUser, os: OutsourceOrder, job: Job
+) -> int:
+    """판배열 파일을 ERP에 올리면 외주처 포털 작업 파일로 받고, 다운로드 기록이 남는다 (G5)."""
+    pp02 = db.scalar(select(PrepTask).where(PrepTask.job_id == job.id,
+                                            PrepTask.task_code == "PP02"))  # fmt: skip
+    assert pp02 is not None
+    erp.headers["X-CSRF-Token"] = csrf_of(erp.get("/").text)
+    r = erp.post(
+        f"/production/jobs/{job.id}/prep/{pp02.id}/file",
+        files={"file": ("판배열.pdf", b"%PDF-1.4 test", "application/pdf")},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and pp02.file_id
+    assert "판배열 파일" in erp.get(f"/production/jobs/{job.id}").text
+    page = c.get(f"/os/{os.id}").text
+    assert "작업 파일" in page and "판배열.pdf" in page
+    r = c.get(f"/os/{os.id}/files/{pp02.file_id}")
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    log = db.scalar(select(FileDownloadLog).where(FileDownloadLog.file_id == pp02.file_id))
+    assert log is not None and log.partner_id == user.partner_id
+    assert c.get(f"/os/{os.id}/files/{pp02.file_id + 1000}").status_code == 404
+    return pp02.file_id
 
 
 def _portal_flow(
@@ -120,8 +150,13 @@ def _portal_flow(
     job: Job,
 ) -> None:
     r = c.post(f"/os/{os.id}/receive/{move.id}", data={"received_qty": str(int(move.qty))},
+               files={"photo": ("box.txt", b"x", "text/plain")}, follow_redirects=False)  # fmt: skip
+    assert r.status_code != 303 and move.status == "shipped"  # 사진은 이미지만
+    r = c.post(f"/os/{os.id}/receive/{move.id}", data={"received_qty": str(int(move.qty))},
+               files={"photo": ("box.jpg", b"\xff\xd8\xff\xe0box", "image/jpeg")},
                follow_redirects=False)  # fmt: skip
     assert r.status_code == 303 and job.wip_partner_id == user.partner_id
+    assert move.photo_file_id is not None  # 수령 사진 (선택)
     page = c.get(f"/os/{os.id}").text
     assert "Split: 품목별 양품 확정" in page and "작업 실적" not in page
     sheets = int(move.qty)

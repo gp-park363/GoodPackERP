@@ -29,7 +29,7 @@
       {% if sh.customer.biz_no %}<p>사업자번호 {{ sh.customer.biz_no }}</p>{% endif %}
       {% if sh.ship_to %}<p>{{ sh.ship_to }}</p>{% endif %}
       <p class="text-sub">수주 {{ order.code }}{% if order.customer_po %} · 발주 {{ order.customer_po }}{% endif %}</p></div>
-    <div class="party"><p class="stat-label">공급자</p><p><strong>(주)좋은상자</strong></p><p class="text-sub">사업자번호·주소는 운영 설정에서 (보완 단계)</p>
+    <div class="party"><p class="stat-label">공급자</p><p><strong>{{ company.name }}</strong>{% if company.ceo %} <span class="text-sub">대표 {{ company.ceo }}</span>{% endif %}</p>{% if company.biz_no %}<p>사업자번호 {{ company.biz_no }}</p>{% endif %}{% if company.address %}<p>{{ company.address }}</p>{% endif %}{% if company.phone %}<p class="text-sub">{{ company.phone }}</p>{% endif %}
       {% if sh.vehicle %}<p class="text-sub">차량 {{ sh.vehicle }}</p>{% endif %}</div>
   </div>
   <table class="table">

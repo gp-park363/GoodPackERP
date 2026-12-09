@@ -16,6 +16,7 @@ from jinja2_fragments.fastapi import Jinja2Blocks
 
 from app.core.clock import to_local
 from app.core.config import BASE_DIR
+from app.web.shared.barcode import barcode_svg
 from app.web.shared.responses import is_htmx
 
 SHARED_TEMPLATES = BASE_DIR / "web" / "shared" / "templates"
@@ -27,6 +28,7 @@ def make_templates(app_templates: Path) -> Jinja2Blocks:
     env.filters["num"] = _num
     env.globals["can"] = _can
     env.globals["flash"] = _flash
+    env.globals["barcode"] = barcode_svg
     env.filters["regex_replace"] = lambda v, pat, rep="": re.sub(pat, rep, str(v))
     env.filters["dt"] = lambda v, fmt="%Y-%m-%d %H:%M": to_local(v).strftime(fmt) if v else ""
     return templates
@@ -99,6 +101,7 @@ FLASH_MESSAGES = {
     "ship_confirmed": "출하를 확정했어요. 매출이 잡히고 거래명세서를 발행할 수 있어요",
     "settle_built": "정산서를 만들었어요",
     "close_step": "마감 단계를 끝냈어요",
+    "charge_billed": "목형비를 청구했어요. 청구일 매출로 잡혔어요",
     "unlocked": "잠금을 풀었어요",
 }
 

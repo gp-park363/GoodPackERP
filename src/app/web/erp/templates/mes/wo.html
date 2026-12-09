@@ -19,7 +19,7 @@
     <div><p class="stat-label">양품</p><p class="stat">{{ res.good_qty | int | num }}</p></div>
     <div><p class="stat-label">불량</p><p class="stat">{{ res.defect_qty | int | num }}</p></div>
   </div>
-  <p class="text-sub mt-16">{{ res.ended_at | dt }}{% if res.defect_reason %} · {{ rules.DEFECT_REASONS.get(res.defect_reason, res.defect_reason) }}{% endif %}{% if res.is_proxy %} · 대리 입력{% endif %}{% if res.partner_id %} · 외주사 입력{% endif %}</p>
+  <p class="text-sub mt-16">{{ res.ended_at | dt }}{% if res.defect_reason %} · {{ rules.DEFECT_REASONS.get(res.defect_reason, res.defect_reason) }}{% endif %}{% if res.is_proxy %} · 대리 입력{% endif %}{% if res.partner_id %} · 외주사 입력{% endif %}{% if res.photo_file_id %} · <a href="/mes/wo/{{ wo.id }}/photo" target="_blank">불량 사진</a>{% endif %}</p>
   {% elif wo.is_outsourced and not can_proxy %}
   <div class="empty-state"><p class="empty-title">외주 공정이에요</p><p class="text-sub">외주사가 포털에서 실적을 넣어요.</p></div>
   {% elif can_edit or (wo.is_outsourced and can_proxy) %}
@@ -36,6 +36,9 @@
       {% if equipments %}<label class="field"><span class="field-label">설비</span>
         <select class="input input-xl" name="equipment_id">{% for e in equipments %}<option value="{{ e.id }}">{{ e.code }} {{ e.name }}</option>{% endfor %}</select></label>{% endif %}
     </div>
+    {% if input_items %}<label class="field mt-16"><span class="field-label">투입 Lot 스캔 (선택): {% for i in input_items %}{{ i.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+      <textarea class="input" name="lot_nos" rows="2" placeholder="자재 Lot 바코드를 스캔하세요 (여러 개면 줄마다)" aria-label="투입 Lot 스캔"></textarea>
+      <span class="text-sub">스캔한 Lot부터 차감하고, 다른 자재 Lot이면 막아요. 비워 두면 먼저 들어온 순으로 차감해요.</span></label>{% endif %}
     {% if wo.is_outsourced %}<input type="hidden" name="proxy" value="1"><p class="text-sub">외주사 대신 넣어요 (대리 입력으로 남아요).</p>{% endif %}
     <div><button class="btn btn-primary btn-l" type="submit">실적 확정</button></div>
   </form>

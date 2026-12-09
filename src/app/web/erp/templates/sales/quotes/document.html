@@ -26,6 +26,7 @@
     <p><span class="stat-label">수신</span><br>{{ q.customer.name }} 귀중</p>
     <p><span class="stat-label">견적일</span><br>{{ q.quote_date }}</p>
     <p><span class="stat-label">유효 기한</span><br>{{ q.valid_until or "" }}</p>
+    <p><span class="stat-label">공급자</span><br>{{ company.name }}{% if company.ceo %} · 대표 {{ company.ceo }}{% endif %}{% if company.biz_no %}<br>사업자번호 {{ company.biz_no }}{% endif %}{% if company.address %}<br>{{ company.address }}{% endif %}{% if company.phone %}<br>{{ company.phone }}{% endif %}</p>
   </div>
   {# 제품 단가 하나: 인서트·패드·판비·가공비를 합친 단가만 보여 준다 (v1.4 3.12, 2장 결정 37) #}
   <table class="table">

@@ -13,7 +13,7 @@ from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import clock, files
+from app.core import clock, files, setting
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
@@ -229,6 +229,7 @@ def invoice(
             "supply": supply,
             "vat": vat,
             "total": supply + vat,
+            "company": setting.company(db),
         },
     )
 
@@ -237,7 +238,7 @@ def invoice(
 def label(
     request: Request, lot_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """포장·결속 라벨: Lot 번호·품목·수량(EA·속). 바코드는 보완 단계 (지금은 번호를 크게)."""
+    """포장·결속 라벨: Lot 번호(Code128 바코드)·품목·수량(EA·속)."""
     require_perm(auth, perm.VIEW)
     lot = db.get(StockLot, lot_id)
     if lot is None:
