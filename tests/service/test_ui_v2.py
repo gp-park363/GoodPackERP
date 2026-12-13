@@ -1,4 +1,4 @@
-"""화면 구성 전환 (classic ↔ v2): 기본은 기존 화면 그대로, 설정·미리보기로 v2, 되돌리면 classic.
+"""화면 구성 (v2 확정, 기본값): 설정·개인 메뉴로 classic(기존 화면)으로 되돌릴 수 있다.
 
 v2: 왼쪽 대메뉴 → 제목 → 하위 탭, 신규는 팝업 틀, 상세는 오른쪽 패널 틀 (같은 주소·같은 템플릿).
 """
@@ -23,16 +23,27 @@ MODAL = {"HX-Request": "true", "X-GP-Frame": "modal"}
 @pytest.fixture
 def v2(client: TestClient, db: Session) -> TestClient:  # noqa: F811
     assert seed_sales_demo(db)
-    client.cookies.set(ui.PREVIEW_COOKIE, "v2")
+    return client  # 기본값이 v2
+
+
+@pytest.fixture
+def classic(client: TestClient) -> TestClient:  # noqa: F811
+    client.cookies.set(ui.PREVIEW_COOKIE, "classic")
     return client
 
 
-def test_classic_is_default_and_unchanged(client: TestClient) -> None:  # noqa: F811
+def test_v2_is_default(client: TestClient) -> None:  # noqa: F811
+    assert ui.UI_SHELL.default == "v2"
     page = ok(client, "/sales/orders")
+    assert "v2-shell" in page and "기존 화면으로 보기" in page
+
+
+def test_classic_still_available_and_unchanged(classic: TestClient) -> None:
+    page = ok(classic, "/sales/orders")
     assert 'class="erp-nav"' in page and "v2-shell" not in page and "v2.css" not in page
-    assert "새 화면 미리보기" in page  # 사용자 메뉴에서 미리 볼 수 있다
+    assert "새 화면으로 보기" in page  # 사용자 메뉴에서 돌아갈 수 있다
     # 틀 헤더는 classic에서 무시한다 (기존 부분 요청 동작 그대로)
-    assert "<html" in client.get("/sales/orders", headers={"X-GP-Frame": "panel"}).text
+    assert "<html" in classic.get("/sales/orders", headers={"X-GP-Frame": "panel"}).text
 
 
 def test_v2_shell_menu_title_tabs(v2: TestClient) -> None:
@@ -109,11 +120,12 @@ def test_preview_cookie_switch(client: TestClient) -> None:  # noqa: F811
         headers={"HX-Request": "true", "Referer": "http://testserver/sales/orders?q=1"},
     )
     assert r.status_code == 204 and r.headers["HX-Redirect"] == "/sales/orders?q=1"
-    assert client.cookies.get(ui.PREVIEW_COOKIE) == "v2"
-    assert "v2-shell" in ok(client, "/sales/orders")
-    # 기존 화면으로: 회사 기본값(classic)과 같으므로 쿠키를 지운다
-    client.post("/ui/preview", data={"shell": "classic"}, headers={"HX-Request": "true"})
+    # 회사 기본값(v2)과 같으므로 쿠키를 지운다
     assert client.cookies.get(ui.PREVIEW_COOKIE) is None
+    assert "v2-shell" in ok(client, "/sales/orders")
+    # 기존 화면으로: 개인 쿠키
+    client.post("/ui/preview", data={"shell": "classic"}, headers={"HX-Request": "true"})
+    assert client.cookies.get(ui.PREVIEW_COOKIE) == "classic"
     assert "v2-shell" not in ok(client, "/sales/orders")
     # 돌아갈 곳을 모르면 홈으로 (외부 Referer는 출처 검사가 먼저 막는다)
     r = client.post("/ui/preview", data={"shell": "v2"}, follow_redirects=False)
@@ -123,14 +135,12 @@ def test_preview_cookie_switch(client: TestClient) -> None:  # noqa: F811
 def test_company_setting_and_rollback(client: TestClient, db: Session) -> None:  # noqa: F811
     assert "화면 구성" in ok(client, "/admin/settings")
     r = client.post(
-        "/admin/settings/ui-shell", data={"shell": "v2"}, headers={"HX-Request": "true"}
-    )
-    assert r.status_code == 204
-    assert setting.get(db, ui.UI_SHELL) == "v2"
-    client.post(
         "/admin/settings/ui-shell", data={"shell": "classic"}, headers={"HX-Request": "true"}
     )
-    assert setting.get(db, ui.UI_SHELL) == "classic"  # 되돌리기: 기본값으로 (DB 값 삭제)
+    assert r.status_code == 204
+    assert setting.get(db, ui.UI_SHELL) == "classic"  # 되돌리기
+    client.post("/admin/settings/ui-shell", data={"shell": "v2"}, headers={"HX-Request": "true"})
+    assert setting.get(db, ui.UI_SHELL) == "v2"  # 기본값으로 (DB 값 삭제)
     assert db.get(setting.SettingRow, "ui.shell") is None
     r = client.post("/admin/settings/ui-shell", data={"shell": "x"}, headers={"HX-Request": "true"})
     assert r.status_code >= 400
@@ -242,7 +252,7 @@ def test_menu_stat_needs_its_own_permission(db: Session) -> None:
     assert stats.menu_stats(db, "출하", lambda p: False) == []
 
 
-def test_classic_lists_ignore_new_filters_by_default(client: TestClient) -> None:  # noqa: F811
+def test_classic_lists_ignore_new_filters_by_default(classic: TestClient) -> None:
     # 새 필터는 선택값: classic 목록 주소는 그대로
     for href in ("/purchase/orders", "/purchase/receiving", "/outsource/orders"):
-        assert "tab-stats" not in ok(client, href)
+        assert "tab-stats" not in ok(classic, href)

@@ -1,4 +1,4 @@
-"""화면 구성 전환 (classic ↔ v2). 되돌리기는 설정값 하나: ui.shell = "classic".
+"""화면 구성 (v2 확정 2026-12-14, 기본값). 되돌리기는 설정값 하나: ui.shell = "classic".
 
 - 회사 기본값: 운영 설정 `ui.shell` (관리 → 운영 설정, 재배포 없이 바뀐다).
 - 개인 미리보기: 쿠키 `gp-ui` 가 있으면 회사 기본값보다 우선한다 (사용자 메뉴에서 켜고 끔).
@@ -22,9 +22,9 @@ Shell = Literal["classic", "v2"]
 UI_SHELL: setting.SettingDef[Shell] = setting.define(
     "ui.shell",
     Shell,
-    "classic",
-    "화면 구성: classic(기존) / v2(대메뉴·하위 탭·신규 팝업·상세 오른쪽 패널)",
-    "화면 구성 개편 (되돌리기: classic)",
+    "v2",
+    "화면 구성: v2(대메뉴·하위 탭·신규 팝업·상세 오른쪽 패널, 확정) / classic(기존, 되돌림용)",
+    "화면 구성 개편 확정 2026-12-14 (되돌리기: classic)",
 )
 PREVIEW_COOKIE = "gp-ui"
 SHELLS: tuple[Shell, ...] = ("classic", "v2")

@@ -49,7 +49,7 @@ def set_ui_shell(
     shell: str = Form(...),
     _auth: AuthInfo = Depends(require(ADMIN_SETTINGS)),
 ) -> Response:
-    """회사 전체 화면 구성 (되돌리기: classic). 기본값으로 고르면 DB 값을 지운다."""
+    """회사 전체 화면 구성 (기본 v2, 되돌리기: classic). 기본값으로 고르면 DB 값을 지운다."""
     if shell not in ui.SHELLS:
         raise BusinessError("화면 구성 값이 맞지 않아요.")
     if shell == ui.UI_SHELL.default:

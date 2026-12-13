@@ -263,7 +263,7 @@ def test_admin_screens_and_flow(client: TestClient, db: Session) -> None:
     ):
         r = client.get(url)
         assert r.status_code == 200, f"{url}: {r.status_code}"
-    assert "역할·권한" in client.get("/").text
+    assert "역할·권한" in client.get("/admin/users").text  # 메뉴(v2는 관리 탭)
 
     r = client.post(
         "/admin/roles/new",
