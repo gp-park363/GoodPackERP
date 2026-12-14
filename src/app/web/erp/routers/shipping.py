@@ -24,7 +24,7 @@ from app.domain.sales import permissions as sales_perm
 from app.domain.sales.models import ChangeCost, SalesOrder
 from app.domain.shipping import permissions as perm
 from app.domain.shipping import service as shipping
-from app.domain.shipping.models import Shipment
+from app.domain.shipping.models import CHARGE_DETAILS, CHARGE_NAMES, Shipment
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -161,6 +161,8 @@ def detail(
             "can_price": auth.can(DATA_PRICE),
             "can_bill": auth.can(sales_perm.INVOICE_EDIT) and sh.status == "draft",
             "unbilled": shipping.unbilled_costs(db, sh.order_id) if sh.status == "draft" else [],
+            "charge_names": CHARGE_NAMES,
+            "charge_details": CHARGE_DETAILS,
         },
     )
 
@@ -199,7 +201,14 @@ def add_charge(
         amount = Decimal(raw) if raw else Decimal(0)
     except InvalidOperation:
         raise BusinessError("금액은 숫자로 넣어 주세요.") from None
-    shipping.add_charge(db, sh, str(data.get("description") or ""), amount, change_cost=cost)
+    shipping.add_charge(
+        db,
+        sh,
+        str(data.get("description") or ""),
+        amount,
+        detail=str(data.get("detail") or ""),
+        change_cost=cost,
+    )
     return flash_redirect(f"/shipping/shipments/{shipment_id}", "saved")
 
 

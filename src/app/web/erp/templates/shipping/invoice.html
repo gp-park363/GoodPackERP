@@ -33,16 +33,17 @@
       {% if sh.vehicle %}<p class="text-sub">차량 {{ sh.vehicle }}</p>{% endif %}</div>
   </div>
   <table class="table">
-    <thead><tr><th>품목코드</th><th>품명</th><th class="num">납품수량 (EA)</th><th class="num">무상 (EA)</th><th class="num">속</th><th class="num">단가</th><th class="num">공급가액</th></tr></thead>
+    <thead><tr><th>품목코드</th><th>품명</th><th class="num">납품수량 (EA)</th><th class="num">무상 (EA)</th><th class="num">속</th><th class="num">단가</th><th class="num">공급가액</th><th class="num">무상 공급액</th></tr></thead>
     <tbody>
     {% for sl in sh.lines %}{% set tq = sl.total_qty %}
       <tr><td class="text-code">{{ sl.item.code }}</td><td>{{ sl.item.name }}</td><td class="num">{{ sl.qty | int | num }}</td>
         <td class="num">{% if sl.free_qty > 0 %}{{ sl.free_qty | int | num }}{% endif %}</td>
         <td class="num">{% if sl.item.bundle_qty %}{{ (tq // sl.item.bundle_qty) | int }}{% if tq % sl.item.bundle_qty %}+{{ (tq % sl.item.bundle_qty) | int }}EA{% endif %}{% endif %}</td>
-        <td class="num">{{ sl.unit_price | round(1) }}</td><td class="num">{{ sl.amount | int | num }}</td></tr>
+        <td class="num">{{ sl.unit_price | round(1) }}</td><td class="num">{{ sl.amount | int | num }}</td>
+        <td class="num">{% if sl.free_qty > 0 %}{{ sl.free_amount | int | num }}{% endif %}</td></tr>
     {% endfor %}
     {% for c in sh.charges %}
-      <tr><td></td><td>{{ c.description }}</td><td></td><td></td><td></td><td></td><td class="num">{{ c.amount | int | num }}</td></tr>
+      <tr><td></td><td>{{ c.description }}{% if c.detail %} ({{ c.detail }}){% endif %}</td><td></td><td></td><td></td><td></td><td class="num">{{ c.amount | int | num }}</td><td></td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -51,6 +52,7 @@
     <div><p class="stat-label">세액 (10%)</p><p class="stat">{{ vat | int | num }}<span class="stat-unit">원</span></p></div>
     <div><p class="stat-label">합계</p><p class="stat">{{ total | int | num }}<span class="stat-unit">원</span></p></div>
   </div>
+  {% if sh.free_amount > 0 %}<p class="text-sub mt-8">무상 공급액 {{ sh.free_amount | int | num }}원은 청구하지 않는 별도 금액이에요 (부가세 없음, 합계에 넣지 않음).</p>{% endif %}
   <p class="text-sub mt-16">인수자 서명: ____________________</p>
 </body>
 </html>

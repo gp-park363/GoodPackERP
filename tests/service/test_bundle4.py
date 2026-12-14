@@ -331,12 +331,16 @@ def test_invoice_free_qty_and_charges(
         db, order, sheet_change.CostInput(order.id, "charge", D(50000), "원지 재발주")
     )
     assert shipping.unbilled_costs(db, order.id) == [cost]
-    shipping.add_charge(db, sh, "개발비", D(300000))
+    with pytest.raises(BusinessError, match="세부 항목"):
+        shipping.add_charge(db, sh, "개발비", D(300000))
+    shipping.add_charge(db, sh, "개발비", D(300000), detail="금형비")
     shipping.add_charge(db, sh, "", D(0), change_cost=cost)
     assert shipping.unbilled_costs(db, order.id) == []
     with pytest.raises(BusinessError, match="이미"):
         shipping.add_charge(db, sh, "", D(0), change_cost=cost)
     assert sh.supply == sl.amount + 350000
+    # 무상 공급액은 별도 금액: 공급가액·부가세에 넣지 않는다
+    assert sl.free_amount == (10 * line.unit_price).quantize(D(1)) == sh.free_amount
 
     page = as_role("sales").get(f"/shipping/shipments/{sh.id}").text
     assert "거래명세표 추가 항목" in page and "나누기 저장" in page and "개발비" in page
@@ -344,12 +348,15 @@ def test_invoice_free_qty_and_charges(
     shipping.load(db, sh)
     shipping.confirm(db, sh, None)
     with pytest.raises(BusinessError, match="출하 확정 전"):
-        shipping.add_charge(db, sh, "개발비", D(1))
+        shipping.add_charge(db, sh, "개발비", D(1), detail="디자인비")
     month = period.month_of(clock.today())
     assert costing.revenue(db, month) == sh.supply
     assert sum(r.revenue for r in costing.pnl(db, month, "order")) == sh.supply
     inv = as_role("shipping").get(f"/shipping/shipments/{sh.id}/invoice").text
-    assert "무상 (EA)" in inv and "개발비" in inv and "변경 비용 원지 재발주" in inv
+    assert "무상 (EA)" in inv and "개발비 (금형비)" in inv and "변경 비용 원지 재발주" in inv
+    assert "무상 공급액" in inv and "부가세 없음" in inv
+    vat = (sh.supply / 10).quantize(D(1))
+    assert f"{int(sh.supply + vat):,}" in inv  # 합계 = 공급가액 + 세액 (무상 공급액 제외)
 
 
 # ================================================================ 구매 완제품 (2.2·3.2)

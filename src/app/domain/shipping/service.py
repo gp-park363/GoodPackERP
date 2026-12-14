@@ -312,9 +312,10 @@ def add_charge(
     description: str,
     amount: Decimal,
     *,
+    detail: str | None = None,
     change_cost: ChangeCost | None = None,
 ) -> ShipmentCharge:
-    """품목 없는 줄: 개발비, 또는 고객 청구로 정한 변경 비용."""
+    """품목 없는 줄: 개발비(세부 항목: 디자인비·목형비·금형비 등), 또는 고객 청구 변경 비용."""
     _draft(sh)
     if change_cost is not None:
         if change_cost.order_id != sh.order_id or change_cost.kind != "charge":
@@ -328,16 +329,24 @@ def add_charge(
         raise BusinessError("항목 이름을 넣어 주세요. 예: 개발비")
     if amount <= 0:
         raise BusinessError("금액은 0보다 커야 해요.")
+    detail = (detail or "").strip() or None
+    if description == "개발비" and detail is None:
+        raise BusinessError("개발비는 세부 항목을 적어 주세요. 예: 디자인비, 목형비, 금형비")
     c = ShipmentCharge(
         seq=(max((x.seq for x in sh.charges), default=0) + 10),
         description=description,
+        detail=detail,
         amount=costing.won(amount),
         change_cost_id=change_cost.id if change_cost else None,
     )
     sh.charges.append(c)
     db.flush()
     audit.record(
-        db, "invoice_charge", "shipment", sh.id, summary=f"{sh.code} {description} {amount:,.0f}원"
+        db,
+        "invoice_charge",
+        "shipment",
+        sh.id,
+        summary=f"{sh.code} {description}{f' ({detail})' if detail else ''} {amount:,.0f}원",
     )
     return c
 

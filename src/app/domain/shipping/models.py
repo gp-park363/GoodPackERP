@@ -17,6 +17,9 @@ from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Customer, Item,
 from app.domain.material.models import StockLot
 
 SHIPMENT_STATUSES = ("draft", "confirmed", "cancelled")
+# 거래명세표 추가 항목: 이름 기본값과 개발비 세부 항목 제안 (직접 적어도 된다, 12/14)
+CHARGE_NAMES = ("개발비", "변경 비용", "운송비", "기타")
+CHARGE_DETAILS = ("디자인비", "목형비", "금형비", "판비", "샘플비")
 
 
 class Shipment(IdMixin, AuditMixin, VersionMixin, Base):
@@ -56,6 +59,11 @@ class Shipment(IdMixin, AuditMixin, VersionMixin, Base):
             (c.amount for c in self.charges), Decimal(0)
         )
 
+    @property
+    def free_amount(self) -> Decimal:
+        """무상 공급액 합계 (별도 표시, 공급가액·부가세에 넣지 않는다, 12/14)."""
+        return sum((sl.free_amount for sl in self.lines), Decimal(0))
+
 
 class ShipmentLine(IdMixin, AuditMixin, Base):
     """출하 라인 = 수주 라인 × 수량. 금액 = 납품수량 × 수주 단가.
@@ -81,9 +89,15 @@ class ShipmentLine(IdMixin, AuditMixin, Base):
     def total_qty(self) -> Decimal:
         return self.qty + self.free_qty
 
+    @property
+    def free_amount(self) -> Decimal:
+        """무상 공급액 = 무상 수량 × 단가. 청구하지 않고 부가세도 없다 (12/14)."""
+        return (self.free_qty * self.unit_price).quantize(Decimal(1))
+
 
 class ShipmentCharge(IdMixin, AuditMixin, Base):
     """거래명세표의 품목 없는 줄 (변경 검토 3.8): 개발비, 3.6 고객 청구 비용. 영업이 추가한다.
+    개발비는 세부 항목(디자인비·목형비·금형비 등)을 적는다 (12/14).
     change_cost_id가 있으면 그 변경 비용을 청구한 줄 (한 번만)."""
 
     __tablename__ = "shipment_charge"
@@ -91,6 +105,7 @@ class ShipmentCharge(IdMixin, AuditMixin, Base):
     shipment_id: Mapped[int] = mapped_column(ForeignKey("shipment.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=10)
     description: Mapped[str] = mapped_column(Text)
+    detail: Mapped[str | None] = mapped_column(Text)  # 세부 항목: 디자인비·목형비·금형비 등
     amount: Mapped[Decimal] = mapped_column(MONEY)
     change_cost_id: Mapped[int | None] = mapped_column(
         ForeignKey("change_cost.id"), unique=True, index=True

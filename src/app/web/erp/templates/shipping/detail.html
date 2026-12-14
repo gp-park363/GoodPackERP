@@ -54,13 +54,13 @@
 {% if sh.charges or can_bill %}
 <section class="card">
   <h2 class="card-title">거래명세표 추가 항목</h2>
-  <p class="text-sub mt-8">개발비처럼 품목이 없는 줄이에요. 매출에 더해지고, 부가세·세금계산서 표시는 재무부 확인 사항이에요.</p>
+  <p class="text-sub mt-8">개발비처럼 품목이 없는 줄이에요. 공급가액(매출)에 더해지고 부가세가 붙어요. 개발비는 세부 항목(디자인비·목형비·금형비 등)을 적어요.</p>
   {% if sh.charges %}
   <table class="table mt-16">
     <thead><tr><th>항목</th><th class="num">금액</th><th></th></tr></thead>
     <tbody>
     {% for c in sh.charges %}
-      <tr><td>{{ c.description }}{% if c.change_cost_id %} <span class="chip chip-grey">변경 비용</span>{% endif %}</td><td class="num">{{ c.amount | int | num }}</td>
+      <tr><td>{{ c.description }}{% if c.detail %} · {{ c.detail }}{% endif %}{% if c.change_cost_id %} <span class="chip chip-grey">변경 비용</span>{% endif %}</td><td class="num">{{ c.amount | int | num }}</td>
         <td>{% if can_bill %}<form method="post" action="/shipping/shipments/{{ sh.id }}/charges/{{ c.id }}/delete"><button class="btn btn-ghost btn-s" type="submit">삭제</button></form>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
@@ -75,7 +75,10 @@
   </form>
   {% endfor %}
   <form class="row gap-8 mt-16" method="post" action="/shipping/shipments/{{ sh.id }}/charges">
-    <label class="field"><span class="field-label">항목</span><input class="input" name="description" placeholder="예: 개발비" required></label>
+    <label class="field"><span class="field-label">항목</span><input class="input" name="description" value="개발비" list="charge-names" required></label>
+    <label class="field"><span class="field-label">세부 항목 (개발비는 필수)</span><input class="input" name="detail" list="charge-details" placeholder="예: 디자인비"></label>
+    <datalist id="charge-names">{% for n in charge_names %}<option value="{{ n }}">{% endfor %}</datalist>
+    <datalist id="charge-details">{% for n in charge_details %}<option value="{{ n }}">{% endfor %}</datalist>
     <label class="field"><span class="field-label">금액 (원, 부가세 별도)</span><input class="input" name="amount" inputmode="numeric" required></label>
     <button class="btn btn-secondary" type="submit" style="align-self:flex-end">항목 추가</button>
   </form>
@@ -101,6 +104,7 @@
   <div class="stats mt-16">
     <div><p class="stat-label">단가</p><p class="stat">{{ sl.unit_price | round(1) }}<span class="stat-unit">원</span></p></div>
     <div><p class="stat-label">공급가액</p><p class="stat">{{ sl.amount | int | num }}<span class="stat-unit">원</span></p></div>
+    {% if sl.free_qty > 0 %}<div><p class="stat-label">무상 공급액 (부가세 없음)</p><p class="stat">{{ sl.free_amount | int | num }}<span class="stat-unit">원</span></p></div>{% endif %}
     {% if sl.cost_amount is not none %}<div><p class="stat-label">매출 원가</p><p class="stat">{{ sl.cost_amount | int | num }}<span class="stat-unit">원</span></p></div>{% endif %}
   </div>
   {% endif %}
