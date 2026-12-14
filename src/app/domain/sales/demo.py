@@ -14,7 +14,7 @@ from app.core import clock
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Customer, Item, Layout, RoutingLine
 from app.domain.sales import service as svc
-from app.domain.sales.models import Quote
+from app.domain.sales.models import Design, Quote
 
 PRE_SPLIT = 8  # 박스 라우팅 OP00~OP06 줄 수 (masterdata.demo)
 
@@ -45,14 +45,15 @@ def _align_insert_routing(db: Session, box: Item, insert: Item) -> bool:
     return True
 
 
-def seed_sales_demo(db: Session) -> list[str]:
-    if db.scalar(select(Quote.id).limit(1)):
-        return []
-    cust = db.scalar(select(Customer).where(Customer.code == "00105"))
+def seed_product_demo(db: Session) -> list[str]:
+    """제품 기준정보 쪽: 속지 라우팅 맞춤, 품목 확인, 합판 구성 확정, 디자인 버전.
+    견적·수주 없이 기준정보만 넣을 때도 쓴다 (seed-demo --master). 디자인이 있으면 건너뛴다."""
     box = db.scalar(select(Item).where(Item.code == "F001050002300"))
     insert = db.scalar(select(Item).where(Item.code == "I001050005100"))
     lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
-    if not (cust and box and insert and lay):
+    if not (box and insert and lay):
+        return []
+    if db.scalar(select(Design.id).where(Design.item_id == box.id).limit(1)):
         return []
     log: list[str] = []
     today = clock.today()
@@ -89,6 +90,20 @@ def seed_sales_demo(db: Session) -> list[str]:
     d_ins = svc.create_design(db, {"item_id": insert.id, "due_date": due})
     svc.send_proof(db, d_ins, sent_on=today - timedelta(days=1))
     log.append(f"디자인 {d_box.code} 컨펌 완료, {d_ins.code} 시안 발송(회신 대기)")
+    db.flush()
+    return log
+
+
+def seed_sales_demo(db: Session) -> list[str]:
+    if db.scalar(select(Quote.id).limit(1)):
+        return []
+    cust = db.scalar(select(Customer).where(Customer.code == "00105"))
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
+    if not (cust and box and lay):
+        return []
+    log = seed_product_demo(db)
+    due = clock.today() + timedelta(days=21)
 
     # ---- 견적: 세트 박스 (박스 + 속지 같은 판), 수량 구간 4개
     q = svc.create_quote(db, {"customer_id": cust.id, "note": "데모: 칼라합지 세트 박스"})

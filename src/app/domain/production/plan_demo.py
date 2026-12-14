@@ -20,7 +20,8 @@ PRINTERS = (
 )
 
 
-def seed_planning_demo(db: Session) -> list[str]:
+def seed_equipment_demo(db: Session) -> list[str]:
+    """인쇄기 2대 (설비 기준정보). 이미 있으면 건너뛴다."""
     log: list[str] = []
     for code, name, colors, sph in PRINTERS:
         if not db.scalar(select(Equipment.id).where(Equipment.code == code)):
@@ -37,6 +38,11 @@ def seed_planning_demo(db: Session) -> list[str]:
             )
             log.append(f"인쇄기 {code} {name}")
     db.flush()
+    return log
+
+
+def seed_planning_demo(db: Session) -> list[str]:
+    log = seed_equipment_demo(db)
     n = planning.ensure_work_orders(db)
     if n:
         log.append(f"작업지시 생성: Job {n}개 (M4 이전 Job)")

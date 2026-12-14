@@ -3,11 +3,14 @@
 uv run goodpackerp erp | portal | worker
 uv run goodpackerp create-user <아이디> <이름> --role sysadmin [--partner-id N]
 uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 00105 …) + 견적·디자인·수주
+uv run goodpackerp seed-demo --master   # 기준정보만 (견적·수주·생산·외주·발주 없음)
+uv run goodpackerp reset-demo --master --yes   # 개발 DB를 비우고 데모 다시 (계정·역할은 남김)
 """
 
 import argparse
 import getpass
 import sys
+from typing import Any
 
 
 def _serve(target: str) -> None:
@@ -60,24 +63,121 @@ def _create_user(args: argparse.Namespace) -> None:
         sys.exit(e.display())
 
 
-def _seed_demo() -> None:
-    import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
-    from app.core.db import SessionLocal
+def _seed(db: Any, master: bool) -> list[str]:
     from app.domain.costing.demo import seed_costing_demo
     from app.domain.masterdata.demo import seed_demo
     from app.domain.mes.demo import seed_mes_demo
     from app.domain.production.demo import seed_production_demo
-    from app.domain.production.plan_demo import seed_planning_demo
-    from app.domain.sales.demo import seed_sales_demo
+    from app.domain.production.plan_demo import seed_equipment_demo, seed_planning_demo
+    from app.domain.sales.demo import seed_product_demo, seed_sales_demo
+
+    log = seed_demo(db)
+    if master:  # 기준정보만: 품목 확인·합판 확정·디자인 버전·인쇄기
+        return log + seed_product_demo(db) + seed_equipment_demo(db)
+    log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·수주가 없으면 넣는다
+    log += seed_production_demo(db)  # 수주 확정 → Job·발주 (M3)
+    log += seed_planning_demo(db)  # 인쇄기·작업지시·인쇄 계획 (M4)
+    log += seed_mes_demo(db)  # 외주 발주 (M5)
+    log += seed_costing_demo(db)  # 두 번째 수주 끝까지 → 출하·정산 (M6)
+    return log
+
+
+def _seed_demo(master: bool) -> None:
+    import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
+    from app.core.db import SessionLocal
 
     with SessionLocal.begin() as db:  # 작업자 = system
-        log = seed_demo(db)
-        log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·수주가 없으면 넣는다
-        log += seed_production_demo(db)  # 수주 확정 → Job·발주 (M3)
-        log += seed_planning_demo(db)  # 인쇄기·작업지시·인쇄 계획 (M4)
-        log += seed_mes_demo(db)  # 외주 발주 (M5)
-        log += seed_costing_demo(db)  # 두 번째 수주 끝까지 → 출하·정산 (M6)
+        log = _seed(db, master)
     print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 00105, 견적, Job).")
+
+
+# 비우지 않는 테이블: 계정·역할·권한, 마이그레이션이 넣은 기본값 (공정·단위·코드·라우팅 템플릿·설정)
+KEEP_TABLES = {
+    "alembic_version",
+    "app_user",
+    "user_role",
+    "user_session",
+    "role",
+    "role_permission",
+    "process",
+    "process_detail",
+    "unit",
+    "unit_conversion",
+    "code_value",
+    "routing_template",
+    "setting",
+    "number_format",
+}
+
+
+def _reset_demo(master: bool, yes: bool) -> None:
+    """개발 DB를 비우고 데모를 다시 넣는다. 계정은 남기고, 협력사 포털 계정은 같은 협력사
+    코드로 다시 잇는다 (데모에 없는 협력사면 아무것도 지우지 않고 멈춘다)."""
+    from sqlalchemy import text
+
+    import app.core.models  # noqa: F401
+    from app.core import numbering
+    from app.core.config import get_settings
+    from app.core.db import SessionLocal
+
+    if get_settings().env not in ("dev", "demo"):
+        sys.exit("개발·시연 환경에서만 쓸 수 있어요 (GP_ENV).")
+    if not yes:
+        sys.exit("데이터를 모두 지워요. 맞으면 --yes 를 붙여 주세요.")
+    with SessionLocal.begin() as db:
+        links = db.execute(
+            text("SELECT u.id, p.code FROM app_user u JOIN partner p ON p.id = u.partner_id")
+        ).all()
+        tables = [
+            t
+            for t in db.scalars(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
+            if t not in KEEP_TABLES and not t.startswith("procrastinate_")
+        ]
+        # 사람이 직접 넣은 고객(작업자 있음)은 남긴다: 데모 고객 00105는 시스템이 넣는다
+        cols = "code, name, biz_no, phone, address, contact_name, legacy_code, is_active, note"
+        db.execute(
+            text(
+                f"CREATE TEMP TABLE keep_customer ON COMMIT DROP AS SELECT {cols}, created_by, "
+                "created_at FROM customer WHERE created_by IS NOT NULL"
+            )
+        )
+        db.execute(text("ALTER TABLE app_user DROP CONSTRAINT fk_app_user_partner_id_partner"))
+        db.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY"))
+        log = _seed(db, master)
+        db.flush()
+        kept = (
+            db.execute(
+                text(
+                    f"INSERT INTO customer ({cols}, created_by, created_at) "
+                    f"SELECT {cols}, created_by, created_at FROM keep_customer "
+                    "WHERE code NOT IN (SELECT code FROM customer) RETURNING code"
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for code in kept:
+            log.append(f"직접 등록한 고객 {code} 남김")
+            if code.isdigit():
+                numbering.ensure_at_least(db, "customer", int(code))
+        for uid, code in links:
+            pid = db.scalar(text("SELECT id FROM partner WHERE code = :c"), {"c": code})
+            if pid is None:  # 트랜잭션째 되돌린다 (아무것도 지워지지 않음)
+                raise SystemExit(
+                    f"포털 계정 {uid}의 협력사 {code}가 데모에 없어요. 계정을 먼저 정리해 주세요."
+                )
+            db.execute(
+                text("UPDATE app_user SET partner_id = :p WHERE id = :u"), {"p": pid, "u": uid}
+            )
+            log.append(f"포털 계정 {uid} → 협력사 {code}")
+        db.execute(
+            text(
+                "ALTER TABLE app_user ADD CONSTRAINT fk_app_user_partner_id_partner "
+                "FOREIGN KEY (partner_id) REFERENCES partner (id)"
+            )
+        )
+    print(f"비운 테이블 {len(tables)}개")
+    print("\n".join(log))
 
 
 def main() -> None:
@@ -94,7 +194,11 @@ def main() -> None:
     cu.add_argument("--partner", help="협력사 사용자면 협력사 코드 (예: V0004)")
     cu.add_argument("--password", help="생략하면 입력을 받는다 (스크립트용)")
 
-    sub.add_parser("seed-demo", help="설계서 예시 기준정보·견적·수주·Job·발주·인쇄 계획 넣기")
+    sd = sub.add_parser("seed-demo", help="설계서 예시 기준정보·견적·수주·Job·발주·인쇄 계획 넣기")
+    sd.add_argument("--master", action="store_true", help="기준정보만 (견적·수주·생산 없음)")
+    rd = sub.add_parser("reset-demo", help="개발 DB를 비우고 데모 다시 넣기 (계정·역할은 남김)")
+    rd.add_argument("--master", action="store_true", help="기준정보만 (견적·수주·생산 없음)")
+    rd.add_argument("--yes", action="store_true", help="지우는 것에 동의")
 
     args = parser.parse_args()
     cmd = args.cmd or "erp"  # 인자 없이 실행하면 내부 ERP
@@ -106,4 +210,6 @@ def main() -> None:
         case "create-user":
             _create_user(args)
         case "seed-demo":
-            _seed_demo()
+            _seed_demo(args.master)
+        case "reset-demo":
+            _reset_demo(args.master, args.yes)
