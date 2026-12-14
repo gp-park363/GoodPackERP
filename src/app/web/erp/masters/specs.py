@@ -408,7 +408,7 @@ SHEET_PRICES = MasterSpec(
     key="sheet-prices",
     title="원지·원단 표준 단가",
     model=SheetPrice,
-    edit_perm=perm.PRICE_EDIT,
+    edit_perm=perm.SHEET_PRICE_EDIT,
     view_perm="data.price",
     description="공급사별 원지(지종·평량·규격)·원단(지종배합·골·규격) 단가. 견적에서 시트 단가 "
     "후보로 써요. 규격을 비우면 그 지종의 모든 규격에 쓰는 단가 (연·㎡·kg). "

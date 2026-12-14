@@ -19,6 +19,9 @@ ROUTING_ADJUST = define(
 )
 PROCESS_EDIT = define("masterdata.process.edit", "공정·공정단가표 등록·수정", G)
 PRICE_EDIT = define("masterdata.price.edit", "자재 단가 등록·수정", G)
+SHEET_PRICE_EDIT = define(
+    "masterdata.sheet_price.edit", "원지·원단 표준 단가 등록·수정 (영업, 12/14)", G
+)
 PRINT_CONFIRM = define("masterdata.print.confirm", "인쇄 사양(방식·도수) 확정 (디자인부)", G)
 LAYOUT_EDIT = define("masterdata.layout.edit", "합판 구성 작성·확정 (디자인부)", G)
 ASSET_EDIT = define("masterdata.asset.edit", "금형·판 자산, 인쇄기·설비 등록·수정", G)

@@ -131,12 +131,15 @@ def test_screens_and_apply_on_quote(
     db: Session,
 ) -> None:
     assert seed_demo(db) and seed_sales_demo(db)
+    # 등록·수정은 영업만 (12/14). 구매는 조회만
     purchasing = client("purchasing")
     assert "원지·원단 표준 단가" in purchasing.get("/masterdata/sheet-prices").text
+    assert purchasing.get("/masterdata/sheet-prices/new").status_code == 403
+    sales = client("sales")
     v1 = _partner(db, "V0001")
     v1.kind = "both"  # 공급사만 고를 수 있다 (외주 전용은 목록에 없음)
     db.flush()
-    r = purchasing.post(
+    r = sales.post(
         "/masterdata/sheet-prices/new",
         data={
             "partner_id": v1.code,
@@ -159,7 +162,6 @@ def test_screens_and_apply_on_quote(
     q.status = "draft"  # 데모 견적은 제출 상태. 작성 상태에서만 바꿀 수 있다
     db.flush()
     line = q.lines[0]
-    sales = client("sales")
     page = sales.get(f"/sales/quotes/{q.id}").text
     assert "공급사별 시트 단가" in page and v1.name in page
     r = sales.post(
