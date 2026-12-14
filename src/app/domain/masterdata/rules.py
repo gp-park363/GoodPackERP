@@ -174,6 +174,9 @@ PARTNER_KIND = {
     "design": "디자인 (고객 디자인팀)",
 }
 SUPPLIER_KINDS = ("supply", "both")
+# 고객 세금형태 (12/14): 거래명세서 부가세율
+TAX_TYPE = {"taxable": "과세", "zero": "영세", "exempt": "면세"}
+TAX_RATE = {"taxable": 10, "zero": 0, "exempt": 0}  # %
 ASSET_OWNER = {"company": "회사", "customer": "고객"}
 ASSET_STATUS = {"active": "사용", "repair": "수리", "disposed": "폐기"}
 

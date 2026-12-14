@@ -163,7 +163,7 @@ def create_shipment(
         customer_id=order.customer_id,
         ship_date=day,
         status="draft",
-        ship_to=ship_to or order.customer.address,
+        ship_to=ship_to or order.customer.delivery_place or order.customer.address,
         vehicle=vehicle,
         note=note,
         direct_partner_id=partner_id,

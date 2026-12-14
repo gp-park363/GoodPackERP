@@ -1901,3 +1901,12 @@ def check_sheet_price(values: dict[str, Any]) -> dict[str, Any]:
     if not values.get("sheet_length") and values.get("price_unit") == "SHT":
         raise BusinessError("규격 무관 단가는 매가 아니라 연·㎡·kg으로 넣어 주세요.")
     return values
+
+
+# ================================================================ 고객 거래 조건 (12/14)
+
+
+def vat_of(customer: Customer | None, supply: Decimal) -> tuple[int, Decimal]:
+    """거래명세서 세액: 세금형태가 과세면 10%, 영세·면세면 0%. (세율 %, 세액 원)"""
+    rate = rules.TAX_RATE.get(customer.tax_type if customer else "taxable", 10)
+    return rate, (supply * rate / 100).quantize(Decimal(1))

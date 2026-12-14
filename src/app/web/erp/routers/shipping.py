@@ -18,6 +18,7 @@ from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import service as md
 from app.domain.material.models import StockLot
 from app.domain.mes.models import PieceLot
 from app.domain.sales import permissions as sales_perm
@@ -288,7 +289,7 @@ def invoice(
     if sh.status != "confirmed":
         raise BusinessError("거래명세서는 출하 확정 뒤에 발행해요.")
     supply = sh.supply
-    vat = (supply / 10).quantize(Decimal(1))
+    rate, vat = md.vat_of(sh.customer, supply)  # 고객 세금형태 (12/14)
     return templates.TemplateResponse(
         request,
         "shipping/invoice.html",
@@ -297,6 +298,8 @@ def invoice(
             "order": db.get(SalesOrder, sh.order_id),
             "supply": supply,
             "vat": vat,
+            "vat_rate": rate,
+            "tax_label": md_rules.TAX_TYPE[sh.customer.tax_type],
             "total": supply + vat,
             "company": setting.company(db),
         },

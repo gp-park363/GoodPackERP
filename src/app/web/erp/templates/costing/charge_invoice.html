@@ -38,7 +38,7 @@
   </table>
   <div class="sum">
     <div><p class="stat-label">공급가액</p><p class="stat">{{ supply | int | num }}<span class="stat-unit">원</span></p></div>
-    <div><p class="stat-label">세액 (10%)</p><p class="stat">{{ vat | int | num }}<span class="stat-unit">원</span></p></div>
+    <div><p class="stat-label">세액 ({{ tax_label }} {{ vat_rate }}%)</p><p class="stat">{{ vat | int | num }}<span class="stat-unit">원</span></p></div>
     <div><p class="stat-label">합계</p><p class="stat">{{ total | int | num }}<span class="stat-unit">원</span></p></div>
   </div>
   <p class="text-sub mt-16">고객 사정으로 진행이 중지된 건의 목형 제작비를 청구합니다. 목형은 고객 소유로 보관해요.</p>

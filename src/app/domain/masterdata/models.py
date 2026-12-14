@@ -65,6 +65,7 @@ class CodeValue(AuditMixin, Base):
 
 class Customer(IdMixin, AuditMixin, Base):
     __tablename__ = "customer"
+    __table_args__ = (CheckConstraint("tax_type IN ('taxable','zero','exempt')", name="tax_type"),)
 
     code: Mapped[str] = mapped_column(Text, unique=True)  # 숫자 4자리 (미결 3, N15)
     name: Mapped[str] = mapped_column(Text)
@@ -73,6 +74,11 @@ class Customer(IdMixin, AuditMixin, Base):
     address: Mapped[str | None] = mapped_column(Text)
     contact_name: Mapped[str | None] = mapped_column(Text)
     legacy_code: Mapped[str | None] = mapped_column(Text, index=True)  # 현행 고객번호 (N15)
+    # 거래 조건 (12/14): 세금형태(과세·영세·면세), 세금계산서 발행일, 결제조건, 납품장소
+    tax_type: Mapped[str] = mapped_column(Text, default="taxable", server_default="taxable")
+    tax_issue: Mapped[str | None] = mapped_column(Text)  # 예: 월말, 납품 시, 매월 15일
+    payment_terms: Mapped[str | None] = mapped_column(Text)  # 예: 익월 말 현금, 60일 어음
+    delivery_place: Mapped[str | None] = mapped_column(Text)  # 출하 납품처 기본값
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
 

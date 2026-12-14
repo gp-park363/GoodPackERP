@@ -19,6 +19,8 @@ from app.domain.costing import period
 from app.domain.costing import permissions as perm
 from app.domain.costing import service as costing
 from app.domain.costing.models import CLOSE_STEPS, CostSnapshot, Settlement
+from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import service as md
 from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, PrepTask
 from app.web.erp.routers.masters import flash_redirect, require_perm
@@ -219,7 +221,8 @@ def charge_invoice(
         raise NotFoundError("청구한 목형비가 아니에요.")
     row = next(r for r in costing.billed_charges(db, None) if r.task.id == task.id)
     supply = row.amount
-    vat = (supply / 10).quantize(Decimal(1))
+    cust = row.request.customer if row.request else None
+    rate, vat = md.vat_of(cust, supply)  # 고객 세금형태 (12/14)
     return templates.TemplateResponse(
         request,
         "costing/charge_invoice.html",
@@ -227,6 +230,8 @@ def charge_invoice(
             "c": row,
             "supply": supply,
             "vat": vat,
+            "vat_rate": rate,
+            "tax_label": md_rules.TAX_TYPE[cust.tax_type] if cust else "과세",
             "total": supply + vat,
             "company": setting.company(db),
         },

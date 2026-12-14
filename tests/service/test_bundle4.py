@@ -509,3 +509,47 @@ def test_pnl_by_item_side_area_compare(
     assert abs(ra.compare_cost - ia.compare_unit_cost * 1000) <= 1  # 비교 개당 원가 × 출하
     page = as_role("finance").get("/costing/pnl?by=item").text
     assert "단 면적 기준 원가" in page and "A 큰 박스" in page
+
+
+# ================================================================ 고객 거래 조건 (12/14)
+
+
+def test_customer_trade_terms(
+    shippable: tuple[SalesOrderLine, D], db: Session, as_role: Callable[..., TestClient]
+) -> None:
+    from app.domain.shipping import service as shipping
+
+    line, qty = shippable
+    order = db.get(SalesOrder, line.order_id)
+    assert order is not None
+    cust = order.customer
+    assert cust.tax_type == "taxable"  # 기본 과세
+    # 화면에서 세금형태·세금발행일·결제조건·납품장소를 넣는다
+    page = as_role("sales").get(f"/masterdata/customers/{cust.id}").text
+    for label in ("세금형태", "세금발행일", "결제조건", "납품장소"):
+        assert label in page
+    r = as_role("sales").post(
+        f"/masterdata/customers/{cust.id}",
+        data={
+            "code": cust.code,
+            "name": cust.name,
+            "tax_type": "zero",
+            "tax_issue": "월말",
+            "payment_terms": "익월 말 현금",
+            "delivery_place": "경기 화성 물류센터 3번 도크",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    assert (cust.tax_type, cust.tax_issue, cust.payment_terms) == ("zero", "월말", "익월 말 현금")
+    # 출하 납품처 기본값은 납품장소
+    sh = shipping.create_shipment(db, order, {line.id: min(qty, line.qty)})
+    assert sh.ship_to == "경기 화성 물류센터 3번 도크"
+    shipping.load(db, sh)
+    shipping.confirm(db, sh, None)
+    # 영세: 세액 0
+    inv = as_role("shipping").get(f"/shipping/shipments/{sh.id}/invoice").text
+    assert "세액 (영세 0%)" in inv
+    assert md.vat_of(cust, D(1000)) == (0, D(0))
+    cust.tax_type = "taxable"
+    assert md.vat_of(cust, D(1005)) == (10, D(100))
