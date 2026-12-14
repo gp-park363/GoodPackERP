@@ -64,7 +64,7 @@
         <td>{{ line_status(ln.status, rules) }}</td>
         <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>{% endif %}
           {% for t in tags[ln.id] %}<span class="chip {{ tag_labels[t][1] }}">{{ tag_labels[t][0] }}</span> {% endfor %}
-          {% if "due" in tags[ln.id] and ln.parent_line_id is none and can_confirm and tags[ln.id] | length == 1 %}
+          {% if "due" in tags[ln.id] and ln.parent_line_id is none and can_confirm and tags[ln.id] | reject("in", ["review", "review_cond", "review_no"]) | list | length == 1 %}
           <button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/due-confirm" hx-target="#tab" hx-confirm="납기 {{ ln.due_date or o.due_date or '' }}로 최종 확정할까요?">납기 확정</button>
           {% endif %}</td>
         {% if can_edit or can_confirm %}<td>
@@ -86,6 +86,9 @@
               </div>
             </form>
           </details>
+          {% endif %}
+          {% if ln.demand_kind == "order" and ln.status != "cancelled" and (can_review_request or reviews[ln.id]) %}
+          {% with rv=reviews[ln.id], target="order_line", line_id=ln.id, can_request=can_review_request and not ln.released_at %}{% include "sales/_review.html" %}{% endwith %}
           {% endif %}
         </td>{% endif %}
       </tr>

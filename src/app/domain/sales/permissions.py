@@ -16,5 +16,8 @@ ORDER_CONFIRM = define("sales.order.confirm", "수주 1차 확정·납기 최종
 ORDER_RELEASE = define(
     "sales.order.release", "생산 확정 수동 실행 (급한 건, 스케줄잡과 같은 검사)", G
 )
+DESIGN_REVIEW = define(
+    "sales.design.review", "디자인 검토 회신: 가능·조건부 가능·불가 (디자인부, 변경 검토 3.5)", G
+)
 REQUEST_EDIT = define("sales.request.edit", "디자인 의뢰 작성·제출 (견적·제품에서)", G)
 REQUEST_ACCEPT = define("sales.request.accept", "디자인 의뢰 접수·보완 요청·사양 변경 확인", G)

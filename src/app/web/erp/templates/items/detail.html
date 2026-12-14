@@ -225,7 +225,7 @@
     </div>
     {% if lines %}
     <table class="table mt-16">
-      <thead><tr><th class="num">순번</th><th>공정</th><th>세부 공정</th><th>외주</th><th class="num">로스율</th><th class="num">리드타임</th>{% if can_routing %}<th></th>{% endif %}</tr></thead>
+      <thead><tr><th class="num">순번</th><th>공정</th><th>세부 공정</th><th>외주</th><th class="num">로스율</th><th class="num">리드타임</th>{% if can_routing or can_adjust %}<th></th>{% endif %}</tr></thead>
       <tbody>
       {% for ln in lines %}
         <tr>
@@ -235,23 +235,25 @@
           <td>{% if ln.is_outsourced %}외주 {{ ln.partner.name if ln.partner else "" }}{% else %}자체{% endif %}</td>
           <td class="num">{{ ((ln.loss_rate * 100) | num) ~ "%" if ln.loss_rate is not none else "기본값" }}</td>
           <td class="num">{{ (ln.lead_time_days | num) ~ "일" if ln.lead_time_days is not none else "" }}</td>
-          {% if can_routing %}<td>
+          {% if can_routing or can_adjust %}<td>
             <details class="inline-edit">
               <summary>고치기</summary>
               <form class="form mt-16" hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}" hx-target="#tab">
                 <div class="form-grid">
                   {% set row_values = {
+                    "seq": ln.seq,
                     "process_detail_id": ln.detail.code if ln.detail else "",
                     "is_outsourced": ln.is_outsourced,
                     "partner_id": ln.partner.code if ln.partner else "",
                     "loss_rate": (ln.loss_rate * 100) | num if ln.loss_rate is not none else "",
                     "lead_time_days": ln.lead_time_days | num if ln.lead_time_days is not none else "",
                   } %}
-                  {% for f in fields if f.name in row_values %}{{ field_input(f, row_values, {}, options, prefix="rt" ~ ln.id ~ "-") }}{% endfor %}
+                  {% for f in fields if f.name in row_values and (can_routing or f.name in adjustable) and (f.name != "seq" or not can_routing) %}{{ field_input(f, row_values, {}, options, prefix="rt" ~ ln.id ~ "-") }}{% endfor %}
                 </div>
+                {% if not can_routing %}<p class="text-sub">사내/외주·외주처·세부 공정·순서만 고쳐요. 다음 오더부터 적용되고 영업에 알려요. 공정을 더하거나 빼려면 영업에 요청해 주세요.</p>{% endif %}
                 <div class="row gap-8">
                   <button class="btn btn-primary btn-s" type="submit">저장</button>
-                  <button class="btn btn-secondary btn-s" type="button" hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 줄을 지울까요?">지우기</button>
+                  {% if can_routing %}<button class="btn btn-secondary btn-s" type="button" hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 줄을 지울까요?">지우기</button>{% endif %}
                 </div>
               </form>
             </details>

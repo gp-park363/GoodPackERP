@@ -393,6 +393,32 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     design: Mapped[Design | None] = relationship(lazy="joined")
 
 
+class DesignReview(IdMixin, AuditMixin, Base):
+    """디자인 검토 (변경 검토 3.5): 만들 수 있는지 사내에서 미리 확인한다 (고객 컨펌과 다름).
+    견적 라인에서 요청하면 수주로 전환할 때 수주 라인에 이어진다. 다시 요청하면 새 줄,
+    라인의 현재 검토 = 가장 최근 줄. 결과: 가능 / 조건부 가능 / 불가."""
+
+    __tablename__ = "design_review"
+    __table_args__ = (
+        CheckConstraint("status IN ('requested','answered','cancelled')", name="status"),
+        CheckConstraint("result IS NULL OR result IN ('ok','conditional','no')", name="result"),
+    )
+
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    quote_line_id: Mapped[int | None] = mapped_column(ForeignKey("quote_line.id"), index=True)
+    order_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_line.id"), index=True)
+    request: Mapped[str] = mapped_column(Text)
+    reply_by: Mapped[date | None] = mapped_column(Date)  # 회신 희망일
+    requested_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    status: Mapped[str] = mapped_column(Text, default="requested")
+    result: Mapped[str | None] = mapped_column(Text)
+    opinion: Mapped[str | None] = mapped_column(Text)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    answered_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+
+    item: Mapped[Item] = relationship(lazy="joined")
+
+
 class ReleaseRun(IdMixin, AuditMixin, Base):
     """생산 확정 실행 기록 (변경 검토 3.2). 스케줄 실행은 slot(날짜 시:분)으로 두 번 돌지 않는다.
     results = [{order_id, order_code, lines, state(released/failed/waiting), reasons, jobs}]."""
@@ -417,6 +443,7 @@ __all__ = [
     "DesignProof",
     "DesignRequest",
     "DesignRequestItem",
+    "DesignReview",
     "Quote",
     "QuoteLine",
     "QuoteTier",

@@ -840,6 +840,33 @@ def update_routing_line(db: Session, line: RoutingLine, values: dict[str, Any]) 
     return line
 
 
+# 생산이 고칠 수 있는 칸 (변경 검토 3.4). 공정 추가·삭제는 영업이 (확정 뒤면 리비전 +1)
+ROUTING_ADJUSTABLE = ("seq", "process_detail_id", "is_outsourced", "partner_id")
+
+
+def routing_label(ln: RoutingLine) -> str:
+    """알림·이력용: '20 OP03 후가공 은박 · 외주 ○○'."""
+    out = f"{ln.seq} {ln.process_code} {ln.process.name}"
+    if ln.detail:
+        out += f" {ln.detail.name}"
+    return out + (f" · 외주 {ln.partner.name}" if ln.is_outsourced and ln.partner else " · 사내")
+
+
+def adjust_routing_line(db: Session, line: RoutingLine, values: dict[str, Any]) -> tuple[str, str]:
+    """생산의 제품 공정 정보 조정. 고칠 수 있는 칸만 받는다. (전, 후) 표시를 돌려준다.
+    다음 오더부터 적용된다 (이미 만든 Job·지난 견적은 그대로)."""
+    extra = sorted(k for k in values if k not in ROUTING_ADJUSTABLE)
+    if extra:
+        raise BusinessError(
+            "생산은 사내/외주·외주처·세부 공정·순서만 고칠 수 있어요.",
+            "공정을 더하거나 빼려면 영업에 요청해 주세요 (확정 품목은 리비전).",
+        )
+    before = routing_label(line)
+    update_routing_line(db, line, dict(values))
+    db.refresh(line)
+    return before, routing_label(line)
+
+
 def delete_routing_line(db: Session, line: RoutingLine) -> None:
     item = _get(db, Item, line.item_id, "품목")
     audit.record(

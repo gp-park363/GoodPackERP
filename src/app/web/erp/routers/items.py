@@ -214,6 +214,8 @@ def _detail(
         "can_edit": auth.can(perm.ITEM_EDIT),
         "can_confirm": auth.can(perm.ITEM_CONFIRM),
         "can_routing": auth.can(perm.ROUTING_EDIT),
+        "can_adjust": auth.can(perm.ROUTING_ADJUST),
+        "adjustable": svc.ROUTING_ADJUSTABLE,
         "can_print_confirm": auth.can(perm.PRINT_CONFIRM),
         "print_labels": {f: rules.FIELD_LABELS.get(f, f) for f in rules.PRINT_FIELDS},
         "has_product_tabs": item.category in ("F", "I"),
@@ -547,7 +549,9 @@ def update_routing(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ROUTING_EDIT)
+    full = auth.can(perm.ROUTING_EDIT)
+    if not full:
+        require_perm(auth, perm.ROUTING_ADJUST)
     item = _item(db, item_id)
     line = db.get(RoutingLine, line_id)
     if line is None or line.item_id != item.id:
@@ -565,6 +569,13 @@ def update_routing(
             "lead_time_days",
         )
     ]
+    if not full:
+        # 생산: 고칠 수 있는 칸만, 영업에 알림 (변경 검토 3.4)
+        fields = [ROUTING.field(n) for n in ("process_code", *svc.ROUTING_ADJUSTABLE)]
+        values = parse_row(db, ROUTING, {"seq": line.seq, **data}, fields, partial=False)
+        values.pop("process_code")
+        sales_svc.adjust_routing(db, line, values)
+        return _detail(request, db, item, auth, "routing", toast="고쳤어요. 영업에 알렸어요")
     values = parse_row(db, ROUTING, data, fields, partial=False)
     values.pop("process_code")
     svc.update_routing_line(db, line, values)

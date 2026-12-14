@@ -77,6 +77,8 @@ FLASH_MESSAGES = {
     "die_cost": "목형비 처리를 정했어요",
     "request_ack": "사양 변경을 확인했어요",
     "fix": "확정했어요",
+    "review_requested": "디자인 검토를 요청했어요",
+    "review_answered": "검토 결과를 회신했어요",
     "release_done": "생산 확정을 실행했어요",
     "order_confirmed": "수주를 1차 확정했어요. 디자인·목형이 확정되면 납기를 확정해 주세요",
     "cancelled": "취소했어요",

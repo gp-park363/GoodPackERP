@@ -1,0 +1,21 @@
+{# 디자인 검토 (변경 검토 3.5): 라인의 현재 검토 표시 + 요청 폼. rv, target("quote_line"/"order_line"), line_id, can_request #}
+{% set results = {"ok": "가능", "conditional": "조건부 가능", "no": "불가"} %}
+<div class="mt-16">
+  {% if rv %}
+  <p>디자인 검토:
+    {% if rv.status == "requested" %}<span class="chip chip-orange">디자인 검토 중</span> {{ rv.request }}{% if rv.reply_by %} <span class="text-sub">(회신 희망 {{ rv.reply_by }})</span>{% endif %}
+    {% else %}<span class="chip {{ 'chip-green' if rv.result == 'ok' else ('chip-orange' if rv.result == 'conditional' else 'chip-red') }}">{{ results[rv.result] }}</span> {{ rv.opinion or "" }} <span class="text-sub">(요청: {{ rv.request }})</span>{% endif %}
+  </p>
+  {% endif %}
+  {% if can_request and (not rv or rv.status != "requested") %}
+  <details class="inline-edit">
+    <summary>{{ "다시 검토 요청" if rv else "디자인 검토 요청" }}</summary>
+    <form class="row gap-8 mt-16" method="post" action="/sales/design-reviews/request">
+      <input type="hidden" name="{{ target }}" value="{{ line_id }}">
+      <input class="input" name="text" placeholder="예: 업체 데이터로 별색 2도 인쇄가 되는지" aria-label="검토 요청 내용" required>
+      <input class="input" type="date" name="reply_by" aria-label="회신 희망일" title="회신 희망일">
+      <button class="btn btn-secondary btn-s" type="submit">요청</button>
+    </form>
+  </details>
+  {% endif %}
+</div>

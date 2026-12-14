@@ -25,7 +25,7 @@ from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
 from app.domain.sales import permissions as perm
-from app.domain.sales import release, rules
+from app.domain.sales import release, review, rules
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
@@ -92,7 +92,18 @@ TAG_LABELS = {
     "design": ("디자인 미확정", "chip-orange"),
     "die": ("목형 미확정", "chip-orange"),
     "released": ("생산 확정", "chip-green"),
+    "review": ("디자인 검토 중", "chip-orange"),
+    "review_cond": ("검토 조건부", "chip-orange"),
+    "review_no": ("디자인 검토 불가", "chip-red"),
 }
+
+
+def _review_tag(db: Session, ln: SalesOrderLine) -> list[str]:
+    """디자인 검토 표시 (막지 않음, 변경 검토 3.5). 생산 확정한 라인에는 붙이지 않는다."""
+    if ln.released_at is not None or ln.status == "cancelled":
+        return []
+    t = review.tag(review.latest(db, order_line=ln))
+    return [t] if t else []
 
 
 def _overrun(db: Session, o: SalesOrder, chk: svc.OrderCheck) -> dict[int, str]:
@@ -265,7 +276,9 @@ def _detail(
         "can_edit": auth.can(perm.ORDER_EDIT),
         "can_confirm": auth.can(perm.ORDER_CONFIRM),
         "can_release": auth.can(perm.ORDER_RELEASE),
-        "tags": {ln.id: svc.line_tags(o, ln) for ln in o.lines},
+        "tags": {ln.id: svc.line_tags(o, ln) + _review_tag(db, ln) for ln in o.lines},
+        "reviews": {ln.id: review.latest(db, order_line=ln) for ln in o.lines},
+        "can_review_request": auth.can(perm.ORDER_EDIT) and o.status != "cancelled",
         "tag_labels": TAG_LABELS,
         "bought": {ln.id for ln in o.lines if svc.bought_product(ln)},
         "overrun": _overrun(db, o, chk),

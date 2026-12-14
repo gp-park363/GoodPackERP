@@ -24,6 +24,7 @@ from app.calc import layout as layout_calc
 from app.calc import loss as loss_calc
 from app.calc import quote as quote_calc
 from app.core import audit, clock, notify, numbering, setting
+from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
@@ -215,6 +216,79 @@ def routing_cost(db: Session, item_id: int) -> RoutingCost:
         )
     decimals = setting.get(db, setting.YIELD_DECIMALS)
     return RoutingCost(procs, loss_calc.cumulative_yield(losses, decimals), missing)
+
+
+REF_QTY = 1000  # 공정 변경 알림의 원가 비교 기준 수량
+
+
+def item_unit_cost(db: Session, item: Item, qty: int = REF_QTY) -> Decimal | None:
+    """품목의 지금 라우팅으로 본 개당 제조원가 (기준 합판 구성·원지·판 단가). 계산할 수 없으면 None.
+    공정 변경 전후 비교용이라 견적과 같은 식을 쓰되 마진·준비비는 넣지 않는다."""
+    lay = db.get(Layout, item.base_layout_id) if item.base_layout_id else None
+    up = next((ll.up for ll in lay.lines if ll.item_id == item.id), 1) if lay else 1
+    sheet_id = (lay.sheet_item_id if lay else None) or item.base_sheet_item_id
+    sheet = db.get(Item, sheet_id) if sheet_id else None
+    liner = db.get(Item, lay.liner_item_id) if lay and lay.liner_item_id else None
+    rc = routing_cost(db, item.id)
+    try:
+        r = quote_calc.estimate(
+            quote_calc.QuoteInput(
+                colors=colors_of(item),
+                sheet_area=sheet_area_m2(sheet),
+                qty=qty,
+                up=up,
+                yield_=rc.yield_,
+                spare_sheets=0,
+                sheet_price=sheet_unit_price(db, sheet),
+                liner_price=sheet_unit_price(db, liner) if liner else Decimal(0),
+                allocation_ratio=Decimal(1),
+                plates=plate_count(item),
+                plate_price=plate_unit_price(db),
+                processes=rc.processes,
+                component_unit_cost=component_unit_cost(db, item),
+                prep_cost_included=Decimal(0),
+                margin_rate=Decimal(0),
+            )
+        )
+    except ValueError, ZeroDivisionError:
+        return None
+    return r.unit_cost
+
+
+def adjust_routing(db: Session, line: RoutingLine, values: dict[str, Any]) -> str:
+    """생산의 제품 공정 정보 조정 (변경 검토 3.4): 고치고 영업에 항상 알린다.
+    알림 = 바꾼 공정(전 → 후), 바꾼 사람, 기준 수량 개당 원가 차이. 알림 본문을 돌려준다."""
+    item = _get(db, Item, line.item_id, "품목")
+    cost_before = item_unit_cost(db, item)
+    before, after = md.adjust_routing_line(db, line, values)
+    if before == after:
+        return ""
+    cost_after = item_unit_cost(db, item)
+    actor = current_actor()
+    who = actor.label if actor.label != "system" else "생산"
+    body = f"{before} → {after} (변경: {who}). 다음 오더부터 적용돼요."
+    if cost_before is not None and cost_after is not None:
+        diff = cost_after - cost_before
+        body += (
+            f" 기준 {REF_QTY:,}EA 개당 원가 {cost_before:,.2f} → {cost_after:,.2f}원 "
+            f"({'+' if diff >= 0 else ''}{diff:,.2f})"
+        )
+    ids = set(users_with_permission(db, "masterdata.routing.edit"))
+    if item.created_by:
+        ids.add(item.created_by)
+    ids.discard(current_actor().user_id or -1)
+    if ids:
+        notify.notify(
+            db,
+            "routing.adjusted",
+            f"제품 공정 정보 변경: {item.code} {item.name}",
+            body=body,
+            link=f"/masterdata/items/{item.id}?tab=routing",
+            entity="item",
+            entity_id=item.id,
+            user_ids=sorted(ids),
+        )
+    return body
 
 
 def _material_basis(rate: ProcessRate) -> quote_calc.Basis | None:
@@ -547,8 +621,17 @@ def quote_detail(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc
 
 
 def quote_warnings(db: Session, q: Quote) -> list[str]:
+    from app.domain.sales import review  # review가 이 모듈에 훅을 등록한다 (순환 import 피함)
+
     out: list[str] = []
     for ln in q.lines:
+        rv = review.latest(db, quote_line=ln)
+        if rv is not None and rv.status == "requested":
+            out.append(f"{ln.item.code}: 디자인 검토 중이에요 (제출은 돼요)")
+        elif rv is not None and rv.result == "no":
+            out.append(
+                f"{ln.item.code}: 디자인 검토 결과 불가예요. 사양을 바꿔 다시 요청해 주세요."
+            )
         if q.status == "draft" and (why := stale_reasons(ln)):
             out.append(f"{ln.item.code}: 다시 산출해 주세요 ({', '.join(why)})")
         rc = routing_cost(db, ln.item_id)
@@ -669,6 +752,10 @@ def compare_version(q: Quote, v: QuoteVersion) -> list[VersionDiff]:
     ]
 
 
+# review.py가 등록: 견적 라인 → 수주 라인 (디자인 검토를 이어 붙인다)
+QUOTE_LINE_CONVERTED_HOOKS: list[Callable[[Session, QuoteLine, SalesOrderLine], None]] = []
+
+
 def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOrder:
     """견적 → 수주 원클릭 전환 (13.3 ①). selections = {견적 줄 id: 수량 구간 id}.
     사양·합판 구성·디자인·단가를 승계하고 구성품 속지를 붙인다."""
@@ -684,7 +771,7 @@ def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOr
         tier = next((t for t in ln.tiers if t.id == tier_id), None)
         if tier is None:
             raise BusinessError(f"{ln.item.code}의 수량 구간을 찾을 수 없어요.")
-        add_order_line(
+        top = add_order_line(
             db,
             order,
             {
@@ -697,6 +784,8 @@ def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOr
                 "quote_tier_id": tier.id,
             },
         )
+        for hook in QUOTE_LINE_CONVERTED_HOOKS:  # 디자인 검토 이어 붙이기 (3.5)
+            hook(db, ln, top)
     q.status = "won"
     audit.record(db, "convert", "quote", q.id, summary=f"{q.code} → {order.code}")
     return order

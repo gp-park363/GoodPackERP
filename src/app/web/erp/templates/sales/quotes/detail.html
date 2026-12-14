@@ -57,6 +57,7 @@
     {% if ln.print_basis %}<span>도수 {{ basis_label[ln.print_basis] }}</span>{% endif %}
     {% if ln.layout_basis %}<span>합판 {{ basis_label[ln.layout_basis] }}</span>{% endif %}
   </p>
+  {% with rv=reviews.get(ln.id), target="quote_line", line_id=ln.id, can_request=can_review_request %}{% include "sales/_review.html" %}{% endwith %}
   {% if stale[ln.id] %}
   <div class="notice notice-warn row gap-8 between">다시 산출해 주세요: {{ stale[ln.id] | join(", ") }}
     {% if editable %}<button class="btn btn-primary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/refresh" hx-target="#quote-body">다시 산출</button>{% endif %}

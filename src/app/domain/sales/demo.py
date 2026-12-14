@@ -99,12 +99,15 @@ def seed_sales_demo(db: Session) -> list[str]:
     tier = next(t for t in line.tiers if t.qty == 1900)
     log.append(f"견적 {q.code}: 1,900개 단가 {tier.unit_price:,.0f}원")
 
-    # ---- 수주: 견적 1,900개 구간으로 전환 → 속지 3,800 자동 추가. 속지 디자인 미컨펌 → 확정 불가
+    # ---- 수주: 견적 1,900개 구간 전환 → 속지 3,800 자동 추가. 속지 미컨펌 → 생산 확정 대기
     order = svc.quote_to_order(db, q, {line.id: tier.id})
     order.due_date = due
     order.customer_po = "PO-DEMO-0001"
     for ln in order.lines:
         ln.due_date = due
-    log.append(f"수주 {order.code}: 박스 1,900 + 속지 3,800 (속지 디자인 컨펌 대기라 확정 불가)")
+    log.append(
+        f"수주 {order.code}: 박스 1,900 + 속지 3,800 "
+        "(속지 디자인 컨펌 대기: 1차 확정은 되고 생산 확정은 컨펌 뒤)"
+    )
     db.flush()
     return log

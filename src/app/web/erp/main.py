@@ -16,6 +16,7 @@ from app.web.erp.routers import (
     quotes,
     release,
     requests,
+    reviews,
     shipping,
 )
 from app.web.erp.templating import templates
@@ -35,6 +36,7 @@ app.include_router(requests.router)
 app.include_router(designs.router)
 app.include_router(orders.router)
 app.include_router(release.router)
+app.include_router(reviews.router)
 app.include_router(jobs.router)
 app.include_router(planning.router)
 app.include_router(purchase.router)

@@ -16,7 +16,7 @@ from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Customer, Layout
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
-from app.domain.sales import rules
+from app.domain.sales import review, rules
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, Quote, QuoteLine
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
@@ -226,6 +226,9 @@ def _detail(
             "requests": req_svc.requests_of_quote(db, q.id),
             "line_request": {ln.id: req_svc.active_request_of(db, ln.item_id) for ln in q.lines},
             "can_request": auth.can(perm.REQUEST_EDIT) and q.status in ("draft", "sent"),
+            # 디자인 검토 (변경 검토 3.5): 견적 제출을 막지 않는다
+            "reviews": {ln.id: review.latest(db, quote_line=ln) for ln in q.lines},
+            "can_review_request": auth.can(perm.QUOTE_EDIT) and q.status in ("draft", "sent"),
             # 견적 연동 (v1.4 3.12): 산출 기준, 다시 산출 경고, 견적 차수
             "basis_label": svc.BASIS_LABEL,
             "stale": {

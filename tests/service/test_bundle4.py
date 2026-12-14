@@ -1,0 +1,199 @@
+"""완제품 기준정보 변경 4번 묶음 (변경 검토 3.4~3.8)."""
+
+from collections.abc import Callable, Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import app.core.models
+from app.core.auth.models import AppUser
+from app.core.auth.service import create_user
+from app.core.context import Actor, acting_as
+from app.core.db import get_db
+from app.core.errors import BusinessError
+from app.core.notify import Notification
+from app.domain.masterdata.demo import seed_demo
+from app.domain.masterdata.models import Item, Partner, RoutingLine
+from app.domain.sales import review
+from app.domain.sales import service as sales
+from app.domain.sales.demo import seed_sales_demo
+from app.domain.sales.models import QuoteLine, SalesOrder, SalesOrderLine
+from app.web.erp.main import app
+from tests.service.test_auth import csrf_of, login
+
+pytestmark = pytest.mark.db
+
+BOX, INSERT = "F001050002300", "I001050005100"
+
+
+@pytest.fixture
+def demo(db: Session) -> Session:
+    assert seed_demo(db)
+    assert seed_sales_demo(db)
+    return db
+
+
+@pytest.fixture
+def as_role(make_user: Callable[..., AppUser], db: Session) -> Iterator[Callable[..., TestClient]]:
+    """역할을 준 사용자로 로그인한 화면 (요청은 테스트 세션의 savepoint 안에서)."""
+
+    def override() -> Iterator[Session]:
+        sp = db.begin_nested()
+        try:
+            yield db
+            if sp.is_active:
+                sp.commit()
+        except Exception:
+            if sp.is_active:
+                sp.rollback()
+            raise
+
+    def make(*roles: str) -> TestClient:
+        c = TestClient(app)
+        app.dependency_overrides.pop(get_db, None)
+        login(c, make_user(roles=roles))
+        c.headers["X-CSRF-Token"] = csrf_of(c.get("/").text)
+        app.dependency_overrides[get_db] = override
+        return c
+
+    yield make
+    app.dependency_overrides.pop(get_db, None)
+
+
+def _item(db: Session, code: str) -> Item:
+    it = db.scalar(select(Item).where(Item.code == code))
+    assert it is not None
+    return it
+
+
+def _outsourcable_line(db: Session, item: Item) -> RoutingLine:
+    ln = next(
+        ln
+        for ln in db.scalars(
+            select(RoutingLine).where(RoutingLine.item_id == item.id).order_by(RoutingLine.seq)
+        )
+        if ln.process.outsourcable and ln.process.inhouse_capable
+    )
+    return ln
+
+
+def _outsourcer(db: Session) -> Partner:
+    p = db.scalar(select(Partner).where(Partner.kind.in_(("outsource", "both"))))
+    assert p is not None
+    return p
+
+
+# ---------------------------------------------------------------- 3.4 제품 공정 정보
+
+
+def test_production_adjusts_routing_and_sales_is_told(demo: Session) -> None:
+    rep = create_user(demo, "rt-sales", "영업", "test-password-1", roles=("sales",))
+    box = _item(demo, BOX)
+    ln = _outsourcable_line(demo, box)
+    was_out = ln.is_outsourced
+    partner = _outsourcer(demo)
+    values = {"is_outsourced": not was_out, "partner_id": partner.id if not was_out else None}
+    body = sales.adjust_routing(demo, ln, values)
+    assert ln.is_outsourced is (not was_out)
+    assert "→" in body and "다음 오더부터" in body
+    note = demo.scalar(
+        select(Notification).where(
+            Notification.kind == "routing.adjusted", Notification.recipient_user_id == rep.id
+        )
+    )
+    assert note is not None and box.code in note.title
+    with pytest.raises(BusinessError, match="사내/외주·외주처·세부 공정·순서만"):
+        sales.adjust_routing(demo, ln, {"loss_rate": 0})
+    assert sales.adjust_routing(demo, ln, {"seq": ln.seq}) == ""  # 바뀐 것 없으면 알리지 않는다
+
+
+def test_routing_screen_by_role(
+    make_user: Callable[..., AppUser], demo: Session, as_role: Callable[..., TestClient]
+) -> None:
+    """make_user를 먼저 받아야 테스트 세션이 먼저 되돌려진 뒤 사용자를 지운다."""
+    box = _item(demo, BOX)
+    ln = _outsourcable_line(demo, box)
+    planner = as_role("planning")
+    page = planner.get(f"/masterdata/items/{box.id}?tab=routing").text
+    assert "다음 오더부터 적용되고 영업에 알려요" in page and "이 줄을 지울까요?" not in page
+    assert planner.post(f"/masterdata/items/{box.id}/routing/{ln.id}/delete").status_code == 403
+    old = ln.seq
+    r = planner.post(f"/masterdata/items/{box.id}/routing/{ln.id}", data={"seq": str(old + 1)})
+    demo.refresh(ln)
+    assert r.status_code == 200 and ln.seq == old + 1  # 순서는 생산이 바꿀 수 있다
+    seller = as_role("sales")
+    assert "이 줄을 지울까요?" in seller.get(f"/masterdata/items/{box.id}?tab=routing").text
+
+
+# ---------------------------------------------------------------- 3.5 디자인 검토
+
+
+def _order_line(db: Session) -> SalesOrderLine:
+    ln = db.scalar(select(SalesOrderLine).where(SalesOrderLine.demand_kind == "order").limit(1))
+    assert ln is not None
+    return ln
+
+
+def test_design_review_request_answer_and_tags(demo: Session) -> None:
+    designer = create_user(demo, "rv-design", "디자인", "test-password-1", roles=("design",))
+    rep = create_user(demo, "rv-sales", "영업", "test-password-1", roles=("sales",))
+    ol = _order_line(demo)
+    with acting_as(Actor(user_id=rep.id, label="rv-sales")):
+        rv = review.request(demo, order_line=ol, text="별색 2도 되는지", reply_by=None)
+    assert rv.quote_line_id is not None  # 견적에서 온 라인이면 견적 라인도 이어 둔다
+    assert review.tag(review.latest(demo, order_line=ol)) == "review"
+    assert demo.scalar(
+        select(Notification).where(
+            Notification.kind == "design.review", Notification.recipient_user_id == designer.id
+        )
+    )
+    with pytest.raises(BusinessError, match="이미 검토 중"):
+        review.request(demo, order_line=ol, text="다시")
+    with pytest.raises(BusinessError, match="의견"):
+        review.answer(demo, rv, "no", None)
+    review.answer(demo, rv, "conditional", "별색 1도로 줄이면 가능")
+    assert review.tag(rv) == "review_cond" and rv.status == "answered"
+    assert demo.scalar(
+        select(Notification).where(
+            Notification.kind == "design.review_answered", Notification.recipient_user_id == rep.id
+        )
+    )
+    # 견적 라인에서도 같은 검토가 보인다 (견적 → 수주로 이어짐)
+    ql = demo.get(QuoteLine, rv.quote_line_id)
+    assert ql is not None and review.latest(demo, quote_line=ql) is rv
+    assert review.carry_to_order in sales.QUOTE_LINE_CONVERTED_HOOKS
+    # 검토 중이어도 1차 확정은 막지 않는다
+    o = demo.get(SalesOrder, ol.order_id)
+    assert o is not None
+    review.request(demo, order_line=ol, text="다시 확인")
+    sales.confirm_order(demo, o)
+    assert o.status == "confirmed"
+
+
+def test_design_review_screens(
+    make_user: Callable[..., AppUser], demo: Session, as_role: Callable[..., TestClient]
+) -> None:
+    ol = _order_line(demo)
+    seller = as_role("sales")
+    r = seller.post(
+        "/sales/design-reviews/request",
+        data={"order_line": str(ol.id), "text": "박 후가공 되는지"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert "디자인 검토 중" in seller.get(f"/sales/orders/{ol.order_id}").text
+    rv = review.latest(demo, order_line=ol)
+    assert rv is not None
+    assert (
+        seller.post(f"/sales/design-reviews/{rv.id}/answer", data={"result": "ok"}).status_code
+        == 403
+    )
+    designer = as_role("design")
+    page = designer.get("/sales/design-reviews").text
+    assert "박 후가공 되는지" in page and "회신</button>" in page
+    r = designer.post(
+        f"/sales/design-reviews/{rv.id}/answer", data={"result": "ok"}, follow_redirects=False
+    )
+    assert r.status_code == 303 and rv.result == "ok"
