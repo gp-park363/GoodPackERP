@@ -18,7 +18,7 @@
         <td>{{ sh.customer.name }}</td>
         <td class="text-code">{{ orders[sh.order_id].code if sh.order_id in orders else "" }}</td>
         <td>{% for sl in sh.lines %}{{ sl.item.name }} {{ sl.qty | int | num }}EA{{ ", " if not loop.last }}{% endfor %}</td>
-        {% if can_price %}<td class="num">{{ sh.lines | sum(attribute="amount") | int | num }}</td>{% endif %}
+        {% if can_price %}<td class="num">{{ sh.supply | int | num }}</td>{% endif %}
         <td><span class="chip chip-{{ {'draft': 'blue', 'confirmed': 'green', 'cancelled': 'grey'}[sh.status] }}">{{ STATUS[sh.status] }}</span></td>
       </tr>
     {% endfor %}

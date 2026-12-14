@@ -47,7 +47,7 @@ from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, JobItem, PrepTask, WorkOrder
 from app.domain.sales import service as sales
 from app.domain.sales.models import DesignRequest, QuoteTier, SalesOrder, SalesOrderLine
-from app.domain.shipping.models import Shipment, ShipmentLine, ShipmentPick
+from app.domain.shipping.models import Shipment, ShipmentCharge, ShipmentLine, ShipmentPick
 
 ZERO = Decimal(0)
 ELEMENTS = {
@@ -606,7 +606,20 @@ def revenue(db: Session, month: str) -> Decimal:
             Shipment.ship_date < end,
         )
     )
-    return (shipped or ZERO) + sum((r.amount for r in billed_charges(db, month)), ZERO)
+    extra = db.scalar(  # 거래명세표의 품목 없는 줄 (개발비·고객 청구, 변경 검토 3.8)
+        select(func.sum(ShipmentCharge.amount))
+        .join(Shipment, ShipmentCharge.shipment_id == Shipment.id)
+        .where(
+            Shipment.status == "confirmed",
+            Shipment.ship_date >= start,
+            Shipment.ship_date < end,
+        )
+    )
+    return (
+        (shipped or ZERO)
+        + (extra or ZERO)
+        + sum((r.amount for r in billed_charges(db, month)), ZERO)
+    )
 
 
 def close_blockers(db: Session, mc: MonthClose, step: str) -> list[str]:
@@ -928,6 +941,24 @@ def pnl(db: Session, month: str | None, by: str) -> list[PnlRow]:
         r.revenue += sl.amount
         r.cost += sl.cost_amount or ZERO
         r.qty += sl.qty
+    stmt = (
+        select(ShipmentCharge, Shipment)
+        .join(Shipment, ShipmentCharge.shipment_id == Shipment.id)
+        .where(Shipment.status == "confirmed")
+    )
+    if month:
+        start, end = _span(month)
+        stmt = stmt.where(Shipment.ship_date >= start, Shipment.ship_date < end)
+    for ch, sh in db.execute(stmt).all():  # 개발비·고객 청구: 매출만 (원가 없음)
+        order = db.get(SalesOrder, sh.order_id)
+        assert order is not None
+        if by == "customer":
+            key, label = str(sh.customer_id), sh.customer.name
+        elif by == "group":
+            key = label = "거래명세표 청구 항목"
+        else:
+            key, label = order.code, f"{order.code} · {sh.customer.name}"
+        rows.setdefault(key, PnlRow(key, label)).revenue += ch.amount
     for c in billed_charges(db, month):  # 준비 비용 청구: 매출 = 청구 금액, 원가 = 목형 제작비
         if by == "customer" and c.request is not None:
             key, label = str(c.request.customer_id), c.customer

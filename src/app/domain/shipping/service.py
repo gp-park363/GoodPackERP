@@ -23,8 +23,8 @@ from app.domain.masterdata.models import Item, Partner
 from app.domain.material.models import StockLot
 from app.domain.mes.models import LotMove, PieceLot
 from app.domain.production.models import Job
-from app.domain.sales.models import SalesOrder, SalesOrderLine
-from app.domain.shipping.models import Shipment, ShipmentLine, ShipmentPick
+from app.domain.sales.models import ChangeCost, SalesOrder, SalesOrderLine
+from app.domain.shipping.models import Shipment, ShipmentCharge, ShipmentLine, ShipmentPick
 
 ZERO = Decimal(0)
 
@@ -175,16 +175,17 @@ def create_shipment(
         ol = lines.get(line_id)
         if ol is None or ol.demand_kind != "order":
             raise NotFoundError("수주 라인을 찾을 수 없어요.")
-        left = ol.qty - shipped_qty(db, ol.id, with_draft=True)
-        if qty > left:
-            raise BusinessError(f"{ol.item.name}: 남은 수량 {left:,.0f}EA보다 많아요.")
+        # 수주 수량을 넘는 몫은 무상으로 먼저 채운다. 영업이 확정 전에 고친다 (변경 검토 3.8)
+        left = max(ol.qty - shipped_qty(db, ol.id, with_draft=True), ZERO)
+        billed = min(qty, left)
         sl = ShipmentLine(
             seq=seq * 10,
             order_line_id=ol.id,
             item_id=ol.item_id,
-            qty=qty,
+            qty=billed,
+            free_qty=qty - billed,
             unit_price=ol.unit_price,
-            amount=costing.won(qty * ol.unit_price),
+            amount=costing.won(billed * ol.unit_price),
         )
         need = qty
         for lot, free in free_lots(db, ol.item_id, exclude=sh.id, partner_id=partner_id):
@@ -254,12 +255,102 @@ def confirm(db: Session, sh: Shipment, user_id: int | None) -> None:
             ol.status = "shipped"
     sh.status, sh.confirmed_at, sh.confirmed_by = "confirmed", clock.now(), user_id
     db.flush()
+    audit.record(db, "confirm", "shipment", sh.id, summary=f"{sh.code} 매출 {sh.supply:,.0f}원")
+
+
+# ============================================= 거래명세표: 무상 수량·품목 없는 줄 (변경 검토 3.8)
+
+
+def _draft(sh: Shipment) -> None:
+    if sh.status != "draft":
+        raise BusinessError("거래명세표 항목은 출하 확정 전에만 고칠 수 있어요.")
+
+
+def set_free(db: Session, sh: Shipment, line_id: int, free: Decimal) -> ShipmentLine:
+    """영업이 납품수량·무상을 나눈다. 나가는 수량(합)은 그대로, 금액 = 납품수량 × 단가."""
+    _draft(sh)
+    sl = next((x for x in sh.lines if x.id == line_id), None)
+    if sl is None:
+        raise NotFoundError("출하 라인을 찾을 수 없어요.")
+    total = sl.total_qty
+    if free < 0 or free > total:
+        raise BusinessError(f"무상 수량은 0 ~ {total:,.0f}EA 사이로 넣어 주세요.")
+    before = (sl.qty, sl.free_qty)
+    sl.qty, sl.free_qty = total - free, free
+    sl.amount = costing.won(sl.qty * sl.unit_price)
+    db.flush()
     audit.record(
         db,
-        "confirm",
+        "invoice_free",
         "shipment",
         sh.id,
-        summary=f"{sh.code} 매출 {sum((sl.amount for sl in sh.lines), ZERO):,.0f}원",
+        summary=f"{sh.code} {sl.item.name} 납품 {before[0]:,.0f} → {sl.qty:,.0f}EA, "
+        f"무상 {before[1]:,.0f} → {sl.free_qty:,.0f}EA",
+    )
+    return sl
+
+
+def unbilled_costs(db: Session, order_id: int) -> list[ChangeCost]:
+    """아직 거래명세표에 넣지 않은 고객 청구 변경 비용 (3.6)."""
+    return list(
+        db.scalars(
+            select(ChangeCost)
+            .outerjoin(ShipmentCharge, ShipmentCharge.change_cost_id == ChangeCost.id)
+            .where(
+                ChangeCost.order_id == order_id,
+                ChangeCost.kind == "charge",
+                ShipmentCharge.id.is_(None),
+            )
+            .order_by(ChangeCost.id)
+        )
+    )
+
+
+def add_charge(
+    db: Session,
+    sh: Shipment,
+    description: str,
+    amount: Decimal,
+    *,
+    change_cost: ChangeCost | None = None,
+) -> ShipmentCharge:
+    """품목 없는 줄: 개발비, 또는 고객 청구로 정한 변경 비용."""
+    _draft(sh)
+    if change_cost is not None:
+        if change_cost.order_id != sh.order_id or change_cost.kind != "charge":
+            raise BusinessError("이 수주의 고객 청구 비용이 아니에요.")
+        if change_cost not in unbilled_costs(db, sh.order_id):
+            raise BusinessError("이미 거래명세표에 넣은 비용이에요.")
+        description = description or f"변경 비용 {change_cost.note or ''}".strip()
+        amount = amount or change_cost.amount
+    description = (description or "").strip()
+    if not description:
+        raise BusinessError("항목 이름을 넣어 주세요. 예: 개발비")
+    if amount <= 0:
+        raise BusinessError("금액은 0보다 커야 해요.")
+    c = ShipmentCharge(
+        seq=(max((x.seq for x in sh.charges), default=0) + 10),
+        description=description,
+        amount=costing.won(amount),
+        change_cost_id=change_cost.id if change_cost else None,
+    )
+    sh.charges.append(c)
+    db.flush()
+    audit.record(
+        db, "invoice_charge", "shipment", sh.id, summary=f"{sh.code} {description} {amount:,.0f}원"
+    )
+    return c
+
+
+def remove_charge(db: Session, sh: Shipment, charge_id: int) -> None:
+    _draft(sh)
+    c = next((x for x in sh.charges if x.id == charge_id), None)
+    if c is None:
+        raise NotFoundError("항목을 찾을 수 없어요.")
+    sh.charges.remove(c)
+    db.flush()
+    audit.record(
+        db, "invoice_charge_del", "shipment", sh.id, summary=f"{sh.code} {c.description} 삭제"
     )
 
 

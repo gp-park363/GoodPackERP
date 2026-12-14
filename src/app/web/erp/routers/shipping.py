@@ -20,7 +20,8 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.material.models import StockLot
 from app.domain.mes.models import PieceLot
-from app.domain.sales.models import SalesOrder
+from app.domain.sales import permissions as sales_perm
+from app.domain.sales.models import ChangeCost, SalesOrder
 from app.domain.shipping import permissions as perm
 from app.domain.shipping import service as shipping
 from app.domain.shipping.models import Shipment
@@ -158,8 +159,57 @@ def detail(
             "STATUS": STATUS,
             "can_edit": auth.can(perm.EDIT),
             "can_price": auth.can(DATA_PRICE),
+            "can_bill": auth.can(sales_perm.INVOICE_EDIT) and sh.status == "draft",
+            "unbilled": shipping.unbilled_costs(db, sh.order_id) if sh.status == "draft" else [],
         },
     )
+
+
+@router.post("/shipping/shipments/{shipment_id}/free")
+def set_free(
+    shipment_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """거래명세표 납품수량·무상 나누기 (영업, 변경 검토 3.8)."""
+    require_perm(auth, sales_perm.INVOICE_EDIT)
+    sh = _shipment(db, shipment_id)
+    shipping.set_free(db, sh, int(str(data.get("line_id") or 0)), _dec(data.get("free_qty")))
+    return flash_redirect(f"/shipping/shipments/{shipment_id}", "saved")
+
+
+@router.post("/shipping/shipments/{shipment_id}/charges")
+def add_charge(
+    shipment_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """품목 없는 줄: 개발비 등, 또는 고객 청구 변경 비용 (change_cost_id)."""
+    require_perm(auth, sales_perm.INVOICE_EDIT)
+    sh = _shipment(db, shipment_id)
+    cost = None
+    if data.get("change_cost_id"):
+        cost = db.get(ChangeCost, int(str(data["change_cost_id"])))
+        if cost is None:
+            raise NotFoundError("변경 비용을 찾을 수 없어요.")
+    raw = str(data.get("amount") or "").replace(",", "").strip()
+    try:
+        amount = Decimal(raw) if raw else Decimal(0)
+    except InvalidOperation:
+        raise BusinessError("금액은 숫자로 넣어 주세요.") from None
+    shipping.add_charge(db, sh, str(data.get("description") or ""), amount, change_cost=cost)
+    return flash_redirect(f"/shipping/shipments/{shipment_id}", "saved")
+
+
+@router.post("/shipping/shipments/{shipment_id}/charges/{charge_id}/delete")
+def remove_charge(
+    shipment_id: int, charge_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, sales_perm.INVOICE_EDIT)
+    shipping.remove_charge(db, _shipment(db, shipment_id), charge_id)
+    return flash_redirect(f"/shipping/shipments/{shipment_id}", "saved")
 
 
 @router.post("/shipping/shipments/{shipment_id}/load")
@@ -228,7 +278,7 @@ def invoice(
     sh = _shipment(db, shipment_id)
     if sh.status != "confirmed":
         raise BusinessError("거래명세서는 출하 확정 뒤에 발행해요.")
-    supply = sum((sl.amount for sl in sh.lines), Decimal(0))
+    supply = sh.supply
     vat = (supply / 10).quantize(Decimal(1))
     return templates.TemplateResponse(
         request,

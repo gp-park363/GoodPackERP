@@ -279,3 +279,74 @@ def test_sheet_change_screens(
     assert r.status_code == 303 and ch.status == "done"
     assert "30,000" in seller.get(f"/sales/orders/{o.id}?tab=preorder").text
     assert "영업비" in seller.get("/sales/change-costs").text
+
+
+# ================================================================ 3.8 거래명세표
+
+
+@pytest.fixture
+def shippable(make_user: Callable[..., AppUser], db: Session) -> tuple[SalesOrderLine, D]:
+    """생산을 마친 수주 라인과 출하 가능 수량."""
+    from app.domain.costing.demo import finish_job
+    from app.domain.production.demo import seed_production_demo
+    from app.domain.production.models import Job
+    from app.domain.production.plan_demo import seed_planning_demo
+    from app.domain.shipping import service as shipping
+
+    assert seed_demo(db) and seed_sales_demo(db)
+    assert seed_production_demo(db) and seed_planning_demo(db)
+    job = db.scalar(select(Job))
+    assert job is not None
+    finish_job(db, job)
+    line = next(ln for ln in job.order.lines if ln.demand_kind == "order")
+    r = next(r for r in shipping.ready_lines(db) if r.line.id == line.id)
+    assert r.can_ship > 30
+    return line, r.can_ship
+
+
+def test_invoice_free_qty_and_charges(
+    shippable: tuple[SalesOrderLine, D], db: Session, as_role: Callable[..., TestClient]
+) -> None:
+    from app.domain.costing import period
+    from app.domain.costing import service as costing
+    from app.domain.shipping import service as shipping
+
+    line, qty = shippable
+    order = db.get(SalesOrder, line.order_id)
+    assert order is not None
+    # 수주 수량을 30 넘겨 보내면 넘는 몫은 무상으로 먼저 잡힌다
+    line.qty = qty - 30
+    sh = shipping.create_shipment(db, order, {line.id: qty})
+    sl = sh.lines[0]
+    assert (sl.qty, sl.free_qty) == (qty - 30, D(30))
+    assert sl.amount == costing.won((qty - 30) * line.unit_price)
+    assert sum(p.qty for p in sl.picks) == qty  # 재고는 납품 + 무상
+    # 영업이 나눔을 고친다: 합은 그대로
+    shipping.set_free(db, sh, sl.id, D(10))
+    assert (sl.qty, sl.free_qty) == (qty - 10, D(10))
+    with pytest.raises(BusinessError, match="무상 수량은"):
+        shipping.set_free(db, sh, sl.id, qty + 1)
+    # 개발비, 3.6 고객 청구 변경 비용을 항목으로
+    cost = sheet_change.add_cost(
+        db, order, sheet_change.CostInput(order.id, "charge", D(50000), "원지 재발주")
+    )
+    assert shipping.unbilled_costs(db, order.id) == [cost]
+    shipping.add_charge(db, sh, "개발비", D(300000))
+    shipping.add_charge(db, sh, "", D(0), change_cost=cost)
+    assert shipping.unbilled_costs(db, order.id) == []
+    with pytest.raises(BusinessError, match="이미"):
+        shipping.add_charge(db, sh, "", D(0), change_cost=cost)
+    assert sh.supply == sl.amount + 350000
+
+    page = as_role("sales").get(f"/shipping/shipments/{sh.id}").text
+    assert "거래명세표 추가 항목" in page and "나누기 저장" in page and "개발비" in page
+
+    shipping.load(db, sh)
+    shipping.confirm(db, sh, None)
+    with pytest.raises(BusinessError, match="출하 확정 전"):
+        shipping.add_charge(db, sh, "개발비", D(1))
+    month = period.month_of(clock.today())
+    assert costing.revenue(db, month) == sh.supply
+    assert sum(r.revenue for r in costing.pnl(db, month, "order")) == sh.supply
+    inv = as_role("shipping").get(f"/shipping/shipments/{sh.id}/invoice").text
+    assert "무상 (EA)" in inv and "개발비" in inv and "변경 비용 원지 재발주" in inv

@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">확정 수주의 판매 라인 중 아직 출하하지 않은 수량이에요. 완제품 재고가 있는 라인이 위에 와요. 수량을 넣고 출하 지시를 만들면 완제품 Lot을 먼저 만든 순으로 할당해요 (18장).</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">확정 수주의 판매 라인 중 아직 출하하지 않은 수량이에요. 완제품 재고가 있는 라인이 위에 와요. 수량을 넣고 출하 지시를 만들면 완제품 Lot을 먼저 만든 순으로 할당해요 (18장). 남은 수량보다 많이 넣으면 넘는 몫은 무상으로 잡히고, 영업이 출하 확정 전에 납품수량·무상을 고쳐요.</p>{% endblock %}
 {% block content %}
 {% for rows in groups %}{% set o = rows[0].order %}
 <section class="card">

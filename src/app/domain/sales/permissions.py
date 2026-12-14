@@ -21,3 +21,6 @@ DESIGN_REVIEW = define(
 )
 REQUEST_EDIT = define("sales.request.edit", "디자인 의뢰 작성·제출 (견적·제품에서)", G)
 REQUEST_ACCEPT = define("sales.request.accept", "디자인 의뢰 접수·보완 요청·사양 변경 확인", G)
+INVOICE_EDIT = define(
+    "sales.invoice.edit", "거래명세표 무상 수량·개발비 등 항목 (출하 확정 전, 변경 검토 3.8)", G
+)

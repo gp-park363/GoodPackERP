@@ -45,10 +45,22 @@ class Shipment(IdMixin, AuditMixin, VersionMixin, Base):
     lines: Mapped[list[ShipmentLine]] = relationship(
         lazy="selectin", cascade="all, delete-orphan", order_by="ShipmentLine.seq"
     )
+    charges: Mapped[list[ShipmentCharge]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", order_by="ShipmentCharge.seq"
+    )
+
+    @property
+    def supply(self) -> Decimal:
+        """공급가액 = 품목 줄 금액 + 품목 없는 줄(개발비·고객 청구) 금액."""
+        return sum((sl.amount for sl in self.lines), Decimal(0)) + sum(
+            (c.amount for c in self.charges), Decimal(0)
+        )
 
 
 class ShipmentLine(IdMixin, AuditMixin, Base):
-    """출하 라인 = 수주 라인 × 수량. 금액 = 수량 × 수주 단가."""
+    """출하 라인 = 수주 라인 × 수량. 금액 = 납품수량 × 수주 단가.
+
+    qty = 납품수량 (청구), free_qty = 무상 (변경 검토 3.8). 재고는 둘을 더해 뺀다."""
 
     __tablename__ = "shipment_line"
 
@@ -57,12 +69,32 @@ class ShipmentLine(IdMixin, AuditMixin, Base):
     order_line_id: Mapped[int] = mapped_column(ForeignKey("sales_order_line.id"), index=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
     qty: Mapped[Decimal] = mapped_column(QTY)
+    free_qty: Mapped[Decimal] = mapped_column(QTY, default=Decimal(0), server_default="0")
     unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     cost_amount: Mapped[Decimal | None] = mapped_column(MONEY)  # 매출 원가 (Lot 단가 × 수량)
 
     item: Mapped[Item] = relationship(lazy="joined")
     picks: Mapped[list[ShipmentPick]] = relationship(lazy="selectin", cascade="all, delete-orphan")
+
+    @property
+    def total_qty(self) -> Decimal:
+        return self.qty + self.free_qty
+
+
+class ShipmentCharge(IdMixin, AuditMixin, Base):
+    """거래명세표의 품목 없는 줄 (변경 검토 3.8): 개발비, 3.6 고객 청구 비용. 영업이 추가한다.
+    change_cost_id가 있으면 그 변경 비용을 청구한 줄 (한 번만)."""
+
+    __tablename__ = "shipment_charge"
+
+    shipment_id: Mapped[int] = mapped_column(ForeignKey("shipment.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    description: Mapped[str] = mapped_column(Text)
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    change_cost_id: Mapped[int | None] = mapped_column(
+        ForeignKey("change_cost.id"), unique=True, index=True
+    )
 
 
 class ShipmentPick(IdMixin, Base):
