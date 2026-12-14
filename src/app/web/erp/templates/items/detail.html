@@ -32,7 +32,7 @@
 {% endblock %}
 {% block page_tabs %}
 <nav class="tabs" hx-target="#tab" hx-push-url="true">
-  {% set tabs = [("basic", "기본 정보")] + ([("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("components", "구성품"), ("routing", "라우팅")] if has_product_tabs else []) + [("history", "변경 이력")] %}
+  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인 확정"), ("output", "출력실 데이터"), ("dies", "목형"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("components", "구성품"), ("routing", "라우팅")] if has_product_tabs else []) + [("history", "변경 이력")] %}
   {% for key, label in tabs %}
   <a class="tab{% if tab == key %} is-active{% endif %}" href="/masterdata/items/{{ item.id }}?tab={{ key }}"
     hx-get="/masterdata/items/{{ item.id }}?tab={{ key }}"
@@ -79,34 +79,27 @@
       {% if can_edit %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
     </form>
 
-    {% if has_product_tabs %}
-    <section class="card mt-24" id="output-data">
-      <h2 class="card-title">출력실 데이터</h2>
-      <p class="text-sub">디자인 버전·합판 구성마다 출력실이 넣은 값이에요. 여기서는 보기만 해요.</p>
-      {% if output and output.design %}
-      <dl class="kv">
-        <div><dt>디자인</dt><dd><a href="/sales/designs/{{ output.design.id }}">{{ output.design.code }}</a></dd></div>
-        <div><dt>교정지 번호</dt><dd>{{ output.design.proof_no or "—" }}</dd></div>
-        <div><dt>별색 데이터</dt><dd>{{ output.design.spot_data or "—" }}</dd></div>
-        <div><dt>CIP (기준 합판 구성)</dt><dd>{{ output.cip.data if output.cip and output.cip.data else "—" }}{% if output.other_layouts %} <span class="text-sub">· 다른 판 {{ output.other_layouts }}개</span>{% endif %}</dd></div>
-      </dl>
-      {% else %}<p class="text-sub">컨펌된 디자인이 아직 없어요.</p>{% endif %}
-    </section>
-
-    <section class="card mt-24" id="item-dies">
-      <h2 class="card-title">목형</h2>
-      {% if dies %}
-      <table class="table">
-        <thead><tr><th>목형 ID</th><th>관리번호</th><th>보관 위치</th><th>외주관리번호</th><th>상태</th></tr></thead>
-        <tbody>{% for d in dies %}<tr>
-          <td><a href="/masterdata/assets/{{ d.id }}">{{ d.code }}</a></td>
-          <td>{{ d.mgmt_no or "—" }}</td>
-          <td>{{ die_locations.get(d.location_id, "—") }}</td>
-          <td>{{ d.outsource_no or "—" }}</td>
-          <td>{{ {"active": "사용", "repair": "수리"}.get(d.status, d.status) }}</td>
-        </tr>{% endfor %}</tbody>
-      </table>
-      {% else %}<p class="text-sub">이 품목이 들어간 합판 구성에 연결된 목형이 없어요.</p>{% endif %}
+  {% elif tab == "design" and has_product_tabs %}
+    <section class="card" id="blank-spec">
+      <div class="between">
+        <h2 class="card-title">칼사이즈</h2>
+        {% if item.blank_confirmed_at %}<span class="chip chip-green">디자인부 확정 {{ item.blank_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">확정 전</span>{% endif %}
+      </div>
+      <p class="text-sub">영업·목형실이 넣은 칼사이즈를 디자인부가 확정해요. 확정 뒤 칼사이즈를 바꾸면 다시 확정 전이 돼요.
+        지금 {{ item.blank_length or "—" }} × {{ item.blank_width or "—" }} mm</p>
+      {% if can_print_confirm %}
+      <form class="form mt-16" method="post" action="/masterdata/items/{{ item.id }}/blank-confirm">
+        <div class="form-grid">
+          {% for f in ("blank_length", "blank_width") %}
+          <div class="field"><label class="field-label" for="bc-{{ f }}">{{ blank_labels[f] }}(mm)</label>
+            <input id="bc-{{ f }}" class="input" name="{{ f }}" type="number" min="1" value="{{ (item|attr(f)) if (item|attr(f)) is not none else '' }}"></div>
+          {% endfor %}
+          <div class="field field-wide"><label class="field-label" for="bc-reason">사유 (바꿔서 확정할 때)</label>
+            <input id="bc-reason" class="input" name="reason" placeholder="예: 접착날개 5mm 추가"></div>
+        </div>
+        <div><button class="btn btn-primary" type="submit">칼사이즈 확정</button></div>
+      </form>
+      {% endif %}
     </section>
 
     <section class="card mt-24" id="print-spec">
@@ -134,7 +127,37 @@
       </form>
       {% endif %}
     </section>
-    {% endif %}
+
+  {% elif tab == "output" and has_product_tabs %}
+    <section class="card" id="output-data">
+      <h2 class="card-title">출력실 데이터</h2>
+      <p class="text-sub">디자인 버전·합판 구성마다 출력실이 넣은 값이에요. 여기서는 보기만 해요.</p>
+      {% if output and output.design %}
+      <dl class="kv">
+        <div><dt>디자인</dt><dd><a href="/sales/designs/{{ output.design.id }}">{{ output.design.code }}</a></dd></div>
+        <div><dt>교정지 번호</dt><dd>{{ output.design.proof_no or "—" }}</dd></div>
+        <div><dt>별색 데이터</dt><dd>{{ output.design.spot_data or "—" }}</dd></div>
+        <div><dt>CIP (기준 합판 구성)</dt><dd>{{ output.cip.data if output.cip and output.cip.data else "—" }}{% if output.other_layouts %} <span class="text-sub">· 다른 판 {{ output.other_layouts }}개</span>{% endif %}</dd></div>
+      </dl>
+      {% else %}<p class="text-sub">컨펌된 디자인이 아직 없어요.</p>{% endif %}
+    </section>
+
+  {% elif tab == "dies" and has_product_tabs %}
+    <section class="card" id="item-dies">
+      <h2 class="card-title">목형</h2>
+      {% if dies %}
+      <table class="table">
+        <thead><tr><th>목형 ID</th><th>관리번호</th><th>보관 위치</th><th>외주관리번호</th><th>상태</th></tr></thead>
+        <tbody>{% for d in dies %}<tr>
+          <td><a href="/masterdata/assets/{{ d.id }}">{{ d.code }}</a></td>
+          <td>{{ d.mgmt_no or "—" }}</td>
+          <td>{{ die_locations.get(d.location_id, "—") }}</td>
+          <td>{{ d.outsource_no or "—" }}</td>
+          <td>{{ {"active": "사용", "repair": "수리"}.get(d.status, d.status) }}</td>
+        </tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<p class="text-sub">이 품목이 들어간 합판 구성에 연결된 목형이 없어요.</p>{% endif %}
+    </section>
 
   {% elif tab == "components" %}
     <p class="text-sub">한 단계 구성품이에요. 속지·인서트(구성품)와 패드 등 부속품만 넣어요. 개수는 상위 1EA당이에요.

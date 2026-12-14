@@ -47,6 +47,7 @@ FLASH_MESSAGES = {
     "saved": "저장했어요",
     "confirmed": "확인했어요",
     "print_confirmed": "인쇄 사양을 확정했어요",
+    "blank_confirmed": "칼사이즈를 확정했어요",
     "revised": "새 리비전을 만들었어요",
     "activated": "다시 사용해요",
     "deactivated": "사용 안 함으로 바꿨어요",

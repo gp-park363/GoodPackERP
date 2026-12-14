@@ -1,4 +1,5 @@
-{# 품목 입력 칸 (묶음별). 완제품은 원지만 고를 때만 싸바리를 고를 수 있다 (12/14) #}
+{# 품목 입력 칸 (묶음별). 완제품은 원지만 고를 때만 싸바리를 고를 수 있다 (12/14).
+   칼사이즈·인쇄 정보 묶음 제목에 디자인부 확정 여부 (상세 화면) #}
 {% from "masters/_macros.html" import field_input %}
 <div x-data="{ sync() {
     const p = $el.querySelector('[name=paper_item_id]'), b = $el.querySelector('[name=board_item_id]'), s = $el.querySelector('[name=sabari]');
@@ -7,9 +8,23 @@
     s.disabled = !ok; if (!ok) s.checked = false;
   } }" x-init="sync()" @input="sync()" @change="sync()">
 {% for title, gfields in groups %}
-  {% if title %}<h3 class="form-group-title">{{ title }}</h3>{% endif %}
+  <div class="form-group">
+  {% if title %}
+  <div class="form-group-head">
+    <h3 class="form-group-title">{{ title }}</h3>
+    {% if group_notes and group_notes.get(title) %}<span class="text-sub">{{ group_notes[title] }}</span>{% endif %}
+    {% if item is defined and item %}
+      {% set confirmed = item.blank_confirmed_at if title == "칼사이즈" else item.print_confirmed_at if title == "인쇄 정보" else none %}
+      {% if title in ("칼사이즈", "인쇄 정보") %}
+        {% if confirmed %}<a class="chip chip-green" href="/masterdata/items/{{ item.id }}?tab=design">디자인 확정</a>
+        {% else %}<a class="chip chip-orange" href="/masterdata/items/{{ item.id }}?tab=design">디자인 확정 전</a>{% endif %}
+      {% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
   <div class="form-grid">
     {% for f in gfields %}{{ field_input(f, values, errors, options, readonly=readonly, labels=labels) }}{% endfor %}
+  </div>
   </div>
 {% endfor %}
 </div>

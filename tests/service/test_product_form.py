@@ -127,3 +127,32 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
     detail = ok(client, f"/masterdata/items/{box.id}")
     assert f'name="paper_item_id" value="{PAPER}"' in detail
     assert f'name="board_item_id" value="{BOARD}"' in detail
+
+
+def test_tabs_and_blank_confirm(
+    client: TestClient,  # noqa: F811
+    db: Session,
+) -> None:
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    assert box is not None
+    basic = ok(client, f"/masterdata/items/{box.id}")
+    # 출력실 데이터·목형·인쇄 사양은 기본 정보가 아니라 각 탭에
+    assert 'id="output-data"' not in basic and 'id="print-spec"' not in basic
+    assert "원지만 → 원지" in basic  # 품목 묶음 제목 옆 설명
+    assert basic.count("디자인 확정 전") == 2  # 칼사이즈·인쇄 정보 묶음
+    assert 'id="output-data"' in ok(client, f"/masterdata/items/{box.id}?tab=output")
+    assert 'id="item-dies"' in ok(client, f"/masterdata/items/{box.id}?tab=dies")
+    design = ok(client, f"/masterdata/items/{box.id}?tab=design")
+    assert 'id="blank-spec"' in design and 'id="print-spec"' in design
+
+    # 디자인부 칼사이즈 확정: 바꾸면 사유 필요, 확정 뒤 칼사이즈가 바뀌면 다시 확정 전
+    with pytest.raises(BusinessError, match="사유"):
+        md.confirm_blank(db, box, {"blank_length": 999, "blank_width": box.blank_width})
+    md.confirm_blank(db, box, {})
+    assert box.blank_confirmed_at is not None
+    assert ok(client, f"/masterdata/items/{box.id}").count("디자인 확정 전") == 1
+    rev = box.spec_rev
+    md.confirm_blank(db, box, {"blank_length": 510}, reason="접착날개")
+    assert box.blank_length == 510 and box.spec_rev == rev + 1
+    md.update_item(db, box, {"blank_width": (box.blank_width or 0) + 1}, allow_duplicate=True)
+    assert box.blank_confirmed_at is None

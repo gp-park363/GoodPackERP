@@ -233,6 +233,8 @@ ITEM_FIELDS = {
         "updated_by",
         "row_version",
         "spec_rev",
+        "blank_confirmed_at",
+        "blank_confirmed_by",
     }
 }
 # 화면의 원지·원단 선택 (12/14): 저장 칸이 아니고 _apply_materials가 저장 칸으로 바꾼다
@@ -431,6 +433,10 @@ def update_item(
         # 확정 뒤 인쇄 칸이 바뀌면 다시 요청값 (디자인부가 다시 확정)
         item.print_confirmed_at = item.print_confirmed_by = None
         item.print_requested = item.print_confirm_reason = None
+    if item.blank_confirmed_at and any(
+        spec_before.get(f) != getattr(item, f) for f in rules.BLANK_FIELDS
+    ):
+        item.blank_confirmed_at = item.blank_confirmed_by = None  # 다시 확정 전
     refresh_completeness(db, item)
     audit.record(
         db, "update", "item", item.id, before=before, after=snapshot(item), summary=item.code
@@ -478,6 +484,37 @@ def confirm_print(
         item.id,
         summary=f"{item.code} 인쇄 사양 확정"
         + (f" (요청값과 다름: {', '.join(changed)} · {reason})" if changed else ""),
+    )
+    return item
+
+
+def confirm_blank(
+    db: Session, item: Item, values: dict[str, Any] | None = None, reason: str | None = None
+) -> Item:
+    """디자인부가 칼사이즈(장·폭)를 확정한다 (12/14).
+
+    바꿔서 확정하면 사유를 남기고 사양 차수가 오른다."""
+    if item.category not in rules.SPEC_CATEGORIES:
+        raise BusinessError("완제품·구성품만 칼사이즈를 확정해요.")
+    current = {f: getattr(item, f) for f in rules.BLANK_FIELDS}
+    changed = {f: v for f, v in (values or {}).items() if f in current and v != current[f]}
+    merged = current | changed
+    if not all(merged.values()):
+        raise BusinessError("칼사이즈 장·폭을 넣은 뒤 확정해 주세요.")
+    reason = (reason or "").strip() or None
+    if changed and not reason:
+        raise BusinessError("칼사이즈를 바꿔서 확정하면 사유를 넣어 주세요.")
+    if changed:
+        update_item(db, item, changed, allow_duplicate=True, reason=reason, reason_kind="design")
+    item.blank_confirmed_at = clock.now()
+    item.blank_confirmed_by = current_actor().user_id
+    audit.record(
+        db,
+        "blank_confirm",
+        "item",
+        item.id,
+        summary=f"{item.code} 칼사이즈 확정 {item.blank_length}×{item.blank_width}"
+        + (f" (변경: {reason})" if changed else ""),
     )
     return item
 

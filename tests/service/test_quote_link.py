@@ -105,7 +105,7 @@ def test_quote_versions_and_compare(demo: Session) -> None:
 def test_web_print_confirm_and_quote(client: TestClient, db: Session) -> None:  # noqa: F811
     assert seed_sales_demo(db)
     box = _box(db)
-    page = ok(client, f"/masterdata/items/{box.id}")
+    page = ok(client, f"/masterdata/items/{box.id}?tab=design")  # 디자인 확정 탭 (12/14)
     assert "인쇄 사양 확정" in page and "요청값 (디자인부 확정 전)" in page
     q, ln = _quote(db)
     front = box.front_colors or 0
@@ -120,7 +120,7 @@ def test_web_print_confirm_and_quote(client: TestClient, db: Session) -> None:  
         follow_redirects=False,
     )
     assert r.status_code == 303 and box.print_confirmed_at is not None
-    assert "요청값과 다르게 확정했어요" in ok(client, f"/masterdata/items/{box.id}")
+    assert "요청값과 다르게 확정했어요" in ok(client, f"/masterdata/items/{box.id}?tab=design")
 
     qp = ok(client, f"/sales/quotes/{q.id}")
     assert "다시 산출해 주세요" in qp and f"/lines/{ln.id}/refresh" in qp
