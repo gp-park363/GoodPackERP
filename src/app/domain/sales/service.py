@@ -331,7 +331,7 @@ def update_quote(db: Session, q: Quote, values: dict[str, Any]) -> Quote:
 def add_quote_line(
     db: Session, q: Quote, item_id: int, layout_id: int | None = None, tiers: str | None = None
 ) -> QuoteLine:
-    """품목을 넣으면 기준 합판 구성·UP·배부 비율·시트 단가·판 수를 채운다 (나중에 고칠 수 있다)."""
+    """품목을 넣으면 기준 합판 구성·조·배부 비율·시트 단가·판 수를 채운다 (나중에 고칠 수 있다)."""
     _quote_editable(q)
     item = _product(db, item_id, q.customer_id)
     lay = (
@@ -457,7 +457,7 @@ def update_quote_line(
         if values.get("plate_price") is None:
             line.plate_price = plate_unit_price(db, pt)
     if line.up <= 0:
-        raise BusinessError("UP은 1 이상이어야 해요.")
+        raise BusinessError("조는 1 이상이어야 해요.")
     if not (Decimal(0) < line.allocation_ratio <= Decimal(1)):
         raise BusinessError("배부 비율은 0% 초과 100% 이하여야 해요.")
     if line.design_id:
@@ -1376,7 +1376,7 @@ def check_order(db: Session, o: SalesOrder, can_conditional: bool = False) -> Or
                     f"{it.line.item.code} 초과 생산 {it.plan.overrun_qty:,}EA "
                     f"({it.plan.overrun_ratio * 100:.1f}% > 기준 {warn_ratio * 100:g}%)"
                 )
-        # ⑥ 세트 UP 비율 = 구성품 개수 비율
+        # ⑥ 세트 조 비율 = 구성품 개수 비율
         for ln in valid:
             if ln.demand_kind != "bom" or ln.parent_line_id is None:
                 continue

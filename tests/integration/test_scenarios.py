@@ -78,7 +78,7 @@ def test_s01_corrugated_plain_single(db: Session) -> None:
     bd = b.sheet(w, "S", "B골 양면 원단", 900, flute="BD")
     box = b.product(
         w, "무지 골판지 A형", steps=CORR_PLAIN, sheet_item=bd, print_method="none",
-        structure="A1", blank=(700, 1000),
+        blank=(700, 1000),
     )  # fmt: skip
     b.confirm(w, box)
     lay = b.layout(w, [(box, 1)], sheet_item=bd)
@@ -135,7 +135,7 @@ def test_s03_offset_four_up(db: Session) -> None:
 # ---- 4. 한 수주 A·B 이종 혼재
 
 
-def test_s04_mixed_layout_area_allocation(db: Session) -> None:
+def test_s04_mixed_layout_jo_allocation(db: Session) -> None:
     w = b.world(db)
     a = b.product(w, "A박스 큰 것", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(500, 520))
     bb = b.product(w, "B박스 작은 것", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(250, 260))
@@ -156,11 +156,13 @@ def test_s04_mixed_layout_area_allocation(db: Session) -> None:
     cost = costing.job_cost(db, job)
     ia = next(i for i in cost.items if i.ji.item_id == a.id)
     ib = next(i for i in cost.items if i.ji.item_id == bb.id)
-    # 면적 배부: A 500×520×1 vs B 250×260×2 → A가 2배
-    assert ia.weight == 2 * ib.weight
+    # 조 수 배부 (변경 검토 2.6): A 1조 vs B 2조 → B가 2배 (칼사이즈 크기와 무관)
+    assert abs(ib.allocated - 2 * ia.allocated) <= 2
     assert ia.allocated + ib.allocated == cost.common_total
     # 판비도 같은 비율로 나뉜다
-    assert ia.by_element["plate"] > ib.by_element["plate"] > 0
+    assert ib.by_element["plate"] > ia.by_element["plate"] > 0
+    # 단 면적 비교: 두 박스 규격이 같아 조 수 배부와 같다
+    assert ia.compare_allocated == ia.allocated and ia.compare_diff == 0
     # 초과 생산분은 그 품목 재고 (출하 후 남는 Lot)
     line_b = next(ln for ln in o.lines if ln.item_id == bb.id)
     sh = shipping.create_shipment(db, o, {line_b.id: line_b.qty})
@@ -270,7 +272,7 @@ def test_s02_flexo_reorder_reuses_resin_plate(db: Session) -> None:
     bd = b.sheet(w, "S", "B골 양면 원단 (플렉소)", 900, flute="BD")
     box = b.product(
         w, "플렉소 2도 골판지", steps=FLEXO, sheet_item=bd, print_method="flexo", colors=2,
-        structure="A1", blank=(700, 1000),
+        blank=(700, 1000),
     )  # fmt: skip
     b.confirm(w, box)
     lay = b.layout(w, [(box, 1)], sheet_item=bd)
@@ -330,7 +332,10 @@ def test_s05_insert_same_sheet_combined_at_gluing(db: Session) -> None:
     assert lot is not None and lot.lot_no == ins_p.code  # Lot 추적: 같은 Job 속지 Lot
     cost = costing.job_cost(db, job)
     ib = next(i for i in cost.items if i.ji.item_id == box.id)
-    assert ib.by_element.get("component", D(0)) > 0  # 속지 원가가 박스로 넘어감
+    ii = next(i for i in cost.items if i.ji.item_id == insert.id)
+    # 같은 판 속지는 배부 0, 공동원가는 모두 박스에 (변경 검토 2.6). 속지 Lot 단가도 0원
+    assert ii.allocated == 0 and ib.allocated == cost.common_total
+    assert ib.by_element.get("component", D(0)) == 0
 
 
 # ---- 6 + 22. 조립 결합, 후가공 2개 외주 (데모 제품)
@@ -338,8 +343,8 @@ def test_s05_insert_same_sheet_combined_at_gluing(db: Session) -> None:
 
 def test_s06_s22_assembly_and_two_finishing_outsources(db: Session) -> None:
     w = b.world(db)
-    box = db.scalar(select(Item).where(Item.code == "F0105CB002300"))
-    insert = db.scalar(select(Item).where(Item.code == "I0105005100"))
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    insert = db.scalar(select(Item).where(Item.code == "I001050005100"))
     assert box is not None and insert is not None and box.base_layout_id
     lay = db.get(Layout, box.base_layout_id)
     assert lay is not None
@@ -652,8 +657,8 @@ SABARI: list[b.Step] = [("OP00", None, None), ("OP01", None, None), ("OP09", Non
 
 
 def _sabari(w: b.World, name: str, steps: list[b.Step]) -> tuple[Item, Layout]:
-    box = b.product(w, name, steps=steps, sheet_item=w.paper, structure="SB", blank=(300, 350))
-    box.production_type, box.board_spec = "sabari", "그레이보드 2mm"
+    box = b.product(w, name, steps=steps, sheet_item=w.paper, sabari=True, blank=(300, 350))
+    box.board_spec = "그레이보드 2mm"
     b.confirm(w, box)
     lay = b.layout(w, [(box, 4)], sheet_item=w.paper)
     b.design(w, box)

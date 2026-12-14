@@ -2,7 +2,7 @@
 
 uv run goodpackerp erp | portal | worker
 uv run goodpackerp create-user <아이디> <이름> --role sysadmin [--partner-id N]
-uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 0105 …) + 견적·디자인·수주
+uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 00105 …) + 견적·디자인·수주
 """
 
 import argparse
@@ -77,7 +77,7 @@ def _seed_demo() -> None:
         log += seed_planning_demo(db)  # 인쇄기·작업지시·인쇄 계획 (M4)
         log += seed_mes_demo(db)  # 외주 발주 (M5)
         log += seed_costing_demo(db)  # 두 번째 수주 끝까지 → 출하·정산 (M6)
-    print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 0105, 견적, Job).")
+    print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 00105, 견적, Job).")
 
 
 def main() -> None:

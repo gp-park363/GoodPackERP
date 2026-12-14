@@ -20,7 +20,7 @@ from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 �
 
 pytestmark = pytest.mark.db
 
-BOX = "F0105CB002300"
+BOX = "F001050002300"
 
 
 @pytest.fixture

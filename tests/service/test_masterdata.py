@@ -28,44 +28,43 @@ def item(db: Session, code: str) -> Item:
 
 
 def customer_id(db: Session) -> int:
-    cid = db.scalar(select(Customer.id).where(Customer.code == "0105"))
+    cid = db.scalar(select(Customer.id).where(Customer.code == "00105"))
     assert cid is not None
     return cid
 
 
 def test_demo_matches_design_examples(demo: Session) -> None:
-    lay = demo.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
     assert lay.sheet_area == Decimal("0.88") and lay.effective_area == Decimal("0.8")
     assert lay.utilization is not None and round(lay.utilization * 100, 1) == Decimal("90.9")
-    assert [ln.allocation_ratio for ln in lay.lines] == [Decimal("0.75"), Decimal("0.25")]
-    box = item(demo, "F0105CB002300")
+    # 박스 + 같은 판 속지(부속품): 조 수 배부에서 속지는 0, 박스 100% (변경 검토 2.6)
+    assert [ln.allocation_ratio for ln in lay.lines] == [Decimal(1), Decimal(0)]
+    assert svc.item_tags(item(demo, "F001050002300")) == ["합지"]
+    box = item(demo, "F001050002300")
     assert not box.is_incomplete
     assert svc.finishing_summary(svc.routing_lines(demo, box.id)) == "무광 / 실크 → 은박"
     assert seed_demo(demo) == []  # 두 번 넣지 않는다
 
 
 def test_auto_number_continues_after_adopted_code(demo: Session) -> None:
-    new = svc.create_item(
-        demo, "F", {"name": "새 박스", "customer_id": customer_id(demo), "structure": "CB"}
-    )
-    assert new.code == "F0105CB002400"  # 이관 코드 0023 다음
+    new = svc.create_item(demo, "F", {"name": "새 박스", "customer_id": customer_id(demo)})
+    assert new.code == "F001050002400"  # 이관 코드 00023 다음 (고객 5 + 일련 5 + 리비전 2)
+    assert new.procurement == "make"  # 비우면 생산
     ink = svc.create_item(demo, "R", {"name": "청 잉크", "sub_category": "IK", "base_unit": "KG"})
     assert ink.code == "RIK0002"
 
 
 def test_new_item_is_incomplete_until_required_fields(demo: Session) -> None:
-    new = svc.create_item(
-        demo, "F", {"name": "미완 박스", "customer_id": customer_id(demo), "structure": "A1"}
-    )
+    new = svc.create_item(demo, "F", {"name": "미완 박스", "customer_id": customer_id(demo)})
     assert new.is_incomplete and "결속단위" in (new.missing_fields or "")
     with pytest.raises(BusinessError, match="미완"):
         svc.confirm_item(demo, new)
 
 
 def test_code_fields_needed_to_register(demo: Session) -> None:
-    with pytest.raises(BusinessError, match="지기구조"):
-        svc.create_item(demo, "F", {"name": "구조 없음", "customer_id": customer_id(demo)})
+    with pytest.raises(BusinessError, match="고객사"):
+        svc.create_item(demo, "F", {"name": "고객 없음"})
 
 
 def test_same_spec_paper_is_rejected(demo: Session) -> None:
@@ -84,18 +83,22 @@ def test_same_spec_paper_is_rejected(demo: Session) -> None:
 
 
 def test_duplicate_box_warns_unless_allowed(demo: Session) -> None:
+    # 고객 + 품목명 + 박스 규격 + 태그가 같으면 중복 경고 (변경 검토 2.2·2.5)
     values = {
-        "name": "같은 치수",
+        "name": "칼라합지박스 (속지 2장 세트)",
         "customer_id": customer_id(demo),
-        "structure": "CB",
+        "production_type": "paper_board",
         "length": 150,
         "width": 100,
         "height": 120,
     }
     with pytest.raises(svc.DuplicateItemWarning) as e:
         svc.create_item(demo, "F", dict(values))
-    assert [d.code for d in e.value.duplicates] == ["F0105CB002300"]
+    assert [d.code for d in e.value.duplicates] == ["F001050002300"]
     assert svc.create_item(demo, "F", dict(values), allow_duplicate=True).code.endswith("00")
+    # 태그가 다르면(싸바리) 다른 품목
+    sabari = svc.create_item(demo, "F", {**values, "sabari": True, "board_spec": "2mm"})
+    assert svc.item_tags(sabari) == ["합지", "싸바리"]
 
 
 def test_adopted_code_must_match_customer(demo: Session) -> None:
@@ -110,13 +113,13 @@ def test_adopted_code_must_match_customer(demo: Session) -> None:
 
 def test_code_locked_fields_cannot_change(demo: Session) -> None:
     with pytest.raises(BusinessError, match="바꿀 수 없어요"):
-        svc.update_item(demo, item(demo, "F0105CB002300"), {"structure": "A1"})
+        svc.update_item(demo, item(demo, "F001050002300"), {"procurement": "buy"})
 
 
 def test_revision_copies_components_and_routing(demo: Session) -> None:
-    box = item(demo, "F0105CB002300")
+    box = item(demo, "F001050002300")
     rev = svc.revise_item(demo, box)
-    assert rev.code == "F0105CB002301" and rev.status == "draft"
+    assert rev.code == "F001050002301" and rev.status == "draft"
     count = lambda model, col, id_: len(demo.scalars(select(model).where(col == id_)).all())  # noqa: E731
     assert count(ProductComponent, ProductComponent.parent_item_id, rev.id) == 2
     assert count(RoutingLine, RoutingLine.item_id, rev.id) == 11
@@ -132,7 +135,7 @@ def _link(db: Session, parent: Item, child: Item, **extra: object) -> ProductCom
 
 def test_components_are_one_level(demo: Session) -> None:
     """v1.4 3.3: 구성품은 한 단계. 구성품의 구성품, 이미 구성품인 제품에 구성품 넣기는 안 된다."""
-    box, insert = item(demo, "F0105CB002300"), item(demo, "I0105005100")
+    box, insert = item(demo, "F001050002300"), item(demo, "I001050005100")
     sub = svc.create_item(demo, "I", {"name": "속지 안 칸막이", "customer_id": customer_id(demo)})
     with pytest.raises(BusinessError, match="한 단계"):
         _link(demo, insert, sub)  # 속지는 이미 박스의 구성품
@@ -143,13 +146,13 @@ def test_components_are_one_level(demo: Session) -> None:
 
 
 def test_component_categories_and_supply(demo: Session) -> None:
-    box = item(demo, "F0105CB002300")
+    box = item(demo, "F001050002300")
     with pytest.raises(BusinessError, match="부속품"):
         _link(demo, box, item(demo, "RIK0001"))  # 잉크는 공정 원료비
     with pytest.raises(BusinessError, match="부속품"):
         _link(demo, box, item(demo, "PMNL35007881091"))  # 원지는 기준 원지 칸
     with pytest.raises(BusinessError, match="이미 구성품"):
-        _link(demo, box, item(demo, "I0105005100"))
+        _link(demo, box, item(demo, "I001050005100"))
     pad = svc.create_item(demo, "A", {"name": "EVA 패드", "sub_category": "ST"})
     with pytest.raises(BusinessError, match="구매로만"):
         _link(demo, box, pad, supply="same_sheet")
@@ -172,11 +175,11 @@ def test_component_categories_and_supply(demo: Session) -> None:
 )
 def test_routing_rules(demo: Session, values: dict, message: str) -> None:
     with pytest.raises(BusinessError, match=message):
-        svc.add_routing_line(demo, item(demo, "I0105005100"), {"seq": 500, **values})
+        svc.add_routing_line(demo, item(demo, "I001050005100"), {"seq": 500, **values})
 
 
 def test_missing_detail_makes_item_incomplete(demo: Session) -> None:
-    insert = item(demo, "I0105005100")
+    insert = item(demo, "I001050005100")
     assert not insert.is_incomplete
     for ln in svc.routing_lines(demo, insert.id):
         svc.delete_routing_line(demo, ln)
@@ -184,7 +187,7 @@ def test_missing_detail_makes_item_incomplete(demo: Session) -> None:
 
 
 def test_layout_flow_and_new_version(demo: Session) -> None:
-    lay = demo.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
     svc.confirm_layout(demo, lay)  # 디자인부 확정 (생산 확인 단계 없음, v1.4 3.5)
     with pytest.raises(BusinessError, match="작성 상태"):
@@ -198,7 +201,7 @@ def test_layout_flow_and_new_version(demo: Session) -> None:
     assert lay in svc.locked_layouts_of(demo, first)
     new = svc.new_layout_version(demo, lay)
     assert new.locked_at is None
-    assert new.code == "L0105001202" and new.status == "draft"
+    assert new.code == "L00105001202" and new.status == "draft"
     assert new.utilization == lay.utilization
 
 
@@ -217,4 +220,4 @@ def test_layout_rejects_other_customer_item(demo: Session) -> None:
         },
     )
     with pytest.raises(BusinessError, match="같은 고객"):
-        svc.add_layout_line(demo, lay, item(demo, "I0105005100").id, 4)
+        svc.add_layout_line(demo, lay, item(demo, "I001050005100").id, 4)

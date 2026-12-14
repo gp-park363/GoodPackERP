@@ -24,7 +24,7 @@ from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
-BOX, INSERT = "F0105CB002300", "I0105005100"
+BOX, INSERT = "F001050002300", "I001050005100"
 AFTER_SPLIT = {"OP07", "OP08", "OP10"}
 
 
@@ -120,7 +120,7 @@ def _item(db: Session, code: str) -> Item:
 def test_production_type_checks_sheets(demo: Session) -> None:
     box = _item(demo, BOX)
     assert box.production_type == "paper_board"
-    with pytest.raises(BusinessError, match="원지\\+원단 타입의 합지 원단"):
+    with pytest.raises(BusinessError, match="원지\\+원단 품목의 합지 원단"):
         md.update_item(demo, box, {"base_liner_item_id": box.base_sheet_item_id})
     with pytest.raises(BusinessError, match="합지 원단을\\(를\\) 쓰지 않아요"):
         md.update_item(demo, box, {"production_type": "paper"})  # 합지 원단이 남아 있다
@@ -139,13 +139,14 @@ def test_sabari_defaults_and_required_board_spec(demo: Session) -> None:
         {
             "name": "싸바리 선물함",
             "customer_id": box.customer_id,
-            "structure": "A1",
-            "production_type": "sabari",
+            "production_type": "paper",
+            "sabari": True,
             "base_sheet_item_id": box.base_sheet_item_id,
         },
         allow_duplicate=True,
     )
     assert item.board_supply == "partner"  # 설정 기본값: 외주사 조달
+    assert md.item_tags(item) == ["원지", "싸바리"]
     assert "싸바리 보드 사양" in (item.missing_fields or "")
     md.update_item(demo, item, {"board_spec": "2.5mm 회색 보드"})
     assert "싸바리 보드 사양" not in (item.missing_fields or "")
@@ -262,6 +263,6 @@ def test_component_and_routing_screens(client: TestClient, db: Session) -> None:
     assert "사양 기준으로 다시 만들기" in routing and "OP02·MATTE" in routing
     r = client.post(f"{url}/routing/generate", data={"replace": "true"}, headers=hx)
     assert r.status_code == 200 and "HX-Trigger" in r.headers
-    assert "생산 타입" in ok(client, f"{url}?tab=basic")
+    assert "원지·원단" in ok(client, f"{url}?tab=basic")
     rates = ok(client, "/masterdata/process-rates")
     assert "원료비 단가" in rates

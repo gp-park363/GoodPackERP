@@ -17,7 +17,7 @@
     <p class="text-sub">{{ total | num }}건{% if total > layouts | length %} (최근 {{ layouts | length }}건만){% endif %}</p>
     {% if layouts %}
     <table class="table mt-16">
-      <thead><tr><th>코드</th><th>이름</th><th>고객</th><th>유형</th><th>시트(mm)</th><th class="num">총 UP</th><th class="num">사용률</th><th>상태</th></tr></thead>
+      <thead><tr><th>코드</th><th>이름</th><th>고객</th><th>유형</th><th>시트(mm)</th><th class="num">총 조</th><th class="num">사용률</th><th>상태</th></tr></thead>
       <tbody>
       {% for lay in layouts %}
         <tr{% if lay.status == "stopped" %} class="is-off"{% endif %}>

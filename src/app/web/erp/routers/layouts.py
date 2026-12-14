@@ -1,4 +1,4 @@
-"""합판 구성 화면: 작성(품목·UP) → 면적·사용률 자동 계산 → 생산 확인 → 확정 (설계서 6장)."""
+"""합판 구성 화면: 작성(품목·조) → 배부 비율·사용률 자동 계산 → 생산 확인 → 확정 (설계서 6장)."""
 
 from typing import Any
 
@@ -38,7 +38,7 @@ HEADER_FIELDS = [
 EDIT_FIELDS = HEADER_FIELDS[1:]
 LINE_FIELDS = [
     Field("item_id", "품목", "ref", required=True, ref=PRODUCT),
-    Field("up", "UP", "int", required=True),
+    Field("up", "조", "int", required=True),
 ]
 
 

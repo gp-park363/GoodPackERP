@@ -48,10 +48,10 @@ def _align_insert_routing(db: Session, box: Item, insert: Item) -> bool:
 def seed_sales_demo(db: Session) -> list[str]:
     if db.scalar(select(Quote.id).limit(1)):
         return []
-    cust = db.scalar(select(Customer).where(Customer.code == "0105"))
-    box = db.scalar(select(Item).where(Item.code == "F0105CB002300"))
-    insert = db.scalar(select(Item).where(Item.code == "I0105005100"))
-    lay = db.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    cust = db.scalar(select(Customer).where(Customer.code == "00105"))
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    insert = db.scalar(select(Item).where(Item.code == "I001050005100"))
+    lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
     if not (cust and box and insert and lay):
         return []
     log: list[str] = []

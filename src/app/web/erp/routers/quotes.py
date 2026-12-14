@@ -1,4 +1,4 @@
-"""견적 화면: 등록 → 품목(합판·UP·배부·단가) → 수량 구간별 산출 → 제출 → 수주 전환 (설계서 13장)."""
+"""견적 화면: 등록 → 품목(합판·조·배부·단가) → 수량 구간별 산출 → 제출 → 수주 전환 (설계서 13장)."""
 
 from decimal import Decimal
 from typing import Any
@@ -52,7 +52,7 @@ ADD_LINE_FIELDS = [
     Field("tiers", "수량 구간", help="예: 1,000 / 3,000 / 5,000"),
 ]
 LINE_FIELDS = [
-    Field("up", "UP", "int", required=True),
+    Field("up", "조", "int", required=True),
     Field("allocation_ratio", "배부 비율(%)", "percent", help="세트는 속지 몫 포함"),
     Field("sheet_price", "시트 단가(원/매)", "decimal"),
     Field("liner_price", "합지 원단 단가(원/매)", "decimal", help="원지처럼 배부 비율로 나눠요"),
@@ -141,7 +141,7 @@ def _new_page(
         {
             "page_title": "새 견적",
             "action": "/sales/quotes/new",
-            "desc": "만든 뒤 품목을 넣으면 합판 구성·UP·배부 비율·단가를 채우고 "
+            "desc": "만든 뒤 품목을 넣으면 합판 구성·조·배부 비율·단가를 채우고 "
             "수량 구간별로 계산해요.",
             "fields": HEADER_FIELDS,
             "values": values or {},

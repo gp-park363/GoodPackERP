@@ -61,9 +61,9 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
     status = ok(client, "/status")
     assert "분류별 품목" in status and "확인이 필요해요" in status
     ok(client, "/demo")
-    assert "I0105005100" in ok(client, "/todo")  # 확인 대기 품목
-    found = ok(client, "/search?q=0105")
-    assert "F0105CB002300" in found and "L0105001201" in found
+    assert "I001050005100" in ok(client, "/todo")  # 확인 대기 품목
+    found = ok(client, "/search?q=00105")
+    assert "F001050002300" in found and "L00105001201" in found
     crumbs = ok(client, "/masterdata/items?category=F")
     assert 'aria-current="page"' in crumbs  # 왼쪽 메뉴 '품목' 선택 표시
     ok(client, "/masterdata")
@@ -81,15 +81,15 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
                 assert key == "equipment", f"{key}: 데모 데이터가 없어요"
     ok(
         client,
-        "/masterdata/customers/0105".replace(
-            "0105", str(db.scalar(select(Customer.id).where(Customer.code == "0105")))
+        "/masterdata/customers/00105".replace(
+            "00105", str(db.scalar(select(Customer.id).where(Customer.code == "00105")))
         ),
     )
     for c in "FIPSRA":
         ok(client, f"/masterdata/items/new?category={c}")
-    page = ok(client, "/masterdata/items?q=GP-0105")  # 현행 품번 검색
-    assert "F0105CB002300" in page
-    box = db.scalar(select(Item).where(Item.code == "F0105CB002300"))
+    page = ok(client, "/masterdata/items?q=데모 화장품")  # 고객 이름으로 검색 (변경 검토 2.5)
+    assert "F001050002300" in page
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
     assert box is not None
     for tab in ("basic", "components", "routing", "history", "spec"):
         ok(client, f"/masterdata/items/{box.id}?tab={tab}")
@@ -97,24 +97,25 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
         f"/masterdata/items/{box.id}?tab=components",
         headers={"HX-Request": "true", "HX-Target": "tab"},
     )
-    assert "I0105005100" in part.text and "<html" not in part.text
-    lay = db.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    assert "I001050005100" in part.text and "<html" not in part.text
+    lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
     page = ok(client, f"/masterdata/layouts/{lay.id}")
-    assert "90.9" in page and "75.0%" in page
+    assert "90.9" in page and "100.0%" in page  # 박스 + 같은 판 속지: 조 수 배부 박스 100%
     ok(client, "/masterdata/layouts")
     ok(client, "/masterdata/layouts/new")
 
 
 def test_item_codes_show_names(client: TestClient, db: Session) -> None:
-    """고객·지기구조·공정·단위 같은 코드 칸은 코드와 이름을 같이 보여 준다."""
-    box = db.scalar(select(Item).where(Item.code == "F0105CB002300"))
-    assert box is not None and box.customer is not None and box.structure
+    """고객·공정·단위 같은 코드 칸은 코드와 이름을 같이 보여 준다. 품목 태그도 보인다."""
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    assert box is not None and box.customer is not None
     customer = f"{box.customer.code} {box.customer.name}"
     page = ok(client, f"/masterdata/items/{box.id}?tab=basic")
     assert f"<dd>{customer}</dd>" in page  # 고칠 수 없는 칸
-    assert re.search(rf"<dd>{box.structure} \S+</dd>", page)  # 지기구조 코드 + 이름
+    assert "합지</span>" in page  # 원지 + 원단 → 합지 태그
     listing = ok(client, "/masterdata/items?category=F")
+    assert "합지</span>" in listing
     assert f"{box.customer.code}</span> {box.customer.name}" in listing
     comps = ok(client, f"/masterdata/items/{box.id}?tab=components")
     assert re.search(r"<td>OP\d\d \S+</td>", comps)  # 결합 공정 코드 + 이름
@@ -126,7 +127,7 @@ def test_create_customer_by_form(client: TestClient, db: Session) -> None:
     )
     assert r.status_code == 303 and "msg=created" in r.headers["location"]
     created = db.scalar(select(Customer).where(Customer.name == "새 고객"))
-    assert created is not None and created.code == "0106"  # 0105 다음
+    assert created is not None and created.code == "00106"  # 00105 다음
     page = client.get(r.headers["location"]).text
     assert 'id="flash"' in page and "등록했어요" in page
 
@@ -139,9 +140,9 @@ def test_form_errors_are_shown(client: TestClient) -> None:
 def test_item_create_warns_duplicate_then_allows(client: TestClient, db: Session) -> None:
     data = {
         "category": "F",
-        "name": "같은 치수 박스",
-        "customer_id": "0105",
-        "structure": "CB",
+        "name": "칼라합지박스 (속지 2장 세트)",
+        "customer_id": "00105",
+        "production_type": "paper_board",
         "length": "150",
         "width": "100",
         "height": "120",
@@ -152,11 +153,12 @@ def test_item_create_warns_duplicate_then_allows(client: TestClient, db: Session
         "/masterdata/items/new", data={**data, "allow_duplicate": "on"}, follow_redirects=False
     )
     assert r.status_code == 303
-    assert db.scalar(select(Item).where(Item.name == "같은 치수 박스")) is not None
+    names = db.scalars(select(Item).where(Item.name == "칼라합지박스 (속지 2장 세트)")).all()
+    assert len(names) == 2
 
 
 def test_business_error_becomes_toast(client: TestClient, db: Session) -> None:
-    insert = db.scalar(select(Item).where(Item.code == "I0105005100"))
+    insert = db.scalar(select(Item).where(Item.code == "I001050005100"))
     assert insert is not None
     r = client.post(
         f"/masterdata/items/{insert.id}/routing",
@@ -168,7 +170,7 @@ def test_business_error_becomes_toast(client: TestClient, db: Session) -> None:
 
 
 def test_layout_line_up_change_recalculates(client: TestClient, db: Session) -> None:
-    lay = db.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
     line = lay.lines[1]
     r = client.post(

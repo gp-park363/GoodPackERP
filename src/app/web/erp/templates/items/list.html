@@ -6,7 +6,7 @@
 <a class="btn btn-primary" href="/masterdata/items/new?category={{ category or 'F' }}">새 품목</a>
 {% endif %}
 {% endblock %}
-{% block page_desc %}<p class="page-desc">현행 품번으로도 찾을 수 있어요. '미완'은 필수 칸이 비어 있는 품목이에요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">고객 이름으로도 찾을 수 있어요. '미완'은 필수 칸이 비어 있는 품목이에요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/masterdata/items" hx-target="#results"
@@ -17,7 +17,7 @@
       <label><input type="radio" name="category" value="{{ c }}"{% if category == c %} checked{% endif %}><span>{{ label }}</span></label>
       {% endfor %}
     </div>
-    <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·이름·현행 품번" aria-label="검색">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·품목명·고객" aria-label="검색">
     <select class="input" name="status" aria-label="상태" style="min-width:0">
       <option value="">상태 전체</option>
       {% for s, label in rules.ITEM_STATUS.items() %}<option value="{{ s }}"{% if status == s %} selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -31,7 +31,7 @@
     <p class="text-sub">{{ total | num }}건</p>
     {% if items %}
     <table class="table mt-16">
-      <thead><tr><th>품목코드</th><th>품목명</th><th>분류</th><th>고객</th><th>현행 품번</th><th>단위</th><th>상태</th></tr></thead>
+      <thead><tr><th>품목코드</th><th>품목명</th><th>분류</th><th>고객</th><th>태그</th><th>단위</th><th>상태</th></tr></thead>
       <tbody>
       {% for it in items %}
         <tr{% if not it.is_active %} class="is-off"{% endif %}>
@@ -39,7 +39,7 @@
           <td>{{ it.name }}</td>
           <td>{{ categories[it.category] }}</td>
           <td>{% if it.customer %}<span class="text-code">{{ it.customer.code }}</span> {{ it.customer.name }}{% endif %}</td>
-          <td class="text-code">{{ it.legacy_code or "" }}</td>
+          <td>{% for t in item_tags(it) %}<span class="chip chip-grey">{{ t }}</span> {% endfor %}</td>
           <td>{{ it.base_unit }}</td>
           <td><div class="row gap-8">
             {% if it.status == "confirmed" %}<span class="chip chip-green">확인</span>{% else %}<span class="chip chip-blue">작성</span>{% endif %}

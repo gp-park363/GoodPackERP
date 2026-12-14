@@ -18,7 +18,7 @@
     <form class="global-search" action="/search" method="get" role="search">
       {{ icon("search", 18) }}
       <input id="global-search" type="search" name="q" value="{{ search_q | default('') }}"
-        placeholder="품목코드, 현행 품번, 고객, 합판 구성 검색…" aria-label="통합 검색" autocomplete="off">
+        placeholder="품목코드·품목명, 고객, 합판 구성 검색…" aria-label="통합 검색" autocomplete="off">
       <kbd>Ctrl K</kbd>
     </form>
     <div class="topbar-right">

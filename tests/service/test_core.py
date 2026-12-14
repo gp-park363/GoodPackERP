@@ -38,10 +38,10 @@ def test_format_override_from_db(db: Session) -> None:
 
 def test_given_seq_does_not_consume_sequence(db: Session) -> None:
     """리비전 올리기: 일련은 기존 값을 그대로 쓴다."""
-    code = numbering.next_number(db, "item.F", customer="0105", structure="CB", seq=23, rev=1)
-    assert code == "F0105CB002301"
-    assert numbering.next_number(db, "item.F", customer="0105", structure="CB", rev=0) == (
-        "F0105CB000100"
+    code = numbering.next_number(db, "item.F", customer="00105", structure="CB", seq=23, rev=1)
+    assert code == "F001050002301"
+    assert numbering.next_number(db, "item.F", customer="00105", structure="CB", rev=0) == (
+        "F001050000100"
     )
 
 

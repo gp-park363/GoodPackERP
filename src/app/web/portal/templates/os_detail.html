@@ -80,14 +80,14 @@
 {% if stage == "work" and can_result and split %}
 <section class="card">
   <h2 class="card-title">Split: 품목별 양품 확정</h2>
-  <p class="text-sub mt-8">예상 개체 수 = 완료 시트 × UP. 양품+불량이 예상과 다르면 차이 사유를 넣어 주세요.</p>
+  <p class="text-sub mt-8">예상 개체 수 = 완료 시트 × 조. 양품+불량이 예상과 다르면 차이 사유를 넣어 주세요.</p>
   <form class="form mt-16" method="post" action="/os/{{ os.id }}/split">
     <div class="form-grid">
       <label class="field"><span class="field-label">투입 시트</span><input class="input" name="input_sheets" value="{{ default_input | int }}" inputmode="numeric" required></label>
       <label class="field"><span class="field-label">완료 시트</span><input class="input" name="done_sheets" value="{{ default_input | int }}" inputmode="numeric" required></label>
     </div>
     <table class="table mt-16">
-      <thead><tr><th>품목</th><th class="num">UP</th><th class="num">예상 (EA)</th><th>양품 (EA)</th><th>불량 (EA)</th></tr></thead>
+      <thead><tr><th>품목</th><th class="num">조</th><th class="num">예상 (EA)</th><th>양품 (EA)</th><th>불량 (EA)</th></tr></thead>
       <tbody>
       {% for r in split_rows %}
         <tr><td>{{ r.ji.item.name }}</td><td class="num">{{ r.ji.up }}</td><td class="num">{{ r.expected | int | num }}</td>

@@ -36,6 +36,7 @@ from app.domain.costing.models import (
     SettlementLine,
 )
 from app.domain.masterdata.models import Item, LayoutLine, ProcessRate
+from app.domain.masterdata.service import item_tags
 from app.domain.material import preorder
 from app.domain.material import service as material
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine, StockLot
@@ -194,6 +195,24 @@ class ItemCost:
     lines: list[CostLine] = field(default_factory=list)  # Split 후 가공·외주·구성품
     final_qty: Decimal = ZERO  # 완성 양품
     by_element: dict[str, Decimal] = field(default_factory=dict)  # 배부 포함 요소별
+    # 비교 (12/14): 단 면적 × 조 기준으로 배부했다면. 비교할 수 없으면 None
+    compare_ratio: Decimal | None = None
+    compare_allocated: Decimal | None = None
+
+    @property
+    def compare_unit_cost(self) -> Decimal | None:
+        if self.compare_allocated is None or not self.final_qty:
+            return None
+        total = self.compare_allocated + (self.total - self.allocated)
+        return (total / self.final_qty).quantize(UNIT_PRICE_PLACES)
+
+    @property
+    def compare_diff(self) -> Decimal | None:
+        """비교 개당 원가가 실제보다 몇 % 높고 낮은지 (실제 대비)."""
+        c, u = self.compare_unit_cost, self.unit_cost
+        if c is None or not u:
+            return None
+        return ((c - u) / u).quantize(Decimal("0.001"))
 
     @property
     def split_unit(self) -> Decimal:
@@ -307,20 +326,40 @@ def _wo_lines(
 
 
 def _weights(db: Session, job: Job, basis: str, pieces: dict[int, PieceLot]) -> list[Decimal]:
+    """배부 가중치 (변경 검토 2.6). sheet = 합판 구성의 조 수 비율(같은 판 부속품 0),
+    area = 단 면적 × 조 비교 비율. 합판 구성에 없으면 Job의 조."""
     lines = {ln.item_id: ln for ln in db.scalars(
         select(LayoutLine).where(LayoutLine.layout_id == job.layout_id)
     )}  # fmt: skip
     out = []
     for ji in job.items:
         p = pieces.get(ji.item_id)
+        ln = lines.get(ji.item_id)
         if basis == "quantity":
             out.append(p.good_qty if p else ji.expected_qty)
-        elif basis == "sheet":
+        elif ln is None:
             out.append(Decimal(ji.up))
+        elif basis == "area" and ln.compare_ratio is not None:
+            out.append(ln.compare_ratio)
         else:
-            ln = lines.get(ji.item_id)
-            out.append((ln.occupied_area or ln.piece_area * ln.up) if ln else Decimal(ji.up))
+            out.append(ln.allocation_ratio if ln.allocation_ratio is not None else Decimal(ji.up))
+    if not sum(out, ZERO):  # 부속품만 있는 Job (별도 생산 등)
+        return [Decimal(ji.up) for ji in job.items]
     return out
+
+
+def _compare_weights(db: Session, job: Job) -> list[Decimal] | None:
+    """단 면적 비교 가중치. 같은 품목만 앉힌 판·고가 없는 품목이 있으면 None."""
+    lines = {ln.item_id: ln for ln in db.scalars(
+        select(LayoutLine).where(LayoutLine.layout_id == job.layout_id)
+    )}  # fmt: skip
+    out = []
+    for ji in job.items:
+        ln = lines.get(ji.item_id)
+        if ln is None or ln.compare_ratio is None:
+            return None
+        out.append(ln.compare_ratio)
+    return out if sum(out, ZERO) > 0 else None
 
 
 def job_cost(db: Session, job: Job) -> JobCost:
@@ -334,10 +373,16 @@ def job_cost(db: Session, job: Job) -> JobCost:
     total = sum((c.amount for c in common), ZERO)
     shares = allocate(total, weights) if sum(weights, ZERO) > 0 else [ZERO] * len(weights)
     wsum = sum(weights, ZERO) or Decimal(1)
-    items = []
+    cmp_w = _compare_weights(db, job) if basis == "sheet" else None
+    cmp_sum = sum(cmp_w, ZERO) if cmp_w else ZERO
+    cmp_shares = allocate(total, cmp_w) if cmp_w else None
+    items: list[ItemCost] = []
     for ji, w, share in zip(job.items, weights, shares, strict=True):
         p = pieces.get(ji.item_id)
         ic = ItemCost(ji, p, w, (w / wsum).quantize(Decimal("0.0001")), share)
+        if cmp_shares is not None and cmp_w is not None:
+            ic.compare_ratio = (cmp_w[len(items)] / cmp_sum).quantize(Decimal("0.0001"))
+            ic.compare_allocated = cmp_shares[len(items)]
         ic.split_qty = p.good_qty if p else ZERO
         ic.final_qty = p.qty if p else ZERO
         for el in ELEMENTS:  # 배부액을 요소별로도 나눠 둔다 (견적 대비 실제)
@@ -874,7 +919,8 @@ def pnl(db: Session, month: str | None, by: str) -> list[PnlRow]:
         if by == "customer":
             key, label = str(sh.customer_id), sh.customer.name
         elif by == "group":
-            key = sl.item.structure or sl.item.sub_category or sl.item.category
+            tags = " ".join(item_tags(sl.item))
+            key = tags or sl.item.sub_category or sl.item.category
             label = key
         else:
             key, label = order.code, f"{order.code} · {sh.customer.name}"

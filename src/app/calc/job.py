@@ -1,9 +1,9 @@
 """Job 투입 시트·판 수 (설계서 7.5), 예상 생산·초과 수량 (7.4).
 
-품목별 필요 시트 = 올림( 필요 수량 ÷ UP ÷ 누적 수율 )
+품목별 필요 시트 = 올림( 필요 수량 ÷ 조 ÷ 누적 수율 )
 Job 투입 시트   = MAX(품목별 필요 시트) + 여분 시트
 Job 계획 판 수  = Σ 인쇄면별 도수 (CMYK + 별색)
-예상 생산 수량  = (투입 시트 − 여분) × UP × 누적 수율   → 개체는 내림
+예상 생산 수량  = (투입 시트 − 여분) × 조 × 누적 수율   → 개체는 내림
 """
 
 from collections.abc import Sequence
@@ -40,7 +40,7 @@ class InputPlan:
 
 def required_sheets(required_qty: int, up: int, yield_: Decimal) -> int:
     if up <= 0:
-        raise ValueError("UP은 0보다 커야 해요")
+        raise ValueError("조는 0보다 커야 해요")
     if yield_ <= 0:
         raise ValueError("누적 수율은 0보다 커야 해요")
     return ceil_int(Decimal(required_qty) / up / yield_)

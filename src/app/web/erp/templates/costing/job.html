@@ -19,15 +19,19 @@
   </table>
 </section>
 
+{% set has_cmp = cost.items | selectattr("compare_allocated", "ne", none) | list | length > 0 %}
 <section class="card">
   <h2 class="card-title">배부와 완제품 원가 (12.2·12.3)</h2>
+  {% if has_cmp %}<p class="text-muted">단 면적 기준: (장 + 폭) × 2 × 고 × 조로 배부했다면의 개당 원가. 비교용이며 원가에 쓰지 않아요 (12/14).</p>{% endif %}
   <table class="table mt-16">
-    <thead><tr><th>품목</th><th class="num">UP</th><th class="num">배부 비율</th><th class="num">배부액</th><th class="num">Split 양품</th><th class="num">배부 단가</th><th class="num">Split 후·구성품</th><th class="num">완성 양품</th><th class="num">개당 원가</th></tr></thead>
+    <thead><tr><th>품목</th><th class="num">조</th><th class="num">배부 비율</th><th class="num">배부액</th><th class="num">Split 양품</th><th class="num">배부 단가</th><th class="num">Split 후·구성품</th><th class="num">완성 양품</th><th class="num">개당 원가</th>{% if has_cmp %}<th class="num">단 면적 기준</th><th class="num">차이</th>{% endif %}</tr></thead>
     <tbody>
     {% for i in cost.items %}
       <tr><td>{{ i.ji.item.name }}</td><td class="num">{{ i.ji.up }}</td><td class="num">{{ (i.ratio * 100) | round(1) }}%</td><td class="num">{{ i.allocated | int | num }}</td>
         <td class="num">{{ i.split_qty | int | num }}</td><td class="num">{{ i.split_unit | round(1) }}</td>
-        <td class="num">{{ (i.total - i.allocated) | int | num }}</td><td class="num">{{ i.final_qty | int | num }}</td><td class="num"><strong>{{ i.unit_cost | round(1) }}</strong></td></tr>
+        <td class="num">{{ (i.total - i.allocated) | int | num }}</td><td class="num">{{ i.final_qty | int | num }}</td><td class="num"><strong>{{ i.unit_cost | round(1) }}</strong></td>
+        {% if has_cmp %}<td class="num">{% if i.compare_unit_cost is not none %}{{ i.compare_unit_cost | round(1) }} <span class="text-muted">({{ (i.compare_ratio * 100) | round(1) }}%)</span>{% else %}—{% endif %}</td>
+        <td class="num">{% if i.compare_diff is not none %}{{ "%+.0f" | format(i.compare_diff * 100) }}%{% else %}—{% endif %}</td>{% endif %}</tr>
     {% endfor %}
     </tbody>
   </table>

@@ -44,7 +44,7 @@
   </div>
   <p class="meta-row">
     {% if ln.layout %}<span>합판 <a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a> {{ ln.layout.name }}</span>{% else %}<span>합판 없음(단독)</span>{% endif %}
-    <span>{{ ln.up }}UP</span>
+    <span>{{ ln.up }}조</span>
     <span>배부 {{ (ln.allocation_ratio * 100) | round(1) }}%</span>
     {% if ln.sheet_item %}<span>시트 {{ ln.sheet_item.code }} {{ ln.sheet_price | round(1) | num }}원/매</span>{% endif %}
     {% if ln.liner_item %}<span>원단 {{ ln.liner_item.code }} {{ ln.liner_price | round(1) | num }}원/매</span>{% endif %}
@@ -130,7 +130,7 @@
 {% if editable %}
 <section class="card" style="background:var(--grey-50)">
   <h2 class="card-title">품목 넣기</h2>
-  <p class="text-sub">합판 구성·UP·배부 비율·시트 단가·판 수는 기준정보에서 채워요. 세트(박스 + 속지 같은 판)는 배부 비율에 속지 몫이 들어가요.</p>
+  <p class="text-sub">합판 구성·조·배부 비율·시트 단가·판 수는 기준정보에서 채워요. 세트(박스 + 속지 같은 판)는 배부 비율에 속지 몫이 들어가요.</p>
   <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}/lines" hx-target="#quote-body">
     {% if error_line is none %}{{ errors_notice(errors) }}{% endif %}
     <div class="form-grid">

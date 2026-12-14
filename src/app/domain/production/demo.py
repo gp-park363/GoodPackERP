@@ -24,7 +24,7 @@ def seed_production_demo(db: Session) -> list[str]:
     if db.scalar(select(Job.id).limit(1)):
         return []
     order = db.scalar(select(SalesOrder).where(SalesOrder.customer_po == "PO-DEMO-0001"))
-    insert = db.scalar(select(Design).where(Design.code == "I0105005100-D01"))
+    insert = db.scalar(select(Design).where(Design.code == "I001050005100-D01"))
     if order is None or insert is None or order.status == "cancelled":
         return []
     log: list[str] = []
@@ -55,8 +55,9 @@ def seed_production_demo(db: Session) -> list[str]:
 
 
 def _ensure_sheet_prices(db: Session) -> list[str]:
-    """합판 구성 L0105001201의 시트 자재(원지·원단)에 공급사 단가가 있어야 MRP가 발주서를 만든다."""
-    lay = db.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    """합판 구성 L00105001201의 시트 자재(원지·원단)에 공급사 단가가 있어야
+    MRP가 발주서를 만든다."""
+    lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
     supplier = db.scalar(select(Partner).where(Partner.code == "V0004"))
     if lay is None or supplier is None:
         return []

@@ -36,7 +36,7 @@ from app.web.erp.masters.engine import Field, MasterSpec, Ref, Upserted, default
 
 # ---------------------------------------------------------------- 참조
 
-CUSTOMER = Ref(Customer, pad=4)
+CUSTOMER = Ref(Customer, pad=5)
 PARTNER = Ref(Partner)
 OUTSOURCER = Ref(Partner, where=lambda m: m.kind.in_(("outsource", "both")))
 PROCESS = Ref(Process, id_attr="code")
@@ -479,11 +479,6 @@ LOCATIONS = MasterSpec(
 _ITEM_COMMON = [
     Field("code", "품목코드", auto=True, help="비우면 자동 채번, 넣으면 형식 확인 후 그대로 (J26)"),
     Field("name", "품목명", required=True),
-    Field(
-        "legacy_code",
-        "현행 품번",
-        help="엑셀 일괄 등록: 코드를 비우고 현행 품번이 같은 품목이 있으면 그 품목을 고쳐요",
-    ),
     Field("last_order_date", "최근 주문일", "date"),
 ]
 _ITEM_FIELDS: dict[str, list[Field]] = {
@@ -509,30 +504,31 @@ _PRODUCT_FIELDS = [
     Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER),
     Field(
         "production_type",
-        "생산 타입",
+        "원지·원단",
         "choice",
         choices=rules.PRODUCTION_TYPE,
-        help="원지·원단·원지+원단·싸바리. 자재 칸과 기본 라우팅이 정해져요",
+        help="원지만 → 원지, 원지+원단 → 합지, 원단만 → 골판지 태그. "
+        "자재 칸과 기본 라우팅이 정해져요",
     ),
-    Field("length", "장(내치수 mm)", "int"),
-    Field("width", "폭(내치수 mm)", "int"),
-    Field("height", "고(내치수 mm)", "int"),
-    Field("blank_length", "전개도 장(mm)", "int"),
-    Field("blank_width", "전개도 폭(mm)", "int"),
-    Field("blank_area", "전개 면적(㎡)", "decimal", help="비우면 전개도 장 × 폭"),
+    Field("sabari", "싸바리", "bool", help="예면 싸바리 태그, 탈지 후 싸바리 외주"),
+    Field("length", "장(박스 규격 mm)", "int"),
+    Field("width", "폭(박스 규격 mm)", "int"),
+    Field("height", "고(박스 규격 mm)", "int"),
+    Field("blank_length", "칼사이즈 장(mm)", "int", help="목형실. 시트 사용률 참고용"),
+    Field("blank_width", "칼사이즈 폭(mm)", "int"),
     Field(
         "base_sheet_item_id",
         "기준 원지·원단",
         "ref",
         ref=Ref(Item, where=lambda m: m.category.in_(("P", "S"))),
-        help="원지·원지+원단·싸바리 = 원지, 원단 = 원단",
+        help="원지만·원지+원단 = 원지, 원단만 = 원단",
     ),
     Field(
         "base_liner_item_id",
         "합지 원단",
         "ref",
         ref=Ref(Item, where=lambda m: m.category == "S"),
-        help="원지+원단 타입만",
+        help="원지+원단만",
     ),
     Field("print_method", "인쇄 방식", "choice", choices=rules.PRINT_METHOD),
     Field("front_colors", "앞면 도수", "int"),
@@ -541,13 +537,19 @@ _PRODUCT_FIELDS = [
     Field("back_spot", "뒷면 별색", "int"),
     Field("coating", "코팅", help="코팅 세부 공정 코드 (예: MATTE). 비우면 코팅 없음"),
     Field("finishes", "후가공", help="후가공 세부 공정 코드, 쉼표로 (예: SILK, SILVER)"),
-    Field("board_spec", "싸바리 보드 사양", help="두께·재질·규격 (싸바리 타입)"),
+    Field("board_spec", "싸바리 보드 사양", help="두께·재질·규격 (싸바리)"),
     Field("board_supply", "보드 조달", "choice", choices=rules.BOARD_SUPPLY),
     Field("resin_plate_supply", "수지판 조달", "choice", choices=rules.RESIN_PLATE_SUPPLY),
 ]
 _ITEM_FIELDS["F"] = [
     _PRODUCT_FIELDS[0],
-    Field("structure", "지기구조", "code", required=True, code_type="structure"),
+    Field(
+        "procurement",
+        "조달",
+        "choice",
+        choices=rules.PROCUREMENT_F,
+        help="비우면 생산. 구매 = 사서 파는 품목 (라우팅·합판 없음)",
+    ),
     *_PRODUCT_FIELDS[1:],
     Field("bundle_qty", "결속단위(EA/속)", "int"),
     Field("pallet_bundles", "파레트 적재수(속)", "int"),
@@ -566,18 +568,7 @@ def item_fields(category: str) -> list[Field]:
 def _item_import(category: str):
     def create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
         code = values.pop("code", None)
-        existing = None
-        if code:
-            existing = db.scalar(select(Item).where(Item.code == code))
-        elif values.get("legacy_code"):
-            found = db.scalars(
-                select(Item).where(
-                    Item.category == category, Item.legacy_code == values["legacy_code"]
-                )
-            ).all()
-            if len(found) > 1:
-                raise BusinessError(f"현행 품번이 같은 품목이 여러 개예요: {values['legacy_code']}")
-            existing = found[0] if found else None
+        existing = db.scalar(select(Item).where(Item.code == code)) if code else None
         allow = options.get("allow_duplicate", False)
         if existing is not None:
             if existing.category != category:
@@ -604,7 +595,9 @@ def _item_spec(category: str) -> MasterSpec:
         fields=item_fields(category),
         description=f"{rules.CATEGORIES[category]} 품목 일괄 등록. "
         "빠진 필수 칸이 있으면 '미완'으로 등록돼요 (J4).",
-        import_options={"allow_duplicate": "비슷한 품목(같은 고객·구조·규격)이 있어도 등록 (J47)"},
+        import_options={
+            "allow_duplicate": "비슷한 품목(같은 고객·품목명·박스 규격·태그)이 있어도 등록 (J47)"
+        },
         create=_item_import(category),
     )
 

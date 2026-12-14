@@ -80,25 +80,22 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
     "item.A": NumberFormat(
         "A{category:2}{seq:04d}", "A{category}", label="부속품", decision="미결 27"
     ),
+    # 완제품·구성품: 분류 + 고객 5 + 고객별 일련 5 + 리비전 2 = 13자리 (변경 검토 2.1, 12/11)
     "item.I": NumberFormat(
-        "I{customer}{seq:04d}{rev:02d}", "I{customer}", label="구성품", decision="미결 27"
+        "I{customer}{seq:05d}{rev:02d}", "I{customer}", label="구성품", decision="12/11 확정"
     ),
-    # 일련 범위(고객별 / 고객+지기구조별)는 1주차 샘플 검증에서 확정한다.
     "item.F": NumberFormat(
-        "F{customer}{structure:2}{seq:04d}{rev:02d}",
-        "F{customer}",
-        label="완제품",
-        decision="미결 27",
+        "F{customer}{seq:05d}{rev:02d}", "F{customer}", label="완제품", decision="12/11 확정"
     ),
     "asset": NumberFormat(
         "{kind:2}{customer}{seq:04d}", "{kind}{customer}", label="금형·판", decision="미결 27"
     ),
     "layout": NumberFormat(
-        "L{customer}{seq:04d}{ver:02d}", "L{customer}", label="합판 구성", decision="미결 27"
+        "L{customer}{seq:04d}{ver:02d}", "L{customer}", label="합판 구성", decision="12/11 확정"
     ),
     "design": NumberFormat("{item_code}-D{ver:02d}", label="디자인 버전", decision="미결 27"),
-    # 고객코드 4자리로 충분한지 미결 3
-    "customer": NumberFormat("{seq:04d}", "customer", label="고객", decision="미결 3·27"),
+    # 고객코드 5자리 (미결 3 종결, 변경 검토 2.1)
+    "customer": NumberFormat("{seq:05d}", "customer", label="고객", decision="12/11 확정"),
     "partner": NumberFormat("V{seq:04d}", "partner", label="협력사", decision="미결 27"),
     # ---- 업무 번호 (설계서 7·8·15장, 미결 28)
     "quote": NumberFormat(

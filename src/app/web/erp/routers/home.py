@@ -183,7 +183,13 @@ def search(
         like, qq = f"%{q}%", quote(q)
         items = db.scalars(
             select(Item)
-            .where(or_(Item.code.ilike(like), Item.name.ilike(like), Item.legacy_code.ilike(like)))
+            .where(
+                or_(
+                    Item.code.ilike(like),
+                    Item.name.ilike(like),
+                    Item.customer_id.in_(select(Customer.id).where(Customer.name.ilike(like))),
+                )
+            )
             .order_by(Item.code)
             .limit(30)
         ).all()

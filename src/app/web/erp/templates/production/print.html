@@ -36,7 +36,7 @@
     <p><span class="stat-label">출력</span><br>{{ printed_at | dt }}</p>
   </div>
   <table class="table">
-    <thead><tr><th>품목</th><th class="num">UP</th><th class="num">필요 수량</th><th class="num">예상 생산</th><th>디자인</th></tr></thead>
+    <thead><tr><th>품목</th><th class="num">조</th><th class="num">필요 수량</th><th class="num">예상 생산</th><th>디자인</th></tr></thead>
     <tbody>{% for ji in job.items %}<tr><td>{{ ji.item.code }} {{ ji.item.name }}</td><td class="num">{{ ji.up }}</td><td class="num">{{ ji.required_qty | int | num }}</td><td class="num">{{ ji.expected_qty | int | num }}</td><td>{{ ji.design.code if ji.design else "" }}</td></tr>{% endfor %}</tbody>
   </table>
   <table class="table mt-24">

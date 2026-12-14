@@ -1,4 +1,4 @@
-"""품목 화면: 목록(현행 품번 검색·미완 필터), 분류별 등록, 상세(기본·구성품·라우팅·사양·이력)."""
+"""품목 화면: 목록(코드·품목명·고객 검색, 태그, 미완 필터), 분류별 등록, 상세(기본·구성품·라우팅·사양·이력)."""
 
 from typing import Any
 
@@ -14,6 +14,7 @@ from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
+    Customer,
     Item,
     Process,
     ProductComponent,
@@ -77,7 +78,11 @@ def list_items(
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(
-            or_(Item.code.ilike(like), Item.name.ilike(like), Item.legacy_code.ilike(like))
+            or_(
+                Item.code.ilike(like),
+                Item.name.ilike(like),
+                Item.customer_id.in_(select(Customer.id).where(Customer.name.ilike(like))),
+            )
         )
     if status in rules.ITEM_STATUS:
         stmt = stmt.where(Item.status == status)

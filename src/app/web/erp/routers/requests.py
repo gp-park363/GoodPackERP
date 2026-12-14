@@ -43,7 +43,7 @@ HEADER_FIELDS = [
 NEW_FIELDS = [Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER), *HEADER_FIELDS]
 ITEM_FIELDS = [
     Field("req_layout", "합판 요청", "choice", required=True, choices=rules.REQ_LAYOUT),
-    Field("req_up", "예상 UP", "int"),
+    Field("req_up", "예상 조", "int"),
     Field("req_sheet_item_id", "희망 시트 자재", "ref", ref=SHEET),
     Field("req_sheet_length", "시트 장(mm)", "int"),
     Field("req_sheet_width", "시트 폭(mm)", "int"),

@@ -57,7 +57,7 @@ class Quote(IdMixin, AuditMixin, VersionMixin, Base):
 
 
 class QuoteLine(IdMixin, AuditMixin, Base):
-    """견적 품목 한 줄 (13.1). 합판·UP·배부 비율이 수주·Job까지 이어진다."""
+    """견적 품목 한 줄 (13.1). 합판·조·배부 비율이 수주·Job까지 이어진다."""
 
     __tablename__ = "quote_line"
     __table_args__ = (
@@ -141,7 +141,7 @@ class QuoteTier(IdMixin, AuditMixin, Base):
 
 
 class Design(IdMixin, AuditMixin, VersionMixin, Base):
-    """디자인 버전. 품목 × 버전 하나가 한 행 (`F0105CB002300-D02`)."""
+    """디자인 버전. 품목 × 버전 하나가 한 행 (`F001050002300-D02`)."""
 
     __tablename__ = "design"
     __table_args__ = (

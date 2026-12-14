@@ -30,7 +30,7 @@ class PieceLot(IdMixin, AuditMixin, VersionMixin, Base):
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
     order_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_line.id"))
     up: Mapped[int] = mapped_column()
-    expected_qty: Mapped[Decimal] = mapped_column(QTY)  # 완료 시트 × UP
+    expected_qty: Mapped[Decimal] = mapped_column(QTY)  # 완료 시트 × 조
     good_qty: Mapped[Decimal] = mapped_column(QTY)
     defect_qty: Mapped[Decimal] = mapped_column(QTY, default=Decimal(0))
     diff_reason: Mapped[str | None] = mapped_column(Text)

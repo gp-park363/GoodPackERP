@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">{% if search_q %}'{{ search_q }}' 검색 결과 {{ total }}건{% else %}위쪽 검색창에 품목코드, 현행 품번, 고객, 합판 구성을 넣어 주세요.{% endif %}</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">{% if search_q %}'{{ search_q }}' 검색 결과 {{ total }}건{% else %}위쪽 검색창에 품목코드·품목명, 고객, 합판 구성을 넣어 주세요.{% endif %}</p>{% endblock %}
 {% block content %}
 {% for label, more, rows in groups %}
 <section class="card">

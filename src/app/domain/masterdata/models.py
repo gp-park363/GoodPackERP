@@ -218,8 +218,7 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
             "print_method IS NULL OR print_method IN ('offset','flexo','none')", name="print_method"
         ),
         CheckConstraint(
-            "production_type IS NULL OR "
-            "production_type IN ('paper','board','paper_board','sabari')",
+            "production_type IS NULL OR production_type IN ('paper','board','paper_board')",
             name="production_type",
         ),
         CheckConstraint(
@@ -252,7 +251,6 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     # 사양 차수 (설계 v1.4 3.2): 완제품·구성품 사양이 바뀔 때마다 +1, 스냅샷은 spec_revision
     spec_rev: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
-    legacy_code: Mapped[str | None] = mapped_column(Text, index=True)  # 현행 품번 (N5, J26)
     last_order_date: Mapped[date | None] = mapped_column(Date)  # J27
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
@@ -269,22 +267,23 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     sub_category: Mapped[str | None] = mapped_column(Text)
 
     # 완제품(F)·구성품(I)
-    # 생산 타입 (v1.4 3.1): 원지 / 원단 / 원지+원단 / 싸바리. 자재 칸·기본 라우팅이 정해진다
+    # 자재 조합 (12/11 변경 검토 2.2): 원지 / 원단 / 원지+원단. 싸바리·조달과 함께 품목 태그가
+    # 정해진다 (rules.item_tags). 박스 유형·지기구조 칸은 두지 않는다
     production_type: Mapped[str | None] = mapped_column(Text)
+    sabari: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     coating: Mapped[str | None] = mapped_column(Text)  # 코팅 (OP02 세부 공정 코드)
     finishes: Mapped[str | None] = mapped_column(Text)  # 후가공 (OP03 세부 공정 코드, 쉼표)
     board_spec: Mapped[str | None] = mapped_column(Text)  # 싸바리 보드 사양 (두께·재질·규격)
     board_supply: Mapped[str | None] = mapped_column(Text)  # 싸바리 보드 조달: 외주사 / 사급
     resin_plate_supply: Mapped[str | None] = mapped_column(Text)  # 원단 외주 인쇄 수지판
-    structure: Mapped[str | None] = mapped_column(Text)  # 지기구조 (F)
-    procurement: Mapped[str | None] = mapped_column(Text)  # 구매/제조/혼용 (I)
+    procurement: Mapped[str | None] = mapped_column(Text)  # F: 생산/구매, I: 구매/제조/혼용
     sellable: Mapped[bool] = mapped_column(Boolean, default=False)
-    length: Mapped[int | None] = mapped_column(Integer)  # 내치수 mm (미결 26)
+    length: Mapped[int | None] = mapped_column(Integer)  # 박스 규격 장 mm (미결 26 종결)
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
-    blank_length: Mapped[int | None] = mapped_column(Integer)  # 전개도 외곽
+    # 칼사이즈 (칼선 외곽 장 × 폭, 목형실). 시트 사용률 참고용, 필수 아님 (변경 검토 2.6)
+    blank_length: Mapped[int | None] = mapped_column(Integer)
     blank_width: Mapped[int | None] = mapped_column(Integer)
-    blank_area: Mapped[Decimal | None] = mapped_column(AREA)  # 배부 기준 (J22)
     base_sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 기준 원지
     base_liner_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 합지 원단
     print_method: Mapped[str | None] = mapped_column(Text)
@@ -489,10 +488,13 @@ class LayoutLine(IdMixin, AuditMixin, Base):
     layout_id: Mapped[int] = mapped_column(ForeignKey("layout.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=10)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
-    up: Mapped[int] = mapped_column(Integer)
-    piece_area: Mapped[Decimal] = mapped_column(AREA)  # 품목 전개 면적 복사
-    occupied_area: Mapped[Decimal | None] = mapped_column(AREA)
+    up: Mapped[int] = mapped_column(Integer)  # 조 (한 판에 앉힌 개수)
+    piece_area: Mapped[Decimal | None] = mapped_column(AREA)  # 칼사이즈 면적 (사용률 참고)
+    occupied_area: Mapped[Decimal | None] = mapped_column(AREA)  # 조 × 칼사이즈 면적
+    # 배부 비율: 조 수 기준, 같은 판 부속품은 0 (변경 검토 2.6)
     allocation_ratio: Mapped[Decimal | None] = mapped_column(RATE)
+    # 비교용: 단 면적 (장+폭)×2×고 × 조 기준으로 배부했다면 (12/14). 비교할 수 없으면 비움
+    compare_ratio: Mapped[Decimal | None] = mapped_column(RATE)
 
     item: Mapped[Item] = relationship(lazy="joined")
 

@@ -36,6 +36,7 @@ from app.domain.masterdata.models import (
 )
 
 MM2_PER_M2 = Decimal(1_000_000)
+MAX_REVISION = 99  # 품목코드 리비전 2자리 (변경 검토 2.1)
 
 
 class DuplicateItemWarning(BusinessError):
@@ -85,18 +86,6 @@ def _customer(db: Session, customer_id: Any) -> Customer:
 # ================================================================ 품목
 
 
-def _fill_blank_area(values: dict[str, Any]) -> None:
-    """전개 면적 = 전개도 장 × 폭 (J22). 직접 넣은 값이 있으면 그 값을 쓴다."""
-    if (
-        values.get("blank_area") in (None, "")
-        and values.get("blank_length")
-        and values.get("blank_width")
-    ):
-        values["blank_area"] = (
-            Decimal(values["blank_length"]) * Decimal(values["blank_width"]) / MM2_PER_M2
-        )
-
-
 def _code_context(db: Session, category: str, values: dict[str, Any]) -> dict[str, Any]:
     match category:
         case "P":
@@ -118,11 +107,7 @@ def _code_context(db: Session, category: str, values: dict[str, Any]) -> dict[st
         case "I":
             return {"customer": _customer(db, values["customer_id"]).code, "rev": 0}
         case "F":
-            return {
-                "customer": _customer(db, values["customer_id"]).code,
-                "structure": values["structure"],
-                "rev": 0,
-            }
+            return {"customer": _customer(db, values["customer_id"]).code, "rev": 0}
     raise BusinessError(f"알 수 없는 품목 분류예요: {category}")
 
 
@@ -148,24 +133,28 @@ def _adopt_code(
 def find_duplicates(
     db: Session, category: str, values: dict[str, Any], exclude_id: int | None = None
 ) -> list[Item]:
-    """같은 고객·지기구조·규격(내치수)의 품목 (J47). 원지·원단은 코드가 같으면 같은 품목."""
+    """같은 고객 + 품목명 + 박스 규격 + 태그의 품목 (J47, 변경 검토 2.2·2.5).
+    원지·원단은 코드가 같으면 같은 품목."""
     if category not in ("F", "I") or not values.get("customer_id"):
         return []
     q = select(Item).where(
         Item.category == category,
         Item.customer_id == values["customer_id"],
         Item.is_active.is_(True),
+        func.lower(Item.name) == str(values.get("name") or "").strip().lower(),
+        Item.length.is_not_distinct_from(values.get("length")),
+        Item.width.is_not_distinct_from(values.get("width")),
+        Item.height.is_not_distinct_from(values.get("height")),
     )
-    if category == "F":
-        q = q.where(Item.structure == values.get("structure"))
-    dims = [values.get(k) for k in ("length", "width", "height")]
-    if all(d is None for d in dims):
-        q = q.where(func.lower(Item.name) == str(values.get("name", "")).lower())
-    else:
-        q = q.where(Item.length == dims[0], Item.width == dims[1], Item.height == dims[2])
     if exclude_id:
         q = q.where(Item.id != exclude_id)
-    return list(db.scalars(q.limit(10)))
+    tags = rules.item_tags(category, values)
+    return [it for it in db.scalars(q.limit(50)) if item_tags(it) == tags][:10]
+
+
+def item_tags(item: Item) -> list[str]:
+    """품목 태그 (변경 검토 2.2). 목록·작업지시서·엑셀에 코드와 함께 보여준다."""
+    return rules.tags_of(item)
 
 
 def routing_state(db: Session, item_id: int | None) -> rules.RoutingState:
@@ -243,7 +232,8 @@ def create_item(
             f"{rules.CATEGORIES[category]} 코드를 만들려면 {rules.labels(missing)}이(가) 필요해요."
         )
     _check_code_values(db, category, values)
-    _fill_blank_area(values)
+    if category == "F" and values.get("procurement") is None:
+        values["procurement"] = "make"
     _check_product_spec(db, category, values, values)
 
     ctx = _code_context(db, category, values)
@@ -288,12 +278,16 @@ def _detail_codes(db: Session, process_code: str) -> set[str]:
 def _check_product_spec(
     db: Session, category: str, values: dict[str, Any], merged: dict[str, Any]
 ) -> None:
-    """생산 타입·자재 칸·코팅·후가공 (v1.4 3.1). values에 기본값을 채운다."""
+    """원지·원단 조합·싸바리·자재 칸·코팅·후가공 (v1.4 3.1, 변경 검토 2.2).
+    values에 기본값을 채운다."""
     if category not in rules.SPEC_CATEGORIES:
         return
     ptype = merged.get("production_type")
     if ptype is not None and ptype not in rules.PRODUCTION_TYPE:
-        raise BusinessError(f"알 수 없는 생산 타입이에요: {ptype}")
+        raise BusinessError(f"알 수 없는 원지·원단 조합이에요: {ptype}")
+    proc = merged.get("procurement")
+    if category == "F" and proc is not None and proc not in rules.PROCUREMENT_F:
+        raise BusinessError("완제품 조달 구분은 생산·구매 중 하나예요.")
     if values.get("coating"):
         values["coating"] = str(values["coating"]).strip().upper()
         if values["coating"] not in _detail_codes(db, "OP02"):
@@ -316,13 +310,13 @@ def _check_product_spec(
         if ref is None:
             continue
         if want is None:
-            raise BusinessError(f"{label} 타입은 {rules.FIELD_LABELS[f]}을(를) 쓰지 않아요.")
+            raise BusinessError(f"{label} 품목은 {rules.FIELD_LABELS[f]}을(를) 쓰지 않아요.")
         if ref.category != want:
             raise BusinessError(
-                f"{label} 타입의 {rules.FIELD_LABELS[f]}은(는) "
+                f"{label} 품목의 {rules.FIELD_LABELS[f]}은(는) "
                 f"{rules.CATEGORIES[want]}이어야 해요: {ref.code}"
             )
-    if ptype == "sabari" and not merged.get("board_supply"):
+    if merged.get("sabari") and not merged.get("board_supply"):
         values["board_supply"] = setting.get(db, setting.SABARI_BOARD_SUPPLY)
     if ptype == "board" and not merged.get("resin_plate_supply"):
         values["resin_plate_supply"] = setting.get(db, setting.RESIN_PLATE_SUPPLY)
@@ -348,11 +342,6 @@ def update_item(
                 "규격·구조가 바뀌면 리비전을 올리거나 새 품목으로 등록해 주세요.",
             )
     _check_code_values(db, item.category, values)
-    if "blank_length" in values or "blank_width" in values:
-        merged = {k: values.get(k, getattr(item, k)) for k in ("blank_length", "blank_width")}
-        merged["blank_area"] = values.get("blank_area")
-        _fill_blank_area(merged)
-        values["blank_area"] = merged["blank_area"]
     before = snapshot(item)
     _check_product_spec(db, item.category, values, {**before, **values})
     if not allow_duplicate and item.category in ("F", "I"):
@@ -515,7 +504,9 @@ def spec_value(db: Session, field_name: str, value: Any) -> str:
     if field_name == "print_method":
         return rules.PRINT_METHOD.get(value) or str(value)
     if field_name == "procurement":
-        return rules.PROCUREMENT.get(value) or str(value)
+        return rules.PROCUREMENT_F.get(value) or rules.PROCUREMENT.get(value) or str(value)
+    if field_name == "production_type":
+        return rules.PRODUCTION_TYPE.get(value) or str(value)
     if isinstance(value, bool):
         return "예" if value else "아니요"
     return str(value)
@@ -546,10 +537,13 @@ def revise_item(db: Session, item: Item) -> Item:
             Item.category == item.category,
             Item.customer_id == item.customer_id,
             Item.serial == item.serial,
-            *([Item.structure == item.structure] if item.category == "F" else []),
         )
     )
     rev = (latest or 0) + 1
+    if rev > MAX_REVISION:
+        raise BusinessError(
+            f"리비전은 {MAX_REVISION}까지예요: {item.code}", "새 품목으로 등록해 주세요."
+        )
     ctx = _code_context(db, item.category, snapshot(item)) | {"seq": item.serial, "rev": rev}
     code = numbering.render(numbering.get_format(db, f"item.{item.category}"), **ctx)
     copy = {k: getattr(item, k) for k in ITEM_FIELDS}
@@ -873,28 +867,36 @@ def plate_materials(db: Session, detail_id: int | None) -> list[ProcessMaterial]
     return list(db.scalars(q.where(cond).order_by(ProcessMaterial.id)))
 
 
-def template_for(db: Session, production_type: str | None) -> RoutingTemplate | None:
-    if not production_type:
+def template_for(
+    db: Session, production_type: str | None, sabari: bool = False
+) -> RoutingTemplate | None:
+    """원지·원단 조합 + 싸바리 여부의 표준 라우팅 (routing_template.production_type 키)."""
+    key = rules.routing_key(production_type, sabari)
+    if key is None:
         return None
     return db.scalar(
         select(RoutingTemplate).where(
-            RoutingTemplate.production_type == production_type,
+            RoutingTemplate.production_type == key,
             RoutingTemplate.is_active.is_(True),
         )
     )
 
 
 def suggest_routing(db: Session, item: Item) -> list[routing_calc.Step]:
-    """사양(생산 타입·인쇄·코팅·후가공·구성품)에서 라우팅 안 (v1.4 3.3)."""
+    """사양(원지·원단·싸바리·인쇄·코팅·후가공·구성품)에서 라우팅 안 (v1.4 3.3).
+    무지면 소부·인쇄가 빠진다 (변경 검토 2.2)."""
     if item.category not in rules.SPEC_CATEGORIES:
         raise BusinessError("라우팅은 완제품·구성품에만 만들 수 있어요.")
+    if rules.is_bought(item.category, snapshot(item)):
+        raise BusinessError("구매해서 파는 품목은 라우팅이 없어요.")
     if not item.production_type:
-        raise BusinessError("생산 타입을 먼저 넣어 주세요.")
-    tpl = template_for(db, item.production_type)
+        raise BusinessError("원지·원단 조합을 먼저 넣어 주세요.")
+    tpl = template_for(db, item.production_type, item.sabari)
     if tpl is None:
+        tags = " ".join(item_tags(item))
         raise BusinessError(
-            f"{rules.PRODUCTION_TYPE[item.production_type]} 타입 표준 라우팅이 없어요.",
-            "기준정보 → 표준 라우팅에서 생산 타입을 지정해 주세요.",
+            f"{tags} 품목의 표준 라우팅이 없어요.",
+            "기준정보 → 표준 라우팅에서 원지·원단 조합을 지정해 주세요.",
         )
     after_split = set(db.scalars(select(Process.code).where(Process.after_split.is_(True))))
     is_component = item.category == "I" or bool(
@@ -1040,7 +1042,7 @@ def _editable(lay: Layout) -> None:
         why = f" ({lay.locked_reason})" if lay.locked_reason else ""
         raise BusinessError(
             f"목형을 발주해 잠긴 합판 구성이에요{why}.",
-            "UP·배치·시트를 바꾸려면 새 버전을 만들어 주세요 (목형 수정·폐기 비용이 생겨요).",
+            "조·배치·시트를 바꾸려면 새 버전을 만들어 주세요 (목형 수정·폐기 비용이 생겨요).",
         )
 
 
@@ -1065,16 +1067,14 @@ def add_layout_line(db: Session, lay: Layout, item_id: int, up: int) -> LayoutLi
         raise BusinessError("합판 구성에는 완제품·구성품만 넣을 수 있어요.")
     if item.customer_id != lay.customer_id:
         raise BusinessError("합판 구성의 품목은 모두 같은 고객의 품목이어야 해요 (미결 2).")
-    if not item.blank_area:
-        raise BusinessError(
-            f"{item.code}의 전개 면적이 없어요.", "품목에 전개도 장·폭을 먼저 넣어 주세요."
-        )
+    if rules.is_bought(item.category, snapshot(item)):
+        raise BusinessError(f"{item.code}은(는) 구매해서 파는 품목이라 합판 구성이 없어요.")
     if up <= 0:
-        raise BusinessError("UP은 1 이상이어야 해요.")
+        raise BusinessError("조는 1 이상이어야 해요.")
     if any(ln.item_id == item.id for ln in lay.lines):
-        raise BusinessError("이미 넣은 품목이에요. UP을 고쳐 주세요.")
+        raise BusinessError("이미 넣은 품목이에요. 조를 고쳐 주세요.")
     seq = max((ln.seq for ln in lay.lines), default=0) + 10
-    line = LayoutLine(item_id=item.id, up=up, piece_area=item.blank_area, seq=seq)
+    line = LayoutLine(item_id=item.id, up=up, piece_area=knife_area(item), seq=seq)
     lay.lines.append(line)
     recalc_layout(db, lay)
     return line
@@ -1083,7 +1083,7 @@ def add_layout_line(db: Session, lay: Layout, item_id: int, up: int) -> LayoutLi
 def update_layout_line(db: Session, lay: Layout, line: LayoutLine, up: int) -> None:
     _editable(lay)
     if up <= 0:
-        raise BusinessError("UP은 1 이상이어야 해요.")
+        raise BusinessError("조는 1 이상이어야 해요.")
     line.up = up
     recalc_layout(db, lay)
 
@@ -1094,18 +1094,53 @@ def remove_layout_line(db: Session, lay: Layout, line: LayoutLine) -> None:
     recalc_layout(db, lay)
 
 
+def knife_area(item: Item) -> Decimal | None:
+    """칼사이즈 면적 (㎡) = 칼사이즈 장 × 폭. 없으면 None (사용률을 계산하지 않음)."""
+    if not item.blank_length or not item.blank_width:
+        return None
+    return Decimal(item.blank_length) * Decimal(item.blank_width) / MM2_PER_M2
+
+
+def _side_area(item: Item | None) -> Decimal | None:
+    return layout_calc.side_area(item.length, item.width, item.height) if item else None
+
+
+def layout_components(db: Session, item_ids: set[int]) -> set[int]:
+    """같은 판의 부속품: 본체(상위 품목)가 같은 판에 있는 구성품 (배부 0, 변경 검토 2.6)."""
+    if not item_ids:
+        return set()
+    rows = db.execute(
+        select(ProductComponent.child_item_id).where(
+            ProductComponent.parent_item_id.in_(item_ids),
+            ProductComponent.child_item_id.in_(item_ids),
+        )
+    )
+    return {r[0] for r in rows}
+
+
 def recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
-    """면적·사용률·배부 비율을 계산해 저장한다 (calc.layout)."""
+    """사용률·배부 비율(조 수)·비교 비율(단 면적)을 계산해 저장한다 (calc.layout)."""
     if not lay.lines:
         lay.sheet_area = Decimal(lay.sheet_length) * Decimal(lay.sheet_width) / MM2_PER_M2
         lay.effective_area = lay.utilization = None
         lay.total_up = 0
         db.flush()
         return None
+    items = {ln.item_id: db.get(Item, ln.item_id) for ln in lay.lines}
+    comps = layout_components(db, set(items))
     result = layout_calc.analyze(
         lay.sheet_length,
         lay.sheet_width,
-        [layout_calc.LayoutLine(str(ln.item_id), ln.up, ln.piece_area) for ln in lay.lines],
+        [
+            layout_calc.LayoutLine(
+                str(ln.item_id),
+                ln.up,
+                piece_area=ln.piece_area,
+                side_area=_side_area(items[ln.item_id]),
+                component=ln.item_id in comps,
+            )
+            for ln in lay.lines
+        ],
     )
     lay.sheet_area = result.sheet_area
     lay.effective_area = result.effective_area
@@ -1114,15 +1149,16 @@ def recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
     for ln, r in zip(lay.lines, result.lines, strict=True):
         ln.occupied_area = r.occupied_area
         ln.allocation_ratio = r.allocation_ratio
+        ln.compare_ratio = r.compare_ratio
     db.flush()
     return result
 
 
 def layout_warnings(db: Session, lay: Layout) -> list[str]:
-    """사용률 초과, 세트 UP 비율이 구성품 개수와 다름 (설계서 6.2)."""
+    """사용률 초과, 세트 조 비율이 구성품 개수와 다름 (설계서 6.2)."""
     warns: list[str] = []
     if lay.utilization and lay.utilization > 1:
-        warns.append("유효 면적이 시트 면적보다 커요. UP·개체 면적을 확인해 주세요.")
+        warns.append("칼사이즈 합이 시트 면적보다 커요. 조·칼사이즈를 확인해 주세요.")
     by_item = {ln.item_id: ln for ln in lay.lines}
     for ln in lay.lines:
         for b in components(db, ln.item_id):
@@ -1147,7 +1183,7 @@ def confirm_layout(db: Session, lay: Layout) -> None:
 
 
 def lock_layout(db: Session, lay: Layout, reason: str) -> None:
-    """목형 발주 → 잠금. 그 뒤 UP·배치·시트 변경은 새 버전으로 (v1.4 3.2 잠금 시점)."""
+    """목형 발주 → 잠금. 그 뒤 조·배치·시트 변경은 새 버전으로 (v1.4 3.2 잠금 시점)."""
     if lay.status != "confirmed":
         raise BusinessError("확정된 합판 구성에서만 목형을 발주할 수 있어요.")
     if lay.locked_at is None:
@@ -1177,7 +1213,7 @@ def stop_layout(db: Session, lay: Layout) -> None:
 
 
 def new_layout_version(db: Session, lay: Layout) -> Layout:
-    """버전 올리기 (UP·시트 규격 변경, N13). 같은 일련, 버전 +1, '작성' 상태."""
+    """버전 올리기 (조·시트 규격 변경, N13). 같은 일련, 버전 +1, '작성' 상태."""
     latest = db.scalar(
         select(func.max(Layout.layout_version)).where(
             Layout.customer_id == lay.customer_id, Layout.serial == lay.serial

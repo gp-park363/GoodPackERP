@@ -34,7 +34,7 @@ class Ref:
     where: Callable[[Any], ColumnElement[bool]] | None = None  # 모델 → 조건
     scope_field: str | None = None  # 같은 행의 다른 칸 값으로 범위 제한 (세부 공정 ← 공정)
     scope_attr: str | None = None
-    pad: int | None = None  # 엑셀이 숫자로 바꾼 코드(0105 → 105)를 자리수에 맞춰 되살림
+    pad: int | None = None  # 엑셀이 숫자로 바꾼 코드(00105 → 105)를 자리수에 맞춰 되살림
 
 
 @dataclass(frozen=True)

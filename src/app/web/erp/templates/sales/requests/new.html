@@ -9,7 +9,7 @@
       {% for f in fields %}{{ field_input(f, values, errors, options) }}{% endfor %}
       <div class="field field-wide">
         <label class="field-label" for="f-items">제품 코드 <span class="req">*</span></label>
-        <input id="f-items" class="input" name="items" value="{{ values.get('items', '') }}" list="f-items-list" autocomplete="off" placeholder="F0105CB002300, I0105005100">
+        <input id="f-items" class="input" name="items" value="{{ values.get('items', '') }}" list="f-items-list" autocomplete="off" placeholder="F001050002300, I001050005100">
         <datalist id="f-items-list">{% for code, label in options.get("item_id", []) %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</datalist>
         <p class="field-help">쉼표나 띄어쓰기로 여러 개. 고객의 완제품·구성품이어야 하고, 진행 중인 다른 의뢰에 없어야 해요. 합판할 수 있다고 보는 제품끼리 묶어 주세요.</p>
         {% if errors.get("items") %}<p class="field-error">{{ errors["items"] }}</p>{% endif %}

@@ -135,9 +135,9 @@ REPLY_CUTOFF_TIME = define(
 ALLOCATION_BASIS = define(
     "costing.allocation_basis",
     Literal["area", "sheet", "quantity"],
-    "area",
-    "공동원가 배부 기본값 (점유 면적)",
-    "미결 16",
+    "sheet",
+    "공동원가 배부 기준: sheet = 조 수 (같은 판 부속품 0), area = 단 면적 × 조, quantity = 수량",
+    "12/11 확정 (조 수), 변경 검토 2.6",
 )
 OVERRUN_WARN_RATIO = define(
     "production.overrun_warn_ratio", Decimal, Decimal("0.10"), "초과 생산 경고 기준", "미결 17"
@@ -190,8 +190,7 @@ QUOTE_MARGIN_RATE = define(
 REQUEST_REQUIRED_F = define(
     "sales.request_required_f",
     str,
-    "name, structure, production_type, length, width, height, base_sheet_item_id, "
-    "print_method, front_colors",
+    "name, production_type, length, width, height, base_sheet_item_id, print_method, front_colors",
     "디자인 의뢰 제출 필수 칸 (완제품)",
     "v1.4 3.8 안",
 )

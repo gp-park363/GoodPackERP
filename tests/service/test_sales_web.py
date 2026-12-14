@@ -29,17 +29,17 @@ def _one[T](db: Session, model: type[T]) -> T:
 
 def test_sales_screens_open(sales: TestClient, db: Session) -> None:
     q, o = _one(db, Quote), _one(db, SalesOrder)
-    d = db.scalar(select(Design).where(Design.code == "I0105005100-D01"))
+    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01"))
     assert d is not None
     assert q.code in ok(sales, "/sales/quotes")
     page = ok(sales, f"/sales/quotes/{q.id}")
     assert "1,900" in page and "공정비 산출 근거" in page
     ok(sales, "/sales/quotes/new")
     designs = ok(sales, "/sales/designs")
-    assert "I0105005100-D01" in designs and "F0105CB002300-D01" not in designs  # 컨펌 대기만
-    assert "F0105CB002300-D01" in ok(sales, "/sales/designs?view=all")
+    assert "I001050005100-D01" in designs and "F001050002300-D01" not in designs  # 컨펌 대기만
+    assert "F001050002300-D01" in ok(sales, "/sales/designs?view=all")
     assert "회신 기록" in ok(sales, f"/sales/designs/{d.id}")
-    ok(sales, "/sales/designs/new?item=F0105CB002300")
+    ok(sales, "/sales/designs/new?item=F001050002300")
     listing = ok(sales, "/sales/orders")
     assert o.code in listing and "디자인 대기" in listing
     ok(sales, "/sales/orders/new")
@@ -50,7 +50,7 @@ def test_sales_screens_open(sales: TestClient, db: Session) -> None:
     ).text
     assert "<html" not in check and "컨펌 완료가 아니에요" in check
     jobs = ok(sales, f"/sales/orders/{o.id}?tab=jobs")
-    assert "L0105001201" in jobs and "PP04" in jobs
+    assert "L00105001201" in jobs and "PP04" in jobs
     nav = ok(sales, "/sales/orders")
     assert 'href="/sales/quotes"' in nav  # 왼쪽 메뉴 열림 (M2)
 
@@ -61,7 +61,7 @@ def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
     r = sales.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
     assert r.status_code == 422 and "조건부 확정 사유와 컨펌 기한" in r.text
 
-    d = db.scalar(select(Design).where(Design.code == "I0105005100-D01"))
+    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01"))
     assert d is not None
     r = sales.post(
         f"/sales/designs/{d.id}/reply",
@@ -83,7 +83,7 @@ def test_quote_flow_by_form(sales: TestClient, db: Session) -> None:
     qid = int(re.search(r"/sales/quotes/(\d+)", r.headers["location"]).group(1))  # type: ignore[union-attr]
     r = sales.post(
         f"/sales/quotes/{qid}/lines",
-        data={"item_id": "F0105CB002300", "tiers": "2000 4000"},
+        data={"item_id": "F001050002300", "tiers": "2000 4000"},
         headers={"HX-Request": "true", "HX-Target": "quote-body"},
     )
     assert r.status_code == 200 and "4,000" in r.text
@@ -107,5 +107,5 @@ def test_quote_flow_by_form(sales: TestClient, db: Session) -> None:
     assert order is not None
     box = next(ln for ln in order.lines if ln.demand_kind == "order")
     assert (int(box.qty), int(box.unit_price)) == (2000, 350)
-    insert = db.scalar(select(Item).where(Item.code == "I0105005100"))
+    insert = db.scalar(select(Item).where(Item.code == "I001050005100"))
     assert any(ln.item_id == (insert.id if insert else 0) for ln in order.lines)

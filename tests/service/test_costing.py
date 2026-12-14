@@ -51,21 +51,22 @@ def test_allocation_example_12_2() -> None:
 
 def test_job_cost_and_allocation(done_job: Job, db: Session) -> None:
     cost = costing.job_cost(db, done_job)
-    assert cost.done and cost.basis == "area"
+    assert cost.done and cost.basis == "sheet"  # 조 수 (변경 검토 2.6)
     els = {c.element for c in cost.common}
     assert {"material", "plate", "process", "outsource"} <= els
     # 코팅 외주: 받은 수량 × 40원, 최소 정산 50,000원 → 최소 정산 적용
     coat = next(c for c in cost.common if c.element == "outsource" and "코팅" in c.label)
     assert coat.amount == 50000 and "최소 정산" in coat.label
-    # 배부액 합계 = 공동원가, 면적 비율 박스 > 속지
+    # 배부액 합계 = 공동원가. 같은 판 속지(부속품)는 0, 몫은 박스에 모두
     assert sum(i.allocated for i in cost.items) == cost.common_total
     box, ins = sorted(cost.items, key=lambda i: i.ji.up)
-    assert box.ratio > ins.ratio
-    # 박스 완제품 원가 = (배부액 + 접착·조립·포장 + 속지 2EA) ÷ 완성 양품
-    assert any(c.element == "component" for c in box.lines)
+    assert box.ratio == 1 and ins.ratio == 0 and ins.allocated == 0
+    assert box.compare_allocated is None  # 같은 품목만 앉힌 판은 단 면적 비교 없음
+    # 박스 완제품 원가 = (배부액 + 접착·조립·포장) ÷ 완성 양품. 속지 몫은 이미 배부액에 있어
+    # 속지 Lot 단가는 0원이다 (변경 검토 2.6)
     assert box.unit_cost == (box.total / box.final_qty).quantize(D("0.0001"))
-    comp = sum(c.amount for c in box.lines if c.element == "component")
-    assert abs(comp - costing.won(ins.split_unit * 2 * box.final_qty)) <= 1
+    assert ins.split_unit == 0
+    assert sum(c.amount for c in box.lines if c.element == "component") == 0
 
 
 def test_ship_confirm_is_revenue(done_job: Job, db: Session) -> None:

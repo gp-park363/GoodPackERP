@@ -1,4 +1,4 @@
-"""통합 시나리오용 데이터 빌더: 데모 기준정보(고객 0105·협력사·원지·원단) 위에 제품을 만든다.
+"""통합 시나리오용 데이터 빌더: 데모 기준정보(고객 00105·협력사·원지·원단) 위에 제품을 만든다.
 
 시나리오마다 다른 제품(무지 골판지, 플렉소, 이종 혼재, 구매 속지 …)이 필요해서
 품목(생산 타입·기준 원지) → 구성품 → 라우팅 → 합판 구성 → 디자인 컨펌 → 수주 확정을
@@ -68,7 +68,7 @@ def world(db: Session) -> World:
             )
         )  # fmt: skip
     db.flush()
-    cust = db.scalar(select(Customer).where(Customer.code == "0105"))
+    cust = db.scalar(select(Customer).where(Customer.code == "00105"))
     paper = db.scalar(select(Item).where(Item.category == "P").order_by(Item.id))
     board = db.scalar(select(Item).where(Item.category == "S").order_by(Item.id))
     assert cust and paper and board
@@ -119,7 +119,7 @@ def product(
     print_method: str = "offset",  # offset / flexo / none(무지)
     colors: int = 4,
     blank: tuple[int, int] = (500, 600),
-    structure: str = "CB",
+    sabari: bool = False,
     procurement: str | None = None,
     sellable: bool = False,
 ) -> Item:
@@ -140,7 +140,7 @@ def product(
     )
     if category == "F":
         values |= {
-            "structure": structure,
+            "sabari": sabari,
             "length": 150,
             "width": 100,
             "height": 120,

@@ -19,7 +19,7 @@
   <span>고객 {{ lay.customer.code }} {{ lay.customer.name }}</span>
   {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
 </p>
-{% if lay.locked_at %}<div class="notice notice-warn" role="alert">목형을 발주해 잠겼어요{% if lay.locked_reason %} ({{ lay.locked_reason }}){% endif %}. UP·배치·시트를 바꾸려면 새 버전을 만들어 주세요.</div>
+{% if lay.locked_at %}<div class="notice notice-warn" role="alert">목형을 발주해 잠겼어요{% if lay.locked_reason %} ({{ lay.locked_reason }}){% endif %}. 조·배치·시트를 바꾸려면 새 버전을 만들어 주세요.</div>
 {% elif lay.status == "confirmed" %}<p class="text-sub">확정했지만 목형을 발주하기 전이라 이 버전 안에서 고칠 수 있어요.</p>{% endif %}
 {% endblock %}
 {% block content %}
@@ -29,9 +29,9 @@
 <section class="card">
   <div class="stats">
     <div><p class="stat-label">시트 면적</p><p class="stat">{{ lay.sheet_area | num }}<span class="stat-unit">㎡</span></p></div>
-    <div><p class="stat-label">유효 면적</p><p class="stat">{{ (lay.effective_area or 0) | num }}<span class="stat-unit">㎡</span></p></div>
-    <div><p class="stat-label">사용률</p><p class="stat">{{ ((lay.utilization or 0) * 100) | round(1) }}<span class="stat-unit">%</span></p></div>
-    <div><p class="stat-label">총 UP</p><p class="stat">{{ lay.total_up or 0 }}<span class="stat-unit">개</span></p></div>
+    <div><p class="stat-label">칼사이즈 합</p><p class="stat">{% if lay.effective_area is not none %}{{ lay.effective_area | num }}<span class="stat-unit">㎡</span>{% else %}—{% endif %}</p></div>
+    <div><p class="stat-label">사용률</p><p class="stat">{% if lay.utilization is not none %}{{ (lay.utilization * 100) | round(1) }}<span class="stat-unit">%</span>{% else %}—{% endif %}</p></div>
+    <div><p class="stat-label">총 조</p><p class="stat">{{ lay.total_up or 0 }}<span class="stat-unit">개</span></p></div>
   </div>
   {% if warnings %}
   <div class="notice notice-warn" role="alert">확인해 주세요
@@ -47,23 +47,23 @@
 
 <section class="card">
   <h2 class="card-title">앉힌 품목</h2>
-  <p class="text-sub">배부 비율 = 품목 차지 면적(전개 면적 × UP) ÷ 유효 면적. 원지·공정비를 이 비율로 나눠요.</p>
+  <p class="text-sub">배부 비율 = 품목의 조 ÷ 판의 조 합계. 같은 판에 앉힌 부속품은 0이고 그 몫은 본체에 들어가요. 단 면적 비교는 (장 + 폭) × 2 × 고 × 조로 나눴다면의 비율이에요 (비교용). 사용률은 칼사이즈가 모두 있을 때만 계산해요.</p>
   {% if lay.lines %}
   <table class="table mt-16">
-    <thead><tr><th>품목</th><th class="num">UP</th><th class="num">개체 면적(㎡)</th><th class="num">차지 면적(㎡)</th><th class="num">배부 비율</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>품목</th><th class="num">조</th><th class="num">칼사이즈 면적(㎡)</th><th class="num">배부 비율</th><th class="num">단 면적 비교</th>{% if editable %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for ln in lay.lines %}
       <tr>
         <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}</td>
         <td class="num">
           {% if editable %}
-          <input class="input input-s" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="UP"
+          <input class="input input-s" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="조"
             hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}" hx-target="#layout-body" hx-trigger="change">
           {% else %}{{ ln.up }}{% endif %}
         </td>
-        <td class="num">{{ ln.piece_area | num }}</td>
-        <td class="num">{{ (ln.occupied_area or 0) | num }}</td>
+        <td class="num">{{ ln.piece_area | num if ln.piece_area is not none else "—" }}</td>
         <td class="num">{{ ((ln.allocation_ratio or 0) * 100) | round(1) }}%</td>
+        <td class="num">{{ ((ln.compare_ratio * 100) | round(1)) ~ "%" if ln.compare_ratio is not none else "—" }}</td>
         {% if editable %}<td><button class="btn btn-secondary btn-s" hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}/delete" hx-target="#layout-body" hx-confirm="이 품목을 뺄까요?">빼기</button></td>{% endif %}
       </tr>
     {% endfor %}

@@ -10,10 +10,10 @@ from app.calc import allocation, job, layout, loss
 LOSSES = [D("0.02"), D("0.01"), D("0.015"), D("0.005")]
 YIELD = loss.cumulative_yield(LOSSES, decimals=3)
 
-# 설계서 6.4: L0105001201, 시트 800×1100
-LAYOUT = [
-    layout.LayoutLine("F0105CB002300", up=2, piece_area=D("0.30")),
-    layout.LayoutLine("I0105005100", up=4, piece_area=D("0.05")),
+# 설계서 6.4: L00105001201, 시트 800×1100
+LAYOUT = [  # 박스 2조 + 같은 판 속지(부속품) 4조
+    layout.LayoutLine("F001050002300", up=2, piece_area=D("0.30")),
+    layout.LayoutLine("I001050005100", up=4, piece_area=D("0.05"), component=True),
 ]
 
 
@@ -60,12 +60,42 @@ def test_layout_example() -> None:
     assert r.total_up == 6
     assert r.utilization == D("0.909091")  # 90.9%
     assert [x.occupied_area for x in r.lines] == [D("0.60"), D("0.20")]
-    assert [x.allocation_ratio for x in r.lines] == [D("0.75"), D("0.25")]
+    # 한 품목 + 그 부속품: 품목 100%, 부속품 0% (변경 검토 2.6)
+    assert [x.allocation_ratio for x in r.lines] == [D(1), D(0)]
+    assert [x.compare_ratio for x in r.lines] == [None, None]  # 같은 품목만이면 비교 없음
+
+
+def test_layout_allocates_by_jo_and_compares_side_area() -> None:
+    # 변경 검토 2.6 예시: A박스 세트(A박스 2조 + A패딩 4조) + B박스 1조
+    lines = [
+        layout.LayoutLine("A박스", up=2, side_area=layout.side_area(200, 150, 80)),
+        layout.LayoutLine("A패딩", up=4, component=True),
+        layout.LayoutLine("B박스", up=1, side_area=layout.side_area(300, 200, 100)),
+    ]
+    r = layout.analyze(800, 1100, lines)
+    assert [x.allocation_ratio for x in r.lines] == [D("0.666667"), D(0), D("0.333333")]
+    assert [x.compare_ratio for x in r.lines] == [D("0.528302"), D(0), D("0.471698")]
+    assert r.utilization is None  # 칼사이즈가 없으면 사용률을 계산하지 않는다
+
+
+def test_side_area() -> None:
+    assert layout.side_area(200, 150, 80) == D("0.056")  # (200 + 150) × 2 × 80 mm²
+    assert layout.side_area(200, 150, None) is None  # 고가 없는 평판
+
+
+def test_compare_needs_every_side_area() -> None:
+    lines = [
+        layout.LayoutLine("A", up=2, side_area=D("0.05")),
+        layout.LayoutLine("B", up=1),
+    ]
+    r = layout.analyze(800, 1100, lines)
+    assert [x.allocation_ratio for x in r.lines] == [D("0.666667"), D("0.333333")]
+    assert [x.compare_ratio for x in r.lines] == [None, None]
 
 
 def test_layout_over_sheet_is_flagged() -> None:
     r = layout.analyze(500, 500, LAYOUT)
-    assert r.utilization > 1
+    assert r.utilization is not None and r.utilization > 1
     assert "시트 면적" in r.warnings[0]
 
 
@@ -84,7 +114,7 @@ def test_set_ratio_matches_bom() -> None:
 
 def test_set_ratio_mismatch_warns() -> None:
     msg = layout.check_set_ratio(parent_up=2, component_up=3, bom_qty=D(2))
-    assert msg is not None and "4UP" in msg
+    assert msg is not None and "4조" in msg
 
 
 # ------------------------------------------------------------ 7.5 투입 시트·판 수
@@ -92,8 +122,8 @@ def test_set_ratio_mismatch_warns() -> None:
 
 def test_job_input_sheets_example() -> None:
     demands = [
-        job.ItemDemand("F0105CB002300", required_qty=1900, up=2),
-        job.ItemDemand("I0105005100", required_qty=3800, up=4),
+        job.ItemDemand("F001050002300", required_qty=1900, up=2),
+        job.ItemDemand("I001050005100", required_qty=3800, up=4),
     ]
     plan = job.plan_input(demands, YIELD, spare_sheets=1)
     assert [x.required_sheets for x in plan.items] == [999, 999]

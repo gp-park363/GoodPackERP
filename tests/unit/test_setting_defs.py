@@ -11,7 +11,7 @@ def test_registry_defaults_match_design_proposals() -> None:
     assert setting.PLATE_LEAD_MINUTES.default == 120  # 미결 8
     assert setting.PREP_BUFFER_DAYS.default == Decimal("0.5")  # 미결 15
     assert setting.OVERRUN_WARN_RATIO.default == Decimal("0.10")  # 미결 17
-    assert setting.ALLOCATION_BASIS.default == "area"  # 미결 16
+    assert setting.ALLOCATION_BASIS.default == "sheet"  # 미결 16 → 조 수 (12/11)
 
 
 def test_every_open_decision_is_tagged() -> None:

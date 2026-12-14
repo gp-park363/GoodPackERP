@@ -579,7 +579,7 @@ def _finish_piece(db: Session, piece: PieceLot, res: WorkResult | None) -> Stock
 @dataclass
 class SplitRow:
     ji: JobItem
-    expected: Decimal  # 완료 시트 × UP
+    expected: Decimal  # 완료 시트 × 조
 
 
 def split_preview(db: Session, job: Job, done_sheets: Decimal) -> list[SplitRow]:

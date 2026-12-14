@@ -54,7 +54,7 @@ def test_quote_tiers_and_set_ratio(demo: Session) -> None:
 
 def test_quote_edit_reprices(demo: Session) -> None:
     q = svc.create_quote(demo, {"customer_id": demo.scalar(select(Quote.customer_id))})
-    box = demo.scalar(select(Item).where(Item.code == "F0105CB002300"))
+    box = demo.scalar(select(Item).where(Item.code == "F001050002300"))
     assert box is not None
     line = svc.add_quote_line(demo, q, box.id, tiers="1000")
     before = line.tiers[0].unit_price
@@ -74,25 +74,25 @@ def test_unconfirmed_design_blocks_order(demo: Session) -> None:
     o = _order(demo)
     kinds = sorted((ln.item.code, ln.demand_kind, ln.supply, int(ln.qty)) for ln in o.lines)
     assert kinds == [
-        ("F0105CB002300", "order", None, 1900),
-        ("I0105005100", "bom", "same_sheet", 3800),  # BOM 종속 속지 자동 추가 (2EA × 1,900)
+        ("F001050002300", "order", None, 1900),
+        ("I001050005100", "bom", "same_sheet", 3800),  # BOM 종속 속지 자동 추가 (2EA × 1,900)
     ]
     chk = svc.check_order(demo, o)
-    assert any("I0105005100" in e and "컨펌 완료가 아니에요" in e for e in chk.errors)
+    assert any("I001050005100" in e and "컨펌 완료가 아니에요" in e for e in chk.errors)
     with pytest.raises(BusinessError, match="확정할 수 없어요"):
         svc.confirm_order(demo, o)
 
-    svc.reply_proof(demo, _design(demo, "I0105005100"), "confirmed", replied_by="김담당")
+    svc.reply_proof(demo, _design(demo, "I001050005100"), "confirmed", replied_by="김담당")
     chk = svc.confirm_order(demo, o)
     assert o.status == "confirmed"
     assert {ln.status for ln in o.lines} == {"preparing"}  # M3 훅: Job 생성 → 준비 중
     (job,) = chk.jobs
-    assert job.layout.code == "L0105001201"
+    assert job.layout.code == "L00105001201"
     assert [it.plan.up for it in job.items] == [2, 4]
     assert job.input_sheets == job.items[0].plan.required_sheets + 1  # 여분 1매
     prep = [code for code, _ in job.prep]
     assert "PP02" in prep  # 인쇄 품목 → 판배열
-    assert "PP03" not in prep  # 목형 MD01050012 보유
+    assert "PP03" not in prep  # 목형 MD001050012 보유
     assert "PP04" in prep  # 은박(OP03 SILVER) + 박판 없음
     assert md.open_order_usage(demo, o.lines[0].item_id) == [o.code]
 
@@ -100,7 +100,7 @@ def test_unconfirmed_design_blocks_order(demo: Session) -> None:
 def test_layout_items_must_match_order(demo: Session) -> None:
     """7.3 ②: 합판 구성의 속지를 '구매'로 바꾸면 합판 구성 품목과 수주가 달라져 확정 불가."""
     o = _order(demo)
-    svc.reply_proof(demo, _design(demo, "I0105005100"), "confirmed", replied_by="김담당")
+    svc.reply_proof(demo, _design(demo, "I001050005100"), "confirmed", replied_by="김담당")
     child = next(ln for ln in o.lines if ln.demand_kind == "bom")
     svc.update_order_line(demo, o, child, {"supply": "buy"})
     chk = svc.check_order(demo, o)
@@ -109,17 +109,17 @@ def test_layout_items_must_match_order(demo: Session) -> None:
 
 def test_design_flow_and_change_after_order(demo: Session) -> None:
     """디자인 상태 전이, 수주 후 디자인 변경 → 보류 → 재컨펌 시 교체 (7.8, 시나리오 21 일부)."""
-    d_ins = _design(demo, "I0105005100")
+    d_ins = _design(demo, "I001050005100")
     with pytest.raises(BusinessError):
         svc.reply_proof(demo, d_ins, "confirmed")  # 컨펌자 없으면 안 됨
     svc.reply_proof(demo, d_ins, "confirmed", replied_by="김담당")
     o = _order(demo)
     svc.confirm_order(demo, o)
 
-    d_box = _design(demo, "F0105CB002300")
-    assert d_box.code == "F0105CB002300-D01" and len(d_box.proofs) == 2
+    d_box = _design(demo, "F001050002300")
+    assert d_box.code == "F001050002300-D01" and len(d_box.proofs) == 2
     v2 = svc.new_design_version(demo, d_box, "뒷면 바코드 위치 변경")
-    assert v2.code == "F0105CB002300-D02"
+    assert v2.code == "F001050002300-D02"
     box_line = next(ln for ln in o.lines if ln.demand_kind == "order")
     # 소부 전이면 보류하지 않고 새 버전으로 바꾼다 (v1.4 3.6 7.8). 컨펌 전까지 관문에서 막힌다
     assert not box_line.on_hold and box_line.design_id == v2.id
@@ -135,7 +135,7 @@ def test_design_flow_and_change_after_order(demo: Session) -> None:
 
 
 def test_qty_change_after_confirm_warns(demo: Session) -> None:
-    svc.reply_proof(demo, _design(demo, "I0105005100"), "confirmed", replied_by="김담당")
+    svc.reply_proof(demo, _design(demo, "I001050005100"), "confirmed", replied_by="김담당")
     o = _order(demo)
     svc.confirm_order(demo, o)
     box_line = next(ln for ln in o.lines if ln.demand_kind == "order")

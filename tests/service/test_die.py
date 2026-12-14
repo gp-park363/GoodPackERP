@@ -26,7 +26,7 @@ from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 �
 
 pytestmark = pytest.mark.db
 
-BOX, INSERT = "F0105CB002300", "I0105005100"
+BOX, INSERT = "F001050002300", "I001050005100"
 
 
 @pytest.fixture
@@ -98,7 +98,7 @@ def test_request_layout_needs_accepted(demo: Session) -> None:
     req = rq.create_from_items(demo, box.customer_id, [box.id])
     with pytest.raises(BusinessError, match="접수한 의뢰"):
         rq.create_layout(demo, req)
-    lay = demo.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
     with pytest.raises(BusinessError, match="디자인 의뢰에서 만든"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)
@@ -106,7 +106,7 @@ def test_request_layout_needs_accepted(demo: Session) -> None:
 
 def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
     """수주 확정 때 같은 합판 구성의 목형 작업을 새로 만들지 않고 Job에 연결 (3.8)."""
-    lay = demo.scalar(select(Layout).where(Layout.code == "L0105001201"))
+    lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
     for a in demo.scalars(select(Asset).where(Asset.kind == "MD", Asset.layout_id == lay.id)):
         a.status = "disposed"  # 기존 목형이 없다고 치고

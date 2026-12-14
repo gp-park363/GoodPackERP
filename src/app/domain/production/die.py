@@ -68,7 +68,7 @@ def order_die(
     due_date: date | None = None,
     note: str | None = None,
 ) -> PrepTask:
-    """목형 발주. 의뢰의 확정 합판 구성만. 발주하면 합판 구성이 잠긴다 (UP·배치·시트)."""
+    """목형 발주. 의뢰의 확정 합판 구성만. 발주하면 합판 구성이 잠긴다 (조·배치·시트)."""
     if lay.request_id is None:
         raise BusinessError(
             "디자인 의뢰에서 만든 합판 구성에서 목형을 발주해요.",

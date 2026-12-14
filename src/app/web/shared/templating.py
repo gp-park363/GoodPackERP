@@ -16,6 +16,7 @@ from jinja2_fragments.fastapi import Jinja2Blocks
 
 from app.core.clock import to_local
 from app.core.config import BASE_DIR
+from app.domain.masterdata.rules import tags_of
 from app.web.shared.barcode import barcode_svg
 from app.web.shared.responses import is_htmx
 
@@ -29,6 +30,7 @@ def make_templates(app_templates: Path) -> Jinja2Blocks:
     env.globals["can"] = _can
     env.globals["flash"] = _flash
     env.globals["barcode"] = barcode_svg
+    env.globals["item_tags"] = tags_of  # 품목 태그 (변경 검토 2.2)
     env.filters["regex_replace"] = lambda v, pat, rep="": re.sub(pat, rep, str(v))
     env.filters["dt"] = lambda v, fmt="%Y-%m-%d %H:%M": to_local(v).strftime(fmt) if v else ""
     return templates

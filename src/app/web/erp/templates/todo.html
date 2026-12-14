@@ -90,7 +90,7 @@
   <p class="text-sub">디자인부가 작성 중인 합판 구성이에요. 확정해야 목형 발주와 수주 확정에 쓸 수 있어요.{% if not can_confirm_layout %} (확정 권한이 없어요){% endif %}</p>
   {% if lists.layouts_draft %}
   <table class="table mt-16">
-    <thead><tr><th>코드</th><th>이름</th><th>고객</th><th class="num">총 UP</th><th class="num">사용률</th></tr></thead>
+    <thead><tr><th>코드</th><th>이름</th><th>고객</th><th class="num">총 조</th><th class="num">사용률</th></tr></thead>
     <tbody>
     {% for lay in lists.layouts_draft %}
       <tr>

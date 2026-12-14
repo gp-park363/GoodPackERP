@@ -1,6 +1,6 @@
 """데모 데이터: 설계서 예시(3.2 코드, 구성품, 4.4 라우팅, 6장 합판 구성, 4.5 로스율).
 
-`uv run goodpackerp seed-demo` 로 넣는다. 고객 0105가 이미 있으면 아무것도 하지 않는다.
+`uv run goodpackerp seed-demo` 로 넣는다. 고객 00105가 이미 있으면 아무것도 하지 않는다.
 판정 회의 뒤 기준이 바뀌면 이 파일의 값만 고친다.
 """
 
@@ -40,13 +40,13 @@ def _detail(db: Session, process_code: str, code: str) -> int:
 
 def seed_demo(db: Session) -> list[str]:
     """넣은 것을 한 줄씩 돌려준다. 이미 있으면 빈 목록."""
-    if db.scalar(select(Customer.id).where(Customer.code == "0105")):
+    if db.scalar(select(Customer.id).where(Customer.code == "00105")):
         return []
     log: list[str] = []
 
-    # ---- 거래처 (고객 0105는 코드 예시 그대로, 일련을 올려 둔다)
+    # ---- 거래처 (고객 00105는 코드 예시 그대로, 일련을 올려 둔다)
     numbering.ensure_at_least(db, "customer", 105)
-    cust = Customer(code="0105", name="데모 화장품", contact_name="김담당")
+    cust = Customer(code="00105", name="데모 화장품", contact_name="김담당")
     db.add(cust)
     partners: dict[str, Partner] = {}
     for code, name, kind in [
@@ -60,7 +60,7 @@ def seed_demo(db: Session) -> list[str]:
         db.add(partners[code])
     numbering.ensure_at_least(db, "partner", 5)
     db.flush()
-    log.append("고객 0105, 협력사 V0001~V0005")
+    log.append("고객 00105, 협력사 V0001~V0005")
 
     # ---- 자재 (원지·원단은 규격으로 코드가 정해진다)
     def item(category: str, values: dict[str, Any], code: str | None = None) -> Item:
@@ -113,14 +113,13 @@ def seed_demo(db: Session) -> list[str]:
             "blank_width": 250,
             "base_sheet_item_id": paper.id,
         },
-        code="I0105005100",
+        code="I001050005100",
     )
     box = item(
         "F",
         {
             **common,
             "name": "칼라합지박스 (속지 2장 세트)",
-            "structure": "CB",
             "production_type": "paper_board",  # 인쇄면 원지 + 합지 원단
             "coating": "MATTE",
             "finishes": "SILK, SILVER",
@@ -133,9 +132,8 @@ def seed_demo(db: Session) -> list[str]:
             "pallet_bundles": 40,
             "base_sheet_item_id": paper.id,
             "base_liner_item_id": board.id,
-            "legacy_code": "GP-0105-23",
         },
-        code="F0105CB002300",
+        code="F001050002300",
     )
 
     # ---- 구성품 (v1.4 3.3: BOM 대신 한 단계). 원지·원단은 기준 칸, 잉크·접착제는 원료비
@@ -264,8 +262,8 @@ def seed_demo(db: Session) -> list[str]:
         )
     log.append("공정단가표 9줄, 자재 단가 2줄 (원지·원단)")
 
-    # ---- 합판 구성 L0105001201 (800×1100, 박스 2UP + 속지 4UP → 90.9%)
-    numbering.ensure_at_least(db, "layout", 11, customer="0105")
+    # ---- 합판 구성 L00105001201 (800×1100, 박스 2조 + 속지 4조 → 90.9%)
+    numbering.ensure_at_least(db, "layout", 11, customer="00105")
     lay = svc.create_layout(
         db,
         {
@@ -290,10 +288,10 @@ def seed_demo(db: Session) -> list[str]:
     loc = Location(warehouse_id=wh.id, code="A-01", name="목형 선반")
     db.add(loc)
     db.flush()
-    numbering.ensure_at_least(db, "asset", 12, kind="MD", customer="0105")
+    numbering.ensure_at_least(db, "asset", 12, kind="MD", customer="00105")
     db.add(
         Asset(
-            code="MD01050012",
+            code="MD001050012",
             kind="MD",
             name="칼라합지박스 목형",
             customer_id=cust.id,
@@ -305,6 +303,6 @@ def seed_demo(db: Session) -> list[str]:
             status="active",
         )
     )
-    log.append("창고 WH01/A-01, 목형 MD01050012")
+    log.append("창고 WH01/A-01, 목형 MD001050012")
     db.flush()
     return log

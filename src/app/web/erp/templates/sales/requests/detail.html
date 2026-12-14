@@ -115,7 +115,7 @@
 
 <section class="card" id="layouts">
   <h2 class="card-title">합판 구성·목형 <span class="chip chip-grey">{{ dies.layouts | length }}개</span></h2>
-  <p class="text-sub">디자인부가 의뢰 제품으로 합판 구성을 만들고 확정해요. 목형을 발주하면 그 합판 구성이 잠겨요 (UP·배치·시트는 새 버전으로).</p>
+  <p class="text-sub">디자인부가 의뢰 제품으로 합판 구성을 만들고 확정해요. 목형을 발주하면 그 합판 구성이 잠겨요 (조·배치·시트는 새 버전으로).</p>
   {% if dies.needs_decision %}
   <div class="notice notice-warn mt-16" role="alert">
     의뢰가 중지됐어요. 발주한 목형 {{ dies.needs_decision | length }}건의 비용 처리를 정해 주세요 (기본: {{ prod_rules.COST_OPTION[default_cost_option] }}).
@@ -123,14 +123,14 @@
   {% endif %}
   {% if dies.layouts %}
   <table class="table mt-16">
-    <thead><tr><th>합판 구성</th><th>상태</th><th>제품·UP</th><th>목형</th><th></th></tr></thead>
+    <thead><tr><th>합판 구성</th><th>상태</th><th>제품·조</th><th>목형</th><th></th></tr></thead>
     <tbody>
     {% for lay in dies.layouts %}{% set tasks = dies.dies[lay.id] %}
       <tr>
         <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}
           <br><span class="text-sub">{{ lay.sheet_length }}×{{ lay.sheet_width }} · 사용률 {{ ((lay.utilization or 0) * 100) | round(1) }}%</span></td>
         <td>{% with lay=lay, rules=md_rules %}{% include "layouts/_status.html" %}{% endwith %}{% if lay.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
-        <td>{% for ln in lay.lines %}<span class="text-code">{{ ln.item.code }}</span> {{ ln.up }}UP{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+        <td>{% for ln in lay.lines %}<span class="text-code">{{ ln.item.code }}</span> {{ ln.up }}조{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
         <td>
           {% for t in tasks %}
           <div><span class="text-code">{{ t.code }}</span> {{ prod_rules.PREP_STATUS[t.status] }}
@@ -180,10 +180,10 @@
   {% if can_layout and req.status == "accepted" %}
   <form class="form mt-16" method="post" action="/sales/requests/{{ req.id }}/layouts">
     <h3>합판 구성 만들기</h3>
-    <p class="text-sub">고른 제품을 영업의 합판 요청값(예상 UP·희망 시트)으로 채워요. 만든 뒤 합판 구성 화면에서 고치고 확정해요.</p>
+    <p class="text-sub">고른 제품을 영업의 합판 요청값(예상 조·희망 시트)으로 채워요. 만든 뒤 합판 구성 화면에서 고치고 확정해요.</p>
     <div class="row gap-16">
       {% for ri in req.items %}
-      <label class="row gap-8"><input type="checkbox" name="ri" value="{{ ri.id }}" checked> <span class="text-code">{{ ri.item.code }}</span> {{ ri.req_up or 1 }}UP</label>
+      <label class="row gap-8"><input type="checkbox" name="ri" value="{{ ri.id }}" checked> <span class="text-code">{{ ri.item.code }}</span> {{ ri.req_up or 1 }}조</label>
       {% endfor %}
     </div>
     <div class="row gap-8">

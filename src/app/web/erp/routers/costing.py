@@ -90,7 +90,7 @@ def job_detail(
             "compares": [costing.compare_line(db, ln, cost) for ln in lines],
             "ELEMENTS": costing.ELEMENTS,
             "COMPARE_KEYS": costing.COMPARE_KEYS,
-            "BASIS": {"area": "점유 면적", "sheet": "UP", "quantity": "개체 수"},
+            "BASIS": {"area": "단 면적 × 조", "sheet": "조 수", "quantity": "개체 수"},
             "snaps": list(db.scalars(select(CostSnapshot).where(CostSnapshot.job_id == job.id))),
         },
     )

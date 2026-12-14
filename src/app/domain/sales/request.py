@@ -293,12 +293,12 @@ def update_request(db: Session, req: DesignRequest, values: dict[str, Any]) -> D
 def update_request_item(
     db: Session, req: DesignRequest, ri: DesignRequestItem, values: dict[str, Any]
 ) -> DesignRequestItem:
-    """합판 요청값 (단독/합판, 예상 UP, 시트) · 예상 수량 · 메모."""
+    """합판 요청값 (단독/합판, 예상 조, 시트) · 예상 수량 · 메모."""
     _active(req)
     if values.get("req_layout") and values["req_layout"] not in rules.REQ_LAYOUT:
         raise BusinessError("합판 요청은 단독 또는 합판이에요.")
     if values.get("req_up") is not None and values["req_up"] <= 0:
-        raise BusinessError("예상 UP은 1 이상이어야 해요.")
+        raise BusinessError("예상 조는 1 이상이어야 해요.")
     before = audit.snapshot(ri)
     for k in ITEM_FIELDS:
         if k in values:
@@ -390,7 +390,7 @@ def missing_for_submit(db: Session, req: DesignRequest) -> list[str]:
             labels = ", ".join(md_rules.FIELD_LABELS.get(f, f) for f in empty)
             out.append(f"{item.code} {item.name}: {labels}")
         if ri.req_layout == "gang" and not ri.req_up:
-            out.append(f"{item.code}: 합판으로 요청하면 예상 UP을 넣어 주세요.")
+            out.append(f"{item.code}: 합판으로 요청하면 예상 조를 넣어 주세요.")
     return out
 
 
@@ -499,7 +499,7 @@ def start_design(db: Session, req: DesignRequest, ri: DesignRequestItem) -> Desi
 def create_layout(
     db: Session, req: DesignRequest, ri_ids: list[int] | None = None, name: str | None = None
 ) -> Layout:
-    """의뢰 → 합판 구성 (v1.4 3.5). 영업의 합판 요청값(함께 앉힐 제품·UP·시트)을 채운다.
+    """의뢰 → 합판 구성 (v1.4 3.5). 영업의 합판 요청값(함께 앉힐 제품·조·시트)을 채운다.
 
     디자인부가 이어서 고치고 확정한다. 의뢰 하나에 합판 구성을 여러 개 만들 수 있다.
     """

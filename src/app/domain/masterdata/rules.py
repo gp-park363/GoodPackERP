@@ -5,7 +5,7 @@
 - REQUIRED_FIELDS: 설계서 3.4 필수 칸. 비어 있으면 등록은 되고 '미완'으로 표시 (J4·J25)
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 CATEGORIES: dict[str, str] = {
@@ -37,14 +37,12 @@ FIELD_LABELS: dict[str, str] = {
     "sheet_length": "장",
     "sheet_width": "폭",
     "sub_category": "분류",
-    "structure": "지기구조",
     "procurement": "조달 구분",
-    "length": "장(내치수)",
-    "width": "폭(내치수)",
-    "height": "고(내치수)",
-    "blank_length": "전개도 장",
-    "blank_width": "전개도 폭",
-    "blank_area": "전개 면적",
+    "length": "장(박스 규격)",
+    "width": "폭(박스 규격)",
+    "height": "고(박스 규격)",
+    "blank_length": "칼사이즈 장",
+    "blank_width": "칼사이즈 폭",
     "print_method": "인쇄 방식",
     "front_colors": "앞면 도수",
     "front_spot": "앞면 별색",
@@ -56,7 +54,8 @@ FIELD_LABELS: dict[str, str] = {
     "sellable": "판매 가능",
     "pallet_bundles": "파레트 적재수",
     "bundle_qty": "결속단위",
-    "production_type": "생산 타입",
+    "production_type": "원지·원단",
+    "sabari": "싸바리",
     "coating": "코팅",
     "finishes": "후가공",
     "board_spec": "싸바리 보드 사양",
@@ -73,7 +72,7 @@ CODE_FIELDS: dict[str, tuple[str, ...]] = {
     "R": ("name", "sub_category", "base_unit"),
     "A": ("name", "sub_category"),
     "I": ("name", "customer_id"),
-    "F": ("name", "customer_id", "structure"),
+    "F": ("name", "customer_id"),
 }
 
 # 코드에 들어가 바뀌면 다른 품목이 되는 칸 (수정 불가, 리비전 또는 새 품목)
@@ -83,7 +82,7 @@ CODE_LOCKED: dict[str, tuple[str, ...]] = {
     "R": ("sub_category",),
     "A": ("sub_category",),
     "I": ("customer_id",),
-    "F": ("customer_id", "structure"),
+    "F": ("customer_id", "procurement"),  # 생산 ↔ 구매 전환은 새 품목 (변경 검토 2.2)
 }
 
 REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
@@ -92,13 +91,10 @@ REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
         "length",
         "width",
         "height",
-        "blank_length",
-        "blank_width",
-        "blank_area",
         "print_method",
         "bundle_qty",
     ),
-    "I": ("procurement", "blank_length", "blank_width", "blank_area", "print_method"),
+    "I": ("procurement", "print_method"),
     "P": (),
     "S": (),
     "R": (),
@@ -110,7 +106,6 @@ CODE_TYPES: dict[str, str] = {
     "paper_type": "지종",
     "flute": "골종류",
     "mix": "지종배합",
-    "structure": "지기구조",
     "r_category": "부자재 분류",
     "a_category": "부속품 분류",
     "asset_kind": "금형·판 구분",
@@ -122,26 +117,31 @@ FIELD_CODE_TYPE: dict[str, dict[str, str]] = {
     "S": {"flute": "flute", "mix": "mix"},
     "R": {"sub_category": "r_category"},
     "A": {"sub_category": "a_category"},
-    "F": {"structure": "structure"},
+    "F": {},
     "I": {},
 }
 
-PROCUREMENT = {"buy": "구매", "make": "제조", "mixed": "혼용"}
+PROCUREMENT = {"buy": "구매", "make": "제조", "mixed": "혼용"}  # 구성품
+# 완제품 조달 (변경 검토 2.2): 구매는 페트 박스처럼 사서 파는 품목. 라우팅·합판 구성이 없다
+PROCUREMENT_F = {"make": "생산", "buy": "구매"}
 PRINT_METHOD = {"offset": "오프셋", "flexo": "플렉소", "none": "무지"}
-# 생산 타입 (v1.4 3.1): 자재 칸과 기본 라우팅이 정해진다
+# 원지·원단 조합 (v1.4 3.1, 변경 검토 2.2): 자재 칸과 기본 라우팅이 정해진다.
+# 싸바리는 따로 고른다 (sabari). 박스 유형은 두지 않고 태그로 보여준다 (item_tags)
 PRODUCTION_TYPE = {
-    "paper": "원지",
-    "board": "원단",
+    "paper": "원지만",
+    "board": "원단만",
     "paper_board": "원지+원단",
-    "sabari": "싸바리",
 }
-# 생산 타입별 기준 원지·원단 칸 분류 (base_sheet, base_liner). None = 쓰지 않음
+# 조합별 기준 원지·원단 칸 분류 (base_sheet, base_liner). None = 쓰지 않음
 PRODUCTION_SHEETS: dict[str, tuple[str | None, str | None]] = {
-    "paper": ("P", None),
+    "paper": ("P", None),  # 싸바리면 싸개지. 보드는 글자 사양
     "board": ("S", None),  # 원단 공급사가 시트 규격으로 재단
     "paper_board": ("P", "S"),  # 인쇄면 원지 + 합지 원단
-    "sabari": ("P", None),  # 싸개지. 보드는 글자 사양
 }
+# 품목 태그 (변경 검토 2.2): 손으로 붙이지 않고 속성에서 계산한다
+TYPE_TAG = {"paper": "원지", "paper_board": "합지", "board": "골판지"}
+SABARI_TAG, BUY_TAG = "싸바리", "구매"
+TAGS = (*TYPE_TAG.values(), SABARI_TAG, BUY_TAG)
 BOARD_SUPPLY = {"partner": "외주사 조달", "company": "사급"}
 RESIN_PLATE_SUPPLY = {"company": "회사 공급", "partner": "외주사 직접"}
 # 오프셋 판 종류 (v1.4 3.6·3.10) = 소부(OP00) 세부 공정 코드. PS판은 소부 안에서 필름 출력 먼저
@@ -159,7 +159,7 @@ MATERIAL_BASIS = {
     "ea": "EA",
 }
 ITEM_STATUS = {"draft": "작성", "confirmed": "확인"}
-LAYOUT_TYPE = {"single": "단독(1UP)", "multi": "다면취", "mixed": "이종 혼재", "set": "세트"}
+LAYOUT_TYPE = {"single": "단독(1조)", "multi": "다면취", "mixed": "이종 혼재", "set": "세트"}
 LAYOUT_STATUS = {
     "draft": "작성",
     "confirmed": "확정",
@@ -179,16 +179,20 @@ class RoutingState:
 
 def missing_fields(category: str, values: dict[str, object], routing: RoutingState) -> list[str]:
     """비어 있는 필수 칸의 이름 목록 (미완 표시용)."""
-    missing = [f for f in REQUIRED_FIELDS[category] if values.get(f) in (None, "")]
+    bought = is_bought(category, values)
+    skip = ("production_type", "print_method") if bought else ()
+    missing = [
+        f for f in REQUIRED_FIELDS[category] if f not in skip and values.get(f) in (None, "")
+    ]
     printed = category in ("F", "I") and values.get("print_method") in ("offset", "flexo")
     if printed and values.get("front_colors") in (None, ""):
         missing.append("front_colors")
     makes = category == "I" and values.get("procurement") in ("make", "mixed")
     if makes and values.get("production_type") in (None, ""):
         missing.append("production_type")
-    if values.get("production_type") == "sabari" and values.get("board_spec") in (None, ""):
+    if values.get("sabari") and values.get("board_spec") in (None, ""):
         missing.append("board_spec")
-    needs_routing = category == "F" or (
+    needs_routing = (category == "F" and not bought) or (
         category == "I" and values.get("procurement") in ("make", "mixed")
     )
     if needs_routing:
@@ -201,6 +205,38 @@ def missing_fields(category: str, values: dict[str, object], routing: RoutingSta
     return missing
 
 
+def is_bought(category: str, values: Mapping[str, object]) -> bool:
+    """구매해서 파는 완제품 (라우팅·합판 구성·생산 오더 없음)."""
+    return category == "F" and values.get("procurement") == "buy"
+
+
+def item_tags(category: str, values: Mapping[str, object]) -> list[str]:
+    """품목 태그: 원지만 → 원지, 원지+원단 → 합지, 원단만 → 골판지, + 싸바리, + 구매."""
+    if category not in ("F", "I"):
+        return []
+    tags = []
+    if (t := TYPE_TAG.get(str(values.get("production_type")))) is not None:
+        tags.append(t)
+    if values.get("sabari"):
+        tags.append(SABARI_TAG)
+    if values.get("procurement") == "buy":
+        tags.append(BUY_TAG)
+    return tags
+
+
+def tags_of(item: object) -> list[str]:
+    """품목 객체의 태그 (화면 표시용)."""
+    values = {k: getattr(item, k, None) for k in ("production_type", "sabari", "procurement")}
+    return item_tags(str(getattr(item, "category", "")), values)
+
+
+def routing_key(production_type: str | None, sabari: bool) -> str | None:
+    """표준 라우팅을 고르는 키: 'paper', 'paper_board', 'board', 'paper+sabari' …"""
+    if not production_type:
+        return None
+    return f"{production_type}+sabari" if sabari else production_type
+
+
 def labels(fields: Iterable[str]) -> str:
     return ", ".join(FIELD_LABELS.get(f, f) for f in fields)
 
@@ -209,15 +245,13 @@ def labels(fields: Iterable[str]) -> str:
 # 완제품·구성품에서 이 칸이 바뀌면 사양 차수를 올린다. 칸 → 영향받는 곳 (화면 표시용)
 SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "name": (),
-    "structure": ("디자인", "합판·목형", "견적"),
     "procurement": ("견적",),
     "sellable": (),
     "length": ("디자인", "합판·목형", "견적"),
     "width": ("디자인", "합판·목형", "견적"),
     "height": ("디자인", "합판·목형", "견적"),
-    "blank_length": ("디자인", "합판·목형", "견적"),
-    "blank_width": ("디자인", "합판·목형", "견적"),
-    "blank_area": ("합판·목형", "견적"),
+    "blank_length": ("합판·목형",),
+    "blank_width": ("합판·목형",),
     "base_sheet_item_id": ("합판·목형", "선발주", "견적"),
     "base_liner_item_id": ("합판·목형", "선발주", "견적"),
     "print_method": ("디자인", "견적"),
@@ -229,6 +263,7 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "pallet_bundles": ("출하",),
     "base_layout_id": ("합판·목형", "견적"),
     "production_type": ("디자인", "합판·목형", "선발주", "견적"),
+    "sabari": ("합판·목형", "견적"),
     "coating": ("디자인", "견적"),
     "finishes": ("디자인", "합판·목형", "견적"),
     "board_spec": ("견적",),

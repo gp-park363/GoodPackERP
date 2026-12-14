@@ -127,7 +127,7 @@
     <div><p class="stat-label">사용률</p><p class="stat">{{ ((j.layout.utilization or 0) * 100) | round(1) }}<span class="stat-unit">%</span></p></div>
   </div>
   <table class="table mt-16">
-    <thead><tr><th>품목</th><th class="num">UP</th><th class="num">필요 수량</th><th class="num">필요 시트</th><th class="num">예상 생산</th><th class="num">초과</th><th class="num">초과율</th></tr></thead>
+    <thead><tr><th>품목</th><th class="num">조</th><th class="num">필요 수량</th><th class="num">필요 시트</th><th class="num">예상 생산</th><th class="num">초과</th><th class="num">초과율</th></tr></thead>
     <tbody>
     {% for it in j.items %}
       <tr>
@@ -190,7 +190,7 @@
     <li>같은 Job 품목의 시트 자재가 같음</li>
     <li>같은 Job 품목의 Split 전 공정이 같음</li>
     <li>초과 생산률이 기준 이하 (넘으면 사유)</li>
-    <li>세트 UP 비율 = 구성품 개수 비율 (다르면 경고)</li>
+    <li>세트 조 비율 = 구성품 개수 비율 (다르면 경고)</li>
     <li>인쇄 품목의 디자인이 컨펌 완료 (권한자는 사유·컨펌 기한을 넣고 조건부 확정)</li>
   </ol>
 </section>

@@ -24,7 +24,7 @@ from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 �
 
 pytestmark = pytest.mark.db
 
-BOX, INSERT = "F0105CB002300", "I0105005100"
+BOX, INSERT = "F001050002300", "I001050005100"
 
 
 @pytest.fixture
@@ -142,7 +142,7 @@ def test_submit_accept_track_spec_changes(demo: Session) -> None:
         rq.submit(demo, req)
     rq.update_request(demo, req, _due())
     rq.update_request_item(demo, req, ri, {"req_layout": "gang"})
-    assert any("예상 UP" in m for m in rq.missing_for_submit(demo, req))
+    assert any("예상 조" in m for m in rq.missing_for_submit(demo, req))
     with pytest.raises(BusinessError, match="1 이상"):
         rq.update_request_item(demo, req, ri, {"req_up": 0})
     rq.update_request_item(demo, req, ri, {"req_up": 4})

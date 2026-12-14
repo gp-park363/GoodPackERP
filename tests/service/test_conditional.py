@@ -30,7 +30,7 @@ pytestmark = pytest.mark.db
 
 @pytest.fixture
 def demo(db: Session) -> Session:
-    """등록 상태 수주: 박스 디자인은 컨펌, 속지(I0105005100) 디자인은 시안 발송 상태."""
+    """등록 상태 수주: 박스 디자인은 컨펌, 속지(I001050005100) 디자인은 시안 발송 상태."""
     assert seed_demo(db)
     assert seed_sales_demo(db)
     return db
@@ -43,7 +43,7 @@ def _order(db: Session) -> SalesOrder:
 
 
 def _insert_design(db: Session) -> Design:
-    d = db.scalar(select(Design).where(Design.code == "I0105005100-D01"))
+    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01"))
     assert d is not None
     return d
 
@@ -79,7 +79,7 @@ def test_check_conditional_only_for_permitted(demo: Session) -> None:
     plain = sales.check_order(demo, o)
     assert any("컨펌 완료가 아니에요" in e for e in plain.errors) and not plain.design_pending
     lead = sales.check_order(demo, o, can_conditional=True)
-    assert lead.ok and any("I0105005100" in w for w in lead.design_pending)
+    assert lead.ok and any("I001050005100" in w for w in lead.design_pending)
     with pytest.raises(BusinessError, match="확정할 수 없어요"):
         sales.confirm_order(demo, o)  # 권한 없으면 지금처럼 오류
     # 설정에서 조건부 확정을 끄면 권한자도 오류
@@ -106,7 +106,7 @@ def test_conditional_needs_reason_and_due(demo: Session) -> None:
     o, job = _conditional(demo)
     assert o.status == "confirmed" and o.conditional_reason == "고객 급행 요청"
     assert o.design_due == clock.today() + timedelta(days=5)
-    assert planning.design_pending(job) == ["I0105005100"]
+    assert planning.design_pending(job) == ["I001050005100"]
     assert "design" in sales.order_flags(demo, o)
 
 
