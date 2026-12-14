@@ -29,27 +29,33 @@ def test_design_dept_screens_open(client: TestClient, db: Session) -> None:  # n
     assert 'id="blank-spec"' in page and 'id="item-dies"' in page
 
 
-def test_v2_design_menu_parts(v2: TestClient) -> None:  # noqa: F811
-    """디자인 대메뉴 하나 (기준정보처럼): 하위 탭은 디자인·목형·출력 묶음, 디자인 전체 버튼."""
+def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
+    """3단 (기준정보 › 품목 › 분류처럼): 디자인 › 디자인·목형·출력 › 하위 메뉴, 디자인 전체 버튼."""
     page = ok(v2, "/design/dies")
     assert '<h1 class="page-title">디자인</h1>' in page
-    for href in (
-        "/sales/requests", "/sales/designs", "/sales/design-reviews", "/design/print",
-        "/masterdata/layouts", "/design/blanks", "/masterdata/assets", "/design/output",
-    ):  # fmt: skip
-        assert f'class="tab" href="{href}"' in page
-    for part in ("디자인", "목형", "출력"):
-        assert f">{part}</span>" in page
-    tabs = page.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
-    assert tabs.index(">디자인</span>") < tabs.index("/design/print") < tabs.index(">목형</span>")
-    assert tabs.index(">목형</span>") < tabs.index("/design/dies") < tabs.index(">출력</span>")
+    tabs = page.split('aria-label="디자인 묶음"')[1].split("</nav>")[0]
+    assert 'class="tab" href="/sales/requests">디자인</a>' in tabs  # 묶음 탭 = 첫 하위 메뉴로
+    assert 'class="tab is-active" href="/masterdata/layouts" aria-current="true">목형</a>' in tabs
+    assert 'class="tab" href="/design/output">출력</a>' in tabs
+    sub = page.split('aria-label="목형 하위 메뉴"')[1].split("</nav>")[0]
+    for href in ("/masterdata/layouts", "/design/blanks", "/masterdata/assets"):
+        assert f'class="" href="{href}"' in sub
+    assert 'class="is-active" href="/design/dies" aria-current="page">목형 발주</a>' in sub
+    assert "/sales/requests" not in sub and "/design/output" not in sub
     assert 'href="/design">디자인 전체</a>' in page  # 탭이 아니라 버튼
-    assert ">디자인실</span>" not in page and ">목형실</span>" not in page
-    assert '<h1 class="page-title">디자인</h1>' in ok(v2, "/sales/requests")
+
+    page = ok(v2, "/sales/requests")
+    sub = page.split('aria-label="디자인 하위 메뉴"')[1].split("</nav>")[0]
+    for label in ("디자인 의뢰", "디자인 버전", "디자인 검토", "인쇄 사양 확정"):
+        assert f">{label}</a>" in sub
+    assert 'class="tab is-active" href="/sales/requests" aria-current="true">디자인</a>' in page
+    assert 'aria-label="출력 하위 메뉴"' in ok(v2, "/design/output")
     hub = ok(v2, "/design")
     for t in ("디자인실 업무", "목형실 업무", "출력실 업무", 'href="/design/dies"'):
         assert t in hub
+    # 묶음이 없는 대메뉴는 그대로 2단
     md = ok(v2, "/masterdata/customers")
+    assert "v2-subtabs" not in md and 'class="tab" href="/masterdata/items"' in md
     assert 'class="tab" href="/masterdata/layouts"' not in md  # 기준정보에서 빠졌다
 
 

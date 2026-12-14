@@ -115,16 +115,33 @@
       </div>
       {% if menu and menu.tabs %}
       <div class="v2-tabrow">
+      {% set parts = menu.tabs | map(attribute="part") | select | unique | list %}
+      {% if parts %}
+      {# 3단 (기준정보 › 품목 › 분류처럼): 대메뉴 › 묶음 탭 › 하위 메뉴 (디자인 › 디자인·목형·출력 › …) #}
+      {% set cur_part = tab.part if tab else none %}
+      <nav class="tabs v2-tabs" aria-label="{{ menu.label }} 묶음">
+        {% for p in parts %}{% set first = menu.tabs | selectattr("part", "equalto", p) | first %}
+        <a class="tab{% if cur_part == p %} is-active{% endif %}" href="{{ first.href }}"{% if cur_part == p %} aria-current="true"{% endif %}>{{ p }}</a>
+        {% endfor %}
+      </nav>
+      {% else %}
       <nav class="tabs v2-tabs" aria-label="{{ menu.label }} 하위 메뉴">
         {% for t in menu.tabs %}
-        {% if t.part and (loop.first or loop.previtem.part != t.part) %}<span class="v2-tab-part{{ ' is-first' if loop.first }}">{{ t.part }}</span>{% endif %}
         <a class="tab{% if tab == t %} is-active{% endif %}" href="{{ t.href }}"{% if tab == t %} aria-current="page"{% endif %}>{{ t.label }}</a>
         {% endfor %}
       </nav>
+      {% endif %}
       {% if tab_stats %}
       <div class="tab-stats" aria-label="{{ tab.label }} 상태" hx-get="/ui/stats/tab?t={{ tab.href | urlencode }}{{ '&' ~ request.url.query if request.url.query }}" hx-trigger="load" hx-swap="innerHTML"></div>
       {% endif %}
       </div>
+      {% if parts and cur_part %}
+      <nav class="v2-subtabs" aria-label="{{ cur_part }} 하위 메뉴"><div class="seg">
+        {% for t in menu.tabs if t.part == cur_part %}
+        <a class="{{ 'is-active' if tab == t }}" href="{{ t.href }}"{% if tab == t %} aria-current="page"{% endif %}>{{ t.label }}</a>
+        {% endfor %}
+      </div></nav>
+      {% endif %}
       {% else %}
       {{ self.page_tabs() }}
       {% endif %}
