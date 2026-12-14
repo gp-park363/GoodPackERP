@@ -201,8 +201,6 @@ def missing_fields(category: str, values: dict[str, object], routing: RoutingSta
     makes = category == "I" and values.get("procurement") in ("make", "mixed")
     if makes and values.get("production_type") in (None, ""):
         missing.append("production_type")
-    if values.get("sabari") and values.get("board_spec") in (None, ""):
-        missing.append("board_spec")
     needs_routing = (category == "F" and not bought) or (
         category == "I" and values.get("procurement") in ("make", "mixed")
     )

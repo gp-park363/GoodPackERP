@@ -195,7 +195,15 @@ def test_sabari_group_and_board_fields(client: TestClient, db: Session) -> None:
     md.update_item(db, item, {"sabari": False}, allow_duplicate=True)
     assert item.board_spec is None and item.board_supply is None
     page = ok(client, f"/masterdata/items/{item.id}")
-    assert "싸바리를 고르면 보드 사양·조달을 넣어요" in page
+    assert "보드 사양·조달은 싸바리일 때만 (보드 사양은 선택)" in page
+    # 가공 정보: 코팅 줄, 다음 줄 후가공 (칸마다 한 줄 전체)
+    i = page.index('name="coating"')
+    for name in ("coating", "finishes"):
+        j = page.index(f'name="{name}"')
+        assert page[page.rfind('<div class="field', 0, j) :].startswith(
+            '<div class="field field-wide">'
+        )
+    assert i < page.index('name="finishes"')
 
 
 def test_resin_plate_only_for_board(client: TestClient, db: Session) -> None:  # noqa: F811

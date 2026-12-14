@@ -4,7 +4,7 @@
 {%- set raw = values.get(f.name) -%}
 {%- set v = "" if raw is none else raw -%}
 {%- set fid = prefix ~ "f-" ~ f.name -%}
-<div class="field{% if f.kind == 'textarea' %} field-wide{% endif %}">
+<div class="field{% if f.kind in ('textarea', 'multi') %} field-wide{% endif %}">
   <label class="field-label" for="{{ fid }}">{{ f.label }}{% if f.required and not f.auto %} <span class="req">*</span>{% endif %}</label>
   {%- if readonly %}
   <input id="{{ fid }}" class="input" value="{{ labels.get(f.name) or v }}" disabled title="{{ labels.get(f.name) or v }}">

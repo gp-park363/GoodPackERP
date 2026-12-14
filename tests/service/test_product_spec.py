@@ -131,7 +131,7 @@ def test_production_type_checks_sheets(demo: Session) -> None:
 
 
 @pytest.mark.db
-def test_sabari_defaults_and_required_board_spec(demo: Session) -> None:
+def test_sabari_defaults_and_optional_board_spec(demo: Session) -> None:
     box = _item(demo, BOX)
     item = md.create_item(
         demo,
@@ -147,9 +147,10 @@ def test_sabari_defaults_and_required_board_spec(demo: Session) -> None:
     )
     assert item.board_supply == "partner"  # 설정 기본값: 외주사 조달
     assert md.item_tags(item) == ["원지", "싸바리"]
-    assert "싸바리 보드 사양" in (item.missing_fields or "")
-    md.update_item(demo, item, {"board_spec": "2.5mm 회색 보드"})
+    # 보드 사양은 선택 (12/14): 비어 있어도 미완이 아니다
     assert "싸바리 보드 사양" not in (item.missing_fields or "")
+    md.update_item(demo, item, {"board_spec": "2.5mm 회색 보드"})
+    assert item.board_spec == "2.5mm 회색 보드"
 
 
 @pytest.mark.db

@@ -758,7 +758,7 @@ F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
 # 묶음 제목 옆 설명
 F_GROUP_NOTES = {
     "품목": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지)",
-    "싸바리": "원지만 고를 때 쓸 수 있어요. 싸바리를 고르면 보드 사양·조달을 넣어요",
+    "싸바리": "원지만 고를 때 쓸 수 있어요. 보드 사양·조달은 싸바리일 때만 (보드 사양은 선택)",
 }
 _F_ALL = {f.name: f for f in (*_ITEM_COMMON, *_PRODUCT_FIELDS, *_F_PICKS, NOTE)}
 _F_FIELDS = [_F_ALL[n] for _, names in F_GROUPS for n in names]
