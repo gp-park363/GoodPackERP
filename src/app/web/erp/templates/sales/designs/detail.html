@@ -111,43 +111,12 @@
 </section>
 
 <section class="card" id="output-data">
-  <h2 class="card-title">출력실 데이터</h2>
-  <p class="text-sub">교정지 번호·별색 데이터는 이 디자인 버전마다, CIP 데이터는 판배열(합판 구성 × 디자인 버전)마다 남겨요. 재주문에서 디자인 버전과 합판 구성이 같으면 그대로 다시 써요. 별색을 몇 도 쓰는지는 위 인쇄 사양에서 정해요.</p>
-  {% if can_output %}
-  <form class="form mt-16" method="post" action="/sales/designs/{{ d.id }}/output">
-    <div class="form-grid">
-      <div class="field"><label class="field-label" for="od-proof">교정지 번호</label><input id="od-proof" class="input" name="proof_no" value="{{ d.proof_no or '' }}"></div>
-      <div class="field field-wide"><label class="field-label" for="od-spot">별색 데이터 (별색 번호·배합)</label><textarea id="od-spot" class="input" name="spot_data" rows="2">{{ d.spot_data or '' }}</textarea></div>
-    </div>
-    <div><button class="btn btn-primary" type="submit">저장</button></div>
-  </form>
-  {% else %}
-  <dl class="dl mt-16"><dt>교정지 번호</dt><dd>{{ d.proof_no or "—" }}</dd><dt>별색 데이터</dt><dd>{{ d.spot_data or "—" }}</dd></dl>
-  {% endif %}
-  <h3 class="mt-24">CIP 데이터</h3>
-  {% if cips %}
-  <table class="table mt-8">
-    <thead><tr><th>합판 구성</th><th>CIP 데이터</th><th>메모</th>{% if can_output %}<th></th>{% endif %}</tr></thead>
-    <tbody>
-    {% for lay, row in cips %}
-      <tr>
-        <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}</td>
-        {% if can_output %}
-        <td colspan="3"><form class="row gap-8" method="post" action="/sales/designs/{{ d.id }}/cip">
-          <input type="hidden" name="layout_id" value="{{ lay.id }}">
-          <input class="input" name="data" value="{{ row.data if row else '' }}" aria-label="{{ lay.code }} CIP 데이터">
-          <input class="input" name="note" value="{{ row.note if row and row.note else '' }}" placeholder="메모" aria-label="{{ lay.code }} 메모">
-          <button class="btn btn-secondary btn-s" type="submit">저장</button></form></td>
-        {% else %}
-        <td>{{ row.data if row and row.data else "—" }}</td><td>{{ row.note if row and row.note else "" }}</td>
-        {% endif %}
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="text-sub mt-8">이 품목이 들어간 합판 구성이 아직 없어요.</p>
-  {% endif %}
+  <div class="between">
+    <h2 class="card-title">출력 데이터</h2>
+    <a class="btn btn-secondary btn-s" href="/design/output/{{ d.id }}">출력 메뉴에서 보기</a>
+  </div>
+  <p class="text-sub">교정지 번호·별색 데이터·CIP 데이터는 디자인 › 출력 메뉴에서 출력실이 관리해요.
+    지금 교정지 번호 {{ d.proof_no or "—" }}</p>
 </section>
 {% endblock %}
 </div>

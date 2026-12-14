@@ -75,3 +75,35 @@ def test_die_room_role(client: TestClient, make_user) -> None:  # noqa: F811
     assert c.get("/design/dies").status_code == 200
     assert c.get("/design/blanks").status_code == 200
     assert c.get("/masterdata/layouts").status_code == 200
+
+
+def test_output_data_in_output_menu(client: TestClient, db: Session) -> None:  # noqa: F811
+    """출력실 데이터·CIP는 디자인 정보가 아니라 디자인 › 출력 메뉴에서 관리 (12/14)."""
+    from tests.service.test_master_bundle2 import _first_design, _layout
+
+    assert seed_sales_demo(db)
+    d, lay = _first_design(db), _layout(db)
+    design_page = ok(client, f"/sales/designs/{d.id}")
+    assert f'href="/design/output/{d.id}"' in design_page
+    assert 'name="proof_no"' not in design_page and "/cip" not in design_page
+    assert client.post(f"/sales/designs/{d.id}/output", data={"proof_no": "x"}).status_code in (
+        404,
+        405,
+    )
+
+    page = ok(client, f"/design/output/{d.id}")
+    assert 'name="proof_no"' in page and f'value="{lay.id}"' in page
+    r = client.post(
+        f"/design/output/{d.id}",
+        data={"proof_no": "P-2612-09", "spot_data": "PANTONE 186C"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and d.proof_no == "P-2612-09"
+    r = client.post(
+        f"/design/output/{d.id}/cip",
+        data={"layout_id": str(lay.id), "data": "CIP3 A면"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert "CIP3 A면" in ok(client, f"/design/output/{d.id}")
+    assert f'href="/design/output/{d.id}"' in ok(client, "/design/output?view=all")

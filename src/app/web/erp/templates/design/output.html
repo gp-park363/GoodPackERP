@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">컨펌한 디자인 버전마다 교정지 번호·별색 데이터를, 합판 구성 × 디자인 버전마다 CIP를 넣어요. 디자인 버전 화면의 출력실 데이터에서 넣어요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">컨펌한 디자인 버전마다 교정지 번호·별색 데이터를, 합판 구성 × 디자인 버전마다 CIP를 넣어요. 디자인 버전을 눌러 넣어요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="보기">
@@ -11,7 +11,7 @@
   <table class="table mt-16">
     <thead><tr><th>디자인 버전</th><th>품목</th><th>교정지 번호</th><th>별색 데이터</th><th>CIP (합판 구성)</th><th>상태</th></tr></thead>
     <tbody>{% for r in rows %}{% set d = r.design %}<tr>
-      <td><a class="text-code" href="/sales/designs/{{ d.id }}#output-data">{{ d.code }}</a></td>
+      <td><a class="text-code" href="/design/output/{{ d.id }}">{{ d.code }}</a></td>
       <td>{{ d.item.name }}</td>
       <td>{{ d.proof_no or "—" }}</td>
       <td>{{ d.spot_data or "—" }}</td>

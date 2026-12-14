@@ -5,9 +5,10 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
@@ -20,6 +21,8 @@ from app.domain.production import permissions as prod_perm
 from app.domain.production.models import PrepTask
 from app.domain.sales import design_dept as dept
 from app.domain.sales import permissions as perm
+from app.domain.sales import service as sales_svc
+from app.domain.sales.models import Design
 from app.web.erp import nav
 from app.web.erp.masters.engine import Field, FieldErrors, Ref, parse_row
 from app.web.erp.routers.masters import flash_redirect, require_perm
@@ -276,3 +279,62 @@ def output_list(
         "design/output.html",
         {"page_title": "출력 데이터", "rows": rows, "view": view},
     )
+
+
+def _design(db: Session, design_id: int) -> Design:
+    d = db.get(Design, design_id)
+    if d is None:
+        raise NotFoundError("디자인 버전을 찾을 수 없어요.")
+    return d
+
+
+@router.get("/output/{design_id}")
+def output_detail(
+    request: Request, design_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """디자인 버전 하나의 교정지 번호·별색과 판배열마다 CIP (12/14: 출력 메뉴로 분리)."""
+    require_perm(auth, perm.VIEW)
+    d = _design(db, design_id)
+    return render(
+        templates,
+        request,
+        "design/output_detail.html",
+        {
+            "page_title": f"출력 데이터 {d.code}",
+            "d": d,
+            "cips": [
+                (lay, sales_svc.cip_of(db, lay.id, d.id)) for lay in sales_svc.design_layouts(db, d)
+            ],
+            "can_output": auth.can(perm.DESIGN_OUTPUT),
+        },
+    )
+
+
+@router.post("/output/{design_id}")
+def output_save(
+    design_id: int,
+    db: DB,
+    proof_no: str | None = Form(None),
+    spot_data: str | None = Form(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """교정지 번호·별색 데이터 (출력실)."""
+    require_perm(auth, perm.DESIGN_OUTPUT)
+    d = _design(db, design_id)
+    sales_svc.update_output_data(db, d, {"proof_no": proof_no or "", "spot_data": spot_data or ""})
+    return flash_redirect(f"/design/output/{design_id}", "saved")
+
+
+@router.post("/output/{design_id}/cip")
+def cip_save(
+    design_id: int,
+    db: DB,
+    layout_id: int = Form(...),
+    data: str | None = Form(None),
+    note: str | None = Form(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """CIP 데이터 (판배열 = 합판 구성 × 디자인 버전, 출력실)."""
+    require_perm(auth, perm.DESIGN_OUTPUT)
+    sales_svc.save_cip(db, _design(db, design_id), layout_id, data, note=note)
+    return flash_redirect(f"/design/output/{design_id}#cip", "saved")

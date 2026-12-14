@@ -105,7 +105,7 @@
       <h2 class="card-title">출력 데이터 <span class="text-sub">출력실</span></h2>
       {% if output and output.design %}
       <dl class="kv">
-        <div><dt>디자인 버전</dt><dd><a href="/sales/designs/{{ output.design.id }}#output-data">{{ output.design.code }}</a></dd></div>
+        <div><dt>디자인 버전</dt><dd><a href="/design/output/{{ output.design.id }}">{{ output.design.code }}</a></dd></div>
         <div><dt>교정지 번호</dt><dd>{{ output.design.proof_no or "—" }}</dd></div>
         <div><dt>별색 데이터</dt><dd>{{ output.design.spot_data or "—" }}</dd></div>
         <div><dt>CIP (기준 합판 구성)</dt><dd>{{ output.cip.data if output.cip and output.cip.data else "—" }}{% if output.other_layouts %} <span class="text-sub">· 다른 판 {{ output.other_layouts }}개</span>{% endif %}</dd></div>
