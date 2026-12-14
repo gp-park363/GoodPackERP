@@ -436,9 +436,7 @@ def blank_confirm(
     values: dict[str, Any] = {}
     for f in rules.BLANK_FIELDS:
         raw = str(data.get(f) or "").strip()
-        if raw and not raw.isdigit():
-            raise BusinessError("칼사이즈는 mm 숫자로 넣어 주세요.")
-        values[f] = int(raw) if raw else None
+        values[f] = svc.mm(raw, rules.FIELD_LABELS[f]) if raw else None
     svc.confirm_blank(db, _item(db, item_id), values, data.get("reason"))
     return flash_redirect(f"/masterdata/items/{item_id}?tab=design", "blank_confirmed")
 

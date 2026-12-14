@@ -34,7 +34,7 @@
     <tbody>
     {% for ln in q.lines %}{% for t in ln.tiers %}
       <tr>
-        <td>{% if loop.first %}{{ ln.item.name }}{% if ln.item.length %} <span class="text-sub">({{ ln.item.length }}×{{ ln.item.width }}×{{ ln.item.height }})</span>{% endif %}{% endif %}</td>
+        <td>{% if loop.first %}{{ ln.item.name }}{% if ln.item.length %} <span class="text-sub">({{ ln.item.length | mm }}×{{ ln.item.width | mm }}×{{ ln.item.height | mm }})</span>{% endif %}{% endif %}</td>
         <td class="num">{{ t.qty | num }}</td>
         <td class="num">{{ tier_price(t) | round(0) | int | num }}</td>
         <td class="num">{{ (tier_price(t) * t.qty) | round(0) | int | num }}</td>

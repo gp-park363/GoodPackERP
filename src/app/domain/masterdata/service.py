@@ -6,7 +6,7 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import func, select
@@ -142,6 +142,11 @@ def _adopt_code(
     return serial, int(parts.get("rev") or 0)
 
 
+def _dec(v: Any) -> Decimal | None:
+    """스냅샷(문자열)·폼 값 → Decimal (치수 비교용)."""
+    return None if v in (None, "") else Decimal(str(v))
+
+
 def find_duplicates(
     db: Session, category: str, values: dict[str, Any], exclude_id: int | None = None
 ) -> list[Item]:
@@ -154,9 +159,10 @@ def find_duplicates(
         Item.customer_id == values["customer_id"],
         Item.is_active.is_(True),
         func.lower(Item.name) == str(values.get("name") or "").strip().lower(),
-        Item.length.is_not_distinct_from(values.get("length")),
-        Item.width.is_not_distinct_from(values.get("width")),
-        Item.height.is_not_distinct_from(values.get("height")),
+        *(
+            getattr(Item, f).is_not_distinct_from(_dec(values.get(f)))
+            for f in ("length", "width", "height")
+        ),
     )
     if exclude_id:
         q = q.where(Item.id != exclude_id)
@@ -245,7 +251,29 @@ def _clean(values: dict[str, Any]) -> dict[str, Any]:
     unknown = set(values) - ITEM_FIELDS - MATERIAL_PICKS
     if unknown:
         raise BusinessError(f"품목에 없는 칸이에요: {', '.join(sorted(unknown))}")
-    return {k: (None if v == "" else v) for k, v in values.items()}
+    out = {k: (None if v == "" else v) for k, v in values.items()}
+    for f in rules.SIZE_FIELDS:  # 박스 규격·칼사이즈: mm 소수 2자리까지
+        if out.get(f) is not None:
+            out[f] = mm(out[f], rules.FIELD_LABELS.get(f, f))
+    return out
+
+
+def _mm_text(v: Decimal | None) -> str:
+    return "—" if v is None else f"{v.normalize():f}"
+
+
+def mm(v: Any, label: str = "치수") -> Decimal:
+    """mm 값 (소수 2자리까지). 더 작은 자리는 받지 않는다."""
+    try:
+        d = Decimal(str(v).replace(",", "").strip())
+    except InvalidOperation:
+        raise BusinessError(f"{label}은(는) 숫자로 넣어 주세요.") from None
+    if d <= 0:
+        raise BusinessError(f"{label}은(는) 0보다 커야 해요.")
+    q = d.quantize(Decimal("0.01"))
+    if q != d:
+        raise BusinessError(f"{label}은(는) 소수 2자리까지 넣어 주세요: {v}")
+    return q
 
 
 def create_item(
@@ -440,7 +468,7 @@ def update_item(
         item.print_confirmed_at = item.print_confirmed_by = None
         item.print_requested = item.print_confirm_reason = None
     if item.blank_confirmed_at and any(
-        spec_before.get(f) != getattr(item, f) for f in rules.BLANK_FIELDS
+        spec_before.get(f) != spec_snapshot(item).get(f) for f in rules.BLANK_FIELDS
     ):
         item.blank_confirmed_at = item.blank_confirmed_by = None  # 다시 확정 전
     refresh_completeness(db, item)
@@ -503,7 +531,8 @@ def confirm_blank(
     if item.category not in rules.SPEC_CATEGORIES:
         raise BusinessError("완제품·구성품만 칼사이즈를 확정해요.")
     current = {f: getattr(item, f) for f in rules.BLANK_FIELDS}
-    changed = {f: v for f, v in (values or {}).items() if f in current and v != current[f]}
+    given = {f: mm(v) if v is not None else None for f, v in (values or {}).items()}
+    changed = {f: v for f, v in given.items() if f in current and v != current[f]}
     merged = current | changed
     if not all(merged.values()):
         raise BusinessError("칼사이즈 장·폭을 넣은 뒤 확정해 주세요.")
@@ -519,7 +548,8 @@ def confirm_blank(
         "blank_confirm",
         "item",
         item.id,
-        summary=f"{item.code} 칼사이즈 확정 {item.blank_length}×{item.blank_width}"
+        summary=f"{item.code} 칼사이즈 확정 "
+        f"{_mm_text(item.blank_length)}×{_mm_text(item.blank_width)}"
         + (f" (변경: {reason})" if changed else ""),
     )
     return item
@@ -533,7 +563,13 @@ SPEC_CHANGE_HOOKS: list[Callable[[Session, Item, SpecRevision], None]] = []
 
 def spec_snapshot(item: Item) -> dict[str, Any]:
     full = snapshot(item)
-    return {k: full.get(k) for k in rules.SPEC_FIELDS}
+    out = {k: full.get(k) for k in rules.SPEC_FIELDS}
+    for f in rules.SIZE_FIELDS:  # mm: 정수면 숫자 그대로 (예전 차수와 같게), 아니면 "150.5"
+        v = getattr(item, f)
+        if v is not None:
+            d = Decimal(v)
+            out[f] = int(d) if d == d.to_integral_value() else f"{d.normalize():f}"
+    return out
 
 
 def record_spec(

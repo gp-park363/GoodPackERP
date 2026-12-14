@@ -205,3 +205,22 @@ def test_resin_plate_only_for_board(client: TestClient, db: Session) -> None:  #
     assert paper.resin_plate_supply is None  # 원지가 있으면 쓰지 않는다
     md.update_item(db, board, {"paper_item_id": _id(db, PAPER)}, allow_duplicate=True)
     assert board.production_type == "paper_board" and board.resin_plate_supply is None
+
+
+def test_box_and_blank_size_two_decimals(client: TestClient, db: Session) -> None:  # noqa: F811
+    from decimal import Decimal as D
+
+    item = _new(db, paper_item_id=_id(db, PAPER), length="150.5", width=100, height="120.25")
+    assert (item.length, item.width, item.height) == (D("150.50"), D("100.00"), D("120.25"))
+    with pytest.raises(BusinessError, match="소수 2자리까지"):
+        md.update_item(db, item, {"blank_length": "200.125"}, allow_duplicate=True)
+    md.update_item(db, item, {"blank_length": "200.12", "blank_width": 300}, allow_duplicate=True)
+    md.confirm_blank(db, item, {})
+    rev = item.spec_rev
+    # 같은 값을 다시 저장해도(150.5 = 150.50) 사양 변경·확정 해제가 아니다
+    md.update_item(db, item, {"length": "150.50", "blank_width": "300"}, allow_duplicate=True)
+    assert item.spec_rev == rev and item.blank_confirmed_at is not None
+    page = ok(client, f"/masterdata/items/{item.id}")
+    assert 'name="length" value="150.5"' in page and 'name="width" value="100"' in page
+    design = ok(client, f"/masterdata/items/{item.id}?tab=design")
+    assert "지금 200.12 × 300 mm" in design

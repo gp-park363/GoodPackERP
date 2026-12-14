@@ -86,13 +86,13 @@
         {% if item.blank_confirmed_at %}<span class="chip chip-green">디자인부 확정 {{ item.blank_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">확정 전</span>{% endif %}
       </div>
       <p class="text-sub">영업·목형실이 넣은 칼사이즈를 디자인부가 확정해요. 확정 뒤 칼사이즈를 바꾸면 다시 확정 전이 돼요.
-        지금 {{ item.blank_length or "—" }} × {{ item.blank_width or "—" }} mm</p>
+        지금 {{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm</p>
       {% if can_print_confirm %}
       <form class="form mt-16" method="post" action="/masterdata/items/{{ item.id }}/blank-confirm">
         <div class="form-grid">
           {% for f in ("blank_length", "blank_width") %}
           <div class="field"><label class="field-label" for="bc-{{ f }}">{{ blank_labels[f] }}(mm)</label>
-            <input id="bc-{{ f }}" class="input" name="{{ f }}" type="number" min="1" value="{{ (item|attr(f)) if (item|attr(f)) is not none else '' }}"></div>
+            <input id="bc-{{ f }}" class="input" name="{{ f }}" inputmode="decimal" value="{{ (item|attr(f)) | mm }}"></div>
           {% endfor %}
           <div class="field field-wide"><label class="field-label" for="bc-reason">사유 (바꿔서 확정할 때)</label>
             <input id="bc-reason" class="input" name="reason" placeholder="예: 접착날개 5mm 추가"></div>

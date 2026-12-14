@@ -15,7 +15,9 @@ from app.calc import ratio
 MM2_PER_M2 = Decimal(1_000_000)
 
 
-def side_area(length: int | None, width: int | None, height: int | None) -> Decimal | None:
+def side_area(
+    length: Decimal | int | None, width: Decimal | int | None, height: Decimal | int | None
+) -> Decimal | None:
     """단 면적 (㎡) = (장 + 폭) × 2 × 고 (박스 규격 mm). 고가 없으면 None (패딩 등 평판)."""
     if not length or not width or not height:
         return None

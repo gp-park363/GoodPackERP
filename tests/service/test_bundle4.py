@@ -489,7 +489,7 @@ def test_pnl_by_item_side_area_compare(
     w = b.world(db)
     a = b.product(w, "A 큰 박스", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(500, 520))
     s = b.product(w, "B 작은 박스", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(250, 260))
-    a.length, a.width, a.height = 300, 200, 200  # 단 면적 0.2㎡ vs 0.06㎡
+    a.length, a.width, a.height = D(300), D(200), D(200)  # 단 면적 0.2㎡ vs 0.06㎡
     b.confirm(w, a, s)
     lay = b.layout(w, [(a, 1), (s, 2)], sheet_item=w.paper)
     b.design(w, a)

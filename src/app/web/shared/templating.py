@@ -23,6 +23,14 @@ from app.web.shared.responses import is_htmx
 SHARED_TEMPLATES = BASE_DIR / "web" / "shared" / "templates"
 
 
+def _mm(v: Any) -> str:
+    """mm 치수: 소수 끝 0은 뺀다 (150.00 → 150, 150.50 → 150.5)."""
+    if v is None or v == "":
+        return ""
+    d = Decimal(str(v))
+    return f"{d.normalize():f}" if d != d.to_integral_value() else f"{d.to_integral_value():f}"
+
+
 def _asset_version(path: str) -> str:
     """정적 파일 버전 (수정 시각): CSS·JS를 고치면 브라우저가 새로 받는다."""
     try:
@@ -35,6 +43,7 @@ def make_templates(app_templates: Path) -> Jinja2Blocks:
     templates = Jinja2Blocks(directory=[app_templates, SHARED_TEMPLATES])
     env = templates.env
     env.filters["num"] = _num
+    env.filters["mm"] = _mm
     env.globals["can"] = _can
     env.globals["flash"] = _flash
     env.globals["barcode"] = barcode_svg

@@ -41,6 +41,9 @@ AREA = Numeric(12, 6)  # ㎡
 # ---------------------------------------------------------------- 코드표
 
 
+MM = Numeric(10, 2)  # 박스 규격·칼사이즈 (mm, 소수 2자리)
+
+
 class CodeValue(AuditMixin, Base):
     """코드표 (지종·골종류·지종배합·지기구조·부자재/부속품 분류·금형 구분 …, 기준정보 분석 N18).
 
@@ -354,12 +357,13 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     resin_plate_supply: Mapped[str | None] = mapped_column(Text)  # 원단 외주 인쇄 수지판
     procurement: Mapped[str | None] = mapped_column(Text)  # F: 생산/구매, I: 구매/제조/혼용
     sellable: Mapped[bool] = mapped_column(Boolean, default=False)
-    length: Mapped[int | None] = mapped_column(Integer)  # 박스 규격 장 mm (미결 26 종결)
-    width: Mapped[int | None] = mapped_column(Integer)
-    height: Mapped[int | None] = mapped_column(Integer)
+    # 박스 규격·칼사이즈 mm, 소수 2자리까지 (12/14)
+    length: Mapped[Decimal | None] = mapped_column(MM)  # 박스 규격 장 mm (미결 26 종결)
+    width: Mapped[Decimal | None] = mapped_column(MM)
+    height: Mapped[Decimal | None] = mapped_column(MM)
     # 칼사이즈 (칼선 외곽 장 × 폭, 목형실). 시트 사용률 참고용, 필수 아님 (변경 검토 2.6)
-    blank_length: Mapped[int | None] = mapped_column(Integer)
-    blank_width: Mapped[int | None] = mapped_column(Integer)
+    blank_length: Mapped[Decimal | None] = mapped_column(MM)
+    blank_width: Mapped[Decimal | None] = mapped_column(MM)
     # 칼사이즈 디자인부 확정 (12/14). 확정 뒤 칼사이즈가 바뀌면 확정이 풀린다
     blank_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     blank_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
