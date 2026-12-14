@@ -755,33 +755,40 @@ F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ("결속단위", ("bundle_qty", "pallet_bundles")),
     ("비고", ("last_order_date", "note")),
 ]
-# 묶음 제목 옆 설명
+# 묶음 제목 옆 설명 (완제품·구성품)
 F_GROUP_NOTES = {
     "품목": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지)",
     "싸바리": "원지만 고를 때 쓸 수 있어요. 보드 사양·조달은 싸바리일 때만 (보드 사양은 선택)",
 }
-_F_ALL = {f.name: f for f in (*_ITEM_COMMON, *_PRODUCT_FIELDS, *_F_PICKS, NOTE)}
-_F_FIELDS = [_F_ALL[n] for _, names in F_GROUPS for n in names]
-
-_ITEM_FIELDS["I"] = [
-    *_PRODUCT_FIELDS,
-    Field("procurement", "조달 구분", "choice", choices=rules.PROCUREMENT),
+# 구성품도 같은 형태 (12/14). 조달은 구매·제조·혼용, 기본 묶음에 판매 가능
+_I_PICKS = [
+    Field("procurement", "조달 방식", "choice", choices=rules.PROCUREMENT),
     Field("sellable", "판매 가능", "bool"),
 ]
+I_GROUPS = [
+    ("기본", ("code", "customer_id", "procurement", "sellable")) if t == "기본" else (t, names)
+    for t, names in F_GROUPS
+]
+PRODUCT_GROUPS = {"F": F_GROUPS, "I": I_GROUPS}
+_PRODUCT_ALL = {
+    "F": {f.name: f for f in (*_ITEM_COMMON, *_PRODUCT_FIELDS, *_F_PICKS, NOTE)},
+    "I": {f.name: f for f in (*_ITEM_COMMON, *_PRODUCT_FIELDS, *_F_PICKS, *_I_PICKS, NOTE)},
+}
 
 
 def item_fields(category: str) -> list[Field]:
-    if category == "F":
-        return list(_F_FIELDS)
+    if (groups := PRODUCT_GROUPS.get(category)) is not None:
+        by_name = _PRODUCT_ALL[category]
+        return [by_name[n] for _, names in groups for n in names]
     return [*_ITEM_COMMON[:2], *_ITEM_FIELDS[category], *_ITEM_COMMON[2:], NOTE]
 
 
 def item_groups(category: str, fields: list[Field]) -> list[tuple[str, list[Field]]]:
-    """입력 화면 묶음 (완제품만). 없는 칸(수정 때 잠긴 칸)은 빼고, 빈 묶음도 뺀다."""
-    if category != "F":
+    """입력 화면 묶음 (완제품·구성품). 없는 칸(수정 때 잠긴 칸)은 빼고, 빈 묶음도 뺀다."""
+    if (product_groups := PRODUCT_GROUPS.get(category)) is None:
         return [("", fields)]
     by_name = {f.name: f for f in fields}
-    groups = [(t, [by_name[n] for n in names if n in by_name]) for t, names in F_GROUPS]
+    groups = [(t, [by_name[n] for n in names if n in by_name]) for t, names in product_groups]
     return [(t, fs) for t, fs in groups if fs]
 
 

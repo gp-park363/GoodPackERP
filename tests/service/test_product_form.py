@@ -232,3 +232,33 @@ def test_box_and_blank_size_two_decimals(client: TestClient, db: Session) -> Non
     assert 'name="length" value="150.5"' in page and 'name="width" value="100"' in page
     design = ok(client, f"/masterdata/items/{item.id}?tab=design")
     assert "지금 200.12 × 300 mm" in design
+
+
+def test_component_same_form(client: TestClient, db: Session) -> None:  # noqa: F811
+    """구성품도 완제품과 같은 묶음·원지·원단 선택 (12/14). 조달은 구매·제조·혼용, 판매 가능."""
+    from app.web.erp.masters.specs import I_GROUPS
+
+    assert [t for t, _ in I_GROUPS] == [t for t, _ in F_GROUPS]
+    assert dict(I_GROUPS)["기본"] == ("code", "customer_id", "procurement", "sellable")
+    page = ok(client, "/masterdata/items/new?category=I")
+    page = page[page.index('action="/masterdata/items/new"') :]
+    for t in (">품목</h3>", ">싸바리</h3>", ">가공 정보</h3>", "원지만 → 원지", "판매 가능"):
+        assert t in page
+    assert 'name="paper_item_id"' in page and "원지·원단</label>" not in page
+    assert ">혼용<" in page  # 구성품 조달 선택지
+    cust = db.scalar(select(Item.customer_id).where(Item.category == "F"))
+    insert = md.create_item(
+        db,
+        "I",
+        {
+            "name": "속지 시험",
+            "customer_id": cust,
+            "procurement": "make",
+            "paper_item_id": _id(db, PAPER),
+            "board_item_id": _id(db, BOARD),
+        },
+        allow_duplicate=True,
+    )
+    assert insert.production_type == "paper_board"
+    detail = ok(client, f"/masterdata/items/{insert.id}")
+    assert f'name="board_item_id" value="{BOARD}"' in detail and "디자인 확정 전" in detail
