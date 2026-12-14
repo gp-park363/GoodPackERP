@@ -284,6 +284,7 @@ def pnl(
         total.revenue += r.revenue
         total.cost += r.cost
         total.qty += r.qty
+        total.compare_cost += r.compare_cost
     losses = costing.losses(db, m)
     loss = sum((r.amount for r in losses), costing.ZERO)
     return render(

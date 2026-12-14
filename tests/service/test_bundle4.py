@@ -465,3 +465,40 @@ def test_partner_master_design_needs_customer(demo: Session) -> None:
     with pytest.raises(BusinessError, match="연결 고객"):
         specs._partner_values({"kind": "design"})
     assert specs._partner_values({"kind": "supply", "customer_id": 3})["customer_id"] is None
+
+
+# ================================================================ 품목별 손익 단 면적 비교 (2.6)
+
+
+def test_pnl_by_item_side_area_compare(
+    make_user: Callable[..., AppUser], db: Session, as_role: Callable[..., TestClient]
+) -> None:
+    from app.domain.costing import period
+    from app.domain.costing import service as costing
+    from app.domain.costing.demo import finish_job
+    from app.domain.shipping import service as shipping
+    from tests.integration import builder as b
+
+    w = b.world(db)
+    a = b.product(w, "A 큰 박스", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(500, 520))
+    s = b.product(w, "B 작은 박스", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(250, 260))
+    a.length, a.width, a.height = 300, 200, 200  # 단 면적 0.2㎡ vs 0.06㎡
+    b.confirm(w, a, s)
+    lay = b.layout(w, [(a, 1), (s, 2)], sheet_item=w.paper)
+    b.design(w, a)
+    b.design(w, s)
+    o = b.order(w, [(a, 1000, 300), (s, 1500, 150)], layout_of={a.id: lay, s.id: lay})
+    (job,) = b.jobs_of(w, o)
+    finish_job(db, job)
+    ia = next(i for i in costing.job_cost(db, job).items if i.ji.item_id == a.id)
+    assert ia.compare_unit_cost is not None and ia.compare_unit_cost > ia.unit_cost
+    sh = shipping.create_shipment(db, o, {ln.id: ln.qty for ln in o.lines})
+    shipping.load(db, sh)
+    shipping.confirm(db, sh, None)
+    rows = {r.key: r for r in costing.pnl(db, period.month_of(clock.today()), "item")}
+    ra, rs = rows[str(a.id)], rows[str(s.id)]
+    assert ra.compared and rs.compared
+    assert ra.compare_cost > ra.cost and rs.compare_cost < rs.cost  # 큰 박스가 더 진다
+    assert abs(ra.compare_cost - ia.compare_unit_cost * 1000) <= 1  # 비교 개당 원가 × 출하
+    page = as_role("finance").get("/costing/pnl?by=item").text
+    assert "단 면적 기준 원가" in page and "A 큰 박스" in page

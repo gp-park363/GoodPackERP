@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% from "costing/_loss.html" import loss_table %}
-{% block page_desc %}<p class="page-desc">출하 확정 기준 매출과 매출 원가(완제품 Lot 단가 × 출하 수량)예요. 원가 확정 전 Lot은 지금까지의 계산값을 써요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">출하 확정 기준 매출과 매출 원가(완제품 Lot 단가 × 출하 수량)예요. 원가 확정 전 Lot은 지금까지의 계산값을 써요. 품목별 보기에는 조 수 대신 단 면적((장 + 폭) × 2 × 고) × 조로 배부했다면의 원가를 옆에 보여 줘요. 크기가 다른 품목을 함께 앉힌 판에서 나온 품목만 비교가 있어요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form class="toolbar" method="get" action="/costing/pnl">
@@ -20,11 +20,14 @@
   </div>
   {% if rows %}
   <table class="table mt-16">
-    <thead><tr><th>{{ GROUPS[by] | replace("별", "") }}</th><th class="num">출하 수량</th><th class="num">매출</th><th class="num">매출 원가</th><th class="num">이익</th><th class="num">이익률</th></tr></thead>
+    <thead><tr><th>{{ GROUPS[by] | replace("별", "") }}</th><th class="num">출하 수량</th><th class="num">매출</th><th class="num">매출 원가</th><th class="num">이익</th><th class="num">이익률</th>
+      {% if by == "item" %}<th class="num">단 면적 기준 원가</th><th class="num">단 면적 기준 이익</th><th class="num">차이</th>{% endif %}</tr></thead>
     <tbody>
     {% for r in rows %}
       <tr><td>{{ r.label }}</td><td class="num">{{ r.qty | int | num }}</td><td class="num">{{ r.revenue | int | num }}</td><td class="num">{{ r.cost | int | num }}</td>
-        <td class="num {{ 'text-red' if r.profit < 0 }}">{{ r.profit | int | num }}</td><td class="num">{{ r.margin if r.margin is not none else "-" }}%</td></tr>
+        <td class="num {{ 'text-red' if r.profit < 0 }}">{{ r.profit | int | num }}</td><td class="num">{{ r.margin if r.margin is not none else "-" }}%</td>
+        {% if by == "item" %}{% if r.compared %}<td class="num">{{ r.compare_cost | int | num }}</td><td class="num {{ 'text-red' if r.compare_profit < 0 }}">{{ r.compare_profit | int | num }}</td>
+        <td class="num">{{ (r.compare_cost - r.cost) | int | num }}</td>{% else %}<td class="num text-sub" colspan="3">비교 없음</td>{% endif %}{% endif %}</tr>
     {% endfor %}
     </tbody>
   </table>

@@ -899,10 +899,18 @@ class PnlRow:
     revenue: Decimal = ZERO
     cost: Decimal = ZERO
     qty: Decimal = ZERO
+    # 품목별만 (변경 검토 2.6, 12/14): 단 면적 × 조로 배부했다면의 매출 원가. 같은 품목만
+    # 앉힌 판·구매품은 실제와 같다. compared = 단 면적 비교가 실제로 들어간 출하가 있다
+    compare_cost: Decimal = ZERO
+    compared: bool = False
 
     @property
     def profit(self) -> Decimal:
         return self.revenue - self.cost
+
+    @property
+    def compare_profit(self) -> Decimal:
+        return self.revenue - self.compare_cost
 
     @property
     def margin(self) -> Decimal | None:
@@ -921,15 +929,42 @@ def shipped_lines(db: Session, month: str | None = None) -> list[tuple[ShipmentL
     return [(sl, sh) for sl, sh in db.execute(stmt.order_by(Shipment.ship_date)).all()]
 
 
-GROUPS = {"order": "수주별", "customer": "고객별", "group": "제품군별"}
+GROUPS = {"order": "수주별", "customer": "고객별", "group": "제품군별", "item": "품목별"}
+
+
+def _compare_cost(db: Session, sl: ShipmentLine, cache: dict[int, JobCost]) -> tuple[Decimal, bool]:
+    """출하 라인의 단 면적 기준 매출 원가: Lot마다 비교 개당 원가 × 수량 (없으면 실제 단가)."""
+    total, used = ZERO, False
+    for p in sl.picks:
+        unit = p.lot.unit_cost
+        piece = db.scalar(select(PieceLot).where(PieceLot.code == p.lot.lot_no))
+        if piece is not None:
+            job = db.get(Job, piece.job_id)
+            if job is not None:
+                if job.id not in cache:
+                    cache[job.id] = job_cost(db, job)
+                ic = next((i for i in cache[job.id].items if i.piece is piece), None)
+                if ic is not None and ic.compare_unit_cost is not None:
+                    unit, used = ic.compare_unit_cost, True
+                elif ic is not None and unit is None:
+                    unit = ic.unit_cost
+        total += p.qty * (unit if unit is not None else lot_unit_cost(db, None, p.lot.item))
+    return (won(total) if used else (sl.cost_amount or ZERO)), used
 
 
 def pnl(db: Session, month: str | None, by: str) -> list[PnlRow]:
     rows: dict[str, PnlRow] = {}
+    cache: dict[int, JobCost] = {}
     for sl, sh in shipped_lines(db, month):
         order = db.get(SalesOrder, sh.order_id)
         assert order is not None
-        if by == "customer":
+        if by == "item":
+            key, label = str(sl.item_id), f"{sl.item.code} {sl.item.name}"
+            r = rows.setdefault(key, PnlRow(key, label))
+            cmp, used = _compare_cost(db, sl, cache)
+            r.compare_cost += cmp
+            r.compared = r.compared or used
+        elif by == "customer":
             key, label = str(sh.customer_id), sh.customer.name
         elif by == "group":
             tags = " ".join(item_tags(sl.item))
@@ -954,7 +989,7 @@ def pnl(db: Session, month: str | None, by: str) -> list[PnlRow]:
         assert order is not None
         if by == "customer":
             key, label = str(sh.customer_id), sh.customer.name
-        elif by == "group":
+        elif by in ("group", "item"):
             key = label = "거래명세표 청구 항목"
         else:
             key, label = order.code, f"{order.code} · {sh.customer.name}"
@@ -962,7 +997,7 @@ def pnl(db: Session, month: str | None, by: str) -> list[PnlRow]:
     for c in billed_charges(db, month):  # 준비 비용 청구: 매출 = 청구 금액, 원가 = 목형 제작비
         if by == "customer" and c.request is not None:
             key, label = str(c.request.customer_id), c.customer
-        elif by == "group":
+        elif by in ("group", "item"):
             key = label = "준비 비용 청구"
         else:
             key = c.task.code
@@ -970,4 +1005,5 @@ def pnl(db: Session, month: str | None, by: str) -> list[PnlRow]:
         r = rows.setdefault(key, PnlRow(key, label))
         r.revenue += c.amount
         r.cost += c.cost
+        r.compare_cost += c.cost
     return sorted(rows.values(), key=lambda r: r.revenue, reverse=True)
