@@ -52,6 +52,31 @@
     <span>준비 비용 {{ ln.prep_cost | num }}원 ({{ rules.BILLING[ln.prep_billing] }})</span>
     {% if ln.design_id %}<span>디자인 {{ line_values[ln.id].design_id }}</span>{% endif %}
   </p>
+  {% set opts = sheet_options[ln.id] %}
+  {% if opts.sheet or opts.liner %}
+  <details class="mt-8">
+    <summary class="text-sub">공급사별 시트 단가 ({{ (opts.sheet | length) + (opts.liner | length) }})</summary>
+    <table class="table mt-8">
+      <thead><tr><th>구분</th><th>공급사</th><th>근거</th><th class="num">원/매</th><th></th></tr></thead>
+      <tbody>
+      {% for which, label, cur in [("sheet", "시트", ln.sheet_price), ("liner", "합지 원단", ln.liner_price)] %}
+        {% for o in opts[which] %}
+        <tr>
+          <td>{{ label }}</td>
+          <td>{{ o.partner.name }}</td>
+          <td class="text-sub">{{ o.source }} · {{ o.label }}</td>
+          <td class="num">{{ o.per_sheet | round(1) | num }}</td>
+          <td class="num">
+            {% if (o.per_sheet - cur) | abs < 0.01 %}<span class="chip chip-blue">적용 중</span>
+            {% elif editable %}<button class="btn btn-secondary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/sheet-price" hx-vals='{"which": "{{ which }}", "partner_id": "{{ o.partner.id }}"}' hx-target="#quote-body">적용</button>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
   <p class="meta-row text-sub">
     <span>산출 기준: 사양 {{ ln.spec_rev if ln.spec_rev is not none else "—" }}차</span>
     {% if ln.print_basis %}<span>도수 {{ basis_label[ln.print_basis] }}</span>{% endif %}

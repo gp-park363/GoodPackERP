@@ -32,6 +32,7 @@ from app.domain.masterdata.models import (
     ProductComponent,
     RoutingLine,
     RoutingTemplate,
+    SheetPrice,
     Warehouse,
 )
 from app.web.erp.masters.engine import (
@@ -47,6 +48,7 @@ from app.web.erp.masters.engine import (
 
 CUSTOMER = Ref(Customer, pad=5)
 PARTNER = Ref(Partner, where=lambda m: m.kind != "design")
+SUPPLIER = Ref(Partner, where=lambda m: m.kind.in_(rules.SUPPLIER_KINDS))
 OUTSOURCER = Ref(Partner, where=lambda m: m.kind.in_(("outsource", "both")))
 PROCESS = Ref(Process, id_attr="code")
 UNIT = Ref(Unit, id_attr="code")
@@ -92,6 +94,24 @@ def _asset_create(db: Session, values: dict[str, Any], options: dict[str, bool])
 
 def _asset_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
     return svc.update_asset(db, obj, values)
+
+
+def _sheet_price_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    obj = SheetPrice(**svc.check_sheet_price(values))
+    db.add(obj)
+    db.flush()
+    return obj
+
+
+_SHEET_PRICE_KEYS = ("category", "paper_type", "gsm", "flute", "mix", "sheet_length", "sheet_width")
+
+
+def _sheet_price_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    merged = {k: getattr(obj, k) for k in (*_SHEET_PRICE_KEYS, "price_unit")} | values
+    for k, v in svc.check_sheet_price(merged).items():
+        setattr(obj, k, v)
+    db.flush()
+    return obj
 
 
 def _template_check(db: Session, values: dict[str, Any]) -> None:
@@ -380,6 +400,51 @@ MATERIAL_PRICES = MasterSpec(
         Field("unit_price", "단가(원)", "decimal", required=True, in_list=True),
         Field("valid_from", "적용 시작일", "date", in_list=True),
         Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+SHEET_PRICES = MasterSpec(
+    key="sheet-prices",
+    title="원지·원단 표준 단가",
+    model=SheetPrice,
+    edit_perm=perm.PRICE_EDIT,
+    view_perm="data.price",
+    description="공급사별 원지(지종·평량·규격)·원단(지종배합·골·규격) 단가. 견적에서 시트 단가 "
+    "후보로 써요. 규격을 비우면 그 지종의 모든 규격에 쓰는 단가 (연·㎡·kg). "
+    "품목별 자재 단가가 있으면 그 공급사는 자재 단가가 먼저예요.",
+    search=("paper_type", "mix", "flute", "note"),
+    order_by=("category", "partner_id", "paper_type", "mix", "gsm", "flute"),
+    create=_sheet_price_create,
+    update=_sheet_price_update,
+    fields=[
+        Field("partner_id", "공급사", "ref", required=True, ref=SUPPLIER, in_list=True),
+        Field(
+            "category",
+            "구분",
+            "choice",
+            required=True,
+            choices={"P": "원지", "S": "원단"},
+            in_list=True,
+        ),
+        Field("paper_type", "지종(원지)", "code", code_type="paper_type", in_list=True),
+        Field("gsm", "평량(원지)", "int", in_list=True),
+        Field("mix", "지종배합(원단)", "code", code_type="mix", in_list=True),
+        Field("flute", "골(원단)", "code", code_type="flute", in_list=True),
+        Field("sheet_length", "장(mm)", "int", in_list=True, help="비우면 규격 무관"),
+        Field("sheet_width", "폭(mm)", "int", in_list=True),
+        Field(
+            "price_unit",
+            "단가 단위",
+            "choice",
+            required=True,
+            choices=svc.SHEET_PRICE_UNITS,
+            default="SHT",
+            in_list=True,
+        ),
+        Field("unit_price", "단가(원)", "decimal", required=True, in_list=True),
+        Field("valid_from", "적용 시작일", "date", in_list=True),
+        Field("is_active", "사용", "bool", default=True),
         NOTE,
     ],
 )
@@ -786,6 +851,7 @@ SPECS: dict[str, MasterSpec] = {
         ROUTING_TEMPLATES,
         PROCESS_RATES,
         MATERIAL_PRICES,
+        SHEET_PRICES,
         ASSETS,
         EQUIPMENTS,
         WAREHOUSES,

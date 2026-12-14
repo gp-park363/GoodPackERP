@@ -406,7 +406,6 @@ def test_bought_product_purchase_receive_ship(
 
 def test_design_team_portal(make_user: Callable[..., AppUser], demo: Session) -> None:
     from app.domain.sales import design_team
-    from app.domain.sales.models import Design
     from app.web.portal.main import app as portal_app
 
     user = make_user(roles=("partner_design",), partner=True)
@@ -461,7 +460,8 @@ def test_design_team_portal(make_user: Callable[..., AppUser], demo: Session) ->
         assert d.status == "confirmed" and d.confirmed_by_name == "테스트 사용자"
         # 확정은 사내 디자인부만: 포털에는 확정 경로가 없다
         assert c.post(f"/design/{d.id}/fix").status_code in (404, 405)
-        assert demo.get(Design, d.id).status == "confirmed"
+        demo.refresh(d)
+        assert d.status == "confirmed"
     finally:
         portal_app.dependency_overrides.pop(get_db, None)
 

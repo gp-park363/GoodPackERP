@@ -58,6 +58,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("공정·라우팅", "/masterdata/processes"),
                     NavItem("공정 단가표", "/masterdata/process-rates", perm="data.price"),
                     NavItem("자재 단가", "/masterdata/material-prices", perm="data.price"),
+                    NavItem("원지·원단 표준 단가", "/masterdata/sheet-prices", perm="data.price"),
                     NavItem("금형·판", "/masterdata/assets"),
                     NavItem("창고", "/masterdata/warehouses"),
                     NavItem("창고 위치", "/masterdata/locations"),

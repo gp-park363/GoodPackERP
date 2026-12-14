@@ -22,6 +22,7 @@ from app.domain.masterdata.models import (
     ProcessDetail,
     ProcessMaterial,
     ProcessRate,
+    SheetPrice,
     Warehouse,
 )
 
@@ -260,7 +261,27 @@ def seed_demo(db: Session) -> list[str]:
                 unit_price=D(price),
             )
         )
-    log.append("공정단가표 9줄, 자재 단가 2줄 (원지·원단)")
+    # 원지·원단 표준 단가 (12/14): 공급사 × 지종·평량(골)·규격. 규격 비우면 규격 무관
+    for cat, ptype, gsm, mix, flute, size, unit, price in (
+        ("P", "MNL", 350, None, None, (788, 1091), "REAM", 95000),  # 매당 190원
+        ("P", "MNL", 350, None, None, None, "KG", 640),  # 규격 무관 (kg)
+        ("S", None, None, "K01", "EF", None, "M2", 290),  # 규격 무관 (㎡)
+    ):
+        db.add(
+            SheetPrice(
+                partner_id=partners["V0005"].id,
+                category=cat,
+                paper_type=ptype,
+                gsm=gsm,
+                mix=mix,
+                flute=flute,
+                sheet_length=size[0] if size else None,
+                sheet_width=size[1] if size else None,
+                price_unit=unit,
+                unit_price=D(price),
+            )
+        )
+    log.append("공정단가표 9줄, 자재 단가 2줄 (원지·원단), 원지·원단 표준 단가 3줄")
 
     # ---- 합판 구성 L00105001201 (800×1100, 박스 2조 + 속지 4조 → 90.9%)
     numbering.ensure_at_least(db, "layout", 11, customer="00105")

@@ -91,7 +91,9 @@ def is_printed(item: Item) -> bool:
 
 
 def sheet_unit_price(db: Session, sheet: Item | None) -> Decimal:
-    """시트 1매 단가: 매(SHT) 그대로, 연(REAM) ÷ 500, ㎡ × 시트 면적. 단가가 없으면 0."""
+    """시트 1매 단가 기본값: 품목 단가(자재 단가)가 있으면 가장 최근 것, 없으면 원지·원단
+    표준 단가(공급사별 지종·평량/골·규격) 중 가장 싼 것. 매 그대로, 연 ÷ 500, ㎡·kg은 시트 면적.
+    단가가 없으면 0. 견적에서는 공급사별 후보(sheet_price_options)에서 바꿔 고를 수 있다."""
     if sheet is None:
         return Decimal(0)
     price = db.scalars(
@@ -99,14 +101,11 @@ def sheet_unit_price(db: Session, sheet: Item | None) -> Decimal:
         .where(MaterialPrice.item_id == sheet.id, MaterialPrice.is_active.is_(True))
         .order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
     ).first()
-    if price is None:
-        return Decimal(0)
-    match price.price_unit:
-        case "REAM":
-            return price.unit_price / 500
-        case "M2" if sheet.sheet_length and sheet.sheet_width:
-            return price.unit_price * Decimal(sheet.sheet_length * sheet.sheet_width) / 1_000_000
-    return price.unit_price
+    if price is not None:
+        v = md.per_sheet_price(price.price_unit, price.unit_price, sheet)
+        return v if v is not None else price.unit_price
+    opts = md.sheet_price_options(db, sheet)
+    return opts[0].per_sheet if opts else Decimal(0)
 
 
 def _rate(db: Session, line: RoutingLine) -> ProcessRate | None:
@@ -588,6 +587,29 @@ def quote_input(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc.
     )
 
 
+def apply_sheet_option(
+    db: Session, q: Quote, line: QuoteLine, which: str, partner_id: int
+) -> md.PriceOption:
+    """견적 줄의 시트(sheet)·합지 원단(liner) 단가를 공급사 후보 중 하나로 바꾸고 다시 계산."""
+    _quote_editable(q)
+    item = line.sheet_item if which == "sheet" else line.liner_item if which == "liner" else None
+    opt = next((o for o in md.sheet_price_options(db, item) if o.partner.id == partner_id), None)
+    if item is None or opt is None:
+        raise BusinessError("고른 공급사 단가를 찾지 못했어요. 화면을 새로 고쳐 주세요.")
+    setattr(line, f"{which}_price", opt.per_sheet.quantize(Decimal("0.0001")))
+    db.flush()
+    recalc_line(db, q, line)
+    audit.record(
+        db,
+        "sheet_price",
+        "quote",
+        q.id,
+        summary=f"{q.code} {line.item.code} {item.code} 단가 {opt.partner.name} "
+        f"{opt.per_sheet:,.1f}원/매",
+    )
+    return opt
+
+
 def recalc_line(db: Session, q: Quote, line: QuoteLine) -> None:
     for t in line.tiers:
         r = quote_calc.estimate(quote_input(db, q, line, t.qty))
@@ -640,7 +662,10 @@ def quote_warnings(db: Session, q: Quote) -> list[str]:
                 f"{ln.item.code}: 공정단가표에 없는 공정 {', '.join(rc.missing_rates)} (0원)"
             )
         if ln.sheet_price == 0:
-            out.append(f"{ln.item.code}: 시트 단가가 0원이에요. 자재 단가를 확인해 주세요.")
+            out.append(
+                f"{ln.item.code}: 시트 단가가 0원이에요. "
+                "자재 단가나 원지·원단 표준 단가를 확인해 주세요."
+            )
         if ln.liner_item_id and ln.liner_price == 0:
             out.append(f"{ln.item.code}: 합지 원단 단가가 0원이에요. 자재 단가를 확인해 주세요.")
         if not rc.processes and not rc.missing_rates:

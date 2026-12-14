@@ -13,6 +13,7 @@ from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Customer, Layout
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
@@ -235,6 +236,14 @@ def _detail(
                 ln.id: svc.stale_reasons(ln) if q.status == "draft" else [] for ln in q.lines
             },
             "versions": svc.quote_versions(db, q.id),
+            # 원지·원단 표준 단가 (12/14): 줄마다 공급사별 시트 단가 후보
+            "sheet_options": {
+                ln.id: {
+                    "sheet": md.sheet_price_options(db, ln.sheet_item),
+                    "liner": md.sheet_price_options(db, ln.liner_item),
+                }
+                for ln in q.lines
+            },
         },
         status_code=status_code,
         block="quote_body" if request.headers.get("HX-Target") == "quote-body" else "content",
@@ -372,6 +381,26 @@ def refresh_line(
     q = _quote(db, quote_id)
     svc.refresh_quote_line(db, q, _line(q, line_id))
     return _detail(request, db, q, auth, toast="다시 산출했어요")
+
+
+@router.post("/{quote_id}/lines/{line_id}/sheet-price")
+def apply_sheet_price(
+    request: Request,
+    quote_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """공급사별 시트 단가 후보 중 하나를 견적 줄에 적용 (원지·원단 표준 단가 12/14)."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    try:
+        partner_id = int(data.get("partner_id") or 0)
+    except ValueError:
+        partner_id = 0
+    opt = svc.apply_sheet_option(db, q, _line(q, line_id), str(data.get("which")), partner_id)
+    return _detail(request, db, q, auth, toast=f"{opt.partner.name} 단가로 다시 계산했어요")
 
 
 @router.get("/{quote_id}/versions/{ver_no}")

@@ -33,6 +33,7 @@ from app.domain.masterdata.models import (
     Layout,
     LayoutLine,
     Location,
+    MaterialPrice,
     Partner,
     Process,
     ProcessDetail,
@@ -41,6 +42,7 @@ from app.domain.masterdata.models import (
     ProductComponent,
     RoutingLine,
     RoutingTemplate,
+    SheetPrice,
     SpecRevision,
     Warehouse,
 )
@@ -1673,3 +1675,121 @@ def add_equipment_log(db: Session, eq: Equipment, values: dict[str, Any]) -> Equ
                 user_ids=ids,
             )
     return log
+
+
+# ================================================================ 원지·원단 표준 단가 (12/14)
+
+SHEET_PRICE_UNITS = {"SHT": "매", "REAM": "연(500매)", "M2": "㎡", "KG": "kg"}
+
+
+@dataclass
+class PriceOption:
+    """시트 1매 단가 후보 (공급사별). source: 품목 단가 / 표준 단가."""
+
+    partner: Partner
+    per_sheet: Decimal
+    source: str
+    label: str  # 예: "연 45,000원 (마닐라 350g 788×1091)"
+
+
+def per_sheet_price(unit: str, price: Decimal, sheet: Item) -> Decimal | None:
+    area = (
+        Decimal(sheet.sheet_length * sheet.sheet_width) / MM2_PER_M2
+        if sheet.sheet_length and sheet.sheet_width
+        else None
+    )
+    match unit:
+        case "SHT":
+            return price
+        case "REAM":
+            return price / 500
+        case "M2":
+            return price * area if area else None
+        case "KG":
+            return price * Decimal(sheet.gsm) * area / 1000 if area and sheet.gsm else None
+    return None
+
+
+def _spec_label(r: SheetPrice) -> str:
+    kind = f"{r.paper_type} {r.gsm}g" if r.category == "P" else f"{r.mix} {r.flute}"
+    size = (
+        f" {r.sheet_length}×{r.sheet_width}" if r.sheet_length and r.sheet_width else " 규격 무관"
+    )
+    return f"{kind}{size}"
+
+
+def standard_prices(db: Session, sheet: Item, today: date | None = None) -> list[SheetPrice]:
+    """시트 품목에 맞는 표준 단가 줄.
+
+    공급사마다 가장 맞는 한 줄: 규격 일치 > 규격 무관, 그다음 최근 적용."""
+    if sheet.category == "P" and sheet.paper_type and sheet.gsm:
+        match = (SheetPrice.paper_type == sheet.paper_type, SheetPrice.gsm == sheet.gsm)
+    elif sheet.category == "S" and sheet.mix and sheet.flute:
+        match = (SheetPrice.mix == sheet.mix, SheetPrice.flute == sheet.flute)
+    else:
+        return []
+    on = today or clock.today()
+    stmt = select(SheetPrice).where(
+        SheetPrice.is_active.is_(True),
+        SheetPrice.category == sheet.category,
+        (SheetPrice.valid_from.is_(None)) | (SheetPrice.valid_from <= on),
+        *match,
+    )
+    best: dict[int, tuple[tuple[int, date, int], SheetPrice]] = {}
+    for r in db.scalars(stmt):
+        sized = r.sheet_length is not None and r.sheet_width is not None
+        if sized and (r.sheet_length, r.sheet_width) != (sheet.sheet_length, sheet.sheet_width):
+            continue
+        rank = (int(sized), r.valid_from or date.min, r.id)
+        if r.partner_id not in best or rank > best[r.partner_id][0]:
+            best[r.partner_id] = (rank, r)
+    return [r for _, r in best.values()]
+
+
+def sheet_price_options(db: Session, sheet: Item | None) -> list[PriceOption]:
+    """견적에서 고를 시트 단가 후보: 공급사별 품목 단가(자재 단가) 또는 표준 단가, 싼 순."""
+    if sheet is None:
+        return []
+    out: dict[int, PriceOption] = {}
+    for p in db.scalars(
+        select(MaterialPrice)
+        .where(MaterialPrice.item_id == sheet.id, MaterialPrice.is_active.is_(True))
+        .order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
+    ):
+        v = per_sheet_price(p.price_unit, p.unit_price, sheet)
+        partner = db.get(Partner, p.partner_id)
+        if v is None or partner is None or p.partner_id in out:
+            continue
+        unit = SHEET_PRICE_UNITS.get(p.price_unit, p.price_unit)
+        out[p.partner_id] = PriceOption(partner, v, "품목 단가", f"{unit} {p.unit_price:,.0f}원")
+    for r in standard_prices(db, sheet):
+        v = per_sheet_price(r.price_unit, r.unit_price, sheet)
+        if v is None or r.partner_id in out:  # 품목 단가가 있으면 그 공급사는 품목 단가
+            continue
+        unit = SHEET_PRICE_UNITS[r.price_unit]
+        out[r.partner_id] = PriceOption(
+            r.partner, v, "표준 단가", f"{unit} {r.unit_price:,.0f}원 ({_spec_label(r)})"
+        )
+    return sorted(out.values(), key=lambda o: o.per_sheet)
+
+
+def check_sheet_price(values: dict[str, Any]) -> dict[str, Any]:
+    """표준 단가 입력 확인: 원지는 지종·평량, 원단은 지종배합·골.
+
+    규격은 장·폭 둘 다 넣거나 둘 다 비운다."""
+    cat = values.get("category")
+    if cat == "P":
+        if not values.get("paper_type") or not values.get("gsm"):
+            raise BusinessError("원지는 지종과 평량을 넣어 주세요.")
+        values["flute"] = values["mix"] = None
+    elif cat == "S":
+        if not values.get("mix") or not values.get("flute"):
+            raise BusinessError("원단은 지종배합과 골을 골라 주세요.")
+        values["gsm"] = values["paper_type"] = None
+        if values.get("price_unit") == "KG":
+            raise BusinessError("원단은 kg 단가를 쓰지 않아요. 매·연·㎡로 넣어 주세요.")
+    if bool(values.get("sheet_length")) != bool(values.get("sheet_width")):
+        raise BusinessError("규격은 장·폭을 둘 다 넣거나 둘 다 비워 주세요.")
+    if not values.get("sheet_length") and values.get("price_unit") == "SHT":
+        raise BusinessError("규격 무관 단가는 매가 아니라 연·㎡·kg으로 넣어 주세요.")
+    return values

@@ -509,6 +509,42 @@ class MaterialPrice(IdMixin, AuditMixin, Base):
     note: Mapped[str | None] = mapped_column(Text)
 
 
+class SheetPrice(IdMixin, AuditMixin, Base):
+    """원지·원단 공급사별 표준 단가 (12/14). 견적에서 시트 단가를 찾을 때 쓴다.
+
+    원지(P) = 공급사 × 지종 × 평량 × 규격, 원단(S) = 공급사 × 지종(지종배합) × 골 × 규격.
+    규격(장·폭)을 비우면 그 지종·평량(골)의 모든 규격에 쓰는 단가다 (연·㎡·kg 단위로).
+    단위: 매 / 연(500매) / ㎡ / kg(원지: 평량 × 면적)."""
+
+    __tablename__ = "sheet_price"
+    __table_args__ = (
+        CheckConstraint("category IN ('P','S')", name="category"),
+        CheckConstraint("price_unit IN ('SHT','REAM','M2','KG')", name="price_unit"),
+        CheckConstraint(
+            "category <> 'P' OR (paper_type IS NOT NULL AND gsm IS NOT NULL)", name="paper_spec"
+        ),
+        CheckConstraint(
+            "category <> 'S' OR (mix IS NOT NULL AND flute IS NOT NULL)", name="board_spec"
+        ),
+    )
+
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partner.id"), index=True)
+    category: Mapped[str] = mapped_column(Text)  # P 원지 / S 원단
+    paper_type: Mapped[str | None] = mapped_column(Text)  # 원지 지종 (code_value paper_type)
+    gsm: Mapped[int | None] = mapped_column(Integer)  # 원지 평량
+    flute: Mapped[str | None] = mapped_column(Text)  # 원단 골 (code_value flute)
+    mix: Mapped[str | None] = mapped_column(Text)  # 원단 지종 = 지종배합 (code_value mix)
+    sheet_length: Mapped[int | None] = mapped_column(Integer)  # 규격 장 (비우면 규격 무관)
+    sheet_width: Mapped[int | None] = mapped_column(Integer)
+    price_unit: Mapped[str] = mapped_column(Text, default="SHT")
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE)
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    partner: Mapped[Partner] = relationship(lazy="joined")
+
+
 # ---------------------------------------------------------------- 합판 구성
 
 
