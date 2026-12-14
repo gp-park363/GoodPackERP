@@ -142,7 +142,8 @@ def test_item_create_warns_duplicate_then_allows(client: TestClient, db: Session
         "category": "F",
         "name": "칼라합지박스 (속지 2장 세트)",
         "customer_id": "00105",
-        "production_type": "paper_board",
+        "paper_item_id": "PMNL35007881091",  # 원지 + 원단 → 합지 (12/14)
+        "board_item_id": "SEFK0107881091",
         "length": "150",
         "width": "100",
         "height": "120",

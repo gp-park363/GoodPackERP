@@ -696,19 +696,50 @@ _PRODUCT_FIELDS = [
     Field("board_supply", "보드 조달", "choice", choices=rules.BOARD_SUPPLY),
     Field("resin_plate_supply", "수지판 조달", "choice", choices=rules.RESIN_PLATE_SUPPLY),
 ]
-_ITEM_FIELDS["F"] = [
-    _PRODUCT_FIELDS[0],
+# 완제품 입력 순서·묶음 (12/14): 원지·원단은 조합을 고르지 않고 품목을 골라 조합이 정해진다
+_F_PICKS = [
     Field(
         "procurement",
-        "조달",
+        "조달 방식",
         "choice",
         choices=rules.PROCUREMENT_F,
         help="비우면 생산. 구매 = 사서 파는 품목 (라우팅·합판 없음)",
     ),
-    *_PRODUCT_FIELDS[1:],
+    Field(
+        "paper_item_id",
+        "원지",
+        "ref",
+        ref=Ref(Item, where=lambda m: m.category == "P"),
+        help="원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지)",
+    ),
+    Field("board_item_id", "원단", "ref", ref=Ref(Item, where=lambda m: m.category == "S")),
+    Field("sabari", "싸바리", "bool", help="원지만 고를 때 쓸 수 있어요. 탈지 후 싸바리 외주"),
     Field("bundle_qty", "결속단위(EA/속)", "int"),
     Field("pallet_bundles", "파레트 적재수(속)", "int"),
 ]
+F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
+    ("기본", ("code", "customer_id", "procurement")),
+    ("품목", ("name", "paper_item_id", "board_item_id", "sabari")),
+    ("박스 규격", ("length", "width", "height")),
+    ("칼사이즈", ("blank_length", "blank_width")),
+    (
+        "인쇄 정보",
+        (
+            "print_method",
+            "front_colors",
+            "front_spot",
+            "back_colors",
+            "back_spot",
+            "resin_plate_supply",
+        ),
+    ),
+    ("가공 정보", ("coating", "finishes", "board_spec", "board_supply")),
+    ("결속단위", ("bundle_qty", "pallet_bundles")),
+    ("비고", ("last_order_date", "note")),
+]
+_F_ALL = {f.name: f for f in (*_ITEM_COMMON, *_PRODUCT_FIELDS, *_F_PICKS, NOTE)}
+_F_FIELDS = [_F_ALL[n] for _, names in F_GROUPS for n in names]
+
 _ITEM_FIELDS["I"] = [
     *_PRODUCT_FIELDS,
     Field("procurement", "조달 구분", "choice", choices=rules.PROCUREMENT),
@@ -717,7 +748,18 @@ _ITEM_FIELDS["I"] = [
 
 
 def item_fields(category: str) -> list[Field]:
+    if category == "F":
+        return list(_F_FIELDS)
     return [*_ITEM_COMMON[:2], *_ITEM_FIELDS[category], *_ITEM_COMMON[2:], NOTE]
+
+
+def item_groups(category: str, fields: list[Field]) -> list[tuple[str, list[Field]]]:
+    """입력 화면 묶음 (완제품만). 없는 칸(수정 때 잠긴 칸)은 빼고, 빈 묶음도 뺀다."""
+    if category != "F":
+        return [("", fields)]
+    by_name = {f.name: f for f in fields}
+    groups = [(t, [by_name[n] for n in names if n in by_name]) for t, names in F_GROUPS]
+    return [(t, fs) for t, fs in groups if fs]
 
 
 def _item_import(category: str):

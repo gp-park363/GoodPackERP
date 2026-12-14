@@ -96,9 +96,13 @@ def test_duplicate_box_warns_unless_allowed(demo: Session) -> None:
         svc.create_item(demo, "F", dict(values))
     assert [d.code for d in e.value.duplicates] == ["F001050002300"]
     assert svc.create_item(demo, "F", dict(values), allow_duplicate=True).code.endswith("00")
-    # 태그가 다르면(싸바리) 다른 품목
-    sabari = svc.create_item(demo, "F", {**values, "sabari": True, "board_spec": "2mm"})
-    assert svc.item_tags(sabari) == ["합지", "싸바리"]
+    # 태그가 다르면(원지 + 싸바리) 다른 품목. 싸바리는 원지만일 때만 (12/14)
+    with pytest.raises(BusinessError, match="싸바리는 원지만"):
+        svc.create_item(demo, "F", {**values, "sabari": True, "board_spec": "2mm"})
+    sabari = svc.create_item(
+        demo, "F", {**values, "production_type": "paper", "sabari": True, "board_spec": "2mm"}
+    )
+    assert svc.item_tags(sabari) == ["원지", "싸바리"]
 
 
 def test_adopted_code_must_match_customer(demo: Session) -> None:

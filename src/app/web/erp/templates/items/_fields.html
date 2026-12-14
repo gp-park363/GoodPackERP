@@ -1,0 +1,15 @@
+{# 품목 입력 칸 (묶음별). 완제품은 원지만 고를 때만 싸바리를 고를 수 있다 (12/14) #}
+{% from "masters/_macros.html" import field_input %}
+<div x-data="{ sync() {
+    const p = $el.querySelector('[name=paper_item_id]'), b = $el.querySelector('[name=board_item_id]'), s = $el.querySelector('[name=sabari]');
+    if (!p || !b || !s) return;
+    const ok = p.value.trim() !== '' && b.value.trim() === '';
+    s.disabled = !ok; if (!ok) s.checked = false;
+  } }" x-init="sync()" @input="sync()" @change="sync()">
+{% for title, gfields in groups %}
+  {% if title %}<h3 class="form-group-title">{{ title }}</h3>{% endif %}
+  <div class="form-grid">
+    {% for f in gfields %}{{ field_input(f, values, errors, options, readonly=readonly, labels=labels) }}{% endfor %}
+  </div>
+{% endfor %}
+</div>

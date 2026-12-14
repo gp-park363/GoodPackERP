@@ -50,6 +50,8 @@ FIELD_LABELS: dict[str, str] = {
     "back_spot": "뒷면 별색",
     "base_sheet_item_id": "기준 원지·원단",
     "base_liner_item_id": "합지 원단",
+    "paper_item_id": "원지",
+    "board_item_id": "원단",
     "base_layout_id": "기준 합판 구성",
     "sellable": "판매 가능",
     "pallet_bundles": "파레트 적재수",
@@ -234,6 +236,17 @@ def tags_of(item: object) -> list[str]:
     """품목 객체의 태그 (화면 표시용)."""
     values = {k: getattr(item, k, None) for k in ("production_type", "sabari", "procurement")}
     return item_tags(str(getattr(item, "category", "")), values)
+
+
+def production_type_of(has_paper: bool, has_board: bool) -> str | None:
+    """원지·원단 선택 → 조합 (12/14): 원지만 → 원지, 원단만 → 원단, 둘 다 → 원지+원단."""
+    if has_paper and has_board:
+        return "paper_board"
+    if has_paper:
+        return "paper"
+    if has_board:
+        return "board"
+    return None
 
 
 def routing_key(production_type: str | None, sabari: bool) -> str | None:

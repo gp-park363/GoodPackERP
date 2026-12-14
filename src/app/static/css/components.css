@@ -97,6 +97,8 @@ input, select, textarea, button { font-weight: inherit; }
 /* 기준정보 화면 (M1) */
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-16); }
 .field-wide { grid-column: 1 / -1; }
+.form-group-title { font-size: var(--fs-15); font-weight: var(--fw-bold); margin: var(--sp-24) 0 var(--sp-12); padding-top: var(--sp-16); border-top: 1px solid var(--grey-100); }
+.form-group-title:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .field-help { color: var(--grey-500); font-size: var(--fs-13); margin: 0; }
 .req { color: var(--red-500); }
 textarea.input { height: auto; min-height: 80px; padding: var(--sp-12) var(--sp-16); }

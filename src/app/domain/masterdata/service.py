@@ -235,10 +235,12 @@ ITEM_FIELDS = {
         "spec_rev",
     }
 }
+# 화면의 원지·원단 선택 (12/14): 저장 칸이 아니고 _apply_materials가 저장 칸으로 바꾼다
+MATERIAL_PICKS = {"paper_item_id", "board_item_id"}
 
 
 def _clean(values: dict[str, Any]) -> dict[str, Any]:
-    unknown = set(values) - ITEM_FIELDS
+    unknown = set(values) - ITEM_FIELDS - MATERIAL_PICKS
     if unknown:
         raise BusinessError(f"품목에 없는 칸이에요: {', '.join(sorted(unknown))}")
     return {k: (None if v == "" else v) for k, v in values.items()}
@@ -268,6 +270,7 @@ def create_item(
     _check_code_values(db, category, values)
     if category == "F" and values.get("procurement") is None:
         values["procurement"] = "make"
+    _apply_materials(db, category, values)
     _check_product_spec(db, category, values, values)
 
     ctx = _code_context(db, category, values)
@@ -309,6 +312,29 @@ def _detail_codes(db: Session, process_code: str) -> set[str]:
     )
 
 
+def _apply_materials(
+    db: Session, category: str, values: dict[str, Any], current: Item | None = None
+) -> None:
+    """화면의 원지·원단 선택(paper_item_id, board_item_id)을 저장 칸으로 바꾼다 (12/14).
+
+    원지만 → 원지, 원단만 → 원단, 둘 다 → 원지+원단 조합. 한쪽만 들어오면 다른 쪽은 지금 값."""
+    if "paper_item_id" not in values and "board_item_id" not in values:
+        return
+    paper_id = values.pop("paper_item_id", current.paper_item_id if current else None)
+    board_id = values.pop("board_item_id", current.board_item_id if current else None)
+    if category not in rules.SPEC_CATEGORIES:
+        return
+    for ref_id, want in ((paper_id, "P"), (board_id, "S")):
+        ref = db.get(Item, ref_id) if ref_id else None
+        if ref_id and (ref is None or ref.category != want):
+            raise BusinessError(
+                f"{rules.CATEGORIES[want]} 칸에는 {rules.CATEGORIES[want]}을 골라 주세요."
+            )
+    values["production_type"] = rules.production_type_of(bool(paper_id), bool(board_id))
+    values["base_sheet_item_id"] = paper_id or board_id
+    values["base_liner_item_id"] = board_id if paper_id else None
+
+
 def _check_product_spec(
     db: Session, category: str, values: dict[str, Any], merged: dict[str, Any]
 ) -> None:
@@ -319,6 +345,8 @@ def _check_product_spec(
     ptype = merged.get("production_type")
     if ptype is not None and ptype not in rules.PRODUCTION_TYPE:
         raise BusinessError(f"알 수 없는 원지·원단 조합이에요: {ptype}")
+    if merged.get("sabari") and ptype != "paper":
+        raise BusinessError("싸바리는 원지만 고를 때 쓸 수 있어요.")
     proc = merged.get("procurement")
     if category == "F" and proc is not None and proc not in rules.PROCUREMENT_F:
         raise BusinessError("완제품 조달 구분은 생산·구매 중 하나예요.")
@@ -388,6 +416,7 @@ def update_item(
         values["name"] = str(new_name).strip()
         _check_name_free(db, item, values["name"])
     before = snapshot(item)
+    _apply_materials(db, item.category, values, item)
     _check_product_spec(db, item.category, values, {**before, **values})
     if not allow_duplicate and item.category in ("F", "I"):
         merged_all = {**before, **values}

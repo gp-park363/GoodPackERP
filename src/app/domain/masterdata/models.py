@@ -381,6 +381,23 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
 
     customer: Mapped[Customer | None] = relationship(lazy="joined")
 
+    # 화면의 원지·원단 선택 (12/14): 저장은 원지·원단 조합 + 기준 원지·원단 / 합지 원단 칸
+    @property
+    def paper_item_id(self) -> int | None:
+        """원지 (원지만·원지+원단이면 기준 원지 칸)."""
+        if self.production_type in ("paper", "paper_board"):
+            return self.base_sheet_item_id
+        return None
+
+    @property
+    def board_item_id(self) -> int | None:
+        """원단 (원단만이면 기준 칸, 원지+원단이면 합지 원단 칸)."""
+        if self.production_type == "board":
+            return self.base_sheet_item_id
+        if self.production_type == "paper_board":
+            return self.base_liner_item_id
+        return None
+
 
 class SpecRevision(IdMixin, AuditMixin, Base):
     """제품 사양 차수 (설계 v1.4 3.2). 견적·디자인 의뢰가 같은 이력을 본다.

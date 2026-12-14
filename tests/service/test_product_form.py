@@ -1,0 +1,129 @@
+"""완제품 입력 (12/14): 순서·묶음, 원지·원단 선택으로 조합이 정해지고 싸바리는 원지만일 때."""
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.errors import BusinessError
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Item
+from app.web.erp.masters.specs import F_GROUPS, item_fields
+from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+
+pytestmark = pytest.mark.db
+
+PAPER, BOARD = "PMNL35007881091", "SEFK0107881091"
+
+
+def _id(db: Session, code: str) -> int:
+    v = db.scalar(select(Item.id).where(Item.code == code))
+    assert v is not None
+    return v
+
+
+def _new(db: Session, **picks: object) -> Item:
+    cust = db.scalar(select(Item.customer_id).where(Item.category == "F"))
+    return md.create_item(
+        db, "F", {"name": "선택 시험", "customer_id": cust, **picks}, allow_duplicate=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("paper", "board", "ptype", "sheet", "liner", "tag"),
+    [
+        (True, False, "paper", PAPER, None, "원지"),
+        (False, True, "board", BOARD, None, "골판지"),
+        (True, True, "paper_board", PAPER, BOARD, "합지"),
+        (False, False, None, None, None, None),
+    ],
+)
+def test_material_picks_set_type(
+    client: TestClient,  # noqa: F811  데모 기준정보
+    db: Session,
+    paper: bool,
+    board: bool,
+    ptype: str | None,
+    sheet: str | None,
+    liner: str | None,
+    tag: str | None,
+) -> None:
+    item = _new(
+        db,
+        paper_item_id=_id(db, PAPER) if paper else None,
+        board_item_id=_id(db, BOARD) if board else None,
+    )
+    assert item.production_type == ptype
+    assert item.base_sheet_item_id == (_id(db, sheet) if sheet else None)
+    assert item.base_liner_item_id == (_id(db, liner) if liner else None)
+    assert md.item_tags(item)[:1] == ([tag] if tag else [])
+    # 화면에서 다시 읽으면 같은 선택
+    assert (item.paper_item_id is not None, item.board_item_id is not None) == (paper, board)
+
+
+def test_sabari_only_with_paper_only(client: TestClient, db: Session) -> None:  # noqa: F811
+    with pytest.raises(BusinessError, match="싸바리는 원지만"):
+        _new(db, paper_item_id=_id(db, PAPER), board_item_id=_id(db, BOARD), sabari=True)
+    with pytest.raises(BusinessError, match="싸바리는 원지만"):
+        _new(db, board_item_id=_id(db, BOARD), sabari=True)
+    item = _new(db, paper_item_id=_id(db, PAPER), sabari=True)
+    assert md.item_tags(item) == ["원지", "싸바리"]
+    # 원단을 더하면 싸바리를 풀어야 한다
+    with pytest.raises(BusinessError, match="싸바리는 원지만"):
+        md.update_item(db, item, {"board_item_id": _id(db, BOARD)})
+    md.update_item(db, item, {"board_item_id": _id(db, BOARD), "sabari": False})
+    assert item.production_type == "paper_board"
+
+
+def test_wrong_material_category(client: TestClient, db: Session) -> None:  # noqa: F811
+    with pytest.raises(BusinessError, match="원지 칸에는"):
+        _new(db, paper_item_id=_id(db, BOARD))
+
+
+def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa: F811
+    names = [f.name for f in item_fields("F")]
+    assert names[:6] == [
+        "code",
+        "customer_id",
+        "procurement",
+        "name",
+        "paper_item_id",
+        "board_item_id",
+    ]
+    assert names[6] == "sabari" and names[-1] == "note"
+    assert [t for t, _ in F_GROUPS] == [
+        "기본",
+        "품목",
+        "박스 규격",
+        "칼사이즈",
+        "인쇄 정보",
+        "가공 정보",
+        "결속단위",
+        "비고",
+    ]
+    page = ok(client, "/masterdata/items/new?category=F")
+    page = page[page.index('action="/masterdata/items/new"') :]  # 입력 칸만
+    order = [
+        page.index(t)
+        for t in (
+            "조달 방식",
+            "품목명",
+            ">원지<",
+            ">원단<",
+            "싸바리",
+            "박스 규격",
+            "칼사이즈",
+            "인쇄 정보",
+            "가공 정보",
+            "결속단위",
+            ">비고<",
+        )
+    ]
+    assert order == sorted(order)
+    assert "원지·원단</label>" not in page  # 조합은 고르지 않는다
+    # 상세: 원지+원단 품목은 두 칸에 지금 값이 보인다
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    assert box is not None
+    detail = ok(client, f"/masterdata/items/{box.id}")
+    assert f'name="paper_item_id" value="{PAPER}"' in detail
+    assert f'name="board_item_id" value="{BOARD}"' in detail

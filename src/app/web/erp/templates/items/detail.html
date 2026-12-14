@@ -63,9 +63,7 @@
     <form class="form mt-24" method="post" action="/masterdata/items/{{ item.id }}">
       {{ errors_notice(errors) }}
       {% include "items/_duplicates.html" %}
-      <div class="form-grid">
-        {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not can_edit, labels=labels) }}{% endfor %}
-      </div>
+      {% with readonly=not can_edit %}{% include "items/_fields.html" %}{% endwith %}
       {% if can_edit and has_product_tabs %}
       <div class="form-grid">
         <div class="field"><label class="field-label" for="f-spec_reason_kind">사양 변경 구분</label>

@@ -25,7 +25,7 @@ from app.domain.masterdata.models import (
 )
 from app.domain.sales import service as sales_svc
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
-from app.web.erp.masters.specs import COMPONENTS, ROUTING, item_fields
+from app.web.erp.masters.specs import COMPONENTS, ROUTING, item_fields, item_groups
 from app.web.erp.routers.masters import (
     field_options,
     flash_redirect,
@@ -143,6 +143,7 @@ def _new_page(
             "category": category,
             "categories": rules.CATEGORIES,
             "fields": fields,
+            "groups": item_groups(category, fields),
             "values": values or {"base_unit": rules.DEFAULT_UNIT[category] or ""},
             "errors": errors or {},
             "duplicates": duplicates or [],
@@ -251,6 +252,7 @@ def _detail(
                 else {}
             )
         ctx["fields"] = fields
+        ctx["groups"] = item_groups(item.category, fields)
         ctx["values"] = values or {
             f.name: display_value(db, f, getattr(item, f.name)) for f in fields
         }
