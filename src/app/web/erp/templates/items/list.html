@@ -3,7 +3,7 @@
 {% block page_actions %}
 {% if can_edit %}
 <a class="btn btn-secondary" href="/masterdata/import">엑셀 일괄 등록</a>
-<a class="btn btn-primary" href="/masterdata/items/new?category={{ category or 'F' }}">새 품목</a>
+<a id="new-item" class="btn btn-primary" href="/masterdata/items/new?category={{ category or 'F' }}">새 품목</a>
 {% endif %}
 {% endblock %}
 {% block page_desc %}<p class="page-desc">고객 이름으로도 찾을 수 있어요. '미완'은 필수 칸이 비어 있는 품목이에요.</p>{% endblock %}
@@ -11,7 +11,9 @@
 <section class="card">
   <form id="search" class="toolbar" hx-get="/masterdata/items" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
-    <div class="seg seg-keep" role="radiogroup" aria-label="분류">
+    {# 고른 분류로 새 품목 화면을 연다 (전체면 완제품, 12/14) #}
+    <div class="seg seg-keep" role="radiogroup" aria-label="분류"
+      onchange="const n = document.getElementById('new-item'); if (n) n.href = '/masterdata/items/new?category=' + (this.querySelector('input:checked').value || 'F');">
       <label><input type="radio" name="category" value=""{% if not category %} checked{% endif %}><span>전체</span></label>
       {% for c, label in categories.items() %}
       <label><input type="radio" name="category" value="{{ c }}"{% if category == c %} checked{% endif %}><span>{{ label }}</span></label>

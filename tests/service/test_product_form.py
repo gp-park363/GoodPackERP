@@ -262,3 +262,11 @@ def test_component_same_form(client: TestClient, db: Session) -> None:  # noqa: 
     assert insert.production_type == "paper_board"
     detail = ok(client, f"/masterdata/items/{insert.id}")
     assert f'name="board_item_id" value="{BOARD}"' in detail and "디자인 확정 전" in detail
+
+
+def test_new_item_button_follows_category(client: TestClient) -> None:  # noqa: F811
+    page = ok(client, "/masterdata/items?category=P")
+    assert 'id="new-item" class="btn btn-primary" href="/masterdata/items/new?category=P"' in page
+    assert "n.href = '/masterdata/items/new?category='" in page  # 분류를 바꾸면 따라 바뀐다
+    for c, title in (("S", "원단 등록"), ("R", "부자재 등록"), ("A", "부속품 등록")):
+        assert title in ok(client, f"/masterdata/items/new?category={c}")
