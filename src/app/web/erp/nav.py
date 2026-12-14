@@ -60,6 +60,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("자재 단가", "/masterdata/material-prices", perm="data.price"),
                     NavItem("금형·판", "/masterdata/assets"),
                     NavItem("창고", "/masterdata/warehouses"),
+                    NavItem("창고 위치", "/masterdata/locations"),
                     NavItem("엑셀 일괄 등록", "/masterdata/import"),
                     NavItem("기준정보 전체", "/masterdata", exact=True),
                 ),
