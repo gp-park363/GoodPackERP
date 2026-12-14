@@ -1,0 +1,46 @@
+{% extends "layout.html" %}
+{% block content %}
+<p class="page-desc"><span class="text-code">{{ item.code }}</span></p>
+<section class="card">
+  <h2 class="card-title">새 데이터 올리기</h2>
+  <p class="text-sub mt-8">올리면 새 디자인 버전(앞자리 +1)이 되고 컨펌할 시안으로 올라가요. 인쇄에 쓰려면 컨펌한 뒤 좋은상자 디자인부가 확정해야 해요.</p>
+  <form class="form mt-16" method="post" action="/design/items/{{ item.id }}/upload" enctype="multipart/form-data">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">데이터 파일</span><input class="input" type="file" name="file" required></label>
+      <label class="field"><span class="field-label">바뀐 내용</span><input class="input" name="note" placeholder="예: 앞면 로고 교체"></label>
+    </div>
+    <button class="btn btn-primary" type="submit">올리기</button>
+  </form>
+</section>
+{% for d in versions %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">{{ d.ver_label }} <span class="text-sub">{{ rules.DESIGN_SOURCE[d.source] }}</span></h2>
+    <span class="chip chip-{{ 'blue' if d.status == 'sent' else 'green' if d.status in ('confirmed', 'fixed') else 'grey' }}">{{ rules.DESIGN_STATUS[d.status] }}</span>
+  </div>
+  {% if d.change_summary %}<p class="text-sub mt-8">{{ d.change_summary }}</p>{% endif %}
+  {% if d.proofs %}
+  <table class="table mt-16">
+    <thead><tr><th>회차</th><th>올린 날</th><th>시안</th><th>회신</th></tr></thead>
+    <tbody>
+    {% for p in d.proofs %}
+      <tr><td>{{ p.round }}차</td><td>{{ p.sent_on }}</td>
+        <td>{% if p.file_id %}<a href="/design/files/{{ p.file_id }}">내려받기</a>{% endif %}</td>
+        <td>{% if p.result == "confirmed" %}컨펌 {{ p.replied_by or "" }} {{ p.replied_on or "" }}{% elif p.result == "revision" %}수정 요청: {{ p.changes }}{% else %}<span class="text-sub">대기</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if d.status == "sent" and d.proofs and d.proofs[-1].result is none %}
+  <form class="form mt-16" method="post" action="/design/{{ d.id }}/reply">
+    <label class="field"><span class="field-label">수정 요청 내용 (수정 요청할 때)</span><input class="input" name="changes"></label>
+    <div class="row gap-8">
+      <button class="btn btn-primary" type="submit" name="result" value="confirmed">컨펌</button>
+      <button class="btn btn-secondary" type="submit" name="result" value="revision">수정 요청</button>
+    </div>
+  </form>
+  {% endif %}
+  {% if d.status == "fixed" %}<p class="text-sub mt-8">좋은상자가 확정했어요. 이 버전으로 인쇄해요.</p>{% elif d.status == "confirmed" %}<p class="text-sub mt-8">컨펌했어요. 좋은상자 디자인부가 검수 뒤 확정해요.</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

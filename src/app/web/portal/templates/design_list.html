@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+{% block content %}
+<p class="page-desc">우리 회사 품목의 디자인이에요. 새 데이터를 올리면 좋은상자 디자인부가 인쇄할 수 있는지 검수하고 확정해요.</p>
+{% if rows %}
+<ul class="list mt-16">
+{% for r in rows %}
+  <li class="list-row"><a href="/design/items/{{ r.item.id }}"><div>
+    <p class="list-title">{{ r.item.name }}</p>
+    <p class="text-sub"><span class="text-code">{{ r.item.code }}</span>{% if r.latest %} · {{ r.latest.ver_label }}{% endif %}</p></div></a>
+    {% if r.waiting %}<span class="chip chip-blue">컨펌 필요</span>{% elif r.latest %}<span class="chip chip-grey">{{ rules.DESIGN_STATUS[r.latest.status] }}</span>{% else %}<span class="chip chip-grey">데이터 없음</span>{% endif %}</li>
+{% endfor %}
+</ul>
+{% else %}
+<div class="empty-state"><p class="empty-title">디자인할 품목이 없어요</p></div>
+{% endif %}
+{% endblock %}

@@ -73,10 +73,14 @@ class Customer(IdMixin, AuditMixin, Base):
 
 
 class Partner(IdMixin, AuditMixin, Base):
-    """협력사: 공급사·외주사·겸업 (설계서 17.2, N16, J43)."""
+    """협력사: 공급사·외주사·겸업 (설계서 17.2, N16, J43). 디자인 = 고객 디자인팀
+    (변경 검토 3.7): 연결한 고객의 디자인만 포털에서 등록·컨펌한다."""
 
     __tablename__ = "partner"
-    __table_args__ = (CheckConstraint("kind IN ('supply','outsource','both')", name="kind"),)
+    __table_args__ = (
+        CheckConstraint("kind IN ('supply','outsource','both','design')", name="kind"),
+        CheckConstraint("kind <> 'design' OR customer_id IS NOT NULL", name="design_customer"),
+    )
 
     code: Mapped[str] = mapped_column(Text, unique=True)  # V + 일련(4)
     name: Mapped[str] = mapped_column(Text)
@@ -89,6 +93,8 @@ class Partner(IdMixin, AuditMixin, Base):
         Boolean, default=False
     )  # 포털 직접 사용 / 대리 입력
     legacy_code: Mapped[str | None] = mapped_column(Text, index=True)
+    # 디자인 구분만: 이 디자인팀이 일하는 고객 (그 고객 건만 보인다)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customer.id"), index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
 

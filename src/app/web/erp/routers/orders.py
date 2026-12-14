@@ -302,7 +302,7 @@ def _detail(
             list(
                 db.scalars(
                     select(Partner)
-                    .where(Partner.kind != "outsource", Partner.is_active.is_(True))
+                    .where(Partner.kind.in_(md_rules.SUPPLIER_KINDS), Partner.is_active.is_(True))
                     .order_by(Partner.name)
                 )
             )

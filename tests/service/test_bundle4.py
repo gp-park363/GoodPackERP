@@ -392,3 +392,76 @@ def test_bought_product_purchase_receive_ship(
     shipping.load(demo, sh)
     shipping.confirm(demo, sh, None)
     assert ln.status == "shipped" and sh.lines[0].cost_amount == 400000
+
+
+# ================================================================ 3.7 고객 디자인팀 포털
+
+
+def test_design_team_portal(make_user: Callable[..., AppUser], demo: Session) -> None:
+    from app.domain.sales import design_team
+    from app.domain.sales.models import Design
+    from app.web.portal.main import app as portal_app
+
+    user = make_user(roles=("partner_design",), partner=True)
+    team = demo.get(Partner, user.partner_id)
+    box = _item(demo, BOX)
+    assert team is not None and box.customer_id
+    with pytest.raises(Exception, match="디자인팀"):
+        design_team.items(demo, team.id)  # 구분이 디자인이 아니면 못 본다
+    team.kind, team.customer_id = "design", box.customer_id
+    other = demo.scalar(select(Item).where(Item.customer_id != box.customer_id))
+    demo.flush()
+
+    def override() -> Iterator[Session]:
+        sp = demo.begin_nested()
+        try:
+            yield demo
+            if sp.is_active:
+                sp.commit()
+        except Exception:
+            if sp.is_active:
+                sp.rollback()
+            raise
+
+    c = TestClient(portal_app)
+    login(c, user)
+    c.headers["X-CSRF-Token"] = csrf_of(c.get("/").text)
+    portal_app.dependency_overrides[get_db] = override
+    try:
+        page = c.get("/design").text
+        assert box.code in page and "디자인" in page
+        if other is not None:
+            assert other.code not in page
+            assert c.get(f"/design/items/{other.id}").status_code == 404
+        before = design_team.versions(demo, box)
+        top = max((d.vendor_ver for d in before), default=0)
+        r = c.post(
+            f"/design/items/{box.id}/upload",
+            data={"note": "앞면 로고 교체"},
+            files={"file": ("box.ai", b"data", "application/postscript")},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        d = design_team.versions(demo, box)[0]
+        assert (d.vendor_ver, d.edit_ver, d.source, d.status) == (top + 1, 0, "customer", "sent")
+        assert demo.scalar(select(Notification).where(Notification.kind == "design.team"))
+        assert "컨펌</button>" in c.get(f"/design/items/{box.id}").text
+        fid = d.proofs[0].file_id
+        assert c.get(f"/design/files/{fid}").content == b"data"
+        r = c.post(f"/design/{d.id}/reply", data={"result": "confirmed"}, follow_redirects=False)
+        assert r.status_code == 303
+        demo.refresh(d)
+        assert d.status == "confirmed" and d.confirmed_by_name == "테스트 사용자"
+        # 확정은 사내 디자인부만: 포털에는 확정 경로가 없다
+        assert c.post(f"/design/{d.id}/fix").status_code in (404, 405)
+        assert demo.get(Design, d.id).status == "confirmed"
+    finally:
+        portal_app.dependency_overrides.pop(get_db, None)
+
+
+def test_partner_master_design_needs_customer(demo: Session) -> None:
+    from app.web.erp.masters import specs
+
+    with pytest.raises(BusinessError, match="연결 고객"):
+        specs._partner_values({"kind": "design"})
+    assert specs._partner_values({"kind": "supply", "customer_id": 3})["customer_id"] is None

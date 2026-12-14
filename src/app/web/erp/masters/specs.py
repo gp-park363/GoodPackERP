@@ -32,12 +32,19 @@ from app.domain.masterdata.models import (
     RoutingTemplate,
     Warehouse,
 )
-from app.web.erp.masters.engine import Field, MasterSpec, Ref, Upserted, default_create
+from app.web.erp.masters.engine import (
+    Field,
+    MasterSpec,
+    Ref,
+    Upserted,
+    default_create,
+    default_update,
+)
 
 # ---------------------------------------------------------------- 참조
 
 CUSTOMER = Ref(Customer, pad=5)
-PARTNER = Ref(Partner)
+PARTNER = Ref(Partner, where=lambda m: m.kind != "design")
 OUTSOURCER = Ref(Partner, where=lambda m: m.kind.in_(("outsource", "both")))
 PROCESS = Ref(Process, id_attr="code")
 UNIT = Ref(Unit, id_attr="code")
@@ -164,14 +171,39 @@ CUSTOMERS = MasterSpec(
     ],
 )
 
+
+def _partner_values(values: dict[str, Any], obj: Partner | None = None) -> dict[str, Any]:
+    """디자인 구분은 고객 연결이 있어야 하고, 다른 구분은 고객 연결을 두지 않는다 (3.7)."""
+    kind = values.get("kind", obj.kind if obj else None)
+    if kind == "design":
+        if not values.get("customer_id", obj.customer_id if obj else None):
+            raise BusinessError("디자인 협력사는 연결 고객을 골라 주세요.")
+    else:
+        values["customer_id"] = None
+    return values
+
+
+_partner_numbered = _numbered("partner", Partner)
+
+
+def _partner_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    return _partner_numbered(db, _partner_values(values), options)
+
+
+def _partner_update(db: Session, obj: Partner, values: dict[str, Any]) -> Any:
+    return default_update(db, obj, _partner_values(values, obj))
+
+
 PARTNERS = MasterSpec(
     key="partners",
     title="협력사",
     model=Partner,
     edit_perm=perm.PARTY_EDIT,
-    description="공급사·외주사·겸업 (설계서 17.2, N16). 코드는 V + 일련(4), 비우면 자동.",
+    description="공급사·외주사·겸업 (설계서 17.2, N16), 고객 디자인팀 (변경 검토 3.7). "
+    "코드는 V + 일련(4), 비우면 자동.",
     search=("code", "name", "legacy_code", "biz_no"),
-    create=_numbered("partner", Partner),
+    create=_partner_create,
+    update=_partner_update,
     fields=[
         Field("code", "협력사 코드", in_list=True, auto=True, readonly_on_edit=True),
         Field("name", "협력사명", required=True, in_list=True),
@@ -186,6 +218,13 @@ PARTNERS = MasterSpec(
             "bool",
             in_list=True,
             help="쓰지 않으면 우리 담당자가 대리 입력해요",
+        ),
+        Field(
+            "customer_id",
+            "연결 고객",
+            "ref",
+            ref=CUSTOMER,
+            help="디자인 구분만: 이 디자인팀이 그 고객의 디자인만 포털에서 등록·컨펌해요",
         ),
         Field("legacy_code", "현행 코드"),
         Field("is_active", "사용", "bool", default=True, form=False),

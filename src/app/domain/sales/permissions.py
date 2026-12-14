@@ -29,3 +29,8 @@ ORDER_PURCHASE = define(
     "구매 완제품 발주 (페트 박스 등, 입고 → 출하, 변경 검토 3.2)",
     G,
 )
+PORTAL_DESIGN = define(
+    "portal.design",
+    "포털: 고객 디자인팀 데이터 등록·시안 컨펌 (변경 검토 3.7)",
+    "포털",
+)

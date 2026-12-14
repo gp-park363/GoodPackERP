@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.core import audit, notify, numbering
 from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Partner
 from app.domain.material import service as material
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, StockLot
@@ -79,7 +80,7 @@ def purchase(
     if qty <= 0:
         raise BusinessError("발주 수량은 0보다 커야 해요.")
     partner = db.get(Partner, partner_id) if partner_id else None
-    if partner is None or partner.kind == "outsource" or not partner.is_active:
+    if partner is None or partner.kind not in md_rules.SUPPLIER_KINDS or not partner.is_active:
         raise BusinessError("공급사를 골라 주세요.")
     sp = material.supplier_price(db, ln.item)
     price = unit_price if unit_price is not None else (sp[1] if sp else ZERO)

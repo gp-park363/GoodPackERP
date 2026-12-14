@@ -165,7 +165,13 @@ LAYOUT_STATUS = {
     "confirmed": "확정",
     "stopped": "중지",
 }
-PARTNER_KIND = {"supply": "공급", "outsource": "외주", "both": "겸업"}
+PARTNER_KIND = {
+    "supply": "공급",
+    "outsource": "외주",
+    "both": "겸업",
+    "design": "디자인 (고객 디자인팀)",
+}
+SUPPLIER_KINDS = ("supply", "both")
 ASSET_OWNER = {"company": "회사", "customer": "고객"}
 ASSET_STATUS = {"active": "사용", "repair": "수리", "disposed": "폐기"}
 
