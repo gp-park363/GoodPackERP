@@ -163,6 +163,8 @@ MATERIAL_BASIS = {
 ITEM_STATUS = {"draft": "작성", "confirmed": "확인"}
 # 단독 = 제품 하나(구성품 포함), 혼재 = 제품 여럿 (12/14)
 LAYOUT_TYPE = {"single": "단독", "mixed": "혼재"}
+# 합판할 제품끼리 같아야 하는 공정: 이 공정(탈지)까지. 그 뒤(접착·조립·포장)는 달라도 된다 (12/14)
+LAYOUT_SAME_UNTIL = "OP06"
 LAYOUT_STATUS = {
     "draft": "작성",
     "confirmed": "확정",

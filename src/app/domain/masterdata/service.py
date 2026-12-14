@@ -1228,15 +1228,20 @@ Process_ = tuple[tuple[str, str | None], ...]
 
 
 def process_key(db: Session, item: Item) -> Process_ | None:
-    """품목의 공정 순서 (공정 코드, 세부 공정 코드). 라우팅이 있으면 라우팅, 없으면 사양에서 낸 안.
-    낼 수 없으면 None."""
+    """합판에서 비교할 공정 순서 (공정 코드, 세부 공정 코드): 처음부터 탈지까지 (12/14).
+    라우팅이 있으면 라우팅, 없으면 사양에서 낸 안. 낼 수 없으면 None."""
     lines = routing_lines(db, item.id)
     if lines:
-        return tuple((ln.process_code, ln.detail.code if ln.detail else None) for ln in lines)
-    try:
-        return tuple((st.process_code, st.detail) for st in suggest_routing(db, item))
-    except BusinessError:
-        return None
+        steps = [(ln.process_code, ln.detail.code if ln.detail else None) for ln in lines]
+    else:
+        try:
+            steps = [(st.process_code, st.detail) for st in suggest_routing(db, item)]
+        except BusinessError:
+            return None
+    codes = [c for c, _ in steps]
+    if rules.LAYOUT_SAME_UNTIL in codes:
+        steps = steps[: codes.index(rules.LAYOUT_SAME_UNTIL) + 1]
+    return tuple(steps)
 
 
 def process_text(db: Session, key: Process_) -> str:
@@ -1366,14 +1371,10 @@ def _same_sheet_children(db: Session, item_ids: Iterable[int]) -> set[int]:
 
 
 def _check_line_fit(db: Session, lay: Layout, item: Item) -> None:
-    """품목을 더할 때: 시트 자재와 원지·원단, 그리고 제품끼리 생산 유형·공정이 같아야 한다.
-    이미 들어간 제품의 구성품(같은 판)은 그 제품을 따라오므로 공정은 보지 않는다."""
+    """품목을 더할 때: 시트 자재와 원지·원단, 그리고 생산 유형·공정(탈지까지)이 같아야 한다.
+    같은 판 구성품도 같은 기준 (12/14)."""
     _check_line_material(lay, item)
-    line_items = [ln.item for ln in lay.lines]
-    children = _same_sheet_children(db, [i.id for i in line_items] + [item.id])
-    if item.id in children:
-        return
-    ref = next((i for i in line_items if i.id not in children), None)
+    ref = lay.lines[0].item if lay.lines else None
     if ref is not None and (msg := _fit_error(db, ref, item)):
         raise BusinessError(msg, "같은 유형·원지·원단·공정인 제품끼리만 합판할 수 있어요.")
 
@@ -1418,17 +1419,8 @@ def create_layout_from_items(
     if not products:
         raise BusinessError("구성품만 골랐어요. 제품을 골라 주세요.")
     ref = products[0]
-    for it, _ in chosen:  # 제품끼리 같은 유형·원지·원단·공정, 구성품은 원지·원단만
-        msg = (
-            _fit_error(db, ref, it)
-            if it.id not in child_ids
-            else (
-                f"{it.code}은(는) 원지·원단이 달라 합판할 수 없어요."
-                if material_key(it) != material_key(ref)
-                else None
-            )
-        )
-        if msg:
+    for it, _ in chosen:  # 구성품도 같은 유형·원지·원단·공정(탈지까지)
+        if msg := _fit_error(db, ref, it):
             raise BusinessError(msg, "같은 유형·원지·원단·공정인 제품끼리만 합판할 수 있어요.")
     if layout_type == "single" and len(products) != 1:
         raise BusinessError("단독은 제품 하나로 만들어요. 제품이 여럿이면 혼재로 골라 주세요.")
@@ -1462,10 +1454,9 @@ def create_layout_from_items(
                     or child.id in ids
                     or child.category not in ("F", "I")
                     or not child.is_active
-                    or child.production_type != ref.production_type
-                    or material_key(child) != (sheet_id, liner_id)
+                    or _fit_error(db, ref, child)
                 ):
-                    continue  # 유형·원지·원단이 다른 구성품은 따로 합판 (경고로 알린다)
+                    continue  # 유형·원지·원단·공정이 다른 구성품은 따로 합판 (경고로 알린다)
                 ids.add(child.id)
                 add_layout_line(db, lay, child.id, max(1, math.ceil(up * b.qty)), check_fit=False)
     return lay
@@ -1602,12 +1593,15 @@ def recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
 
 
 def layout_warnings(db: Session, lay: Layout) -> list[str]:
-    """사용률 초과, 세트 조 비율이 구성품 개수와 다름 (설계서 6.2)."""
+    """사용률 초과, 세트 조 비율이 구성품 개수와 다름 (설계서 6.2), 합판 기준이 다른 품목."""
     warns: list[str] = []
     if lay.utilization and lay.utilization > 1:
         warns.append("칼사이즈 합이 시트 면적보다 커요. 조·칼사이즈를 확인해 주세요.")
     by_item = {ln.item_id: ln for ln in lay.lines}
+    ref = lay.lines[0].item if lay.lines else None
     for ln in lay.lines:
+        if ref is not None and ln.item is not ref and (msg := _fit_error(db, ref, ln.item)):
+            warns.append(msg)
         if (
             lay.sheet_item_id
             and ln.item.base_sheet_item_id
@@ -1617,9 +1611,10 @@ def layout_warnings(db: Session, lay: Layout) -> list[str]:
         for b in components(db, ln.item_id):
             comp = by_item.get(b.child_item_id)
             if comp is None and b.supply == "same_sheet" and b.child.category in ("F", "I"):
-                if material_key(b.child) != (lay.sheet_item_id, lay.liner_item_id):
+                if _fit_error(db, ln.item, b.child):
                     warns.append(
-                        f"구성품 {b.child.code}은(는) 원지·원단이 달라 따로 합판해야 해요."
+                        f"구성품 {b.child.code}은(는) 유형·원지·원단·공정(탈지까지)이 달라 "
+                        "따로 합판해야 해요."
                     )
                 else:
                     warns.append(f"구성품 {b.child.code}이(가) 이 합판 구성에 없어요.")

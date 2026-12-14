@@ -166,7 +166,10 @@ def test_generate_routing_from_spec(demo: Session) -> None:
         "OP04", "OP05", "OP06", "OP07", "OP10", "OP08",
     ]  # fmt: skip
     ins = md.generate_routing(demo, insert, replace=True)
-    assert [ln.process_code for ln in ins] == ["OP00", "OP01", "OP04", "OP05", "OP06"]  # 합지
+    # 박스와 같은 판: 탈지까지 같은 공정 (코팅·후가공·합지)
+    assert [ln.process_code for ln in ins] == [
+        "OP00", "OP01", "OP02", "OP03", "OP03", "OP04", "OP05", "OP06",
+    ]  # fmt: skip
 
     # 원단 타입: 인쇄 외주, 외주처는 공정단가표에서 못 찾으면 미완 (라우팅 외주처)
     board_sheet = box.base_liner_item_id  # 원단

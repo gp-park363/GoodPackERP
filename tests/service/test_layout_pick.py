@@ -68,7 +68,7 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
         md.create_layout_from_items(
             demo, cid, [(box.id, 1), (twin.id, 1)], "mixed", include_components=False
         )
-    for ln in md.routing_lines(demo, box.id):  # 같은 공정으로 맞춘다
+    for ln in md.routing_lines(demo, box.id)[:8]:  # 탈지까지만 같게 (뒤 접착·조립·포장은 없음)
         demo.add(
             RoutingLine(
                 item_id=twin.id,
@@ -79,6 +79,8 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
         )
     demo.flush()
     assert md.process_key(demo, twin) == md.process_key(demo, box)
+    box_steps = md.process_key(demo, box)
+    assert box_steps is not None and box_steps[-1] == ("OP06", None)  # 탈지까지 비교
     mixed = md.create_layout_from_items(
         demo, cid, [(box.id, 1), (twin.id, 1)], "mixed", include_components=False
     )
@@ -107,9 +109,18 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
     # 묶음: 같은 원지·원단끼리
     groups = md.layout_candidates(demo, cid)
     same = next(g for g in groups if box in g.items)
-    assert twin in same.items and insert not in same.items and plain not in same.items
+    assert twin in same.items and insert in same.items and plain not in same.items
     assert same.ready and same.type_label == "원지+원단" and "코팅" in same.process
     assert other not in same.items
+
+    # 같은 판 구성품도 같은 기준: 공정(탈지까지)이 다르면 따라 들어오지 않고 경고
+    coat = next(ln for ln in md.routing_lines(demo, insert.id) if ln.process_code == "OP02")
+    md.delete_routing_line(demo, coat)
+    lay3 = md.create_layout_from_items(demo, cid, [(box.id, 1)], "single")
+    assert [ln.item_id for ln in lay3.lines] == [box.id]
+    assert any("따로 합판" in w for w in md.layout_warnings(demo, lay3))
+    with pytest.raises(BusinessError, match="공정이 달라"):
+        md.add_layout_line(demo, lay3, insert.id, 2)
 
 
 def test_new_layout_screen(client: TestClient, demo: Session) -> None:  # noqa: F811

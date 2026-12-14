@@ -110,6 +110,8 @@ def seed_demo(db: Session) -> list[str]:
             "name": "속지",
             "procurement": "make",
             "production_type": "paper_board",  # 박스와 같은 판: 같은 원지·원단 (12/14)
+            "coating": "MATTE",  # 같은 판은 탈지까지 공정이 같다 (12/14)
+            "finishes": "SILK, SILVER",
             "blank_length": 200,
             "blank_width": 250,
             "base_sheet_item_id": paper.id,
