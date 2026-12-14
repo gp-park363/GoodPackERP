@@ -1,16 +1,77 @@
 {% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">합판할 품목을 먼저 골라요. 같은 고객, 같은 원지·원단을 쓰는 제품끼리만 합판할 수 있어요. 만든 뒤에도 품목·조·시트를 고칠 수 있어요.</p>{% endblock %}
 {% block content %}
 <section class="card">
-{% block form %}
-  {% from "masters/_macros.html" import field_input, errors_notice %}
-  <form class="form" method="post" action="/masterdata/layouts/new">
-    <p class="text-sub">만든 뒤 품목과 조를 넣으면 배부 비율·사용률을 계산해요. 코드는 고객별로 자동으로 매겨요.</p>
-    {{ errors_notice(errors) }}
-    <div class="form-grid">
-      {% for f in fields %}{{ field_input(f, values, errors, options) }}{% endfor %}
+  <h2 class="card-title">1. 고객</h2>
+  <form class="row gap-8 mt-8" method="get" action="/masterdata/layouts/new">
+    <div class="ref-pick">
+      <input id="f-customer" class="input" name="customer" value="{{ cust_values.customer_id }}" list="f-customer-list" autocomplete="off" placeholder="고객 코드" aria-label="고객"
+        x-data @input="$el.nextElementSibling.textContent = ([...$el.list.options].find(o => o.value === $el.value.trim()) || {}).label || ''">
+      <span class="ref-name">{{ customer.name if customer else "" }}</span>
     </div>
-    <div><button class="btn btn-primary" type="submit">만들기</button></div>
+    <datalist id="f-customer-list">{% for code, label in options.get("customer_id", []) %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</datalist>
+    <button class="btn btn-secondary" type="submit">품목 보기</button>
   </form>
-{% endblock %}
+  {% if error and not customer %}<div class="notice notice-warn mt-16" role="alert">{{ error }}</div>{% endif %}
 </section>
+
+{% if customer %}
+<form class="form" method="post" action="/masterdata/layouts/new"
+  x-data="{ group: '{{ form.get('group', '') }}', pick(g, on) { if (on) this.group = g; else if (!$el.querySelector('input[name=item]:checked')) this.group = ''; } }">
+  <input type="hidden" name="customer" value="{{ customer.code }}">
+  {% if error %}<div class="notice notice-warn" role="alert">{{ error }}</div>{% endif %}
+
+  <section class="card mt-24" id="layout-items">
+    <h2 class="card-title">2. 합판할 품목 <span class="text-sub">{{ customer.code }} {{ customer.name }}</span></h2>
+    <p class="text-sub">원지·원단 묶음 하나에서만 고를 수 있어요. 한 묶음에서 고르면 다른 묶음은 잠겨요.</p>
+    {% for g in groups %}
+    <div class="form-group" data-group="{{ g.key }}">
+      <div class="form-group-head">
+        <h3 class="form-group-title">{% if g.ready %}{% if g.liner %}원지+원단{% elif g.sheet.category == "S" %}원단{% else %}원지{% endif %}
+          <span class="text-code">{{ g.sheet.code }}</span> {{ g.sheet.name }}{% if g.liner %} + <span class="text-code">{{ g.liner.code }}</span> {{ g.liner.name }}{% endif %}
+          {% else %}원지·원단 미입력{% endif %}</h3>
+        {% if g.ready %}<span class="text-sub">기본 시트 {% if g.sheet_length %}{{ g.sheet_length }}×{{ g.sheet_width }}{% else %}규격 없음{% endif %}</span>
+        {% else %}<span class="text-sub">품목에 원지·원단을 넣어야 합판할 수 있어요</span>{% endif %}
+      </div>
+      <table class="table">
+        <thead><tr><th></th><th>품목</th><th>구분</th><th class="num">조</th></tr></thead>
+        <tbody>{% for it in g.items %}<tr>
+          <td><input type="checkbox" name="item" value="{{ it.id }}" id="pick-{{ it.id }}" aria-label="{{ it.code }} 고르기"
+            {% if it.id in picked %}checked{% endif %}{% if not g.ready %} disabled{% endif %}
+            :disabled="{{ 'true' if not g.ready else 'group && group !== \'' ~ g.key ~ '\'' }}"
+            @change="pick('{{ g.key }}', $el.checked)"></td>
+          <td><label for="pick-{{ it.id }}"><span class="text-code">{{ it.code }}</span> {{ it.name }}</label></td>
+          <td>{{ rules.CATEGORIES[it.category] }}</td>
+          <td class="num"><input class="input input-s" name="up_{{ it.id }}" inputmode="numeric" value="{{ picked.get(it.id, 1) }}" aria-label="{{ it.code }} 조" style="width:5rem"></td>
+        </tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% else %}<p class="text-sub mt-8">이 고객의 완제품·구성품이 없어요.</p>{% endfor %}
+    <input type="hidden" name="group" :value="group">
+  </section>
+
+  <section class="card mt-24">
+    <h2 class="card-title">3. 합판 정보</h2>
+    <div class="form-grid mt-16">
+      <div class="field"><span class="field-label">유형</span>
+        <div class="row gap-16">
+          {% for k, v in rules.LAYOUT_TYPE.items() %}<label class="row gap-8"><input type="radio" name="layout_type" value="{{ k }}"{% if form.get("layout_type") == k %} checked{% endif %}> {{ v }}</label>{% endfor %}
+        </div>
+        <span class="field-help">단독 = 제품 하나 (구성품 포함), 혼재 = 제품 여럿</span></div>
+      <div class="field"><span class="field-label">구성품</span>
+        <label class="row gap-8"><input type="checkbox" name="include_components"{% if form.get("include_components") == "on" %} checked{% endif %}> 구성품(같은 판)도 함께 넣기</label>
+        <span class="field-help">원지·원단이 다른 구성품은 따로 합판해요</span></div>
+      <div class="field"><label class="field-label" for="f-name">합판 구성명</label>
+        <input id="f-name" class="input" name="name" value="{{ form.get('name', '') }}" placeholder="비우면 제품 이름"></div>
+      <div class="field"><label class="field-label" for="f-sheet_length">시트 장(mm)</label>
+        <input id="f-sheet_length" class="input" name="sheet_length" inputmode="numeric" value="{{ form.get('sheet_length', '') }}" placeholder="비우면 원지·원단 중 큰 규격"></div>
+      <div class="field"><label class="field-label" for="f-sheet_width">시트 폭(mm)</label>
+        <input id="f-sheet_width" class="input" name="sheet_width" inputmode="numeric" value="{{ form.get('sheet_width', '') }}" placeholder="비우면 원지·원단 중 큰 규격"></div>
+      <div class="field field-wide"><label class="field-label" for="f-note">비고</label>
+        <input id="f-note" class="input" name="note" value="{{ form.get('note', '') }}"></div>
+    </div>
+    <div class="mt-16"><button class="btn btn-primary" type="submit">만들기</button></div>
+  </section>
+</form>
+{% endif %}
 {% endblock %}

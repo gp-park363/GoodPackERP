@@ -161,7 +161,8 @@ MATERIAL_BASIS = {
     "ea": "EA",
 }
 ITEM_STATUS = {"draft": "작성", "confirmed": "확인"}
-LAYOUT_TYPE = {"single": "단독(1조)", "multi": "다면취", "mixed": "이종 혼재", "set": "세트"}
+# 단독 = 제품 하나(구성품 포함), 혼재 = 제품 여럿 (12/14)
+LAYOUT_TYPE = {"single": "단독", "mixed": "혼재"}
 LAYOUT_STATUS = {
     "draft": "작성",
     "confirmed": "확정",

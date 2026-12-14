@@ -109,10 +109,11 @@ def seed_demo(db: Session) -> list[str]:
             **common,
             "name": "속지",
             "procurement": "make",
-            "production_type": "paper",
+            "production_type": "paper_board",  # 박스와 같은 판: 같은 원지·원단 (12/14)
             "blank_length": 200,
             "blank_width": 250,
             "base_sheet_item_id": paper.id,
+            "base_liner_item_id": board.id,
         },
         code="I001050005100",
     )
@@ -290,7 +291,7 @@ def seed_demo(db: Session) -> list[str]:
         {
             "customer_id": cust.id,
             "name": "칼라합지박스 + 속지 세트",
-            "layout_type": "set",
+            "layout_type": "single",  # 박스 + 그 구성품(속지)
             "sheet_item_id": paper.id,
             "liner_item_id": board.id,
             "sheet_length": 800,

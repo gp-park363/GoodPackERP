@@ -509,20 +509,20 @@ def create_layout(
     if not picked:
         raise BusinessError("합판에 앉힐 제품을 골라 주세요.")
     first = picked[0]
-    sheet_id = first.req_sheet_item_id or first.item.base_sheet_item_id
+    # 합판은 같은 원지·원단끼리 (12/14): 제품의 원지·원단이 먼저, 없으면 영업의 희망 시트 자재
+    sheet_id = first.item.base_sheet_item_id or first.req_sheet_item_id
+    liner_id = first.item.base_liner_item_id if first.item.base_sheet_item_id else None
     sheet = db.get(Item, sheet_id) if sheet_id else None
-    length = first.req_sheet_length or (sheet.sheet_length if sheet else None)
-    width = first.req_sheet_width or (sheet.sheet_width if sheet else None)
+    dl, dw = md.default_sheet_size(db, sheet_id, liner_id)
+    length = first.req_sheet_length or dl
+    width = first.req_sheet_width or dw
     if not (length and width):
         raise BusinessError(
             "시트 규격을 알 수 없어요.", "의뢰 제품에 희망 시트 자재나 시트 장·폭을 넣어 주세요."
         )
-    ids = {ri.item_id for ri in picked}
-    is_set = any(c.child_item_id in ids for ri in picked for c in md.components(db, ri.item_id))
-    if len(picked) == 1:
-        layout_type = "multi" if (first.req_up or 1) > 1 else "single"
-    else:
-        layout_type = "set" if is_set else "mixed"
+    child_ids = {c.child_item_id for ri in picked for c in md.components(db, ri.item_id)}
+    products = [ri for ri in picked if ri.item_id not in child_ids]  # 구성품은 제품 수에서 뺀다
+    layout_type = "single" if len(products) == 1 else "mixed"
     lay = md.create_layout(
         db,
         {
@@ -530,7 +530,7 @@ def create_layout(
             "name": name or req.title or f"{req.code} 합판",
             "layout_type": layout_type,
             "sheet_item_id": sheet.id if sheet else None,
-            "liner_item_id": first.item.base_liner_item_id,
+            "liner_item_id": liner_id,
             "sheet_length": length,
             "sheet_width": width,
         },

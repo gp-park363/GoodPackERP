@@ -586,7 +586,7 @@ class Layout(IdMixin, AuditMixin, VersionMixin, Base):
 
     __tablename__ = "layout"
     __table_args__ = (
-        CheckConstraint("layout_type IN ('single','multi','mixed','set')", name="layout_type"),
+        CheckConstraint("layout_type IN ('single','mixed')", name="layout_type"),
         CheckConstraint("status IN ('draft','confirmed','stopped')", name="status"),
     )
 

@@ -1,0 +1,127 @@
+"""합판 구성: 품목 먼저 고르기 (12/14).
+
+같은 고객·같은 원지·원단끼리만, 유형은 단독·혼재, 구성품은 기본으로 따라 들어오고,
+시트 장·폭은 원지·원단 중 큰 규격이 기본. 만든 뒤에도 고칠 수 있다.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.errors import BusinessError
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Item, Layout
+from tests.service.test_die import BOX, INSERT, _item, demo  # noqa: F401
+from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+
+
+def _product(db: Session, box: Item, name: str, **materials: int | None) -> Item:
+    return md.create_item(
+        db,
+        "F",
+        {
+            "customer_id": box.customer_id,
+            "name": name,
+            "procurement": "make",
+            "blank_length": 300,
+            "blank_width": 400,
+            **materials,
+        },
+        allow_duplicate=True,
+    )
+
+
+def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
+    box, insert = _item(demo, BOX), _item(demo, INSERT)
+    cid = box.customer_id
+    assert cid is not None
+    paper = demo.get(Item, box.base_sheet_item_id)
+    board = demo.get(Item, box.base_liner_item_id)
+    assert paper is not None and board is not None
+    board.sheet_length, board.sheet_width = 900, 1200  # 원단이 더 크다
+
+    # 단독 + 구성품 기본: 박스 2조 → 속지(2장) 4조가 따라 들어온다, 시트는 큰 규격
+    lay = md.create_layout_from_items(demo, cid, [(box.id, 2)], "single")
+    assert lay.layout_type == "single" and lay.name == box.name
+    assert {ln.item_id: ln.up for ln in lay.lines} == {box.id: 2, insert.id: 4}
+    assert (lay.sheet_item_id, lay.liner_item_id) == (paper.id, board.id)
+    assert (lay.sheet_length, lay.sheet_width) == (900, 1200)
+
+    # 구성품 빼기, 시트 직접 넣기
+    lay2 = md.create_layout_from_items(
+        demo,
+        cid,
+        [(box.id, 1)],
+        "single",
+        include_components=False,
+        sheet_length=800,
+        sheet_width=1100,
+    )
+    assert [ln.item_id for ln in lay2.lines] == [box.id]
+    assert (lay2.sheet_length, lay2.sheet_width) == (800, 1100)
+    assert any("속지" in w or INSERT in w for w in md.layout_warnings(demo, lay2))
+
+    # 같은 원지·원단 제품끼리 혼재
+    twin = _product(demo, box, "같은 판 박스", paper_item_id=paper.id, board_item_id=board.id)
+    mixed = md.create_layout_from_items(
+        demo, cid, [(box.id, 1), (twin.id, 1)], "mixed", include_components=False
+    )
+    assert mixed.layout_type == "mixed" and "외 1" in mixed.name
+
+    # 유형과 제품 수가 맞아야 한다
+    with pytest.raises(BusinessError, match="혼재로"):
+        md.create_layout_from_items(demo, cid, [(box.id, 1), (twin.id, 1)], "single")
+    with pytest.raises(BusinessError, match="단독이에요"):
+        md.create_layout_from_items(demo, cid, [(box.id, 1)], "mixed")
+    # 다른 원지·원단은 같이 못 한다
+    other = _product(demo, box, "원지만 박스", paper_item_id=paper.id)
+    with pytest.raises(BusinessError, match="같은 원지·원단"):
+        md.create_layout_from_items(demo, cid, [(box.id, 1), (other.id, 1)], "mixed")
+    with pytest.raises(BusinessError, match="원지·원단이 이 합판 구성과 달라요"):
+        md.add_layout_line(demo, lay, other.id, 1)
+    # 품목을 먼저 골라야 한다
+    with pytest.raises(BusinessError, match="골라 주세요"):
+        md.create_layout_from_items(demo, cid, [], "single")
+
+    # 묶음: 같은 원지·원단끼리
+    groups = md.layout_candidates(demo, cid)
+    same = next(g for g in groups if g.sheet == paper and g.liner == board)
+    assert {box.id, insert.id, twin.id} <= {i.id for i in same.items}
+    assert other.id not in {i.id for i in same.items}
+
+
+def test_new_layout_screen(client: TestClient, demo: Session) -> None:  # noqa: F811
+    box = _item(demo, BOX)
+    assert box.customer is not None
+    cust = box.customer.code
+    page = ok(client, "/masterdata/layouts/new")
+    assert "품목 보기" in page and 'id="layout-items"' not in page
+    page = ok(client, f"/masterdata/layouts/new?customer={cust}")
+    assert 'id="layout-items"' in page and f'value="{box.id}"' in page and "단독" in page
+
+    r = client.post(
+        "/masterdata/layouts/new",
+        data={"customer": cust, "layout_type": "mixed", "item": str(box.id)},
+    )
+    assert r.status_code == 422 and "단독이에요" in r.text and "checked" in r.text
+
+    r = client.post(
+        "/masterdata/layouts/new",
+        data={
+            "customer": cust,
+            "layout_type": "single",
+            "include_components": "on",
+            "item": str(box.id),
+            f"up_{box.id}": "2",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    lay = demo.scalars(select(Layout).order_by(Layout.id.desc())).first()
+    assert lay is not None and len(lay.lines) == 2
+    # 만든 뒤 고치기
+    detail = ok(client, f"/masterdata/layouts/{lay.id}")
+    assert lay.code in detail
+    md.update_layout(demo, lay, {"name": "고친 이름", "sheet_length": 700})
+    assert lay.name == "고친 이름" and lay.sheet_length == 700

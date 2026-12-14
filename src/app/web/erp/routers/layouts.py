@@ -96,45 +96,95 @@ def list_layouts(
 def _new_page(
     request: Request,
     db: Session,
-    values: dict[str, Any] | None = None,
-    errors: dict[str, str] | None = None,
+    customer: Customer | None,
+    *,
+    picked: dict[int, int] | None = None,
+    form: dict[str, Any] | None = None,
+    error: str | None = None,
     status_code: int = 200,
 ) -> Response:
+    """품목 먼저 고르기 (12/14): 고객 → 같은 원지·원단 묶음에서 품목·조 → 유형·구성품."""
+    cust_field = HEADER_FIELDS[0]
     return render(
         templates,
         request,
         "layouts/new.html",
         {
             "page_title": "합판 구성 작성",
-            "fields": HEADER_FIELDS,
-            "values": values or {"layout_type": "single"},
-            "errors": errors or {},
-            "options": field_options(db, HEADER_FIELDS),
+            "cust_field": cust_field,
+            "cust_values": {"customer_id": customer.code if customer else ""},
+            "options": field_options(db, [cust_field]),
+            "customer": customer,
+            "groups": svc.layout_candidates(db, customer.id) if customer else [],
+            "picked": picked or {},
+            "form": form or {"layout_type": "single", "include_components": "on"},
+            "error": error,
+            "rules": rules,
         },
         status_code=status_code,
-        block="form" if errors else "content",
     )
 
 
+def _customer_by_code(db: Session, code: Any) -> Customer | None:
+    code = str(code or "").strip()
+    if not code:
+        return None
+    return db.scalar(select(Customer).where(Customer.code == code, Customer.is_active.is_(True)))
+
+
 @router.get("/new")
-def new_layout(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    require_perm(auth, perm.LAYOUT_EDIT)
-    return _new_page(request, db)
-
-
-@router.post("/new")
-def create_layout(
+def new_layout(
     request: Request,
     db: DB,
-    data: dict[str, Any] = Depends(form_dict),
+    customer: str | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.LAYOUT_EDIT)
+    cust = _customer_by_code(db, customer)
+    error = "고객을 찾을 수 없어요. 코드를 확인해 주세요." if customer and cust is None else None
+    return _new_page(request, db, cust, error=error)
+
+
+def _int(v: Any) -> int | None:
     try:
-        values = parse_row(db, None, data, HEADER_FIELDS, partial=False)
-    except FieldErrors as e:
-        return _new_page(request, db, data, e.errors, status_code=422)
-    lay = svc.create_layout(db, values)
+        n = int(str(v).strip())
+    except ValueError:
+        return None
+    return n
+
+
+@router.post("/new")
+async def create_layout(
+    request: Request, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.LAYOUT_EDIT)
+    form = await request.form()
+    data = {k: str(v) for k, v in form.items()}
+    cust = _customer_by_code(db, data.get("customer"))
+    if cust is None:
+        return _new_page(request, db, None, error="고객을 먼저 골라 주세요.", status_code=422)
+    picked: dict[int, int] = {}
+    for raw in form.getlist("item"):
+        item_id = _int(raw)
+        if item_id is not None:
+            picked[item_id] = _int(data.get(f"up_{item_id}")) or 1
+    try:
+        with db.begin_nested():  # 실패하면 이 만들기만 되돌린다
+            lay = svc.create_layout_from_items(
+                db,
+                cust.id,
+                list(picked.items()),
+                data.get("layout_type", ""),
+                include_components=data.get("include_components") == "on",
+                name=data.get("name", "").strip() or None,
+                sheet_length=_int(data.get("sheet_length")),
+                sheet_width=_int(data.get("sheet_width")),
+                note=data.get("note", "").strip() or None,
+            )
+    except BusinessError as e:
+        return _new_page(
+            request, db, cust, picked=picked, form=data, error=e.display(), status_code=422
+        )
     return flash_redirect(f"/masterdata/layouts/{lay.id}", "created")
 
 
