@@ -8,6 +8,9 @@
     s.disabled = !ok; if (!ok) s.checked = false;
     /* 싸바리를 골라야 보드 사양·보드 조달을 넣는다 */
     $el.querySelectorAll('[name=board_spec], [name=board_supply]').forEach(x => { x.disabled = !s.checked; });
+    /* 수지판 조달은 원단만 골랐을 때 */
+    const r = $el.querySelector('[name=resin_plate_supply]');
+    if (r) r.disabled = !(p.value.trim() === '' && b.value.trim() !== '');
   } }" x-init="sync()" @input="sync()" @change="sync()">
 {% for title, gfields in groups %}
   <div class="form-group">

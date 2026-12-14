@@ -196,3 +196,12 @@ def test_sabari_group_and_board_fields(client: TestClient, db: Session) -> None:
     assert item.board_spec is None and item.board_supply is None
     page = ok(client, f"/masterdata/items/{item.id}")
     assert "싸바리를 고르면 보드 사양·조달을 넣어요" in page
+
+
+def test_resin_plate_only_for_board(client: TestClient, db: Session) -> None:  # noqa: F811
+    board = _new(db, board_item_id=_id(db, BOARD))
+    assert board.resin_plate_supply is not None  # 원단만 → 설정 기본값
+    paper = _new(db, paper_item_id=_id(db, PAPER), resin_plate_supply="partner")
+    assert paper.resin_plate_supply is None  # 원지가 있으면 쓰지 않는다
+    md.update_item(db, board, {"paper_item_id": _id(db, PAPER)}, allow_duplicate=True)
+    assert board.production_type == "paper_board" and board.resin_plate_supply is None

@@ -351,6 +351,8 @@ def _check_product_spec(
         raise BusinessError("싸바리는 원지만 고를 때 쓸 수 있어요.")
     if not merged.get("sabari") and (merged.get("board_spec") or merged.get("board_supply")):
         values["board_spec"] = values["board_supply"] = None  # 싸바리일 때만 (12/14)
+    if ptype != "board" and merged.get("resin_plate_supply"):
+        values["resin_plate_supply"] = None  # 수지판 조달은 원단만일 때 (12/14)
     proc = merged.get("procurement")
     if category == "F" and proc is not None and proc not in rules.PROCUREMENT_F:
         raise BusinessError("완제품 조달 구분은 생산·구매 중 하나예요.")

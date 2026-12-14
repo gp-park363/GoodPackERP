@@ -268,7 +268,7 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 .table tr.is-warn td { background: #FFF6E0; }
 
 /* 품목 입력: 여러 개 선택(코팅·후가공), 코드 + 이름 (12/14) */
-.multi-pick { display: flex; flex-wrap: wrap; gap: var(--sp-8) var(--sp-16); min-height: var(--control-h); align-items: center; }
-.ref-pick { display: flex; align-items: center; gap: var(--sp-8); }
-.ref-pick .input { flex: 0 0 55%; min-width: 0; }
-.ref-name { flex: 1; min-width: 0; color: var(--grey-600); font-size: var(--fs-13); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.multi-pick { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-8); padding-top: var(--sp-8); }
+.ref-pick { display: flex; flex-direction: column; gap: var(--sp-4); }
+.ref-name { color: var(--grey-600); font-size: var(--fs-13); line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
+.ref-name:empty { display: none; }

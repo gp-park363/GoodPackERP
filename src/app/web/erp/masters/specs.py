@@ -694,7 +694,13 @@ _PRODUCT_FIELDS = [
     Field("finishes", "후가공", "multi", detail_of="OP03", help="여러 개 고를 수 있어요"),
     Field("board_spec", "싸바리 보드 사양", help="두께·재질·규격 (싸바리)"),
     Field("board_supply", "보드 조달", "choice", choices=rules.BOARD_SUPPLY),
-    Field("resin_plate_supply", "수지판 조달", "choice", choices=rules.RESIN_PLATE_SUPPLY),
+    Field(
+        "resin_plate_supply",
+        "수지판 조달",
+        "choice",
+        choices=rules.RESIN_PLATE_SUPPLY,
+        help="원단만 고를 때 (플렉소)",
+    ),
 ]
 # 완제품 입력 순서·묶음 (12/14): 원지·원단은 조합을 고르지 않고 품목을 골라 조합이 정해진다
 _F_PICKS = [
