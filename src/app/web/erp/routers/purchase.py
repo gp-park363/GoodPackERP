@@ -32,12 +32,39 @@ from app.web.shared.deps import DB
 from app.web.shared.templating import render
 
 router = APIRouter(prefix="/purchase")
+SHEET_CATEGORIES = ("P", "S")  # 원지·원단
 
 VIEWS = {"attention": "확인할 것", "open": "진행 중", "all": "전체"}
 
 
 def _po(db: Session, po_id: int) -> PurchaseOrder:
     return mat.get_po(db, po_id)
+
+
+SHEET_BASE = "/sales/sheet-orders"  # 영업 › 원지·원단 발주 (12/14)
+
+
+def is_sheet_po(po: PurchaseOrder) -> bool:
+    """원지·원단만 든 발주 = 영업이 관리하는 원지·원단 발주."""
+    return bool(po.lines) and all(ln.item.category in SHEET_CATEGORIES for ln in po.lines)
+
+
+def can_edit_po(auth: AuthInfo, po: PurchaseOrder) -> bool:
+    return auth.can(perm.ORDER_EDIT) or (auth.can(perm.SHEET_ORDER) and is_sheet_po(po))
+
+
+def _edit_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
+    po = _po(db, po_id)
+    if not can_edit_po(auth, po):
+        require_perm(auth, perm.ORDER_EDIT)  # 권한 없음 응답
+    return po
+
+
+def _back(request: Request, po_id: int) -> str:
+    """영업 화면에서 처리했으면 영업 화면으로 돌아간다."""
+    ref = request.headers.get("referer") or ""
+    base = SHEET_BASE if SHEET_BASE in ref else "/purchase/orders"
+    return f"{base}/{po_id}"
 
 
 def _dec(v: Any, label: str) -> Decimal | None:
@@ -90,17 +117,18 @@ ATTENTION = {
 }
 
 
-@router.get("/orders")
-def list_pos(
+def _list(
     request: Request,
-    db: DB,
-    q: str | None = None,
-    view: str = "attention",
-    flag: str = "",
-    auth: AuthInfo = Depends(current_auth),
+    db: Session,
+    auth: AuthInfo,
+    q: str | None,
+    view: str,
+    flag: str,
+    *,
+    base: str = "/purchase/orders",
+    title: str = "발주",
+    sheet_only: bool = False,
 ) -> Response:
-    """flag: 그 표시(ATTENTION)가 있는 진행 중 발주만 (화면 v2 지표)."""
-    require_perm(auth, perm.VIEW)
     view = view if view in VIEWS else "attention"
     flag = flag if flag in ATTENTION else ""
     stmt = select(PurchaseOrder).join(Partner, PurchaseOrder.partner_id == Partner.id)
@@ -112,6 +140,8 @@ def list_pos(
     if view != "all":
         stmt = stmt.where(PurchaseOrder.status.in_(("draft", "sent")))
     pos = list(db.scalars(stmt.order_by(PurchaseOrder.id.desc()).limit(300)).unique())
+    if sheet_only:
+        pos = [po for po in pos if is_sheet_po(po)]
     now = clock.now()
     flags = {po.id: attention(db, po, now) for po in pos}
     if flag:
@@ -125,7 +155,7 @@ def list_pos(
         request,
         "purchase/list.html",
         {
-            "page_title": "발주",
+            "page_title": title,
             "pos": pos,
             "flags": flags,
             "attention": ATTENTION,
@@ -135,12 +165,66 @@ def list_pos(
             "flag": flag,
             "rules": rules,
             "can_price": auth.can(DATA_PRICE),
+            "base": base,
+            "sheet_only": sheet_only,
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
 
 
-def _detail(request: Request, db: Session, po: PurchaseOrder, auth: AuthInfo) -> Response:
+@router.get("/orders")
+def list_pos(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    view: str = "attention",
+    flag: str = "",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """flag: 그 표시(ATTENTION)가 있는 진행 중 발주만 (화면 v2 지표)."""
+    require_perm(auth, perm.VIEW)
+    return _list(request, db, auth, q, view, flag)
+
+
+# 영업 › 원지·원단 발주 (12/14): 원지·원단만 든 발주를 영업이 관리한다. 처리는 발주 화면과 같다
+sales_router = APIRouter(prefix=SHEET_BASE)
+
+
+@sales_router.get("")
+def sheet_orders(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    view: str = "attention",
+    flag: str = "",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    if not auth.can(perm.SHEET_ORDER):
+        require_perm(auth, perm.VIEW)
+    return _list(
+        request, db, auth, q, view, flag, base=SHEET_BASE, title="원지·원단 발주", sheet_only=True
+    )
+
+
+@sales_router.get("/{po_id}")
+def sheet_order_detail(
+    request: Request, po_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    if not auth.can(perm.SHEET_ORDER):
+        require_perm(auth, perm.VIEW)
+    po = _po(db, po_id)
+    if not is_sheet_po(po):
+        raise NotFoundError("원지·원단 발주가 아니에요.")
+    return _detail(request, db, po, auth, base=SHEET_BASE)
+
+
+def _detail(
+    request: Request,
+    db: Session,
+    po: PurchaseOrder,
+    auth: AuthInfo,
+    base: str = "/purchase/orders",
+) -> Response:
     users = {r.user_id for ln in po.lines for r in ln.replies if r.user_id}  # 회신자 이름
     names = (
         dict(db.execute(select(AppUser.id, AppUser.name).where(AppUser.id.in_(users))).all())
@@ -162,8 +246,9 @@ def _detail(request: Request, db: Session, po: PurchaseOrder, auth: AuthInfo) ->
             "names": names,
             "jobs": jobs,
             "today": clock.today(),
-            "can_edit": auth.can(perm.ORDER_EDIT),
+            "can_edit": can_edit_po(auth, po),
             "can_price": auth.can(DATA_PRICE),
+            "base": base,
             "logs": list(
                 db.scalars(
                     select(audit.AuditLog)
@@ -187,26 +272,26 @@ def po_detail(
 
 
 @router.post("/orders/{po_id}/send")
-def send(po_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    require_perm(auth, perm.ORDER_EDIT)
-    mat.send_po(db, _po(db, po_id))
-    return flash_redirect(f"/purchase/orders/{po_id}", "po_sent")
+def send(request: Request, po_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    mat.send_po(db, _edit_po(auth, db, po_id))
+    return flash_redirect(_back(request, po_id), "po_sent")
 
 
 @router.post("/orders/{po_id}/cancel")
 def cancel(
+    request: Request,
     po_id: int,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ORDER_EDIT)
-    mat.cancel_po(db, _po(db, po_id), data.get("reason") or None)
-    return flash_redirect(f"/purchase/orders/{po_id}", "cancelled")
+    mat.cancel_po(db, _edit_po(auth, db, po_id), data.get("reason") or None)
+    return flash_redirect(_back(request, po_id), "cancelled")
 
 
 @router.post("/orders/{po_id}/lines/{line_id}")
 def edit_line(
+    request: Request,
     po_id: int,
     line_id: int,
     db: DB,
@@ -214,8 +299,7 @@ def edit_line(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     """발주 전(작성) 수량·단가·요청 입고일 고치기."""
-    require_perm(auth, perm.ORDER_EDIT)
-    po = _po(db, po_id)
+    po = _edit_po(auth, db, po_id)
     mat.update_po_line(
         db,
         po,
@@ -226,11 +310,12 @@ def edit_line(
             "required_date": _date(data.get("required_date"), "요청 입고일"),
         },
     )
-    return flash_redirect(f"/purchase/orders/{po_id}", "saved")
+    return flash_redirect(_back(request, po_id), "saved")
 
 
 @router.post("/orders/{po_id}/lines/{line_id}/reply")
 def proxy_reply(
+    request: Request,
     po_id: int,
     line_id: int,
     db: DB,
@@ -238,8 +323,7 @@ def proxy_reply(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     """전화·메일로 받은 회신을 대신 넣는다 (17.1 대리 입력)."""
-    require_perm(auth, perm.ORDER_EDIT)
-    po = _po(db, po_id)
+    po = _edit_po(auth, db, po_id)
     line = mat.get_line(po, line_id)
     method = _method(data)
     actor = mat.Actor(auth.user_id, method=method, is_proxy=True)
@@ -261,27 +345,28 @@ def proxy_reply(
         mat.reject(db, po, line, actor, reason)
     else:
         raise BusinessError("회신 종류를 골라 주세요.")
-    return flash_redirect(f"/purchase/orders/{po_id}", "replied")
+    return flash_redirect(_back(request, po_id), "replied")
 
 
 @router.post("/orders/{po_id}/lines/{line_id}/approve")
-def approve(po_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    require_perm(auth, perm.ORDER_EDIT)
-    po = _po(db, po_id)
+def approve(
+    request: Request, po_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    po = _edit_po(auth, db, po_id)
     mat.approve_adjust(db, po, mat.get_line(po, line_id), auth.user_id)
-    return flash_redirect(f"/purchase/orders/{po_id}", "adjust_approved")
+    return flash_redirect(_back(request, po_id), "adjust_approved")
 
 
 @router.post("/orders/{po_id}/deliveries/{delivery_id}/change")
 def change(
+    request: Request,
     po_id: int,
     delivery_id: int,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ORDER_EDIT)
-    po = _po(db, po_id)
+    po = _edit_po(auth, db, po_id)
     d = db.get(Delivery, delivery_id)
     line = db.get(PurchaseOrderLine, d.line_id) if d else None
     if d is None or line is None or line.po_id != po.id:
@@ -299,7 +384,7 @@ def change(
         (data.get("reason") or "").strip() or None,
         mat.Actor(auth.user_id, method=method, is_proxy=True),
     )
-    return flash_redirect(f"/purchase/orders/{po_id}", "schedule_late" if late else "saved")
+    return flash_redirect(_back(request, po_id), "schedule_late" if late else "saved")
 
 
 # ================================================================ 입고

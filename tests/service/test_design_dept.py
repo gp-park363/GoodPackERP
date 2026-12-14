@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.masterdata.models import Item
 from app.domain.sales.demo import seed_sales_demo
-from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+from tests.service.test_masterdata_web import client, login_as, ok  # noqa: F401  같은 픽스처
 from tests.service.test_ui_v2 import v2  # noqa: F401
 
 
@@ -68,13 +68,9 @@ def test_classic_design_menu_parts(client: TestClient) -> None:  # noqa: F811
 
 
 def test_die_room_role(client: TestClient, make_user) -> None:  # noqa: F811
-    from tests.service.test_auth import login
-
-    c = TestClient(client.app)
-    login(c, make_user(roles=("design_die",)))
-    assert c.get("/design/dies").status_code == 200
-    assert c.get("/design/blanks").status_code == 200
-    assert c.get("/masterdata/layouts").status_code == 200
+    c = login_as(("design_die",), make_user)
+    for path in ("/design/dies", "/design/blanks", "/masterdata/layouts"):
+        assert '<h1 class="page-title">디자인</h1>' in ok(c, path), path
 
 
 def test_output_data_in_output_menu(client: TestClient, db: Session) -> None:  # noqa: F811

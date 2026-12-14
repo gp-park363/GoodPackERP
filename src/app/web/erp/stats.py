@@ -630,7 +630,7 @@ class TabSpec:
 
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "기준정보": (md_perm.VIEW, _md_menu),
-    "견적·수주": (sales_perm.VIEW, _sales_menu),
+    "영업": (sales_perm.VIEW, _sales_menu),
     "디자인": (sales_perm.VIEW, lambda db: _design_menu(db) + _die_menu(db)),
     "Job·구매·발주": (None, _purchase_menu),
     "인쇄 계획·작업지시": (prod_perm.JOB_VIEW, _plan_menu),

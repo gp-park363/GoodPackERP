@@ -49,6 +49,17 @@ def client(make_user: Callable[..., AppUser], db: Session, storage) -> Iterator[
     app.dependency_overrides.pop(get_db, None)
 
 
+def login_as(roles: tuple[str, ...], make_user: Callable[..., AppUser]) -> TestClient:
+    """client 픽스처가 켜진 동안 다른 역할로 로그인한 클라이언트 (세션은 덮어쓰기 없이 커밋)."""
+    saved = app.dependency_overrides.pop(get_db, None)
+    c = TestClient(app)
+    login(c, make_user(roles=roles))
+    c.headers["X-CSRF-Token"] = csrf_of(c.get("/").text)
+    if saved is not None:
+        app.dependency_overrides[get_db] = saved
+    return c
+
+
 def ok(c: TestClient, url: str) -> str:
     r = c.get(url)
     assert r.status_code == 200, f"{url}: {r.status_code} {r.text[:300]}"

@@ -66,12 +66,13 @@ NAV: tuple[NavSection, ...] = (
                 ),
             ),
             NavGroup(
-                "견적·수주",
+                "영업",
                 "file",
                 perm="sales.view",
                 items=(
                     NavItem("견적", "/sales/quotes"),
                     NavItem("수주", "/sales/orders"),
+                    NavItem("원지·원단 발주", "/sales/sheet-orders", perm="purchase.sheet.order"),
                     NavItem("생산 확정", "/sales/release"),
                     NavItem("변경 비용", "/sales/change-costs"),
                 ),

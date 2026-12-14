@@ -47,6 +47,7 @@ app.include_router(jobs.router)
 app.include_router(equipment.router)
 app.include_router(planning.router)
 app.include_router(purchase.router)
+app.include_router(purchase.sales_router)  # 영업 › 원지·원단 발주
 app.include_router(mes.router)
 app.include_router(shipping.router)
 app.include_router(stock.router)
