@@ -25,6 +25,7 @@ from app.web.erp.masters.engine import (
     Upserted,
     code_options,
     create_obj,
+    detail_options,
     find_by_key,
     parse_row,
     update_obj,
@@ -58,6 +59,9 @@ def _allowed(db: Session, f: Field) -> str:
         case "ref":
             assert f.ref is not None
             return f"{f.ref.model.__tablename__} 코드"
+        case "multi":
+            opts = detail_options(db, f.detail_of or "")
+            return "쉼표로 여러 개: " + ", ".join(f"{c}({n})" for c, n in opts)
     return ""
 
 

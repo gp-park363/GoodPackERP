@@ -352,10 +352,12 @@ def _check_product_spec(
     proc = merged.get("procurement")
     if category == "F" and proc is not None and proc not in rules.PROCUREMENT_F:
         raise BusinessError("완제품 조달 구분은 생산·구매 중 하나예요.")
-    if values.get("coating"):
-        values["coating"] = str(values["coating"]).strip().upper()
-        if values["coating"] not in _detail_codes(db, "OP02"):
-            raise BusinessError(f"코팅 세부 공정에 없는 코드예요: {values['coating']}")
+    if values.get("coating"):  # 여러 개 (12/14), 쉼표로
+        codes = routing_calc.split_codes(values["coating"])
+        unknown = [c for c in codes if c not in _detail_codes(db, "OP02")]
+        if unknown:
+            raise BusinessError(f"코팅 세부 공정에 없는 코드예요: {', '.join(unknown)}")
+        values["coating"] = ", ".join(dict.fromkeys(codes)) or None
     if values.get("finishes"):
         codes = routing_calc.split_codes(values["finishes"])
         unknown = [c for c in codes if c not in _detail_codes(db, "OP03")]
@@ -1047,7 +1049,7 @@ def suggest_routing(db: Session, item: Item) -> list[routing_calc.Step]:
         parse_steps(tpl.steps),
         routing_calc.parse_outsourced(tpl.outsourced_steps),
         print_method=item.print_method,
-        coating=item.coating,
+        coatings=routing_calc.split_codes(item.coating),
         finishes=routing_calc.split_codes(item.finishes),
         assembly=assembly,
         component=is_component,

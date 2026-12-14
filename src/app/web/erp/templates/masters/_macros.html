@@ -7,7 +7,7 @@
 <div class="field{% if f.kind == 'textarea' %} field-wide{% endif %}">
   <label class="field-label" for="{{ fid }}">{{ f.label }}{% if f.required and not f.auto %} <span class="req">*</span>{% endif %}</label>
   {%- if readonly %}
-  <input id="{{ fid }}" class="input" value="{{ labels.get(f.name) or v }}" disabled>
+  <input id="{{ fid }}" class="input" value="{{ labels.get(f.name) or v }}" disabled title="{{ labels.get(f.name) or v }}">
   {%- elif f.kind == "bool" %}
   <label class="check"><input id="{{ fid }}" type="checkbox" name="{{ f.name }}"
     {%- if (v | string | lower) in ("y", "on", "true", "1") %} checked{% endif %}> 예</label>
@@ -21,13 +21,29 @@
       {{- label if f.kind == "choice" else code ~ " " ~ label }}</option>
     {%- endfor %}
   </select>
+  {%- elif f.kind == "multi" %}
+  {# 여러 개 선택: 체크한 코드를 쉼표로 이어 숨은 칸에 담는다 (12/14) #}
+  {%- set picked = (v | string).replace(" ", "").split(",") %}
+  <div class="multi-pick" x-data="{ sync() { $refs.val.value = [...$el.querySelectorAll('input[type=checkbox]:checked')].map(c => c.value).join(', '); } }" @change="sync()">
+    <input type="hidden" id="{{ fid }}" name="{{ f.name }}" value="{{ v }}" x-ref="val">
+    {%- for code, label in options.get(f.name, []) %}
+    <label class="check"><input type="checkbox" value="{{ code }}"{% if code in picked %} checked{% endif %}> <span class="text-code">{{ code }}</span> {{ label }}</label>
+    {%- endfor %}
+    {%- if not options.get(f.name) %}<span class="text-sub">고를 세부 공정이 없어요</span>{% endif %}
+  </div>
   {%- elif f.kind == "ref" %}
-  <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}" list="{{ fid }}-list"
-    autocomplete="off" placeholder="{{ '비우면 자동' if f.auto else '코드 입력' }}">
+  {# 코드 입력 + 이름 표시: 고르거나 칠 때마다 이름이 바뀐다 (12/14) #}
+  {%- set ref_name = namespace(v="") %}
+  {%- for code, label in options.get(f.name, []) if code == (v | string) %}{% set ref_name.v = label %}{% endfor %}
+  <div class="ref-pick">
+    <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}" list="{{ fid }}-list"
+      autocomplete="off" placeholder="{{ '비우면 자동' if f.auto else '코드 입력' }}"
+      x-data @input="$el.nextElementSibling.textContent = ([...$el.list.options].find(o => o.value === $el.value.trim()) || {}).label || ''">
+    <span class="ref-name">{{ ref_name.v or (labels.get(f.name, "")[(v | string | length):] | trim) }}</span>
+  </div>
   <datalist id="{{ fid }}-list">
     {%- for code, label in options.get(f.name, []) %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
   </datalist>
-  {%- if labels.get(f.name) %}<p class="field-help">현재: {{ labels[f.name] }}</p>{% endif %}
   {%- elif f.kind == "date" %}
   <input id="{{ fid }}" class="input" type="date" name="{{ f.name }}" value="{{ v }}">
   {%- elif f.kind in ("int", "decimal", "percent") %}

@@ -44,7 +44,7 @@ def suggest(
     outsourced: dict[str, str | None],
     *,
     print_method: str | None,
-    coating: str | None,
+    coatings: Sequence[str],
     finishes: Sequence[str],
     assembly: bool,
     component: bool,
@@ -61,9 +61,8 @@ def suggest(
             continue
         if component and code in after_split:
             continue
-        if code == COATING:
-            if coating:
-                out.append(Step(code, coating, ext, partner))
+        if code == COATING:  # 코팅도 여러 개 (12/14)
+            out.extend(Step(code, d, ext, partner) for d in coatings)
             continue
         if code == FINISH:
             out.extend(Step(code, d, ext, partner) for d in finishes)

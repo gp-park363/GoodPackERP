@@ -272,7 +272,7 @@ def _detail(
         ctx["labels"] = {
             f.name: label_value(db, f, getattr(item, f.name))
             for f in fields
-            if f.kind in ("ref", "code", "choice")
+            if f.kind in ("ref", "code", "choice", "multi")
         }
         spec = {f.name: f for f in item_fields(item.category)}
         ctx["locked"] = [

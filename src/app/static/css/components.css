@@ -97,7 +97,7 @@ input, select, textarea, button { font-weight: inherit; }
 /* 기준정보 화면 (M1) */
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-16); }
 .field-wide { grid-column: 1 / -1; }
-.form-group + .form-group { margin-top: var(--sp-32); padding-top: var(--sp-24); border-top: 1px solid var(--grey-200); }
+.form-group + .form-group { margin-top: var(--sp-32); padding-top: var(--sp-32); border-top: 1px solid var(--grey-200); }
 .form-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-12); margin-bottom: var(--sp-16); }
 .form-group-title { font-size: var(--fs-17); font-weight: var(--fw-bold); }
 .field-help { color: var(--grey-500); font-size: var(--fs-13); margin: 0; }
@@ -266,3 +266,9 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 .text-red { color: var(--red-500); }
 .text-green { color: #03B26C; }
 .table tr.is-warn td { background: #FFF6E0; }
+
+/* 품목 입력: 여러 개 선택(코팅·후가공), 코드 + 이름 (12/14) */
+.multi-pick { display: flex; flex-wrap: wrap; gap: var(--sp-8) var(--sp-16); min-height: var(--control-h); align-items: center; }
+.ref-pick { display: flex; align-items: center; gap: var(--sp-8); }
+.ref-pick .input { flex: 0 0 55%; min-width: 0; }
+.ref-name { flex: 1; min-width: 0; color: var(--grey-600); font-size: var(--fs-13); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

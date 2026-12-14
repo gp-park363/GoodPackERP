@@ -34,7 +34,7 @@ AFTER_SPLIT = {"OP07", "OP08", "OP10"}
 def _suggest(steps: str, out: str | None = None, **kw: object) -> list[str]:
     args: dict = {
         "print_method": "offset",
-        "coating": None,
+        "coatings": [],
         "finishes": [],
         "assembly": False,
         "component": False,
@@ -52,7 +52,7 @@ PAPER = "OP00>OP01>OP02>OP03>OP05>OP06>OP07>OP08"
 
 def test_suggest_routing_options() -> None:
     assert _suggest(PAPER) == ["OP00", "OP01", "OP05", "OP06", "OP07", "OP08"]
-    assert _suggest(PAPER, coating="MATTE", finishes=["SILK", "GOLD"]) == [
+    assert _suggest(PAPER, coatings=["MATTE"], finishes=["SILK", "GOLD"]) == [
         "OP00", "OP01", "OP02·MATTE", "OP03·SILK", "OP03·GOLD",
         "OP05", "OP06", "OP07", "OP08",
     ]  # fmt: skip

@@ -16,7 +16,17 @@ from sqlalchemy.orm import Session
 from app.core.errors import BusinessError
 
 Kind = Literal[
-    "text", "textarea", "int", "decimal", "percent", "bool", "date", "choice", "code", "ref"
+    "text",
+    "textarea",
+    "int",
+    "decimal",
+    "percent",
+    "bool",
+    "date",
+    "choice",
+    "code",
+    "ref",
+    "multi",  # 여러 개 선택 (쉼표로 저장), 목록은 detail_of 공정의 세부 공정
 ]
 
 TRUE_WORDS = {"on", "true", "1", "y", "yes", "예", "사용", "o", "v"}
@@ -54,6 +64,7 @@ class Field:
     form: bool = True
     excel: bool = True
     chips: Mapping[str, str] | None = None  # 목록에 태그로: 값 → 색 (예: 설비 상태)
+    detail_of: str | None = None  # kind="multi": 세부 공정 목록을 가져올 공정 코드
 
 
 @dataclass(frozen=True)
@@ -199,6 +210,9 @@ def parse_value(db: Session, f: Field, raw: Any, row: Mapping[str, Any]) -> Any:
             return cv.code
         case "ref":
             return _lookup_ref(db, f, s, row)
+        case "multi":
+            codes = [c.strip().upper() for c in s.replace(";", ",").split(",") if c.strip()]
+            return ", ".join(dict.fromkeys(codes)) or None
     raise ValueError(f"알 수 없는 칸 종류: {f.kind}")
 
 
@@ -290,7 +304,23 @@ def label_value(db: Session, f: Field, value: Any) -> str:
         return ref_label(db, f, value)
     if f.kind == "code":
         return f"{value} {code_name(db, f.code_type or '', str(value))}".strip()
+    if f.kind == "multi":
+        names = dict(detail_options(db, f.detail_of or ""))
+        codes = [c.strip() for c in str(value).split(",") if c.strip()]
+        return ", ".join(f"{c} {names.get(c, '')}".strip() for c in codes)
     return display_value(db, f, value)
+
+
+def detail_options(db: Session, process_code: str) -> list[tuple[str, str]]:
+    """세부 공정 (코드, 이름): 코팅·후가공 여러 개 선택 칸."""
+    from app.domain.masterdata.models import ProcessDetail
+
+    q = (
+        select(ProcessDetail)
+        .where(ProcessDetail.process_code == process_code, ProcessDetail.is_active.is_(True))
+        .order_by(ProcessDetail.sort_order, ProcessDetail.code)
+    )
+    return [(d.code, d.name) for d in db.scalars(q)]
 
 
 def ref_options(db: Session, f: Field, limit: int = 300) -> list[tuple[str, str]]:

@@ -19,6 +19,7 @@ from app.web.erp.masters.engine import (
     MasterSpec,
     code_options,
     create_obj,
+    detail_options,
     form_values,
     ident,
     load,
@@ -60,6 +61,8 @@ def field_options(db: Session, fields: list[Field]) -> dict[str, list[tuple[str,
             out[f.name] = code_options(db, f.code_type or "")
         elif f.kind == "ref":
             out[f.name] = ref_options(db, f)
+        elif f.kind == "multi":
+            out[f.name] = detail_options(db, f.detail_of or "")
     return out
 
 

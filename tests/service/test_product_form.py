@@ -156,3 +156,29 @@ def test_tabs_and_blank_confirm(
     assert box.blank_length == 510 and box.spec_rev == rev + 1
     md.update_item(db, box, {"blank_width": (box.blank_width or 0) + 1}, allow_duplicate=True)
     assert box.blank_confirmed_at is None
+
+
+def test_coating_multi_and_code_names(client: TestClient, db: Session) -> None:  # noqa: F811
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    assert box is not None
+    # 코팅도 여러 개 (쉼표로 저장), 라우팅 제안은 코팅마다 한 줄
+    md.update_item(db, box, {"coating": "matte, spot_uv"}, allow_duplicate=True)
+    assert box.coating == "MATTE, SPOT_UV"
+    with pytest.raises(BusinessError, match="코팅 세부 공정에 없는"):
+        md.update_item(db, box, {"coating": "MATTE, NOPE"}, allow_duplicate=True)
+    steps = [(s.process_code, s.detail) for s in md.suggest_routing(db, box)]
+    assert ("OP02", "MATTE") in steps and ("OP02", "SPOT_UV") in steps
+
+    page = ok(client, f"/masterdata/items/{box.id}")
+    # 여러 개 선택: 코드 + 이름 체크 칸, 고른 것은 체크
+    assert (
+        '<input type="checkbox" value="SPOT_UV" checked> '
+        '<span class="text-code">SPOT_UV</span> 부분 UV' in page
+    )
+    assert 'name="coating" value="MATTE, SPOT_UV"' in page
+    assert '<span class="text-code">GOLD</span> 금박' in page
+    # 참조 칸은 코드 옆에 이름
+    paper = db.scalar(select(Item).where(Item.code == PAPER))
+    assert paper is not None
+    after = page.split('name="paper_item_id"')[1][:800]
+    assert f'<span class="ref-name">{paper.name}</span>' in after

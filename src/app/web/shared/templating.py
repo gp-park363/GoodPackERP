@@ -23,6 +23,14 @@ from app.web.shared.responses import is_htmx
 SHARED_TEMPLATES = BASE_DIR / "web" / "shared" / "templates"
 
 
+def _asset_version(path: str) -> str:
+    """정적 파일 버전 (수정 시각): CSS·JS를 고치면 브라우저가 새로 받는다."""
+    try:
+        return str(int((BASE_DIR / "static" / path).stat().st_mtime))
+    except OSError:
+        return "0"
+
+
 def make_templates(app_templates: Path) -> Jinja2Blocks:
     templates = Jinja2Blocks(directory=[app_templates, SHARED_TEMPLATES])
     env = templates.env
@@ -31,6 +39,7 @@ def make_templates(app_templates: Path) -> Jinja2Blocks:
     env.globals["flash"] = _flash
     env.globals["barcode"] = barcode_svg
     env.globals["item_tags"] = tags_of  # 품목 태그 (변경 검토 2.2)
+    env.globals["asset_v"] = _asset_version
     env.filters["regex_replace"] = lambda v, pat, rep="": re.sub(pat, rep, str(v))
     env.filters["dt"] = lambda v, fmt="%Y-%m-%d %H:%M": to_local(v).strftime(fmt) if v else ""
     return templates
