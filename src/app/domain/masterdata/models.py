@@ -370,7 +370,7 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     # 칼사이즈 (칼선 외곽 장 × 폭, 목형실). 시트 사용률 참고용, 필수 아님 (변경 검토 2.6)
     blank_length: Mapped[Decimal | None] = mapped_column(MM)
     blank_width: Mapped[Decimal | None] = mapped_column(MM)
-    # 칼사이즈 디자인부 확정 (12/14). 확정 뒤 칼사이즈가 바뀌면 확정이 풀린다
+    # 칼사이즈 목형 확정 (목형실, 12/14). 확정 뒤 칼사이즈가 바뀌면 확정이 풀린다
     blank_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     blank_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     base_sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 기준 원지

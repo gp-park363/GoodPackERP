@@ -141,7 +141,8 @@ def test_tabs_and_blank_confirm(
     # 출력 데이터·목형·인쇄 사양은 기본 정보가 아니라 디자인부 탭에 (보기만, 12/14)
     assert 'id="output-data"' not in basic and 'id="print-spec"' not in basic
     assert "원지만 → 원지" in basic  # 품목 묶음 제목 옆 설명
-    assert basic.count("디자인 확정 전") == 2  # 칼사이즈·인쇄 정보 묶음
+    assert basic.count("디자인 확정 전") == 1  # 인쇄 정보 (디자인실)
+    assert basic.count("목형 확정 전") == 1  # 칼사이즈 (목형실)
     assert f'href="/design/blanks/{box.id}"' in basic and f'href="/design/print/{box.id}"' in basic
     design = ok(client, f"/masterdata/items/{box.id}?tab=design")
     for sec in ("blank-spec", "print-spec", "output-data", "item-dies"):
@@ -163,7 +164,8 @@ def test_tabs_and_blank_confirm(
         md.confirm_blank(db, box, {"blank_length": 999, "blank_width": box.blank_width})
     md.confirm_blank(db, box, {})
     assert box.blank_confirmed_at is not None
-    assert ok(client, f"/masterdata/items/{box.id}").count("디자인 확정 전") == 1
+    after = ok(client, f"/masterdata/items/{box.id}")
+    assert "목형 확정 전" not in after and ">목형 확정</a>" in after
     rev = box.spec_rev
     md.confirm_blank(db, box, {"blank_length": 510}, reason="접착날개")
     assert box.blank_length == 510 and box.spec_rev == rev + 1

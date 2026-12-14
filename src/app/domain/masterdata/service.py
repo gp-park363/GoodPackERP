@@ -527,7 +527,7 @@ def confirm_print(
 def confirm_blank(
     db: Session, item: Item, values: dict[str, Any] | None = None, reason: str | None = None
 ) -> Item:
-    """디자인부가 칼사이즈(장·폭)를 확정한다 (12/14).
+    """목형실이 칼사이즈(장·폭)를 확정한다 (목형 확정, 12/14).
 
     바꿔서 확정하면 사유를 남기고 사양 차수가 오른다."""
     if item.category not in rules.SPEC_CATEGORIES:

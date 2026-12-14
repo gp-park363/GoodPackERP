@@ -296,7 +296,7 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
 SPEC_CATEGORIES = ("F", "I")
 # 인쇄 사양: 영업 요청, 디자인부 확정 (v1.4 3.2)
 PRINT_FIELDS = ("print_method", "front_colors", "front_spot", "back_colors", "back_spot")
-# 칼사이즈: 영업·목형실 입력, 디자인부 확정 (12/14)
+# 칼사이즈: 영업·목형실 입력, 목형실이 목형 확정 (12/14)
 BLANK_FIELDS = ("blank_length", "blank_width")
 # mm 소수 2자리 칸 (12/14)
 SIZE_FIELDS = ("length", "width", "height", *BLANK_FIELDS)

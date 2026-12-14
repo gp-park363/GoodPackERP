@@ -1,5 +1,5 @@
 {# 품목 입력 칸 (묶음별). 완제품은 원지만 고를 때만 싸바리, 싸바리일 때만 보드 사양·조달 (12/14).
-   칼사이즈·인쇄 정보 묶음 제목에 디자인부 확정 여부 (상세 화면) #}
+   칼사이즈(목형 확정)·인쇄 정보(디자인 확정) 묶음 제목에 확정 여부 (상세 화면) #}
 {% from "masters/_macros.html" import field_input %}
 <div x-data="{ sync() {
     const p = $el.querySelector('[name=paper_item_id]'), b = $el.querySelector('[name=board_item_id]'), s = $el.querySelector('[name=sabari]');
@@ -21,9 +21,11 @@
     {% if item is defined and item %}
       {% set confirmed = item.blank_confirmed_at if title == "칼사이즈" else item.print_confirmed_at if title == "인쇄 정보" else none %}
       {% set dept_href = "/design/blanks/" ~ item.id if title == "칼사이즈" else "/design/print/" ~ item.id %}
+      {# 칼사이즈는 목형실이 확정 (목형 확정), 인쇄 정보는 디자인실이 확정 (디자인 확정) #}
+      {% set who = "목형" if title == "칼사이즈" else "디자인" %}
       {% if title in ("칼사이즈", "인쇄 정보") %}
-        {% if confirmed %}<a class="chip chip-green" href="{{ dept_href }}">디자인 확정</a>
-        {% else %}<a class="chip chip-orange" href="{{ dept_href }}">디자인 확정 전</a>{% endif %}
+        {% if confirmed %}<a class="chip chip-green" href="{{ dept_href }}">{{ who }} 확정</a>
+        {% else %}<a class="chip chip-orange" href="{{ dept_href }}">{{ who }} 확정 전</a>{% endif %}
       {% endif %}
     {% endif %}
   </div>
