@@ -29,7 +29,9 @@
       <button class="icon-btn" type="button" aria-label="메뉴 접기·펴기"
         @click="rail = !rail; localStorage.setItem('gp-rail', rail ? 'on' : 'off')">{{ icon("menu", 20) }}</button>
       <a class="erp-brand" href="/" aria-label="좋은상자 ERP 홈">
-        <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="102" height="32">
+        {# 다크 모드는 흰 글자 로고로 (테마를 바꾸면 CSS가 둘 중 하나만 보인다) #}
+        <img class="brand-logo logo-light" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="102" height="32">
+        <img class="brand-logo logo-dark" src="{{ url_for('static', path='img/logo-white.png') }}" alt="(주)좋은상자" width="102" height="32">
         <span class="brand-tag">ERP</span>
       </a>
     </div>

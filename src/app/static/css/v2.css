@@ -89,7 +89,10 @@
 .theme-v2 .seg a.is-active, .theme-v2 .seg input:checked + span { background: var(--text-primary); color: var(--bg-card); }
 
 /* 다크 모드에서만: 검은 글자 로고·바코드는 밝은 바탕에 둔다 */
-.theme-dark .brand-logo { background: #fff; border-radius: 6px; padding: 2px 6px; box-sizing: content-box; }
+/* 로고: 밝은 화면은 기본 로고, 다크 모드는 흰 글자 로고 (배경 상자 없이) */
+.brand-logo.logo-dark { display: none; }
+.theme-dark .brand-logo.logo-light { display: none; }
+.theme-dark .brand-logo.logo-dark { display: block; }
 .theme-dark svg.barcode { background: #fff; border-radius: 4px; padding: 4px; }
 .theme-dark .avatar { background: var(--grey-300); color: var(--text-primary); }
 .theme-dark .scrim, .theme-dark .v2-scrim { background: rgba(0, 0, 0, .55); }
