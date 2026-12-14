@@ -3,6 +3,7 @@
 입력은 화면·엑셀에서 이미 타입 변환된 dict. 업무 규칙 검사는 여기서 한다.
 """
 
+import hashlib
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -1219,8 +1220,54 @@ def create_layout(db: Session, values: dict[str, Any]) -> Layout:
 
 
 def material_key(item: Item) -> tuple[int | None, int | None]:
-    """합판 가능 묶음 = (기준 시트 자재, 합지 원단). 같은 고객·같은 원지·원단끼리만 합판한다."""
+    """기준 시트 자재·합지 원단. 합판 구성의 시트 자재와 맞아야 한다."""
     return item.base_sheet_item_id, item.base_liner_item_id
+
+
+Process_ = tuple[tuple[str, str | None], ...]
+
+
+def process_key(db: Session, item: Item) -> Process_ | None:
+    """품목의 공정 순서 (공정 코드, 세부 공정 코드). 라우팅이 있으면 라우팅, 없으면 사양에서 낸 안.
+    낼 수 없으면 None."""
+    lines = routing_lines(db, item.id)
+    if lines:
+        return tuple((ln.process_code, ln.detail.code if ln.detail else None) for ln in lines)
+    try:
+        return tuple((st.process_code, st.detail) for st in suggest_routing(db, item))
+    except BusinessError:
+        return None
+
+
+def process_text(db: Session, key: Process_) -> str:
+    names = {p.code: p.name for p in db.scalars(select(Process))}
+    details = {(d.process_code, d.code): d.name for d in db.scalars(select(ProcessDetail))}
+    return " → ".join(
+        names.get(code, code) + (f" {details.get((code, det), det)}" if det else "")
+        for code, det in key
+    )
+
+
+FitKey = tuple[str | None, int | None, int | None, Process_ | None]
+
+
+def fit_key(db: Session, item: Item) -> FitKey:
+    """합판 가능 묶음 (12/14): 같은 생산 유형(원지만·원단만·원지+원단)·원지·원단·공정."""
+    return (item.production_type, *material_key(item), process_key(db, item))
+
+
+def _fit_error(db: Session, ref: Item, item: Item) -> str | None:
+    if item.production_type != ref.production_type:
+        kinds = rules.PRODUCTION_TYPE
+        return (
+            f"{item.code}은(는) {kinds.get(item.production_type or '', '유형 미입력')}이라 "
+            f"{kinds.get(ref.production_type or '', '')} 제품과 합판할 수 없어요."
+        )
+    if material_key(item) != material_key(ref):
+        return f"{item.code}은(는) 원지·원단이 달라 합판할 수 없어요."
+    if process_key(db, item) != process_key(db, ref):
+        return f"{item.code}은(는) 공정이 달라 합판할 수 없어요."
+    return None
 
 
 def default_sheet_size(
@@ -1237,25 +1284,38 @@ def default_sheet_size(
 
 @dataclass
 class MaterialGroup:
-    """한 고객의 합판할 수 있는 품목 묶음 (같은 원지·원단)."""
+    """한 고객의 합판할 수 있는 품목 묶음 (같은 생산 유형·원지·원단·공정)."""
 
+    key: FitKey
     sheet: Item | None
     liner: Item | None
     items: list[Item]
+    process: str = ""
     sheet_length: int | None = None
     sheet_width: int | None = None
 
     @property
-    def key(self) -> str:
-        return f"{self.sheet.id if self.sheet else ''}-{self.liner.id if self.liner else ''}"
+    def ready(self) -> bool:
+        return self.sheet is not None and self.key[0] is not None and self.key[3] is not None
 
     @property
-    def ready(self) -> bool:
-        return self.sheet is not None
+    def dom_id(self) -> str:
+        """화면에서 묶음을 가리키는 짧은 값 (요청이 바뀌어도 같다)."""
+        return "g" + hashlib.sha1(repr(self.key).encode()).hexdigest()[:10]
+
+    @property
+    def type_label(self) -> str:
+        return rules.PRODUCTION_TYPE.get(self.key[0] or "", "")
+
+    @property
+    def why_not(self) -> str:
+        if self.sheet is None or self.key[0] is None:
+            return "품목에 원지·원단을 넣어야 합판할 수 있어요"
+        return "공정(라우팅)을 알 수 없어요. 품목 사양·라우팅을 확인해 주세요"
 
 
 def layout_candidates(db: Session, customer_id: int) -> list[MaterialGroup]:
-    """고객의 완제품·구성품(구매품 빼고)을 원지·원단 묶음으로. 원지·원단이 없는 품목은 맨 뒤."""
+    """고객의 완제품·구성품(구매품 빼고)을 합판 가능 묶음으로. 고를 수 없는 품목은 맨 뒤."""
     items = db.scalars(
         select(Item)
         .where(
@@ -1265,18 +1325,28 @@ def layout_candidates(db: Session, customer_id: int) -> list[MaterialGroup]:
         )
         .order_by(Item.category, Item.code)
     ).all()
-    groups: dict[tuple[int | None, int | None], MaterialGroup] = {}
+    groups: dict[FitKey, MaterialGroup] = {}
     for it in items:
         if rules.is_bought(it.category, snapshot(it)):
             continue
-        key = material_key(it) if it.base_sheet_item_id else (None, None)
+        key = fit_key(db, it) if it.base_sheet_item_id else (None, None, None, None)
         g = groups.get(key)
         if g is None:
-            sheet = db.get(Item, key[0]) if key[0] else None
-            liner = db.get(Item, key[1]) if key[1] else None
-            g = groups[key] = MaterialGroup(sheet, liner, [], *default_sheet_size(db, *key))
+            sheet = db.get(Item, key[1]) if key[1] else None
+            liner = db.get(Item, key[2]) if key[2] else None
+            g = groups[key] = MaterialGroup(
+                key,
+                sheet,
+                liner,
+                [],
+                process_text(db, key[3]) if key[3] else "",
+                *default_sheet_size(db, key[1], key[2]),
+            )
         g.items.append(it)
-    return sorted(groups.values(), key=lambda g: (not g.ready, g.sheet.code if g.sheet else ""))
+    return sorted(
+        groups.values(),
+        key=lambda g: (not g.ready, g.key[0] or "", g.sheet.code if g.sheet else "", g.process),
+    )
 
 
 def _check_line_material(lay: Layout, item: Item) -> None:
@@ -1287,6 +1357,25 @@ def _check_line_material(lay: Layout, item: Item) -> None:
             f"{item.code}은(는) 원지·원단이 이 합판 구성과 달라요.",
             "같은 원지·원단을 쓰는 제품끼리만 합판할 수 있어요.",
         )
+
+
+def _same_sheet_children(db: Session, item_ids: Iterable[int]) -> set[int]:
+    return {
+        b.child_item_id for i in item_ids for b in components(db, i) if b.supply == "same_sheet"
+    }
+
+
+def _check_line_fit(db: Session, lay: Layout, item: Item) -> None:
+    """품목을 더할 때: 시트 자재와 원지·원단, 그리고 제품끼리 생산 유형·공정이 같아야 한다.
+    이미 들어간 제품의 구성품(같은 판)은 그 제품을 따라오므로 공정은 보지 않는다."""
+    _check_line_material(lay, item)
+    line_items = [ln.item for ln in lay.lines]
+    children = _same_sheet_children(db, [i.id for i in line_items] + [item.id])
+    if item.id in children:
+        return
+    ref = next((i for i in line_items if i.id not in children), None)
+    if ref is not None and (msg := _fit_error(db, ref, item)):
+        raise BusinessError(msg, "같은 유형·원지·원단·공정인 제품끼리만 합판할 수 있어요.")
 
 
 def create_layout_from_items(
@@ -1303,7 +1392,8 @@ def create_layout_from_items(
 ) -> Layout:
     """품목을 먼저 고르고 합판 구성을 만든다 (12/14).
 
-    같은 고객·같은 원지·원단끼리만. 유형은 단독(제품 하나)·혼재(제품 여럿).
+    같은 고객, 같은 생산 유형(원지만·원단만·원지+원단)·원지·원단·공정끼리만.
+    유형은 단독(제품 하나)·혼재(제품 여럿).
     고른 제품의 구성품(같은 판)은 기본으로 따라 들어온다. 시트 장·폭은 원지·원단 중 큰 규격.
     """
     if layout_type not in rules.LAYOUT_TYPE:
@@ -1322,19 +1412,31 @@ def create_layout_from_items(
                 f"{it.code}에 원지·원단이 없어요.", "품목에 원지·원단을 먼저 넣어 주세요."
             )
         chosen.append((it, up))
-    keys = {material_key(it) for it, _ in chosen}
-    if len(keys) > 1:
-        raise BusinessError("같은 원지·원단을 쓰는 제품끼리만 합판할 수 있어요.")
     ids = {it.id for it, _ in chosen}
-    child_ids = {b.child_item_id for it, _ in chosen for b in components(db, it.id)}
+    child_ids = _same_sheet_children(db, ids)
     products = [it for it, _ in chosen if it.id not in child_ids]  # 구성품은 제품 수에서 뺀다
+    if not products:
+        raise BusinessError("구성품만 골랐어요. 제품을 골라 주세요.")
+    ref = products[0]
+    for it, _ in chosen:  # 제품끼리 같은 유형·원지·원단·공정, 구성품은 원지·원단만
+        msg = (
+            _fit_error(db, ref, it)
+            if it.id not in child_ids
+            else (
+                f"{it.code}은(는) 원지·원단이 달라 합판할 수 없어요."
+                if material_key(it) != material_key(ref)
+                else None
+            )
+        )
+        if msg:
+            raise BusinessError(msg, "같은 유형·원지·원단·공정인 제품끼리만 합판할 수 있어요.")
     if layout_type == "single" and len(products) != 1:
         raise BusinessError("단독은 제품 하나로 만들어요. 제품이 여럿이면 혼재로 골라 주세요.")
     if layout_type == "mixed" and len(products) < 2:
         raise BusinessError("혼재는 제품을 둘 이상 골라 주세요. 제품 하나면 단독이에요.")
-    sheet_id, liner_id = next(iter(keys))
+    sheet_id, liner_id = material_key(ref)
     dl, dw = default_sheet_size(db, sheet_id, liner_id)
-    first = products[0]
+    first = ref
     lay = create_layout(
         db,
         {
@@ -1350,7 +1452,7 @@ def create_layout_from_items(
         },
     )
     for it, up in chosen:
-        add_layout_line(db, lay, it.id, up)
+        add_layout_line(db, lay, it.id, up, check_fit=False)  # 위에서 확인
     if include_components:
         for it, up in chosen:
             for b in components(db, it.id):
@@ -1360,11 +1462,12 @@ def create_layout_from_items(
                     or child.id in ids
                     or child.category not in ("F", "I")
                     or not child.is_active
+                    or child.production_type != ref.production_type
                     or material_key(child) != (sheet_id, liner_id)
                 ):
-                    continue  # 원지·원단이 다른 구성품은 따로 합판 (경고로 알린다)
+                    continue  # 유형·원지·원단이 다른 구성품은 따로 합판 (경고로 알린다)
                 ids.add(child.id)
-                add_layout_line(db, lay, child.id, max(1, math.ceil(up * b.qty)))
+                add_layout_line(db, lay, child.id, max(1, math.ceil(up * b.qty)), check_fit=False)
     return lay
 
 
@@ -1398,7 +1501,9 @@ def update_layout(db: Session, lay: Layout, values: dict[str, Any]) -> Layout:
     return lay
 
 
-def add_layout_line(db: Session, lay: Layout, item_id: int, up: int) -> LayoutLine:
+def add_layout_line(
+    db: Session, lay: Layout, item_id: int, up: int, *, check_fit: bool = True
+) -> LayoutLine:
     _editable(lay)
     item = _get(db, Item, item_id, "품목")
     if item.category not in ("F", "I"):
@@ -1411,7 +1516,10 @@ def add_layout_line(db: Session, lay: Layout, item_id: int, up: int) -> LayoutLi
         raise BusinessError("조는 1 이상이어야 해요.")
     if any(ln.item_id == item.id for ln in lay.lines):
         raise BusinessError("이미 넣은 품목이에요. 조를 고쳐 주세요.")
-    _check_line_material(lay, item)
+    if check_fit:
+        _check_line_fit(db, lay, item)
+    else:
+        _check_line_material(lay, item)
     seq = max((ln.seq for ln in lay.lines), default=0) + 10
     line = LayoutLine(item_id=item.id, up=up, piece_area=knife_area(item), seq=seq)
     lay.lines.append(line)

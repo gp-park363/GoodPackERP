@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">합판할 품목을 먼저 골라요. 같은 고객, 같은 원지·원단을 쓰는 제품끼리만 합판할 수 있어요. 만든 뒤에도 품목·조·시트를 고칠 수 있어요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">합판할 품목을 먼저 골라요. 같은 고객, 같은 생산 유형·원지·원단·공정인 제품끼리만 합판할 수 있어요. 만든 뒤에도 품목·조·시트를 고칠 수 있어요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <h2 class="card-title">1. 고객</h2>
@@ -23,23 +23,24 @@
 
   <section class="card mt-24" id="layout-items">
     <h2 class="card-title">2. 합판할 품목 <span class="text-sub">{{ customer.code }} {{ customer.name }}</span></h2>
-    <p class="text-sub">원지·원단 묶음 하나에서만 고를 수 있어요. 한 묶음에서 고르면 다른 묶음은 잠겨요.</p>
+    <p class="text-sub">생산 유형(원지만·원단만·원지+원단)·원지·원단·공정이 같은 묶음 하나에서만 고를 수 있어요. 한 묶음에서 고르면 다른 묶음은 잠겨요. 고른 제품의 구성품은 따로 고르지 않아도 따라 들어가요.</p>
     {% for g in groups %}
-    <div class="form-group" data-group="{{ g.key }}">
+    <div class="form-group" data-group="{{ g.dom_id }}">
       <div class="form-group-head">
-        <h3 class="form-group-title">{% if g.ready %}{% if g.liner %}원지+원단{% elif g.sheet.category == "S" %}원단{% else %}원지{% endif %}
+        <h3 class="form-group-title">{% if g.sheet %}{{ g.type_label }}
           <span class="text-code">{{ g.sheet.code }}</span> {{ g.sheet.name }}{% if g.liner %} + <span class="text-code">{{ g.liner.code }}</span> {{ g.liner.name }}{% endif %}
           {% else %}원지·원단 미입력{% endif %}</h3>
         {% if g.ready %}<span class="text-sub">기본 시트 {% if g.sheet_length %}{{ g.sheet_length }}×{{ g.sheet_width }}{% else %}규격 없음{% endif %}</span>
-        {% else %}<span class="text-sub">품목에 원지·원단을 넣어야 합판할 수 있어요</span>{% endif %}
+        {% else %}<span class="text-sub">{{ g.why_not }}</span>{% endif %}
       </div>
+      {% if g.process %}<p class="text-sub">공정: {{ g.process }}</p>{% endif %}
       <table class="table">
         <thead><tr><th></th><th>품목</th><th>구분</th><th class="num">조</th></tr></thead>
         <tbody>{% for it in g.items %}<tr>
           <td><input type="checkbox" name="item" value="{{ it.id }}" id="pick-{{ it.id }}" aria-label="{{ it.code }} 고르기"
             {% if it.id in picked %}checked{% endif %}{% if not g.ready %} disabled{% endif %}
-            :disabled="{{ 'true' if not g.ready else 'group && group !== \'' ~ g.key ~ '\'' }}"
-            @change="pick('{{ g.key }}', $el.checked)"></td>
+            :disabled="{{ 'true' if not g.ready else 'group && group !== \'' ~ g.dom_id ~ '\'' }}"
+            @change="pick('{{ g.dom_id }}', $el.checked)"></td>
           <td><label for="pick-{{ it.id }}"><span class="text-code">{{ it.code }}</span> {{ it.name }}</label></td>
           <td>{{ rules.CATEGORIES[it.category] }}</td>
           <td class="num"><input class="input input-s" name="up_{{ it.id }}" inputmode="numeric" value="{{ picked.get(it.id, 1) }}" aria-label="{{ it.code }} 조" style="width:5rem"></td>

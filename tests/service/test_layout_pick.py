@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Item, Layout
+from app.domain.masterdata.models import Item, Layout, RoutingLine
 from tests.service.test_die import BOX, INSERT, _item, demo  # noqa: F401
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
@@ -62,8 +62,23 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
     assert (lay2.sheet_length, lay2.sheet_width) == (800, 1100)
     assert any("속지" in w or INSERT in w for w in md.layout_warnings(demo, lay2))
 
-    # 같은 원지·원단 제품끼리 혼재
+    # 같은 유형·원지·원단·공정 제품끼리 혼재
     twin = _product(demo, box, "같은 판 박스", paper_item_id=paper.id, board_item_id=board.id)
+    with pytest.raises(BusinessError, match="공정이 달라"):  # 코팅·후가공·조립이 다르다
+        md.create_layout_from_items(
+            demo, cid, [(box.id, 1), (twin.id, 1)], "mixed", include_components=False
+        )
+    for ln in md.routing_lines(demo, box.id):  # 같은 공정으로 맞춘다
+        demo.add(
+            RoutingLine(
+                item_id=twin.id,
+                seq=ln.seq,
+                process_code=ln.process_code,
+                process_detail_id=ln.process_detail_id,
+            )
+        )
+    demo.flush()
+    assert md.process_key(demo, twin) == md.process_key(demo, box)
     mixed = md.create_layout_from_items(
         demo, cid, [(box.id, 1), (twin.id, 1)], "mixed", include_components=False
     )
@@ -74,21 +89,27 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
         md.create_layout_from_items(demo, cid, [(box.id, 1), (twin.id, 1)], "single")
     with pytest.raises(BusinessError, match="단독이에요"):
         md.create_layout_from_items(demo, cid, [(box.id, 1)], "mixed")
-    # 다른 원지·원단은 같이 못 한다
+    # 생산 유형이 다르면 못 한다 (원지만 ↔ 원지+원단)
     other = _product(demo, box, "원지만 박스", paper_item_id=paper.id)
-    with pytest.raises(BusinessError, match="같은 원지·원단"):
+    with pytest.raises(BusinessError, match="원지만이라 원지\\+원단 제품과"):
         md.create_layout_from_items(demo, cid, [(box.id, 1), (other.id, 1)], "mixed")
     with pytest.raises(BusinessError, match="원지·원단이 이 합판 구성과 달라요"):
         md.add_layout_line(demo, lay, other.id, 1)
+    # 만든 뒤 품목 더하기도 같은 규칙: 같은 판 박스는 되고, 공정이 다르면 안 된다
+    md.add_layout_line(demo, lay2, twin.id, 1)
+    plain = _product(demo, box, "무코팅 박스", paper_item_id=paper.id, board_item_id=board.id)
+    with pytest.raises(BusinessError, match="공정이 달라"):
+        md.add_layout_line(demo, lay2, plain.id, 1)
     # 품목을 먼저 골라야 한다
     with pytest.raises(BusinessError, match="골라 주세요"):
         md.create_layout_from_items(demo, cid, [], "single")
 
     # 묶음: 같은 원지·원단끼리
     groups = md.layout_candidates(demo, cid)
-    same = next(g for g in groups if g.sheet == paper and g.liner == board)
-    assert {box.id, insert.id, twin.id} <= {i.id for i in same.items}
-    assert other.id not in {i.id for i in same.items}
+    same = next(g for g in groups if box in g.items)
+    assert twin in same.items and insert not in same.items and plain not in same.items
+    assert same.ready and same.type_label == "원지+원단" and "코팅" in same.process
+    assert other not in same.items
 
 
 def test_new_layout_screen(client: TestClient, demo: Session) -> None:  # noqa: F811
