@@ -256,3 +256,22 @@ def test_classic_lists_ignore_new_filters_by_default(classic: TestClient) -> Non
     # 새 필터는 선택값: classic 목록 주소는 그대로
     for href in ("/purchase/orders", "/purchase/receiving", "/outsource/orders"):
         assert "tab-stats" not in ok(classic, href)
+
+
+def test_codes_detail_opens_in_panel(v2: TestClient, db: Session) -> None:
+    """탭이 아닌 기준정보 목록(코드표)도 상세를 오른쪽 패널로 연다 (12/14)."""
+    from app.domain.masterdata.models import CodeValue
+    from app.web.erp.masters.engine import ident
+
+    cv = db.scalar(select(CodeValue))
+    assert cv is not None
+    key = ident(cv)
+    lst = ok(v2, "/masterdata/codes")
+    assert 'data-tab="/masterdata/codes"' in lst and "data-ui-back" not in lst
+    assert f'href="/masterdata/codes/{key}"' in lst
+    panel = v2.get(f"/masterdata/codes/{key}", headers=PANEL)
+    assert panel.status_code == 200 and "v2-shell" not in panel.text  # 패널 틀
+    full = ok(v2, f"/masterdata/codes/{key}")
+    assert 'href="/masterdata/codes" data-ui-back' in full and "data-ui-to-panel" in full
+    # 탭인 목록은 그대로
+    assert 'data-tab="/masterdata/items"' in ok(v2, "/masterdata/items")

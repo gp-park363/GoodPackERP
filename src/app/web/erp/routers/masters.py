@@ -135,6 +135,9 @@ def list_page(
             "pages": max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1),
             "total": total,
             "can_edit": auth.can(spec.edit_perm),
+            # v2: 탭이 아닌 목록(코드표 등)도 상세를 오른쪽 패널로 연다
+            "panel_base": f"/masterdata/{spec.key}",
+            "panel_label": spec.title,
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
@@ -319,6 +322,8 @@ def _form_page(
             "values": values,
             "errors": errors or {},
             "options": field_options(db, fields),
+            "panel_base": f"/masterdata/{spec.key}",
+            "panel_label": spec.title,
             "detail": (
                 spec.detail_context(db, obj)
                 if obj is not None and spec.detail_context is not None
