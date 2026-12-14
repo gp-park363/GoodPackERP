@@ -1,0 +1,43 @@
+{% extends "layout.html" %}
+{% block page_actions %}{% if can_release %}
+<form method="post" action="/sales/release/run" hx-confirm="납기까지 확정된 라인을 지금 생산 확정할까요?"><button class="btn btn-primary" type="submit">지금 실행</button></form>
+{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">스케줄잡이 매일 {{ times or "—" }}에 디자인·목형·납기가 모두 확정된 수주 라인을 생산 확정해요. 시각은 운영 설정 <span class="text-code">plan.release_times</span>에서 바꿔요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">실행 기록</h2>
+  {% if runs %}
+  <table class="table">
+    <thead><tr><th>실행</th><th>구분</th><th class="num">확정</th><th class="num">미통과</th><th class="num">대기</th></tr></thead>
+    <tbody>{% for r in runs %}
+      <tr{% if run and r.id == run.id %} aria-current="true"{% endif %}>
+        <td class="nowrap"><a href="/sales/release/{{ r.id }}">{{ r.ran_at | dt }}</a></td>
+        <td>{{ "스케줄 " ~ r.slot[-5:] if r.kind == "schedule" else "수동" }}</td>
+        <td class="num">{{ r.released }}</td>
+        <td class="num">{% if r.failed %}<span class="chip chip-red">{{ r.failed }}</span>{% else %}0{% endif %}</td>
+        <td class="num">{{ r.waiting }}</td>
+      </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">아직 실행 기록이 없어요</p></div>{% endif %}
+</section>
+<section class="card">
+  {% if run %}
+  <h2 class="card-title">{{ run.ran_at | dt }} 결과</h2>
+  <p class="text-sub">생산 확정 {{ run.released }}건 · 미통과 {{ run.failed }}건 · 확정 대기 {{ run.waiting }}건 (같은 합판 구성 라인과 구성품을 한 건으로 세요)</p>
+  {% for st in ("failed", "released", "waiting") %}
+  {% set rows = run.results | selectattr("state", "equalto", st) | list %}
+  {% if rows %}
+  <h3 class="mt-24">{{ state[st] }}</h3>
+  <table class="table">
+    <thead><tr><th>수주</th><th>품목</th><th>{{ "초과 생산" if st == "released" else "이유" }}</th></tr></thead>
+    <tbody>{% for e in rows %}<tr>
+      <td class="text-code"><a href="/sales/orders/{{ e.order_id }}?tab=check">{{ e.order_code }}</a></td>
+      <td class="text-code">{{ e.lines | join(", ") }}</td>
+      <td class="text-sub">{{ (e.get("overrun", []) if st == "released" else e.reasons) | join("; ") or "—" }}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  {% endfor %}
+  {% else %}<div class="empty-state"><p class="empty-title">실행을 골라 주세요</p></div>{% endif %}
+</section>
+{% endblock %}

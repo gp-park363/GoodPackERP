@@ -1,6 +1,6 @@
 """원지·원단 선발주와 맞춰 보기, 남는 수량 처리 (v1.4 3.10, 2장 결정 34).
 
-가수주(등록 상태 수주)에서 권한자가 원지·원단을 먼저 발주한다.
+가수주(등록 상태 수주)·1차 확정 수주에서 생산 확정 전에 권한자가 원지·원단을 먼저 발주한다.
 합판 구성이 확정되기 전에도 된다.
     규격·자재 = 확정값(합판 구성 시트 자재) → 없으면 요청값
                 (의뢰 제품의 희망 원지·원단, 품목 기준 원지)
@@ -8,7 +8,7 @@
 발주 줄에는 "선발주 · 합판 미확정"을 적고, 소요량은 수주에 연결한다 (Job은 비워 둔다).
 들어온 원지는 그 고객 전용 재고가 된다.
 
-수주 확정 때 Job 투입 시트와 맞춰 본다 (production.create_jobs → reconcile):
+생산 확정 때 Job 투입 시트와 맞춰 본다 (production.create_jobs → reconcile):
     규격·자재 같음, 수량 같거나 많음 → Job에 연결. 남는 수량은 옵션대로
     수량 부족 → 모자란 만큼 MRP가 재고 충당 → 추가 발주 초안
     규격·자재 다름 → 발주 초안이면 지우고 MRP가 맞는 자재로 새로.
@@ -62,7 +62,7 @@ def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
     """선발주 기본값: 시트 자재별 수량. 같은 합판 구성 라인은 시트를 같이 쓰므로 한 번만 센다."""
     groups: dict[tuple[str, int], tuple[list[int], int | None, str, list[str]]] = {}
     for ln in order.lines:
-        if ln.status == "cancelled" or ln.demand_kind != "order":
+        if ln.status == "cancelled" or ln.demand_kind != "order" or ln.released_at:
             continue
         lay = ln.layout
         if lay is not None and lay.status == "confirmed" and lay.sheet_item_id:
@@ -112,6 +112,16 @@ def po_line_of(db: Session, req: Requirement) -> PurchaseOrderLine | None:
     return db.get(PurchaseOrderLine, req.po_line_id) if req.po_line_id else None
 
 
+def open_for_preorder(order: SalesOrder) -> bool:
+    """등록 상태, 또는 1차 확정 뒤 생산 확정 전 라인이 남은 수주 (변경 검토 3.1·7.3)."""
+    if order.status == "draft":
+        return True
+    return order.status == "confirmed" and any(
+        ln.status == "confirmed" and ln.released_at is None and ln.demand_kind == "order"
+        for ln in order.lines
+    )
+
+
 def create(
     db: Session,
     order: SalesOrder,
@@ -120,9 +130,9 @@ def create(
     need: date | None = None,
     note: str | None = None,
 ) -> Requirement:
-    """가수주에서 원지·원단 선발주 → 발주서 초안 (구매 담당이 확인 후 발주)."""
-    if order.status != "draft":
-        raise BusinessError("선발주는 확정 전(등록 상태) 수주에서만 해요.")
+    """가수주·1차 확정 수주에서 원지·원단 선발주 → 발주서 초안 (구매 담당이 확인 후 발주)."""
+    if not open_for_preorder(order):
+        raise BusinessError("선발주는 생산 확정 전 수주에서만 해요.")
     item = db.get(Item, item_id)
     if item is None or item.category not in SHEET_CATEGORIES:
         raise BusinessError("원지·원단 품목만 선발주할 수 있어요.")
@@ -190,9 +200,10 @@ def cancel(db: Session, req: Requirement) -> None:
 
 
 def reconcile(
-    db: Session, order: SalesOrder, jobs: Sequence[Job]
+    db: Session, order: SalesOrder, jobs: Sequence[Job], *, final: bool = True
 ) -> tuple[dict[tuple[int, int], Decimal], list[str]]:
-    """수주 확정: 선발주를 Job 투입 시트와 맞춰 본다. (Job, 품목)별 채운 수량과 안내를 돌려준다."""
+    """생산 확정: 선발주를 Job 투입 시트와 맞춰 본다. (Job, 품목)별 채운 수량과 안내를 돌려준다.
+    final이 아니면(수주에 생산 확정 전 라인이 남음) 이번 Job에 안 쓴 선발주는 다음 확정까지 둔다."""
     default = setting.get(db, setting.PREORDER_LEFTOVER)
     needs: list[tuple[Job, int, Decimal]] = []
     for job in jobs:
@@ -221,6 +232,8 @@ def reconcile(
                     line.job_id = job.id
         used = pre.gross_qty - left
         code = pre.item.code
+        if used == 0 and not final:
+            continue
         if used == 0 and _drop_draft_line(db, pre):
             msgs.append(f"선발주 {code}: 합판 구성 시트 자재와 달라 발주 초안을 지웠어요.")
             audit.record(db, "preorder_drop", "sales_order", order.id, summary=f"{code} 자재 다름")

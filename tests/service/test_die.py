@@ -18,6 +18,7 @@ from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Asset, Item, Layout, Partner
 from app.domain.production import die
 from app.domain.production.models import Job
+from app.domain.sales import release
 from app.domain.sales import request as rq
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
@@ -119,7 +120,7 @@ def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
     d = demo.scalar(select(Design).join(Item).where(Item.code == INSERT))
     assert d is not None
     sales.reply_proof(demo, d, "confirmed", replied_by="김담당")
-    sales.confirm_order(demo, o)
+    release.confirm_and_release(demo, o)
     job = demo.scalar(select(Job).where(Job.layout_id == lay.id))
     assert job is not None
     pp03 = [t for t in job.prep_tasks if t.task_code == "PP03"]

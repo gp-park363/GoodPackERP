@@ -78,15 +78,15 @@ def test_concurrent_sequence_is_serialized() -> None:
 
 
 def test_setting_default_override_reset(db: Session) -> None:
-    d = setting.OVERRUN_WARN_RATIO
-    assert setting.get(db, d) == Decimal("0.10")
-    setting.set_value(db, d, Decimal("0.05"), note="12/18 결정")
+    d = setting.PREP_BUFFER_DAYS
+    assert setting.get(db, d) == Decimal("0.5")
+    setting.set_value(db, d, Decimal("1.5"), note="12/18 결정")
     db.flush()
-    assert setting.get(db, d) == Decimal("0.05")
+    assert setting.get(db, d) == Decimal("1.5")
     assert any(changed for sd, _, changed in setting.all_values(db) if sd is d)
     setting.reset(db, d)
     db.flush()
-    assert setting.get(db, d) == Decimal("0.10")
+    assert setting.get(db, d) == Decimal("0.5")
 
 
 # ---------------------------------------------------------------- 감사·단위

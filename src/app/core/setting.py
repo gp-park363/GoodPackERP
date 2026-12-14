@@ -139,9 +139,6 @@ ALLOCATION_BASIS = define(
     "공동원가 배부 기준: sheet = 조 수 (같은 판 부속품 0), area = 단 면적 × 조, quantity = 수량",
     "12/11 확정 (조 수), 변경 검토 2.6",
 )
-OVERRUN_WARN_RATIO = define(
-    "production.overrun_warn_ratio", Decimal, Decimal("0.10"), "초과 생산 경고 기준", "미결 17"
-)
 PREP_COST_BILLING = define(
     "sales.prep_cost_billing",
     Literal["separate", "included"],
@@ -232,12 +229,19 @@ DIE_COST_OPTION = define(
     "수주 무산 시 목형비 처리 기본값 (고객 청구 / 회사 부담 / 자산 보유 / 폐기)",
     "v1.4 3.11 · 7장 4",
 )
-CONDITIONAL_CONFIRM = define(
-    "sales.conditional_confirm",
+RELEASE_TIMES = define(
+    "plan.release_times",
+    str,
+    "11:00,15:00",
+    "생산 확정 스케줄잡 실행 시각 (쉼표로 구분, 예: 11:00,15:00)",
+    "변경 검토 3.2",
+)
+RELEASE_ON_HOLIDAY = define(
+    "plan.release_on_holiday",
     bool,
-    True,
-    "디자인 컨펌 전 조건부 수주 확정 허용 (권한자만, 사유·컨펌 기한 필수)",
-    "v1.4 3.6 · 7장 1",
+    False,
+    "주말(토·일)에도 생산 확정 스케줄잡 실행",
+    "변경 검토 3.2",
 )
 PREORDER_LEFTOVER = define(
     "purchase.preorder_leftover",

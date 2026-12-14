@@ -30,6 +30,7 @@ from app.domain.masterdata.models import (
 )
 from app.domain.production.models import Job
 from app.domain.production.plan_demo import PRINTERS
+from app.domain.sales import release
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder
 
@@ -225,7 +226,6 @@ def order(
     *,
     layout_of: dict[int, Layout] | None = None,
     confirm_now: bool = True,
-    overrun_reason: str | None = "시나리오: 초과 생산 확인",
 ) -> SalesOrder:
     o = sales.create_order(
         w.db, {"customer_id": w.cust.id, "due_date": clock.today() + timedelta(days=20)}
@@ -236,7 +236,7 @@ def order(
             values["layout_id"] = layout_of[it.id].id
         sales.add_order_line(w.db, o, values)
     if confirm_now:
-        sales.confirm_order(w.db, o, overrun_reason)
+        release.confirm_and_release(w.db, o)  # 1차 확정 → 납기 → 생산 확정
     return o
 
 

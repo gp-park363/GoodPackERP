@@ -507,9 +507,8 @@ def _notify_planners(db: Session, title: str, body: str | None, link: str) -> No
 class DesignDue:
     job: Job
     items: list[str]  # 컨펌 전 품목 코드
-    order_due: date | None  # 조건부 확정 때 넣은 컨펌 기한
     plan_due: date | None  # 인쇄 시작 − 소부 리드타임 − 판배열 리드타임
-    deadline: date | None  # 둘 중 이른 날
+    deadline: date | None  # = plan_due (조건부 확정의 컨펌 기한은 없앰, 변경 검토 6장 Q4)
 
     @property
     def order(self) -> SalesOrder:
@@ -533,8 +532,7 @@ def design_due_list(db: Session, jobs: Iterable[Job] | None = None) -> list[Desi
         if plan is not None and plan.status in ACTIVE_PLAN:
             start = day_start(db, plan.plan_date) - plate_lead - prep_lead
             plan_due = clock.to_local(start).date()
-        dues = [d for d in (job.order.design_due, plan_due) if d]
-        out.append(DesignDue(job, pending, job.order.design_due, plan_due, min(dues, default=None)))
+        out.append(DesignDue(job, pending, plan_due, plan_due))
     out.sort(key=lambda r: (r.deadline is None, r.deadline or date.max, r.job.code))
     return out
 

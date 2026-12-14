@@ -11,6 +11,7 @@ from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Item
+from app.domain.sales import release
 from app.domain.sales import service as svc
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import Design, Quote, SalesOrder
@@ -70,7 +71,7 @@ def test_quote_edit_reprices(demo: Session) -> None:
 
 
 def test_unconfirmed_design_blocks_order(demo: Session) -> None:
-    """시나리오 9: 미컨펌 디자인으로 수주 확정 시도 → 확정 불가."""
+    """시나리오 9: 미컨펌 디자인 → 1차 확정은 되지만 생산 확정은 기다린다 (변경 검토 3.1)."""
     o = _order(demo)
     kinds = sorted((ln.item.code, ln.demand_kind, ln.supply, int(ln.qty)) for ln in o.lines)
     assert kinds == [
@@ -79,11 +80,17 @@ def test_unconfirmed_design_blocks_order(demo: Session) -> None:
     ]
     chk = svc.check_order(demo, o)
     assert any("I001050005100" in e and "컨펌 완료가 아니에요" in e for e in chk.errors)
-    with pytest.raises(BusinessError, match="확정할 수 없어요"):
-        svc.confirm_order(demo, o)
+    svc.confirm_order(demo, o)
+    with pytest.raises(BusinessError, match="디자인 확정 전"):
+        svc.confirm_due(demo, o, o.lines[0])
+    with pytest.raises(BusinessError, match="디자인 미확정"):
+        release.confirm_and_release(demo, o)
+    assert {ln.status for ln in o.lines} == {"confirmed"}  # Job 없음
 
     svc.reply_proof(demo, _design(demo, "I001050005100"), "confirmed", replied_by="김담당")
-    chk = svc.confirm_order(demo, o)
+    chk = svc.check_order(demo, o)
+    svc.confirm_due(demo, o, o.lines[0])
+    release.run(demo, order=o)
     assert o.status == "confirmed"
     assert {ln.status for ln in o.lines} == {"preparing"}  # M3 훅: Job 생성 → 준비 중
     (job,) = chk.jobs
@@ -138,13 +145,13 @@ def test_design_flow_and_change_after_order(demo: Session) -> None:
 def test_qty_change_after_confirm_warns(demo: Session) -> None:
     svc.reply_proof(demo, _design(demo, "I001050005100"), "confirmed", replied_by="김담당")
     o = _order(demo)
-    svc.confirm_order(demo, o)
+    release.confirm_and_release(demo, o)
     box_line = next(ln for ln in o.lines if ln.demand_kind == "order")
     warnings = svc.update_order_line(demo, o, box_line, {"qty": D(2000)})
     assert warnings and "다시 계산" in warnings[0]
     child = next(ln for ln in o.lines if ln.demand_kind == "bom")
     assert child.qty == D(4000)  # 속지 = 박스 × 2
     with pytest.raises(BusinessError):
-        svc.update_order_line(demo, o, box_line, {"unit_price": D(1)})  # 확정 뒤엔 수량만
+        svc.update_order_line(demo, o, box_line, {"unit_price": D(1)})  # 생산 확정 뒤엔 수량만
     assert svc.cancel_order_line(demo, o, box_line)
     assert {ln.status for ln in o.lines} == {"cancelled"}

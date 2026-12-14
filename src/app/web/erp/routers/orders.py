@@ -1,9 +1,9 @@
 """수주 화면 (설계서 7·13.3).
 
-등록(견적 전환·직접) → 라인(구성품 속지 자동) → 합판 탭 → 확정 검증 → 확정.
+등록(견적 전환·직접) → 라인(구성품 속지 자동) → 1차 확정 → 라인별 납기 최종 확정
+→ 생산 확정(스케줄잡 11·15시, 급한 건 수동) (변경 검토 3.1·3.2).
 """
 
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core import audit, clock
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
-from app.core.errors import BusinessError, NotFoundError
+from app.core.errors import NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Customer, Item, Layout
 from app.domain.material import permissions as mat_perm
@@ -25,7 +25,7 @@ from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
 from app.domain.sales import permissions as perm
-from app.domain.sales import rules
+from app.domain.sales import release, rules
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
@@ -83,8 +83,31 @@ FLAG_LABELS = {
     "risk": "납기 위험",
     "design": "디자인 대기",
     "design_late": "컨펌 기한 지남",
+    "die": "목형 대기",
+    "due": "납기 미확정",
     "hold": "보류",
 }
+TAG_LABELS = {
+    "due": ("납기 미확정", "chip-orange"),
+    "design": ("디자인 미확정", "chip-orange"),
+    "die": ("목형 미확정", "chip-orange"),
+    "released": ("생산 확정", "chip-green"),
+}
+
+
+def _overrun(db: Session, o: SalesOrder, chk: svc.OrderCheck) -> dict[int, str]:
+    """라인별 "n% 초과" 표시 (변경 검토 3.3): 생산 확정한 라인은 Job, 아니면 예상 (합판 탭 계산)."""
+    out = {
+        it.line.id: svc.overrun_label(it.plan.overrun_ratio)
+        for jp in chk.jobs
+        for it in jp.items
+        if it.plan.overrun_qty > 0
+    }
+    for job in prod.order_jobs(db, o.id):
+        for ji in job.items:
+            if ji.overrun_qty and ji.required_qty:
+                out[ji.order_line_id] = svc.overrun_label(ji.overrun_qty / ji.required_qty)
+    return out
 
 
 def _order(db: Session, order_id: int) -> SalesOrder:
@@ -226,7 +249,7 @@ def _detail(
     status_code: int = 200,
     toast: str | None = None,
 ) -> Response:
-    chk = svc.check_order(db, o, auth.can(perm.ORDER_CONDITIONAL))
+    chk = svc.check_order(db, o)
     ctx: dict[str, Any] = {
         "today": clock.today(),
         "page_title": o.code,
@@ -241,6 +264,13 @@ def _detail(
         "errors": errors or {},
         "can_edit": auth.can(perm.ORDER_EDIT),
         "can_confirm": auth.can(perm.ORDER_CONFIRM),
+        "can_release": auth.can(perm.ORDER_RELEASE),
+        "tags": {ln.id: svc.line_tags(o, ln) for ln in o.lines},
+        "tag_labels": TAG_LABELS,
+        "bought": {ln.id for ln in o.lines if svc.bought_product(ln)},
+        "overrun": _overrun(db, o, chk),
+        "pending_release": o.status == "confirmed"
+        and any(ln.status == "confirmed" and ln.released_at is None for ln in o.lines),
         "can_price": auth.can(DATA_PRICE),
         "open": o.status == "draft" and auth.can(perm.ORDER_EDIT),
     }
@@ -259,16 +289,22 @@ def _detail(
         }
         ctx["options"] = field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS)
     elif ctx["tab"] == "jobs":
-        ctx["jobs"] = {j.layout_id: j for j in prod.order_jobs(db, o.id)}
+        ctx["real_jobs"] = prod.order_jobs(db, o.id)
+        ctx["jobs"] = {j.layout_id: j for j in ctx["real_jobs"] if j.status != "cancelled"}
         ctx["job_rules"] = job_rules
     elif ctx["tab"] == "preorder":
         ctx["preorders"] = [(r, preorder.po_line_of(db, r)) for r in preorder.preorders(db, o.id)]
-        ctx["suggestions"] = preorder.suggest(db, o) if o.status == "draft" else []
+        ctx["suggestions"] = preorder.suggest(db, o) if preorder.open_for_preorder(o) else []
+        ctx["preorder_open"] = preorder.open_for_preorder(o)
         ctx["pre_fields"] = PREORDER_FIELDS
         ctx["options"] = field_options(db, PREORDER_FIELDS)
         ctx["leftover_labels"] = preorder.LEFTOVER
         ctx["can_preorder"] = auth.can(mat_perm.PREORDER)
         ctx["can_leftover"] = auth.can(prod_perm.COST_DECIDE)
+    elif ctx["tab"] == "check":
+        ctx["release_times"] = ", ".join(f"{t:%H:%M}" for t in release.release_times(db))
+        ctx["release_state"] = release.STATE
+        ctx["runs"] = release.order_results(db, o.id)
     elif ctx["tab"] == "history":
         ctx["logs"] = _history(db, o)
     if ctx["tab"] in ("lines", "preorder") and o.status == "draft":
@@ -432,28 +468,39 @@ def cancel_line(
 
 
 @router.post("/{order_id}/confirm")
-def confirm(
-    order_id: int,
-    db: DB,
-    overrun_reason: str | None = Form(None),
-    conditional_reason: str | None = Form(None),
-    design_due: str | None = Form(None),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
+def confirm(order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """1차 확정 (변경 검토 3.1). 디자인·목형 미확정이어도 확정한다."""
     require_perm(auth, perm.ORDER_CONFIRM)
-    try:
-        due = date.fromisoformat(design_due) if design_due else None
-    except ValueError as e:
-        raise BusinessError("컨펌 기한 날짜를 확인해 주세요.") from e
-    svc.confirm_order(
-        db,
-        _order(db, order_id),
-        overrun_reason,
-        can_conditional=auth.can(perm.ORDER_CONDITIONAL),
-        conditional_reason=conditional_reason,
-        design_due=due,
-    )
-    return flash_redirect(f"/sales/orders/{order_id}?tab=jobs", "order_confirmed")
+    svc.confirm_order(db, _order(db, order_id))
+    return flash_redirect(f"/sales/orders/{order_id}", "order_confirmed")
+
+
+@router.post("/{order_id}/lines/{line_id}/due-confirm")
+def due_confirm(
+    request: Request, order_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """납기 최종 확정 (담당 영업, 라인별). 다음 생산 확정 때 생산으로 내려간다."""
+    require_perm(auth, perm.ORDER_CONFIRM)
+    o = _order(db, order_id)
+    svc.confirm_due(db, o, _line(o, line_id))
+    return _detail(request, db, o, auth, toast="납기를 확정했어요. 다음 생산 확정 때 내려가요")
+
+
+@router.post("/{order_id}/release")
+def release_now(
+    request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """이 수주만 지금 생산 확정 (급한 건). 스케줄잡과 같은 검사를 한다."""
+    require_perm(auth, perm.ORDER_RELEASE)
+    o = _order(db, order_id)
+    r = release.run(db, order=o)
+    if r.released:
+        msg = f"생산 확정 {r.released}건"
+    elif r.failed:
+        msg = "생산 확정 미통과: 확정 검증 탭을 확인해 주세요"
+    else:
+        msg = "생산 확정할 라인이 없어요 (납기·디자인·목형 확정 대기)"
+    return _detail(request, db, o, auth, "jobs" if r.released else "check", toast=msg)
 
 
 @router.post("/{order_id}/cancel")

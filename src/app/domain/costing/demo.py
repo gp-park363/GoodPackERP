@@ -21,6 +21,7 @@ from app.domain.mes.models import LotMove
 from app.domain.production import planning
 from app.domain.production import service as prod
 from app.domain.production.models import Job, PrintPlan, WorkOrder
+from app.domain.sales import release
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder
 from app.domain.shipping import service as shipping
@@ -167,7 +168,7 @@ def seed_costing_demo(db: Session) -> list[str]:
             "quote_tier_id": box_line.quote_tier_id,
         },
     )
-    sales.confirm_order(db, order)
+    release.confirm_and_release(db, order)
     job = db.scalar(select(Job).where(Job.order_id == order.id))
     assert job is not None
     finish_job(db, job)

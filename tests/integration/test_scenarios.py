@@ -27,6 +27,7 @@ from app.domain.mes.models import LotMove, LotUsage, PieceLot
 from app.domain.production import planning
 from app.domain.production import service as prod
 from app.domain.production.models import PrintPlan, WorkOrder
+from app.domain.sales import release
 from app.domain.sales import service as sales
 from app.domain.sales.models import Design
 from app.domain.shipping import service as shipping
@@ -488,7 +489,7 @@ def test_s08_separately_made_insert(db: Session) -> None:
     assert req.allocated_qty == 500 and req.net_qty == 1500
     assert req.note == f"별도 Job {ins_job.code}"
     assert mat.available(db, insert.id) == 0  # 충당한 재고는 다른 수주가 못 쓴다
-    chk = sales.check_order(db, o)  # 다시 검증해도 자기 충당분은 재고로 본다
+    chk = sales.check_order(db, o, o.lines)  # 다시 검증해도 자기 충당분은 재고로 본다
     assert chk.stock_cover[child.id] == 500
     assert any("재고 500EA 먼저 충당" in n for jp in chk.jobs for n in jp.notes)
 
@@ -518,8 +519,40 @@ def test_s10_reorder_same_layout_and_design(db: Session) -> None:
     (j2,) = b.jobs_of(w, o2)
     assert "PP02" not in {t.task_code for t in j2.prep_tasks}  # 판배열 생략
     assert planning.wo_of(j2, planning.PLATE) is not None  # OP00 소부는 다시
-    chk = sales.check_order(db, o2)
+    chk = sales.check_order(db, o2, o2.lines)
     assert any("판배열 재사용" in n for jp in chk.jobs for n in jp.notes)
+
+
+# ---- 10-2. 라인별 생산 확정 (변경 검토 3.1·3.2): 합판 구성이 늦은 라인은 나중에 내려간다
+
+
+def test_s10b_lines_released_separately(db: Session) -> None:
+    w = b.world(db)
+    box_a = b.product(w, "10b-가", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350))
+    box_b = b.product(w, "10b-나", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350))
+    b.confirm(w, box_a, box_b)
+    lay_a = b.layout(w, [(box_a, 4)], sheet_item=w.paper, name="10b-가")
+    b.design(w, box_a)
+    b.design(w, box_b)
+    o = b.order(w, [(box_a, 1000, 100), (box_b, 1000, 100)], layout_of={box_a.id: lay_a},
+                confirm_now=False)  # fmt: skip
+    line_a, line_b = o.lines
+    assert line_b.layout_id is None
+    assert sales.confirm_order(db, o) == [line_a]  # 가는 기다릴 것이 없어 납기까지
+    assert sales.line_tags(o, line_b) == ["due", "die"]
+
+    r = release.run(db, order=o)
+    assert (r.released, r.waiting) == (1, 1)
+    (j1,) = b.jobs_of(w, o)
+    assert line_a.released_at and line_b.released_at is None
+
+    lay_b = b.layout(w, [(box_b, 4)], sheet_item=w.paper, name="10b-나")  # 목형실 확정
+    sales.update_order_line(db, o, line_b, {"layout_id": lay_b.id})  # 생산 확정 전이라 고친다
+    assert sales.line_tags(o, line_b) == ["due"]
+    sales.confirm_due(db, o, line_b)
+    assert release.run(db).released == 1
+    j1b, j2 = b.jobs_of(w, o)
+    assert j1b is j1 and j2.layout_id == lay_b.id and j1.code != j2.code
 
 
 # ---- 14. 소부 외주(출력소) + 사내 인쇄

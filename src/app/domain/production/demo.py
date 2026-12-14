@@ -1,4 +1,4 @@
-"""M3 데모 데이터: 수주 확정 → Job·MRP·발주서 → 발주 (공급사 회신 대기).
+"""M3 데모 데이터: 수주 1차 확정 → 생산 확정 → Job·MRP·발주서 → 발주 (공급사 회신 대기).
 
 M2 데모(sales.demo) 다음에 넣는다. Job이 하나라도 있으면 아무것도 하지 않는다.
 포털에서 회신을 시험하려면 한국제지(V0004) 소속 사용자를 만든다:
@@ -16,6 +16,7 @@ from app.domain.material import service as material
 from app.domain.material.models import PurchaseOrder
 from app.domain.production import service as prod
 from app.domain.production.models import Job
+from app.domain.sales import release
 from app.domain.sales import service as sales
 from app.domain.sales.models import Design, SalesOrder
 
@@ -33,18 +34,18 @@ def seed_production_demo(db: Session) -> list[str]:
         if insert.status == "sent":
             sales.reply_proof(db, insert, "confirmed", replied_by="김담당")
             log.append(f"디자인 {insert.code} 컨펌")
-        sales.confirm_order(db, order)
-        log.append(f"수주 {order.code} 확정")
-    # M3 전에 확정한 수주는 Job이 없다 → 확정 때와 같은 절차로 만든다
+        sales.confirm_order(db, order)  # 1차 확정 (디자인·목형이 확정돼 있어 납기까지)
+        log.append(f"수주 {order.code} 1차 확정")
+    # 생산 확정 (스케줄잡과 같은 절차)
     for o in db.scalars(select(SalesOrder).where(SalesOrder.status == "confirmed")).unique():
         if prod.order_jobs(db, o.id):
             continue
-        chk = sales.check_order(db, o)
-        if chk.errors or not chk.jobs:
-            log.append(f"수주 {o.code}: Job을 만들 수 없어요 ({'; '.join(chk.errors[:1])})")
+        r = release.run(db, order=o)
+        if not r.released:
+            why = next((e["reasons"] for e in r.results if e["reasons"]), [])
+            log.append(f"수주 {o.code}: 생산 확정하지 못했어요 ({'; '.join(why[:1])})")
             continue
-        prod.create_jobs(db, o, chk)
-        log.append(f"수주 {o.code} → Job {len(chk.jobs)}개 (M3 이전 확정분)")
+        log.append(f"수주 {o.code} 생산 확정 → Job {len(prod.order_jobs(db, o.id))}개")
     for job in db.scalars(select(Job)).unique():
         log.append(f"Job {job.code}: 투입 {job.input_sheets}매, 준비 작업 {len(job.prep_tasks)}건")
     for po in db.scalars(select(PurchaseOrder).where(PurchaseOrder.status == "draft")).unique():

@@ -1,6 +1,6 @@
 """Job 생성·준비 작업 (설계서 7.3 끝·7.4·10.1, 13.3 ⑥).
 
-수주 확정 → (sales.confirm_order가 ORDER_CONFIRMED_HOOKS 호출) → create_jobs:
+생산 확정 → (sales.release가 ORDER_RELEASED_HOOKS 호출) → create_jobs:
     Job·Job 상세·확정 라우팅·준비 작업 생성 → MRP 소요량·발주서 초안 → 편성 가능일 계산.
 이 모듈을 import하면 훅이 등록된다 (app.core.models가 import한다).
 """
@@ -26,7 +26,10 @@ from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder, SalesOrderLine
 
 
-def create_jobs(db: Session, order: SalesOrder, chk: sales.OrderCheck) -> list[Job]:
+def create_jobs(
+    db: Session, order: SalesOrder, chk: sales.OrderCheck, final: bool = True
+) -> list[Job]:
+    """생산 확정한 라인(chk.lines)의 Job. final = 수주의 남은 생산 라인이 모두 확정됨."""
     jobs: list[Job] = []
     for jp in chk.jobs:
         dues = [it.line.due_date for it in jp.items if it.line.due_date]
@@ -101,8 +104,9 @@ def create_jobs(db: Session, order: SalesOrder, chk: sales.OrderCheck) -> list[J
             summary=f"{job.code} 투입 {job.input_sheets}매, 준비 작업 {len(job.prep_tasks)}건",
         )
         jobs.append(job)
-    covered, msgs = preorder.reconcile(db, order, jobs)  # 선발주 맞춰 보기 (v1.4 3.10)
-    material.plan_materials(db, order, jobs, covered)
+    # 선발주 맞춰 보기 (v1.4 3.10): 생산 확정 때. 남은 라인이 있으면 안 맞는 선발주는 남겨 둔다
+    covered, msgs = preorder.reconcile(db, order, jobs, final=final)
+    material.plan_materials(db, order, jobs, covered, lines=chk.lines)
     if msgs:
         _notify_buyers(db, order, msgs)
     for job in jobs:
@@ -319,8 +323,8 @@ if material.component_stock not in sales.COMPONENT_STOCK_CHECKS:
     sales.COMPONENT_STOCK_CHECKS.append(material.component_stock)
 if layout_reused not in sales.PREP_REUSE_CHECKS:
     sales.PREP_REUSE_CHECKS.append(layout_reused)
-if create_jobs not in sales.ORDER_CONFIRMED_HOOKS:
-    sales.ORDER_CONFIRMED_HOOKS.append(create_jobs)  # type: ignore[arg-type]
+if create_jobs not in sales.ORDER_RELEASED_HOOKS:
+    sales.ORDER_RELEASED_HOOKS.append(create_jobs)
 if job_flags not in sales.ORDER_FLAG_CHECKS:
     sales.ORDER_FLAG_CHECKS.append(job_flags)
 if planning.plate_started_lines not in sales.PLATE_STARTED_CHECKS:

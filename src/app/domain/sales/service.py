@@ -3,10 +3,11 @@
 - 견적: 품목·합판 구성에서 산출 입력을 채우고, 수량 구간별로 calc.quote.estimate를 돌려 저장한다.
 - 디자인(PP01): 접수 → 작업 중 → 시안 발송 → 수정 요청 → 컨펌 완료 → 확정.
   컨펌은 일시·컨펌자·시안 파일로 고정한다.
-- 수주: 견적 원클릭 전환, 구성품 속지 자동 추가, 확정 검증 7가지(7.3), 합판 탭(Job 예상).
-  Job·준비 작업 저장은 M3가 ORDER_CONFIRMED_HOOKS로 이어 받는다.
+- 수주: 견적 원클릭 전환, 구성품 속지 자동 추가, 1차 확정 → 라인별 납기 최종 확정
+  (변경 검토 3.1). 생산 확정 검증(7.3)과 합판 탭(Job 예상)은 check_order.
+  생산 확정(스케줄잡, release.py)이 Job·준비 작업 저장을 ORDER_RELEASED_HOOKS로 넘긴다.
 
-미결 값(마진율·수량 구간·초과 생산 기준·청구 방식 …)은 core.setting에서 읽는다.
+미결 값(마진율·수량 구간·청구 방식 …)은 core.setting에서 읽는다.
 """
 
 from collections.abc import Callable
@@ -22,7 +23,7 @@ from app.calc import job as job_calc
 from app.calc import layout as layout_calc
 from app.calc import loss as loss_calc
 from app.calc import quote as quote_calc
-from app.core import audit, clock, numbering, setting
+from app.core import audit, clock, notify, numbering, setting
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
@@ -1043,6 +1044,7 @@ def hold_lines_for_design_change(db: Session, item_id: int, new: Design) -> list
     why = f"디자인 변경 {new.code}"
     for ln in swap:
         ln.design = new  # 관계로 바꿔야 같은 세션의 ln.design도 새 버전
+    reset_due(db, [ln for ln in swap if ln.released_at is None], why)
     if swap:
         db.flush()
         for hook in DESIGN_SWAP_HOOKS:  # 생산: Job 디자인 버전 교체, 판배열 재작업
@@ -1071,16 +1073,23 @@ def _release_holds(db: Session, d: Design) -> None:
         ln.hold_reason = None
     for hook in LINE_HOLD_HOOKS:
         hook(db, released, False)
-    for ln in db.scalars(
-        select(SalesOrderLine)
-        .join(SalesOrder)
-        .where(
-            SalesOrderLine.item_id == d.item_id,
-            SalesOrderLine.design_id.is_(None),
-            SalesOrder.status == "draft",
+    attached = list(
+        db.scalars(
+            select(SalesOrderLine)
+            .join(SalesOrder)
+            .where(
+                SalesOrderLine.item_id == d.item_id,
+                SalesOrderLine.design_id.is_(None),
+                SalesOrderLine.released_at.is_(None),
+                SalesOrderLine.status != "cancelled",
+                SalesOrder.status.in_(("draft", "confirmed")),
+            )
         )
-    ):
-        ln.design_id = d.id
+    )
+    for ln in attached:
+        ln.design = d
+    db.flush()
+    notify_due_ready(db, item_id=d.item_id)  # 디자인·목형이 다 되면 담당 영업에 알림 (3.1)
 
 
 def confirm_deadline(d: Design, lead_days: int) -> date | None:
@@ -1220,17 +1229,20 @@ ORDER_LINE_EDITABLE = ("qty", "unit_price", "due_date", "layout_id", "design_id"
 def update_order_line(
     db: Session, o: SalesOrder, line: SalesOrderLine, values: dict[str, Any]
 ) -> list[str]:
-    """라인 수정. 확정 뒤 수량 변경이면 경고를 돌려준다 (7.8: Job 투입 시트 재계산)."""
+    """라인 수정. 1차 확정 뒤에도 생산 확정 전이면 합판 구성·디자인·납기를 고친다 (3.1).
+    납기 확정 뒤 이 칸이 바뀌면 납기 확정을 되돌린다. 생산 확정 뒤에는 수량만, 경고와 함께
+    (7.8: Job 투입 시트 재계산)."""
     if o.status == "cancelled" or line.status == "cancelled":
         raise BusinessError("취소된 수주·라인은 고칠 수 없어요.")
     warnings: list[str] = []
-    if o.status == "confirmed":
-        changed = {k for k in values if k != "qty" and values[k] != getattr(line, k)}
-        if changed:
-            raise BusinessError(
-                "확정된 수주는 수량만 바꿀 수 있어요.",
-                "다른 변경은 라인을 취소하고 다시 넣어 주세요.",
-            )
+    changed = {
+        k for k in values if values[k] is not None and k != "qty" and values[k] != getattr(line, k)
+    }
+    if o.status == "confirmed" and line.released_at is not None and changed:
+        raise BusinessError(
+            "생산 확정한 라인은 수량만 바꿀 수 있어요.",
+            "다른 변경은 라인을 취소하고 다시 넣어 주세요.",
+        )
     if values.get("design_id"):
         d = _get(db, Design, values["design_id"], "디자인")
         if d.item_id != line.item_id:
@@ -1244,11 +1256,16 @@ def update_order_line(
     if line.qty <= 0:
         raise BusinessError("수량은 0보다 커야 해요.")
     line.amount = (line.unit_price * line.qty).quantize(Decimal(1))
+    if changed & {"layout_id", "design_id", "due_date"} and o.status == "confirmed":
+        db.flush()
+        db.refresh(line)  # 바뀐 layout·design 관계를 다시 읽는다
+        if reset_due(db, [line], "라인 변경"):
+            warnings.append(f"{line.item.code} 납기 확정을 되돌렸어요. 다시 확정해 주세요.")
     if line.qty != old_qty:
         for ch in _children(o, line):
             bom_qty = ch.qty / old_qty if old_qty else Decimal(0)
             ch.qty = line.qty * bom_qty
-        if o.status == "confirmed":
+        if o.status == "confirmed" and line.released_at is not None:
             warnings.append(
                 f"{line.item.code} 수량 {old_qty:g} → {line.qty:g}: Job 투입 시트를 다시 계산해요. "
                 "이미 발주했거나 작업에 들어갔다면 구매·생산 담당자에게 알려 주세요."
@@ -1349,13 +1366,12 @@ class JobPlan:
 class OrderCheck:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
-    overrun: list[str] = field(default_factory=list)  # 초과 생산 경고 (사유 필요)
+    overrun: list[str] = field(default_factory=list)  # "n% 초과" 표시만 (영업부 소관, 3.3)
     jobs: list[JobPlan] = field(default_factory=list)
     buy_lines: list[SalesOrderLine] = field(default_factory=list)  # 구매로 조달하는 속지
     # 별도 생산 속지 중 재고로 충당하는 수량 (14.2 ①). 다 채우면 Job을 만들지 않는다
     stock_cover: dict[int, Decimal] = field(default_factory=dict)
-    # 디자인 컨펌 전 라인 (조건부 확정 권한자에게는 경고, v1.4 3.6)
-    design_pending: list[str] = field(default_factory=list)
+    lines: list[SalesOrderLine] = field(default_factory=list)  # 검사한 라인 (생산 확정 대상)
 
     @property
     def ok(self) -> bool:
@@ -1392,11 +1408,6 @@ def _uses_foil(db: Session, item_id: int) -> bool:
     )
 
 
-def conditional_allowed(db: Session, can_conditional: bool) -> bool:
-    """조건부 확정 = 설정에서 허용 + 권한(sales.order.conditional)이 있는 사람 (v1.4 3.6)."""
-    return can_conditional and bool(setting.get(db, setting.CONDITIONAL_CONFIRM))
-
-
 def design_ready(ln: SalesOrderLine) -> bool:
     """인쇄 품목이면 컨펌된 디자인 버전이 있어야 한다. 인쇄 없는 품목은 늘 준비됨."""
     return not is_printed(ln.item) or (
@@ -1404,15 +1415,19 @@ def design_ready(ln: SalesOrderLine) -> bool:
     )
 
 
-def check_order(db: Session, o: SalesOrder, can_conditional: bool = False) -> OrderCheck:
-    """수주 확정 검증 7가지 + 준비 작업 생성 조건 (7.3).
-    화면의 '확정 검증'·'합판' 탭이 이 결과를 쓴다.
-    ⑦ 디자인 컨펌 전이면 조건부 확정 권한자에게는 경고(design_pending), 아니면 오류."""
+def check_order(
+    db: Session, o: SalesOrder, lines: list[SalesOrderLine] | None = None
+) -> OrderCheck:
+    """생산 확정 검증 (7.3) + 준비 작업 생성 조건. lines를 주지 않으면 생산 확정 전 라인 전부.
+    화면의 '확정 검증'·'합판' 탭과 생산 확정(스케줄잡)이 이 결과를 쓴다.
+    구매해서 파는 완제품은 생산 확정 대상이 아니다 (변경 검토 3.2)."""
     chk = OrderCheck()
-    conditional = conditional_allowed(db, can_conditional)
-    lines = _active(o)
+    if lines is None:
+        lines = [ln for ln in _active(o) if ln.released_at is None]
+    lines = [ln for ln in lines if not bought_product(ln)]
+    chk.lines = list(lines)
     if not lines:
-        chk.errors.append("수주 품목이 없어요.")
+        chk.errors.append("생산 확정할 품목이 없어요.")
         return chk
     groups: dict[int, list[SalesOrderLine]] = {}
     for ln in lines:
@@ -1436,11 +1451,10 @@ def check_order(db: Session, o: SalesOrder, can_conditional: bool = False) -> Or
                     f"{item.code} 디자인 버전이 없어요. 디자인 의뢰·컨펌 뒤 확정할 수 있어요."
                 )
             elif ln.design.status not in rules.DESIGN_USABLE:
-                msg = (
+                chk.errors.append(
                     f"{item.code} 디자인 {ln.design.code}이(가) 컨펌 완료가 아니에요 "
                     f"({rules.DESIGN_STATUS[ln.design.status]})."
                 )
-                (chk.design_pending if conditional else chk.errors).append(msg)
         if ln.on_hold:
             chk.errors.append(f"{item.code} 보류 중: {ln.hold_reason}")
         if ln.layout_id is None:
@@ -1449,7 +1463,6 @@ def check_order(db: Session, o: SalesOrder, can_conditional: bool = False) -> Or
         groups.setdefault(ln.layout_id, []).append(ln)
 
     spare = setting.get(db, setting.DEFAULT_SPARE_SHEETS)
-    warn_ratio = setting.get(db, setting.OVERRUN_WARN_RATIO)
     for no, (layout_id, glines) in enumerate(groups.items(), start=1):
         lay = db.get(Layout, layout_id)
         assert lay is not None
@@ -1508,12 +1521,12 @@ def check_order(db: Session, o: SalesOrder, can_conditional: bool = False) -> Or
                     f"{ln.item.code} 재고 {chk.stock_cover[ln.id]:,.0f}EA 먼저 충당, "
                     f"남은 {ln.qty - chk.stock_cover[ln.id]:,.0f}EA 생산 (14.2)"
                 )
-        # ⑤ 초과 생산률
+        # ⑤ 초과 생산: 경고·사유 없이 표시만 (영업부 소관, 변경 검토 3.3)
         for it in items:
-            if it.plan.overrun_ratio > warn_ratio:
+            if it.plan.overrun_qty > 0:
                 chk.overrun.append(
-                    f"{it.line.item.code} 초과 생산 {it.plan.overrun_qty:,}EA "
-                    f"({it.plan.overrun_ratio * 100:.1f}% > 기준 {warn_ratio * 100:g}%)"
+                    f"{it.line.item.code} {overrun_label(it.plan.overrun_ratio)} "
+                    f"({it.plan.overrun_qty:,}EA)"
                 )
         # ⑥ 세트 조 비율 = 구성품 개수 비율
         for ln in valid:
@@ -1559,8 +1572,9 @@ PLATE_STARTED_CHECKS: list[Callable[[Session, list[SalesOrderLine]], set[int]]] 
 DESIGN_SWAP_HOOKS: list[Callable[[Session, list[SalesOrderLine], str], None]] = []
 # M3가 등록: 같은 합판 구성·디자인 버전으로 판배열(PP02)을 끝낸 Job이 있으면 그 Job 번호 (재주문)
 PREP_REUSE_CHECKS: list[Callable[[Session, Layout, list[SalesOrderLine]], str | None]] = []
-# M3(Job·MRP)가 여기에 등록해 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥).
-ORDER_CONFIRMED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck], None]] = []
+# M3(Job·MRP)가 여기에 등록해 생산 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥, 3.2).
+# final = 이번에 수주의 남은 생산 라인이 모두 확정됨 (선발주 맞춰 보기를 끝낼 때)
+ORDER_RELEASED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck, bool], object]] = []
 # 다른 모듈이 목록 표시 플래그를 더한다 (예: Job 예상 완료일 > 납기 → 'risk').
 ORDER_FLAG_CHECKS: list[Callable[[Session, SalesOrder], list[str]]] = []
 # 생산이 등록: 확정 뒤 판 종류 변경 → 소부 시작 여부 검사, 작업지시 세부 공정·판재 소요 변경
@@ -1569,67 +1583,200 @@ PLATE_TYPE_HOOKS: list[Callable[[Session, SalesOrder, list[SalesOrderLine], str]
 LINE_CANCEL_HOOKS: list[Callable[[Session, list[SalesOrderLine], str | None], list[str]]] = []
 
 
-def confirm_order(
-    db: Session,
-    o: SalesOrder,
-    overrun_reason: str | None = None,
-    *,
-    can_conditional: bool = False,
-    conditional_reason: str | None = None,
-    design_due: date | None = None,
-) -> OrderCheck:
-    """수주 확정. 디자인 컨펌 전 라인이 있으면 조건부 확정: 권한자가 사유와 컨펌 기한을 넣는다
-    (v1.4 3.6, 7장 1). 디자인 관문은 판배열·소부 시작·외주 인쇄 발주로 옮겨 간다."""
+def overrun_label(ratio: Decimal) -> str:
+    return f"{ratio * 100:.0f}% 초과"
+
+
+def bought_product(ln: SalesOrderLine) -> bool:
+    """구매해서 파는 완제품 (조달 = 구매): 합판·생산 확정 없이 영업이 구매 발주한다."""
+    return ln.demand_kind == "order" and ln.item.category == "F" and ln.item.procurement == "buy"
+
+
+def _top(o: SalesOrder, ln: SalesOrderLine) -> SalesOrderLine:
+    """구성품 라인은 상위 라인의 납기 확정을 따른다."""
+    if ln.parent_line_id is None:
+        return ln
+    return next((p for p in o.lines if p.id == ln.parent_line_id), ln)
+
+
+def _needs_die(ln: SalesOrderLine) -> bool:
+    return not bought_product(ln) and not (ln.demand_kind == "bom" and ln.supply == "buy")
+
+
+def _needs_design(ln: SalesOrderLine) -> bool:
+    return is_printed(ln.item) and not (ln.demand_kind == "bom" and ln.supply == "buy")
+
+
+def line_waiting(ln: SalesOrderLine) -> list[str]:
+    """납기 최종 확정을 막는 것: 'design'(디자인 미확정) / 'die'(목형 미확정) (변경 검토 3.1).
+    목형 미확정 = 합판 구성이 없거나 목형실(디자인부) 확정 전."""
+    out: list[str] = []
+    if _needs_design(ln) and not design_ready(ln):
+        out.append("design")
+    if _needs_die(ln) and (ln.layout is None or ln.layout.status != "confirmed"):
+        out.append("die")
+    return out
+
+
+def line_tags(o: SalesOrder, ln: SalesOrderLine) -> list[str]:
+    """수주 라인 태그 (저장하지 않고 계산): 'due'(미확정 납기), 'design', 'die', 'released'.
+    등록 상태 수주에는 붙이지 않는다."""
+    if o.status != "confirmed" or ln.status == "cancelled":
+        return []
+    if ln.released_at is not None:
+        return ["released"]
+    tags = line_waiting(ln)
+    if _top(o, ln).due_confirmed_at is None and not bought_product(ln):
+        tags.insert(0, "due")
+    return tags
+
+
+def _unit_lines(o: SalesOrder, ln: SalesOrderLine) -> list[SalesOrderLine]:
+    """납기를 함께 확정하는 라인: 이 라인과 그 구성품."""
+    return [ln] + [c for c in _active(o) if c.parent_line_id == ln.id]
+
+
+def confirm_order(db: Session, o: SalesOrder) -> list[SalesOrderLine]:
+    """수주 1차 확정 (변경 검토 3.1). Job은 만들지 않는다 (생산 확정 = 스케줄잡).
+    디자인 미확정·목형 미확정이어도 확정한다 (조건부 확정 없앰, 6장 Q4).
+    기다릴 것이 없는 라인(재주문 등)은 납기까지 확정한다. 납기까지 확정한 라인을 돌려준다."""
     if o.status != "draft":
         raise BusinessError("등록 상태 수주만 확정할 수 있어요.")
-    chk = check_order(db, o, can_conditional)
-    if chk.errors:
-        raise BusinessError(
-            f"확정할 수 없어요: {chk.errors[0]}"
-            + (f" 외 {len(chk.errors) - 1}건" if len(chk.errors) > 1 else ""),
-            "'확정 검증' 탭에서 전체 목록을 확인해 주세요.",
-        )
-    if chk.overrun and not (overrun_reason or "").strip():
-        raise BusinessError(
-            "초과 생산이 기준을 넘어요. 사유를 넣어 주세요.", "; ".join(chk.overrun)
-        )
-    if chk.design_pending:
-        if not (conditional_reason or "").strip() or design_due is None:
-            raise BusinessError(
-                "디자인 컨펌 전이에요. 조건부 확정 사유와 컨펌 기한을 넣어 주세요.",
-                "; ".join(chk.design_pending),
-            )
-        if design_due < clock.today():
-            raise BusinessError("컨펌 기한은 오늘 이후로 넣어 주세요.")
+    lines = _active(o)
+    if not lines:
+        raise BusinessError("수주 품목이 없어요.")
     o.status = "confirmed"
     o.confirmed_at = clock.now()
     o.confirmed_by = current_actor().user_id
-    o.overrun_reason = overrun_reason if chk.overrun else None
-    if chk.design_pending:
-        o.conditional_reason = (conditional_reason or "").strip()
-        o.design_due = design_due
-    else:
-        o.conditional_reason, o.design_due = None, None
-    for ln in _active(o):
+    for ln in lines:
         ln.status = "confirmed"
         ln.item.last_order_date = o.order_date
-    for hook in ORDER_CONFIRMED_HOOKS:
-        hook(db, o, chk)
+    auto: list[SalesOrderLine] = []
+    for ln in lines:
+        if ln.parent_line_id is not None or bought_product(ln):
+            continue
+        unit = _unit_lines(o, ln)
+        if (ln.due_date or o.due_date) and not any(line_waiting(x) for x in unit):
+            _set_due(unit)
+            auto.append(ln)
     audit.record(
         db,
         "confirm",
         "sales_order",
         o.id,
-        summary=f"{o.code} Job {len(chk.jobs)}개 예정"
-        + (f", 초과 사유: {overrun_reason}" if chk.overrun else "")
-        + (
-            f", 조건부 확정 (디자인 미확정 {len(chk.design_pending)}건, "
-            f"컨펌 기한 {design_due}): {o.conditional_reason}"
-            if chk.design_pending
-            else ""
-        ),
+        summary=f"{o.code} 1차 확정"
+        + (f", 납기까지 확정 {len(auto)}건" if auto else "")
+        + f", 납기 미확정 {len([ln for ln in lines if 'due' in line_tags(o, ln)])}건",
     )
-    return chk
+    return auto
+
+
+def _set_due(lines: list[SalesOrderLine]) -> None:
+    now, me = clock.now(), current_actor().user_id
+    for x in lines:
+        x.due_confirmed_at, x.due_confirmed_by = now, me
+        x.release_block = None
+
+
+def confirm_due(db: Session, o: SalesOrder, ln: SalesOrderLine) -> None:
+    """납기 최종 확정 (담당 영업, 라인별). 디자인·목형이 확정돼 있어야 한다 (변경 검토 3.1)."""
+    if o.status != "confirmed":
+        raise BusinessError("1차 확정한 수주에서 납기를 확정해요.")
+    if ln.parent_line_id is not None:
+        raise BusinessError("구성품은 상위 품목과 함께 납기를 확정해요.")
+    if ln.status == "cancelled" or ln.released_at is not None:
+        raise BusinessError("생산 확정 전 라인만 납기를 확정해요.")
+    if bought_product(ln):
+        raise BusinessError("구매 품목은 납기 확정·생산 확정 대상이 아니에요.")
+    if not (ln.due_date or o.due_date):
+        raise BusinessError("납기를 먼저 넣어 주세요.")
+    unit = _unit_lines(o, ln)
+    waiting = sorted({w for x in unit for w in line_waiting(x)})
+    if waiting:
+        labels = {"design": "디자인", "die": "목형(합판 구성)"}
+        raise BusinessError(
+            f"{' · '.join(labels[w] for w in waiting)} 확정 전이라 납기를 확정할 수 없어요.",
+            "디자인 컨펌과 목형실 합판 확정이 끝나면 다시 해 주세요.",
+        )
+    _set_due(unit)
+    audit.record(
+        db,
+        "due_confirm",
+        "sales_order",
+        o.id,
+        summary=f"{o.code} {ln.item.code} 납기 {ln.due_date or o.due_date} 최종 확정",
+    )
+
+
+def reset_due(db: Session, lines: list[SalesOrderLine], why: str) -> list[SalesOrderLine]:
+    """생산 확정 전에 디자인·목형이 바뀌면 납기 확정을 되돌린다 (변경 검토 3.1)."""
+    out = []
+    for ln in lines:
+        if ln.released_at is not None:
+            continue
+        o = db.get(SalesOrder, ln.order_id)
+        assert o is not None
+        top = _top(o, ln)
+        for x in _unit_lines(o, top):
+            if x.due_confirmed_at is not None:
+                x.due_confirmed_at = x.due_confirmed_by = None
+                x.due_ready_notified_at = None
+                out.append(x)
+    for o_id in {ln.order_id for ln in out}:
+        codes = ", ".join(x.item.code for x in out if x.order_id == o_id)
+        audit.record(
+            db, "due_reset", "sales_order", o_id, summary=f"납기 확정 해제 ({why}): {codes}"
+        )
+    return out
+
+
+def notify_due_ready(
+    db: Session, *, item_id: int | None = None, layout_id: int | None = None
+) -> int:
+    """디자인·목형이 모두 확정되고 납기 확정 전인 라인 → 담당 영업(1차 확정자)에 한 번 알린다."""
+    q = (
+        select(SalesOrderLine)
+        .join(SalesOrder)
+        .where(
+            SalesOrder.status == "confirmed",
+            SalesOrderLine.status == "confirmed",
+            SalesOrderLine.parent_line_id.is_(None),
+            SalesOrderLine.released_at.is_(None),
+            SalesOrderLine.due_confirmed_at.is_(None),
+            SalesOrderLine.due_ready_notified_at.is_(None),
+        )
+    )
+    # 구성품 라인으로 걸려도 상위 라인을 본다 (같은 수주의 그 품목·합판 구성 라인이 있는 수주)
+    touched = select(SalesOrderLine.order_id)
+    if item_id is not None:
+        touched = touched.where(SalesOrderLine.item_id == item_id)
+    if layout_id is not None:
+        touched = touched.where(SalesOrderLine.layout_id == layout_id)
+    if item_id is not None or layout_id is not None:
+        q = q.where(SalesOrderLine.order_id.in_(touched))
+    n = 0
+    for ln in db.scalars(q):
+        o = db.get(SalesOrder, ln.order_id)
+        assert o is not None
+        if bought_product(ln) or any(line_waiting(x) for x in _unit_lines(o, ln)):
+            continue
+        ln.due_ready_notified_at = clock.now()
+        if o.confirmed_by:
+            notify.notify(
+                db,
+                "order.due_ready",
+                f"납기 최종 확정 필요: {o.code} {ln.item.code}",
+                body=(
+                    "디자인·목형이 모두 확정됐어요. "
+                    "납기를 확정하면 다음 생산 확정 때 생산으로 내려가요."
+                ),
+                link=f"/sales/orders/{o.id}",
+                entity="sales_order",
+                entity_id=o.id,
+                user_ids=[o.confirmed_by],
+            )
+        n += 1
+    return n
 
 
 def cancel_order(db: Session, o: SalesOrder, reason: str | None = None) -> list[str]:
@@ -1664,6 +1811,11 @@ def order_flags(db: Session, o: SalesOrder, today: date | None = None) -> list[s
     lines = _active(o)
     if any(not design_ready(ln) for ln in lines if ln.supply != "buy"):
         out.append("design")
+    tags = {t for ln in lines for t in line_tags(o, ln)}
+    if "die" in tags:
+        out.append("die")
+    if "due" in tags:
+        out.append("due")
     if any(ln.on_hold for ln in lines):
         out.append("hold")
     for check in ORDER_FLAG_CHECKS:  # M3: 확약 입고일로 본 납기 위험 (14.4)
@@ -1721,3 +1873,11 @@ def todo(db: Session, limit: int = 50) -> SalesTodo:
             db.scalars(select(SalesOrderLine).where(SalesOrderLine.on_hold.is_(True)).limit(limit))
         ),
     )
+
+
+def _layout_confirmed(db: Session, lay: Layout) -> None:
+    notify_due_ready(db, layout_id=lay.id)
+
+
+if _layout_confirmed not in md.LAYOUT_CONFIRMED_HOOKS:
+    md.LAYOUT_CONFIRMED_HOOKS.append(_layout_confirmed)

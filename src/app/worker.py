@@ -39,3 +39,17 @@ def design_due(timestamp: int) -> int:
 
     with SessionLocal.begin() as db:
         return planning.notify_design_due(db)
+
+
+@app.periodic(cron="*/5 * * * *")
+@app.task(name="sales.release", queueing_lock="sales.release")
+def production_release(timestamp: int) -> int:
+    """5분마다: 생산 확정 시각(plan.release_times, 기본 11:00·15:00)이 지났고 그 시각 실행이
+    없으면 생산 확정을 돌린다 (변경 검토 3.2). 생산 확정한 건수를 돌려준다."""
+    import app.core.models  # noqa: F401  훅·모델 등록
+    from app.core.db import SessionLocal
+    from app.domain.sales import release
+
+    with SessionLocal.begin() as db:
+        r = release.run_scheduled(db)
+        return r.released if r else 0

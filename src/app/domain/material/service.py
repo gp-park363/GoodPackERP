@@ -278,10 +278,13 @@ def plan_materials(
     order: SalesOrder,
     jobs: Sequence[Job],
     covered: Mapping[tuple[int, int], Decimal] | None = None,
+    lines: Sequence[SalesOrderLine] | None = None,
 ) -> list[Requirement]:
-    """수주 확정 시 소요량 계산 → 재고 충당 → 공급사별 발주서 초안.
-    covered: 선발주로 이미 채운 (Job, 품목) 수량 (v1.4 3.10). 모자란 만큼만 새로 잡는다."""
+    """생산 확정 시 소요량 계산 → 재고 충당 → 공급사별 발주서 초안.
+    covered: 선발주로 이미 채운 (Job, 품목) 수량 (v1.4 3.10). 모자란 만큼만 새로 잡는다.
+    lines: 이번에 생산 확정한 라인 (없으면 수주 전체). 구성품 속지는 이 안에서만 잡는다."""
     covered = covered or {}
+    scope = list(lines) if lines is not None else list(order.lines)
 
     def _need_date(due: date | None) -> date | None:
         return need_date(db, due)
@@ -317,7 +320,7 @@ def plan_materials(
             reqs.append(_req(db, order, job, item, kind, qty, need))
     # 구성품(속지): 같은 판은 Job이 만든다. 구매·별도 생산만 여기서 (14.2 ①→③)
     due = min((j.due_date for j in jobs if j.due_date), default=order.due_date)
-    for ln in order.lines:
+    for ln in scope:
         if ln.demand_kind != "bom" or ln.status == "cancelled" or ln.supply == "same_sheet":
             continue
         if ln.supply == "make":

@@ -19,6 +19,7 @@ from app.domain.material import preorder
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, Requirement, StockLot
 from app.domain.production.models import Job
+from app.domain.sales import release
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import Design, SalesOrder
@@ -55,7 +56,7 @@ def _confirm(db: Session, o: SalesOrder) -> Job:
     d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
     sales.reply_proof(db, d, "confirmed", replied_by="김담당")
-    sales.confirm_order(db, o)
+    release.confirm_and_release(db, o)  # 1차 확정 → 납기 → 생산 확정 (맞춰 보기)
     job = db.scalar(select(Job).where(Job.order_id == o.id))
     assert job is not None
     return job
@@ -200,7 +201,7 @@ def test_cancel_and_create_guards(demo: Session) -> None:
     with pytest.raises(BusinessError, match="이미 보낸 발주"):
         preorder.cancel(demo, req)
     _confirm(demo, o)
-    with pytest.raises(BusinessError, match="등록 상태"):
+    with pytest.raises(BusinessError, match="생산 확정 전"):
         preorder.create(demo, o, _item(demo, PAPER).id, D(10))
 
 

@@ -315,6 +315,8 @@ class DesignRequestItem(IdMixin, AuditMixin, Base):
 
 
 class SalesOrder(IdMixin, AuditMixin, VersionMixin, Base):
+    """수주. 확정 = 1차 확정 (변경 검토 3.1): Job은 라인별 생산 확정(스케줄잡)에서 생긴다."""
+
     __tablename__ = "sales_order"
     __table_args__ = (
         CheckConstraint("status IN ('draft','confirmed','cancelled')", name="status"),
@@ -329,10 +331,6 @@ class SalesOrder(IdMixin, AuditMixin, VersionMixin, Base):
     customer_po: Mapped[str | None] = mapped_column(Text)  # 고객 발주 번호
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
-    overrun_reason: Mapped[str | None] = mapped_column(Text)  # 초과 생산 경고 무시 사유
-    # 조건부 확정 (v1.4 3.6): 디자인 컨펌 전 확정한 사유와 컨펌 기한. 관문은 소부·외주 인쇄 발주
-    conditional_reason: Mapped[str | None] = mapped_column(Text)
-    design_due: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
 
     customer: Mapped[Customer] = relationship(lazy="joined")
@@ -345,7 +343,10 @@ class SalesOrder(IdMixin, AuditMixin, VersionMixin, Base):
 
 
 class SalesOrderLine(IdMixin, AuditMixin, Base):
-    """수주 라인 (7.2). 구성품 속지는 parent_line_id로 상위 라인에 붙는다 (13.3 ⑤)."""
+    """수주 라인 (7.2). 구성품 속지는 parent_line_id로 상위 라인에 붙는다 (13.3 ⑤).
+
+    1차 확정 → 납기 최종 확정(due_confirmed_at, 담당 영업) → 생산 확정(released_at, 스케줄잡)
+    (변경 검토 3.1·3.2). 구성품 라인은 상위 라인의 납기 확정을 따른다."""
 
     __tablename__ = "sales_order_line"
     __table_args__ = (
@@ -378,10 +379,36 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     on_hold: Mapped[bool] = mapped_column(Boolean, default=False)  # 수주 후 디자인 변경 (7.8)
     hold_reason: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+    due_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    due_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    # "납기 최종 확정 필요" 알림을 보낸 때 (디자인·목형이 모두 확정된 뒤 한 번)
+    due_ready_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    release_run_id: Mapped[int | None] = mapped_column(ForeignKey("release_run.id"))
+    # 생산 확정 미통과로 마지막에 알린 이유 (같은 이유면 다시 알리지 않는다, 6장 Q8)
+    release_block: Mapped[str | None] = mapped_column(Text)
 
     item: Mapped[Item] = relationship(lazy="joined")
     layout: Mapped[Layout | None] = relationship(lazy="joined")
     design: Mapped[Design | None] = relationship(lazy="joined")
+
+
+class ReleaseRun(IdMixin, AuditMixin, Base):
+    """생산 확정 실행 기록 (변경 검토 3.2). 스케줄 실행은 slot(날짜 시:분)으로 두 번 돌지 않는다.
+    results = [{order_id, order_code, lines, state(released/failed/waiting), reasons, jobs}]."""
+
+    __tablename__ = "release_run"
+    __table_args__ = (CheckConstraint("kind IN ('schedule','manual')", name="kind"),)
+
+    kind: Mapped[str] = mapped_column(Text)
+    slot: Mapped[str | None] = mapped_column(Text, unique=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order.id"))  # 수주 하나만
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ran_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    released: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    waiting: Mapped[int] = mapped_column(Integer, default=0)
+    results: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
 
 
 __all__ = [
@@ -394,6 +421,7 @@ __all__ = [
     "QuoteLine",
     "QuoteTier",
     "QuoteVersion",
+    "ReleaseRun",
     "SalesOrder",
     "SalesOrderLine",
 ]

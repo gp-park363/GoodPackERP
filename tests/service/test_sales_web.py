@@ -57,10 +57,11 @@ def test_sales_screens_open(sales: TestClient, db: Session) -> None:
 
 
 def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
-    """시나리오 9를 화면으로: 컨펌 전이면 조건부 확정 사유·기한 요구 → 속지 디자인 컨펌 → 확정."""
+    """시나리오 9를 화면으로: 디자인 컨펌 전에도 1차 확정 → 속지 디자인 컨펌 → 납기 확정."""
     o = _one(db, SalesOrder)
     r = sales.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
-    assert r.status_code == 422 and "조건부 확정 사유와 컨펌 기한" in r.text
+    assert r.status_code == 303 and o.status == "confirmed"
+    assert "디자인 미확정" in ok(sales, f"/sales/orders/{o.id}")
 
     d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
@@ -71,9 +72,9 @@ def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
     )
     assert r.status_code == 303 and d.status == "confirmed"
 
-    r = sales.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
-    assert r.status_code == 303 and "tab=jobs" in r.headers["location"]
-    assert o.status == "confirmed"
+    box = next(ln for ln in o.lines if ln.parent_line_id is None)
+    r = sales.post(f"/sales/orders/{o.id}/lines/{box.id}/due-confirm")
+    assert r.status_code == 200 and box.due_confirmed_at is not None
 
 
 def test_quote_flow_by_form(sales: TestClient, db: Session) -> None:
