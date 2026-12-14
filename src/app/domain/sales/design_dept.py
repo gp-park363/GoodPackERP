@@ -1,0 +1,204 @@
+"""디자인부 업무 화면 (12/14): 디자인실·목형실·출력실이 품목 정보의 상태를 관리한다.
+
+- 디자인실: 디자인 의뢰·버전·검토와 함께 **인쇄 사양 확정**
+- 목형실: 합판 구성과 함께 **칼사이즈 확정**, **목형 발주·입고**, 목형 대장
+- 출력실: 디자인 버전마다 교정지 번호·별색 데이터, 합판 구성 × 디자인 버전마다 CIP
+
+기준정보 품목 화면에서는 상태만 보여 주고 이 화면으로 연결한다. 목형은 합판 구성에 붙어 있으므로
+품목의 목형은 "품목이 들어간 합판 구성 → 그 목형 작업·목형"으로 보여 준다.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata.models import Asset, Item, Layout, LayoutLine, Partner
+from app.domain.production import die
+from app.domain.production.models import PrepTask
+from app.domain.sales import rules
+from app.domain.sales.models import CipData, Design, DesignRequest
+from app.domain.sales.service import design_layouts, is_printed, latest_design_id
+
+
+def _products(db: Session) -> list[Item]:
+    """디자인부가 다루는 품목: 사용 중인 완제품·구성품 (구매해서 파는 완제품 제외)."""
+    return [
+        it
+        for it in db.scalars(
+            select(Item)
+            .where(Item.category.in_(md_rules.SPEC_CATEGORIES), Item.is_active.is_(True))
+            .order_by(Item.code)
+        )
+        if not md_rules.is_bought(it.category, {"procurement": it.procurement})
+    ]
+
+
+# ================================================================ 디자인실: 인쇄 사양
+
+
+@dataclass
+class PrintRow:
+    item: Item
+    design: Design | None  # 최근 디자인 버전
+
+    @property
+    def confirmed(self) -> bool:
+        return self.item.print_confirmed_at is not None
+
+
+def print_queue(db: Session, *, show_all: bool = False) -> list[PrintRow]:
+    """인쇄 사양 확정 대상 (인쇄하는 품목). 기본은 확정 전만."""
+    rows = []
+    for it in _products(db):
+        if not is_printed(it) or (it.print_confirmed_at and not show_all):
+            continue
+        did = latest_design_id(db, it.id)
+        rows.append(PrintRow(it, db.get(Design, did) if did else None))
+    return sorted(rows, key=lambda r: (r.confirmed, r.item.code))
+
+
+# ================================================================ 목형실: 합판 구성·목형·칼사이즈
+
+
+@dataclass
+class LayoutDie:
+    """품목이 들어간 합판 구성 하나와 그 목형 (작업·자산)."""
+
+    layout: Layout
+    up: int
+    task: PrepTask | None
+    assets: list[Asset] = field(default_factory=list)
+
+    @property
+    def die_status(self) -> str:
+        if self.assets:
+            return "목형 있음"
+        if self.task is not None:
+            return "입고 완료" if self.task.status == "done" else "발주함"
+        if self.layout.status != "confirmed":
+            return "합판 확정 전"
+        return "발주 전"
+
+
+def _layout_die(db: Session, lay: Layout, up: int) -> LayoutDie:
+    assets = list(
+        db.scalars(
+            select(Asset)
+            .where(Asset.kind == "MD", Asset.layout_id == lay.id, Asset.status != "disposed")
+            .order_by(Asset.code)
+        )
+    )
+    return LayoutDie(lay, up, die.active_die(db, lay.id), assets)
+
+
+def item_layout_dies(db: Session, item: Item) -> list[LayoutDie]:
+    """품목의 목형 = 품목이 들어간 합판 구성마다 목형 작업·목형 (기준 합판 구성 먼저)."""
+    rows = db.execute(
+        select(Layout, LayoutLine.up)
+        .join(LayoutLine, LayoutLine.layout_id == Layout.id)
+        .where(LayoutLine.item_id == item.id, Layout.status != "stopped")
+    ).all()
+    out = [_layout_die(db, lay, up) for lay, up in rows]
+    return sorted(out, key=lambda r: (r.layout.id != item.base_layout_id, r.layout.code))
+
+
+@dataclass
+class BlankRow:
+    item: Item
+    layouts: list[LayoutDie]
+
+    @property
+    def confirmed(self) -> bool:
+        return self.item.blank_confirmed_at is not None
+
+
+def blank_queue(db: Session, *, show_all: bool = False) -> list[BlankRow]:
+    """칼사이즈 확정 대상. 기본은 확정 전만."""
+    rows = [
+        BlankRow(it, item_layout_dies(db, it))
+        for it in _products(db)
+        if show_all or it.blank_confirmed_at is None
+    ]
+    return sorted(rows, key=lambda r: (r.confirmed, r.item.code))
+
+
+@dataclass
+class DieBoard:
+    to_order: list[Layout]  # 확정했고 목형이 아직 없는 의뢰 합판 구성
+    tasks: list[PrepTask]  # 목형 작업 (진행 중 먼저)
+    requests: dict[int, DesignRequest]
+    layouts: dict[int, Layout]  # 작업의 합판 구성
+    partners: dict[int, Partner]  # 작업의 목형 업체
+
+
+def die_board(db: Session, *, show_done: bool = False) -> DieBoard:
+    """목형 발주 화면: 발주할 합판 구성과 목형 작업."""
+    with_die = {t.layout_id for t in die.die_tasks(db) if t.status != "skipped"}
+    with_asset = set(
+        db.scalars(select(Asset.layout_id).where(Asset.kind == "MD", Asset.status != "disposed"))
+    )
+    to_order = [
+        lay
+        for lay in db.scalars(
+            select(Layout)
+            .join(DesignRequest, DesignRequest.id == Layout.request_id)
+            .where(
+                Layout.status == "confirmed",
+                DesignRequest.status.in_(("accepted", "done")),
+            )
+            .order_by(Layout.code)
+        )
+        if lay.id not in with_die and lay.id not in with_asset
+    ]
+    tasks = [t for t in die.die_tasks(db) if show_done or t.status not in ("done", "skipped")]
+    tasks.sort(key=lambda t: (t.status in ("done", "skipped"), t.due_date or t.created_at.date()))
+    req_ids = {t.request_id for t in tasks if t.request_id} | {
+        lay.request_id for lay in to_order if lay.request_id
+    }
+    requests = {
+        r.id: r for r in db.scalars(select(DesignRequest).where(DesignRequest.id.in_(req_ids)))
+    }
+    lay_ids = {t.layout_id for t in tasks if t.layout_id}
+    layouts = {lay.id: lay for lay in db.scalars(select(Layout).where(Layout.id.in_(lay_ids)))}
+    p_ids = {t.partner_id for t in tasks if t.partner_id}
+    partners = {p.id: p for p in db.scalars(select(Partner).where(Partner.id.in_(p_ids)))}
+    return DieBoard(to_order, tasks, requests, layouts, partners)
+
+
+# ================================================================ 출력실: 출력 데이터
+
+
+@dataclass
+class OutputRow:
+    design: Design
+    layouts: list[Layout]
+    cips: dict[int, CipData]
+
+    @property
+    def cip_missing(self) -> list[Layout]:
+        return [
+            lay for lay in self.layouts if lay.id not in self.cips or not self.cips[lay.id].data
+        ]
+
+    @property
+    def done(self) -> bool:
+        return bool(self.design.proof_no) and not self.cip_missing
+
+
+def output_queue(db: Session, *, show_all: bool = False) -> list[OutputRow]:
+    """출력 데이터 대상: 컨펌 완료·확정 디자인 버전. 기본은 교정지 번호나 CIP가 빠진 것만."""
+    rows = []
+    for d in db.scalars(
+        select(Design).where(Design.status.in_(rules.DESIGN_USABLE)).order_by(Design.code)
+    ):
+        cips = {
+            c.layout_id: c for c in db.scalars(select(CipData).where(CipData.design_id == d.id))
+        }
+        row = OutputRow(d, design_layouts(db, d), cips)
+        if show_all or not row.done:
+            rows.append(row)
+    return sorted(rows, key=lambda r: (r.done, r.design.code))

@@ -1,0 +1,56 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">발주할 것 {{ board.to_order | length }}건 · 진행 {{ board.tasks | selectattr("status", "ne", "done") | list | length }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">디자인 의뢰에서 확정한 합판 구성마다 목형을 발주해요. 발주하면 합판 구성이 잠기고, 입고하면 목형 대장에 등록돼요.</p>{% endblock %}
+{% block content %}
+<section class="card" id="to-order">
+  <h2 class="card-title">발주할 합판 구성 <span class="chip chip-grey">{{ board.to_order | length }}</span></h2>
+  {% if board.to_order %}
+  <table class="table mt-16">
+    <thead><tr><th>합판 구성</th><th>디자인 의뢰</th><th>시트</th>{% if can_order %}<th>목형 발주</th>{% endif %}</tr></thead>
+    <tbody>{% for lay in board.to_order %}{% set req = board.requests.get(lay.request_id) %}<tr>
+      <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}</td>
+      <td>{% if req %}<a class="text-code" href="/sales/requests/{{ req.id }}">{{ req.code }}</a> {{ req.title or "" }}{% endif %}</td>
+      <td class="nowrap">{% if lay.sheet_length %}{{ lay.sheet_length }}×{{ lay.sheet_width }}{% endif %}</td>
+      {% if can_order %}<td>
+        <form class="row gap-8" method="post" action="/design/dies/layouts/{{ lay.id }}" hx-confirm="목형을 발주하면 합판 구성이 잠겨요. 발주할까요?">
+          <select class="input input-s" name="partner_id" aria-label="목형 업체" required>
+            <option value="">목형 업체</option>
+            {% for p in die_partners %}<option value="{{ p.code }}">{{ p.code }} {{ p.name }}</option>{% endfor %}
+          </select>
+          <input class="input input-s" name="cost" inputmode="numeric" placeholder="목형비(원)" aria-label="목형비">
+          <input class="input input-s" name="due_date" type="date" aria-label="입고 예정일">
+          <button class="btn btn-primary btn-s" type="submit">발주</button>
+        </form>
+      </td>{% endif %}
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-8">발주할 합판 구성이 없어요. 합판 구성을 확정하면 여기에 보여요.</p>{% endif %}
+</section>
+
+<section class="card mt-24" id="die-tasks">
+  <div class="between">
+    <h2 class="card-title">목형 작업</h2>
+    <div class="seg" role="radiogroup" aria-label="보기">
+      <a class="btn btn-s {{ 'btn-primary' if view != 'all' else 'btn-secondary' }}" href="/design/dies">진행 중</a>
+      <a class="btn btn-s {{ 'btn-primary' if view == 'all' else 'btn-secondary' }}" href="/design/dies?view=all">전체</a>
+    </div>
+  </div>
+  {% if board.tasks %}
+  <table class="table mt-16">
+    <thead><tr><th>목형 작업</th><th>합판 구성</th><th>업체</th><th class="num">목형비</th><th>입고 예정</th><th>상태</th><th></th></tr></thead>
+    <tbody>{% for t in board.tasks %}{% set lay = board.layouts.get(t.layout_id) %}{% set p = board.partners.get(t.partner_id) %}{% set req = board.requests.get(t.request_id) %}<tr>
+      <td class="text-code">{{ t.code }}{% if req %}<br><a class="text-sub" href="/sales/requests/{{ req.id }}">{{ req.code }}</a>{% endif %}</td>
+      <td>{% if lay %}<a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}{% endif %}</td>
+      <td>{{ p.name if p else "—" }}</td>
+      <td class="num">{{ (t.cost or 0) | num }}</td>
+      <td class="nowrap">{{ t.due_date or "" }}</td>
+      <td>{% if t.status == "done" %}<span class="chip chip-green">입고 완료</span>{% elif t.status == "skipped" %}<span class="chip chip-grey">생략</span>{% else %}<span class="chip chip-blue">발주함</span>{% endif %}
+        {% if t.cost_option %}<br><span class="text-sub">비용 처리 정함</span>{% endif %}</td>
+      <td>{% if t.status == "done" and t.asset_id %}<a class="btn btn-secondary btn-s" href="/masterdata/assets/{{ t.asset_id }}">목형 대장</a>
+        {% elif can_done and t.status not in ("done", "skipped") %}
+        <form method="post" action="/design/dies/{{ t.id }}/done" hx-confirm="목형 입고를 처리하고 목형 대장에 등록할까요?"><button class="btn btn-primary btn-s" type="submit">입고</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-8">진행 중인 목형 작업이 없어요.</p>{% endif %}
+</section>
+{% endblock %}

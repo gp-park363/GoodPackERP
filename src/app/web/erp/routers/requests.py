@@ -15,7 +15,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Item, Layout, Partner
+from app.domain.masterdata.models import Item
 from app.domain.production import die
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as prod_rules
@@ -228,15 +228,8 @@ def _detail(
             "dies": die.summary_for_request(db, req),
             "prod_rules": prod_rules,
             "md_rules": md_rules,
-            "die_partners": db.scalars(
-                select(Partner)
-                .where(Partner.kind.in_(("outsource", "both")), Partner.is_active.is_(True))
-                .order_by(Partner.code)
-            ).all(),
             "default_cost_option": setting.get(db, setting.DIE_COST_OPTION),
             "can_layout": auth.can(md_perm.LAYOUT_EDIT),
-            "can_die": auth.can(prod_perm.DIE_ORDER),
-            "can_prep": auth.can(prod_perm.PREP_EDIT),
             "can_decide": auth.can(prod_perm.COST_DECIDE),
         },
         status_code=status_code,
@@ -351,59 +344,11 @@ async def create_layout(
     return flash_redirect(f"/masterdata/layouts/{lay.id}", "created")
 
 
-def _layout_of(db: Session, req: DesignRequest, layout_id: int) -> Layout:
-    lay = db.get(Layout, layout_id)
-    if lay is None or lay.request_id != req.id:
-        raise NotFoundError("이 의뢰의 합판 구성이 아니에요.")
-    return lay
-
-
 def _die_of(db: Session, req: DesignRequest, task_id: int) -> Any:
     task = next((t for t in die.die_tasks(db, request_id=req.id) if t.id == task_id), None)
     if task is None:
         raise NotFoundError("이 의뢰의 목형 작업이 아니에요.")
     return task
-
-
-@router.post("/{request_id}/layouts/{layout_id}/die")
-def order_die(
-    request_id: int,
-    layout_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    require_perm(auth, prod_perm.DIE_ORDER)
-    req = _request(db, request_id)
-    fields = [
-        Field("partner_id", "목형 업체", "ref", required=True, ref=Ref(Partner)),
-        Field("cost", "목형비", "decimal"),
-        Field("due_date", "입고 예정일", "date"),
-        Field("note", "메모"),
-    ]
-    try:
-        v = parse_row(db, None, data, fields, partial=False)
-    except FieldErrors as e:
-        raise BusinessError(" / ".join(e.errors.values())) from e
-    die.order_die(
-        db,
-        _layout_of(db, req, layout_id),
-        partner_id=v["partner_id"],
-        cost=v.get("cost"),
-        due_date=v.get("due_date"),
-        note=v.get("note"),
-    )
-    return flash_redirect(f"/sales/requests/{req.id}", "die_ordered")
-
-
-@router.post("/{request_id}/dies/{task_id}/done")
-def die_done(
-    request_id: int, task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
-) -> Response:
-    require_perm(auth, prod_perm.PREP_EDIT)
-    req = _request(db, request_id)
-    die.complete_die(db, _die_of(db, req, task_id))
-    return flash_redirect(f"/sales/requests/{req.id}", "die_done")
 
 
 @router.post("/{request_id}/dies/{task_id}/cost")

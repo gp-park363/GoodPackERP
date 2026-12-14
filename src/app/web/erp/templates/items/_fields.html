@@ -20,9 +20,10 @@
     {% if group_notes and group_notes.get(title) %}<span class="text-sub">{{ group_notes[title] }}</span>{% endif %}
     {% if item is defined and item %}
       {% set confirmed = item.blank_confirmed_at if title == "칼사이즈" else item.print_confirmed_at if title == "인쇄 정보" else none %}
+      {% set dept_href = "/design/blanks/" ~ item.id if title == "칼사이즈" else "/design/print/" ~ item.id %}
       {% if title in ("칼사이즈", "인쇄 정보") %}
-        {% if confirmed %}<a class="chip chip-green" href="/masterdata/items/{{ item.id }}?tab=design">디자인 확정</a>
-        {% else %}<a class="chip chip-orange" href="/masterdata/items/{{ item.id }}?tab=design">디자인 확정 전</a>{% endif %}
+        {% if confirmed %}<a class="chip chip-green" href="{{ dept_href }}">디자인 확정</a>
+        {% else %}<a class="chip chip-orange" href="{{ dept_href }}">디자인 확정 전</a>{% endif %}
       {% endif %}
     {% endif %}
   </div>

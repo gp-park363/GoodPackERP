@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{% block page_status %}{% if item.blank_confirmed_at %}<span class="chip chip-green">목형실 확정 {{ item.blank_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">확정 전</span>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc"><a class="text-code" href="/masterdata/items/{{ item.id }}">{{ item.code }}</a> {{ item.name }}{% if item.customer %} · {{ item.customer.name }}{% endif %}
+  {% if item.length %} · 박스 {{ item.length | mm }}×{{ item.width | mm }}×{{ item.height | mm }}{% endif %}</p>{% endblock %}
+{% block content %}
+<section class="card" id="blank-spec">
+  <h2 class="card-title">칼사이즈</h2>
+  <p class="text-sub">확정 뒤 칼사이즈를 바꾸면 다시 확정 전이 돼요. 지금 {{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm</p>
+  {% if can_confirm %}
+  <form class="form mt-16" method="post" action="/design/blanks/{{ item.id }}">
+    <div class="form-grid">
+      {% for f in ("blank_length", "blank_width") %}
+      <div class="field"><label class="field-label" for="bc-{{ f }}">{{ blank_labels[f] }}(mm)</label>
+        <input id="bc-{{ f }}" class="input" name="{{ f }}" inputmode="decimal" value="{{ (item|attr(f)) | mm }}"></div>
+      {% endfor %}
+      <div class="field field-wide"><label class="field-label" for="bc-reason">사유 (바꿔서 확정할 때)</label>
+        <input id="bc-reason" class="input" name="reason" placeholder="예: 접착날개 5mm 추가"></div>
+    </div>
+    <div><button class="btn btn-primary" type="submit">칼사이즈 확정</button></div>
+  </form>
+  {% endif %}
+</section>
+<section class="card mt-24" id="item-dies">
+  <h2 class="card-title">합판 구성 · 목형</h2>
+  {% include "design/_layout_dies.html" %}
+  <p class="text-sub mt-8"><a href="/design/dies">목형 발주</a>에서 확정한 합판 구성의 목형을 발주하고 입고해요.</p>
+</section>
+{% endblock %}

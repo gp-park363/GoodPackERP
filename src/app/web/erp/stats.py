@@ -36,6 +36,7 @@ from app.domain.mes.models import OutsourceOrder
 from app.domain.production import permissions as prod_perm
 from app.domain.production import planning
 from app.domain.production.models import Job
+from app.domain.sales import design_dept
 from app.domain.sales import permissions as sales_perm
 from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
@@ -127,8 +128,6 @@ def _order_flags(db: Session) -> dict[str, list[int]]:
 def _sales_menu(db: Session) -> list[Stat]:
     def build() -> list[Stat]:
         qn, qid = _count_one(db, Quote, Quote.status == "draft")
-        rn, rid = _count_one(db, DesignRequest, DesignRequest.status == "submitted")
-        dn, did = _count_one(db, Design, Design.status.in_(sales_rules.DESIGN_OPEN))
         risk = _order_flags(db).get("risk", [])
         return [
             Stat(
@@ -139,6 +138,26 @@ def _sales_menu(db: Session) -> list[Stat]:
                 "info",
                 only=f"/sales/quotes/{qid}" if qid else None,
             ),
+            Stat(
+                "납기 위험",
+                len(risk),
+                "/sales/orders",
+                (("flag", "risk"),),
+                "crit",
+                only=f"/sales/orders/{risk[0]}" if len(risk) == 1 else None,
+            ),
+        ]
+
+    return cached("menu.sales", build)
+
+
+def _design_menu(db: Session) -> list[Stat]:
+    """디자인부 디자인실 (12/14)."""
+
+    def build() -> list[Stat]:
+        rn, rid = _count_one(db, DesignRequest, DesignRequest.status == "submitted")
+        dn, did = _count_one(db, Design, Design.status.in_(sales_rules.DESIGN_OPEN))
+        return [
             Stat(
                 "의뢰 접수 대기",
                 rn,
@@ -155,17 +174,9 @@ def _sales_menu(db: Session) -> list[Stat]:
                 "warn",
                 only=f"/sales/designs/{did}" if did else None,
             ),
-            Stat(
-                "납기 위험",
-                len(risk),
-                "/sales/orders",
-                (("flag", "risk"),),
-                "crit",
-                only=f"/sales/orders/{risk[0]}" if len(risk) == 1 else None,
-            ),
         ]
 
-    return cached("menu.sales", build)
+    return cached("menu.design", build)
 
 
 def _quotes_tab(db: Session) -> list[Stat]:
@@ -263,18 +274,32 @@ def _md_menu(db: Session) -> list[Stat]:
         active = Item.is_active.is_(True)
         inc, iid = _count_one(db, Item, active, Item.is_incomplete.is_(True))
         dn, did = _count_one(db, Item, active, Item.status == "draft")
-        ln, lid = _count_one(db, Layout, Layout.is_active.is_(True), Layout.status == "draft")
-        items, layouts = "/masterdata/items", "/masterdata/layouts"
+        items = "/masterdata/items"
         return [
             Stat("미완 품목", inc, items, (("incomplete", "true"),), "warn",
                  only=f"{items}/{iid}" if iid else None),
             Stat("품목 확인 대기", dn, items, (("status", "draft"),), "info",
                  only=f"{items}/{did}" if did else None),
-            Stat("합판 작성 중", ln, layouts, (("status", "draft"),), "info",
-                 only=f"{layouts}/{lid}" if lid else None),
         ]  # fmt: skip
 
     return cached("menu.md", build)
+
+
+def _die_menu(db: Session) -> list[Stat]:
+    """디자인부 목형실 (12/14): 합판 작성 중, 목형 발주할 합판, 입고 대기 목형."""
+
+    def build() -> list[Stat]:
+        ln, lid = _count_one(db, Layout, Layout.is_active.is_(True), Layout.status == "draft")
+        board = design_dept.die_board(db)
+        layouts = "/masterdata/layouts"
+        return [
+            Stat("합판 작성 중", ln, layouts, (("status", "draft"),), "info",
+                 only=f"{layouts}/{lid}" if lid else None),
+            Stat("목형 발주 대기", len(board.to_order), "/design/dies", (), "warn"),
+            Stat("목형 입고 대기", len(board.tasks), "/design/dies", (), "info"),
+        ]  # fmt: skip
+
+    return cached("menu.die", build)
 
 
 def _items_tab(db: Session) -> list[Stat]:
@@ -605,7 +630,9 @@ class TabSpec:
 
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "기준정보": (md_perm.VIEW, _md_menu),
-    "견적·디자인·수주": (sales_perm.VIEW, _sales_menu),
+    "견적·수주": (sales_perm.VIEW, _sales_menu),
+    "디자인실": (sales_perm.VIEW, _design_menu),
+    "목형실": (sales_perm.VIEW, _die_menu),
     "Job·구매·발주": (None, _purchase_menu),
     "인쇄 계획·작업지시": (prod_perm.JOB_VIEW, _plan_menu),
     "생산·외주 (MES)": (None, _mes_menu),

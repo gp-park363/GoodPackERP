@@ -17,12 +17,12 @@ from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
     Customer,
     Item,
-    Location,
     Process,
     ProductComponent,
     RoutingLine,
     RoutingTemplate,
 )
+from app.domain.sales import design_dept as dept
 from app.domain.sales import service as sales_svc
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
 from app.web.erp.masters.specs import (
@@ -224,8 +224,6 @@ def _detail(
         "can_routing": auth.can(perm.ROUTING_EDIT),
         "can_adjust": auth.can(perm.ROUTING_ADJUST),
         "adjustable": svc.ROUTING_ADJUSTABLE,
-        "can_print_confirm": auth.can(perm.PRINT_CONFIRM),
-        "print_labels": {f: rules.FIELD_LABELS.get(f, f) for f in rules.PRINT_FIELDS},
         "has_product_tabs": item.category in ("F", "I"),
         "errors": errors or {},
         "duplicates": duplicates or [],
@@ -242,23 +240,10 @@ def _detail(
         if item.serial is not None
         else [],
     }
-    # 출력실 데이터·목형·디자인 확정은 따로 탭 (12/14). 출력실·목형은 연결만 보여 준다
-    if tab == "output" and item.category in ("F", "I"):
+    # 디자인부 탭: 칼사이즈·인쇄·출력·목형 상태만 보여 준다 (관리는 /design, 12/14)
+    if tab == "design" and item.category in ("F", "I"):
         ctx["output"] = sales_svc.item_output_data(db, item)
-    elif tab == "design" and item.category in ("F", "I"):
-        ctx["blank_labels"] = {f: rules.FIELD_LABELS.get(f, f) for f in rules.BLANK_FIELDS}
-    elif tab == "dies" and item.category in ("F", "I"):
-        dies = svc.item_dies(db, item)
-        ctx["dies"] = dies
-        loc_ids = {d.location_id for d in dies if d.location_id}
-        ctx["die_locations"] = (
-            {
-                loc.id: loc.label
-                for loc in db.scalars(select(Location).where(Location.id.in_(loc_ids)))
-            }
-            if loc_ids
-            else {}
-        )
+        ctx["layout_dies"] = dept.item_layout_dies(db, item)
     if tab == "basic":
         ctx["die_locked"] = svc.locked_layouts_of(db, item.id)
         ctx["fields"] = fields
@@ -349,7 +334,7 @@ def item_detail(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
-    if tab not in ("basic", "design", "output", "dies", "components", "routing", "history", "spec"):
+    if tab not in ("basic", "design", "components", "routing", "history", "spec"):
         tab = "basic"
     item = _item(db, item_id)
     compare = (from_, to) if from_ is not None and to is not None else None
@@ -398,47 +383,6 @@ def confirm(item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Res
     require_perm(auth, perm.ITEM_CONFIRM)
     svc.confirm_item(db, _item(db, item_id))
     return flash_redirect(f"/masterdata/items/{item_id}", "confirmed")
-
-
-@router.post("/{item_id}/print-confirm")
-def print_confirm(
-    item_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """디자인부 인쇄 사양 확정 (v1.4 3.2)."""
-    require_perm(auth, perm.PRINT_CONFIRM)
-    values: dict[str, Any] = {}
-    for f in rules.PRINT_FIELDS:
-        raw = str(data.get(f) or "").strip()
-        if f == "print_method":
-            values[f] = raw or None
-        elif raw:
-            if not raw.isdigit():
-                raise BusinessError("도수는 0 이상의 숫자로 넣어 주세요.")
-            values[f] = int(raw)
-        else:
-            values[f] = None
-    svc.confirm_print(db, _item(db, item_id), values, data.get("reason"))
-    return flash_redirect(f"/masterdata/items/{item_id}?tab=design", "print_confirmed")
-
-
-@router.post("/{item_id}/blank-confirm")
-def blank_confirm(
-    item_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """디자인부 칼사이즈 확정 (12/14)."""
-    require_perm(auth, perm.PRINT_CONFIRM)
-    values: dict[str, Any] = {}
-    for f in rules.BLANK_FIELDS:
-        raw = str(data.get(f) or "").strip()
-        values[f] = svc.mm(raw, rules.FIELD_LABELS[f]) if raw else None
-    svc.confirm_blank(db, _item(db, item_id), values, data.get("reason"))
-    return flash_redirect(f"/masterdata/items/{item_id}?tab=design", "blank_confirmed")
 
 
 @router.post("/{item_id}/revise")

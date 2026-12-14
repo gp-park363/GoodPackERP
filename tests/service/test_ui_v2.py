@@ -49,8 +49,8 @@ def test_classic_still_available_and_unchanged(classic: TestClient) -> None:
 def test_v2_shell_menu_title_tabs(v2: TestClient) -> None:
     page = ok(v2, "/sales/orders")
     assert "v2-shell theme-v2" in page and "v2.css" in page and "ui-v2.js" in page
-    assert '<h1 class="page-title">견적·디자인·수주</h1>' in page  # 제목 = 대메뉴
-    for href in ("/sales/quotes", "/sales/requests", "/sales/designs"):
+    assert '<h1 class="page-title">견적·수주</h1>' in page  # 제목 = 대메뉴
+    for href in ("/sales/quotes", "/sales/release"):
         assert f'class="tab" href="{href}"' in page  # 하위 메뉴 = 탭
     assert 'class="tab is-active" href="/sales/orders"' in page
     assert 'data-tab="/sales/orders"' in page  # 이 탭 아래 상세는 패널로
@@ -175,8 +175,11 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     assert (
         'chip chip-grey">' not in page.split('page-title-row"')[1].split("</header>")[0]
     )  # N건 빼기
-    menu = ok(v2, "/ui/stats/menu?m=견적·디자인·수주")
-    for label in ("견적 제출 대기", "의뢰 접수 대기", "컨펌 대기", "납기 위험"):
+    menu = ok(v2, "/ui/stats/menu?m=견적·수주")
+    for label in ("견적 제출 대기", "납기 위험"):
+        assert label in menu
+    menu = ok(v2, "/ui/stats/menu?m=디자인실")
+    for label in ("의뢰 접수 대기", "컨펌 대기"):
         assert label in menu
     open_designs = db.scalar(
         select(func.count()).select_from(Design).where(Design.status.in_(sales_rules.DESIGN_OPEN))
@@ -185,7 +188,8 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     # 1건이면 목록?panel=상세 로 바로 연다
     draft = db.scalars(select(Quote).where(Quote.status == "draft")).all()
     if len(draft) == 1:
-        assert f"/sales/quotes?status=draft&amp;panel=%2Fsales%2Fquotes%2F{draft[0].id}" in menu
+        sales = ok(v2, "/ui/stats/menu?m=견적·수주")
+        assert f"/sales/quotes?status=draft&amp;panel=%2Fsales%2Fquotes%2F{draft[0].id}" in sales
     # 탭 지표: 상태 분포 + 주의, 지금 고른 지표 표시
     tab = ok(v2, "/ui/stats/tab?t=/sales/orders")
     assert 'class="tab-stat is-active" href="/sales/orders"' in tab and "납기 위험" in tab
@@ -206,12 +210,13 @@ def test_stats_respect_permission(client: TestClient, make_user) -> None:  # noq
 
     c = TestClient(client.app)
     login(c, make_user(roles=()))  # 권한 없는 사용자
-    assert "stat-pill" not in c.get("/ui/stats/menu?m=견적·디자인·수주").text
+    assert "stat-pill" not in c.get("/ui/stats/menu?m=견적·수주").text
     assert "tab-stat" not in c.get("/ui/stats/tab?t=/sales/orders").text
 
 
 MENU_LABELS = {
-    "기준정보": ("미완 품목", "품목 확인 대기", "합판 작성 중"),
+    "기준정보": ("미완 품목", "품목 확인 대기"),
+    "목형실": ("합판 작성 중", "목형 발주 대기", "목형 입고 대기"),
     "Job·구매·발주": ("납기 위험 Job", "회신 기한 지남", "입고 지연"),
     "인쇄 계획·작업지시": ("편성 대기", "오늘 소부", "자재 미확약"),
     "생산·외주 (MES)": ("지금 할 작업", "외주 납기 지남", "반입 대기"),

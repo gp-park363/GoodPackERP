@@ -32,7 +32,7 @@
 {% endblock %}
 {% block page_tabs %}
 <nav class="tabs" hx-target="#tab" hx-push-url="true">
-  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인 확정"), ("output", "출력실 데이터"), ("dies", "목형"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("components", "구성품"), ("routing", "라우팅")] if has_product_tabs else []) + [("history", "변경 이력")] %}
+  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인부"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("components", "구성품"), ("routing", "라우팅")] if has_product_tabs else []) + [("history", "변경 이력")] %}
   {% for key, label in tabs %}
   <a class="tab{% if tab == key %} is-active{% endif %}" href="/masterdata/items/{{ item.id }}?tab={{ key }}"
     hx-get="/masterdata/items/{{ item.id }}?tab={{ key }}"
@@ -80,61 +80,32 @@
     </form>
 
   {% elif tab == "design" and has_product_tabs %}
-    <section class="card" id="blank-spec">
+    <p class="text-sub">칼사이즈·인쇄 사양·출력 데이터·목형은 디자인부(디자인실·목형실·출력실)가 디자인부 업무에서 관리해요. 여기서는 상태만 보여요.</p>
+    <section class="card mt-16" id="blank-spec">
       <div class="between">
-        <h2 class="card-title">칼사이즈</h2>
-        {% if item.blank_confirmed_at %}<span class="chip chip-green">디자인부 확정 {{ item.blank_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">확정 전</span>{% endif %}
+        <h2 class="card-title">칼사이즈 <span class="text-sub">목형실</span></h2>
+        {% if item.blank_confirmed_at %}<span class="chip chip-green">확정 {{ item.blank_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">확정 전</span>{% endif %}
       </div>
-      <p class="text-sub">영업·목형실이 넣은 칼사이즈를 디자인부가 확정해요. 확정 뒤 칼사이즈를 바꾸면 다시 확정 전이 돼요.
-        지금 {{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm</p>
-      {% if can_print_confirm %}
-      <form class="form mt-16" method="post" action="/masterdata/items/{{ item.id }}/blank-confirm">
-        <div class="form-grid">
-          {% for f in ("blank_length", "blank_width") %}
-          <div class="field"><label class="field-label" for="bc-{{ f }}">{{ blank_labels[f] }}(mm)</label>
-            <input id="bc-{{ f }}" class="input" name="{{ f }}" inputmode="decimal" value="{{ (item|attr(f)) | mm }}"></div>
-          {% endfor %}
-          <div class="field field-wide"><label class="field-label" for="bc-reason">사유 (바꿔서 확정할 때)</label>
-            <input id="bc-reason" class="input" name="reason" placeholder="예: 접착날개 5mm 추가"></div>
-        </div>
-        <div><button class="btn btn-primary" type="submit">칼사이즈 확정</button></div>
-      </form>
-      {% endif %}
+      <p>{{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm
+        <a class="btn btn-secondary btn-s" href="/design/blanks/{{ item.id }}">목형실에서 보기</a></p>
     </section>
 
     <section class="card mt-24" id="print-spec">
       <div class="between">
-        <h2 class="card-title">인쇄 사양</h2>
-        {% if item.print_confirmed_at %}<span class="chip chip-green">디자인부 확정 {{ item.print_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">요청값 (디자인부 확정 전)</span>{% endif %}
+        <h2 class="card-title">인쇄 사양 <span class="text-sub">디자인실</span></h2>
+        {% if item.print_confirmed_at %}<span class="chip chip-green">확정 {{ item.print_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">요청값 (확정 전)</span>{% endif %}
       </div>
-      <p class="text-sub">영업이 넣은 인쇄 방식·도수는 요청값이에요. 디자인부가 확정하면 견적 판 수·판비와 선발주가 확정값을 써요. 확정 뒤 인쇄 칸을 바꾸면 다시 요청값이 돼요.</p>
-      {% if item.print_requested %}
-      <div class="notice notice-warn">요청값과 다르게 확정했어요: {% for f, v in item.print_requested.items() if v != (item|attr(f)) %}{{ print_labels[f] }} {{ v if v is not none else "—" }} → {{ (item|attr(f)) if (item|attr(f)) is not none else "—" }}{% if not loop.last %}, {% endif %}{% endfor %}. 사유: {{ item.print_confirm_reason }}</div>
-      {% endif %}
-      {% if can_print_confirm %}
-      <form class="form mt-16" method="post" action="/masterdata/items/{{ item.id }}/print-confirm">
-        <div class="form-grid">
-          <div class="field"><label class="field-label" for="pc-print_method">인쇄 방식</label>
-            <select id="pc-print_method" class="input" name="print_method">{% for k, v in rules.PRINT_METHOD.items() %}<option value="{{ k }}"{% if item.print_method == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-          {% for f in ("front_colors", "front_spot", "back_colors", "back_spot") %}
-          <div class="field"><label class="field-label" for="pc-{{ f }}">{{ print_labels[f] }}</label>
-            <input id="pc-{{ f }}" class="input" name="{{ f }}" type="number" min="0" value="{{ (item|attr(f)) if (item|attr(f)) is not none else '' }}"></div>
-          {% endfor %}
-          <div class="field field-wide"><label class="field-label" for="pc-reason">사유 (요청값과 다르게 확정할 때)</label>
-            <input id="pc-reason" class="input" name="reason" placeholder="예: 별색 1도 추가 필요"></div>
-        </div>
-        <div><button class="btn btn-primary" type="submit">인쇄 사양 확정</button></div>
-      </form>
-      {% endif %}
+      <p>{{ rules.PRINT_METHOD.get(item.print_method, "—") if item.print_method else "—" }}
+        · 앞 {{ item.front_colors if item.front_colors is not none else "—" }}도{% if item.front_spot %}+별색 {{ item.front_spot }}{% endif %}
+        · 뒤 {{ item.back_colors if item.back_colors is not none else "—" }}도{% if item.back_spot %}+별색 {{ item.back_spot }}{% endif %}
+        <a class="btn btn-secondary btn-s" href="/design/print/{{ item.id }}">디자인실에서 보기</a></p>
     </section>
 
-  {% elif tab == "output" and has_product_tabs %}
-    <section class="card" id="output-data">
-      <h2 class="card-title">출력실 데이터</h2>
-      <p class="text-sub">디자인 버전·합판 구성마다 출력실이 넣은 값이에요. 여기서는 보기만 해요.</p>
+    <section class="card mt-24" id="output-data">
+      <h2 class="card-title">출력 데이터 <span class="text-sub">출력실</span></h2>
       {% if output and output.design %}
       <dl class="kv">
-        <div><dt>디자인</dt><dd><a href="/sales/designs/{{ output.design.id }}">{{ output.design.code }}</a></dd></div>
+        <div><dt>디자인 버전</dt><dd><a href="/sales/designs/{{ output.design.id }}#output-data">{{ output.design.code }}</a></dd></div>
         <div><dt>교정지 번호</dt><dd>{{ output.design.proof_no or "—" }}</dd></div>
         <div><dt>별색 데이터</dt><dd>{{ output.design.spot_data or "—" }}</dd></div>
         <div><dt>CIP (기준 합판 구성)</dt><dd>{{ output.cip.data if output.cip and output.cip.data else "—" }}{% if output.other_layouts %} <span class="text-sub">· 다른 판 {{ output.other_layouts }}개</span>{% endif %}</dd></div>
@@ -142,21 +113,9 @@
       {% else %}<p class="text-sub">컨펌된 디자인이 아직 없어요.</p>{% endif %}
     </section>
 
-  {% elif tab == "dies" and has_product_tabs %}
-    <section class="card" id="item-dies">
-      <h2 class="card-title">목형</h2>
-      {% if dies %}
-      <table class="table">
-        <thead><tr><th>목형 ID</th><th>관리번호</th><th>보관 위치</th><th>외주관리번호</th><th>상태</th></tr></thead>
-        <tbody>{% for d in dies %}<tr>
-          <td><a href="/masterdata/assets/{{ d.id }}">{{ d.code }}</a></td>
-          <td>{{ d.mgmt_no or "—" }}</td>
-          <td>{{ die_locations.get(d.location_id, "—") }}</td>
-          <td>{{ d.outsource_no or "—" }}</td>
-          <td>{{ {"active": "사용", "repair": "수리"}.get(d.status, d.status) }}</td>
-        </tr>{% endfor %}</tbody>
-      </table>
-      {% else %}<p class="text-sub">이 품목이 들어간 합판 구성에 연결된 목형이 없어요.</p>{% endif %}
+    <section class="card mt-24" id="item-dies">
+      <h2 class="card-title">합판 구성·목형 <span class="text-sub">목형실</span></h2>
+      {% include "design/_layout_dies.html" %}
     </section>
 
   {% elif tab == "components" %}

@@ -13,7 +13,7 @@ pytestmark = pytest.mark.e2e
 
 def test_order_tabs_show_check_and_jobs(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("button", name="견적·디자인·수주").click()  # 메뉴 묶음 펼치기
+    page.get_by_role("button", name="견적·수주").click()  # 메뉴 묶음 펼치기
     page.get_by_role("link", name="수주", exact=True).click()
     page.get_by_role("link", name=re.compile(r"^SO-\d{8}-\d{3}$")).first.click()
     page.get_by_role("link", name=re.compile("^확정 검증")).click()
@@ -25,7 +25,7 @@ def test_order_tabs_show_check_and_jobs(logged_in: Page) -> None:
 
 def test_quote_shows_tiers(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("button", name="견적·디자인·수주").click()
+    page.get_by_role("button", name="견적·수주").click()
     page.get_by_role("link", name="견적", exact=True).click()
     page.get_by_role("link", name=re.compile(r"^QT-\d{8}-\d{3}$")).first.click()
     expect(page.locator("#quote-body table").first).to_contain_text("견적 단가")  # 최신 견적

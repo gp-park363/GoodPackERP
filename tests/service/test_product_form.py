@@ -138,14 +138,25 @@ def test_tabs_and_blank_confirm(
     box = db.scalar(select(Item).where(Item.code == "F001050002300"))
     assert box is not None
     basic = ok(client, f"/masterdata/items/{box.id}")
-    # 출력실 데이터·목형·인쇄 사양은 기본 정보가 아니라 각 탭에
+    # 출력 데이터·목형·인쇄 사양은 기본 정보가 아니라 디자인부 탭에 (보기만, 12/14)
     assert 'id="output-data"' not in basic and 'id="print-spec"' not in basic
     assert "원지만 → 원지" in basic  # 품목 묶음 제목 옆 설명
     assert basic.count("디자인 확정 전") == 2  # 칼사이즈·인쇄 정보 묶음
-    assert 'id="output-data"' in ok(client, f"/masterdata/items/{box.id}?tab=output")
-    assert 'id="item-dies"' in ok(client, f"/masterdata/items/{box.id}?tab=dies")
+    assert f'href="/design/blanks/{box.id}"' in basic and f'href="/design/print/{box.id}"' in basic
     design = ok(client, f"/masterdata/items/{box.id}?tab=design")
-    assert 'id="blank-spec"' in design and 'id="print-spec"' in design
+    for sec in ("blank-spec", "print-spec", "output-data", "item-dies"):
+        assert f'id="{sec}"' in design
+    assert "<form" not in design.split('id="blank-spec"')[1].split('id="item-dies"')[0]
+    assert ok(client, f"/masterdata/items/{box.id}?tab=dies")  # 예전 탭 주소는 기본 정보로
+
+    # 목형실 칼사이즈 확정 화면
+    assert box.code in ok(client, "/design/blanks")
+    r = client.post(
+        f"/design/blanks/{box.id}",
+        data={"blank_length": "999", "blank_width": str(box.blank_width or "")},
+        follow_redirects=False,
+    )
+    assert r.status_code >= 400 and box.blank_confirmed_at is None  # 바꾸면 사유 필요
 
     # 디자인부 칼사이즈 확정: 바꾸면 사유 필요, 확정 뒤 칼사이즈가 바뀌면 다시 확정 전
     with pytest.raises(BusinessError, match="사유"):
@@ -230,8 +241,8 @@ def test_box_and_blank_size_two_decimals(client: TestClient, db: Session) -> Non
     assert item.spec_rev == rev and item.blank_confirmed_at is not None
     page = ok(client, f"/masterdata/items/{item.id}")
     assert 'name="length" value="150.5"' in page and 'name="width" value="100"' in page
-    design = ok(client, f"/masterdata/items/{item.id}?tab=design")
-    assert "지금 200.12 × 300 mm" in design
+    assert "지금 200.12 × 300 mm" in ok(client, f"/design/blanks/{item.id}")
+    assert "200.12 × 300 mm" in ok(client, f"/masterdata/items/{item.id}?tab=design")
 
 
 def test_component_same_form(client: TestClient, db: Session) -> None:  # noqa: F811

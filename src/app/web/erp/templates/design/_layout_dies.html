@@ -1,0 +1,16 @@
+{# 품목의 목형 = 품목이 들어간 합판 구성마다 목형 작업·목형 (layout_dies = design_dept.item_layout_dies) #}
+{% if layout_dies %}
+<table class="table">
+  <thead><tr><th>합판 구성</th><th>상태</th><th class="num">조</th><th>목형</th><th>목형 ID · 관리번호</th></tr></thead>
+  <tbody>{% for r in layout_dies %}<tr>
+    <td><a class="text-code" href="/masterdata/layouts/{{ r.layout.id }}">{{ r.layout.code }}</a> {{ r.layout.name }}
+      {% if item is defined and item and r.layout.id == item.base_layout_id %}<span class="chip chip-blue">기준</span>{% endif %}</td>
+    <td>{% if r.layout.locked_at %}<span class="chip chip-grey">잠김</span>{% elif r.layout.status == "confirmed" %}<span class="chip chip-green">확정</span>{% else %}<span class="chip chip-orange">작성</span>{% endif %}</td>
+    <td class="num">{{ r.up }}</td>
+    <td>{% if r.assets %}<span class="chip chip-green">{{ r.die_status }}</span>
+      {% elif r.task %}<span class="chip chip-blue">{{ r.die_status }}</span> <span class="text-sub">{{ r.task.code }}{% if r.task.due_date %} · 입고 예정 {{ r.task.due_date }}{% endif %}</span>
+      {% else %}<span class="chip chip-orange">{{ r.die_status }}</span>{% endif %}</td>
+    <td>{% for a in r.assets %}<a class="text-code" href="/masterdata/assets/{{ a.id }}">{{ a.code }}</a>{% if a.mgmt_no %} · {{ a.mgmt_no }}{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<p class="text-sub">이 품목이 들어간 합판 구성이 아직 없어요.</p>{% endif %}

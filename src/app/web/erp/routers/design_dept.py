@@ -1,0 +1,241 @@
+"""디자인부 업무 화면 (12/14): 디자인실(인쇄 사양)·목형실(칼사이즈·목형 발주)·출력실(출력 데이터).
+
+품목의 인쇄 사양·칼사이즈 확정과 목형 발주·입고는 기준정보가 아니라 여기서 한다.
+"""
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
+from sqlalchemy import select
+
+from app.core.auth.service import AuthInfo
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import permissions as md_perm
+from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Item, Layout, Partner
+from app.domain.production import die
+from app.domain.production import permissions as prod_perm
+from app.domain.production.models import PrepTask
+from app.domain.sales import design_dept as dept
+from app.domain.sales import permissions as perm
+from app.web.erp.masters.engine import Field, FieldErrors, Ref, parse_row
+from app.web.erp.routers.masters import flash_redirect, require_perm
+from app.web.erp.templating import templates
+from app.web.shared.auth import current_auth
+from app.web.shared.deps import DB, form_dict
+from app.web.shared.templating import render
+
+router = APIRouter(prefix="/design")
+
+
+def _product(db: DB, item_id: int) -> Item:
+    item = db.get(Item, item_id)
+    if item is None or item.category not in md_rules.SPEC_CATEGORIES:
+        raise NotFoundError("완제품·구성품을 찾을 수 없어요.")
+    return item
+
+
+# ================================================================ 디자인실: 인쇄 사양
+
+
+@router.get("/print")
+def print_list(
+    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    rows = dept.print_queue(db, show_all=view == "all")
+    return render(
+        templates,
+        request,
+        "design/print_list.html",
+        {"page_title": "인쇄 사양 확정", "rows": rows, "view": view, "rules": md_rules},
+    )
+
+
+@router.get("/print/{item_id}")
+def print_detail(
+    request: Request, item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    item = _product(db, item_id)
+    return render(
+        templates,
+        request,
+        "design/print_detail.html",
+        {
+            "page_title": f"{item.name} 인쇄 사양",
+            "item": item,
+            "rules": md_rules,
+            "print_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.PRINT_FIELDS},
+            "can_confirm": auth.can(md_perm.PRINT_CONFIRM),
+        },
+    )
+
+
+@router.post("/print/{item_id}")
+def print_confirm(
+    item_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """디자인실 인쇄 사양 확정 (v1.4 3.2)."""
+    require_perm(auth, md_perm.PRINT_CONFIRM)
+    values: dict[str, Any] = {}
+    for f in md_rules.PRINT_FIELDS:
+        raw = str(data.get(f) or "").strip()
+        if f == "print_method":
+            values[f] = raw or None
+        elif raw:
+            if not raw.isdigit():
+                raise BusinessError("도수는 0 이상의 숫자로 넣어 주세요.")
+            values[f] = int(raw)
+        else:
+            values[f] = None
+    md.confirm_print(db, _product(db, item_id), values, data.get("reason"))
+    return flash_redirect(f"/design/print/{item_id}", "print_confirmed")
+
+
+# ================================================================ 목형실: 칼사이즈
+
+
+@router.get("/blanks")
+def blank_list(
+    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    rows = dept.blank_queue(db, show_all=view == "all")
+    return render(
+        templates,
+        request,
+        "design/blank_list.html",
+        {"page_title": "칼사이즈 확정", "rows": rows, "view": view},
+    )
+
+
+@router.get("/blanks/{item_id}")
+def blank_detail(
+    request: Request, item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    item = _product(db, item_id)
+    return render(
+        templates,
+        request,
+        "design/blank_detail.html",
+        {
+            "page_title": f"{item.name} 칼사이즈",
+            "item": item,
+            "layout_dies": dept.item_layout_dies(db, item),
+            "blank_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.BLANK_FIELDS},
+            "can_confirm": auth.can(md_perm.BLANK_CONFIRM),
+        },
+    )
+
+
+@router.post("/blanks/{item_id}")
+def blank_confirm(
+    item_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """목형실 칼사이즈 확정 (12/14)."""
+    require_perm(auth, md_perm.BLANK_CONFIRM)
+    values: dict[str, Any] = {}
+    for f in md_rules.BLANK_FIELDS:
+        raw = str(data.get(f) or "").strip()
+        values[f] = md.mm(raw, md_rules.FIELD_LABELS[f]) if raw else None
+    md.confirm_blank(db, _product(db, item_id), values, data.get("reason"))
+    return flash_redirect(f"/design/blanks/{item_id}", "blank_confirmed")
+
+
+# ================================================================ 목형실: 목형 발주·입고
+
+
+@router.get("/dies")
+def die_list(
+    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    board = dept.die_board(db, show_done=view == "all")
+    return render(
+        templates,
+        request,
+        "design/dies.html",
+        {
+            "page_title": "목형 발주",
+            "board": board,
+            "view": view,
+            "die_partners": db.scalars(
+                select(Partner)
+                .where(Partner.kind.in_(("outsource", "both")), Partner.is_active.is_(True))
+                .order_by(Partner.code)
+            ).all(),
+            "can_order": auth.can(prod_perm.DIE_ORDER),
+            "can_done": auth.can(prod_perm.PREP_EDIT),
+        },
+    )
+
+
+@router.post("/dies/layouts/{layout_id}")
+def die_order(
+    layout_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """목형 발주: 디자인 의뢰의 확정 합판 구성 기준. 발주하면 합판 구성이 잠긴다."""
+    require_perm(auth, prod_perm.DIE_ORDER)
+    lay = db.get(Layout, layout_id)
+    if lay is None:
+        raise NotFoundError("합판 구성을 찾을 수 없어요.")
+    fields = [
+        Field("partner_id", "목형 업체", "ref", required=True, ref=Ref(Partner)),
+        Field("cost", "목형비", "decimal"),
+        Field("due_date", "입고 예정일", "date"),
+        Field("note", "메모"),
+    ]
+    try:
+        v = parse_row(db, None, data, fields, partial=False)
+    except FieldErrors as e:
+        raise BusinessError(" / ".join(e.errors.values())) from e
+    die.order_die(
+        db,
+        lay,
+        partner_id=v["partner_id"],
+        cost=v.get("cost"),
+        due_date=v.get("due_date"),
+        note=v.get("note"),
+    )
+    return flash_redirect("/design/dies", "die_ordered")
+
+
+@router.post("/dies/{task_id}/done")
+def die_done(task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """목형 입고 → 목형 대장(MD) 등록. 관리번호·보관 위치는 목형 대장에서 넣는다."""
+    require_perm(auth, prod_perm.PREP_EDIT)
+    task = db.get(PrepTask, task_id)
+    if task is None or task.task_code != die.DIE:
+        raise NotFoundError("목형 작업을 찾을 수 없어요.")
+    asset = die.complete_die(db, task)
+    return flash_redirect(f"/masterdata/assets/{asset.id}", "die_done")
+
+
+# ================================================================ 출력실: 출력 데이터
+
+
+@router.get("/output")
+def output_list(
+    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    rows = dept.output_queue(db, show_all=view == "all")
+    return render(
+        templates,
+        request,
+        "design/output.html",
+        {"page_title": "출력 데이터", "rows": rows, "view": view},
+    )

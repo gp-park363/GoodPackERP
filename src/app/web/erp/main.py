@@ -4,6 +4,7 @@ from app.web.erp.routers import (
     admin,
     change_costs,
     costing,
+    design_dept,
     designs,
     equipment,
     home,
@@ -37,6 +38,7 @@ app.include_router(masters.router)
 app.include_router(quotes.router)
 app.include_router(requests.router)
 app.include_router(designs.router)
+app.include_router(design_dept.router)
 app.include_router(orders.router)
 app.include_router(release.router)
 app.include_router(reviews.router)
