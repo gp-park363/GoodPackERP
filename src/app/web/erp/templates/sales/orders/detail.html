@@ -62,7 +62,24 @@
         <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
         <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") %}<a class="chip chip-red" href="/sales/designs/new?item={{ ln.item.code }}">디자인 없음</a>{% endif %}</td>
         <td>{{ line_status(ln.status, rules) }}</td>
-        <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>{% endif %}
+        <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>
+          {% set bs = buy[ln.id] %}{% if bs.lines %}<br><span class="text-sub">발주 {{ bs.ordered | num }} · 입고 {{ bs.received | num }}{{ ln.item.base_unit }}</span>
+          {% for po, pl in bs.lines %} <a class="text-code" href="/purchase/orders/{{ po.id }}">{{ po.code }}</a>{% endfor %}{% endif %}
+          {% if can_purchase and ln.status not in ("shipped", "cancelled") %}{% set d = buy_defaults[ln.id] %}
+          <details class="inline-edit"><summary>구매 발주</summary>
+            <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/purchase" hx-target="#tab" hx-confirm="공급사에 발주서를 보낼까요?">
+              <div class="form-grid">
+                <label class="field"><span class="field-label">공급사</span><select class="input" name="partner_id" required>
+                  <option value="">고르기</option>{% for p in suppliers %}<option value="{{ p.id }}"{% if p.id == d[0] %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+                <label class="field"><span class="field-label">수량 ({{ ln.item.base_unit }})</span><input class="input" name="qty" value="{{ d[2] | int }}" inputmode="numeric" required></label>
+                <label class="field"><span class="field-label">단가</span><input class="input" name="unit_price" value="{{ d[1] | round(2) }}" inputmode="decimal"></label>
+                <label class="field"><span class="field-label">입고 요청일</span><input class="input" type="date" name="required_date" value="{{ ln.due_date or o.due_date or '' }}"></label>
+              </div>
+              <p class="text-sub">입고하면 이 고객 재고가 되고, 수주 수량을 다 받으면 출하 대기에 올라요.</p>
+              <button class="btn btn-primary btn-s" type="submit">발주 보내기</button>
+            </form>
+          </details>{% endif %}
+        {% endif %}
           {% for t in tags[ln.id] %}<span class="chip {{ tag_labels[t][1] }}">{{ tag_labels[t][0] }}</span> {% endfor %}
           {% if "due" in tags[ln.id] and ln.parent_line_id is none and can_confirm and tags[ln.id] | reject("in", ["review", "review_cond", "review_no", "sheet_change"]) | list | length == 1 %}
           <button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/due-confirm" hx-target="#tab" hx-confirm="납기 {{ ln.due_date or o.due_date or '' }}로 최종 확정할까요?">납기 확정</button>

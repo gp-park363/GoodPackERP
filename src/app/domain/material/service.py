@@ -943,7 +943,13 @@ def receive(
             "공급사 반품·재납품 일정을 잡아 주세요.",
         )
     refresh_jobs_for(db, [line])
+    for hook in RECEIVED_HOOKS:
+        hook(db, line, lot)
     return lot
+
+
+# 입고 뒤 할 일 (영업: 구매 완제품 입고 → 수주 라인 출하 가능, 변경 검토 3.2)
+RECEIVED_HOOKS: list[Callable[[Session, PurchaseOrderLine, StockLot], object]] = []
 
 
 def _after_direct_receipt(

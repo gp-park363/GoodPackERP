@@ -4,6 +4,7 @@
 → 생산 확정(스케줄잡 11·15시, 급한 건 수동) (변경 검토 3.1·3.2).
 """
 
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -17,7 +18,7 @@ from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
-from app.domain.masterdata.models import Customer, Item, Layout
+from app.domain.masterdata.models import Customer, Item, Layout, Partner
 from app.domain.material import permissions as mat_perm
 from app.domain.material import preorder
 from app.domain.material import service as mat
@@ -25,8 +26,8 @@ from app.domain.material.models import Requirement
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
+from app.domain.sales import buy, release, review, rules, sheet_change
 from app.domain.sales import permissions as perm
-from app.domain.sales import release, review, rules, sheet_change
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
@@ -286,6 +287,7 @@ def _detail(
         "can_review_request": auth.can(perm.ORDER_EDIT) and o.status != "cancelled",
         "tag_labels": TAG_LABELS,
         "bought": {ln.id for ln in o.lines if svc.bought_product(ln)},
+        "can_purchase": auth.can(perm.ORDER_PURCHASE) and o.status == "confirmed",
         "overrun": _overrun(db, o, chk),
         "pending_release": o.status == "confirmed"
         and any(ln.status == "confirmed" and ln.released_at is None for ln in o.lines),
@@ -293,6 +295,20 @@ def _detail(
         "open": o.status == "draft" and auth.can(perm.ORDER_EDIT),
     }
     if ctx["tab"] == "lines":
+        bought = [ln for ln in o.lines if ln.id in ctx["bought"]]
+        ctx["buy"] = {ln.id: buy.status(db, ln) for ln in bought}
+        ctx["buy_defaults"] = {ln.id: buy.defaults(db, ln) for ln in bought}
+        ctx["suppliers"] = (
+            list(
+                db.scalars(
+                    select(Partner)
+                    .where(Partner.kind != "outsource", Partner.is_active.is_(True))
+                    .order_by(Partner.name)
+                )
+            )
+            if bought and ctx["can_purchase"]
+            else []
+        )
         lines = o.lines
         ctx["roots"] = [ln for ln in lines if ln.parent_line_id is None]
         ctx["children"] = {ln.id: [c for c in lines if c.parent_line_id == ln.id] for ln in lines}
@@ -504,6 +520,39 @@ def due_confirm(
     o = _order(db, order_id)
     svc.confirm_due(db, o, _line(o, line_id))
     return _detail(request, db, o, auth, toast="납기를 확정했어요. 다음 생산 확정 때 내려가요")
+
+
+@router.post("/{order_id}/lines/{line_id}/purchase")
+def purchase_line(
+    request: Request,
+    order_id: int,
+    line_id: int,
+    db: DB,
+    partner_id: str = Form(""),
+    qty: str = Form(""),
+    unit_price: str = Form(""),
+    required_date: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """구매 완제품 발주 (영업, 변경 검토 3.2): 발주서를 만들어 공급사에 보낸다."""
+    require_perm(auth, perm.ORDER_PURCHASE)
+    o = _order(db, order_id)
+    try:
+        q = Decimal(qty.replace(",", "").strip() or "0")
+        price = Decimal(unit_price.replace(",", "").strip()) if unit_price.strip() else None
+        due = date.fromisoformat(required_date) if required_date.strip() else None
+    except InvalidOperation, ValueError:
+        raise BusinessError("수량·단가·입고일을 확인해 주세요.") from None
+    po = buy.purchase(
+        db,
+        o,
+        _line(o, line_id),
+        partner_id=int(partner_id) if partner_id.isdigit() else None,
+        qty=q,
+        unit_price=price,
+        required_date=due,
+    )
+    return _detail(request, db, o, auth, toast=f"구매 발주 {po.code}를 보냈어요")
 
 
 @router.post("/{order_id}/change-costs")

@@ -12,6 +12,7 @@ from app.domain.material import models as material_models
 from app.domain.mes import models as mes_models
 from app.domain.production import models as production_models
 from app.domain.production import service as _production_hooks  # noqa: F401  생산 확정 → Job 훅 등록
+from app.domain.sales import buy as _buy_hooks  # noqa: F401  구매 완제품 입고 → 출하 가능
 from app.domain.sales import models as sales_models
 from app.domain.sales import review as _review_hooks  # noqa: F401  견적 → 수주 디자인 검토 승계
 from app.domain.sales import sheet_change as _sheet_hooks  # noqa: F401  발주 변경 중 합판 확정 막기

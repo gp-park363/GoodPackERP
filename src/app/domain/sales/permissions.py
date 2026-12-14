@@ -24,3 +24,8 @@ REQUEST_ACCEPT = define("sales.request.accept", "디자인 의뢰 접수·보완
 INVOICE_EDIT = define(
     "sales.invoice.edit", "거래명세표 무상 수량·개발비 등 항목 (출하 확정 전, 변경 검토 3.8)", G
 )
+ORDER_PURCHASE = define(
+    "sales.order.purchase",
+    "구매 완제품 발주 (페트 박스 등, 입고 → 출하, 변경 검토 3.2)",
+    G,
+)

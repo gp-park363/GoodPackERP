@@ -350,3 +350,45 @@ def test_invoice_free_qty_and_charges(
     assert sum(r.revenue for r in costing.pnl(db, month, "order")) == sh.supply
     inv = as_role("shipping").get(f"/shipping/shipments/{sh.id}/invoice").text
     assert "무상 (EA)" in inv and "개발비" in inv and "변경 비용 원지 재발주" in inv
+
+
+# ================================================================ 구매 완제품 (2.2·3.2)
+
+
+def test_bought_product_purchase_receive_ship(
+    demo: Session, as_role: Callable[..., TestClient]
+) -> None:
+    from app.domain.material import service as mat
+    from app.domain.sales import buy
+    from app.domain.shipping import service as shipping
+
+    box = _item(demo, BOX)
+    box.procurement = "buy"
+    with acting_as(Actor(user_id=None, label="test")):
+        o = sales.create_order(demo, {"customer_id": box.customer_id, "due_date": clock.today()})
+        ln = sales.add_order_line(demo, o, {"item_id": box.id, "qty": D(500)})
+        assert [x for x in o.lines if x.parent_line_id] == []  # 구성품 없음
+        with pytest.raises(BusinessError, match="1차 확정"):
+            buy.purchase(demo, o, ln, partner_id=None, qty=D(500))
+        sales.confirm_order(demo, o)
+        assert "due" not in sales.line_tags(o, ln)
+        supplier = demo.scalar(select(Partner).where(Partner.kind != "outsource"))
+        assert supplier is not None
+        page = as_role("sales").get(f"/sales/orders/{o.id}").text
+        assert "구매 발주" in page and "발주 보내기" in page
+        po = buy.purchase(demo, o, ln, partner_id=supplier.id, qty=D(500), unit_price=D(800))
+    assert po.status == "sent" and po.lines[0].order_line_id == ln.id
+    assert ln.status == "preparing" and buy.status(demo, ln).ordered == 500
+    assert buy.defaults(demo, ln)[2] == 0
+    pl = po.lines[0]
+    mat.accept(demo, po, pl, [(D(500), clock.today())], mat.Actor(user_id=None))
+    lot = mat.receive(demo, pl.deliveries[0], D(500), None)
+    assert lot.customer_id == o.customer_id and lot.unit_cost == 800
+    assert ln.status == "produced" and buy.status(demo, ln).received == 500
+    assert demo.scalar(select(Notification).where(Notification.kind == "order.bought_received"))
+    r = next(r for r in shipping.ready_lines(demo) if r.line.id == ln.id)
+    assert r.can_ship == 500
+    sh = shipping.create_shipment(demo, o, {ln.id: D(500)})
+    shipping.load(demo, sh)
+    shipping.confirm(demo, sh, None)
+    assert ln.status == "shipped" and sh.lines[0].cost_amount == 400000

@@ -1273,7 +1273,8 @@ def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesO
     line.amount = (line.unit_price * qty).quantize(Decimal(1))
     o.lines.append(line)
     db.flush()
-    _add_bom_children(db, o, line)
+    if not bought_product(line):  # 사서 파는 완제품은 구성품을 따로 잡지 않는다
+        _add_bom_children(db, o, line)
     audit.record(db, "add_line", "sales_order", o.id, summary=f"{o.code} {item.code} {qty:g}")
     return line
 

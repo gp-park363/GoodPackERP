@@ -80,6 +80,8 @@ class PurchaseOrderLine(IdMixin, AuditMixin, Base):
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)
     # 원지·원단 선발주 (v1.4 3.10): 가수주에 연결, Job은 수주 확정 때 맞춰 보고 채운다
     preorder_order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order.id"), index=True)
+    # 구매해서 파는 완제품: 영업이 발주한 수주 라인 (변경 검토 3.2). 입고 = 출하 가능 재고
+    order_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_line.id"), index=True)
     qty: Mapped[Decimal] = mapped_column(QTY)
     unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))
     unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
