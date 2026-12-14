@@ -1,4 +1,4 @@
-{# 품목 입력 칸 (묶음별). 완제품은 원지만 고를 때만 싸바리를 고를 수 있다 (12/14).
+{# 품목 입력 칸 (묶음별). 완제품은 원지만 고를 때만 싸바리, 싸바리일 때만 보드 사양·조달 (12/14).
    칼사이즈·인쇄 정보 묶음 제목에 디자인부 확정 여부 (상세 화면) #}
 {% from "masters/_macros.html" import field_input %}
 <div x-data="{ sync() {
@@ -6,6 +6,8 @@
     if (!p || !b || !s) return;
     const ok = p.value.trim() !== '' && b.value.trim() === '';
     s.disabled = !ok; if (!ok) s.checked = false;
+    /* 싸바리를 골라야 보드 사양·보드 조달을 넣는다 */
+    $el.querySelectorAll('[name=board_spec], [name=board_supply]').forEach(x => { x.disabled = !s.checked; });
   } }" x-init="sync()" @input="sync()" @change="sync()">
 {% for title, gfields in groups %}
   <div class="form-group">

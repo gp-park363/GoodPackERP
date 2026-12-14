@@ -712,13 +712,14 @@ _F_PICKS = [
         ref=Ref(Item, where=lambda m: m.category == "P"),
     ),
     Field("board_item_id", "원단", "ref", ref=Ref(Item, where=lambda m: m.category == "S")),
-    Field("sabari", "싸바리", "bool", help="원지만 고를 때 쓸 수 있어요. 탈지 후 싸바리 외주"),
+    Field("sabari", "싸바리", "bool", help="탈지 후 싸바리 외주"),
     Field("bundle_qty", "결속단위(EA/속)", "int"),
     Field("pallet_bundles", "파레트 적재수(속)", "int"),
 ]
 F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ("기본", ("code", "customer_id", "procurement")),
-    ("품목", ("name", "paper_item_id", "board_item_id", "sabari")),
+    ("품목", ("name", "paper_item_id", "board_item_id")),
+    ("싸바리", ("sabari", "board_spec", "board_supply")),
     ("박스 규격", ("length", "width", "height")),
     ("칼사이즈", ("blank_length", "blank_width")),
     (
@@ -732,12 +733,15 @@ F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
             "resin_plate_supply",
         ),
     ),
-    ("가공 정보", ("coating", "finishes", "board_spec", "board_supply")),
+    ("가공 정보", ("coating", "finishes")),
     ("결속단위", ("bundle_qty", "pallet_bundles")),
     ("비고", ("last_order_date", "note")),
 ]
 # 묶음 제목 옆 설명
-F_GROUP_NOTES = {"품목": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지)"}
+F_GROUP_NOTES = {
+    "품목": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지)",
+    "싸바리": "원지만 고를 때 쓸 수 있어요. 싸바리를 고르면 보드 사양·조달을 넣어요",
+}
 _F_ALL = {f.name: f for f in (*_ITEM_COMMON, *_PRODUCT_FIELDS, *_F_PICKS, NOTE)}
 _F_FIELDS = [_F_ALL[n] for _, names in F_GROUPS for n in names]
 

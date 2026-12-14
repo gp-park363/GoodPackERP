@@ -94,6 +94,7 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
     assert [t for t, _ in F_GROUPS] == [
         "기본",
         "품목",
+        "싸바리",
         "박스 규격",
         "칼사이즈",
         "인쇄 정보",
@@ -110,7 +111,8 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
             "품목명",
             ">원지<",
             ">원단<",
-            "싸바리",
+            ">싸바리</h3>",
+            'for="f-board_supply"',
             "박스 규격",
             "칼사이즈",
             "인쇄 정보",
@@ -182,3 +184,15 @@ def test_coating_multi_and_code_names(client: TestClient, db: Session) -> None: 
     assert paper is not None
     after = page.split('name="paper_item_id"')[1][:800]
     assert f'<span class="ref-name">{paper.name}</span>' in after
+
+
+def test_sabari_group_and_board_fields(client: TestClient, db: Session) -> None:  # noqa: F811
+    assert [t for t, _ in F_GROUPS][:3] == ["기본", "품목", "싸바리"]
+    assert dict(F_GROUPS)["싸바리"] == ("sabari", "board_spec", "board_supply")
+    item = _new(db, paper_item_id=_id(db, PAPER), sabari=True, board_spec="2mm 회색 보드")
+    assert item.board_supply is not None  # 설정 기본값
+    # 싸바리를 끄면 보드 사양·조달도 비운다
+    md.update_item(db, item, {"sabari": False}, allow_duplicate=True)
+    assert item.board_spec is None and item.board_supply is None
+    page = ok(client, f"/masterdata/items/{item.id}")
+    assert "싸바리를 고르면 보드 사양·조달을 넣어요" in page
