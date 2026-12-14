@@ -39,7 +39,7 @@
         <tbody>{% for it in g.items %}<tr>
           <td><input type="checkbox" name="item" value="{{ it.id }}" id="pick-{{ it.id }}" aria-label="{{ it.code }} 고르기"
             {% if it.id in picked %}checked{% endif %}{% if not g.ready %} disabled{% endif %}
-            :disabled="{{ 'true' if not g.ready else 'group && group !== \'' ~ g.dom_id ~ '\'' }}"
+            :disabled="{{ 'true' if not g.ready else '!!group && group !== \'' ~ g.dom_id ~ '\'' }}"
             @change="pick('{{ g.dom_id }}', $el.checked)"></td>
           <td><label for="pick-{{ it.id }}"><span class="text-code">{{ it.code }}</span> {{ it.name }}</label></td>
           <td>{{ rules.CATEGORIES[it.category] }}</td>

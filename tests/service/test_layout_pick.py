@@ -131,6 +131,8 @@ def test_new_layout_screen(client: TestClient, demo: Session) -> None:  # noqa: 
     assert "품목 보기" in page and 'id="layout-items"' not in page
     page = ok(client, f"/masterdata/layouts/new?customer={cust}")
     assert 'id="layout-items"' in page and f'value="{box.id}"' in page and "단독" in page
+    # Alpine은 빈 문자열('')도 disabled로 켠다: 아무 묶음도 안 골랐을 때 잠기면 안 된다
+    assert ':disabled="!!group &amp;&amp; group !==' in page
 
     r = client.post(
         "/masterdata/layouts/new",
