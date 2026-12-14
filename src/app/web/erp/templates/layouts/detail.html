@@ -80,6 +80,62 @@
   {% endif %}
 </section>
 
+{% if purchases or changes or (can_edit and lay.status == "draft" and change_orders) %}
+<section class="card" id="purchases">
+  <div class="between">
+    <h2 class="card-title">원지·원단 발주</h2>
+    {% if change %}<span class="chip chip-orange">발주 변경 처리 중</span>{% endif %}
+  </div>
+  <p class="text-sub">확정하기 전에 이미 한 발주를 확인해요. 발주한 규격에 앉힐 수 없으면 변경안을 등록하고, 담당 영업이 처리를 마치면 확정해요.</p>
+  {% if purchases %}
+  <table class="table mt-16">
+    <thead><tr><th>수주</th><th>자재</th><th>규격</th><th class="num">수량</th><th>발주</th><th>상태 · 할 일</th></tr></thead>
+    <tbody>{% for p in purchases %}<tr>
+      <td><a class="text-code" href="/sales/orders/{{ p.order.id }}?tab=preorder">{{ p.order.code }}</a></td>
+      <td><span class="text-code">{{ p.item.code }}</span> {{ p.item.name }}</td>
+      <td>{% if p.item.sheet_length %}{{ p.item.sheet_length }} × {{ p.item.sheet_width }}{% else %}—{% endif %}</td>
+      <td class="num">{{ p.req.gross_qty | num }}</td>
+      <td>{% if p.po %}<a class="text-code" href="/purchase/orders/{{ p.po.id }}">{{ p.po.code }}</a>{% else %}—{% endif %}</td>
+      <td class="text-sub">{{ p.hint }}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-16">이 합판 구성을 쓰는 수주의 선발주가 없어요.</p>{% endif %}
+
+  {% if change %}
+  <div class="notice notice-warn mt-16">목형실 변경안: {{ change.proposal }} <span class="text-sub">({{ change.created_at | dt }})</span></div>
+  {% if can_resolve %}
+  <form class="form mt-16" method="post" action="/masterdata/layouts/{{ lay.id }}/sheet-change/{{ change.id }}/resolve">
+    <div class="field field-wide"><label class="field-label" for="sc-res">처리 내용 (담당 영업)</label>
+      <input id="sc-res" class="input" name="resolution" placeholder="예: 발주서 규격 변경, 공급사 새 입고일 12/20" required></div>
+    <p class="text-sub">비용이 있으면 건마다 고르세요. 수주에 연결만 하고 수주 금액·원가는 바꾸지 않아요. 재고로 돌린 시트는 비용이 아니에요.</p>
+    {% for i in range(3) %}
+    <div class="row gap-8">
+      <select class="input" name="kind_{{ i }}" aria-label="비용 처리">{% for k, v in cost_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+      <input class="input" name="amount_{{ i }}" inputmode="numeric" placeholder="금액(원)" aria-label="비용 금액">
+      <select class="input" name="order_{{ i }}" aria-label="연결할 수주">{% for o in change_orders %}<option value="{{ o.id }}">{{ o.code }}</option>{% endfor %}</select>
+      <input class="input" name="note_{{ i }}" placeholder="내용 (예: 재재단비)" aria-label="비용 내용">
+    </div>
+    {% endfor %}
+    <div><button class="btn btn-primary" type="submit">처리 완료</button></div>
+  </form>
+  {% endif %}
+  {% elif can_edit and lay.status == "draft" %}
+  <details class="inline-edit mt-16">
+    <summary>발주 규격에 앉힐 수 없어요 (변경안 등록)</summary>
+    <form class="row gap-8 mt-16" method="post" action="/masterdata/layouts/{{ lay.id }}/sheet-change">
+      <input class="input" name="proposal" placeholder="예: 시트 788×1091 → 820×1100, 조 4 → 3" aria-label="변경안" required>
+      <button class="btn btn-secondary" type="submit">변경안 등록</button>
+    </form>
+  </details>
+  {% endif %}
+  {% set done = changes | selectattr("status", "equalto", "done") | list %}
+  {% if done %}
+  <h3 class="mt-24">지난 발주 변경</h3>
+  <ul class="text-sub">{% for c in done %}<li>{{ c.created_at | dt }} 변경안: {{ c.proposal }} → 처리: {{ c.resolution }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <h2 class="card-title">기본 정보</h2>
   <form class="form mt-16" hx-post="/masterdata/layouts/{{ lay.id }}" hx-target="#layout-body">

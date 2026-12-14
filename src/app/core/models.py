@@ -14,6 +14,7 @@ from app.domain.production import models as production_models
 from app.domain.production import service as _production_hooks  # noqa: F401  생산 확정 → Job 훅 등록
 from app.domain.sales import models as sales_models
 from app.domain.sales import review as _review_hooks  # noqa: F401  견적 → 수주 디자인 검토 승계
+from app.domain.sales import sheet_change as _sheet_hooks  # noqa: F401  발주 변경 중 합판 확정 막기
 from app.domain.shipping import models as shipping_models
 
 __all__ = [

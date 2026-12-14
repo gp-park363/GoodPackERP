@@ -1,6 +1,7 @@
 """완제품 기준정보 변경 4번 묶음 (변경 검토 3.4~3.8)."""
 
 from collections.abc import Callable, Iterator
+from decimal import Decimal as D
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,15 +9,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import app.core.models
+from app.core import clock
 from app.core.auth.models import AppUser
 from app.core.auth.service import create_user
 from app.core.context import Actor, acting_as
 from app.core.db import get_db
 from app.core.errors import BusinessError
 from app.core.notify import Notification
+from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import Item, Partner, RoutingLine
-from app.domain.sales import review
+from app.domain.masterdata.models import Item, Layout, Partner, RoutingLine
+from app.domain.material import preorder
+from app.domain.sales import review, sheet_change
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import QuoteLine, SalesOrder, SalesOrderLine
@@ -197,3 +201,81 @@ def test_design_review_screens(
         f"/sales/design-reviews/{rv.id}/answer", data={"result": "ok"}, follow_redirects=False
     )
     assert r.status_code == 303 and rv.result == "ok"
+
+
+# ---------------------------------------------------------------- 3.6 발주 변경·비용
+
+
+PAPER = "PMNL35007881091"
+
+
+def _draft_layout_with_preorder(db: Session) -> tuple[SalesOrder, Layout]:
+    """등록 수주의 박스·속지를 새 버전(작성) 합판 구성에 놓고 원지를 선발주한 상태."""
+    o = db.scalar(select(SalesOrder))
+    assert o is not None
+    lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
+    assert lay is not None
+    new = md.new_layout_version(db, lay)
+    for ln in o.lines:
+        ln.layout_id = new.id
+    db.flush()
+    preorder.create(db, o, _item(db, PAPER).id, D(1100))
+    return o, new
+
+
+def test_sheet_change_blocks_confirm_until_sales_resolves(demo: Session) -> None:
+    o, lay = _draft_layout_with_preorder(demo)
+    (p,) = sheet_change.purchases(demo, lay)
+    assert p.order is o and p.item.code == PAPER and "발주서를 고쳐요" in p.hint
+    ch = sheet_change.propose(demo, lay, "시트 788×1091 → 820×1100")
+    with pytest.raises(BusinessError, match="이미 발주 변경"):
+        sheet_change.propose(demo, lay, "다시")
+    with pytest.raises(BusinessError, match="발주 변경 처리 중"):
+        md.confirm_layout(demo, lay)
+    with pytest.raises(BusinessError, match="처리 내용"):
+        sheet_change.resolve(demo, ch, "")
+    sheet_change.resolve(
+        demo,
+        ch,
+        "발주서 규격 변경",
+        [
+            sheet_change.CostInput(o.id, "charge", D(50000), "고객 규격 변경"),
+            sheet_change.CostInput(o.id, "loss", D(12000), "재재단"),
+        ],
+    )
+    assert ch.status == "done"
+    md.confirm_layout(demo, lay)  # 처리 끝나면 확정
+    costs = sheet_change.costs_of_order(demo, o.id)
+    assert [(c.kind, c.amount) for c in costs] == [("charge", 50000), ("loss", 12000)]
+    sums, rows = sheet_change.month_costs(demo, clock.today())
+    assert sums["charge"] == 50000 and sums["loss"] == 12000 and len(rows) == 2
+    with pytest.raises(BusinessError, match="0보다"):
+        sheet_change.add_cost(demo, o, sheet_change.CostInput(o.id, "sales", D(0)))
+
+
+def test_sheet_change_screens(
+    make_user: Callable[..., AppUser], demo: Session, as_role: Callable[..., TestClient]
+) -> None:
+    o, lay = _draft_layout_with_preorder(demo)
+    designer = as_role("design")
+    page = designer.get(f"/masterdata/layouts/{lay.id}").text
+    assert "원지·원단 발주" in page and PAPER in page and "변경안 등록" in page
+    r = designer.post(
+        f"/masterdata/layouts/{lay.id}/sheet-change",
+        data={"proposal": "조 4 → 3"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    ch = sheet_change.open_change(demo, lay)
+    assert ch is not None
+    seller = as_role("sales")
+    assert "처리 완료</button>" in seller.get(f"/masterdata/layouts/{lay.id}").text
+    r = seller.post(
+        f"/masterdata/layouts/{lay.id}/sheet-change/{ch.id}/resolve",
+        data={"resolution": "공급사에 변경 요청", "kind_0": "sales", "amount_0": "30,000",
+              "order_0": str(o.id)},
+        follow_redirects=False,
+    )  # fmt: skip
+    assert r.status_code == 303 and ch.status == "done"
+    assert "30,000" in seller.get(f"/sales/orders/{o.id}?tab=preorder").text
+    assert "영업비" in seller.get("/sales/change-costs").text

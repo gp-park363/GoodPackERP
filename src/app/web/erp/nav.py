@@ -75,6 +75,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("디자인 검토", "/sales/design-reviews"),
                     NavItem("수주", "/sales/orders"),
                     NavItem("생산 확정", "/sales/release"),
+                    NavItem("변경 비용", "/sales/change-costs"),
                 ),
             ),
             NavGroup(

@@ -1,5 +1,6 @@
 """합판 구성 화면: 작성(품목·조) → 배부 비율·사용률 자동 계산 → 생산 확인 → 확정 (설계서 6장)."""
 
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -8,12 +9,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.auth.service import AuthInfo
-from app.core.errors import NotFoundError
+from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import Customer, Item, Layout, LayoutLine
-from app.domain.sales.models import DesignRequest
+from app.domain.sales import permissions as sales_perm
+from app.domain.sales import sheet_change
+from app.domain.sales.models import DesignRequest, SheetChange
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -168,6 +171,17 @@ def _detail(
             "sheet": db.get(Item, lay.sheet_item_id) if lay.sheet_item_id else None,
             "liner": db.get(Item, lay.liner_item_id) if lay.liner_item_id else None,
             "request_": db.get(DesignRequest, lay.request_id) if lay.request_id else None,
+            # 발주 변경 (변경 검토 3.6)
+            "purchases": sheet_change.purchases(db, lay),
+            "change": sheet_change.open_change(db, lay),
+            "changes": db.scalars(
+                select(SheetChange)
+                .where(SheetChange.layout_id == lay.id)
+                .order_by(SheetChange.id.desc())
+            ).all(),
+            "change_orders": sheet_change.orders_on(db, lay),
+            "cost_kinds": sheet_change.COST_KIND,
+            "can_resolve": auth.can(sales_perm.ORDER_EDIT),
         },
         status_code=status_code,
         block="layout_body" if request.headers.get("HX-Target") == "layout-body" else "content",
@@ -249,6 +263,47 @@ def delete_line(
     lay = _layout(db, layout_id)
     svc.remove_layout_line(db, lay, _line(lay, line_id))
     return _detail(request, db, lay, auth, toast="품목을 뺐어요")
+
+
+@router.post("/{layout_id}/sheet-change")
+def propose_change(
+    layout_id: int, db: DB, proposal: str = Form(""), auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """목형실: 발주 규격에 앉힐 수 없어 변경안 등록 (변경 검토 3.6)."""
+    require_perm(auth, perm.LAYOUT_EDIT)
+    sheet_change.propose(db, _layout(db, layout_id), proposal)
+    return flash_redirect(f"/masterdata/layouts/{layout_id}", "sheet_change")
+
+
+@router.post("/{layout_id}/sheet-change/{change_id}/resolve")
+def resolve_change(
+    layout_id: int,
+    change_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """담당 영업: 처리 완료와 비용 선택 (고객 청구·영업비·손실, 건마다)."""
+    require_perm(auth, sales_perm.ORDER_EDIT)
+    ch = db.get(SheetChange, change_id)
+    if ch is None or ch.layout_id != layout_id:
+        raise NotFoundError("발주 변경을 찾을 수 없어요.")
+    costs = []
+    for i in range(3):
+        amount = str(data.get(f"amount_{i}") or "").replace(",", "").strip()
+        if not amount:
+            continue
+        try:
+            value = Decimal(amount)
+            order_id = int(str(data.get(f"order_{i}") or ""))
+        except (InvalidOperation, ValueError) as e:
+            raise BusinessError("비용 금액과 수주를 확인해 주세요.") from e
+        costs.append(
+            sheet_change.CostInput(order_id, str(data.get(f"kind_{i}") or ""), value,
+                                   str(data.get(f"note_{i}") or ""))
+        )  # fmt: skip
+    sheet_change.resolve(db, ch, str(data.get("resolution") or ""), costs)
+    return flash_redirect(f"/masterdata/layouts/{layout_id}", "sheet_change_done")
 
 
 @router.post("/{layout_id}/{action}")

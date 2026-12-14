@@ -1234,6 +1234,8 @@ def layout_warnings(db: Session, lay: Layout) -> list[str]:
 
 # 영업이 등록: 목형실 합판 확정 → 수주 라인 "납기 최종 확정 필요" 알림 (변경 검토 3.1)
 LAYOUT_CONFIRMED_HOOKS: list[Callable[[Session, Layout], None]] = []
+# 영업이 등록: 합판 확정을 막는 이유 (예: 발주 변경 처리 중, 변경 검토 3.6). 없으면 None
+LAYOUT_CONFIRM_CHECKS: list[Callable[[Session, Layout], str | None]] = []
 
 
 def confirm_layout(db: Session, lay: Layout) -> None:
@@ -1242,6 +1244,9 @@ def confirm_layout(db: Session, lay: Layout) -> None:
         raise BusinessError("작성 상태에서만 확정할 수 있어요.")
     if not lay.lines:
         raise BusinessError("품목을 넣은 뒤 확정해 주세요.")
+    for check in LAYOUT_CONFIRM_CHECKS:
+        if why := check(db, lay):
+            raise BusinessError(why)
     lay.status = "confirmed"
     lay.confirmed_at = clock.now()
     lay.confirmed_by = current_actor().user_id

@@ -4,6 +4,7 @@
 → 생산 확정(스케줄잡 11·15시, 급한 건 수동) (변경 검토 3.1·3.2).
 """
 
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core import audit, clock
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
-from app.core.errors import NotFoundError
+from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Customer, Item, Layout
 from app.domain.material import permissions as mat_perm
@@ -25,7 +26,7 @@ from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
 from app.domain.sales import permissions as perm
-from app.domain.sales import release, review, rules
+from app.domain.sales import release, review, rules, sheet_change
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
@@ -95,6 +96,7 @@ TAG_LABELS = {
     "review": ("디자인 검토 중", "chip-orange"),
     "review_cond": ("검토 조건부", "chip-orange"),
     "review_no": ("디자인 검토 불가", "chip-red"),
+    "sheet_change": ("발주 변경 처리 중", "chip-orange"),
 }
 
 
@@ -103,7 +105,10 @@ def _review_tag(db: Session, ln: SalesOrderLine) -> list[str]:
     if ln.released_at is not None or ln.status == "cancelled":
         return []
     t = review.tag(review.latest(db, order_line=ln))
-    return [t] if t else []
+    out = [t] if t else []
+    if ln.layout is not None and sheet_change.open_change(db, ln.layout) is not None:
+        out.append("sheet_change")  # 목형 확정을 막는다 (3.6)
+    return out
 
 
 def _overrun(db: Session, o: SalesOrder, chk: svc.OrderCheck) -> dict[int, str]:
@@ -309,6 +314,8 @@ def _detail(
         ctx["preorders"] = [(r, preorder.po_line_of(db, r)) for r in preorder.preorders(db, o.id)]
         ctx["suggestions"] = preorder.suggest(db, o) if preorder.open_for_preorder(o) else []
         ctx["preorder_open"] = preorder.open_for_preorder(o)
+        ctx["change_costs"] = sheet_change.costs_of_order(db, o.id)
+        ctx["cost_kinds"] = sheet_change.COST_KIND
         ctx["pre_fields"] = PREORDER_FIELDS
         ctx["options"] = field_options(db, PREORDER_FIELDS)
         ctx["leftover_labels"] = preorder.LEFTOVER
@@ -497,6 +504,26 @@ def due_confirm(
     o = _order(db, order_id)
     svc.confirm_due(db, o, _line(o, line_id))
     return _detail(request, db, o, auth, toast="납기를 확정했어요. 다음 생산 확정 때 내려가요")
+
+
+@router.post("/{order_id}/change-costs")
+def add_change_cost(
+    order_id: int,
+    db: DB,
+    kind: str = Form(""),
+    amount: str = Form(""),
+    note: str | None = Form(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """변경 비용 기록 (변경 검토 3.6): 고객 청구·영업비·손실 처리, 수주에 연결만."""
+    require_perm(auth, perm.ORDER_EDIT)
+    o = _order(db, order_id)
+    try:
+        value = Decimal(amount.replace(",", "").strip())
+    except InvalidOperation as e:
+        raise BusinessError("금액을 확인해 주세요.") from e
+    sheet_change.add_cost(db, o, sheet_change.CostInput(o.id, kind, value, note))
+    return flash_redirect(f"/sales/orders/{order_id}?tab=preorder", "cost_added")
 
 
 @router.post("/{order_id}/release")

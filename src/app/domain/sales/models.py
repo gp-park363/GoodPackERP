@@ -419,6 +419,38 @@ class DesignReview(IdMixin, AuditMixin, Base):
     item: Mapped[Item] = relationship(lazy="joined")
 
 
+class SheetChange(IdMixin, AuditMixin, Base):
+    """발주 변경 (변경 검토 3.6): 목형실 확정안이 이미 한 원지·원단 발주와 다를 때.
+    열려 있으면 "발주 변경 처리 중" → 합판 확정을 막는다. 담당 영업이 처리를 마치면 풀린다."""
+
+    __tablename__ = "sheet_change"
+    __table_args__ = (CheckConstraint("status IN ('open','done','cancelled')", name="status"),)
+
+    layout_id: Mapped[int] = mapped_column(ForeignKey("layout.id"), index=True)
+    proposal: Mapped[str] = mapped_column(Text)  # 변경안: 규격·조 수 (목형실)
+    status: Mapped[str] = mapped_column(Text, default="open")
+    resolution: Mapped[str | None] = mapped_column(Text)  # 처리 내용 (영업)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+
+    layout: Mapped[Layout] = relationship(lazy="joined")
+
+
+class ChangeCost(IdMixin, AuditMixin, Base):
+    """변경 비용 (변경 검토 3.6): 취소·재재단·재발주로 생긴 비용. 수주에 연결만 하고
+    수주 금액·원가는 바꾸지 않는다. 고객 청구 / 영업비 / 손실 처리 중 하나."""
+
+    __tablename__ = "change_cost"
+    __table_args__ = (CheckConstraint("kind IN ('charge','sales','loss')", name="kind"),)
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("sales_order.id"), index=True)
+    change_id: Mapped[int | None] = mapped_column(ForeignKey("sheet_change.id"), index=True)
+    kind: Mapped[str] = mapped_column(Text)
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    occurred_on: Mapped[date] = mapped_column(Date, index=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
 class ReleaseRun(IdMixin, AuditMixin, Base):
     """생산 확정 실행 기록 (변경 검토 3.2). 스케줄 실행은 slot(날짜 시:분)으로 두 번 돌지 않는다.
     results = [{order_id, order_code, lines, state(released/failed/waiting), reasons, jobs}]."""
@@ -438,6 +470,7 @@ class ReleaseRun(IdMixin, AuditMixin, Base):
 
 
 __all__ = [
+    "ChangeCost",
     "CipData",
     "Design",
     "DesignProof",
@@ -451,4 +484,5 @@ __all__ = [
     "ReleaseRun",
     "SalesOrder",
     "SalesOrderLine",
+    "SheetChange",
 ]

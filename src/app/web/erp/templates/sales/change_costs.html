@@ -1,0 +1,26 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">원지·원단 발주 변경 등으로 생긴 비용이에요. 수주에 연결만 하고 수주 금액·원가는 바꾸지 않아요 (변경 검토 3.6).</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/sales/change-costs">
+    <input class="input" type="month" name="month" value="{{ month }}" aria-label="월">
+    <button class="btn btn-secondary" type="submit">보기</button>
+  </form>
+  <div class="stats mt-16">
+    {% for k, v in kinds.items() %}<div><p class="stat-label">{{ v }}</p><p class="stat">{{ sums[k] | num }}<span class="stat-unit">원</span></p></div>{% endfor %}
+    <div><p class="stat-label">합계</p><p class="stat">{{ total | num }}<span class="stat-unit">원</span></p></div>
+  </div>
+  {% if rows %}
+  <table class="table mt-24">
+    <thead><tr><th>날짜</th><th>수주</th><th>처리</th><th class="num">금액</th><th>내용</th></tr></thead>
+    <tbody>{% for c in rows %}<tr>
+      <td>{{ c.occurred_on }}</td>
+      <td><a class="text-code" href="/sales/orders/{{ c.order_id }}?tab=preorder">{{ orders[c.order_id].code }}</a> {{ orders[c.order_id].customer.name }}</td>
+      <td>{{ kinds[c.kind] }}</td>
+      <td class="num">{{ c.amount | num }}</td>
+      <td>{{ c.note or "" }}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">이달 변경 비용이 없어요</p></div>{% endif %}
+</section>
+{% endblock %}

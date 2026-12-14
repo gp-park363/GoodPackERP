@@ -64,7 +64,7 @@
         <td>{{ line_status(ln.status, rules) }}</td>
         <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>{% endif %}
           {% for t in tags[ln.id] %}<span class="chip {{ tag_labels[t][1] }}">{{ tag_labels[t][0] }}</span> {% endfor %}
-          {% if "due" in tags[ln.id] and ln.parent_line_id is none and can_confirm and tags[ln.id] | reject("in", ["review", "review_cond", "review_no"]) | list | length == 1 %}
+          {% if "due" in tags[ln.id] and ln.parent_line_id is none and can_confirm and tags[ln.id] | reject("in", ["review", "review_cond", "review_no", "sheet_change"]) | list | length == 1 %}
           <button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/due-confirm" hx-target="#tab" hx-confirm="납기 {{ ln.due_date or o.due_date or '' }}로 최종 확정할까요?">납기 확정</button>
           {% endif %}</td>
         {% if can_edit or can_confirm %}<td>
@@ -299,6 +299,25 @@
   </form>
   {% elif not preorders %}
   <p class="text-sub mt-16">선발주가 없어요.</p>
+  {% endif %}
+</section>
+
+<section class="card" id="change-costs">
+  <h2 class="card-title">변경 비용</h2>
+  <p class="text-sub">취소·재재단·재발주로 생긴 비용이에요 (변경 검토 3.6). 수주에 연결만 하고 수주 금액·원가는 바꾸지 않아요.</p>
+  {% if change_costs %}
+  <table class="table mt-16">
+    <thead><tr><th>날짜</th><th>처리</th><th class="num">금액</th><th>내용</th></tr></thead>
+    <tbody>{% for c in change_costs %}<tr><td>{{ c.occurred_on }}</td><td>{{ cost_kinds[c.kind] }}</td><td class="num">{{ c.amount | num }}</td><td>{{ c.note or "" }}{% if c.change_id %} <span class="text-sub">(발주 변경)</span>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-16">변경 비용이 없어요.</p>{% endif %}
+  {% if can_edit and o.status != "cancelled" %}
+  <form class="row gap-8 mt-16" method="post" action="/sales/orders/{{ o.id }}/change-costs">
+    <select class="input" name="kind" aria-label="비용 처리">{% for k, v in cost_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <input class="input" name="amount" inputmode="numeric" placeholder="금액(원)" aria-label="금액" required>
+    <input class="input" name="note" placeholder="내용" aria-label="내용">
+    <button class="btn btn-secondary" type="submit">비용 기록</button>
+  </form>
   {% endif %}
 </section>
 
