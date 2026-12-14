@@ -8,6 +8,9 @@ CODE_EDIT = define("masterdata.code.edit", "코드표 등록·수정", G)
 PARTY_EDIT = define("masterdata.party.edit", "거래처·협력사 등록·수정", G)
 ITEM_EDIT = define("masterdata.item.edit", "품목·구성품 등록·수정", G)
 ITEM_CONFIRM = define("masterdata.item.confirm", "품목 확인 (수주에 쓸 수 있게)", G)
+ITEM_RENAME = define(
+    "masterdata.item.rename", "확인된 품목의 제품명 변경 (영업 팀장, 변경 검토 2.10)", G
+)
 ROUTING_EDIT = define("masterdata.routing.edit", "라우팅 등록·수정", G)
 PROCESS_EDIT = define("masterdata.process.edit", "공정·공정단가표 등록·수정", G)
 PRICE_EDIT = define("masterdata.price.edit", "자재 단가 등록·수정", G)

@@ -8,6 +8,9 @@ VIEW = define("sales.view", "견적·디자인·수주 조회", G)
 QUOTE_EDIT = define("sales.quote.edit", "견적 작성·제출", G)
 DESIGN_EDIT = define("sales.design.edit", "디자인 작업·시안 발송", G)
 DESIGN_CONFIRM = define("sales.design.confirm", "디자인 컨펌 기록·확정", G)
+DESIGN_OUTPUT = define(
+    "sales.design.output", "교정지 번호·별색·CIP 데이터 (디자인부 출력실, 변경 검토 2.4)", G
+)
 ORDER_EDIT = define("sales.order.edit", "수주 등록·수정", G)
 ORDER_CONFIRM = define("sales.order.confirm", "수주 확정·취소", G)
 ORDER_CONDITIONAL = define(

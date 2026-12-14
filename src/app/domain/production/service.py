@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core import audit, clock, notify, numbering
 from app.core.auth.service import users_with_permission
+from app.core.context import current_actor
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Layout, RoutingLine
@@ -19,6 +20,7 @@ from app.domain.material import preorder
 from app.domain.material import service as material
 from app.domain.mes import service as mes
 from app.domain.production import die, planning
+from app.domain.production import permissions as perm
 from app.domain.production.models import JOB_ENDED, Job, JobItem, JobRouting, PrepTask
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder, SalesOrderLine
@@ -167,6 +169,8 @@ def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None =
         gate = planning.design_gate(job)  # 판배열은 디자인 컨펌 뒤 (v1.4 3.9)
         if gate:
             raise BusinessError(f"판배열을 할 수 없어요: {gate}")
+    if task.task_code == RESIN and status in ("working", "done") and task.status == "open":
+        _order_resin_plate(db, task, job)
     if status == "done" and task.task_code == die.DIE and task.layout_id and not task.asset_id:
         die.complete_die(db, task)  # 의뢰에서 발주한 목형: 완료 = 목형 자산 등록
         task.note = note or task.note
@@ -177,6 +181,45 @@ def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None =
     if job is not None:
         material.refresh_job_dates(db, job)
     audit.record(db, status, "prep_task", task.id, summary=f"{task.code} {note or ''}".strip())
+
+
+RESIN = "PP05"
+
+
+def _order_resin_plate(db: Session, task: PrepTask, job: Job | None) -> None:
+    """수지판 발주 (변경 검토 2.9): 영업·디자인 어느 쪽이든 발주할 수 있으므로, 같은 합판 구성에
+    이미 발주한 수지판이 있으면 막고, 발주하면 상대 부서(권한자)에 알린다."""
+    layout_id = job.layout_id if job is not None else task.layout_id
+    if layout_id is not None:
+        other = db.scalar(
+            select(PrepTask)
+            .outerjoin(Job, Job.id == PrepTask.job_id)
+            .where(
+                PrepTask.task_code == RESIN,
+                PrepTask.id != task.id,
+                PrepTask.status.in_(("working", "done")),
+                (Job.layout_id == layout_id) | (PrepTask.layout_id == layout_id),
+            )
+            .limit(1)
+        )
+        if other is not None:
+            raise BusinessError(
+                f"같은 합판 구성의 수지판을 이미 발주했어요: {other.code}",
+                "그 수지판을 쓰거나, 다시 만들어야 하면 그 작업을 먼저 정리해 주세요.",
+            )
+    me = current_actor().user_id
+    users = [u for u in users_with_permission(db, perm.RESIN_ORDER) if u != me]
+    if users:
+        notify.notify(
+            db,
+            "prep",
+            f"수지판 발주: {task.code}",
+            body="영업·디자인 중 한쪽이 수지판을 발주했어요. 중복 발주하지 않게 확인해 주세요.",
+            link=f"/production/jobs/{task.job_id}" if task.job_id else None,
+            entity="prep_task",
+            entity_id=task.id,
+            user_ids=users,
+        )
 
 
 def order_jobs(db: Session, order_id: int) -> list[Job]:

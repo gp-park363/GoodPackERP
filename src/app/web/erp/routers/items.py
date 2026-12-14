@@ -17,11 +17,13 @@ from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
     Customer,
     Item,
+    Location,
     Process,
     ProductComponent,
     RoutingLine,
     RoutingTemplate,
 )
+from app.domain.sales import service as sales_svc
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
 from app.web.erp.masters.specs import COMPONENTS, ROUTING, item_fields
 from app.web.erp.routers.masters import (
@@ -232,6 +234,20 @@ def _detail(
     }
     if tab == "basic":
         ctx["die_locked"] = svc.locked_layouts_of(db, item.id)
+        if item.category in ("F", "I"):
+            # 출력실 데이터·목형은 연결만 보여 준다 (변경 검토 2.4·2.8)
+            ctx["output"] = sales_svc.item_output_data(db, item)
+            dies = svc.item_dies(db, item)
+            ctx["dies"] = dies
+            loc_ids = {d.location_id for d in dies if d.location_id}
+            ctx["die_locations"] = (
+                {
+                    loc.id: loc.code + (f" {loc.name}" if loc.name else "")
+                    for loc in db.scalars(select(Location).where(Location.id.in_(loc_ids)))
+                }
+                if loc_ids
+                else {}
+            )
         ctx["fields"] = fields
         ctx["values"] = values or {
             f.name: display_value(db, f, getattr(item, f.name)) for f in fields
@@ -349,6 +365,7 @@ def update_item(
             allow_duplicate=data.get("allow_duplicate") == "on",
             reason=data.get("spec_reason"),
             reason_kind=data.get("spec_reason_kind") or None,
+            can_rename=auth.can(perm.ITEM_RENAME),
         )
     except FieldErrors as e:
         return _detail(

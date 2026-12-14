@@ -31,9 +31,9 @@ def test_all_default_formats_are_valid() -> None:
         ("item.R", {"category": "GL", "seq": 1}, "RGL0001"),
         ("item.I", {"customer": "00105", "seq": 51, "rev": 0}, "I001050005100"),
         ("item.F", {"customer": "00105", "seq": 23, "rev": 0}, "F001050002300"),
-        ("asset", {"kind": "MD", "customer": "00105", "seq": 12}, "MD001050012"),
+        ("asset", {"kind": "MD", "seq": 12}, "MD000012"),
         ("layout", {"customer": "00105", "seq": 12, "ver": 1}, "L00105001201"),
-        ("design", {"item_code": "F001050002300", "ver": 2}, "F001050002300-D02"),
+        ("design", {"item_code": "F001050002300", "vendor": 1, "edit": 2}, "F001050002300-D01-02"),
         ("partner", {"seq": 7}, "V0007"),
     ],
 )

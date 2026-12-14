@@ -13,6 +13,7 @@
   <details class="inline-edit">
     <summary class="btn btn-weak">새 버전 만들기</summary>
     <form class="menu-pop row gap-8" method="post" action="/sales/designs/{{ d.id }}/new-version" style="padding:var(--sp-12)">
+      <select class="input" name="kind" aria-label="버전 구분">{% for k, v in version_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
       <input class="input" name="change_summary" placeholder="바뀐 내용 (문구·색·로고)" aria-label="바뀐 내용" required>
       <button class="btn btn-primary btn-s" type="submit">만들기</button>
     </form>
@@ -31,7 +32,7 @@
   <span>사양 <a href="/masterdata/items/{{ d.item.id }}?tab=spec">{{ d.item.spec_rev }}차</a></span>
   {% if deadline %}<span>컨펌 기한 {{ deadline }}</span>{% endif %}
   {% if versions | length > 1 %}<span>버전:
-    {% for v in versions %}{% if v.id == d.id %}<strong>D{{ "%02d" | format(v.version) }}</strong>{% else %}<a href="/sales/designs/{{ v.id }}">D{{ "%02d" | format(v.version) }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
+    {% for v in versions %}{% if v.id == d.id %}<strong>{{ v.ver_label }}</strong>{% else %}<a href="/sales/designs/{{ v.id }}">{{ v.ver_label }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
 </p>
 {% endblock %}
 {% block content %}
@@ -107,6 +108,46 @@
     {% else %}<p class="text-sub">확정·중지된 디자인은 고칠 수 없어요. 인쇄 내용을 바꾸려면 새 버전을 만들어요.</p>{% endif %}
     {% if d.status == "confirmed" and editable %}<p class="text-sub">컨펌 뒤에는 인쇄 사양(방식·도수)을 바꿀 수 없어요.</p>{% endif %}
   </form>
+</section>
+
+<section class="card" id="output-data">
+  <h2 class="card-title">출력실 데이터</h2>
+  <p class="text-sub">교정지 번호·별색 데이터는 이 디자인 버전마다, CIP 데이터는 판배열(합판 구성 × 디자인 버전)마다 남겨요. 재주문에서 디자인 버전과 합판 구성이 같으면 그대로 다시 써요. 별색을 몇 도 쓰는지는 위 인쇄 사양에서 정해요.</p>
+  {% if can_output %}
+  <form class="form mt-16" method="post" action="/sales/designs/{{ d.id }}/output">
+    <div class="form-grid">
+      <div class="field"><label class="field-label" for="od-proof">교정지 번호</label><input id="od-proof" class="input" name="proof_no" value="{{ d.proof_no or '' }}"></div>
+      <div class="field field-wide"><label class="field-label" for="od-spot">별색 데이터 (별색 번호·배합)</label><textarea id="od-spot" class="input" name="spot_data" rows="2">{{ d.spot_data or '' }}</textarea></div>
+    </div>
+    <div><button class="btn btn-primary" type="submit">저장</button></div>
+  </form>
+  {% else %}
+  <dl class="dl mt-16"><dt>교정지 번호</dt><dd>{{ d.proof_no or "—" }}</dd><dt>별색 데이터</dt><dd>{{ d.spot_data or "—" }}</dd></dl>
+  {% endif %}
+  <h3 class="mt-24">CIP 데이터</h3>
+  {% if cips %}
+  <table class="table mt-8">
+    <thead><tr><th>합판 구성</th><th>CIP 데이터</th><th>메모</th>{% if can_output %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for lay, row in cips %}
+      <tr>
+        <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}</td>
+        {% if can_output %}
+        <td colspan="3"><form class="row gap-8" method="post" action="/sales/designs/{{ d.id }}/cip">
+          <input type="hidden" name="layout_id" value="{{ lay.id }}">
+          <input class="input" name="data" value="{{ row.data if row else '' }}" aria-label="{{ lay.code }} CIP 데이터">
+          <input class="input" name="note" value="{{ row.note if row and row.note else '' }}" placeholder="메모" aria-label="{{ lay.code }} 메모">
+          <button class="btn btn-secondary btn-s" type="submit">저장</button></form></td>
+        {% else %}
+        <td>{{ row.data if row and row.data else "—" }}</td><td>{{ row.note if row and row.note else "" }}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-sub mt-8">이 품목이 들어간 합판 구성이 아직 없어요.</p>
+  {% endif %}
 </section>
 {% endblock %}
 </div>

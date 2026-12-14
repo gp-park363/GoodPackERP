@@ -29,15 +29,16 @@ def _one[T](db: Session, model: type[T]) -> T:
 
 def test_sales_screens_open(sales: TestClient, db: Session) -> None:
     q, o = _one(db, Quote), _one(db, SalesOrder)
-    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01"))
+    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
     assert q.code in ok(sales, "/sales/quotes")
     page = ok(sales, f"/sales/quotes/{q.id}")
     assert "1,900" in page and "공정비 산출 근거" in page
     ok(sales, "/sales/quotes/new")
     designs = ok(sales, "/sales/designs")
-    assert "I001050005100-D01" in designs and "F001050002300-D01" not in designs  # 컨펌 대기만
-    assert "F001050002300-D01" in ok(sales, "/sales/designs?view=all")
+    # 컨펌 대기만
+    assert "I001050005100-D01-00" in designs and "F001050002300-D01-00" not in designs
+    assert "F001050002300-D01-00" in ok(sales, "/sales/designs?view=all")
     assert "회신 기록" in ok(sales, f"/sales/designs/{d.id}")
     ok(sales, "/sales/designs/new?item=F001050002300")
     listing = ok(sales, "/sales/orders")
@@ -61,7 +62,7 @@ def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
     r = sales.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
     assert r.status_code == 422 and "조건부 확정 사유와 컨펌 기한" in r.text
 
-    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01"))
+    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
     r = sales.post(
         f"/sales/designs/{d.id}/reply",

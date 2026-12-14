@@ -119,7 +119,8 @@ def order_die(
 def complete_die(
     db: Session, task: PrepTask, *, made_on: date | None = None, life_count: int | None = None
 ) -> Asset:
-    """목형 입고 → 완료, 목형 자산(MD) 등록. 연결된 Job이 있으면 착수 조건이 풀린다."""
+    """목형 입고 → 완료, 목형(MD) 등록. 관리번호·보관 위치는 목형실이 넣는다.
+    연결된 Job이 있으면 착수 조건이 풀린다."""
     if task.task_code != DIE or task.layout_id is None:
         raise BusinessError("합판 구성의 목형 작업이 아니에요.")
     if task.status in ("done", "skipped"):
@@ -127,11 +128,10 @@ def complete_die(
     lay = db.get(Layout, task.layout_id)
     assert lay is not None
     asset = Asset(
-        code=numbering.next_number(db, "asset", kind="MD", customer=lay.customer.code),
+        code=numbering.next_number(db, "asset", kind="MD"),  # 목형 ID (변경 검토 2.8)
         kind="MD",
         name=f"{lay.name} 목형",
         customer_id=lay.customer_id,
-        owner="company",
         layout_id=lay.id,
         maker_partner_id=task.partner_id,
         made_on=made_on or clock.today(),

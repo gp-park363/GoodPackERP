@@ -12,3 +12,8 @@ COST_DECIDE = define(
 )
 PLAN_EDIT = define("production.plan.edit", "인쇄 계획 편성·확정", G)
 PLATE_EDIT = define("production.plate.edit", "소부 처리 (태블릿)", G)
+# 판 결정·발주 (변경 검토 2.9): 박·형압판은 디자인, 수지판은 영업·디자인 둘 다 (서로 알림)
+FOIL_ORDER = define("production.plate.foil", "박·형압판(PP04) 결정·발주 (디자인)", G)
+RESIN_ORDER = define("production.plate.resin", "수지판(PP05) 결정·발주 (영업·디자인)", G)
+# 준비 작업별로 처리 권한이 다르면 여기 (없으면 PREP_EDIT)
+PREP_PERMS = {"PP04": FOIL_ORDER, "PP05": RESIN_ORDER}

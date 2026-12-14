@@ -92,7 +92,7 @@ def test_unconfirmed_design_blocks_order(demo: Session) -> None:
     assert job.input_sheets == job.items[0].plan.required_sheets + 1  # 여분 1매
     prep = [code for code, _ in job.prep]
     assert "PP02" in prep  # 인쇄 품목 → 판배열
-    assert "PP03" not in prep  # 목형 MD001050012 보유
+    assert "PP03" not in prep  # 목형 MD000012 보유
     assert "PP04" in prep  # 은박(OP03 SILVER) + 박판 없음
     assert md.open_order_usage(demo, o.lines[0].item_id) == [o.code]
 
@@ -117,9 +117,10 @@ def test_design_flow_and_change_after_order(demo: Session) -> None:
     svc.confirm_order(demo, o)
 
     d_box = _design(demo, "F001050002300")
-    assert d_box.code == "F001050002300-D01" and len(d_box.proofs) == 2
+    assert d_box.code == "F001050002300-D01-00" and len(d_box.proofs) == 2
     v2 = svc.new_design_version(demo, d_box, "뒷면 바코드 위치 변경")
-    assert v2.code == "F001050002300-D02"
+    assert v2.code == "F001050002300-D01-01"  # 내부 수정: 뒷자리 +1 (변경 검토 2.7)
+    assert svc.next_design_ver(demo, v2, "vendor") == (2, 0)  # 업체 새 데이터: 앞자리 +1, 00
     box_line = next(ln for ln in o.lines if ln.demand_kind == "order")
     # 소부 전이면 보류하지 않고 새 버전으로 바꾼다 (v1.4 3.6 7.8). 컨펌 전까지 관문에서 막힌다
     assert not box_line.on_hold and box_line.design_id == v2.id

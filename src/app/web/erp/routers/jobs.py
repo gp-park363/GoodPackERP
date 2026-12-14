@@ -144,10 +144,10 @@ def prep_status(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.PREP_EDIT)
     task = db.get(PrepTask, task_id)
     if task is None or task.job_id != job_id:
         raise NotFoundError("준비 작업을 찾을 수 없어요.")
+    require_perm(auth, perm.PREP_PERMS.get(task.task_code, perm.PREP_EDIT))
     prod.set_prep_status(
         db, task, str(data.get("status") or ""), (data.get("note") or "").strip() or None
     )

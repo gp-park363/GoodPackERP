@@ -33,6 +33,7 @@ from app.domain.masterdata.models import (
     Customer,
     Item,
     Layout,
+    LayoutLine,
     MaterialPrice,
     ProcessRate,
     ProductComponent,
@@ -40,6 +41,7 @@ from app.domain.masterdata.models import (
 )
 from app.domain.sales import rules
 from app.domain.sales.models import (
+    CipData,
     Design,
     DesignProof,
     Quote,
@@ -721,14 +723,39 @@ def latest_design_id(db: Session, item_id: int) -> int | None:
     )
 
 
-def create_design(db: Session, values: dict[str, Any]) -> Design:
-    """디자인 의뢰. 품목코드가 먼저 있어야 한다 (번호 = 품목코드-Dnn)."""
+MAX_DESIGN_VER = 99  # 앞·뒤 각 2자리
+
+
+def create_design(
+    db: Session,
+    values: dict[str, Any],
+    *,
+    vendor_ver: int | None = None,
+    edit_ver: int | None = None,
+) -> Design:
+    """디자인 의뢰. 품목코드가 먼저 있어야 한다 (번호 = 품목코드-Dnn-nn, 처음은 D01-00).
+    업체 데이터 없이 사내에서 디자인해도 D01-00부터 (변경 검토 2.7).
+    버전을 주지 않고 이미 버전이 있으면 가장 최근 버전의 내부 수정으로 연다."""
     item = _product(db, values.get("item_id"))
+    if vendor_ver is None or edit_ver is None:
+        last = db.scalar(
+            select(Design).where(Design.item_id == item.id).order_by(Design.version.desc()).limit(1)
+        )
+        vendor_ver, edit_ver = next_design_ver(db, last, "internal") if last else (1, 0)
+    if vendor_ver > MAX_DESIGN_VER or edit_ver > MAX_DESIGN_VER:
+        raise BusinessError(f"디자인 버전은 앞·뒤 자리 모두 {MAX_DESIGN_VER}까지예요.")
     ver = (db.scalar(select(func.max(Design.version)).where(Design.item_id == item.id)) or 0) + 1
     d = Design(
-        code=numbering.next_number(db, "design", item_code=item.code, ver=ver),
+        code=numbering.render(
+            numbering.get_format(db, "design"),
+            item_code=item.code,
+            vendor=vendor_ver,
+            edit=edit_ver,
+        ),
         item_id=item.id,
         version=ver,
+        vendor_ver=vendor_ver,
+        edit_ver=edit_ver,
         status="received",
         source=values.get("source") or "inhouse",
         due_date=values.get("due_date"),
@@ -864,9 +891,32 @@ def reply_proof(
     )
 
 
-def new_design_version(db: Session, d: Design, change_summary: str | None) -> Design:
-    """인쇄 내용 변경 → 디자인 버전 올림 (품목 리비전 유지).
+DESIGN_VERSION_KINDS = {"internal": "내부 수정 (뒷자리 +1)", "vendor": "업체 새 데이터 (앞자리 +1)"}
+
+
+def next_design_ver(db: Session, d: Design, kind: str) -> tuple[int, int]:
+    """다음 버전 (앞, 뒤). 업체 새 데이터 = 품목의 가장 큰 앞자리 + 1, 뒤 00.
+    내부 수정 = 같은 앞자리에서 가장 큰 뒷자리 + 1 (변경 검토 2.7)."""
+    if kind not in DESIGN_VERSION_KINDS:
+        raise BusinessError("버전 구분은 내부 수정·업체 새 데이터 중 하나예요.")
+    if kind == "vendor":
+        top = db.scalar(select(func.max(Design.vendor_ver)).where(Design.item_id == d.item_id))
+        return (top or 0) + 1, 0
+    top = db.scalar(
+        select(func.max(Design.edit_ver)).where(
+            Design.item_id == d.item_id, Design.vendor_ver == d.vendor_ver
+        )
+    )
+    return d.vendor_ver, (top or 0) + 1
+
+
+def new_design_version(
+    db: Session, d: Design, change_summary: str | None, kind: str = "internal"
+) -> Design:
+    """인쇄 내용 변경 → 디자인 버전 올림 (품목 리비전 유지). 앞·뒤 어느 자리가 바뀌어도
+    인쇄에 쓰려면 다시 컨펌. 교정지 번호·별색 데이터는 새 버전에서 출력실이 다시 넣는다.
     확정 수주 라인: 소부 전이면 새 버전으로 바꾸고 판배열만 다시, 소부 뒤면 보류 (v1.4 3.6 7.8)."""
+    vendor_ver, edit_ver = next_design_ver(db, d, kind)
     new = create_design(
         db,
         {
@@ -874,6 +924,8 @@ def new_design_version(db: Session, d: Design, change_summary: str | None) -> De
             **{k: getattr(d, k) for k in DESIGN_EDITABLE if k != "change_summary"},
             "change_summary": change_summary,
         },
+        vendor_ver=vendor_ver,
+        edit_ver=edit_ver,
     )
     held = hold_lines_for_design_change(db, d.item_id, new)
     if held:
@@ -881,6 +933,93 @@ def new_design_version(db: Session, d: Design, change_summary: str | None) -> De
             db, "hold", "design", new.id, summary=f"{new.code}: 수주 라인 {len(held)}건 보류"
         )
     return new
+
+
+# ---------------------------------------------------------------- 출력실 (변경 검토 2.4)
+
+OUTPUT_FIELDS = ("proof_no", "spot_data")
+
+
+def update_output_data(db: Session, d: Design, values: dict[str, Any]) -> Design:
+    """교정지 번호·별색 데이터 (디자인 버전마다, 디자인부 출력실)."""
+    before = {k: getattr(d, k) for k in OUTPUT_FIELDS}
+    for k in OUTPUT_FIELDS:
+        if k in values:
+            v = values[k]
+            setattr(d, k, (v.strip() or None) if isinstance(v, str) else v)
+    audit.record(
+        db,
+        "output_data",
+        "design",
+        d.id,
+        before=before,
+        after={k: getattr(d, k) for k in OUTPUT_FIELDS},
+        summary=f"{d.code} 출력실 데이터",
+    )
+    return d
+
+
+def design_layouts(db: Session, d: Design) -> list[Layout]:
+    """이 디자인의 품목이 들어간 합판 구성 (CIP는 합판 구성 × 디자인 버전마다)."""
+    return list(
+        db.scalars(
+            select(Layout)
+            .join(LayoutLine, LayoutLine.layout_id == Layout.id)
+            .where(LayoutLine.item_id == d.item_id, Layout.status != "stopped")
+            .order_by(Layout.code)
+        ).unique()
+    )
+
+
+def cip_of(db: Session, layout_id: int, design_id: int) -> CipData | None:
+    return db.scalar(
+        select(CipData).where(CipData.layout_id == layout_id, CipData.design_id == design_id)
+    )
+
+
+def save_cip(
+    db: Session,
+    d: Design,
+    layout_id: int,
+    data: str | None,
+    *,
+    file_id: int | None = None,
+    note: str | None = None,
+) -> CipData:
+    """CIP 데이터 저장 (판배열 = 합판 구성 × 디자인 버전, 디자인부 출력실)."""
+    if layout_id not in {lay.id for lay in design_layouts(db, d)}:
+        raise BusinessError("이 디자인의 품목이 들어간 합판 구성이 아니에요.")
+    row = cip_of(db, layout_id, d.id)
+    if row is None:
+        row = CipData(layout_id=layout_id, design_id=d.id)
+        db.add(row)
+    row.data = (data or "").strip() or None
+    if file_id is not None:
+        row.file_id = file_id
+    row.note = (note or "").strip() or None
+    db.flush()
+    audit.record(db, "cip", "design", d.id, summary=f"{d.code} × 합판 구성 #{layout_id} CIP")
+    return row
+
+
+@dataclass
+class OutputData:
+    """품목마스터에 보여줄 출력실 현재 값 (변경 검토 2.4·6장 Q5).
+    교정지·별색 = 최신 컨펌 디자인 버전, CIP = 기준 합판 구성 × 그 버전."""
+
+    design: Design | None
+    cip: CipData | None
+    other_layouts: int  # 기준 합판 구성 외에 CIP가 있는 판 수
+
+
+def item_output_data(db: Session, item: Item) -> OutputData:
+    did = latest_design_id(db, item.id)
+    d = db.get(Design, did) if did else None
+    if d is None:
+        return OutputData(None, None, 0)
+    rows = db.scalars(select(CipData).where(CipData.design_id == d.id)).all()
+    base = next((r for r in rows if r.layout_id == item.base_layout_id), None)
+    return OutputData(d, base, len([r for r in rows if r is not base]))
 
 
 def hold_lines_for_design_change(db: Session, item_id: int, new: Design) -> list[SalesOrderLine]:

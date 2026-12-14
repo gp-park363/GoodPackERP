@@ -48,6 +48,7 @@ DETAIL = Ref(ProcessDetail, scope_field="process_code")
 WAREHOUSE = Ref(Warehouse)
 EQUIPMENT = Ref(Equipment)
 LAYOUT = Ref(Layout)
+LOCATION = Ref(Location)
 
 NOTE = Field("note", "비고", "textarea")
 
@@ -77,20 +78,11 @@ def _numbered(scope: str, model: type, key_ctx: dict[str, Any] | None = None):
 
 
 def _asset_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
-    customer = db.get(Customer, values["customer_id"]) if values.get("customer_id") else None
-    ctx = {"kind": values["kind"], "customer": customer.code if customer else "0000"}  # N12 범용
-    code = values.get("code")
-    if code:
-        try:
-            parts = numbering.parse(numbering.get_format(db, "asset"), code)
-        except numbering.NumberingError as e:
-            raise BusinessError(str(e)) from e
-        if parts.get("kind") != ctx["kind"] or parts.get("customer") != ctx["customer"]:
-            raise BusinessError(f"코드가 구분·고객과 맞지 않아요: {code}")
-        numbering.ensure_at_least(db, "asset", int(parts["seq"]), **ctx)
-    else:
-        values["code"] = numbering.next_number(db, "asset", **ctx)
-    return default_create(db, Asset, values)
+    return svc.create_asset(db, values)
+
+
+def _asset_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    return svc.update_asset(db, obj, values)
 
 
 def _template_check(db: Session, values: dict[str, Any]) -> None:
@@ -356,12 +348,17 @@ ASSETS = MasterSpec(
     title="금형·판 자산",
     model=Asset,
     edit_perm=perm.ASSET_EDIT,
-    description="목형 MD·플렉소 수지판 MP·박·형압판 MT (설계서 19장). CTP 판은 자산이 아니에요. "
-    "코드는 구분 + 고객(4) + 일련(4), 범용은 고객 0000.",
-    search=("code", "name"),
+    description="목형 MD·플렉소 수지판 MP·박·형압판 MT. 회계상 자산으로 관리하지 않고 "
+    "번호·위치·합판 구성 연결만 둬요. 목형 ID는 구분 + 일련 6 (바뀌지 않음). "
+    "관리번호는 목형실이 매기고 보관 위치를 옮기면 바꿔요 (폐기 안 된 것끼리 유일, 이력 남음).",
+    search=("code", "name", "mgmt_no", "outsource_no"),
     create=_asset_create,
+    update=_asset_update,
     fields=[
-        Field("code", "자산 코드", in_list=True, auto=True, readonly_on_edit=True),
+        Field("code", "목형 ID", in_list=True, auto=True, readonly_on_edit=True),
+        Field("mgmt_no", "관리번호", in_list=True, help="목형실. 사용 중인 것끼리 유일"),
+        Field("location_id", "보관 위치", "ref", ref=LOCATION, in_list=True),
+        Field("outsource_no", "외주관리번호", help="외주처가 붙인 번호 (선택)"),
         Field(
             "kind",
             "구분",
@@ -377,10 +374,8 @@ ASSETS = MasterSpec(
             "owner",
             "소유",
             "choice",
-            required=True,
             choices=rules.ASSET_OWNER,
-            in_list=True,
-            default="company",
+            help="선택. 고객 소유는 폐기·반환 때 동의",
         ),
         Field("layout_id", "합판 구성", "ref", ref=LAYOUT),
         Field("item_id", "품목", "ref", ref=PRODUCT),

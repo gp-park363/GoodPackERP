@@ -87,13 +87,15 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
     "item.F": NumberFormat(
         "F{customer}{seq:05d}{rev:02d}", "F{customer}", label="완제품", decision="12/11 확정"
     ),
-    "asset": NumberFormat(
-        "{kind:2}{customer}{seq:04d}", "{kind}{customer}", label="금형·판", decision="미결 27"
-    ),
+    # 목형 ID 등: 구분 + 일련 6. 고객 자리를 넣지 않는다 (변경 검토 2.8, 범용 목형 N12 해소)
+    "asset": NumberFormat("{kind:2}{seq:06d}", "{kind}", label="금형·판", decision="12/11 확정"),
     "layout": NumberFormat(
         "L{customer}{seq:04d}{ver:02d}", "L{customer}", label="합판 구성", decision="12/11 확정"
     ),
-    "design": NumberFormat("{item_code}-D{ver:02d}", label="디자인 버전", decision="미결 27"),
+    # 디자인 버전: 앞 2 = 업체 공급 데이터, 뒤 2 = 내부 수정 (변경 검토 2.7)
+    "design": NumberFormat(
+        "{item_code}-D{vendor:02d}-{edit:02d}", label="디자인 버전", decision="12/11 확정"
+    ),
     # 고객코드 5자리 (미결 3 종결, 변경 검토 2.1)
     "customer": NumberFormat("{seq:05d}", "customer", label="고객", decision="12/11 확정"),
     "partner": NumberFormat("V{seq:04d}", "partner", label="협력사", decision="미결 27"),

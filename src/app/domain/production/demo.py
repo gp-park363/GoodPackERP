@@ -24,7 +24,7 @@ def seed_production_demo(db: Session) -> list[str]:
     if db.scalar(select(Job.id).limit(1)):
         return []
     order = db.scalar(select(SalesOrder).where(SalesOrder.customer_po == "PO-DEMO-0001"))
-    insert = db.scalar(select(Design).where(Design.code == "I001050005100-D01"))
+    insert = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     if order is None or insert is None or order.status == "cancelled":
         return []
     log: list[str] = []

@@ -148,7 +148,7 @@ def test_design_change_unplans_job(m4: Session) -> None:
     assert plate is not None
     planning.set_plate_status(m4, plate, "working")
     planning.set_plate_status(m4, plate, "done")
-    d = m4.scalar(select(Design).where(Design.code == "F001050002300-D01"))
+    d = m4.scalar(select(Design).where(Design.code == "F001050002300-D01-00"))
     assert d is not None
     new = sales.new_design_version(m4, d, "뒷면 문구 변경")
     assert job.status == "hold"

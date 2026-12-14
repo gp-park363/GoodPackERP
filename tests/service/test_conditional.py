@@ -43,7 +43,7 @@ def _order(db: Session) -> SalesOrder:
 
 
 def _insert_design(db: Session) -> Design:
-    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01"))
+    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
     return d
 

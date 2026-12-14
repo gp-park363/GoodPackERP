@@ -288,11 +288,12 @@ def seed_demo(db: Session) -> list[str]:
     loc = Location(warehouse_id=wh.id, code="A-01", name="목형 선반")
     db.add(loc)
     db.flush()
-    numbering.ensure_at_least(db, "asset", 12, kind="MD", customer="00105")
+    numbering.ensure_at_least(db, "asset", 12, kind="MD")
     db.add(
         Asset(
-            code="MD001050012",
+            code="MD000012",  # 목형 ID (구분 + 일련 6, 변경 검토 2.8)
             kind="MD",
+            mgmt_no="A-01-012",  # 관리번호 (목형실, 보관 위치를 옮기면 바뀜)
             name="칼라합지박스 목형",
             customer_id=cust.id,
             owner="customer",
@@ -303,6 +304,6 @@ def seed_demo(db: Session) -> list[str]:
             status="active",
         )
     )
-    log.append("창고 WH01/A-01, 목형 MD001050012")
+    log.append("창고 WH01/A-01, 목형 MD000012 (관리번호 A-01-012)")
     db.flush()
     return log

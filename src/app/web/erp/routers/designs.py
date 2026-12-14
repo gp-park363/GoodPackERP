@@ -209,6 +209,9 @@ def _detail(
             "editable": editable,
             "can_edit": auth.can(perm.DESIGN_EDIT),
             "can_confirm": auth.can(perm.DESIGN_CONFIRM),
+            "can_output": auth.can(perm.DESIGN_OUTPUT),
+            "version_kinds": svc.DESIGN_VERSION_KINDS,
+            "cips": [(lay, svc.cip_of(db, lay.id, d.id)) for lay in svc.design_layouts(db, d)],
             "alert": svc.design_alert(db, d),
             "deadline": svc.confirm_deadline(d, setting.get(db, setting.DESIGN_CONFIRM_LEAD_DAYS)),
             "files": {
@@ -301,11 +304,42 @@ def new_version(
     design_id: int,
     db: DB,
     change_summary: str | None = Form(None),
+    kind: str = Form("internal"),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.DESIGN_EDIT)
-    new = svc.new_design_version(db, _design(db, design_id), change_summary)
+    new = svc.new_design_version(db, _design(db, design_id), change_summary, kind)
     return flash_redirect(f"/sales/designs/{new.id}", "created")
+
+
+@router.post("/{design_id}/output")
+def output_data(
+    design_id: int,
+    db: DB,
+    proof_no: str | None = Form(None),
+    spot_data: str | None = Form(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """교정지 번호·별색 데이터 (디자인부 출력실)."""
+    require_perm(auth, perm.DESIGN_OUTPUT)
+    d = _design(db, design_id)
+    svc.update_output_data(db, d, {"proof_no": proof_no or "", "spot_data": spot_data or ""})
+    return flash_redirect(f"/sales/designs/{design_id}#output-data", "saved")
+
+
+@router.post("/{design_id}/cip")
+def cip_data(
+    design_id: int,
+    db: DB,
+    layout_id: int = Form(...),
+    data: str | None = Form(None),
+    note: str | None = Form(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """CIP 데이터 (판배열 = 합판 구성 × 디자인 버전, 디자인부 출력실)."""
+    require_perm(auth, perm.DESIGN_OUTPUT)
+    svc.save_cip(db, _design(db, design_id), layout_id, data, note=note)
+    return flash_redirect(f"/sales/designs/{design_id}#output-data", "saved")
 
 
 @router.get("/{design_id}/files/{file_id}")

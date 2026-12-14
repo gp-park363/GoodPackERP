@@ -19,6 +19,8 @@ from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules
 from app.domain.masterdata.models import (
+    Asset,
+    AssetNumberLog,
     CodeValue,
     Customer,
     Item,
@@ -150,6 +152,28 @@ def find_duplicates(
         q = q.where(Item.id != exclude_id)
     tags = rules.item_tags(category, values)
     return [it for it in db.scalars(q.limit(50)) if item_tags(it) == tags][:10]
+
+
+def _check_name_free(db: Session, item: Item, name: str) -> None:
+    """같은 고객 안에서 품목명이 겹치지 않게 (J19, 변경 검토 2.10).
+    같은 품목의 다른 리비전은 제외."""
+    if item.category not in ("F", "I") or item.customer_id is None:
+        return
+    q = select(Item).where(
+        Item.category == item.category,
+        Item.customer_id == item.customer_id,
+        Item.is_active.is_(True),
+        Item.id != item.id,
+        func.lower(Item.name) == name.lower(),
+    )
+    if item.serial is not None:
+        q = q.where(Item.serial != item.serial)
+    other = db.scalar(q.limit(1))
+    if other is not None:
+        raise BusinessError(
+            f"같은 고객에 같은 품목명이 있어요: {other.code} {other.name}",
+            "모양·용도 같은 구분어를 붙여 주세요 (J19).",
+        )
 
 
 def item_tags(item: Item) -> list[str]:
@@ -330,8 +354,11 @@ def update_item(
     allow_duplicate: bool = False,
     reason: str | None = None,
     reason_kind: str | None = None,
+    can_rename: bool = True,
 ) -> Item:
-    """품목 수정. 완제품·구성품의 사양 칸이 바뀌면 사양 차수를 올린다 (reason = 변경 사유)."""
+    """품목 수정. 완제품·구성품의 사양 칸이 바뀌면 사양 차수를 올린다 (reason = 변경 사유).
+    확인된 품목의 제품명은 권한자만 바꾼다 (can_rename, 변경 검토 2.10). 코드·리비전·디자인 버전은
+    그대로, 이력은 사양 차수·변경 이력에 남는다."""
     if reason_kind and reason_kind not in rules.SPEC_REASON_KIND:
         raise BusinessError("변경 구분은 고객 요청·내부 검토·디자인부 중 하나예요.")
     values = _clean(values)
@@ -342,6 +369,14 @@ def update_item(
                 "규격·구조가 바뀌면 리비전을 올리거나 새 품목으로 등록해 주세요.",
             )
     _check_code_values(db, item.category, values)
+    new_name = values.get("name")
+    if new_name is not None and str(new_name).strip() != item.name:
+        if item.status == "confirmed" and not can_rename:
+            raise BusinessError(
+                "확인된 품목의 제품명은 권한자만 바꿀 수 있어요.", "영업 팀장에게 요청해 주세요."
+            )
+        values["name"] = str(new_name).strip()
+        _check_name_free(db, item, values["name"])
     before = snapshot(item)
     _check_product_spec(db, item.category, values, {**before, **values})
     if not allow_duplicate and item.category in ("F", "I"):
@@ -1334,3 +1369,125 @@ def recent_changes(db: Session, q: str | None = None, limit: int = 10) -> list[a
     if q:
         stmt = stmt.where(audit.AuditLog.summary.ilike(f"%{q.strip()}%"))
     return list(db.scalars(stmt.order_by(audit.AuditLog.id.desc()).limit(limit)))
+
+
+# ================================================================ 목형 ID·관리번호 (변경 검토 2.8)
+
+
+def _mgmt_taken(db: Session, kind: str, mgmt_no: str, exclude_id: int | None) -> Asset | None:
+    q = select(Asset).where(
+        Asset.kind == kind, Asset.mgmt_no == mgmt_no, Asset.status != "disposed"
+    )
+    if exclude_id is not None:
+        q = q.where(Asset.id != exclude_id)
+    return db.scalar(q.limit(1))
+
+
+def check_asset_numbers(db: Session, values: dict[str, Any], asset: Asset | None = None) -> None:
+    """관리번호는 폐기되지 않은 같은 구분끼리 유일. 폐기한 것을 되돌릴 때 번호가 이미 쓰이면
+    새 번호를 받아야 한다."""
+    kind = values.get("kind") or (asset.kind if asset else None)
+    mgmt = values.get("mgmt_no", asset.mgmt_no if asset else None)
+    status = values.get("status") or (asset.status if asset else "active")
+    if not kind or not mgmt or status == "disposed":
+        return
+    other = _mgmt_taken(db, kind, mgmt, asset.id if asset else None)
+    if other is not None:
+        hint = (
+            "폐기한 것을 되돌리면 새 관리번호를 넣어 주세요."
+            if asset is not None and asset.status == "disposed"
+            else "사용 중인 다른 번호를 넣어 주세요."
+        )
+        raise BusinessError(f"관리번호 {mgmt}은(는) {other.code}가 쓰고 있어요.", hint)
+
+
+def create_asset(db: Session, values: dict[str, Any]) -> Asset:
+    """목형·판 등록. 코드(목형 ID)는 구분 + 일련 6으로 자동 (바뀌지 않음)."""
+    values = {k: (None if v == "" else v) for k, v in values.items()}
+    if isinstance(values.get("mgmt_no"), str):
+        values["mgmt_no"] = values["mgmt_no"].strip() or None
+    check_asset_numbers(db, values)
+    code = values.pop("code", None)
+    fmt = numbering.get_format(db, "asset")
+    if code:
+        try:
+            parts = numbering.parse(fmt, code)
+        except numbering.NumberingError as e:
+            raise BusinessError(str(e)) from e
+        if parts.get("kind") != values["kind"]:
+            raise BusinessError(f"코드가 구분과 맞지 않아요: {code}")
+        numbering.ensure_at_least(db, "asset", int(parts["seq"]), kind=values["kind"])
+    else:
+        code = numbering.next_number(db, "asset", kind=values["kind"])
+    asset = Asset(code=code, **values)
+    db.add(asset)
+    db.flush()
+    audit.record(db, "create", "asset", asset.id, after=snapshot(asset), summary=code)
+    return asset
+
+
+def update_asset(
+    db: Session, asset: Asset, values: dict[str, Any], reason: str | None = None
+) -> Asset:
+    """수정. 관리번호·보관 위치가 바뀌면 바뀌기 전 값을 이력에 남긴다 (예전 번호로도 찾기)."""
+    values = {k: (None if v == "" else v) for k, v in values.items()}
+    if isinstance(values.get("mgmt_no"), str):
+        values["mgmt_no"] = values["mgmt_no"].strip() or None
+    values.pop("code", None)
+    check_asset_numbers(db, values, asset)
+    moved = ("mgmt_no" in values and values["mgmt_no"] != asset.mgmt_no) or (
+        "location_id" in values and values["location_id"] != asset.location_id
+    )
+    if moved and (asset.mgmt_no or asset.location_id):
+        db.add(
+            AssetNumberLog(
+                asset_id=asset.id,
+                mgmt_no=asset.mgmt_no,
+                location_id=asset.location_id,
+                reason=reason,
+            )
+        )
+    before = snapshot(asset)
+    for k, v in values.items():
+        setattr(asset, k, v)
+    db.flush()
+    audit.record(
+        db, "update", "asset", asset.id, before=before, after=snapshot(asset), summary=asset.code
+    )
+    return asset
+
+
+def find_assets(db: Session, q: str, *, include_disposed: bool = False) -> list[Asset]:
+    """목형 ID·관리번호·예전 관리번호·외주관리번호로 찾는다. 폐기한 것은 고를 때만."""
+    q = q.strip()
+    if not q:
+        return []
+    old_ids = select(AssetNumberLog.asset_id).where(AssetNumberLog.mgmt_no == q)
+    stmt = select(Asset).where(
+        (Asset.code == q) | (Asset.mgmt_no == q) | (Asset.outsource_no == q) | Asset.id.in_(old_ids)
+    )
+    if not include_disposed:
+        stmt = stmt.where(Asset.status != "disposed")
+    return list(db.scalars(stmt.order_by(Asset.code)))
+
+
+def asset_number_log(db: Session, asset_id: int) -> list[AssetNumberLog]:
+    return list(
+        db.scalars(
+            select(AssetNumberLog)
+            .where(AssetNumberLog.asset_id == asset_id)
+            .order_by(AssetNumberLog.id.desc())
+        )
+    )
+
+
+def item_dies(db: Session, item: Item) -> list[Asset]:
+    """품목마스터에 보여줄 목형 (연결만, 변경 검토 2.4): 이 품목이 들어간 합판 구성의 목형."""
+    lay_ids = select(LayoutLine.layout_id).where(LayoutLine.item_id == item.id)
+    return list(
+        db.scalars(
+            select(Asset)
+            .where(Asset.kind == "MD", Asset.layout_id.in_(lay_ids), Asset.status != "disposed")
+            .order_by(Asset.code)
+        )
+    )

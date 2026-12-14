@@ -52,7 +52,7 @@ def _item(db: Session, code: str) -> Item:
 
 
 def _confirm(db: Session, o: SalesOrder) -> Job:
-    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01"))
+    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
     sales.reply_proof(db, d, "confirmed", replied_by="김담당")
     sales.confirm_order(db, o)

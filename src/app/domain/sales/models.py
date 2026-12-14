@@ -141,7 +141,10 @@ class QuoteTier(IdMixin, AuditMixin, Base):
 
 
 class Design(IdMixin, AuditMixin, VersionMixin, Base):
-    """디자인 버전. 품목 × 버전 하나가 한 행 (`F001050002300-D02`)."""
+    """디자인 버전. 품목 × 버전 하나가 한 행 (`F001050002300-D01-02`, 변경 검토 2.7).
+
+    앞 2자리 = 업체 공급 데이터(업체가 새 데이터를 주면 +1, 뒤는 00부터),
+    뒤 2자리 = 내부 수정. version은 만든 순서(정렬·최신 판단용)."""
 
     __tablename__ = "design"
     __table_args__ = (
@@ -157,6 +160,8 @@ class Design(IdMixin, AuditMixin, VersionMixin, Base):
     code: Mapped[str] = mapped_column(Text, unique=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
     version: Mapped[int] = mapped_column(Integer)
+    vendor_ver: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    edit_ver: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     quote_line_id: Mapped[int | None] = mapped_column(
         ForeignKey("quote_line.id", use_alter=True, name="fk_design_quote_line_id_quote_line")
     )
@@ -178,6 +183,9 @@ class Design(IdMixin, AuditMixin, VersionMixin, Base):
     back_colors: Mapped[int | None] = mapped_column(Integer)
     back_spot: Mapped[int | None] = mapped_column(Integer)
     spot_numbers: Mapped[str | None] = mapped_column(Text)  # 별색 번호
+    # 출력실 (변경 검토 2.4): 교정지 번호·별색 데이터는 디자인 버전마다
+    proof_no: Mapped[str | None] = mapped_column(Text)
+    spot_data: Mapped[str | None] = mapped_column(Text)  # 별색 번호·배합 등
     finishing: Mapped[str | None] = mapped_column(Text)  # 후가공 위치 (박·형압·코팅)
     change_summary: Mapped[str | None] = mapped_column(Text)  # 이전 버전 대비 바뀐 내용
     # 담당·비용
@@ -195,6 +203,27 @@ class Design(IdMixin, AuditMixin, VersionMixin, Base):
     proofs: Mapped[list[DesignProof]] = relationship(
         cascade="all, delete-orphan", order_by="DesignProof.round", lazy="selectin"
     )
+
+    @property
+    def ver_label(self) -> str:
+        """화면 표시: D01-02."""
+        return f"D{self.vendor_ver:02d}-{self.edit_ver:02d}"
+
+
+class CipData(IdMixin, AuditMixin, Base):
+    """CIP 데이터 (인쇄기 잉크량, 변경 검토 2.4). 판배열마다 = 합판 구성 × 디자인 버전.
+    재주문에서 합판 구성과 디자인 버전이 같으면 그대로 다시 쓴다. 디자인부 출력실이 관리."""
+
+    __tablename__ = "cip_data"
+    __table_args__ = (UniqueConstraint("layout_id", "design_id"),)
+
+    layout_id: Mapped[int] = mapped_column(ForeignKey("layout.id"), index=True)
+    design_id: Mapped[int] = mapped_column(ForeignKey("design.id"), index=True)
+    data: Mapped[str | None] = mapped_column(Text)  # CIP 파일 이름·번호 등
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    layout: Mapped[Layout] = relationship(lazy="joined")
 
 
 class DesignProof(IdMixin, AuditMixin, Base):
@@ -356,6 +385,7 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
 
 
 __all__ = [
+    "CipData",
     "Design",
     "DesignProof",
     "DesignRequest",

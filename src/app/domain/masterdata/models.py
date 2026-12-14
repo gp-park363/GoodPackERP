@@ -16,10 +16,12 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -503,19 +505,32 @@ class LayoutLine(IdMixin, AuditMixin, Base):
 
 
 class Asset(IdMixin, AuditMixin, Base):
-    """금형·판 자산 (설계서 19장). CTP 판은 자산이 아니다."""
+    """금형·판 (설계서 19장). CTP 판은 들어가지 않는다.
+
+    회계상 자산으로 관리하지 않는다 (변경 검토 2.9): 번호·위치·합판 구성 연결만.
+    code = 목형 ID (구분 + 일련 6, 바뀌지 않음). mgmt_no = 관리번호 (목형실, 보관 위치를
+    옮기면 바뀜, 폐기 안 된 것끼리 유일). 바뀐 관리번호는 asset_number_log에 남는다."""
 
     __tablename__ = "asset"
     __table_args__ = (
-        CheckConstraint("owner IN ('company','customer')", name="owner"),
+        CheckConstraint("owner IS NULL OR owner IN ('company','customer')", name="owner"),
         CheckConstraint("status IN ('active','repair','disposed')", name="status"),
+        Index(
+            "uq_asset_mgmt_no_in_use",
+            "kind",
+            "mgmt_no",
+            unique=True,
+            postgresql_where=text("status <> 'disposed' AND mgmt_no IS NOT NULL"),
+        ),
     )
 
     code: Mapped[str] = mapped_column(Text, unique=True)
     kind: Mapped[str] = mapped_column(Text)  # MD 목형 / MP 플렉소 수지판 / MT 박·형압판
     name: Mapped[str] = mapped_column(Text)
+    mgmt_no: Mapped[str | None] = mapped_column(Text, index=True)  # 관리번호 (목형실)
+    outsource_no: Mapped[str | None] = mapped_column(Text)  # 외주관리번호 (선택)
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customer.id"))  # 범용은 비움
-    owner: Mapped[str] = mapped_column(Text, default="company")
+    owner: Mapped[str | None] = mapped_column(Text)  # 선택 (고객 소유는 폐기·반환 때 동의)
     layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"))
     item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
     process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
@@ -528,3 +543,14 @@ class Asset(IdMixin, AuditMixin, Base):
     status: Mapped[str] = mapped_column(Text, default="active")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
+
+
+class AssetNumberLog(IdMixin, AuditMixin, Base):
+    """관리번호·보관 위치 변경 이력 (변경 검토 2.8). 예전 관리번호로도 찾을 수 있게."""
+
+    __tablename__ = "asset_number_log"
+
+    asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id"), index=True)
+    mgmt_no: Mapped[str | None] = mapped_column(Text, index=True)  # 바뀌기 전 관리번호
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("location.id"))  # 바뀌기 전 위치
+    reason: Mapped[str | None] = mapped_column(Text)
