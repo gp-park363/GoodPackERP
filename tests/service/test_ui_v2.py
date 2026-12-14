@@ -178,7 +178,7 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     menu = ok(v2, "/ui/stats/menu?m=견적·수주")
     for label in ("견적 제출 대기", "납기 위험"):
         assert label in menu
-    menu = ok(v2, "/ui/stats/menu?m=디자인실")
+    menu = ok(v2, "/ui/stats/menu?m=디자인")
     for label in ("의뢰 접수 대기", "컨펌 대기"):
         assert label in menu
     open_designs = db.scalar(
@@ -216,7 +216,7 @@ def test_stats_respect_permission(client: TestClient, make_user) -> None:  # noq
 
 MENU_LABELS = {
     "기준정보": ("미완 품목", "품목 확인 대기"),
-    "목형실": ("합판 작성 중", "목형 발주 대기", "목형 입고 대기"),
+    "디자인": ("의뢰 접수 대기", "합판 작성 중", "목형 발주 대기", "목형 입고 대기"),
     "Job·구매·발주": ("납기 위험 Job", "회신 기한 지남", "입고 지연"),
     "인쇄 계획·작업지시": ("편성 대기", "오늘 소부", "자재 미확약"),
     "생산·외주 (MES)": ("지금 할 작업", "외주 납기 지남", "반입 대기"),

@@ -117,6 +117,7 @@
       <div class="v2-tabrow">
       <nav class="tabs v2-tabs" aria-label="{{ menu.label }} 하위 메뉴">
         {% for t in menu.tabs %}
+        {% if t.part and (loop.first or loop.previtem.part != t.part) %}<span class="v2-tab-part{{ ' is-first' if loop.first }}">{{ t.part }}</span>{% endif %}
         <a class="tab{% if tab == t %} is-active{% endif %}" href="{{ t.href }}"{% if tab == t %} aria-current="page"{% endif %}>{{ t.label }}</a>
         {% endfor %}
       </nav>

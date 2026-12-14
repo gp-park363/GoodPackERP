@@ -143,6 +143,13 @@
 .v2-head .crumbs span:last-child { color: var(--text-primary); }
 .v2-head .tabs { margin: 0; border-bottom: 0; gap: var(--sp-8); overflow-x: auto; scrollbar-width: none; }
 .v2-tabs .tab { padding: var(--sp-12) var(--sp-4); margin-right: var(--sp-16); white-space: nowrap; }
+/* 하위 메뉴 묶음 이름 (디자인 메뉴: 디자인·목형·출력) */
+.v2-tab-part {
+  align-self: center; margin: 0 var(--sp-8) 0 var(--sp-8); padding: 2px var(--sp-8); border-radius: var(--radius-chip);
+  background: var(--bg-subtle, rgba(127,127,127,.12)); color: var(--text-muted); font-size: var(--fs-12, 12px);
+  font-weight: var(--fw-semibold); white-space: nowrap;
+}
+.v2-tab-part:not(.is-first) { margin-left: var(--sp-16); }
 .theme-v2 .erp-content { padding: var(--sp-24) var(--sp-32) var(--sp-40); max-width: calc(1600px + 64px); }
 .theme-v2 .erp-content > .page-desc { margin: 0 0 var(--sp-16); }
 

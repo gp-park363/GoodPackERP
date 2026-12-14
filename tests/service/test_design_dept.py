@@ -29,15 +29,36 @@ def test_design_dept_screens_open(client: TestClient, db: Session) -> None:  # n
     assert 'id="blank-spec"' in page and 'id="item-dies"' in page
 
 
-def test_v2_menus_split_into_rooms(v2: TestClient) -> None:  # noqa: F811
+def test_v2_design_menu_parts(v2: TestClient) -> None:  # noqa: F811
+    """디자인 대메뉴 하나 (기준정보처럼): 하위 탭은 디자인·목형·출력 묶음, 디자인 전체 버튼."""
     page = ok(v2, "/design/dies")
-    assert '<h1 class="page-title">목형실</h1>' in page
-    for href in ("/masterdata/layouts", "/design/blanks", "/masterdata/assets"):
+    assert '<h1 class="page-title">디자인</h1>' in page
+    for href in (
+        "/sales/requests", "/sales/designs", "/sales/design-reviews", "/design/print",
+        "/masterdata/layouts", "/design/blanks", "/masterdata/assets", "/design/output",
+    ):  # fmt: skip
         assert f'class="tab" href="{href}"' in page
-    assert ">디자인실</span>" in page and ">출력실</span>" in page
-    assert '<h1 class="page-title">디자인실</h1>' in ok(v2, "/sales/requests")
+    for part in ("디자인", "목형", "출력"):
+        assert f">{part}</span>" in page
+    tabs = page.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
+    assert tabs.index(">디자인</span>") < tabs.index("/design/print") < tabs.index(">목형</span>")
+    assert tabs.index(">목형</span>") < tabs.index("/design/dies") < tabs.index(">출력</span>")
+    assert 'href="/design">디자인 전체</a>' in page  # 탭이 아니라 버튼
+    assert ">디자인실</span>" not in page and ">목형실</span>" not in page
+    assert '<h1 class="page-title">디자인</h1>' in ok(v2, "/sales/requests")
+    hub = ok(v2, "/design")
+    for t in ("디자인실 업무", "목형실 업무", "출력실 업무", 'href="/design/dies"'):
+        assert t in hub
     md = ok(v2, "/masterdata/customers")
     assert 'class="tab" href="/masterdata/layouts"' not in md  # 기준정보에서 빠졌다
+
+
+def test_classic_design_menu_parts(client: TestClient) -> None:  # noqa: F811
+    from app.web.erp import ui
+
+    client.cookies.set(ui.PREVIEW_COOKIE, "classic")
+    page = ok(client, "/design/output")
+    assert '<p class="nav-part">목형</p>' in page and 'href="/design/blanks"' in page
 
 
 def test_die_room_role(client: TestClient, make_user) -> None:  # noqa: F811

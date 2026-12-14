@@ -20,6 +20,7 @@ from app.domain.production import permissions as prod_perm
 from app.domain.production.models import PrepTask
 from app.domain.sales import design_dept as dept
 from app.domain.sales import permissions as perm
+from app.web.erp import nav
 from app.web.erp.masters.engine import Field, FieldErrors, Ref, parse_row
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
@@ -35,6 +36,42 @@ def _product(db: DB, item_id: int) -> Item:
     if item is None or item.category not in md_rules.SPEC_CATEGORIES:
         raise NotFoundError("완제품·구성품을 찾을 수 없어요.")
     return item
+
+
+# ================================================================ 디자인 전체 (기준정보 전체처럼)
+
+
+@router.get("")
+def index(request: Request, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """디자인 메뉴 한눈에: 디자인(디자인실)·목형(목형실)·출력(출력실) 업무 (12/14)."""
+    require_perm(auth, perm.VIEW)
+    item = next(g for s in nav.NAV for g in s.groups if g.label == "디자인")
+    parts: dict[str, list[nav.NavItem]] = {}
+    for i in item.items:
+        if i.part and (i.perm is None or auth.can(i.perm)):
+            parts.setdefault(i.part, []).append(i)
+    return render(
+        templates,
+        request,
+        "design/index.html",
+        {"page_title": "디자인", "parts": parts, "notes": INDEX_NOTES},
+    )
+
+
+INDEX_NOTES = {
+    "디자인": "디자인실 업무",
+    "목형": "목형실 업무",
+    "출력": "출력실 업무",
+    "/sales/requests": "영업 의뢰 접수, 의뢰 제품·합판 요청값",
+    "/sales/designs": "디자인 버전(D01-00), 고객 컨펌",
+    "/sales/design-reviews": "사양 변경 검토 요청과 답변",
+    "/design/print": "인쇄 방식·도수 요청값 → 확정값",
+    "/masterdata/layouts": "같은 고객·유형·원지·원단·공정끼리 합판, 사용률",
+    "/design/blanks": "칼사이즈 확정, 합판 구성별 목형 상태",
+    "/design/dies": "합판 구성마다 목형 발주·입고",
+    "/masterdata/assets": "목형 ID·관리번호·보관 위치",
+    "/design/output": "교정지 번호·별색 데이터·CIP",
+}
 
 
 # ================================================================ 디자인실: 인쇄 사양

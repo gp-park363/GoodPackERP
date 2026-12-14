@@ -152,7 +152,7 @@ def _sales_menu(db: Session) -> list[Stat]:
 
 
 def _design_menu(db: Session) -> list[Stat]:
-    """디자인부 디자인실 (12/14)."""
+    """디자인 메뉴의 디자인(디자인실) (12/14)."""
 
     def build() -> list[Stat]:
         rn, rid = _count_one(db, DesignRequest, DesignRequest.status == "submitted")
@@ -286,7 +286,7 @@ def _md_menu(db: Session) -> list[Stat]:
 
 
 def _die_menu(db: Session) -> list[Stat]:
-    """디자인부 목형실 (12/14): 합판 작성 중, 목형 발주할 합판, 입고 대기 목형."""
+    """디자인 메뉴의 목형(목형실) (12/14): 합판 작성 중, 목형 발주할 합판, 입고 대기 목형."""
 
     def build() -> list[Stat]:
         ln, lid = _count_one(db, Layout, Layout.is_active.is_(True), Layout.status == "draft")
@@ -631,8 +631,7 @@ class TabSpec:
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "기준정보": (md_perm.VIEW, _md_menu),
     "견적·수주": (sales_perm.VIEW, _sales_menu),
-    "디자인실": (sales_perm.VIEW, _design_menu),
-    "목형실": (sales_perm.VIEW, _die_menu),
+    "디자인": (sales_perm.VIEW, lambda db: _design_menu(db) + _die_menu(db)),
     "Job·구매·발주": (None, _purchase_menu),
     "인쇄 계획·작업지시": (prod_perm.JOB_VIEW, _plan_menu),
     "생산·외주 (MES)": (None, _mes_menu),

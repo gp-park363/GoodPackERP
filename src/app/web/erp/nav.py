@@ -14,6 +14,7 @@ class NavItem:
     href: str
     perm: str | None = None
     exact: bool = False
+    part: str | None = None  # 하위 메뉴 묶음 (예: 디자인 메뉴의 디자인·목형·출력)
 
 
 @dataclass(frozen=True)
@@ -75,21 +76,22 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("변경 비용", "/sales/change-costs"),
                 ),
             ),
-            # 디자인부 업무 (12/14): 디자인실·목형실·출력실. v2는 세 대메뉴로 나눈다
+            # 디자인 (12/14): 디자인 = 디자인실, 목형 = 목형실, 출력 = 출력실 업무 (한 대메뉴)
             NavGroup(
-                "디자인부",
+                "디자인",
                 "pen",
                 perm="sales.view",
                 items=(
-                    NavItem("디자인 의뢰", "/sales/requests"),
-                    NavItem("디자인 버전", "/sales/designs"),
-                    NavItem("디자인 검토", "/sales/design-reviews"),
-                    NavItem("인쇄 사양 확정", "/design/print"),
-                    NavItem("합판 구성", "/masterdata/layouts", perm=MASTER),
-                    NavItem("칼사이즈 확정", "/design/blanks"),
-                    NavItem("목형 발주", "/design/dies"),
-                    NavItem("목형 대장", "/masterdata/assets", perm=MASTER),
-                    NavItem("출력 데이터", "/design/output"),
+                    NavItem("디자인 의뢰", "/sales/requests", part="디자인"),
+                    NavItem("디자인 버전", "/sales/designs", part="디자인"),
+                    NavItem("디자인 검토", "/sales/design-reviews", part="디자인"),
+                    NavItem("인쇄 사양 확정", "/design/print", part="디자인"),
+                    NavItem("합판 구성", "/masterdata/layouts", perm=MASTER, part="목형"),
+                    NavItem("칼사이즈 확정", "/design/blanks", part="목형"),
+                    NavItem("목형 발주", "/design/dies", part="목형"),
+                    NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
+                    NavItem("출력 데이터", "/design/output", part="출력"),
+                    NavItem("디자인 전체", "/design", exact=True),
                 ),
             ),
             NavGroup(

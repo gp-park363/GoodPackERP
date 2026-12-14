@@ -69,19 +69,6 @@ class Menu:
 
 # 하위 메뉴가 많은 묶음 나누기: 원래 묶음 이름 → (새 이름, 아이콘, 넣을 메뉴 주소들)
 SPLIT: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
-    "디자인부": (
-        (
-            "디자인실",
-            "pen",
-            ("/sales/requests", "/sales/designs", "/sales/design-reviews", "/design/print"),
-        ),
-        (
-            "목형실",
-            "ruler",
-            ("/masterdata/layouts", "/design/blanks", "/design/dies", "/masterdata/assets"),
-        ),
-        ("출력실", "printer", ("/design/output",)),
-    ),
     "출하·원가": (
         ("출하", "truck", ("/shipping", "/shipping/shipments", "/inventory")),
         (
@@ -92,7 +79,7 @@ SPLIT: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
     ),
 }
 # 탭이 아니라 버튼으로 올릴 메뉴 (주소)
-AS_ACTION = {"/masterdata", "/masterdata/import"}
+AS_ACTION = {"/masterdata", "/masterdata/import", "/design"}
 
 
 def _menus_of(g: nav.NavGroup) -> list[Menu]:

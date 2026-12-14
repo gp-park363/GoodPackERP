@@ -1,0 +1,13 @@
+{% extends "layout.html" %}
+{% block content %}
+{% for part, items in parts.items() %}
+<section class="card{{ ' mt-24' if not loop.first }}">
+  <h2 class="card-title">{{ part }} <span class="text-sub">{{ notes.get(part, "") }}</span></h2>
+  <div class="tile-grid">
+    {% for i in items %}
+    <a class="tile" href="{{ i.href }}"><strong>{{ i.label }}</strong><span class="text-sub">{{ notes.get(i.href, "") }}</span></a>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}
