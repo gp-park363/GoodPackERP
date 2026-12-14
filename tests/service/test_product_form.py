@@ -186,10 +186,10 @@ def test_coating_multi_and_code_names(client: TestClient, db: Session) -> None: 
 
     page = ok(client, f"/masterdata/items/{box.id}")
     # 여러 개 선택: 코드 + 이름 체크 칸, 고른 것은 체크
-    assert (
-        '<input type="checkbox" value="SPOT_UV" checked> '
-        '<span class="text-code">SPOT_UV</span> 부분 UV' in page
-    )
+    # 고른 순서 번호가 붙는다 (12/15: 선택 순서 = 라우팅 순서)
+    assert '<input type="checkbox" value="SPOT_UV" checked' in page
+    assert "<span class=\"pick-no\" x-text=\"order.indexOf('SPOT_UV') + 1 || ''\">2</span>" in page
+    assert '<span class="text-code">SPOT_UV</span> 부분 UV' in page
     assert 'name="coating" value="MATTE, SPOT_UV"' in page
     assert '<span class="text-code">GOLD</span> 금박' in page
     # 참조 칸은 코드 옆에 이름

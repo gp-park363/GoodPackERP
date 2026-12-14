@@ -50,14 +50,13 @@ def suggest(
     component: bool,
     after_split: Collection[str],
 ) -> list[Step]:
+    # 무지만 소부·인쇄를 뺀다 (12/15). 플렉소·외주 인쇄도 소부(판)는 넣는다
     printed = print_method in ("offset", "flexo")
     out: list[Step] = []
     for code in steps:
         ext = code in outsourced
         partner = outsourced.get(code)
         if code in (PLATE, PRINT) and not printed:
-            continue
-        if code == PLATE and (print_method == "flexo" or PRINT in outsourced):
             continue
         if component and code in after_split:
             continue

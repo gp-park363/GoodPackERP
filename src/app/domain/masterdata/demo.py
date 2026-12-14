@@ -178,6 +178,8 @@ def seed_demo(db: Session) -> list[str]:
         ("OP10", None, None),
         ("OP08", None, None),
     ]
+    svc.clear_routing(db, box)  # 기본 라우팅 대신 예시 라우팅 (외주처 포함)
+    svc.clear_routing(db, insert)
     for i, (proc, detail, partner) in enumerate(steps, start=1):
         svc.add_routing_line(
             db,

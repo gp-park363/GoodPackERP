@@ -152,6 +152,8 @@ def product(
         values |= {"procurement": procurement or "make", "sellable": sellable}
     it = md.create_item(w.db, category, values, allow_duplicate=True)
     w.db.flush()
+    if steps:
+        md.clear_routing(w.db, it)  # 기본 라우팅 대신 시나리오 라우팅
     for i, (proc, detail, partner) in enumerate(steps, start=1):
         md.add_routing_line(
             w.db,

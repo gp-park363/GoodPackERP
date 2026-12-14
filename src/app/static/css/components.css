@@ -269,6 +269,8 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 
 /* 품목 입력: 여러 개 선택(코팅·후가공), 코드 + 이름 (12/14) */
 .multi-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-20); min-height: var(--control-h); }
+.multi-pick .pick-no { display: inline-block; min-width: 1.4em; text-align: center; font-size: 12px; font-weight: 600; color: var(--blue-600); }
+.multi-pick .pick-no:empty { visibility: hidden; }
 .ref-pick { display: flex; flex-direction: column; gap: var(--sp-4); }
 .ref-name { color: var(--grey-600); font-size: var(--fs-13); line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
 .ref-name:empty { display: none; }

@@ -68,6 +68,7 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
         md.create_layout_from_items(
             demo, cid, [(box.id, 1), (twin.id, 1)], "mixed", include_components=False
         )
+    md.clear_routing(demo, twin)  # 저장 때 만든 기본 라우팅 대신 박스와 같게
     for ln in md.routing_lines(demo, box.id)[:8]:  # 탈지까지만 같게 (뒤 접착·조립·포장은 없음)
         demo.add(
             RoutingLine(

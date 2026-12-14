@@ -335,6 +335,7 @@ def create_item(
     refresh_completeness(db, item)
     audit.record(db, "create", "item", item.id, after=snapshot(item), summary=code)
     record_spec(db, item, None, "등록")
+    ensure_default_routing(db, item)
     return item
 
 
@@ -478,6 +479,7 @@ def update_item(
         db, "update", "item", item.id, before=before, after=snapshot(item), summary=item.code
     )
     record_spec(db, item, spec_before, (reason or "").strip() or None, reason_kind or None)
+    ensure_default_routing(db, item)
     return item
 
 
@@ -1154,6 +1156,25 @@ def generate_routing(db: Session, item: Item, *, replace: bool = False) -> list[
     )
     refresh_completeness(db, item)
     return lines
+
+
+def clear_routing(db: Session, item: Item) -> None:
+    """라우팅 줄을 모두 지운다 (데모·이관처럼 라우팅을 직접 넣을 때, 기본 라우팅 대신)."""
+    for ln in routing_lines(db, item.id):
+        db.delete(ln)
+    db.flush()
+
+
+def ensure_default_routing(db: Session, item: Item) -> list[RoutingLine]:
+    """라우팅이 없는 완제품·구성품은 사양으로 기본 라우팅을 만든다 (12/15).
+    이미 있으면 그대로 (사용자가 고친 라우팅을 덮지 않는다). 사양이 모자라면 넘어간다 (미완)."""
+    if item.category not in rules.SPEC_CATEGORIES or routing_lines(db, item.id):
+        return []
+    db.flush()
+    try:
+        return generate_routing(db, item)
+    except BusinessError:
+        return []
 
 
 def parse_steps(steps: str) -> list[str]:

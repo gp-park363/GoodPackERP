@@ -57,15 +57,16 @@ def test_suggest_routing_options() -> None:
         "OP05", "OP06", "OP07", "OP08",
     ]  # fmt: skip
     assert _suggest(PAPER, print_method="none") == ["OP05", "OP06", "OP07", "OP08"]
-    assert _suggest(PAPER, print_method="flexo")[0] == "OP01"  # 수지판은 자산 → 소부 없음
+    # 무지만 소부·인쇄를 뺀다 (12/15): 플렉소도 기본은 소부 포함, 필요 없으면 라우팅에서 지운다
+    assert _suggest(PAPER, print_method="flexo")[:2] == ["OP00", "OP01"]
     assert _suggest(PAPER, assembly=True)[-2:] == ["OP10", "OP08"]  # 조립은 포장 앞
     assert _suggest(PAPER, component=True) == ["OP00", "OP01", "OP05", "OP06"]  # Split 뒤 제외
 
 
 def test_suggest_routing_outsourced_print() -> None:
-    """원단 타입: 인쇄 외주 → 사내 소부 없음 (외주처가 판 준비)."""
+    """원단 타입: 인쇄 외주. 기본 라우팅은 소부부터 (12/15), 외주 표시는 인쇄에."""
     board = _suggest("OP00>OP01>OP05>OP06>OP07>OP08", "OP01")
-    assert board == ["OP01!", "OP05", "OP06", "OP07", "OP08"]
+    assert board == ["OP00", "OP01!", "OP05", "OP06", "OP07", "OP08"]
     assert routing_calc.parse_outsourced("OP01, op09:V0004") == {"OP01": None, "OP09": "V0004"}
 
 
@@ -183,8 +184,9 @@ def test_generate_routing_from_spec(demo: Session) -> None:
         },
     )
     lines = md.generate_routing(demo, box, replace=True)
-    first = lines[0]
-    assert first.process_code == "OP01" and first.is_outsourced and first.partner_id is None
+    first = next(ln for ln in lines if ln.process_code == "OP01")
+    assert lines[0].process_code == "OP00"  # 원단만도 소부부터 (12/15)
+    assert first.is_outsourced and first.partner_id is None
     assert "라우팅 외주처" in (box.missing_fields or "")
     assert box.resin_plate_supply == "company"
 
@@ -270,3 +272,48 @@ def test_component_and_routing_screens(client: TestClient, db: Session) -> None:
     assert "원지·원단" in ok(client, f"{url}?tab=basic")
     rates = ok(client, "/masterdata/process-rates")
     assert "원료비 단가" in rates
+
+
+def test_default_routing_on_save(demo: Session) -> None:
+    """완제품 기본 공정 (12/15): 저장 때 라우팅이 없으면 사양으로 만든다. 고친 라우팅은 그대로."""
+    box = _item(demo, BOX)
+    paper, board = box.base_sheet_item_id, box.base_liner_item_id
+
+    def make(name: str, **values: object) -> list[str]:
+        it = md.create_item(
+            demo,
+            "F",
+            {"customer_id": box.customer_id, "name": name, "procurement": "make", **values},
+            allow_duplicate=True,
+        )
+        return [
+            ln.process_code + (f"·{ln.detail.code}" if ln.detail else "")
+            for ln in md.routing_lines(demo, it.id)
+        ]
+
+    printed = {"print_method": "offset", "front_colors": 4}
+    # 원지만·원단만: 소부·인쇄·톰슨·탈지·접착 (포장은 끝)
+    base = ["OP00", "OP01", "OP05", "OP06", "OP07", "OP08"]
+    assert make("원지만", paper_item_id=paper, **printed) == base
+    assert make("원단만", board_item_id=board, **printed) == base
+    # 원지+원단: 합지 포함
+    assert make("합지", paper_item_id=paper, board_item_id=board, **printed) == [
+        "OP00", "OP01", "OP04", "OP05", "OP06", "OP07", "OP08",
+    ]  # fmt: skip
+    # 무지: 소부·인쇄 빼기
+    assert make("무지", paper_item_id=paper, print_method="none") == base[2:]
+    # 싸바리: 접착 대신 싸바리
+    assert make("싸바리", paper_item_id=paper, sabari=True, **printed) == [
+        "OP00", "OP01", "OP05", "OP06", "OP09", "OP08",
+    ]  # fmt: skip
+    # 가공 정보는 고른 순서대로 코팅 → 후가공
+    got = make(
+        "가공", paper_item_id=paper, coating="SPOT_UV, MATTE", finishes="SILVER, SILK", **printed
+    )
+    assert got[2:6] == ["OP02·SPOT_UV", "OP02·MATTE", "OP03·SILVER", "OP03·SILK"]
+
+    # 고친 라우팅은 다시 저장해도 덮지 않는다
+    it = demo.scalars(select(Item).where(Item.name == "원지만")).one()
+    md.delete_routing_line(demo, md.routing_lines(demo, it.id)[-1])
+    md.update_item(demo, it, {"coating": "MATTE"}, allow_duplicate=True)
+    assert [ln.process_code for ln in md.routing_lines(demo, it.id)] == base[:-1]

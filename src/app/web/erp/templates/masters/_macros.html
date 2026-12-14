@@ -22,12 +22,16 @@
     {%- endfor %}
   </select>
   {%- elif f.kind == "multi" %}
-  {# 여러 개 선택: 체크한 코드를 쉼표로 이어 숨은 칸에 담는다 (12/14) #}
-  {%- set picked = (v | string).replace(" ", "").split(",") %}
-  <div class="multi-pick" x-data="{ sync() { $refs.val.value = [...$el.querySelectorAll('input[type=checkbox]:checked')].map(c => c.value).join(', '); } }" @change="sync()">
+  {# 여러 개 선택: 고른 순서대로 쉼표로 이어 숨은 칸에 담는다 (12/14, 15: 선택 순서 = 라우팅 순서).
+     체크 칸 옆 숫자가 순서. 빼면 뒤 순서가 당겨진다 #}
+  {%- set picked = (v | string).replace(" ", "").split(",") | select | list %}
+  <div class="multi-pick" x-data="{ order: {{ picked | tojson | forceescape }},
+      toggle(code, on) { this.order = this.order.filter(c => c !== code); if (on) this.order.push(code); $refs.val.value = this.order.join(', '); } }">
     <input type="hidden" id="{{ fid }}" name="{{ f.name }}" value="{{ v }}" x-ref="val">
     {%- for code, label in options.get(f.name, []) %}
-    <label class="check"><input type="checkbox" value="{{ code }}"{% if code in picked %} checked{% endif %}> <span class="text-code">{{ code }}</span> {{ label }}</label>
+    <label class="check"><input type="checkbox" value="{{ code }}"{% if code in picked %} checked{% endif %} @change="toggle($el.value, $el.checked)">
+      <span class="pick-no" x-text="order.indexOf('{{ code }}') + 1 || ''">{{ (picked.index(code) + 1) if code in picked else "" }}</span>
+      <span class="text-code">{{ code }}</span> {{ label }}</label>
     {%- endfor %}
     {%- if not options.get(f.name) %}<span class="text-sub">고를 세부 공정이 없어요</span>{% endif %}
   </div>
