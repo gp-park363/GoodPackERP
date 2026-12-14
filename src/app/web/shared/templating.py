@@ -64,6 +64,8 @@ FLASH_MESSAGES = {
     "proof_sent": "시안을 발송했어요",
     "revision": "수정 요청을 기록했어요",
     "design_confirmed": "컨펌을 기록했어요",
+    "stock_moved": "재고를 옮겼어요",
+    "stock_same": "이미 그 위치에 있어요",
     "design_uploaded": "데이터를 올렸어요. 좋은상자 디자인부가 검수해요",
     # 디자인 의뢰 (v1.4)
     "item_added": "제품을 넣었어요",

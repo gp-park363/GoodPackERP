@@ -329,7 +329,11 @@ def receiving(
         assert line is not None
         po = db.get(PurchaseOrder, line.po_id)
         rows.append((d, line, po))
-    locations = list(db.scalars(select(Location).where(Location.is_active.is_(True))))
+    locations = list(
+        db.scalars(
+            select(Location).where(Location.is_active.is_(True)).order_by(Location.full_code)
+        )
+    )
     return render(
         templates,
         request,

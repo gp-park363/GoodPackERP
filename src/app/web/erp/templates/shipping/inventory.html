@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">사내 Lot 재고와 재공(Split 전 Job은 매, 개체 Lot은 EA)이 지금 사내·외주처 어디에 있는지 보여 줘요.{% if can_price %} 금액은 Lot 단가(입고 = 발주 단가, 완제품 = 원가 확정 또는 계산값) 기준이에요.{% endif %}</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">사내 Lot 재고와 재공(Split 전 Job은 매, 개체 Lot은 EA)이 지금 사내·외주처 어디에 있는지 보여 줘요. 위치를 옮기려면 <a href="/stock">재고 이동</a>에서요.{% if can_price %} 금액은 Lot 단가(입고 = 발주 단가, 완제품 = 원가 확정 또는 계산값) 기준이에요.{% endif %}</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form class="toolbar" method="get" action="/inventory">
@@ -15,7 +15,7 @@
     {% for r in rows %}
       <tr><td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td><td>{{ categories.get(r.item.category, r.item.category) }}</td>
         <td class="num">{{ r.qty | num }} {{ r.item.base_unit }}</td>{% if can_price %}<td class="num">{{ r.value | int | num }}</td>{% endif %}
-        <td class="text-sub">{% for lot in r.lots[:3] %}{% if r.item.category in ("F", "I") %}<a class="text-code" href="/shipping/lots/{{ lot.id }}/label" target="_blank">{{ lot.lot_no }}</a>{% else %}<span class="text-code">{{ lot.lot_no }}</span>{% endif %} {{ lot.qty | num }}{% if lot.holder_partner %} <span class="chip chip-grey">{{ lot.holder_partner.name }} 보관</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if r.lots | length > 3 %} 외 {{ r.lots | length - 3 }}{% endif %}</td></tr>
+        <td class="text-sub">{% for lot in r.lots[:3] %}{% if r.item.category in ("F", "I") %}<a class="text-code" href="/shipping/lots/{{ lot.id }}/label" target="_blank">{{ lot.lot_no }}</a>{% else %}<span class="text-code">{{ lot.lot_no }}</span>{% endif %} {{ lot.qty | num }}{% if lot.holder_partner %} <span class="chip chip-grey">{{ lot.holder_partner.name }} 보관</span>{% elif lot.location %} <span class="text-sub">@{{ lot.location.label }}</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if r.lots | length > 3 %} 외 {{ r.lots | length - 3 }}{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

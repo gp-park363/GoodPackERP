@@ -176,6 +176,25 @@ class StockLot(IdMixin, AuditMixin, Base):
     holder_partner: Mapped[Partner | None] = relationship(lazy="joined")
 
 
+class StockMove(IdMixin, AuditMixin, Base):
+    """재고 이동 이력: Lot을 다른 위치로 옮김 (예: 공정 완료 재고 → 완제품 창고, 출하팀).
+    Lot 단위로 옮긴다. 누가 언제는 created_by·created_at."""
+
+    __tablename__ = "stock_move"
+
+    lot_id: Mapped[int] = mapped_column(ForeignKey("stock_lot.id"), index=True)
+    from_location_id: Mapped[int | None] = mapped_column(ForeignKey("location.id"))
+    to_location_id: Mapped[int] = mapped_column(ForeignKey("location.id"))
+    qty: Mapped[Decimal] = mapped_column(QTY)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    lot: Mapped[StockLot] = relationship(lazy="joined")
+    from_location: Mapped[Location | None] = relationship(
+        lazy="joined", foreign_keys=[from_location_id]
+    )
+    to_location: Mapped[Location] = relationship(lazy="joined", foreign_keys=[to_location_id])
+
+
 class Requirement(IdMixin, AuditMixin, Base):
     """MRP 소요량 (14.1): Job별 자재 구분마다 총소요 → 가용 재고 차감 → 순소요 → 발주."""
 

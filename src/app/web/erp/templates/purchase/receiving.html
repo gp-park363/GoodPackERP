@@ -37,7 +37,7 @@
             <input class="input" name="qty" value="{{ (d.ship_qty or d.qty) | int }}" inputmode="decimal" aria-label="입고 수량" style="width:7rem">
             <select class="input" name="location_id" aria-label="보관 위치" style="min-width:0">
               <option value="">위치 없음</option>
-              {% for loc in locations %}<option value="{{ loc.id }}">{{ loc.code }} {{ loc.name or "" }}</option>{% endfor %}
+              {% for loc in locations %}<option value="{{ loc.id }}">{{ loc.label }}</option>{% endfor %}
             </select>
             <input class="input" type="date" name="received_on" value="{{ today }}" aria-label="입고일">
             {% if ln.item.category in components %}
@@ -60,7 +60,7 @@
   <h2 class="card-title">최근 입고 Lot</h2>
   <table class="table table-compact mt-16">
     <thead><tr><th>Lot</th><th>품목</th><th class="num">수량</th><th>입고일</th><th>위치</th><th>공급사 Lot</th></tr></thead>
-    <tbody>{% for lot in lots %}<tr><td class="text-code">{{ lot.lot_no }}</td><td>{{ lot.item.code }} {{ lot.item.name }}</td><td class="num">{{ lot.qty | int | num }}</td><td>{{ lot.received_on or "" }}</td><td>{{ lot.holder_partner.name ~ " 보관" if lot.holder_partner else (lot.location.code if lot.location else "") }}</td><td>{{ lot.supplier_lot or "" }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for lot in lots %}<tr><td class="text-code">{{ lot.lot_no }}</td><td>{{ lot.item.code }} {{ lot.item.name }}</td><td class="num">{{ lot.qty | int | num }}</td><td>{{ lot.received_on or "" }}</td><td>{{ lot.holder_partner.name ~ " 보관" if lot.holder_partner else (lot.location.label if lot.location else "") }}</td><td>{{ lot.supplier_lot or "" }}</td></tr>{% endfor %}</tbody>
   </table>
 </section>
 {% endif %}

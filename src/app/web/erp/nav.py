@@ -114,6 +114,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("출하 대기", "/shipping", perm="shipping.view"),
                     NavItem("출하", "/shipping/shipments", perm="shipping.view"),
                     NavItem("재고 조회", "/inventory", perm="shipping.view"),
+                    NavItem("재고 이동", "/stock", perm="shipping.view"),
                     NavItem("Job 원가", "/costing/jobs", perm="costing.view"),
                     NavItem("매입·외주 정산", "/costing/settlements", perm="costing.view"),
                     NavItem("월 마감", "/costing/close", perm="costing.view"),

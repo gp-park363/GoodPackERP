@@ -112,7 +112,7 @@
     <thead><tr><th>완제품 Lot</th><th class="num">할당</th><th>적재</th><th></th></tr></thead>
     <tbody>
     {% for p in sl.picks %}
-      <tr><td class="text-code">{{ p.lot.lot_no }}</td><td class="num">{{ p.qty | int | num }}</td>
+      <tr><td><span class="text-code">{{ p.lot.lot_no }}</span>{% if p.lot.location %} <span class="text-sub">@{{ p.lot.location.label }}</span>{% endif %}</td><td class="num">{{ p.qty | int | num }}</td>
         <td>{% if p.loaded_at %}<span class="chip chip-green">적재 {{ p.loaded_at | dt }}</span>{% else %}<span class="chip chip-grey">대기</span>{% endif %}</td>
         <td><a href="/shipping/lots/{{ p.stock_lot_id }}/label" target="_blank">라벨</a></td></tr>
     {% endfor %}

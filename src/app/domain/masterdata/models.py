@@ -21,6 +21,8 @@ from sqlalchemy import (
     Numeric,
     Text,
     UniqueConstraint,
+    event,
+    select,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -175,18 +177,38 @@ class Warehouse(IdMixin, AuditMixin, Base):
     name: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(Text)  # 사내 / 외주처 (사급·보관 자산 위치)
     partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    # 공정 완료 재고 창고: 그 공정에서 끝난 완제품이 먼저 쌓이는 곳 (출하팀이 필요할 때 옮긴다)
+    process_code: Mapped[str | None] = mapped_column(ForeignKey("process.code"), index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
 
 
 class Location(IdMixin, AuditMixin, Base):
+    """창고 안 위치 (예: 목형창고 A01, A02). 원자재·완제품 Lot과 목형·금형 등 자산을 둔다.
+    full_code = 창고코드-위치코드 (전체에서 유일, 화면·엑셀에서 위치를 고르는 키)."""
+
     __tablename__ = "location"
     __table_args__ = (UniqueConstraint("warehouse_id", "code"),)
 
     warehouse_id: Mapped[int] = mapped_column(ForeignKey("warehouse.id"))
     code: Mapped[str] = mapped_column(Text)
+    full_code: Mapped[str] = mapped_column(Text, unique=True)
     name: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    warehouse: Mapped[Warehouse] = relationship(lazy="joined")
+
+    @property
+    def label(self) -> str:
+        """화면 표시: 목형창고 A01 (선반 1)."""
+        return f"{self.warehouse.name} {self.code}" + (f" ({self.name})" if self.name else "")
+
+
+@event.listens_for(Location, "before_insert")
+@event.listens_for(Location, "before_update")
+def _location_full_code(mapper: Any, conn: Any, target: Location) -> None:
+    wh = conn.scalar(select(Warehouse.code).where(Warehouse.id == target.warehouse_id))
+    target.full_code = f"{wh}-{target.code}"
 
 
 class Equipment(IdMixin, AuditMixin, Base):

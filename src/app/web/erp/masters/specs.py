@@ -55,7 +55,7 @@ DETAIL = Ref(ProcessDetail, scope_field="process_code")
 WAREHOUSE = Ref(Warehouse)
 EQUIPMENT = Ref(Equipment)
 LAYOUT = Ref(Layout)
-LOCATION = Ref(Location)
+LOCATION = Ref(Location, key_attr="full_code", label_attr="label")
 
 NOTE = Field("note", "비고", "textarea")
 
@@ -464,7 +464,8 @@ WAREHOUSES = MasterSpec(
     title="창고",
     model=Warehouse,
     edit_perm=perm.WAREHOUSE_EDIT,
-    description="사내 창고와 외주처 창고(사급·보관 자산 위치).",
+    description="사내 창고와 외주처 창고(사급·보관 자산 위치). 창고 안 위치는 '위치'에서 여러 개 "
+    "등록해요 (예: 목형창고 A01, A02). 공정을 고르면 그 공정의 완료 재고 창고가 돼요.",
     fields=[
         Field("code", "창고 코드", required=True, in_list=True, readonly_on_edit=True),
         Field("name", "창고명", required=True, in_list=True),
@@ -477,6 +478,14 @@ WAREHOUSES = MasterSpec(
             in_list=True,
         ),
         Field("partner_id", "외주처", "ref", ref=PARTNER, in_list=True),
+        Field(
+            "process_code",
+            "공정 완료 재고",
+            "ref",
+            ref=PROCESS,
+            in_list=True,
+            help="고르면 이 공정에서 끝난 완제품이 이 창고에 먼저 쌓여요",
+        ),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
     ],
@@ -487,8 +496,9 @@ LOCATIONS = MasterSpec(
     title="위치",
     model=Location,
     edit_perm=perm.WAREHOUSE_EDIT,
-    description="창고 안 위치 (입고 위치 지정).",
-    search=("code", "name"),
+    description="창고 안 위치 (예: 목형창고 A01, A02). 원자재·완제품 Lot과 목형·금형 등 "
+    "자산의 보관 위치로 골라요. 위치 키는 창고코드-위치코드예요.",
+    search=("code", "name", "full_code"),
     order_by=("warehouse_id", "code"),
     key_fields=("warehouse_id", "code"),
     fields=[
@@ -502,6 +512,7 @@ LOCATIONS = MasterSpec(
             readonly_on_edit=True,
         ),
         Field("code", "위치 코드", required=True, in_list=True, readonly_on_edit=True),
+        Field("full_code", "위치 키", in_list=True, form=False, excel=False),
         Field("name", "이름", in_list=True),
         Field("is_active", "사용", "bool", default=True, form=False),
     ],

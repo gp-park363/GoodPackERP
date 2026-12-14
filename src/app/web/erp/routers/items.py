@@ -244,7 +244,7 @@ def _detail(
             loc_ids = {d.location_id for d in dies if d.location_id}
             ctx["die_locations"] = (
                 {
-                    loc.id: loc.code + (f" {loc.name}" if loc.name else "")
+                    loc.id: loc.label
                     for loc in db.scalars(select(Location).where(Location.id.in_(loc_ids)))
                 }
                 if loc_ids

@@ -544,17 +544,21 @@ def _after_piece_result(
         )
     )  # fmt: skip
     if next_wo(db, wo) is None:
-        _finish_piece(db, piece, res)
+        _finish_piece(db, piece, res, wo)
 
 
-def _finish_piece(db: Session, piece: PieceLot, res: WorkResult | None) -> StockLot:
-    """마지막 공정(포장) 또는 Split 후 공정이 없는 품목 → 재고 Lot 입고."""
+def _finish_piece(db: Session, piece: PieceLot, res: WorkResult | None, wo: WorkOrder) -> StockLot:
+    """마지막 공정(포장) 또는 Split 후 공정이 없는 품목 → 재고 Lot 입고.
+    사내 재고는 그 공정의 완료 재고 위치에 먼저 쌓인다. 출하팀이 필요할 때 옮긴다 (12/14)."""
     lot = StockLot(
         lot_no=piece.code,
         item_id=piece.item_id,
         qty=piece.qty,
         received_on=clock.today(),
         holder_partner_id=piece.holder_partner_id,  # 외주처 Split이면 그 외주처 재고 (직납)
+        location_id=None
+        if piece.holder_partner_id
+        else md.process_stock_location(db, wo.process_code).id,
     )
     db.add(lot)
     db.flush()
@@ -715,7 +719,7 @@ def split(
             )
         db.flush()
         if not post:
-            _finish_piece(db, piece, None)  # Split 후 공정 없음 → 재고 입고 (속지)
+            _finish_piece(db, piece, None, wo)  # Split 후 공정 없음 → 재고 입고 (속지)
         pieces.append(piece)
     job.status, job.wip_qty, job.wip_partner_id = (
         "split",

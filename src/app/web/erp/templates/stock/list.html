@@ -1,0 +1,60 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">창고·위치별 사내 재고 Lot이에요. 완제품은 끝난 공정의 완료 재고 위치에 먼저 쌓여요. 필요한 Lot을 골라 다른 위치로 옮겨요 (Lot 단위). 외주처 보관 재고는 여기 나오지 않아요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/stock">
+    <select class="input" name="warehouse" aria-label="창고" onchange="this.form.location.value='';this.form.submit()">
+      <option value="">전체 창고</option>
+      {% for w in warehouses %}<option value="{{ w.id }}"{% if warehouse == w.id | string %} selected{% endif %}>{{ w.name }}</option>{% endfor %}
+    </select>
+    <select class="input" name="location" aria-label="위치" onchange="this.form.submit()">
+      <option value="">전체 위치</option>
+      <option value="{{ UNPLACED }}"{% if location == UNPLACED | string %} selected{% endif %}>위치 없음</option>
+      {% for l in locations if not warehouse or l.warehouse_id | string == warehouse %}<option value="{{ l.id }}"{% if location == l.id | string %} selected{% endif %}>{{ l.label }}</option>{% endfor %}
+    </select>
+    <select class="input" name="category" aria-label="분류" onchange="this.form.submit()"><option value="">전체 분류</option>{% for k, v in categories.items() %}<option value="{{ k }}"{% if category == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="품목코드·품명·Lot" aria-label="검색">
+    <button class="btn btn-secondary" type="submit">조회</button>
+  </form>
+  {% if rows %}
+  <form method="post" action="/stock/move">
+    <input type="hidden" name="back" value="{{ request.url.path }}?{{ request.url.query }}">
+    <table class="table mt-16">
+      <thead><tr>{% if can_move %}<th><input type="checkbox" aria-label="전체 선택" onclick="for (const c of this.form.querySelectorAll('input[name^=lot-]')) c.checked = this.checked"></th>{% endif %}<th>위치</th><th>Lot</th><th>품목</th><th>분류</th><th class="num">수량</th><th>입고일</th></tr></thead>
+      <tbody>
+      {% for lot in rows %}
+        <tr>{% if can_move %}<td><input type="checkbox" name="lot-{{ lot.id }}" value="1" aria-label="{{ lot.lot_no }} 선택"></td>{% endif %}
+          <td>{% if lot.location %}{{ lot.location.label }}{% else %}<span class="chip chip-grey">위치 없음</span>{% endif %}</td>
+          <td class="text-code">{% if lot.item.category in ("F", "I") %}<a href="/shipping/lots/{{ lot.id }}/label" target="_blank">{{ lot.lot_no }}</a>{% else %}{{ lot.lot_no }}{% endif %}</td>
+          <td><span class="text-code">{{ lot.item.code }}</span> {{ lot.item.name }}</td>
+          <td>{{ categories.get(lot.item.category, lot.item.category) }}</td>
+          <td class="num">{{ lot.qty | num }} {{ lot.item.base_unit }}</td>
+          <td>{{ lot.received_on or "" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if can_move %}
+    <div class="row gap-8 mt-16">
+      <label class="field"><span class="field-label">옮길 위치</span><select class="input" name="to_location_id" required><option value="">고르기</option>{% for l in locations %}<option value="{{ l.id }}">{{ l.label }}</option>{% endfor %}</select></label>
+      <label class="field"><span class="field-label">메모</span><input class="input" name="note" placeholder="예: 출하 준비"></label>
+      <button class="btn btn-primary" type="submit" style="align-self:flex-end">고른 Lot 옮기기</button>
+    </div>
+    {% endif %}
+  </form>
+  {% else %}<div class="empty-state"><p class="empty-title">재고가 없어요</p></div>{% endif %}
+</section>
+{% if moves %}
+<section class="card">
+  <h2 class="card-title">최근 이동</h2>
+  <table class="table mt-16">
+    <thead><tr><th>일시</th><th>Lot</th><th>품목</th><th class="num">수량</th><th>이동</th><th>메모</th></tr></thead>
+    <tbody>
+    {% for m in moves %}
+      <tr><td class="nowrap">{{ m.created_at | dt }}</td><td class="text-code">{{ m.lot.lot_no }}</td><td>{{ m.lot.item.name }}</td><td class="num">{{ m.qty | num }}</td>
+        <td>{{ m.from_location.label if m.from_location else "위치 없음" }} → {{ m.to_location.label }}</td><td>{{ m.note or "" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

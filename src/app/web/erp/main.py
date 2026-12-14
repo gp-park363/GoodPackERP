@@ -19,6 +19,7 @@ from app.web.erp.routers import (
     requests,
     reviews,
     shipping,
+    stock,
 )
 from app.web.erp.templating import templates
 from app.web.shared.app_factory import create_base_app
@@ -44,4 +45,5 @@ app.include_router(planning.router)
 app.include_router(purchase.router)
 app.include_router(mes.router)
 app.include_router(shipping.router)
+app.include_router(stock.router)
 app.include_router(costing.router)

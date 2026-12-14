@@ -26,6 +26,7 @@ from app.domain.masterdata.models import (
     Item,
     Layout,
     LayoutLine,
+    Location,
     Partner,
     Process,
     ProcessDetail,
@@ -35,6 +36,7 @@ from app.domain.masterdata.models import (
     RoutingLine,
     RoutingTemplate,
     SpecRevision,
+    Warehouse,
 )
 
 MM2_PER_M2 = Decimal(1_000_000)
@@ -1530,3 +1532,39 @@ def item_dies(db: Session, item: Item) -> list[Asset]:
             .order_by(Asset.code)
         )
     )
+
+
+# ================================================================ 창고·위치 (12/14)
+
+
+def process_stock_location(db: Session, process_code: str) -> Location:
+    """공정 완료 재고 위치: 그 공정에서 끝난 완제품이 먼저 쌓이는 곳.
+    공정 창고(process_code)가 없으면 '공정명 완료' 창고와 위치 01을 만든다."""
+    wh = db.scalar(
+        select(Warehouse)
+        .where(Warehouse.process_code == process_code, Warehouse.is_active.is_(True))
+        .order_by(Warehouse.id)
+        .limit(1)
+    )
+    if wh is None:
+        proc = db.get(Process, process_code)
+        wh = Warehouse(
+            code=f"WP-{process_code}",
+            name=f"{proc.name if proc else process_code} 완료",
+            kind="internal",
+            process_code=process_code,
+            note="공정 완료 재고 (자동 생성)",
+        )
+        db.add(wh)
+        db.flush()
+    loc = db.scalar(
+        select(Location)
+        .where(Location.warehouse_id == wh.id, Location.is_active.is_(True))
+        .order_by(Location.code)
+        .limit(1)
+    )
+    if loc is None:
+        loc = Location(warehouse_id=wh.id, code="01", name="완료 재고")
+        db.add(loc)
+        db.flush()
+    return loc

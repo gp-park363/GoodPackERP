@@ -282,12 +282,22 @@ def seed_demo(db: Session) -> list[str]:
     log.append(f"합판 구성 {lay.code} 사용률 {lay.utilization}")
 
     # ---- 창고·목형
-    wh = Warehouse(code="WH01", name="본사 자재창고", kind="internal")
-    db.add(wh)
+    # 창고 하나에 위치 여러 개 (12/14). 공정 완료 재고 창고는 MES가 처음 쓸 때 만든다
+    locs: dict[str, Location] = {}
+    for wcode, wname, places in (
+        ("WH01", "자재창고", (("R01", "원지 랙 1"), ("R02", "원지 랙 2"), ("R03", "부자재"))),
+        ("WH02", "목형창고", (("A01", "선반 A1"), ("A02", "선반 A2"), ("A03", "선반 A3"))),
+        ("WH03", "금형창고", (("B01", "선반 B1"), ("B02", "선반 B2"))),
+        ("WH04", "완제품창고", (("F01", "적치 1열"), ("F02", "적치 2열"), ("S01", "출하장"))),
+    ):
+        wh = Warehouse(code=wcode, name=wname, kind="internal")
+        db.add(wh)
+        db.flush()
+        for code, name in places:
+            locs[f"{wcode}-{code}"] = Location(warehouse_id=wh.id, code=code, name=name)
+            db.add(locs[f"{wcode}-{code}"])
     db.flush()
-    loc = Location(warehouse_id=wh.id, code="A-01", name="목형 선반")
-    db.add(loc)
-    db.flush()
+    loc = locs["WH02-A01"]
     numbering.ensure_at_least(db, "asset", 12, kind="MD")
     db.add(
         Asset(
@@ -304,6 +314,6 @@ def seed_demo(db: Session) -> list[str]:
             status="active",
         )
     )
-    log.append("창고 WH01/A-01, 목형 MD000012 (관리번호 A-01-012)")
+    log.append("창고 4곳(자재·목형·금형·완제품)과 위치, 목형 MD000012 (목형창고 A01)")
     db.flush()
     return log
