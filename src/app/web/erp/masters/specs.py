@@ -453,7 +453,8 @@ EQUIPMENTS = MasterSpec(
     model=Equipment,
     edit_perm=perm.EQUIPMENT_EDIT,
     description="인쇄기 등 설비 대장: 규격·판 규격·속도, 설치 위치·담당자, 정기 점검 주기. "
-    "점검·수리·고장은 설비 화면 아래 이력에 넣으면 상태와 다음 점검일이 바뀌어요.",
+    "가동 상태는 태그로 표시만 해요. 점검·수리·고장 이력을 넣으면 상태와 다음 점검일이 "
+    "바뀌어요. 수정은 관리부·생산관리.",
     search=("code", "name", "model", "maker", "serial_no"),
     detail_template="masters/_equipment_logs.html",
     detail_context=_equipment_detail,
@@ -461,14 +462,15 @@ EQUIPMENTS = MasterSpec(
         Field("code", "설비 코드", required=True, in_list=True, readonly_on_edit=True),
         Field("name", "설비명", required=True, in_list=True),
         Field("process_code", "공정", "ref", ref=PROCESS, in_list=True),
-        Field(
+        Field(  # 태그로 표시만: 점검·수리 이력을 넣을 때 바뀐다 (12/14)
             "status",
-            "상태",
+            "가동 상태",
             "choice",
             choices=EQUIPMENT_STATUS,
-            default="running",
             in_list=True,
-            help="보통은 점검·수리 이력을 넣으면 바뀌어요",
+            form=False,
+            excel=False,
+            chips={"running": "green", "maintenance": "yellow", "broken": "red"},
         ),
         Field("maker", "제조사"),
         Field("model", "모델", in_list=True),

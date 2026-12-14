@@ -53,6 +53,7 @@ class Field:
     default: Any = None
     form: bool = True
     excel: bool = True
+    chips: Mapping[str, str] | None = None  # 목록에 태그로: 값 → 색 (예: 설비 상태)
 
 
 @dataclass(frozen=True)

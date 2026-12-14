@@ -116,6 +116,7 @@ def list_page(
         {
             "ident": ident(o),
             "cells": [ref_label(db, f, getattr(o, f.name)) for f in spec.list_fields],
+            "raw": [getattr(o, f.name) for f in spec.list_fields],
             "active": getattr(o, "is_active", True),
         }
         for o in objs

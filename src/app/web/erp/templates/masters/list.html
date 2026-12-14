@@ -26,7 +26,7 @@
         <tr{% if not r.active %} class="is-off"{% endif %}>
           {% for cell in r.cells %}
           {% set f = spec.list_fields[loop.index0] %}
-          <td{% if f.kind in ("int", "decimal", "percent") %} class="num"{% endif %}>{% if loop.first %}<a href="/masterdata/{{ spec.key }}/{{ r.ident }}">{{ cell or "—" }}</a>{% else %}{{ cell }}{% endif %}</td>
+          <td{% if f.kind in ("int", "decimal", "percent") %} class="num"{% endif %}>{% if loop.first %}<a href="/masterdata/{{ spec.key }}/{{ r.ident }}">{{ cell or "—" }}</a>{% elif f.chips %}{% set v = r.raw[loop.index0] %}{% if v %}<span class="chip chip-{{ f.chips.get(v, 'grey') }}">{{ (f.choices or {}).get(v, v) }}</span>{% endif %}{% else %}{{ cell }}{% endif %}</td>
           {% endfor %}
           {% if spec.has_active %}<td>{% if r.active %}<span class="chip chip-green">사용</span>{% else %}<span class="chip chip-grey">사용 안 함</span>{% endif %}</td>{% endif %}
         </tr>
