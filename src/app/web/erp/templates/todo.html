@@ -114,4 +114,20 @@
   <p class="text-sub">빈 필수 칸을 채우면 확인할 수 있어요.</p>
   {{ item_table(lists.items_incomplete, "미완 품목이 없어요") }}
 </section>
+{% if lists.equipment %}
+<section class="card">
+  <div class="row gap-8"><h2 class="card-title">설비 확인</h2><span class="chip chip-orange">{{ lists.equipment | length }}대</span></div>
+  <p class="text-sub">고장·점검 중이거나 다음 점검일이 지났거나 7일 안인 설비예요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>설비</th><th>상태</th><th>다음 점검일</th><th>담당자</th></tr></thead>
+    <tbody>
+    {% for eq in lists.equipment %}
+      <tr><td><a href="/masterdata/equipment/{{ eq.id }}"><span class="text-code">{{ eq.code }}</span> {{ eq.name }}</a></td>
+        <td>{{ {"running": "가동", "maintenance": "점검·수리 중", "broken": "고장"}[eq.status] }}</td>
+        <td>{{ eq.next_inspection_on or "" }}</td><td>{{ eq.manager or "" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 {% endblock %}

@@ -8,13 +8,15 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import numbering
+from app.core import clock, numbering
 from app.core.errors import BusinessError
 from app.core.units import Unit
 from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
+    EQUIPMENT_LOG_KIND,
+    EQUIPMENT_STATUS,
     Asset,
     CodeValue,
     Customer,
@@ -431,19 +433,53 @@ ASSETS = MasterSpec(
     ],
 )
 
+
+def _equipment_detail(db: Session, eq: Equipment) -> dict[str, Any]:
+    return {
+        "logs": svc.equipment_logs(db, eq),
+        "kinds": EQUIPMENT_LOG_KIND,
+        "statuses": EQUIPMENT_STATUS,
+        "status_default": svc.LOG_STATUS_DEFAULT,
+        "today": clock.today(),
+        "partners": list(
+            db.scalars(select(Partner).where(Partner.is_active.is_(True)).order_by(Partner.name))
+        ),
+    }
+
+
 EQUIPMENTS = MasterSpec(
     key="equipment",
-    title="인쇄기·설비",
+    title="설비",
     model=Equipment,
-    edit_perm=perm.ASSET_EDIT,
-    description="인쇄기 대수·기계별 판 규격 (미결 9). 설비 대장 범위는 12/18 결정 (D7).",
+    edit_perm=perm.EQUIPMENT_EDIT,
+    description="인쇄기 등 설비 대장: 규격·판 규격·속도, 설치 위치·담당자, 정기 점검 주기. "
+    "점검·수리·고장은 설비 화면 아래 이력에 넣으면 상태와 다음 점검일이 바뀌어요.",
+    search=("code", "name", "model", "maker", "serial_no"),
+    detail_template="masters/_equipment_logs.html",
+    detail_context=_equipment_detail,
     fields=[
         Field("code", "설비 코드", required=True, in_list=True, readonly_on_edit=True),
         Field("name", "설비명", required=True, in_list=True),
         Field("process_code", "공정", "ref", ref=PROCESS, in_list=True),
-        Field("model", "모델"),
-        Field("max_sheet_length", "최대 시트 장(mm)", "int", in_list=True),
-        Field("max_sheet_width", "최대 시트 폭(mm)", "int", in_list=True),
+        Field(
+            "status",
+            "상태",
+            "choice",
+            choices=EQUIPMENT_STATUS,
+            default="running",
+            in_list=True,
+            help="보통은 점검·수리 이력을 넣으면 바뀌어요",
+        ),
+        Field("maker", "제조사"),
+        Field("model", "모델", in_list=True),
+        Field("serial_no", "제조번호"),
+        Field("installed_on", "설치일", "date"),
+        Field("location_id", "설치 위치", "ref", ref=LOCATION, in_list=True),
+        Field("manager", "담당자", in_list=True),
+        Field("max_sheet_length", "최대 시트 장(mm)", "int"),
+        Field("max_sheet_width", "최대 시트 폭(mm)", "int"),
+        Field("min_sheet_length", "최소 시트 장(mm)", "int"),
+        Field("min_sheet_width", "최소 시트 폭(mm)", "int"),
         Field("plate_length", "판 장(mm)", "int"),
         Field("plate_width", "판 폭(mm)", "int"),
         Field("max_colors", "최대 도수", "int", in_list=True),
@@ -453,7 +489,14 @@ EQUIPMENTS = MasterSpec(
             "int",
             help="예상 작업 시간 계산 (비우면 운영 설정값)",
         ),
-        Field("installed_on", "설치일", "date"),
+        Field("inspection_cycle_days", "정기 점검 주기(일)", "int"),
+        Field(
+            "next_inspection_on",
+            "다음 점검일",
+            "date",
+            in_list=True,
+            help="정기 점검을 이력에 넣으면 점검일 + 주기로 바뀌어요",
+        ),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
     ],

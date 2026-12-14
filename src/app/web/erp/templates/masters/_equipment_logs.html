@@ -1,0 +1,34 @@
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">점검·수리 이력</h2>
+    <span class="chip chip-{{ {'running': 'green', 'maintenance': 'yellow', 'broken': 'red'}[obj.status] }}">{{ detail.statuses[obj.status] }}</span>
+  </div>
+  {% if obj.next_inspection_on %}<p class="text-sub mt-8">다음 점검일 <strong>{{ obj.next_inspection_on }}</strong>{% if obj.inspection_cycle_days %} · 주기 {{ obj.inspection_cycle_days }}일{% endif %}</p>{% endif %}
+  {% if can(request, "masterdata.equipment.log") %}
+  <form class="form mt-16" method="post" action="/equipment/{{ obj.id }}/logs">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">날짜</span><input class="input" type="date" name="occurred_on" value="{{ detail.today }}"></label>
+      <label class="field"><span class="field-label">구분</span><select class="input" name="kind" required onchange="const d = {{ detail.status_default | tojson }}[this.value]; if (d) this.form.status_after.value = d">
+        {% for k, v in detail.kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label class="field"><span class="field-label">기록 후 상태</span><select class="input" name="status_after">
+        {% for k, v in detail.statuses.items() %}<option value="{{ k }}"{% if k == "running" %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field"><span class="field-label">내용</span><input class="input" name="content" required placeholder="예: 블랭킷 교체, 3번 롤러 소음"></label>
+      <label class="field"><span class="field-label">비용 (원)</span><input class="input" name="cost" inputmode="numeric"></label>
+      <label class="field"><span class="field-label">멈춘 시간 (시간)</span><input class="input" name="downtime_hours" inputmode="decimal"></label>
+      <label class="field"><span class="field-label">수리 업체</span><select class="input" name="partner_id"><option value="">사내</option>{% for p in detail.partners %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+    </div>
+    <button class="btn btn-primary" type="submit">이력 넣기</button>
+  </form>
+  {% endif %}
+  {% if detail.logs %}
+  <table class="table mt-16">
+    <thead><tr><th>날짜</th><th>구분</th><th>내용</th><th class="num">비용</th><th class="num">멈춘 시간</th><th>업체</th><th>기록 후 상태</th></tr></thead>
+    <tbody>
+    {% for lg in detail.logs %}
+      <tr><td class="nowrap">{{ lg.occurred_on }}</td><td>{{ detail.kinds[lg.kind] }}</td><td>{{ lg.content }}</td><td class="num">{{ lg.cost | int | num }}</td>
+        <td class="num">{{ lg.downtime_hours if lg.downtime_hours is not none else "" }}</td><td>{{ lg.partner.name if lg.partner else "사내" }}</td><td>{{ detail.statuses[lg.status_after] }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">아직 이력이 없어요</p></div>{% endif %}
+</section>

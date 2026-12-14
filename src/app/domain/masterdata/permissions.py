@@ -24,3 +24,5 @@ LAYOUT_EDIT = define("masterdata.layout.edit", "합판 구성 작성·확정 (�
 ASSET_EDIT = define("masterdata.asset.edit", "금형·판 자산, 인쇄기·설비 등록·수정", G)
 WAREHOUSE_EDIT = define("masterdata.warehouse.edit", "창고·위치 등록·수정", G)
 VIEW = define("masterdata.view", "기준정보 조회", G)
+EQUIPMENT_EDIT = define("masterdata.equipment.edit", "설비 대장 등록·수정 (설비 정보)", G)
+EQUIPMENT_LOG = define("masterdata.equipment.log", "설비 점검·수리·고장 이력 기록", G)

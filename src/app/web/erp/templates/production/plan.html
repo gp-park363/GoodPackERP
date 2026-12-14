@@ -27,7 +27,7 @@
       <div></div>
       {% for d in b.days %}<div class="plan-day{% if d == today %} is-today{% endif %}{% if d <= b.confirm_until and d >= today %} is-confirm{% endif %}">{{ d.strftime("%m/%d") }} ({{ "월화수목금토일"[d.weekday()] }})</div>{% endfor %}
       {% for eq in b.printers %}
-        <div class="plan-eq"><strong>{{ eq.code }}</strong><span class="text-sub">{{ eq.name }}</span></div>
+        <div class="plan-eq"><strong>{{ eq.code }}</strong><span class="text-sub">{{ eq.name }}</span>{% if eq.status != "running" %} <span class="chip chip-{{ 'red' if eq.status == 'broken' else 'yellow' }}">{{ {"broken": "고장", "maintenance": "점검·수리 중"}[eq.status] }}</span>{% endif %}</div>
         {% for d in b.days %}
         <div class="plan-cell{% if d < today %} is-past{% endif %}" data-plan-cell data-eq="{{ eq.id }}" data-date="{{ d }}">
           {% for c in b.cells.get((eq.id, d), []) %}{{ plan_card(c, rules) }}{% endfor %}

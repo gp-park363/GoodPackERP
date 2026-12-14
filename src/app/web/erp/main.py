@@ -5,6 +5,7 @@ from app.web.erp.routers import (
     change_costs,
     costing,
     designs,
+    equipment,
     home,
     items,
     jobs,
@@ -41,6 +42,7 @@ app.include_router(release.router)
 app.include_router(reviews.router)
 app.include_router(change_costs.router)
 app.include_router(jobs.router)
+app.include_router(equipment.router)
 app.include_router(planning.router)
 app.include_router(purchase.router)
 app.include_router(mes.router)

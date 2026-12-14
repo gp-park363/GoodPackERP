@@ -5,6 +5,7 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -13,16 +14,21 @@ from sqlalchemy.orm import Session
 
 from app.calc import layout as layout_calc
 from app.calc import routing as routing_calc
-from app.core import audit, clock, numbering, setting
+from app.core import audit, clock, notify, numbering, setting
 from app.core.audit import snapshot
+from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules
 from app.domain.masterdata.models import (
+    EQUIPMENT_LOG_KIND,
+    EQUIPMENT_STATUS,
     Asset,
     AssetNumberLog,
     CodeValue,
     Customer,
+    Equipment,
+    EquipmentLog,
     Item,
     Layout,
     LayoutLine,
@@ -1398,6 +1404,7 @@ def todo_lists(db: Session, limit: int = 50) -> dict[str, list[Any]]:
                 .limit(limit)
             )
         ),
+        "equipment": equipment_attention(db),
     }
 
 
@@ -1568,3 +1575,101 @@ def process_stock_location(db: Session, process_code: str) -> Location:
         db.add(loc)
         db.flush()
     return loc
+
+
+# ================================================================ 설비 대장·점검 이력 (12/14)
+
+INSPECTION_SOON_DAYS = 7  # 다음 점검일이 이 안으로 오면 '확인할 일'
+
+
+def equipment_attention(db: Session, today: date | None = None) -> list[Equipment]:
+    """확인할 일: 고장·점검 중인 설비, 다음 점검일이 지났거나 7일 안인 설비."""
+    soon = (today or clock.today()) + timedelta(days=INSPECTION_SOON_DAYS)
+    return list(
+        db.scalars(
+            select(Equipment)
+            .where(
+                Equipment.is_active.is_(True),
+                (Equipment.status != "running") | (Equipment.next_inspection_on <= soon),
+            )
+            .order_by(Equipment.next_inspection_on.nulls_first(), Equipment.code)
+        )
+    )
+
+
+def equipment_logs(db: Session, eq: Equipment) -> list[EquipmentLog]:
+    return list(
+        db.scalars(
+            select(EquipmentLog)
+            .where(EquipmentLog.equipment_id == eq.id)
+            .order_by(EquipmentLog.occurred_on.desc(), EquipmentLog.id.desc())
+        )
+    )
+
+
+# 이력 구분별 기록 후 상태 기본값 (화면에서 바꿀 수 있다)
+LOG_STATUS_DEFAULT = {
+    "inspection": "running",
+    "repair": "running",
+    "parts": "running",
+    "breakdown": "broken",
+}
+
+
+def add_equipment_log(db: Session, eq: Equipment, values: dict[str, Any]) -> EquipmentLog:
+    """점검·수리·고장 기록 → 설비 상태와 다음 점검일을 바꾼다. 고장이면 생산관리에 알린다."""
+    kind = values.get("kind") or ""
+    if kind not in EQUIPMENT_LOG_KIND:
+        raise BusinessError("구분을 골라 주세요.")
+    content = (values.get("content") or "").strip()
+    if not content:
+        raise BusinessError("내용을 넣어 주세요.")
+    status = values.get("status_after") or LOG_STATUS_DEFAULT.get(kind, eq.status)
+    if status not in EQUIPMENT_STATUS:
+        raise BusinessError("기록 후 상태를 골라 주세요.")
+    cost = values.get("cost") or Decimal(0)
+    if cost < 0:
+        raise BusinessError("비용은 0 이상이에요.")
+    on = values.get("occurred_on") or clock.today()
+    log = EquipmentLog(
+        equipment_id=eq.id,
+        occurred_on=on,
+        kind=kind,
+        content=content,
+        cost=cost,
+        partner_id=values.get("partner_id"),
+        downtime_hours=values.get("downtime_hours"),
+        status_after=status,
+    )
+    db.add(log)
+    before = eq.status
+    eq.status = status
+    if kind == "inspection" and eq.inspection_cycle_days:
+        eq.next_inspection_on = on + timedelta(days=eq.inspection_cycle_days)
+    db.flush()
+    audit.record(
+        db,
+        f"equipment_{kind}",
+        "equipment",
+        eq.id,
+        summary=f"{eq.code} {EQUIPMENT_LOG_KIND[kind]}: {content}"
+        + (
+            f" (상태 {EQUIPMENT_STATUS[before]} → {EQUIPMENT_STATUS[status]})"
+            if before != status
+            else ""
+        ),
+    )
+    if status == "broken" and before != "broken":
+        ids = users_with_permission(db, "production.plan.edit")
+        if ids:
+            notify.notify(
+                db,
+                "equipment.broken",
+                f"설비 고장 {eq.code} {eq.name}",
+                body=f"{content}. 인쇄 계획에서 이 설비 편성을 확인해 주세요.",
+                link=f"/masterdata/equipment/{eq.id}",
+                entity="equipment",
+                entity_id=eq.id,
+                user_ids=ids,
+            )
+    return log

@@ -82,6 +82,9 @@ class MasterSpec:
     description: str | None = None
     group: str = "기준정보"
     import_options: dict[str, str] = field(default_factory=dict)  # 체크박스 옵션 이름 → 설명
+    # 수정 화면 아래에 붙일 부분 (예: 설비 점검 이력): 템플릿 경로와 그 템플릿에 줄 값
+    detail_template: str | None = None
+    detail_context: Callable[[Session, Any], dict[str, Any]] | None = None
 
     def field(self, name: str) -> Field:
         return next(f for f in self.fields if f.name == name)

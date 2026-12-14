@@ -318,6 +318,11 @@ def _form_page(
             "values": values,
             "errors": errors or {},
             "options": field_options(db, fields),
+            "detail": (
+                spec.detail_context(db, obj)
+                if obj is not None and spec.detail_context is not None
+                else {}
+            ),
         },
         status_code=status_code,
         block="form" if errors else "content",

@@ -211,17 +211,40 @@ def _location_full_code(mapper: Any, conn: Any, target: Location) -> None:
     target.full_code = f"{wh}-{target.code}"
 
 
+EQUIPMENT_STATUS = {"running": "가동", "maintenance": "점검·수리 중", "broken": "고장"}
+EQUIPMENT_LOG_KIND = {
+    "inspection": "정기 점검",
+    "repair": "수리",
+    "parts": "부품 교체",
+    "breakdown": "고장",
+    "other": "기타",
+}
+
+
 class Equipment(IdMixin, AuditMixin, Base):
-    """인쇄기·설비 (미팅 자료 옵션 B 설비 대장, 범위는 D7 결정)."""
+    """인쇄기·설비 대장 (미팅 자료 옵션 B, 12/14 설비 정보·관리 추가).
+    상태는 점검·수리 이력을 넣을 때 바뀐다. 폐기·매각은 '사용 안 함'."""
 
     __tablename__ = "equipment"
+    __table_args__ = (
+        CheckConstraint("status IN ('running','maintenance','broken')", name="status"),
+    )
 
     code: Mapped[str] = mapped_column(Text, unique=True)
     name: Mapped[str] = mapped_column(Text)
     process_code: Mapped[str | None] = mapped_column(ForeignKey("process.code"))
     model: Mapped[str | None] = mapped_column(Text)
+    maker: Mapped[str | None] = mapped_column(Text)  # 제조사
+    serial_no: Mapped[str | None] = mapped_column(Text)  # 제조번호
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("location.id"))  # 설치 위치
+    manager: Mapped[str | None] = mapped_column(Text)  # 담당자
+    status: Mapped[str] = mapped_column(Text, default="running", server_default="running")
+    inspection_cycle_days: Mapped[int | None] = mapped_column(Integer)  # 정기 점검 주기 (일)
+    next_inspection_on: Mapped[date | None] = mapped_column(Date)  # 다음 점검일
     max_sheet_length: Mapped[int | None] = mapped_column(Integer)  # mm
     max_sheet_width: Mapped[int | None] = mapped_column(Integer)
+    min_sheet_length: Mapped[int | None] = mapped_column(Integer)  # 설계서 23.1-9 최소 시트
+    min_sheet_width: Mapped[int | None] = mapped_column(Integer)
     plate_length: Mapped[int | None] = mapped_column(Integer)  # 기계별 판 규격 (미결 9)
     plate_width: Mapped[int | None] = mapped_column(Integer)
     max_colors: Mapped[int | None] = mapped_column(Integer)
@@ -229,6 +252,29 @@ class Equipment(IdMixin, AuditMixin, Base):
     installed_on: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
+
+    location: Mapped[Location | None] = relationship(lazy="joined")
+
+
+class EquipmentLog(IdMixin, AuditMixin, Base):
+    """설비 점검·수리 이력. 넣을 때 설비 상태(status_after)와 다음 점검일을 바꾼다."""
+
+    __tablename__ = "equipment_log"
+    __table_args__ = (
+        CheckConstraint("kind IN ('inspection','repair','parts','breakdown','other')", name="kind"),
+        CheckConstraint("status_after IN ('running','maintenance','broken')", name="status_after"),
+    )
+
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
+    occurred_on: Mapped[date] = mapped_column(Date, index=True)
+    kind: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
+    cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))  # 수리 업체
+    downtime_hours: Mapped[Decimal | None] = mapped_column(Numeric(8, 1))  # 멈춘 시간
+    status_after: Mapped[str] = mapped_column(Text)
+
+    partner: Mapped[Partner | None] = relationship(lazy="joined")
 
 
 # ---------------------------------------------------------------- 품목

@@ -96,6 +96,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("인쇄 계획", "/production/plan"),
                     NavItem("소부 작업", "/production/plates"),
                     NavItem("작업지시", "/production/work-orders"),
+                    NavItem("설비", "/masterdata/equipment", perm=MASTER),
                 ),
             ),
             NavGroup(

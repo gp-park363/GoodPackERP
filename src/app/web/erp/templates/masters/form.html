@@ -17,6 +17,7 @@
   </form>
 {% endblock %}
 </section>
+{% if obj is not none and spec.detail_template %}{% include spec.detail_template %}{% endif %}
 {% if obj is not none and spec.has_active and can(request, spec.edit_perm) %}
 <section class="card">
   <div class="between">
