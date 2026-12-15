@@ -32,6 +32,18 @@
     return rest !== "" && !rest.includes("/") && rest !== "new";
   }
   const isNew = (url) => url.pathname.endsWith("/new");
+  // 상세 주소 모양: /메뉴/목록/식별자 (예: /masterdata/items/24, /sales/quotes/5)
+  const detailShape = (path) => {
+    const parts = path.split("/").filter(Boolean);
+    return parts.length === 3 && !["new", "import", "export"].includes(parts[2]);
+  };
+  // 전체 화면 상세에서 연결된 다른 상세(품목·고객·견적·수주 …)를 누르면 오른쪽 패널로 연다 (12/15).
+  // 같은 화면의 탭 이동, 파일 받기(hx-boost=false)는 그대로.
+  function isLinkedDetail(a, url) {
+    if (!detailShape(location.pathname) || !detailShape(url.pathname)) return false;
+    if (url.pathname === location.pathname) return false;
+    return a.getAttribute("hx-boost") !== "false";
+  }
   // 전체 화면 상세에 이 탭 목록에서 왔는가 (브라우저 이동의 referrer로 판단)
   function fromList(link) {
     if (!document.referrer) return false;
@@ -146,7 +158,7 @@
       const inFrame = a.closest("#gp-panel, #gp-modal");
       let opened = false;
       if (isNew(url) && !a.closest("#gp-modal")) opened = openModal(url.pathname + url.search);
-      else if (!inFrame && isDetail(url)) opened = openPanel(url.pathname + url.search);
+      else if (!inFrame && (isDetail(url) || isLinkedDetail(a, url))) opened = openPanel(url.pathname + url.search);
       if (opened) {
         e.preventDefault();
         e.stopPropagation();
