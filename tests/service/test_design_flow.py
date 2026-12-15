@@ -187,3 +187,23 @@ def test_request_designer(
     (d,) = rq.accept_and_start(db, req)
     assert d.designer_id == designer.id
     assert f"디자인 담당 {designer.name}" in ok(client, f"/sales/designs/{d.id}")
+
+
+def test_request_title_defaults_to_product_name(client: TestClient, db: Session) -> None:  # noqa: F811
+    seed_demo(db)
+    seed_sales_demo(db)
+    for d in db.scalars(select(Design)):
+        d.status = "stopped"
+    box, insert = _item(db, BOX), _item(db, INSERT)
+    q = svc.create_quote(db, {"customer_id": box.customer_id})
+    svc.add_quote_line(db, q, box.id, tiers="1000")
+    svc.add_quote_line(db, q, insert.id, tiers="1000")
+    req = rq.create_from_quote(db, q, [q.lines[0].id], {"title": "  "})
+    assert req.title == f"{box.name}-의뢰"
+    rq.update_request(db, req, {"title": "설 선물세트"})
+    assert req.title == "설 선물세트"
+    rq.update_request(db, req, {"title": None})  # 다시 비우면 다시 채운다
+    assert req.title == f"{box.name}-의뢰"
+    req.status = "stopped"
+    two = rq.create_from_items(db, box.customer_id, [box.id, insert.id])
+    assert two.title == f"{box.name} 외 1개-의뢰"

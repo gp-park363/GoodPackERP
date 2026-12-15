@@ -206,6 +206,15 @@ def _new_request(
     return req
 
 
+def _fill_title(req: DesignRequest) -> None:
+    """제목을 비우면 '제품명-의뢰' (여러 개면 '첫 제품명 외 N개-의뢰', 12/15)."""
+    if (req.title or "").strip() or not req.items:
+        return
+    first = req.items[0].item.name
+    more = len(req.items) - 1
+    req.title = f"{first} 외 {more}개-의뢰" if more else f"{first}-의뢰"
+
+
 def _next_seq(req: DesignRequest) -> int:
     return max((ri.seq for ri in req.items), default=0) + 10
 
@@ -269,6 +278,7 @@ def create_from_quote(
     req = _new_request(db, q.customer_id, q.id, values or {})
     for ln in lines:
         _add_from_line(db, req, ln)
+    _fill_title(req)
     link_quote_layouts(db, q)
     audit.record(
         db,
@@ -291,6 +301,7 @@ def create_from_items(
     req = _new_request(db, cust.id, None, values or {})
     for item in items:
         _add_product(db, req, item)
+    _fill_title(req)
     audit.record(
         db, "create", "design_request", req.id, summary=f"{req.code} ({len(items)}개 제품)"
     )
@@ -322,6 +333,7 @@ def update_request(db: Session, req: DesignRequest, values: dict[str, Any]) -> D
     for k in HEADER_FIELDS:
         if k in values:
             setattr(req, k, values[k])
+    _fill_title(req)
     audit.record(
         db,
         "update",

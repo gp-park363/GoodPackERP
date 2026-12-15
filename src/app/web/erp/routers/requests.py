@@ -34,7 +34,7 @@ router = APIRouter(prefix="/sales/requests")
 
 SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))
 HEADER_FIELDS = [
-    Field("title", "의뢰 제목", help="예: 2027 설 선물세트"),
+    Field("title", "의뢰 제목", help="비우면 '제품명-의뢰'로 만들어요"),
     Field("due_date", "희망 납기", "date", help="고객이 원하는 납기"),
     Field("contact_name", "고객 담당자"),
     Field("note", "요청 사항", "textarea", help="원고·참고 자료 위치, 고객 요청 등"),
