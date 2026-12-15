@@ -122,14 +122,14 @@ def test_routing_screen_by_role(
     ln = _outsourcable_line(demo, box)
     planner = as_role("planning")
     page = planner.get(f"/masterdata/items/{box.id}?tab=routing").text
-    assert "바로 저장되고 영업에 알려요" in page and "이 줄을 지울까요?" not in page
+    assert "바로 저장되고 영업에 알려요" in page and "이 공정을 뺄까요?" not in page
     assert planner.post(f"/masterdata/items/{box.id}/routing/{ln.id}/delete").status_code == 403
     old = ln.seq
     r = planner.post(f"/masterdata/items/{box.id}/routing/{ln.id}", data={"seq": str(old + 1)})
     demo.refresh(ln)
     assert r.status_code == 200 and ln.seq == old + 1  # 순서는 생산이 바꿀 수 있다
     seller = as_role("sales")
-    assert "이 줄을 지울까요?" in seller.get(f"/masterdata/items/{box.id}?tab=routing").text
+    assert "이 공정을 뺄까요?" in seller.get(f"/masterdata/items/{box.id}?tab=routing").text
 
 
 def test_routing_grid_edit(
@@ -142,7 +142,7 @@ def test_routing_grid_edit(
     seller = as_role("sales")
     url = f"/masterdata/items/{box.id}/routing/{ln.id}"
     page = seller.get(f"/masterdata/items/{box.id}?tab=routing").text
-    assert f'hx-post="{url}"' in page and 'name="grid"' in page and "공정 줄 넣기" in page
+    assert f'hx-post="{url}"' in page and 'name="grid"' in page and "공정 추가" in page
     form = {
         "grid": "1",
         "seq": str(ln.seq + 1),
@@ -160,6 +160,24 @@ def test_routing_grid_edit(
     r = seller.post(url, data={**form, "partner_id": ""}, headers={"HX-Request": "true"})
     demo.refresh(ln)
     assert r.status_code == 200 and not ln.is_outsourced and ln.partner_id is None
+    # 공정 추가도 같은 한 줄 (작업처 = 외주처)
+    add = {
+        "grid": "1",
+        "seq": "995",
+        "process_code": ln.process_code,
+        "process_detail_id": form["process_detail_id"],
+        "partner_id": partner.code,
+        "loss_rate": "",
+        "lead_time_days": "",
+        "note": "그리드 추가",
+    }
+    r = seller.post(f"/masterdata/items/{box.id}/routing", data=add, headers={"HX-Request": "true"})
+    assert r.status_code == 200, r.text[:300]
+    new = demo.scalar(
+        select(RoutingLine).where(RoutingLine.item_id == box.id, RoutingLine.seq == 995)
+    )
+    assert new is not None and new.is_outsourced and new.partner_id == partner.id
+    assert new.note == "그리드 추가"
 
 
 # ---------------------------------------------------------------- 3.5 디자인 검토

@@ -203,9 +203,14 @@
       </form>
       {% endif %}
     </div>
-    {% if lines %}
+    {% if lines or can_routing %}
     {% set grid = can_routing or can_adjust %}
     {% set partners = options.get("partner_id", []) %}
+    {% if can_routing %}
+    {# 공정 추가 (12/15): 표 아래 한 줄로, 위 줄과 같은 칸. 칸은 form 속성으로 이 폼에 담긴다 #}
+    <form id="rt-add" hx-post="/masterdata/items/{{ item.id }}/routing" hx-target="#tab"></form>
+    <div class="mt-16">{{ errors_notice(errors) }}</div>
+    {% endif %}
     <table class="table mt-16 grid-edit">
       <thead><tr><th class="num">순번</th><th>공정</th><th>세부 공정</th><th>작업처</th><th class="num">로스율(%)</th><th class="num">리드타임(일)</th>{% if can_routing %}<th></th>{% endif %}</tr></thead>
       <tbody>
@@ -243,25 +248,52 @@
             {% if can_routing %}<input class="input input-s" name="lead_time_days" value="{{ ln.lead_time_days | num if ln.lead_time_days is not none else '' }}" inputmode="decimal" aria-label="리드타임">
             {% else %}{{ (ln.lead_time_days | num) ~ "일" if ln.lead_time_days is not none else "" }}{% endif %}
           </td>
-          {% if can_routing %}<td><button class="btn btn-secondary btn-s" type="button" hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 줄을 지울까요?">지우기</button></td>{% endif %}
+          {% if can_routing %}<td><button class="btn btn-secondary btn-s" type="button" hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 공정을 뺄까요?">빼기</button></td>{% endif %}
         </tr>
+      {% else %}
+        <tr><td colspan="7" class="text-sub">공정이 없어요. 사양에서 만들거나 표준 공정을 적용하거나 아래에서 추가해 주세요.</td></tr>
       {% endfor %}
       </tbody>
+      {% if can_routing %}
+      {% set nv = values or {} %}
+      {% set next_seq = (lines | map(attribute="seq") | max + 10) if lines else 10 %}
+      <tfoot class="grid-add">
+        <tr><th colspan="7">공정 추가</th></tr>
+        <tr x-data="{ p: {{ (nv.get('process_code') or '') | tojson | forceescape }}, d: {{ details_by_process | tojson | forceescape }} }">
+          <td class="num"><input class="input input-s" form="rt-add" name="seq" value="{{ nv.get('seq') or next_seq }}" inputmode="numeric" aria-label="순번"><input type="hidden" form="rt-add" name="grid" value="1"></td>
+          <td>
+            <select class="input input-s" form="rt-add" name="process_code" x-model="p" aria-label="공정" style="min-width:9rem">
+              <option value="">골라 주세요</option>
+              {% for code, label in options.get("process_code", []) %}<option value="{{ code }}"{% if nv.get('process_code') == code %} selected{% endif %}>{{ code }} {{ label }}</option>{% endfor %}
+            </select>
+          </td>
+          <td>
+            <select class="input input-s" form="rt-add" name="process_detail_id" aria-label="세부 공정" :disabled="!(d[p] || []).length">
+              <option value="">없음</option>
+              <template x-for="c in (d[p] || [])" :key="c[0]"><option :value="c[0]" x-text="c[1]" :selected="c[0] === {{ (nv.get('process_detail_id') or '') | tojson | forceescape }}"></option></template>
+            </select>
+          </td>
+          <td>
+            <select class="input input-s" form="rt-add" name="partner_id" aria-label="작업처">
+              <option value="">자체</option>
+              {% for code, label in partners %}<option value="{{ code }}"{% if nv.get('partner_id') == code %} selected{% endif %}>외주 · {{ label }}</option>{% endfor %}
+            </select>
+          </td>
+          <td class="num"><input class="input input-s" form="rt-add" name="loss_rate" value="{{ nv.get('loss_rate') or '' }}" placeholder="기본값" inputmode="decimal" aria-label="로스율"></td>
+          <td class="num"><input class="input input-s" form="rt-add" name="lead_time_days" value="{{ nv.get('lead_time_days') or '' }}" inputmode="decimal" aria-label="리드타임"></td>
+          <td></td>
+        </tr>
+        <tr>
+          <td class="num text-sub">비고</td>
+          <td colspan="5"><input class="input" form="rt-add" name="note" value="{{ nv.get('note') or '' }}" aria-label="비고"></td>
+          <td><button class="btn btn-primary btn-s" type="submit" form="rt-add">추가</button></td>
+        </tr>
+      </tfoot>
+      {% endif %}
     </table>
-    <p class="text-sub mt-8">{% if can_routing %}칸을 바꾸면 바로 저장돼요. 로스율을 비우면 공정단가표 기본값을 써요.{% elif can_adjust %}작업처(자체/외주)·세부 공정·순번만 고쳐요. 바꾸면 바로 저장되고 영업에 알려요. 다음 오더부터 적용돼요. 공정을 더하거나 빼려면 영업에 요청해 주세요.{% endif %}</p>
+    <p class="text-sub mt-8">{% if can_routing %}칸을 바꾸면 바로 저장돼요. 로스율을 비우면 공정단가표 기본값을 써요. 코팅(OP02)·후가공(OP03)은 세부 공정을 꼭 골라요. 탈지(OP06)·포장(OP08)은 외주가 안 되고, 싸바리(OP09)는 외주만 돼요.{% elif can_adjust %}작업처(자체/외주)·세부 공정·순번만 고쳐요. 바꾸면 바로 저장되고 영업에 알려요. 다음 오더부터 적용돼요. 공정을 더하거나 빼려면 영업에 요청해 주세요.{% endif %}</p>
     {% else %}
-    <div class="empty-state"><p class="empty-title">공정이 없어요</p><p class="text-sub">사양에서 만들거나 표준 공정을 적용하거나 줄을 넣어 주세요.</p></div>
-    {% endif %}
-    {% if can_routing %}
-    <form class="form card mt-24" style="background:var(--grey-50)" hx-post="/masterdata/items/{{ item.id }}/routing" hx-target="#tab">
-      <h3>공정 줄 넣기</h3>
-      <p class="text-sub">코팅(OP02)·후가공(OP03)은 세부 공정을 꼭 넣어요. 탈지(OP06)·포장(OP08)은 외주가 안 되고, 싸바리(OP09)는 외주만 돼요.</p>
-      {{ errors_notice(errors) }}
-      <div class="form-grid">
-        {% for f in fields %}{{ field_input(f, values, errors, options, prefix="rt-") }}{% endfor %}
-      </div>
-      <div><button class="btn btn-primary" type="submit">넣기</button></div>
-    </form>
+    <div class="empty-state"><p class="empty-title">공정이 없어요</p><p class="text-sub">영업에서 공정을 넣어요.</p></div>
     {% endif %}
 
   {% elif tab == "spec" %}

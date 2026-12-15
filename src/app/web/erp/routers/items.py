@@ -485,6 +485,9 @@ def add_routing(
 ) -> Response:
     require_perm(auth, perm.ROUTING_EDIT)
     item = _item(db, item_id)
+    if data.get("grid"):
+        # 공정 추가 한 줄: 작업처 칸 하나 (비우면 자체)
+        data["is_outsourced"] = "true" if data.get("partner_id") else ""
     try:
         values = parse_row(db, ROUTING, data, ROUTING_FORM, partial=False)
         svc.add_routing_line(db, item, values)
@@ -492,7 +495,7 @@ def add_routing(
         return _detail(
             request, db, item, auth, "routing", values=data, errors=e.errors, status_code=422
         )
-    return _detail(request, db, item, auth, "routing", toast="공정 줄을 넣었어요")
+    return _detail(request, db, item, auth, "routing", toast="공정을 추가했어요")
 
 
 @router.post("/{item_id}/routing/template")
@@ -579,4 +582,4 @@ def delete_routing(
     if line is None or line.item_id != item.id:
         raise NotFoundError("공정 줄을 찾을 수 없어요.")
     svc.delete_routing_line(db, line)
-    return _detail(request, db, item, auth, "routing", toast="공정 줄을 지웠어요")
+    return _detail(request, db, item, auth, "routing", toast="공정을 뺐어요")
