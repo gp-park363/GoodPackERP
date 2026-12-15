@@ -611,7 +611,6 @@ def link_quote_layouts(db: Session, q: Quote) -> None:
                     q.customer_id,
                     [(ln.item_id, ln.up)],
                     "single",
-                    name=ln.item.name,
                     sheet_length=ri.req_sheet_length,
                     sheet_width=ri.req_sheet_width,
                     quote=(q.id, q.code),

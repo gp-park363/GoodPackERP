@@ -1619,6 +1619,12 @@ def _check_line_fit(db: Session, lay: Layout, item: Item) -> None:
         raise BusinessError(msg, "같은 유형·원지·원단·공정인 제품끼리만 합판할 수 있어요.")
 
 
+def default_layout_name(names: list[str]) -> str:
+    """합판 구성 이름을 비우면 '제품명-구성' (여러 개면 '첫 제품명 외 N개-구성', 12/15)."""
+    more = len(names) - 1
+    return f"{names[0]} 외 {more}개-구성" if more > 0 else f"{names[0]}-구성"
+
+
 def create_layout_from_items(
     db: Session,
     customer_id: int,
@@ -1678,13 +1684,11 @@ def create_layout_from_items(
         raise BusinessError("혼재는 제품을 둘 이상 골라 주세요. 제품 하나면 단독이에요.")
     sheet_id, liner_id = material_key(ref)
     dl, dw = default_sheet_size(db, sheet_id, liner_id)
-    first = ref
     lay = create_layout(
         db,
         {
             "customer_id": customer_id,
-            "name": name
-            or (first.name if len(products) == 1 else f"{first.name} 외 {len(products) - 1}"),
+            "name": (name or "").strip() or default_layout_name([p.name for p in products]),
             "layout_type": layout_type,
             "sheet_item_id": sheet_id,
             "liner_item_id": liner_id,

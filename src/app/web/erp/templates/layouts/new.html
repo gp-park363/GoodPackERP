@@ -59,7 +59,7 @@
         <label class="row gap-8"><input type="checkbox" name="include_components"{% if form.get("include_components") == "on" %} checked{% endif %}> 구성품(같은 판)도 함께 넣기</label>
         <span class="field-help">원지·원단이 다른 구성품은 따로 합판해요</span></div>
       <div class="field"><label class="field-label" for="f-name">합판 구성명</label>
-        <input id="f-name" class="input" name="name" value="{{ form.get('name', '') }}" placeholder="비우면 제품 이름"></div>
+        <input id="f-name" class="input" name="name" value="{{ form.get('name', '') }}" placeholder="비우면 제품명-구성"></div>
       <div class="field"><label class="field-label" for="f-sheet_length">시트 장(mm)</label>
         <input id="f-sheet_length" class="input" name="sheet_length" inputmode="numeric" value="{{ form.get('sheet_length', '') }}" placeholder="비우면 원지·원단 중 큰 규격"></div>
       <div class="field"><label class="field-label" for="f-sheet_width">시트 폭(mm)</label>

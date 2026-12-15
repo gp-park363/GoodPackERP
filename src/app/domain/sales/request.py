@@ -610,7 +610,8 @@ def create_layout(
         db,
         {
             "customer_id": req.customer_id,
-            "name": name or req.title or f"{req.code} 합판",
+            "name": (name or "").strip()
+            or md.default_layout_name([ri.item.name for ri in products]),
             "layout_type": layout_type,
             "sheet_item_id": sheet.id if sheet else None,
             "liner_item_id": liner_id,

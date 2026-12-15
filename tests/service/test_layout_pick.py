@@ -43,7 +43,7 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
 
     # 단독 + 구성품 기본: 박스 2조 → 속지(2장) 4조가 따라 들어온다, 시트는 큰 규격
     lay = md.create_layout_from_items(demo, cid, [(box.id, 2)], "single")
-    assert lay.layout_type == "single" and lay.name == box.name
+    assert lay.layout_type == "single" and lay.name == f"{box.name}-구성"
     assert {ln.item_id: ln.up for ln in lay.lines} == {box.id: 2, insert.id: 4}
     assert (lay.sheet_item_id, lay.liner_item_id) == (paper.id, board.id)
     assert (lay.sheet_length, lay.sheet_width) == (900, 1200)
@@ -85,7 +85,7 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
     mixed = md.create_layout_from_items(
         demo, cid, [(box.id, 1), (twin.id, 1)], "mixed", include_components=False
     )
-    assert mixed.layout_type == "mixed" and "외 1" in mixed.name
+    assert mixed.layout_type == "mixed" and mixed.name.endswith(" 외 1개-구성")
 
     # 유형과 제품 수가 맞아야 한다
     with pytest.raises(BusinessError, match="혼재로"):
