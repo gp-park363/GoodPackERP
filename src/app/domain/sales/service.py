@@ -354,6 +354,8 @@ def quote_ratio(db: Session, lay: Layout | None, item_id: int) -> Decimal:
     ll = layout_line_of(lay, item_id)
     if lay is None or ll is None:
         return Decimal(1)
+    if ll.is_accessory:  # 부속품: 시트 몫은 본체로 (3.9 R2)
+        return Decimal(0)
     total = ll.allocation_ratio or Decimal(0)
     for b in _components(db, item_id):
         child = layout_line_of(lay, b.child_item_id)
@@ -503,6 +505,47 @@ def refresh_quote_line(db: Session, q: Quote, line: QuoteLine) -> QuoteLine:
     return line
 
 
+def designate_quote_layout(db: Session, q: Quote, picks: list[tuple[int, int, bool]]) -> Layout:
+    """견적에서 합판 지정 (12/15, 3.9 R2): 고른 견적 줄(줄 id, 조, 부속품)로 합판 구성을 만든다.
+    같은 고객·유형·원지·원단·공정(탈지까지)끼리만. 코드는 임시, 목형실이 확정할 때 정식 코드.
+    고른 줄은 이 합판의 조·배부 비율·시트로 다시 계산한다 (부속품은 배부 0, 몫은 본체로)."""
+    _quote_editable(q)
+    by_id = {ln.id: ln for ln in q.lines}
+    items: list[tuple[int, int]] = []
+    accessory: set[int] = set()
+    for line_id, up, acc in picks:
+        ln = by_id.get(line_id)
+        if ln is None:
+            raise NotFoundError("견적 줄을 찾을 수 없어요.")
+        if any(i == ln.item_id for i, _ in items):
+            continue
+        items.append((ln.item_id, up))
+        if acc:
+            accessory.add(ln.item_id)
+    if not items:
+        raise BusinessError("합판할 줄을 골라 주세요.")
+    if len(accessory) == len(items):
+        raise BusinessError("부속품만 골랐어요. 본체 제품을 같이 골라 주세요.")
+    lay = md.create_layout_from_items(
+        db, q.customer_id, items, "auto", accessory_ids=accessory, quote=(q.id, q.code)
+    )
+    for ln in q.lines:
+        if layout_line_of(lay, ln.item_id) is None:
+            continue
+        ln.layout = lay
+        for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
+            setattr(ln, k, v)
+        db.flush()
+        recalc_line(db, q, ln)
+    audit.record(db, "layout", "quote", q.id, summary=f"{q.code} 합판 지정 {lay.code}")
+    return lay
+
+
+def quote_layouts(db: Session, q: Quote) -> list[Layout]:
+    """이 견적에서 지정한 합판 구성 (목형실 확정 전이면 임시 코드)."""
+    return list(db.scalars(select(Layout).where(Layout.quote_id == q.id).order_by(Layout.id)))
+
+
 LINE_EDITABLE = (
     "up",
     "allocation_ratio",
@@ -534,7 +577,11 @@ def update_quote_line(
             line.plate_price = plate_unit_price(db, pt)
     if line.up <= 0:
         raise BusinessError("조는 1 이상이어야 해요.")
-    if not (Decimal(0) < line.allocation_ratio <= Decimal(1)):
+    ll = layout_line_of(line.layout, line.item_id)
+    accessory = ll is not None and ll.is_accessory
+    if not (Decimal(0) <= line.allocation_ratio <= Decimal(1)) or (
+        line.allocation_ratio == 0 and not accessory
+    ):
         raise BusinessError("배부 비율은 0% 초과 100% 이하여야 해요.")
     if line.design_id:
         d = _get(db, Design, line.design_id, "디자인")

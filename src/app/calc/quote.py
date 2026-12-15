@@ -124,8 +124,9 @@ def basis_qty(
 def estimate(q: QuoteInput) -> QuoteResult:
     if q.qty <= 0:
         raise ValueError("수량은 0보다 커야 해요")
-    if not (Decimal(0) < q.allocation_ratio <= Decimal(1)):
-        raise ValueError("배부 비율은 0 초과 1 이하여야 해요")
+    # 0은 부속품 (12/15, 3.9 R2): 시트·판·Split 전 공정은 본체가 지고, 그 뒤 공정만 이 줄에
+    if not (Decimal(0) <= q.allocation_ratio <= Decimal(1)):
+        raise ValueError("배부 비율은 0 이상 1 이하여야 해요")
     sheets = required_sheets(q.qty, q.up, q.yield_) + q.spare_sheets
     ratio = q.allocation_ratio
     material = won(sheets * (q.sheet_price + q.liner_price) * ratio)

@@ -1356,12 +1356,25 @@ def create_layout(db: Session, values: dict[str, Any]) -> Layout:
     _check_sheet_item(db, values.get("liner_item_id"), "합지 원단")
     if not values.get("sheet_length") or not values.get("sheet_width"):
         raise BusinessError("시트 장·폭을 넣어 주세요.")
-    code, serial = numbering.allocate(db, "layout", customer=cust.code, ver=1)
+    pending = values.pop("pending_code", None)
+    if pending:
+        # 견적 합판 (12/15, 3.9 R2): 임시 코드, 목형실이 확정할 때 정식 코드
+        code, serial = pending, 0
+        values["code_pending"] = True
+    else:
+        code, serial = numbering.allocate(db, "layout", customer=cust.code, ver=1)
     lay = Layout(code=code, customer_id=cust.id, serial=serial, layout_version=1, **values)
     db.add(lay)
     db.flush()
     audit.record(db, "create", "layout", lay.id, after=snapshot(lay), summary=code)
     return lay
+
+
+def quote_layout_code(db: Session, quote_code: str) -> str:
+    """견적 합판 임시 코드: 견적번호-Ln (12/15). 정식 코드는 목형실 확정 때."""
+    used = db.scalars(select(Layout.code).where(Layout.code.like(f"{quote_code}-L%"))).all()
+    nums = [int(c.rsplit("-L", 1)[1]) for c in used if c.rsplit("-L", 1)[1].isdigit()]
+    return f"{quote_code}-L{max(nums, default=0) + 1}"
 
 
 # ------------------------------------------------------------ 합판 구성: 품목 먼저 고르기 (12/14)
@@ -1538,13 +1551,22 @@ def create_layout_from_items(
     sheet_length: int | None = None,
     sheet_width: int | None = None,
     note: str | None = None,
+    accessory_ids: set[int] | None = None,
+    quote: tuple[int, str] | None = None,
 ) -> Layout:
     """품목을 먼저 고르고 합판 구성을 만든다 (12/14).
 
     같은 고객, 같은 생산 유형(원지만·원단만·원지+원단)·원지·원단·공정끼리만.
-    유형은 단독(제품 하나)·혼재(제품 여럿).
+    유형은 단독(제품 하나)·혼재(제품 여럿), "auto"면 제품 수로 정한다.
     고른 제품의 구성품(같은 판)은 기본으로 따라 들어온다. 시트 장·폭은 원지·원단 중 큰 규격.
+    accessory_ids = 부속품으로 표시한 품목 (배부 0, 몫은 본체로). quote = (견적 id, 견적번호):
+    견적에서 만든 합판은 임시 코드로 두고 목형실 확정 때 정식 코드 (12/15, 3.9 R2).
     """
+    accessory_ids = accessory_ids or set()
+    if layout_type == "auto":
+        picked = {i for i, _ in picks}
+        n = len(picked - accessory_ids - _same_sheet_children(db, picked))
+        layout_type = "single" if n <= 1 else "mixed"
     if layout_type not in rules.LAYOUT_TYPE:
         raise BusinessError("유형은 단독·혼재 중에서 골라 주세요.")
     if not picks:
@@ -1563,7 +1585,8 @@ def create_layout_from_items(
         chosen.append((it, up))
     ids = {it.id for it, _ in chosen}
     child_ids = _same_sheet_children(db, ids)
-    products = [it for it, _ in chosen if it.id not in child_ids]  # 구성품은 제품 수에서 뺀다
+    # 구성품·부속품은 제품 수에서 뺀다
+    products = [it for it, _ in chosen if it.id not in child_ids | accessory_ids]
     if not products:
         raise BusinessError("구성품만 골랐어요. 제품을 골라 주세요.")
     ref = products[0]
@@ -1589,10 +1612,19 @@ def create_layout_from_items(
             "sheet_length": sheet_length or dl,
             "sheet_width": sheet_width or dw,
             "note": note,
+            **(
+                {"quote_id": quote[0], "pending_code": quote_layout_code(db, quote[1])}
+                if quote
+                else {}
+            ),
         },
     )
     for it, up in chosen:
-        add_layout_line(db, lay, it.id, up, check_fit=False)  # 위에서 확인
+        ll = add_layout_line(db, lay, it.id, up, check_fit=False)  # 위에서 확인
+        if it.id in accessory_ids:
+            ll.is_accessory = True
+    if accessory_ids:
+        recalc_layout(db, lay)
     if include_components:
         for it, up in chosen:
             for b in components(db, it.id):
@@ -1723,7 +1755,7 @@ def recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
                 ln.up,
                 piece_area=ln.piece_area,
                 side_area=_side_area(items[ln.item_id]),
-                component=ln.item_id in comps,
+                component=ln.item_id in comps or ln.is_accessory,
             )
             for ln in lay.lines
         ],
@@ -1788,6 +1820,12 @@ def confirm_layout(db: Session, lay: Layout) -> None:
     for check in LAYOUT_CONFIRM_CHECKS:
         if why := check(db, lay):
             raise BusinessError(why)
+    if lay.code_pending:  # 견적 합판: 목형실 확정 때 정식 코드 (3.9 R2)
+        temp = lay.code
+        lay.code, serial = numbering.allocate(db, "layout", customer=lay.customer.code, ver=1)
+        lay.serial = serial or 0
+        lay.code_pending = False
+        audit.record(db, "code", "layout", lay.id, summary=f"{temp} → {lay.code}")
     lay.status = "confirmed"
     lay.confirmed_at = clock.now()
     lay.confirmed_by = current_actor().user_id

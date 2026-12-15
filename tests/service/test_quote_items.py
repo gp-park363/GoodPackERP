@@ -155,3 +155,43 @@ def test_order_confirm_choice_new_code_for_spec_change(
     sales.confirm_order(db, o, {it.id: "new"})
     assert it.status == "confirmed" and it.revision == 0 and it.revision_of_id is None
     assert it.code != _box(db).code
+
+
+def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # noqa: F811
+    """견적에서 합판 지정 (3.9 R2): 줄을 골라 조, 부속품 표시 → 임시 코드 합판, 다시 계산.
+    목형실이 확정하면 정식 합판 코드."""
+    assert seed_sales_demo(db)
+    q = _new_quote(db)
+    main = _quote_item(client, db, q, copy=BOX)
+    acc = _quote_item(client, db, q, copy=BOX)
+    acc.name = "부속 트레이"
+    db.flush()
+    db.refresh(q)
+    lm, la = (next(ln for ln in q.lines if ln.item_id == i.id) for i in (main, acc))
+    page = ok(client, f"/sales/quotes/{q.id}")
+    assert "합판 지정" in page and f'name="pick-{lm.id}"' in page
+    r = client.post(
+        f"/sales/quotes/{q.id}/layout",
+        data={
+            f"pick-{lm.id}": "on",
+            f"up-{lm.id}": "4",
+            f"pick-{la.id}": "on",
+            f"up-{la.id}": "2",
+            f"acc-{la.id}": "on",
+        },
+        headers={"HX-Request": "true", "HX-Target": "quote-body"},
+    )
+    assert r.status_code == 200, r.text[:300]
+    db.refresh(lm)
+    db.refresh(la)
+    lay = lm.layout
+    assert lay is not None and la.layout_id == lay.id
+    assert lay.code_pending and lay.code == f"{q.code}-L1" and lay.quote_id == q.id
+    assert lm.up == 4 and lm.allocation_ratio == 1  # 부속품 몫까지 본체로
+    assert la.allocation_ratio == 0
+    acc_line = next(ll for ll in lay.lines if ll.item_id == acc.id)
+    assert acc_line.is_accessory and acc_line.allocation_ratio == 0
+    assert "목형실 확인 전 (임시 코드)" in r.text
+    # 목형실 확정 → 정식 코드
+    md.confirm_layout(db, lay)
+    assert not lay.code_pending and lay.code.startswith("L") and lay.status == "confirmed"

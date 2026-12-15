@@ -247,6 +247,7 @@ def _detail(
                 ln.id: svc.stale_reasons(ln) if q.status == "draft" else [] for ln in q.lines
             },
             "versions": svc.quote_versions(db, q.id),
+            "quote_layouts": svc.quote_layouts(db, q),
             # 원지·원단 표준 단가 (12/14): 줄마다 공급사별 시트 단가 후보
             "sheet_options": {
                 ln.id: {
@@ -358,6 +359,32 @@ def set_price(
     return _detail(
         request, db, q, auth, toast="단가를 바꿨어요" if value else "산출 단가로 되돌렸어요"
     )
+
+
+@router.post("/{quote_id}/layout")
+def designate_layout(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """합판 지정 (12/15, 3.9 R2): pick-<줄 id>=on, up-<줄 id>=조, acc-<줄 id>=on(부속품)."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    picks: list[tuple[int, int]] = []
+    for k in data:
+        if not k.startswith("pick-") or not k.removeprefix("pick-").isdigit():
+            continue
+        lid = int(k.removeprefix("pick-"))
+        up = str(data.get(f"up-{lid}") or "").strip()
+        if not up.isdigit() or int(up) <= 0:
+            raise BusinessError("고른 줄마다 조를 1 이상으로 넣어 주세요.")
+        picks.append((lid, int(up)))
+    lay = svc.designate_quote_layout(
+        db, q, [(lid, up, data.get(f"acc-{lid}") == "on") for lid, up in picks]
+    )
+    return _detail(request, db, q, auth, toast=f"합판 {lay.code}을(를) 지정하고 다시 계산했어요")
 
 
 @router.post("/{quote_id}/convert")

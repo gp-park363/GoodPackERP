@@ -3,7 +3,7 @@
 {% block page_meta %}{% if lay.confirmed_at %}확정 {{ lay.confirmed_at | dt }}{% endif %}{% if lay.locked_at %} · 잠금 {{ lay.locked_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if lay.status == "draft" and can_edit %}
-  <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm"><button class="btn btn-primary" type="submit">확정</button></form>
+  <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm"{% if lay.code_pending %} hx-confirm="확정하면 정식 합판 코드가 붙어요."{% endif %}><button class="btn btn-primary" type="submit">{{ "확인·코드 확정" if lay.code_pending else "확정" }}</button></form>
   {% endif %}
   {% if lay.status == "confirmed" and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/stop" hx-confirm="중지하면 새 작업에 쓸 수 없어요."><button class="btn btn-secondary" type="submit">중지</button></form>
@@ -19,6 +19,7 @@
   <span>고객 {{ lay.customer.code }} {{ lay.customer.name }}</span>
   {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
 </p>
+{% if lay.code_pending %}<div class="notice" role="note">견적에서 지정한 합판이에요{% if lay.quote_id %} (<a href="/sales/quotes/{{ lay.quote_id }}">견적</a>){% endif %}. 목형실이 조·시트를 확인하고 확정하면 정식 합판 코드가 붙어요.</div>{% endif %}
 {% if lay.locked_at %}<div class="notice notice-warn" role="alert">목형을 발주해 잠겼어요{% if lay.locked_reason %} ({{ lay.locked_reason }}){% endif %}. 조·배치·시트를 바꾸려면 새 버전을 만들어 주세요.</div>
 {% elif lay.status == "confirmed" %}<p class="text-sub">확정했지만 목형을 발주하기 전이라 이 버전 안에서 고칠 수 있어요.</p>{% endif %}
 {% endblock %}
@@ -54,7 +55,7 @@
     <tbody>
     {% for ln in lay.lines %}
       <tr>
-        <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}</td>
+        <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}{% if ln.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}</td>
         <td class="num">
           {% if editable %}
           <input class="input input-s" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="조"

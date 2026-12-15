@@ -1,1 +1,1 @@
-{% set tone = {"draft": "blue", "confirmed": "green", "stopped": "grey"}[lay.status] %}<span class="chip chip-{{ tone }}">{{ rules.LAYOUT_STATUS[lay.status] }}</span>
+{% set tone = {"draft": "blue", "confirmed": "green", "stopped": "grey"}[lay.status] %}<span class="chip chip-{{ tone }}">{{ rules.LAYOUT_STATUS[lay.status] }}</span>{% if lay.code_pending %} <span class="chip chip-orange" title="견적에서 지정한 합판이에요. 확정하면 정식 코드가 붙어요">임시 코드</span>{% endif %}

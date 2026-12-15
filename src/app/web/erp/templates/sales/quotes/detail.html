@@ -178,6 +178,48 @@
 </section>
 {% endif %}
 
+{% if q.lines and (editable or quote_layouts) %}
+{# 합판 지정 (12/15, 3.9 R2): 줄을 골라 조를 넣는다. 코드는 임시, 목형실 확정 때 정식 코드 #}
+<section class="card">
+  <h2 class="card-title">합판 지정</h2>
+  <p class="text-sub">같이 앉힐 줄을 고르고 조를 넣으면 합판 구성을 만들고 다시 계산해요. 같은 고객·유형·원지·원단·공정(탈지까지)끼리만 돼요. 부속품으로 표시하면 시트 몫은 본체로 가요. 합판 코드는 목형실이 확인·확정할 때 붙어요.</p>
+  {% if quote_layouts %}
+  <table class="table mt-16">
+    <thead><tr><th>합판</th><th>품목 (조)</th><th>사용률</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for lay in quote_layouts %}
+      <tr>
+        <td class="text-code"><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a></td>
+        <td>{% for ll in lay.lines %}<span class="text-code">{{ ll.item.code }}</span> {{ ll.up }}조{% if ll.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}</td>
+        <td>{{ ((lay.utilization * 100) | round(1)) ~ "%" if lay.utilization is not none else "—" }}</td>
+        <td>{% if lay.code_pending %}<span class="chip chip-orange">목형실 확인 전 (임시 코드)</span>{% elif lay.status == "confirmed" %}<span class="chip chip-green">확정</span>{% else %}<span class="chip chip-blue">작성</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if editable %}
+  <form class="mt-16" hx-post="/sales/quotes/{{ q.id }}/layout" hx-target="#quote-body">
+    <table class="table grid-edit">
+      <thead><tr><th>합판</th><th>품목</th><th>지금 합판</th><th>조</th><th>부속품</th></tr></thead>
+      <tbody>
+      {% for ln in q.lines %}
+        <tr>
+          <td><label class="check"><input type="checkbox" name="pick-{{ ln.id }}"> 고르기</label></td>
+          <td><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</td>
+          <td class="text-code">{{ ln.layout.code if ln.layout else "—" }}</td>
+          <td><input class="input input-s" name="up-{{ ln.id }}" value="{{ ln.up }}" inputmode="numeric" aria-label="{{ ln.item.code }} 조"></td>
+          <td><label class="check"><input type="checkbox" name="acc-{{ ln.id }}"> 부속품</label></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="mt-16"><button class="btn btn-primary" type="submit">합판으로 지정</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if q.lines and (requests or can_request) %}
 <section class="card">
   <h2 class="card-title">디자인 의뢰</h2>

@@ -80,7 +80,13 @@ def test_invalid_input() -> None:
     with pytest.raises(ValueError):
         quote.estimate(quote.QuoteInput(**{**BOX.__dict__, "qty": 0}))
     with pytest.raises(ValueError):
-        quote.estimate(quote.QuoteInput(**{**BOX.__dict__, "allocation_ratio": D(0)}))
+        quote.estimate(quote.QuoteInput(**{**BOX.__dict__, "allocation_ratio": D("1.1")}))
+
+
+def test_accessory_ratio_zero() -> None:
+    """부속품 (12/15, 3.9 R2): 배부 0 → 시트·판은 본체 몫, Split 뒤 공정만 이 줄에."""
+    r = quote.estimate(quote.QuoteInput(**{**BOX.__dict__, "allocation_ratio": D(0)}))
+    assert r.material == 0 and r.plate == 0
 
 
 @pytest.mark.parametrize(
