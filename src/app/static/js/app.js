@@ -106,3 +106,63 @@ document.addEventListener("htmx:confirm", (e) => {
   e.preventDefault();
   askConfirm(e.detail.question).then((ok) => { if (ok) e.detail.issueRequest(true); });
 });
+
+// 저장 안 한 변경 알림 (12/15): 저장 버튼으로 저장하는 폼을 고친 뒤 탭·링크·패널 닫기로
+// 떠나려 하면 화면 안 확인 창으로 묻는다. 칸을 바꾸면 바로 저장되는 폼(hx-trigger change)과
+// 조회 폼(GET), data-no-guard 폼은 보지 않는다. 브라우저 새로고침·닫기는 시스템 창이 되어 묻지 않는다.
+const dirtyForms = new Set();
+function guardedForm(el) {
+  const form = el && el.form;
+  if (!form || form.hasAttribute("data-no-guard")) return null;
+  const method = (form.getAttribute("method") || "").toLowerCase();
+  const post = method === "post" || form.hasAttribute("hx-post") || form.hasAttribute("hx-put");
+  if (!post) return null;
+  if ((form.getAttribute("hx-trigger") || "").includes("change")) return null;
+  if (el.closest("[hx-trigger*='change']")) return null;
+  return form;
+}
+function markDirty(e) {
+  const form = guardedForm(e.target);
+  if (form) dirtyForms.add(form);
+}
+document.addEventListener("input", markDirty, true);
+document.addEventListener("change", markDirty, true);
+function dirtyIn(scope) {
+  for (const f of [...dirtyForms]) if (!f.isConnected) dirtyForms.delete(f);
+  return [...dirtyForms].filter((f) => !scope || scope.contains(f));
+}
+window.gpDirty = (scope) => dirtyIn(scope).length > 0;
+window.gpGuard = async (scope) => {
+  const forms = dirtyIn(scope);
+  if (!forms.length) return true;
+  const ok = await askConfirm("저장하지 않은 변경 사항이 있어요.\n저장하지 않고 이동할까요?");
+  if (ok) forms.forEach((f) => dirtyForms.delete(f));
+  return ok;
+};
+// 저장(보내기)하면 그 폼은 깨끗하다
+function clearOnSave(form) {
+  if (form) dirtyForms.delete(form);
+}
+document.addEventListener("submit", (e) => clearOnSave(e.target), true);
+document.addEventListener("htmx:beforeRequest", (e) => {
+  const elt = e.detail.elt;
+  if (elt && elt.tagName === "FORM") clearOnSave(elt);
+  else if (elt && elt.form) clearOnSave(elt.form);
+});
+// 떠나는 클릭: 링크·탭, 패널 닫기·바깥, 전체 화면 등. 고친 폼 안의 클릭(저장 버튼 등)은 그대로
+const LEAVE = "a[href], [data-ui-close], [data-ui-scrim], [data-ui-full], [data-ui-back], [data-ui-to-panel]";
+window.addEventListener(
+  "click",
+  (e) => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const el = e.target.closest(LEAVE);
+    if (!el || el.target === "_blank" || el.hasAttribute("download")) return;
+    if (el.closest("form") && dirtyForms.has(el.closest("form"))) return;
+    if (el.matches("a[href^='#']")) return;
+    if (!window.gpDirty()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    window.gpGuard().then((ok) => { if (ok) el.click(); });
+  },
+  true,
+);

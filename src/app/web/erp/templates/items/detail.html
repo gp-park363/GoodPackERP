@@ -194,7 +194,7 @@
     <div class="between mt-16">
       <p class="text-sub">코팅·후가공: <strong>{{ summary or "없음" }}</strong></p>
       {% if can_routing and templates_ %}
-      <form class="row gap-8" hx-post="/masterdata/items/{{ item.id }}/routing/template" hx-target="#tab"
+      <form class="row gap-8" data-no-guard hx-post="/masterdata/items/{{ item.id }}/routing/template" hx-target="#tab"
         hx-confirm="표준 공정을 적용하면 지금 줄을 모두 바꿔요.">
         <select class="input" name="template" aria-label="표준 공정">
           {% for t in templates_ %}<option value="{{ t.code }}">{{ t.name }} ({{ t.steps }})</option>{% endfor %}

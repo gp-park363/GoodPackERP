@@ -239,7 +239,9 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && (isOpen(modal()) || isOpen(panel()))) {
       if (document.activeElement && document.activeElement.closest("input, textarea, select")) return;
-      closeTop();
+      // 저장 안 한 변경이 있으면 먼저 묻는다 (app.js gpGuard)
+      if (window.gpGuard) window.gpGuard().then((ok) => { if (ok) closeTop(); });
+      else closeTop();
     }
   });
 })();
