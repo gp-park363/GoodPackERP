@@ -114,7 +114,7 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
         "{job_no}-S{seq:02d}", "{job_no}", label="개체 Lot", decision="미결 28"
     ),
     "work_order": NumberFormat(
-        "{parent_no}-{routing_seq:03d}", label="작업지시(라우팅 순번)", decision="미결 28"
+        "{parent_no}-{routing_seq:03d}", label="작업지시(공정 순번)", decision="미결 28"
     ),
     "prep_task": NumberFormat("{job_no}-{task_code}", label="준비 작업", decision="미결 28"),
     "purchase_order": NumberFormat(

@@ -271,7 +271,7 @@ PROCESSES = MasterSpec(
     title="공정",
     model=Process,
     edit_perm=perm.PROCESS_EDIT,
-    description="11대 표준 공정 (설계서 2.2). 공정코드는 식별자이고 순서는 라우팅에서 정해요.",
+    description="11대 표준 공정 (설계서 2.2). 공정코드는 식별자이고 순서는 품목 공정에서 정해요.",
     order_by=("sort_order", "code"),
     fields=[
         Field("code", "공정코드", required=True, in_list=True, readonly_on_edit=True),
@@ -317,10 +317,10 @@ PROCESS_DETAILS = MasterSpec(
 
 ROUTING_TEMPLATES = MasterSpec(
     key="routing-templates",
-    title="표준 라우팅",
+    title="표준 공정 순서",
     model=RoutingTemplate,
     edit_perm=perm.ROUTING_EDIT,
-    description="제품군별 표준 라우팅 (설계서 2.3). 품목 라우팅을 여기서 시작해요 (J36).",
+    description="제품군별 표준 공정 순서 (설계서 2.3). 품목 공정을 여기서 시작해요 (J36).",
     order_by=("sort_order", "code"),
     create=_template_create,
     update=_template_update,
@@ -336,7 +336,7 @@ ROUTING_TEMPLATES = MasterSpec(
             "choice",
             choices=rules.PRODUCTION_TYPE,
             in_list=True,
-            help="사양에서 라우팅을 만들 때 이 타입의 템플릿을 써요 (타입마다 하나)",
+            help="사양에서 공정을 만들 때 이 타입의 템플릿을 써요 (타입마다 하나)",
         ),
         Field(
             "outsourced_steps",
@@ -675,7 +675,7 @@ _PRODUCT_FIELDS = [
         "choice",
         choices=rules.PRODUCTION_TYPE,
         help="원지만 → 원지, 원지+원단 → 합지, 원단만 → 골판지 태그. "
-        "자재 칸과 기본 라우팅이 정해져요",
+        "자재 칸과 기본 공정이 정해져요",
     ),
     Field("sabari", "싸바리", "bool", help="예면 싸바리 태그, 탈지 후 싸바리 외주"),
     Field("length", "장(박스 규격 mm)", "decimal", help="소수 2자리까지"),
@@ -721,7 +721,7 @@ _F_PICKS = [
         "조달 방식",
         "choice",
         choices=rules.PROCUREMENT_F,
-        help="비우면 생산. 구매 = 사서 파는 품목 (라우팅·합판 없음)",
+        help="비우면 생산. 구매 = 사서 파는 품목 (공정·합판 없음)",
     ),
     Field(
         "paper_item_id",
@@ -891,12 +891,12 @@ COMPONENTS = MasterSpec(
 
 ROUTING = MasterSpec(
     key="routing",
-    title="라우팅",
+    title="공정",
     model=RoutingLine,
     edit_perm=perm.ROUTING_EDIT,
     screens=False,
     key_fields=(),
-    description="품목 기본 라우팅 줄 (설계서 4.4). 순번은 10 단위. "
+    description="품목 기본 공정 줄 (설계서 4.4). 순번은 10 단위. "
     "같은 품목·순번 줄이 있으면 고쳐요.",
     create=_routing_create,
     fields=[

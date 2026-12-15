@@ -11,7 +11,7 @@ ITEM_CONFIRM = define("masterdata.item.confirm", "품목 확인 (수주에 쓸 �
 ITEM_RENAME = define(
     "masterdata.item.rename", "확인된 품목의 제품명 변경 (영업 팀장, 변경 검토 2.10)", G
 )
-ROUTING_EDIT = define("masterdata.routing.edit", "라우팅 등록·수정 (공정 추가·삭제 포함, 영업)", G)
+ROUTING_EDIT = define("masterdata.routing.edit", "공정 등록·수정 (공정 추가·삭제 포함, 영업)", G)
 ROUTING_ADJUST = define(
     "masterdata.routing.adjust",
     "제품 공정 정보 조정: 사내/외주·외주처·세부 공정·순서 (생산, 영업 알림, 변경 검토 3.4)",

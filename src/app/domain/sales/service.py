@@ -669,7 +669,7 @@ def quote_warnings(db: Session, q: Quote) -> list[str]:
         if ln.liner_item_id and ln.liner_price == 0:
             out.append(f"{ln.item.code}: 합지 원단 단가가 0원이에요. 자재 단가를 확인해 주세요.")
         if not rc.processes and not rc.missing_rates:
-            out.append(f"{ln.item.code}: 라우팅이 없어 공정비가 0원이에요.")
+            out.append(f"{ln.item.code}: 공정이 없어 공정비가 0원이에요.")
     return out
 
 

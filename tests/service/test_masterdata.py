@@ -187,7 +187,7 @@ def test_missing_detail_makes_item_incomplete(demo: Session) -> None:
     assert not insert.is_incomplete
     for ln in svc.routing_lines(demo, insert.id):
         svc.delete_routing_line(demo, ln)
-    assert insert.is_incomplete and insert.missing_fields == "기본 라우팅"
+    assert insert.is_incomplete and insert.missing_fields == "기본 공정"
 
 
 def test_layout_flow_and_new_version(demo: Session) -> None:

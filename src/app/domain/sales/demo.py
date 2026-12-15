@@ -59,7 +59,7 @@ def seed_product_demo(db: Session) -> list[str]:
     today = clock.today()
 
     if _align_insert_routing(db, box, insert):
-        log.append("속지 라우팅을 박스 Split 전 공정과 맞춤")
+        log.append("속지 공정을 박스 Split 전 공정과 맞춤")
     # 수주 확정에 쓰려면 품목 확인·합판 구성 확정이 먼저다
     for it in (box, insert):
         if it.status == "draft" and not it.is_incomplete:

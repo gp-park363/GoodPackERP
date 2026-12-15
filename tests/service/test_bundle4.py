@@ -1,5 +1,6 @@
 """완제품 기준정보 변경 4번 묶음 (변경 검토 3.4~3.8)."""
 
+import json
 from collections.abc import Callable, Iterator
 from decimal import Decimal as D
 
@@ -121,7 +122,7 @@ def test_routing_screen_by_role(
     ln = _outsourcable_line(demo, box)
     planner = as_role("planning")
     page = planner.get(f"/masterdata/items/{box.id}?tab=routing").text
-    assert "다음 오더부터 적용되고 영업에 알려요" in page and "이 줄을 지울까요?" not in page
+    assert "바로 저장되고 영업에 알려요" in page and "이 줄을 지울까요?" not in page
     assert planner.post(f"/masterdata/items/{box.id}/routing/{ln.id}/delete").status_code == 403
     old = ln.seq
     r = planner.post(f"/masterdata/items/{box.id}/routing/{ln.id}", data={"seq": str(old + 1)})
@@ -129,6 +130,36 @@ def test_routing_screen_by_role(
     assert r.status_code == 200 and ln.seq == old + 1  # 순서는 생산이 바꿀 수 있다
     seller = as_role("sales")
     assert "이 줄을 지울까요?" in seller.get(f"/masterdata/items/{box.id}?tab=routing").text
+
+
+def test_routing_grid_edit(
+    make_user: Callable[..., AppUser], demo: Session, as_role: Callable[..., TestClient]
+) -> None:
+    """공정 탭 그리드에서 바로 고치기 (12/15): 작업처 칸 하나로 자체/외주, 순번·로스율도."""
+    box = _item(demo, BOX)
+    ln = _outsourcable_line(demo, box)
+    partner = _outsourcer(demo)
+    seller = as_role("sales")
+    url = f"/masterdata/items/{box.id}/routing/{ln.id}"
+    page = seller.get(f"/masterdata/items/{box.id}?tab=routing").text
+    assert f'hx-post="{url}"' in page and 'name="grid"' in page and "공정 줄 넣기" in page
+    form = {
+        "grid": "1",
+        "seq": str(ln.seq + 1),
+        "process_detail_id": ln.detail.code if ln.detail else "",
+        "partner_id": partner.code,
+        "loss_rate": "3",
+        "lead_time_days": "2",
+    }
+    r = seller.post(url, data=form, headers={"HX-Request": "true"})
+    demo.refresh(ln)
+    toast = json.loads(r.headers["HX-Trigger"])["toast"]["message"]
+    assert r.status_code == 200 and toast == "공정 줄을 고쳤어요"
+    assert ln.is_outsourced and ln.partner_id == partner.id
+    assert str(ln.seq) == form["seq"] and float(ln.loss_rate or 0) == 0.03
+    r = seller.post(url, data={**form, "partner_id": ""}, headers={"HX-Request": "true"})
+    demo.refresh(ln)
+    assert r.status_code == 200 and not ln.is_outsourced and ln.partner_id is None
 
 
 # ---------------------------------------------------------------- 3.5 디자인 검토

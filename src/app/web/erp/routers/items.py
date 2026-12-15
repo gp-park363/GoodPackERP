@@ -18,6 +18,7 @@ from app.domain.masterdata.models import (
     Customer,
     Item,
     Process,
+    ProcessDetail,
     ProductComponent,
     RoutingLine,
     RoutingTemplate,
@@ -291,7 +292,15 @@ def _detail(
             .where(RoutingTemplate.is_active.is_(True))
             .order_by(RoutingTemplate.sort_order)
         ).all()
-        ctx["detail_options"] = field_options(db, [ROUTING.field("process_detail_id")])
+        # 그리드에서 바로 고치기 (12/15): 줄마다 그 공정의 세부 공정만 고른다
+        details: dict[str, list[tuple[str, str]]] = {}
+        for d in db.scalars(
+            select(ProcessDetail)
+            .where(ProcessDetail.is_active.is_(True))
+            .order_by(ProcessDetail.sort_order, ProcessDetail.code)
+        ):
+            details.setdefault(d.process_code, []).append((d.code, d.name))
+        ctx["details_by_process"] = details
         try:
             ctx["suggested"] = svc.suggest_routing(db, item)
             ctx["suggest_error"] = None
@@ -483,7 +492,7 @@ def add_routing(
         return _detail(
             request, db, item, auth, "routing", values=data, errors=e.errors, status_code=422
         )
-    return _detail(request, db, item, auth, "routing", toast="라우팅 줄을 넣었어요")
+    return _detail(request, db, item, auth, "routing", toast="공정 줄을 넣었어요")
 
 
 @router.post("/{item_id}/routing/template")
@@ -497,7 +506,7 @@ def apply_template(
     require_perm(auth, perm.ROUTING_EDIT)
     item = _item(db, item_id)
     svc.apply_routing_template(db, item, template)
-    return _detail(request, db, item, auth, "routing", toast="표준 라우팅을 적용했어요")
+    return _detail(request, db, item, auth, "routing", toast="표준 공정을 적용했어요")
 
 
 @router.post("/{item_id}/routing/generate")
@@ -511,7 +520,7 @@ def generate_routing(
     require_perm(auth, perm.ROUTING_EDIT)
     item = _item(db, item_id)
     svc.generate_routing(db, item, replace=replace)
-    return _detail(request, db, item, auth, "routing", toast="사양에서 라우팅을 만들었어요")
+    return _detail(request, db, item, auth, "routing", toast="사양에서 공정을 만들었어요")
 
 
 @router.post("/{item_id}/routing/{line_id}")
@@ -529,12 +538,13 @@ def update_routing(
     item = _item(db, item_id)
     line = db.get(RoutingLine, line_id)
     if line is None or line.item_id != item.id:
-        raise NotFoundError("라우팅 줄을 찾을 수 없어요.")
+        raise NotFoundError("공정 줄을 찾을 수 없어요.")
     # 세부 공정은 이 줄의 공정 안에서 찾는다
     data = {**data, "process_code": line.process_code}
     fields = [
         ROUTING.field(n)
         for n in (
+            "seq",
             "process_code",
             "process_detail_id",
             "is_outsourced",
@@ -543,6 +553,9 @@ def update_routing(
             "lead_time_days",
         )
     ]
+    if data.get("grid"):
+        # 그리드: 작업처 칸 하나 (비우면 자체, 고르면 그 외주처로 외주)
+        data["is_outsourced"] = "true" if data.get("partner_id") else ""
     if not full:
         # 생산: 고칠 수 있는 칸만, 영업에 알림 (변경 검토 3.4)
         fields = [ROUTING.field(n) for n in ("process_code", *svc.ROUTING_ADJUSTABLE)]
@@ -550,10 +563,10 @@ def update_routing(
         values.pop("process_code")
         sales_svc.adjust_routing(db, line, values)
         return _detail(request, db, item, auth, "routing", toast="고쳤어요. 영업에 알렸어요")
-    values = parse_row(db, ROUTING, data, fields, partial=False)
+    values = parse_row(db, ROUTING, {"seq": line.seq, **data}, fields, partial=False)
     values.pop("process_code")
     svc.update_routing_line(db, line, values)
-    return _detail(request, db, item, auth, "routing", toast="라우팅 줄을 고쳤어요")
+    return _detail(request, db, item, auth, "routing", toast="공정 줄을 고쳤어요")
 
 
 @router.post("/{item_id}/routing/{line_id}/delete")
@@ -564,6 +577,6 @@ def delete_routing(
     item = _item(db, item_id)
     line = db.get(RoutingLine, line_id)
     if line is None or line.item_id != item.id:
-        raise NotFoundError("라우팅 줄을 찾을 수 없어요.")
+        raise NotFoundError("공정 줄을 찾을 수 없어요.")
     svc.delete_routing_line(db, line)
-    return _detail(request, db, item, auth, "routing", toast="라우팅 줄을 지웠어요")
+    return _detail(request, db, item, auth, "routing", toast="공정 줄을 지웠어요")

@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ wos | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">Job 확정 라우팅 줄마다 작업지시가 있어요. 번호 = Job 번호 + 라우팅 순번. 착수 조건이 안 된 것은 빨간 표시예요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">Job 확정 공정 줄마다 작업지시가 있어요. 번호 = Job 번호 + 공정 순번. 착수 조건이 안 된 것은 빨간 표시예요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form class="toolbar" method="get" action="/production/work-orders">

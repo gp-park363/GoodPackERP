@@ -157,7 +157,7 @@ def test_sabari_defaults_and_optional_board_spec(demo: Session) -> None:
 @pytest.mark.db
 def test_generate_routing_from_spec(demo: Session) -> None:
     box, insert = _item(demo, BOX), _item(demo, INSERT)
-    with pytest.raises(BusinessError, match="이미 라우팅"):
+    with pytest.raises(BusinessError, match="이미 공정"):
         md.generate_routing(demo, box)
     lines = md.generate_routing(demo, box, replace=True)
     codes = [ln.process_code + (f"·{ln.detail.code}" if ln.detail else "") for ln in lines]
@@ -187,7 +187,7 @@ def test_generate_routing_from_spec(demo: Session) -> None:
     first = lines[0]
     assert first.process_code == "OP01"  # 원단만은 인쇄부터 (12/15)
     assert first.is_outsourced and first.partner_id is None
-    assert "라우팅 외주처" in (box.missing_fields or "")
+    assert "공정 외주처" in (box.missing_fields or "")
     assert box.resin_plate_supply == "company"
 
 

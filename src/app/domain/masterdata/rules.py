@@ -63,9 +63,9 @@ FIELD_LABELS: dict[str, str] = {
     "board_spec": "싸바리 보드 사양",
     "board_supply": "보드 조달",
     "resin_plate_supply": "수지판 조달",
-    "routing": "기본 라우팅",
-    "routing_detail": "라우팅 세부 공정",
-    "routing_partner": "라우팅 외주처",
+    "routing": "기본 공정",
+    "routing_detail": "세부 공정",
+    "routing_partner": "공정 외주처",
 }
 
 CODE_FIELDS: dict[str, tuple[str, ...]] = {

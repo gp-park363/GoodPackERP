@@ -890,7 +890,7 @@ _ROUTING_COPY = (
 
 def _check_routing(db: Session, item: Item, values: dict[str, Any], line_id: int | None) -> None:
     if item.category not in ("F", "I"):
-        raise BusinessError("라우팅은 완제품·구성품에만 만들 수 있어요.")
+        raise BusinessError("공정은 완제품·구성품에만 만들 수 있어요.")
     proc = _get(db, Process, values["process_code"], "공정")
     detail_id = values.get("process_detail_id")
     if detail_id:
@@ -1006,13 +1006,15 @@ def delete_routing_line(db: Session, line: RoutingLine) -> None:
 def apply_routing_template(db: Session, item: Item, template_code: str) -> list[RoutingLine]:
     """표준 라우팅으로 시작 (J36). 기존 줄이 있으면 쓰지 않는다 (덮어쓰기 방지)."""
     if db.scalar(select(RoutingLine.id).where(RoutingLine.item_id == item.id)):
-        raise BusinessError("이미 라우팅 줄이 있어요.", "줄을 지운 뒤 표준 라우팅을 적용해 주세요.")
-    tpl = _get(db, RoutingTemplate, template_code, "표준 라우팅")
+        raise BusinessError(
+            "이미 공정 줄이 있어요.", "줄을 지운 뒤 표준 공정 순서를 적용해 주세요."
+        )
+    tpl = _get(db, RoutingTemplate, template_code, "표준 공정 순서")
     steps = parse_steps(tpl.steps)
     lines = []
     for i, code in enumerate(steps, start=1):
         if db.get(Process, code) is None:
-            raise BusinessError(f"표준 라우팅에 없는 공정이 있어요: {code}")
+            raise BusinessError(f"표준 공정 순서에 없는 공정이 있어요: {code}")
         ln = RoutingLine(item_id=item.id, seq=i * 10, process_code=code, is_outsourced=False)
         db.add(ln)
         lines.append(ln)
@@ -1070,17 +1072,17 @@ def suggest_routing(db: Session, item: Item) -> list[routing_calc.Step]:
     """사양(원지·원단·싸바리·인쇄·코팅·후가공·구성품)에서 라우팅 안 (v1.4 3.3).
     무지면 소부·인쇄가 빠진다 (변경 검토 2.2)."""
     if item.category not in rules.SPEC_CATEGORIES:
-        raise BusinessError("라우팅은 완제품·구성품에만 만들 수 있어요.")
+        raise BusinessError("공정은 완제품·구성품에만 만들 수 있어요.")
     if rules.is_bought(item.category, snapshot(item)):
-        raise BusinessError("구매해서 파는 품목은 라우팅이 없어요.")
+        raise BusinessError("구매해서 파는 품목은 공정이 없어요.")
     if not item.production_type:
         raise BusinessError("원지·원단 조합을 먼저 넣어 주세요.")
     tpl = template_for(db, item.production_type, item.sabari)
     if tpl is None:
         tags = " ".join(item_tags(item))
         raise BusinessError(
-            f"{tags} 품목의 표준 라우팅이 없어요.",
-            "기준정보 → 표준 라우팅에서 원지·원단 조합을 지정해 주세요.",
+            f"{tags} 품목의 표준 공정 순서가 없어요.",
+            "기준정보 → 표준 공정 순서에서 원지·원단 조합을 지정해 주세요.",
         )
     after_split = set(db.scalars(select(Process.code).where(Process.after_split.is_(True))))
     is_component = item.category == "I" or bool(
@@ -1121,7 +1123,7 @@ def generate_routing(db: Session, item: Item, *, replace: bool = False) -> list[
     existing = routing_lines(db, item.id)
     if existing and not replace:
         raise BusinessError(
-            "이미 라우팅 줄이 있어요.", "다시 만들면 지금 줄을 지우고 사양 기준으로 새로 만들어요."
+            "이미 공정 줄이 있어요.", "다시 만들면 지금 줄을 지우고 사양 기준으로 새로 만들어요."
         )
     for ln in existing:
         db.delete(ln)
@@ -1337,7 +1339,7 @@ class MaterialGroup:
     def why_not(self) -> str:
         if self.sheet is None or self.key[0] is None:
             return "품목에 원지·원단을 넣어야 합판할 수 있어요"
-        return "공정(라우팅)을 알 수 없어요. 품목 사양·라우팅을 확인해 주세요"
+        return "공정을 알 수 없어요. 품목 사양·공정을 확인해 주세요"
 
 
 def layout_candidates(db: Session, customer_id: int) -> list[MaterialGroup]:
