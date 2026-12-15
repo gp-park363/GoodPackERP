@@ -307,3 +307,17 @@ a.step:hover { background: var(--grey-200); }
 .theme-dark .step.is-current { color: #0F172A; }
 .theme-dark .step.is-current .step-no { background: #0F172A; color: var(--blue-600); }
 .step-count { font-family: var(--font-mono, inherit); font-size: 12px; font-weight: 500; opacity: .8; }
+
+/* 항목 | 입력칸 | 설명 한 줄 폼 (12/15, 완제품·구성품 등록) */
+.form-rows .form-grid { display: flex; flex-direction: column; gap: 0; }
+.form-rows .field { display: grid; grid-template-columns: 180px minmax(240px, 420px) minmax(0, 1fr); column-gap: var(--sp-24); row-gap: var(--sp-4, 4px); align-items: center; padding: var(--sp-8) 0; border-bottom: 1px solid var(--grey-100); }
+.form-rows .field > .field-label { grid-column: 1; }
+.form-rows .field > :not(.field-label):not(.field-help):not(.field-error) { grid-column: 2; min-width: 0; }
+.form-rows .field > .field-help { grid-column: 3; }
+.form-rows .field > .field-error { grid-column: 2 / 4; }
+.form-rows .field .input { width: 100%; }
+.form-rows .field-wide > textarea { grid-column: 2 / 4; }
+@media (max-width: 900px) {
+  .form-rows .field { grid-template-columns: 1fr; }
+  .form-rows .field > * { grid-column: 1 !important; }
+}
