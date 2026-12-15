@@ -16,7 +16,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.core.notify import Notification
 from app.domain.masterdata.demo import seed_demo
 from app.domain.material import service as mat
-from app.domain.material.models import PurchaseOrder, Requirement, StockLot
+from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
 from app.domain.production import service as prod
 from app.domain.production.demo import seed_production_demo
 from app.domain.production.models import Job
@@ -162,11 +162,14 @@ def test_prep_task_status(m3: Session) -> None:
 
 def test_stock_covers_next_order(m3: Session) -> None:
     """입고된 재고는 다음 수주 소요량에서 먼저 충당한다 (가용 재고 = 보유 − 다른 Job 충당)."""
-    po = _po(m3)
-    line = po.lines[0]
-    mat.accept(m3, po, line, [(line.qty, clock.today())], mat.Actor(user_id=None))
-    mat.receive(m3, line.deliveries[0], line.qty, None)
     sheet = m3.scalar(select(Requirement).where(Requirement.kind == "sheet"))
     assert sheet is not None
+    # 그 원지의 발주 라인 (발주서가 여럿이면 순서가 정해져 있지 않다)
+    line = m3.scalar(select(PurchaseOrderLine).where(PurchaseOrderLine.item_id == sheet.item_id))
+    assert line is not None
+    po = m3.get(PurchaseOrder, line.po_id)
+    assert po is not None
+    mat.accept(m3, po, line, [(line.qty, clock.today())], mat.Actor(user_id=None))
+    mat.receive(m3, line.deliveries[0], line.qty, None)
     # 이 Job이 아직 투입 전이 아니라고 보지 않는다: 첫 Job의 충당분은 0이라 전량 가용
     assert mat.available(m3, sheet.item_id) == line.qty

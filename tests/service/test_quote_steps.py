@@ -1,4 +1,4 @@
-"""견적 단계 진행 (12/15): ① 고객 → ② 제품·조 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주."""
+"""견적 단계 진행 (12/15): ① 고객 → ② 제품·합판 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주."""
 
 import re
 
@@ -47,8 +47,8 @@ def test_quote_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
     q = db.get(Quote, qid)
     assert q is not None and q.default_tiers == "2,000 / 4,000"
 
-    # 제품이 없으면 ② 제품·조가 열린다
-    assert _current(ok(client, f"/sales/quotes/{qid}")) == "제품·조"
+    # 제품이 없으면 ② 제품·합판가 열린다
+    assert _current(ok(client, f"/sales/quotes/{qid}")) == "제품·합판"
     # ① 고객: 저장하면 ②로
     page = ok(client, f"/sales/quotes/{qid}?step=1")
     assert _current(page) == "고객" and "저장하고 다음" in page
@@ -57,11 +57,11 @@ def test_quote_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
         data={"default_tiers": "2,000 / 4,000", "margin_rate": "20"},
         headers=HX,
     )
-    assert r.status_code == 200 and _current(r.text) == "제품·조"
+    assert r.status_code == 200 and _current(r.text) == "제품·합판"
 
     # ② 기존 제품 넣기: 견적의 수량 구간 기본값으로
     r = client.post(f"/sales/quotes/{qid}/lines", data={"item_id": BOX}, headers=HX)
-    assert r.status_code == 200 and _current(r.text) == "제품·조"
+    assert r.status_code == 200 and _current(r.text) == "제품·합판"
     db.refresh(q)
     ln = q.lines[0]
     assert [t.qty for t in ln.tiers] == [2000, 4000]

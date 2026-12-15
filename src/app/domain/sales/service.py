@@ -571,14 +571,14 @@ def quote_layouts(db: Session, q: Quote) -> list[Layout]:
 
 
 def quote_groups(db: Session, q: Quote) -> dict[int, str]:
-    """② 제품·조 표의 합판 묶음 글자: 이 견적에서 만든 합판마다 A, B, C… (줄 id → 글자)."""
+    """② 제품·합판 표의 합판 묶음 글자: 이 견적에서 만든 합판마다 A, B, C… (줄 id → 글자)."""
     letters = {lay.id: chr(ord("A") + i) for i, lay in enumerate(quote_layouts(db, q)) if i < 26}
     return {ln.id: letters[ln.layout_id] for ln in q.lines if ln.layout_id in letters}
 
 
 @dataclass
 class ComposeRow:
-    """② 제품·조 표의 한 줄: 조, 부속품, 합판 묶음 글자(비우면 단독·기준 합판), 수량 구간."""
+    """② 제품·합판 표의 한 줄: 조, 부속품, 합판 묶음 글자(비우면 단독·기준 합판), 수량 구간."""
 
     line_id: int
     up: int
@@ -588,7 +588,7 @@ class ComposeRow:
 
 
 def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]:
-    """견적 단계 ② (12/15): 제품·조 표를 한 번에 반영하고 계산한다.
+    """견적 단계 ② (12/15): 제품·합판 표를 한 번에 반영하고 계산한다.
 
     같은 글자끼리 합판 하나(임시 코드)로 묶는다. 묶음이 그대로면 그 합판을 그대로 쓴다.
     글자를 비우면 이 견적에서 만든 합판에서 빼서 제품의 기준 합판(없으면 단독)으로 되돌린다.
@@ -656,11 +656,11 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
                 continue
         recalc_line(db, q, ln)
     db.flush()
-    audit.record(db, "compose", "quote", q.id, summary=f"{q.code} 제품·조 반영")
+    audit.record(db, "compose", "quote", q.id, summary=f"{q.code} 제품·합판 반영")
     return made
 
 
-QUOTE_STEPS = {1: "고객", 2: "제품·조", 3: "계산", 4: "디자인 의뢰", 5: "수주"}
+QUOTE_STEPS = {1: "고객", 2: "제품·합판", 3: "계산", 4: "디자인 의뢰", 5: "수주"}
 
 
 def quote_step(q: Quote, has_request: bool) -> int:
@@ -1947,6 +1947,73 @@ def line_tags(o: SalesOrder, ln: SalesOrderLine) -> list[str]:
     if _top(o, ln).due_confirmed_at is None and not bought_product(ln):
         tags.insert(0, "due")
     return tags
+
+
+# ---------------------------------------------------------------- 수주 단계 (12/15, 3.10 다음)
+
+ORDER_STEPS = {1: "1차 확정", 2: "디자인 확정", 3: "목형 확정", 4: "납기 확정", 5: "생산 확정"}
+
+
+@dataclass
+class OrderStep:
+    """수주 단계 하나: 해당 라인과 끝난 라인 (1차 확정은 수주 하나)."""
+
+    no: int
+    label: str
+    lines: list[SalesOrderLine]
+    done: list[SalesOrderLine]
+    complete: bool
+
+    @property
+    def count(self) -> str:
+        return f"{len(self.done)}/{len(self.lines)}" if self.lines else ""
+
+
+def order_steps(o: SalesOrder) -> list[OrderStep]:
+    """수주 진행 단계: 1차 확정 → 디자인 확정(디자인실) → 목형 확정(목형실 합판 확정)
+    → 납기 확정(영업, 라인별) → 생산 확정(스케줄잡). 라인 기준은 납기 확정·생산 확정 규칙과 같다."""
+    act = _active(o)
+    confirmed = o.status == "confirmed"
+    made = [ln for ln in act if not bought_product(ln)]
+    groups = [
+        (2, [ln for ln in act if _needs_design(ln)], lambda ln: design_ready(ln)),
+        (
+            3,
+            [ln for ln in act if _needs_die(ln)],
+            lambda ln: ln.layout is not None and ln.layout.status == "confirmed",
+        ),
+        (
+            4,
+            [ln for ln in made if ln.parent_line_id is None],
+            lambda ln: ln.due_confirmed_at is not None,
+        ),
+        (5, made, lambda ln: ln.released_at is not None),
+    ]
+    steps = [OrderStep(1, ORDER_STEPS[1], [], [], confirmed)]
+    for no, lines, ok in groups:
+        done = [ln for ln in lines if ok(ln)]
+        steps.append(
+            OrderStep(no, ORDER_STEPS[no], lines, done, confirmed and len(done) == len(lines))
+        )
+    return steps
+
+
+def order_step_now(steps: list[OrderStep]) -> int | None:
+    """지금 할 단계: 끝나지 않은 첫 단계 (모두 끝났으면 None)."""
+    return next((s.no for s in steps if not s.complete), None)
+
+
+def due_ready(o: SalesOrder, ln: SalesOrderLine) -> bool:
+    """이 라인의 납기를 지금 확정할 수 있는가 (디자인·목형 확정 끝, 아직 납기 미확정)."""
+    return (
+        o.status == "confirmed"
+        and ln.status != "cancelled"
+        and ln.parent_line_id is None
+        and ln.released_at is None
+        and ln.due_confirmed_at is None
+        and not bought_product(ln)
+        and not any(line_waiting(x) for x in _unit_lines(o, ln))
+    )
 
 
 def _unit_lines(o: SalesOrder, ln: SalesOrderLine) -> list[SalesOrderLine]:

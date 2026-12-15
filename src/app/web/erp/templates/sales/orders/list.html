@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ orders | length | num }}건</span>{% endblock %}
 {% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/orders/new">새 수주</a>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">납기 순이에요. 1차 확정 → 라인별 납기 최종 확정 → 생산 확정(스케줄잡)에서 같은 합판 구성 라인끼리 Job과 자재 발주서 초안이 만들어져요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">납기 순이에요. ① 1차 확정 → ② 디자인 확정 → ③ 목형 확정 → ④ 납기 확정 → ⑤ 생산 확정(스케줄잡) 순서로 진행하고, 생산 확정 때 같은 합판 구성 라인끼리 Job과 자재 발주서 초안이 만들어져요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/sales/orders" hx-target="#results"
@@ -24,7 +24,7 @@
   {% from "sales/_macros.html" import order_status, flag_chips %}
     {% if orders %}
     <table class="table">
-      <thead><tr><th>수주번호</th><th>고객</th><th>수주일</th><th>납기</th><th>품목</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>상태</th><th></th></tr></thead>
+      <thead><tr><th>수주번호</th><th>고객</th><th>수주일</th><th>납기</th><th>품목</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>상태</th><th>할 단계</th><th></th></tr></thead>
       <tbody>
       {% for o in orders %}
         <tr{% if o.status == "cancelled" %} class="is-off"{% endif %}>
@@ -35,6 +35,7 @@
           <td>{% set roots = o.lines | selectattr("parent_line_id", "none") | list %}{% for ln in roots[:2] %}{{ ln.item.name }} {{ ln.qty | num }}{{ ", " if not loop.last }}{% endfor %}{% if roots | length > 2 %} 외 {{ roots | length - 2 }}{% endif %}</td>
           {% if can_price %}<td class="num">{{ totals[o.id] | num }}</td>{% endif %}
           <td>{{ order_status(o.status, rules) }}</td>
+          <td class="nowrap">{% set n = steps_now[o.id] %}{% if n and o.status != "cancelled" %}{% set st = order_steps[o.id][n - 1] %}<span class="text-sub">{{ "①②③④⑤"[n - 1] }} {{ st.label }}{% if st.count %} {{ st.count }}{% endif %}</span>{% endif %}</td>
           <td>{{ flag_chips(flags[o.id], flag_labels) }}</td>
         </tr>
       {% endfor %}

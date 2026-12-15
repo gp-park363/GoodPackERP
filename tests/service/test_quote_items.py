@@ -158,7 +158,7 @@ def test_order_confirm_choice_new_code_for_spec_change(
 
 
 def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # noqa: F811
-    """② 제품·조 표에서 합판 묶음 (3.9 R2, 12/15 단계): 같은 글자끼리 임시 코드 합판, 조·부속품.
+    """② 제품·합판 표에서 합판 묶음 (3.9 R2, 12/15 단계): 같은 글자끼리 임시 코드 합판, 조·부속품.
     그대로 다시 보내면 그 합판 그대로, 글자를 빼면 단독으로, 안 쓰는 합판은 중지.
     목형실이 확정하면 정식 합판 코드."""
     assert seed_sales_demo(db)
@@ -170,7 +170,7 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     db.refresh(q)
     lm, la = (next(ln for ln in q.lines if ln.item_id == i.id) for i in (main, acc))
     page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert "② 제품·조" in page and f'name="grp-{lm.id}"' in page and "계산하기" in page
+    assert "② 제품·합판" in page and f'name="grp-{lm.id}"' in page and "계산하기" in page
     hx = {"HX-Request": "true", "HX-Target": "quote-body"}
     grid = {
         f"up-{lm.id}": "4",

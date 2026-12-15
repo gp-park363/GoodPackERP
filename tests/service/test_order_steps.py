@@ -1,0 +1,75 @@
+"""수주 단계 (12/15): 1차 확정 → 디자인 확정 → 목형 확정 → 납기 확정 → 생산 확정."""
+
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.domain.sales import service as svc
+from app.domain.sales.demo import seed_sales_demo
+from app.domain.sales.models import Design, SalesOrder
+from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+
+pytestmark = pytest.mark.db
+
+
+def _current(page: str) -> str:
+    m = re.search(
+        r'class="step is-current"[^>]*aria-current="step"[^>]*>\s*'
+        r'<span class="step-no">\d</span>([^<]+)<',
+        page,
+        re.S,
+    )
+    assert m, "지금 단계 표시가 없어요"
+    return m.group(1).strip()
+
+
+def test_order_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F811
+    assert seed_sales_demo(db)
+    o = db.scalar(select(SalesOrder))
+    assert o is not None and o.status == "draft"
+    steps = svc.order_steps(o)
+    assert [s.label for s in steps] == list(svc.ORDER_STEPS.values())
+    assert svc.order_step_now(steps) == 1
+    page = ok(client, f"/sales/orders/{o.id}")
+    assert "수주 단계" in page and _current(page) == "1차 확정" and "1차 확정 →" in page
+    assert "① 1차 확정" in ok(client, "/sales/orders")
+
+    # 1차 확정 → 디자인 확정 차례 (속지 디자인 컨펌 전)
+    r = client.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
+    assert r.status_code == 303 and o.status == "confirmed"
+    steps = svc.order_steps(o)
+    assert steps[0].complete and svc.order_step_now(steps) == 2
+    design_step = steps[1]
+    assert design_step.lines and len(design_step.done) < len(design_step.lines)
+    page = ok(client, f"/sales/orders/{o.id}")
+    assert _current(page) == "디자인 확정" and design_step.count in page
+
+    # 디자인 컨펌 → 목형(합판)은 데모에서 확정돼 있어 납기 확정 차례
+    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
+    assert d is not None
+    client.post(
+        f"/sales/designs/{d.id}/reply",
+        data={"result": "confirmed", "replied_by": "김담당"},
+        follow_redirects=False,
+    )
+    db.refresh(o)
+    steps = svc.order_steps(o)
+    assert steps[1].complete and steps[2].complete and svc.order_step_now(steps) == 4
+    page = ok(client, f"/sales/orders/{o.id}")
+    assert _current(page) == "납기 확정" and "/due-confirm" in page
+    box = next(ln for ln in o.lines if ln.parent_line_id is None)
+    r = client.post(
+        f"/sales/orders/{o.id}/lines/{box.id}/due-confirm",
+        headers={"HX-Request": "true", "HX-Target": "tab"},
+    )
+    assert r.status_code == 200 and _current(r.text) == "생산 확정"
+    # 다른 단계도 연다
+    for n, label in svc.ORDER_STEPS.items():
+        page = ok(client, f"/sales/orders/{o.id}?tab=lines&step={n}")
+        assert _current(page) == label
+    # 다른 탭에도 표시줄은 있고 단계 카드는 없다
+    jobs = ok(client, f"/sales/orders/{o.id}?tab=jobs")
+    assert "수주 단계" in jobs and "지금 할 단계" not in jobs

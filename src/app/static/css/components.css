@@ -289,7 +289,7 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--sp-8); }
 .confirm-actions .btn { min-width: 80px; }
 
-/* 견적 단계 표시줄 (12/15): ① 고객 ─ ② 제품·조 ─ ③ 계산 ─ ④ 디자인 의뢰 ─ ⑤ 수주 */
+/* 견적 단계 표시줄 (12/15): ① 고객 ─ ② 제품·합판 ─ ③ 계산 ─ ④ 디자인 의뢰 ─ ⑤ 수주 */
 .steps { list-style: none; padding: 0; margin: 0 0 var(--sp-16); display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; }
 .steps li { display: flex; align-items: center; gap: var(--sp-8); }
 .steps li + li::before { content: ""; width: 24px; height: 2px; background: var(--grey-300); }
@@ -306,3 +306,4 @@ a.step:hover { background: var(--grey-200); }
 .theme-v2 .step.is-current { background: var(--blue-600); color: #fff; }
 .theme-dark .step.is-current { color: #0F172A; }
 .theme-dark .step.is-current .step-no { background: #0F172A; color: var(--blue-600); }
+.step-count { font-family: var(--font-mono, inherit); font-size: 12px; font-weight: 500; opacity: .8; }

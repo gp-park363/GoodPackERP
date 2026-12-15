@@ -1,6 +1,6 @@
 """견적 화면: 등록 → 품목(합판·조·배부·단가) → 수량 구간별 산출 → 제출 → 수주 전환 (설계서 13장).
 
-12/15부터 단계로 진행: ① 고객 → ② 제품·조 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주 (?step=N).
+12/15부터 단계로 진행: ① 고객 → ② 제품·합판 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주 (?step=N).
 """
 
 from decimal import Decimal
@@ -154,7 +154,7 @@ def _new_page(
         {
             "page_title": "새 견적",
             "action": "/sales/quotes/new",
-            "desc": "고객을 고르고 만들면 ② 제품·조 단계로 넘어가요. "
+            "desc": "고객을 고르고 만들면 ② 제품·합판 단계로 넘어가요. "
             "수량 구간은 제품마다 기본으로 계산할 수량이에요.",
             "fields": HEADER_FIELDS,
             "values": values or {},
@@ -417,7 +417,7 @@ def compose(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """② 제품·조 표 반영 (12/15): up-/acc-/grp-/tiers-<줄 id>. 같은 글자끼리 합판, 계산 뒤 ③으로."""
+    """② 제품·합판 표 반영 (12/15): up-/acc-/grp-/tiers-<줄 id>. 같은 글자끼리 합판, 뒤 ③으로."""
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     rows = []
@@ -546,6 +546,6 @@ def transition(
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     svc.transition_quote(db, q, action, reason)
-    # 제출하면 ④ 디자인 의뢰로, 다시 작성하면 ② 제품·조로 (12/15)
+    # 제출하면 ④ 디자인 의뢰로, 다시 작성하면 ② 제품·합판로 (12/15)
     step = {"send": "?step=4", "reopen": "?step=2"}.get(action, "")
     return flash_redirect(f"/sales/quotes/{quote_id}{step}", action)

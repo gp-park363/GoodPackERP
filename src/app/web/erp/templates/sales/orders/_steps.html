@@ -1,0 +1,12 @@
+{# 수주 단계 표시줄 (12/15): 1차 확정 → 디자인 확정 → 목형 확정 → 납기 확정 → 생산 확정.
+   단계마다 끝난 라인 수. 누르면 품목 탭 위에 그 단계 카드를 연다 (?tab=lines&step=N) #}
+<ol class="steps" aria-label="수주 단계">
+{% for s in steps %}
+  {% set cls = "is-current" if s.no == step else ("is-done" if s.complete else "") %}
+  <li>
+    <a class="step {{ cls }}" href="/sales/orders/{{ o.id }}?tab=lines&amp;step={{ s.no }}" hx-get="/sales/orders/{{ o.id }}?tab=lines&amp;step={{ s.no }}" hx-target="#tab" hx-push-url="true"
+      onclick="document.querySelectorAll('nav.tabs .tab').forEach(function (t) { t.classList.toggle('is-active', t.href.includes('tab=lines')); })"{% if s.no == step %} aria-current="step"{% endif %}>
+      <span class="step-no">{{ "✓" if s.complete and s.no != step else s.no }}</span>{{ s.label }}{% if s.count %} <span class="step-count">{{ s.count }}</span>{% endif %}</a>
+  </li>
+{% endfor %}
+</ol>

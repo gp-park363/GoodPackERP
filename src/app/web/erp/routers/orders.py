@@ -188,6 +188,9 @@ def list_orders(
             "flag_labels": FLAG_LABELS,
             "rules": rules,
             "totals": {o.id: svc.order_total(o) for o in orders},
+            # 수주 단계 (12/15): 지금 할 단계와 끝난 라인 수
+            "order_steps": (osteps := {o.id: svc.order_steps(o) for o in orders}),
+            "steps_now": {oid: svc.order_step_now(st) for oid, st in osteps.items()},
             "can_edit": auth.can(perm.ORDER_EDIT),
             "can_price": auth.can(DATA_PRICE),
             "count": db.scalar(select(func.count()).select_from(SalesOrder)) or 0,
@@ -265,8 +268,11 @@ def _detail(
     add_values: dict[str, Any] | None = None,
     status_code: int = 200,
     toast: str | None = None,
+    step: int | None = None,
 ) -> Response:
     chk = svc.check_order(db, o)
+    steps = svc.order_steps(o)
+    step_now = svc.order_step_now(steps)
     ctx: dict[str, Any] = {
         "today": clock.today(),
         "page_title": o.code,
@@ -300,6 +306,12 @@ def _detail(
         ]
         if o.status == "draft"
         else [],
+        # 수주 단계 (12/15): 표시줄 + 품목 탭 위의 단계 카드 (?step=N, 기본은 지금 할 단계)
+        "steps": steps,
+        "step_now": step_now,
+        "step": step if step in svc.ORDER_STEPS else step_now,
+        "due_ready": {ln.id: svc.due_ready(o, ln) for ln in o.lines},
+        "release_times": ", ".join(f"{t:%H:%M}" for t in release.release_times(db)),
     }
     if ctx["tab"] == "lines":
         bought = [ln for ln in o.lines if ln.id in ctx["bought"]]
@@ -345,7 +357,6 @@ def _detail(
         ctx["can_preorder"] = auth.can(mat_perm.PREORDER)
         ctx["can_leftover"] = auth.can(prod_perm.COST_DECIDE)
     elif ctx["tab"] == "check":
-        ctx["release_times"] = ", ".join(f"{t:%H:%M}" for t in release.release_times(db))
         ctx["release_state"] = release.STATE
         ctx["runs"] = release.order_results(db, o.id)
     elif ctx["tab"] == "history":
@@ -369,10 +380,11 @@ def order_detail(
     order_id: int,
     db: DB,
     tab: str = "lines",
+    step: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
-    return _detail(request, db, _order(db, order_id), auth, tab)
+    return _detail(request, db, _order(db, order_id), auth, tab, step=step)
 
 
 @router.post("/{order_id}")

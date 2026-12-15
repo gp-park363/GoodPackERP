@@ -40,11 +40,10 @@
 {% block tab %}
 {% from "masters/_macros.html" import field_input, errors_notice %}
 {% from "sales/_macros.html" import design_status, line_status %}
-
-{% if quote_items and can_confirm %}
 {# 견적품 코드 (12/15, 3.9 R4): 1차 확정 때 정식 코드가 붙고 품목이 확정된다 #}
-<section class="card">
-  <h2 class="card-title">견적품 코드</h2>
+{% macro quote_codes(inside=false) %}
+{% if not inside %}<section class="card">{% endif %}
+  <h{{ 3 if inside else 2 }} class="{{ 'mt-24' if inside else 'card-title' }}">견적품 코드</h{{ 3 if inside else 2 }}>
   <p class="text-sub">견적품은 1차 확정 때 정식 코드가 붙고 품목이 확정돼요 (디자인·목형 확정 전이어도). 사양 변경 견적이면 원래 품목의 리비전이 기본이고, 바꾼 게 없으면 원래 품목 그대로예요.</p>
   <table class="table mt-16">
     <thead><tr><th>견적품</th><th>품목명</th><th>붙일 코드</th></tr></thead>
@@ -60,7 +59,75 @@
     {% endfor %}
     </tbody>
   </table>
+{% if not inside %}</section>{% endif %}
+{% endmacro %}
+
+
+
+{% if o.status != "cancelled" %}
+{% include "sales/orders/_steps.html" %}
+{% endif %}
+{% if tab == "lines" and step and o.status != "cancelled" %}
+{% set st = steps[step - 1] %}
+{# 수주 단계 카드 (12/15): 이 단계의 라인과 할 일 #}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">{{ "①②③④⑤"[step - 1] }} {{ st.label }}{% if st.count %} <span class="text-sub">{{ st.count }}</span>{% endif %}</h2>
+    {% if st.complete %}<span class="chip chip-green">끝남</span>{% elif step == step_now %}<span class="chip chip-blue">지금 할 단계</span>{% endif %}
+  </div>
+  {% if step == 1 %}
+  <p class="text-sub">1차 확정하면 디자인 작업, 목형 작업, 원지·원단 선발주를 시작할 수 있어요. 디자인·목형이 정해지기 전에도 확정해요.</p>
+  {% if quote_items and can_confirm %}{{ quote_codes(inside=true) }}{% endif %}
+  {% if o.status == "draft" %}
+    {% if can_confirm %}<div class="step-next"><button class="btn btn-primary" type="submit" form="order-confirm"{% if not o.lines %} disabled title="품목을 넣어 주세요"{% endif %}>1차 확정 →</button></div>{% endif %}
+  {% else %}
+  <p class="mt-16">{{ o.confirmed_at | dt }}에 1차 확정했어요.</p>
+  {% endif %}
+  {% else %}
+  <p class="text-sub">{% if step == 2 %}인쇄 품목은 디자인실이 고객 컨펌을 받아 디자인을 확정해요.{% elif step == 3 %}목형실이 합판 구성을 확인·확정해요. 견적에서 만든 합판(임시 코드)은 이때 정식 코드가 붙어요.{% elif step == 4 %}디자인·목형이 확정된 라인의 납기를 담당 영업이 최종 확정해요. 구성품은 상위 품목과 함께예요.{% else %}납기까지 확정된 라인은 스케줄잡({{ release_times }})이 검사해 생산 확정해요. 검사 결과는 '확정 점검' 탭에서 봐요.{% endif %}</p>
+  {% if o.status == "draft" %}<div class="notice mt-16">1차 확정한 뒤 진행해요.</div>{% endif %}
+  {% if st.lines %}
+  <table class="table mt-16">
+    <thead><tr><th>품목</th><th>{{ {2: "디자인", 3: "합판 구성", 4: "납기", 5: "생산 확정"}[step] }}</th><th></th></tr></thead>
+    <tbody>
+    {% for ln in st.lines %}
+      {% set ok = ln in st.done %}
+      <tr>
+        <td class="{{ 'indent-1' if ln.parent_line_id else '' }}"><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</td>
+        <td>
+        {% if step == 2 %}
+          {% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}" data-no-panel>{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}
+          {% else %}<a class="chip chip-red" href="/sales/designs/new?item={{ ln.item.code }}">디자인 없음 · 만들기</a>{% endif %}
+        {% elif step == 3 %}
+          {% if ln.layout %}<a class="text-code" href="/masterdata/layouts/{{ ln.layout.id }}" data-no-panel>{{ ln.layout.code }}</a>
+            {% if ln.layout.code_pending %}<span class="chip chip-orange">목형실 확인 전 (임시 코드)</span>{% elif ln.layout.status != "confirmed" %}<span class="chip chip-orange">목형실 확정 전</span>{% endif %}
+          {% else %}<span class="chip chip-red">합판 구성 없음</span>{% endif %}
+        {% elif step == 4 %}
+          {{ ln.due_date or o.due_date or "납기 없음" }}
+          {% if not ok %}{% for t in tags[ln.id] if t in ("design", "die") %} <span class="chip {{ tag_labels[t][1] }}">{{ tag_labels[t][0] }}</span>{% endfor %}{% endif %}
+        {% else %}
+          {% if ln.released_at %}{{ ln.released_at | dt }}{% elif ln.due_confirmed_at %}<span class="text-sub">다음 스케줄잡 대기</span>{% else %}<span class="text-sub">납기 확정 전</span>{% endif %}
+        {% endif %}
+        </td>
+        <td>{% if ok %}<span class="chip chip-green">확정</span>
+          {% elif step == 4 and due_ready[ln.id] and can_confirm %}<button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/due-confirm" hx-target="#tab" hx-confirm="납기 {{ ln.due_date or o.due_date or '' }}로 최종 확정할까요?">납기 확정</button>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-sub mt-16">이 단계가 필요한 라인이 없어요.</p>
+  {% endif %}
+  {% if step == 5 and pending_release and can_release %}
+  <div class="step-next"><button class="btn btn-secondary" hx-post="/sales/orders/{{ o.id }}/release" hx-target="#tab" hx-confirm="납기까지 확정된 라인을 지금 생산 확정할까요? (스케줄잡과 같은 검사)">지금 생산 확정</button></div>
+  {% endif %}
+  {% endif %}
+  {% if st.complete and step < 5 %}
+  <div class="step-next"><a class="btn btn-secondary" href="/sales/orders/{{ o.id }}?tab=lines&amp;step={{ step + 1 }}" hx-get="/sales/orders/{{ o.id }}?tab=lines&amp;step={{ step + 1 }}" hx-target="#tab" hx-push-url="true">다음 단계 →</a></div>
+  {% endif %}
 </section>
+{% elif quote_items and can_confirm %}
+{{ quote_codes() }}
 {% endif %}
 
 {% if tab == "lines" %}
