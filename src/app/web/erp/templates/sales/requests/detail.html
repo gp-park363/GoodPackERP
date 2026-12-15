@@ -39,7 +39,8 @@
   <span>고객 {{ req.customer.name }} <span class="text-sub">({{ req.customer.code }})</span></span>
   {% if req.quote %}<span>견적 <a class="text-code" href="/sales/quotes/{{ req.quote.id }}">{{ req.quote.code }}</a></span>{% else %}<span>제품에서 의뢰</span>{% endif %}
   {% if req.due_date %}<span>희망 납기 {{ req.due_date }}</span>{% endif %}
-  {% if assignee %}<span>담당 {{ assignee.name }}</span>{% endif %}
+  {% if designer %}<span>요청 디자인 담당 {{ designer.name }}</span>{% endif %}
+  {% if assignee %}<span>접수 {{ assignee.name }}</span>{% endif %}
 </p>
 {% endblock %}
 {% block content %}

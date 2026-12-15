@@ -327,6 +327,8 @@
       <div class="field"><label class="field-label" for="rq-title">의뢰 제목</label><input id="rq-title" class="input" name="title"></div>
       <div class="field"><label class="field-label" for="rq-due">희망 납기</label><input id="rq-due" class="input" type="date" name="due_date"></div>
       <div class="field"><label class="field-label" for="rq-contact">고객 담당자</label><input id="rq-contact" class="input" name="contact_name"></div>
+      <div class="field"><label class="field-label" for="rq-designer">디자인 담당자 (요청)</label>
+        <select id="rq-designer" class="input" name="designer_id"><option value="">디자인부가 정해요</option>{% for uid, name in designers %}<option value="{{ uid }}">{{ name }}</option>{% endfor %}</select></div>
       <div class="field field-wide"><label class="field-label" for="rq-note">요청 사항</label><textarea id="rq-note" class="input" name="note" rows="2"></textarea></div>
     </div>
     <div><button class="btn btn-primary" type="submit">디자인 의뢰 요청</button></div>

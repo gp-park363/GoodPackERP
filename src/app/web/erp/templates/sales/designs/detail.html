@@ -33,8 +33,9 @@
 {% endblock %}
 {% block page_desc %}
 <p class="page-desc">
-  <span>품목 <a href="/masterdata/items/{{ d.item.id }}">{{ d.item.code }}</a> {{ d.item.name }}</span>
-  {% if d.item.customer %}<span>고객 {{ d.item.customer.code }} {{ d.item.customer.name }}</span>{% endif %}
+  <span>품목 {{ d.item.name }} <span class="text-sub">(<a href="/masterdata/items/{{ d.item.id }}">{{ d.item.code }}</a>)</span></span>
+  {% if d.item.customer %}<span>고객 {{ d.item.customer.name }} <span class="text-sub">({{ d.item.customer.code }})</span></span>{% endif %}
+  <span>디자인 담당 {{ designer.name if designer else "—" }}</span>
   <span>{{ rules.DESIGN_SOURCE[d.source] }}</span>
   {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
   <span>사양 <a href="/masterdata/items/{{ d.item.id }}?tab=spec">{{ d.item.spec_rev }}차</a></span>

@@ -39,7 +39,25 @@ HEADER_FIELDS = [
     Field("contact_name", "고객 담당자"),
     Field("note", "요청 사항", "textarea", help="원고·참고 자료 위치, 고객 요청 등"),
 ]
-NEW_FIELDS = [Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER), *HEADER_FIELDS]
+CUSTOMER_FIELD = Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER)
+
+
+def _header_fields(db: Session) -> list[Field]:
+    """의뢰 정보 + 디자인 담당자 요청 (12/15, 후보는 디자인 작업 권한이 있는 사람)."""
+    designer = Field(
+        "designer_id",
+        "디자인 담당자 (요청)",
+        "choice",
+        choices={str(i): n for i, n in svc.designer_choices(db)},
+        help="비우면 디자인부가 접수할 때 정해요",
+    )
+    return [*HEADER_FIELDS[:3], designer, *HEADER_FIELDS[3:]]
+
+
+def _new_fields(db: Session) -> list[Field]:
+    return [CUSTOMER_FIELD, *_header_fields(db)]
+
+
 ITEM_FIELDS = [
     Field("req_layout", "합판 요청", "choice", required=True, choices=rules.REQ_LAYOUT),
     Field("req_up", "예상 조", "int"),
@@ -136,10 +154,10 @@ def _new_page(
         "sales/requests/new.html",
         {
             "page_title": "디자인 의뢰 (제품에서)",
-            "fields": NEW_FIELDS,
+            "fields": _new_fields(db),
             "values": values or {},
             "errors": errors or {},
-            "options": field_options(db, [*NEW_FIELDS, PRODUCT_FIELD]),
+            "options": field_options(db, [*_new_fields(db), PRODUCT_FIELD]),
         },
         status_code=status_code,
     )
@@ -161,7 +179,7 @@ def create_request(
     """제품에서 바로 의뢰 (견적과 연결하지 않음)."""
     require_perm(auth, perm.REQUEST_EDIT)
     try:
-        values = parse_row(db, None, data, NEW_FIELDS, partial=False)
+        values = parse_row(db, None, data, _new_fields(db), partial=False)
     except FieldErrors as e:
         return _new_page(request, db, data, e.errors, status_code=422)
     try:
@@ -181,7 +199,7 @@ async def create_from_quote(
     form = await request.form()
     data = {k: v for k, v in form.items() if k != "line" and isinstance(v, str)}
     try:
-        values = parse_row(db, None, data, HEADER_FIELDS, partial=False)
+        values = parse_row(db, None, data, _header_fields(db), partial=False)
     except FieldErrors as e:
         raise BusinessError(" / ".join(e.errors.values())) from e
     q = db.get(Quote, quote_id)
@@ -212,11 +230,12 @@ def _detail(
             "page_title": req.title or req.code,
             "req": req,
             "rules": rules,
-            "header_fields": HEADER_FIELDS,
-            "header_values": {f.name: getattr(req, f.name) for f in HEADER_FIELDS},
+            "header_fields": _header_fields(db),
+            "header_values": {f.name: getattr(req, f.name) for f in _header_fields(db)},
+            "designer": db.get(AppUser, req.designer_id) if req.designer_id else None,
             "item_fields": ITEM_FIELDS,
             "item_values": {ri.id: _item_view(ri) for ri in req.items},
-            "options": field_options(db, [*ITEM_FIELDS, PRODUCT_FIELD]),
+            "options": field_options(db, [*ITEM_FIELDS, *_header_fields(db), PRODUCT_FIELD]),
             "errors": errors or {},
             "error_item": error_item,
             "designs": svc.designs_of(db, req),
@@ -265,7 +284,7 @@ def update_request(
     require_perm(auth, perm.REQUEST_EDIT)
     req = _request(db, request_id)
     try:
-        values = parse_row(db, None, data, HEADER_FIELDS, partial=False)
+        values = parse_row(db, None, data, _header_fields(db), partial=False)
     except FieldErrors as e:
         return _detail(request, db, req, auth, errors=e.errors, status_code=422)
     svc.update_request(db, req, values)

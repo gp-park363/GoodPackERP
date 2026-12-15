@@ -296,6 +296,8 @@ class DesignRequest(IdMixin, AuditMixin, VersionMixin, Base):
     title: Mapped[str | None] = mapped_column(Text)
     due_date: Mapped[date | None] = mapped_column(Date)  # 희망 납기
     contact_name: Mapped[str | None] = mapped_column(Text)  # 고객 담당자
+    # 영업이 요청한 디자인 담당자 (12/15). 접수하면 디자인 버전 담당이 된다
+    designer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     assignee_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -210,6 +210,7 @@ def _detail(
         "sales/designs/detail.html",
         {
             "request_": _request_of(db, d),
+            "designer": db.get(AppUser, d.designer_id) if d.designer_id else None,
             "page_title": d.code,
             "d": d,
             "rules": rules,

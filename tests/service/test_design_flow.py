@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 import app.core.models  # noqa: F401
 from app.core.auth.models import AppUser
+from app.core.errors import BusinessError
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Item
 from app.domain.sales import request as rq
@@ -146,3 +147,42 @@ def test_design_progress_log_and_confirm(
     assert r.status_code == 200
     db.refresh(d)
     assert d.fee_billing == "free" and d.design_fee == 150000
+
+
+def test_request_designer(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    """영업이 디자인 담당자를 요청하면 접수 때 디자인 버전 담당이 된다 (12/15)."""
+    seed_demo(db)
+    seed_sales_demo(db)
+    for d in db.scalars(select(Design)):
+        d.status = "stopped"
+    designer = make_user(roles=("design",))
+    sales_only = make_user(roles=("sales",))
+    assert designer.id in {i for i, _ in rq.designer_choices(db)}
+    box = _item(db, BOX)
+    q = svc.create_quote(db, {"customer_id": box.customer_id})
+    svc.add_quote_line(db, q, box.id, tiers="1000")
+    page = ok(client, f"/sales/quotes/{q.id}?step=4")
+    assert 'name="designer_id"' in page and designer.name in page
+    with pytest.raises(BusinessError, match="디자인 작업 권한"):
+        rq.create_from_quote(db, q, [q.lines[0].id], {"designer_id": str(sales_only.id)})
+    r = client.post(
+        f"/sales/requests/from-quote/{q.id}",
+        data={
+            "line": str(q.lines[0].id),
+            "designer_id": str(designer.id),
+            "due_date": "2027-01-10",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    req = rq.active_request_of_quote(db, q.id)
+    assert req is not None and req.designer_id == designer.id
+    assert f"요청 디자인 담당 {designer.name}" in ok(client, f"/sales/requests/{req.id}")
+    rq.submit(db, req)
+    (d,) = rq.accept_and_start(db, req)
+    assert d.designer_id == designer.id
+    assert f"디자인 담당 {designer.name}" in ok(client, f"/sales/designs/{d.id}")

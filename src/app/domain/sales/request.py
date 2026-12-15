@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import audit, clock, notify, numbering, setting
+from app.core.auth.models import AppUser
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
@@ -28,7 +29,7 @@ from app.domain.sales import rules
 from app.domain.sales.models import Design, DesignRequest, DesignRequestItem, Quote, QuoteLine
 from app.domain.sales.service import _customer, _product, create_design, link_quote_layouts
 
-HEADER_FIELDS = ("title", "due_date", "contact_name", "note")
+HEADER_FIELDS = ("title", "due_date", "contact_name", "designer_id", "note")
 ITEM_FIELDS = (
     "req_layout",
     "req_up",
@@ -41,6 +42,29 @@ ITEM_FIELDS = (
 
 
 # ================================================================ 조회
+
+
+def designer_choices(db: Session) -> list[tuple[int, str]]:
+    """디자인 담당자로 요청할 수 있는 사람: 디자인 작업 권한이 있는 내부 사용자."""
+    ids = users_with_permission(db, perm.DESIGN_EDIT)
+    if not ids:
+        return []
+    rows = db.execute(select(AppUser.id, AppUser.name).where(AppUser.id.in_(ids))).all()
+    return sorted(((i, n) for i, n in rows), key=lambda r: r[1])
+
+
+def _check_designer(db: Session, values: dict[str, Any]) -> None:
+    v = values.get("designer_id")
+    if v in (None, ""):
+        values["designer_id"] = None
+        return
+    try:
+        uid = int(v)
+    except TypeError, ValueError:
+        raise BusinessError("디자인 담당자를 목록에서 골라 주세요.") from None
+    if uid not in {i for i, _ in designer_choices(db)}:
+        raise BusinessError("디자인 작업 권한이 있는 사람만 담당자로 요청할 수 있어요.")
+    values["designer_id"] = uid
 
 
 def get_request(db: Session, request_id: int) -> DesignRequest:
@@ -169,6 +193,7 @@ def _new_request(
     db: Session, customer_id: int, quote_id: int | None, values: dict
 ) -> DesignRequest:
     today = clock.today()
+    _check_designer(db, values)
     req = DesignRequest(
         code=numbering.next_number(db, "design_request", date=today),
         customer_id=customer_id,
@@ -291,6 +316,8 @@ def _editable(req: DesignRequest) -> None:
 def update_request(db: Session, req: DesignRequest, values: dict[str, Any]) -> DesignRequest:
     """의뢰 정보는 작성·보완 요청 상태에서만 (12/15: 제출 뒤엔 조회만)."""
     _editable(req)
+    if "designer_id" in values:
+        _check_designer(db, values)
     before = audit.snapshot(req)
     for k in HEADER_FIELDS:
         if k in values:
@@ -533,7 +560,7 @@ def start_design(db: Session, req: DesignRequest, ri: DesignRequestItem) -> Desi
             "item_id": ri.item_id,
             "quote_line_id": ri.quote_line_id,
             "due_date": req.due_date,
-            "designer_id": req.assignee_id,
+            "designer_id": req.designer_id or req.assignee_id,
         },
     )
     d.request_item_id = ri.id
@@ -608,6 +635,8 @@ def lost_quote(req: DesignRequest) -> bool:
 
 def _notify_design(db: Session, req: DesignRequest, title: str, body: str | None = None) -> None:
     users = [req.assignee_id] if req.assignee_id else users_with_permission(db, perm.REQUEST_ACCEPT)
+    if req.designer_id and req.designer_id not in users:  # 요청한 디자인 담당자도
+        users = [*users, req.designer_id]
     if users:
         notify.notify(
             db,
