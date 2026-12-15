@@ -44,7 +44,7 @@ def _solo_layout(db: Session) -> tuple[Quote, Layout]:
     svc.add_quote_line(db, q, box.id, tiers="1000")
     svc.add_quote_line(db, q, insert.id, tiers="1000")
     q.created_by = db.scalar(select(AppUser.id).order_by(AppUser.id).limit(1))
-    req = rq.create_from_quote(db, q, [ln.id for ln in q.lines])
+    req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], {"due_date": q.valid_until})
     (lay,) = [lay for lay in die.summary_for_request(db, req)["layouts"] if lay.quote_id == q.id]
     return q, lay
 

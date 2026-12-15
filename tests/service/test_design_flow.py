@@ -42,9 +42,8 @@ def _submitted(db: Session) -> DesignRequest:
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     svc.add_quote_line(db, q, box.id, tiers="1000")
     svc.add_quote_line(db, q, _item(db, INSERT).id, tiers="1000")
-    req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], {"due_date": None})
-    req.due_date = q.valid_until
-    rq.submit(db, req)
+    req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], {"due_date": q.valid_until})
+    assert req.status == "submitted"  # 견적에서 의뢰하면 바로 접수 대기 (12/15)
     return req
 
 
@@ -57,9 +56,12 @@ def _designer(db: Session) -> int:
 def test_request_screen_accept_then_start_design(client: TestClient, db: Session) -> None:  # noqa: F811
     req = _submitted(db)
     page = ok(client, f"/sales/requests/{req.id}")
-    assert "접수 (디자인 작업)" in page and "디자인 작업 없이 완료" in page
-    assert 'name="designer_id" required' in page
-    assert "보완 요청" in page
+    # 의뢰에서는 담당자 지정·접수만 (12/15): 보완 요청·작업 없이 완료·변경 확인은 없다
+    assert "접수 (디자인 작업)" in page and 'name="designer_id" required' in page
+    for gone in ("디자인 작업 없이 완료", "보완할 내용", f"/sales/requests/{req.id}/ack"):
+        assert gone not in page
+    for action in ("done", "return", "ack"):
+        assert client.post(f"/sales/requests/{req.id}/{action}").status_code == 404
     # 제출 뒤에는 의뢰 정보를 고치지 못한다, 제품 더하기·빼기·합판 구성 만들기 없음
     assert "의뢰 정보는 작성·보완 요청 상태에서 영업만 고쳐요" in page
     for gone in (
@@ -103,11 +105,17 @@ def test_design_progress_log_and_confirm(
     make_user: Callable[..., AppUser],
 ) -> None:
     req = _submitted(db)
-    (d, *_) = rq.accept_and_start(db, req, _designer(db))
+    owner = make_user(roles=("design",))
+    (d, *_) = rq.accept_and_start(db, req, owner.id)
     page = ok(client, f"/sales/designs/{d.id}")
     assert "진행 현황" in page and "발송 기록" not in page and "컨펌 기록" in page
+    # 진행 기록은 지정된 담당자만 (12/15)
+    assert f'action="/activity/design/{d.id}"' not in page
+    assert client.post(f"/activity/design/{d.id}", data={"content": "x"}).status_code == 403
+    mine = login_as(("design",), lambda roles: owner)
+    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}").text
 
-    r = client.post(
+    r = mine.post(
         f"/activity/design/{d.id}",
         data={"content": "1차 시안 메일 발송"},
         files={"file": ("draft1.pdf", b"%PDF-1.4 test", "application/pdf")},
@@ -117,7 +125,7 @@ def test_design_progress_log_and_confirm(
     db.refresh(d)
     note = d.logs[0]
     assert note.content == "1차 시안 메일 발송" and note.file_id and note.kind == "note"
-    assert client.post(f"/activity/design/{d.id}", data={"content": " "}).status_code == 422
+    assert mine.post(f"/activity/design/{d.id}", data={"content": " "}).status_code == 422
 
     # 고객 컨펌: 파일을 안 올리면 마지막 파일이 컨펌본
     assert client.post(f"/sales/designs/{d.id}/confirm", data={}).status_code == 422
@@ -197,7 +205,6 @@ def test_request_designer(
     req = rq.active_request_of_quote(db, q.id)
     assert req is not None and req.designer_id == designer.id
     assert f"요청 디자인 담당 {designer.name}" in ok(client, f"/sales/requests/{req.id}")
-    rq.submit(db, req)
     with pytest.raises(BusinessError, match="담당자를 골라"):
         rq.accept_and_start(db, req, None)
     (d,) = rq.accept_and_start(db, req, req.designer_id)  # 기본값 = 영업이 요청한 담당
@@ -214,14 +221,14 @@ def test_request_title_defaults_to_product_name(client: TestClient, db: Session)
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     svc.add_quote_line(db, q, box.id, tiers="1000")
     svc.add_quote_line(db, q, insert.id, tiers="1000")
-    req = rq.create_from_quote(db, q, [q.lines[0].id], {"title": "  "})
-    assert req.title == f"{box.name}-의뢰"
-    rq.update_request(db, req, {"title": "설 선물세트"})
-    assert req.title == "설 선물세트"
-    rq.update_request(db, req, {"title": None})  # 다시 비우면 다시 채운다
+    req = rq.create_from_quote(db, q, [q.lines[0].id], {"title": "  ", "due_date": q.valid_until})
     assert req.title == f"{box.name}-의뢰"
     req.status = "stopped"
-    two = rq.create_from_items(db, box.customer_id, [box.id, insert.id])
+    two = rq.create_from_items(db, box.customer_id, [box.id, insert.id])  # 제품에서: 작성 상태
+    assert two.title == f"{box.name} 외 1개-의뢰"
+    rq.update_request(db, two, {"title": "설 선물세트"})
+    assert two.title == "설 선물세트"
+    rq.update_request(db, two, {"title": None})  # 다시 비우면 다시 채운다
     assert two.title == f"{box.name} 외 1개-의뢰"
 
 

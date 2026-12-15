@@ -206,7 +206,7 @@ async def create_from_quote(
     if q is None:
         raise NotFoundError("견적을 찾을 수 없어요.")
     req = svc.create_from_quote(db, q, _ids(form.getlist("line")), values)
-    return flash_redirect(f"/sales/requests/{req.id}", "created")
+    return flash_redirect(f"/sales/requests/{req.id}", "request_submit")  # 바로 접수 대기
 
 
 # ================================================================ 상세
@@ -339,25 +339,15 @@ def transition(
         case "submit":
             require_perm(auth, perm.REQUEST_EDIT)
             svc.submit(db, req)
-        case "stop":
-            if not (auth.can(perm.REQUEST_EDIT) or auth.can(perm.REQUEST_ACCEPT)):
-                require_perm(auth, perm.REQUEST_EDIT)
+        case "stop":  # 영업만 (디자인부는 담당자 지정·접수만, 12/15)
+            require_perm(auth, perm.REQUEST_EDIT)
             svc.stop(db, req, reason)
         case "accept":
             require_perm(auth, perm.REQUEST_ACCEPT)
             svc.accept_and_start(db, req, designer_id)  # 접수 = 담당 지정 + 디자인 작업 시작
-        case "return":
-            require_perm(auth, perm.REQUEST_ACCEPT)
-            svc.return_request(db, req, reason)
-        case "done":  # 디자인 작업 없이 완료
-            require_perm(auth, perm.REQUEST_ACCEPT)
-            svc.finish(db, req)
         case "start-design":  # 제품마다 디자인 작업 열고 의뢰 마침
             require_perm(auth, perm.REQUEST_ACCEPT)
             svc.start_design_work(db, req, designer_id)
-        case "ack":
-            require_perm(auth, perm.REQUEST_ACCEPT)
-            svc.acknowledge(db, req)
         case _:
             raise NotFoundError("없는 동작이에요.")
     return flash_redirect(f"/sales/requests/{req.id}", f"request_{action}")

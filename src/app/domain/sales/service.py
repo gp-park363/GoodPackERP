@@ -1169,6 +1169,13 @@ def create_design(
     return d
 
 
+def is_design_owner(d: Design, user_id: int | None, can_edit: bool) -> bool:
+    """진행 기록은 지정된 담당자가 남긴다 (12/15). 담당이 없으면 디자인 작업 권한자."""
+    if d.designer_id is not None:
+        return d.designer_id == user_id
+    return can_edit
+
+
 def add_design_log(
     db: Session,
     d: Design,

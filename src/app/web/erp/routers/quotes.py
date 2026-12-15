@@ -270,6 +270,7 @@ def _detail(
             "line_request": {ln.id: req_svc.active_request_of(db, ln.item_id) for ln in q.lines},
             "open_request": req_svc.active_request_of_quote(db, q.id),
             "designers": req_svc.designer_choices(db),
+            "request_due_required": setting.get(db, setting.REQUEST_REQUIRE_DUE),
             # 목형실 수정 → 영업 확인 (12/15)
             "mold_changes": svc.unacked_layout_changes(db, q),
             "can_request": auth.can(perm.REQUEST_EDIT) and q.status in ("draft", "sent"),

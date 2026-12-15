@@ -264,7 +264,8 @@ def _add_product(db: Session, req: DesignRequest, item: Item) -> DesignRequestIt
 def create_from_quote(
     db: Session, q: Quote, line_ids: list[int], values: dict[str, Any] | None = None
 ) -> DesignRequest:
-    """견적 → 디자인 의뢰 요청. 고른 견적 줄의 제품이 의뢰 제품이 된다 (의뢰는 이 견적 1건에만)."""
+    """견적 → 디자인 의뢰 요청. 고른 견적 줄의 제품이 의뢰 제품이 된다 (의뢰는 이 견적 1건에만).
+    만들면서 바로 제출한다 (디자인부 접수 대기, 12/15). 빠진 정보가 있으면 만들지 않는다."""
     if q.status not in ("draft", "sent"):
         raise BusinessError("작성·제출 상태 견적에서만 디자인 의뢰를 요청할 수 있어요.")
     lines = [ln for ln in q.lines if ln.id in set(line_ids)]
@@ -287,6 +288,7 @@ def create_from_quote(
         req.id,
         summary=f"{req.code} ← {q.code} ({len(lines)}개 제품)",
     )
+    submit(db, req)  # 견적에서 의뢰하면 바로 접수 대기 (12/15)
     return req
 
 

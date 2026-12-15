@@ -323,14 +323,14 @@
     </div>
     <div class="form-grid">
       <div class="field"><label class="field-label" for="rq-title">의뢰 제목</label><input id="rq-title" class="input" name="title" placeholder="비우면 제품명-의뢰"></div>
-      <div class="field"><label class="field-label" for="rq-due">희망 납기</label><input id="rq-due" class="input" type="date" name="due_date"></div>
+      <div class="field"><label class="field-label" for="rq-due">희망 납기{% if request_due_required %} <span class="req">*</span>{% endif %}</label><input id="rq-due" class="input" type="date" name="due_date"{% if request_due_required %} required{% endif %}></div>
       <div class="field"><label class="field-label" for="rq-contact">고객 담당자</label><input id="rq-contact" class="input" name="contact_name"></div>
       <div class="field"><label class="field-label" for="rq-designer">디자인 담당자 (요청)</label>
         <select id="rq-designer" class="input" name="designer_id"><option value="">디자인부가 정해요</option>{% for uid, name in designers %}<option value="{{ uid }}">{{ name }}</option>{% endfor %}</select></div>
       <div class="field field-wide"><label class="field-label" for="rq-note">요청 사항</label><textarea id="rq-note" class="input" name="note" rows="2" placeholder="예: 업체 데이터로 별색 2도 인쇄가 되는지 같이 봐 주세요"></textarea>
         <p class="field-help">만들 수 있는지(디자인 검토)도 여기에 적어요. 디자인부가 접수하거나 보완을 요청하며 답해요.</p></div>
     </div>
-    <div><button class="btn btn-primary" type="submit">디자인 의뢰 요청</button></div>
+    <div><button class="btn btn-primary" type="submit">디자인 의뢰 요청</button> <span class="text-sub">요청하면 바로 디자인부 접수 대기로 가요.</span></div>
   </form>
   {% endif %}
 </section>

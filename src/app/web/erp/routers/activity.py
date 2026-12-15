@@ -1,7 +1,7 @@
 """진행 기록 공통 화면 (12/15): 어느 문서든 '시간·작성자·내용·파일' 한 줄 쓰기와 파일 받기.
 
 문서를 볼 수 있는 사람은 기록도 남길 수 있다 (부서 사이 진행 공유가 목적).
-디자인 작업은 확정·중지 뒤 메모를 막으려고 자기 경로(/sales/designs/{id}/log)를 쓴다.
+디자인 작업은 지정된 담당자만 남기고, 확정·중지 뒤에는 막는다 (12/15).
 """
 
 from dataclasses import dataclass
@@ -76,7 +76,9 @@ def add_log(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     t, obj = _target(db, auth, entity, entity_id)
-    if entity == "design":  # 확정·중지 확인은 디자인 서비스에서
+    if entity == "design":  # 담당자만 (12/15), 확정·중지 확인은 디자인 서비스에서
+        if not sales_svc.is_design_owner(obj, auth.user_id, auth.can(sales_perm.DESIGN_EDIT)):
+            raise ForbiddenError("디자인 작업 진행 기록은 지정된 담당자가 남겨요.")
         sales_svc.add_design_log(db, obj, content, file=_upload(db, file, entity))
     else:
         activity.add(db, obj, content, file=_upload(db, file, entity))

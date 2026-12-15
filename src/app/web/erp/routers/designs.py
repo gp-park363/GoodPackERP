@@ -236,7 +236,8 @@ def _detail(
             "editable": editable,
             "fee_fields": FEE_FIELDS,
             "fee_editable": d.status != "stopped" and auth.can(perm.QUOTE_EDIT),
-            "can_log": open_ and auth.can(perm.VIEW),  # 진행 기록은 볼 수 있으면 쓸 수 있다
+            # 진행 기록은 지정된 담당자가 남긴다 (12/15)
+            "can_log": open_ and svc.is_design_owner(d, auth.user_id, auth.can(perm.DESIGN_EDIT)),
             "can_customer_confirm": auth.can(perm.DESIGN_CONFIRM)
             and d.status in rules.DESIGN_ACTIONS["confirm"][0],
             "can_edit": auth.can(perm.DESIGN_EDIT),

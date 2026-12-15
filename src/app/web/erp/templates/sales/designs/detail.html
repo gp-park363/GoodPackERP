@@ -74,7 +74,7 @@
 </section>
 
 {% call activity_card(d, can_write=can_log and d.status not in ("fixed", "stopped"), title="진행 현황",
-    hint="시안 발송·고객 요청·내부 작업을 한 줄씩 남겨요. 작업 시작·컨펌·확정 같은 상태 변경은 저절로 남아요.",
+    hint="담당자가 시안 발송·고객 요청·내부 작업을 한 줄씩 남겨요. 작업 시작·컨펌·확정 같은 상태 변경은 저절로 남아요.",
     placeholder="예: 1차 시안 메일 발송 / 고객이 로고 크기 줄여 달라고 함", confirmed_file_id=d.confirmed_file_id) %}
   {% set last_rev = (d.proofs | map(attribute="spec_rev") | select | list | last) if d.proofs else none %}
   {% if last_rev and d.item.spec_rev > last_rev and d.status not in ("fixed", "stopped") %}

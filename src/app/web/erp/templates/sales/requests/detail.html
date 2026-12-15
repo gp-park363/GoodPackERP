@@ -20,19 +20,8 @@
     </form>
   </details>
   {% endif %}
-  {% if req.status in ("submitted", "accepted") and can_accept %}
-  <form method="post" action="/sales/requests/{{ req.id }}/done" hx-confirm="디자인 작업 없이 의뢰를 완료할까요? 제품은 다른 의뢰에 넣을 수 있게 돼요."><button class="btn btn-secondary" type="submit">디자인 작업 없이 완료</button></form>
-  {% endif %}
-  {% if req.status in ("submitted", "accepted") and can_accept %}
-  <details class="inline-edit">
-    <summary class="btn btn-secondary">보완 요청</summary>
-    <form class="menu-pop row gap-8" method="post" action="/sales/requests/{{ req.id }}/return" style="padding:var(--sp-12)">
-      <input class="input" name="reason" placeholder="보완할 내용" aria-label="보완할 내용" required>
-      <button class="btn btn-primary btn-s" type="submit">보내기</button>
-    </form>
-  </details>
-  {% endif %}
-  {% if active and (can_edit or can_accept) %}
+  {# 의뢰에서는 담당자 지정·접수만 (12/15). 이후 기록은 담당자가 디자인 작업에서 #}
+  {% if active and can_edit %}
   <details class="inline-edit">
     <summary class="btn btn-weak">중지</summary>
     <form class="menu-pop row gap-8" method="post" action="/sales/requests/{{ req.id }}/stop" hx-confirm="의뢰를 중지할까요? 디자인 이력과 품목코드는 남아요." style="padding:var(--sp-12)">
@@ -69,7 +58,7 @@
 {% if unacked %}
 <div class="notice notice-warn between" role="alert" style="margin:0 0 var(--sp-16)">
   <span>디자인부가 아직 확인하지 않은 사양 변경이 {{ unacked }}건 있어요. 제품별 "변경 보기"에서 바뀐 칸을 확인해 주세요.</span>
-  {% if can_accept %}<form method="post" action="/sales/requests/{{ req.id }}/ack"><button class="btn btn-primary btn-s" type="submit">변경 확인</button></form>{% endif %}
+  <span class="text-sub">접수하면 확인한 것으로 봐요.</span>
 </div>
 {% endif %}
 

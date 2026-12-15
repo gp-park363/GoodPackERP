@@ -90,7 +90,7 @@ def test_spec_revision_on_spec_change_only(demo: Session) -> None:
 
 def test_request_from_quote_and_one_active_per_item(demo: Session) -> None:
     q = _new_quote(demo)
-    req = rq.create_from_quote(demo, q, [_line_of(q, BOX)], {"title": "세트 박스"})
+    req = rq.create_from_quote(demo, q, [_line_of(q, BOX)], {"title": "세트 박스", **_due()})
     assert req.quote_id == q.id and req.code.startswith("DR-")
     (ri,) = req.items
     assert ri.item.code == BOX and ri.est_qty == "1,000, 3,000" and ri.quote_line_id
@@ -110,8 +110,8 @@ def test_request_from_quote_and_one_active_per_item(demo: Session) -> None:
         rq.link_quote_lines(demo, req, [_line_of(q, INSERT)])
 
     rq.stop(demo, req)
-    other = rq.create_from_quote(demo, q, [_line_of(q, BOX)])  # 중지하면 다시 의뢰할 수 있다
-    assert other.status == "draft"
+    other = rq.create_from_quote(demo, q, [_line_of(q, BOX)], _due())  # 중지하면 다시 의뢰
+    assert other.status == "submitted"  # 견적에서 의뢰하면 바로 접수 대기 (12/15)
 
 
 def test_request_from_products(demo: Session) -> None:
@@ -235,7 +235,6 @@ def test_request_screens(sales: TestClient, db: Session) -> None:
     box = _item(db, BOX)
     assert "사양 차수" in ok(sales, f"/masterdata/items/{box.id}")
     ok(sales, f"/masterdata/items/{box.id}?tab=spec")
-    rq.submit(db, req)
     rq.accept(db, req)
     design = rq.start_design(db, req, req.items[0])
     page = ok(sales, f"/sales/designs/{design.id}")
@@ -257,7 +256,7 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     ]
     (lay,) = svc.compose_quote(demo, q, rows)
     assert lay.request_id is None
-    req = rq.create_from_quote(demo, q, [box_ln, ins_ln], {"title": "세트"})
+    req = rq.create_from_quote(demo, q, [box_ln, ins_ln], {"title": "세트", **_due()})
     assert lay.request_id == req.id
     # 의뢰 뒤에 합판을 다시 묶어도 새 합판이 의뢰에 붙는다
     rows[1] = svc.ComposeRow(ins_ln, 3, group="A")
@@ -289,7 +288,7 @@ def test_solo_line_gets_single_layout_on_request(demo: Session) -> None:
     ins = next(x for x in q.lines if x.id == ins_ln)
     assert box.layout is not None and ins.layout is None  # 박스는 기준 합판, 속지는 단독
     before = (ins.layout_id, ins.up, ins.sheet_price)
-    req = rq.create_from_quote(demo, q, [box_ln, ins_ln])
+    req = rq.create_from_quote(demo, q, [box_ln, ins_ln], _due())
     lays = die.summary_for_request(demo, req)["layouts"]
     assert box.layout in lays and box.layout.request_id != req.id  # 기준 합판은 보이기만
     (solo,) = [lay for lay in lays if lay.quote_id == q.id]
@@ -317,9 +316,9 @@ def test_one_active_request_per_quote(
     """견적 하나에 진행 중 디자인 의뢰는 하나 (12/15). 더할 제품은 그 의뢰에 연결.
     의뢰 화면의 합판 요청은 조회만."""
     q = _new_quote(demo)
-    req = rq.create_from_quote(demo, q, [_line_of(q, BOX)])
+    req = rq.create_from_quote(demo, q, [_line_of(q, BOX)], _due())
     with pytest.raises(BusinessError, match="진행 중인 디자인 의뢰"):
-        rq.create_from_quote(demo, q, [_line_of(q, INSERT)])
+        rq.create_from_quote(demo, q, [_line_of(q, INSERT)], _due())
     page = ok(client, f"/sales/quotes/{q.id}?step=4")
     assert f"/sales/requests/{req.id}/link" in page and f"{req.code}에 더하기" in page
     assert f"/sales/requests/from-quote/{q.id}" not in page
@@ -333,4 +332,4 @@ def test_one_active_request_per_quote(
     # 중지하면 새로 의뢰할 수 있다
     rq.stop(demo, req)
     demo.flush()
-    assert rq.create_from_quote(demo, q, [_line_of(q, BOX)]).id != req.id
+    assert rq.create_from_quote(demo, q, [_line_of(q, BOX)], _due()).id != req.id
