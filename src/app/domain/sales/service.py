@@ -23,7 +23,7 @@ from app.calc import job as job_calc
 from app.calc import layout as layout_calc
 from app.calc import loss as loss_calc
 from app.calc import quote as quote_calc
-from app.core import audit, clock, notify, numbering, setting
+from app.core import activity, audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
@@ -45,7 +45,6 @@ from app.domain.sales import rules
 from app.domain.sales.models import (
     CipData,
     Design,
-    DesignLog,
     DesignProof,
     DesignRequest,
     DesignRequestItem,
@@ -1178,21 +1177,13 @@ def add_design_log(
     *,
     kind: str = "note",
     file: FileObject | None = None,
-) -> DesignLog:
-    """진행 현황 로그 한 줄 (12/15, 발송 기록 대신). 누가·언제는 저절로 남는다."""
-    content = (content or "").strip()
-    if not content and file is None:
-        raise BusinessError("진행 내용을 넣어 주세요.")
+) -> activity.ActivityLog:
+    """디자인 진행 현황 한 줄 (공통 진행 기록). 확정·중지 뒤에는 메모를 더하지 않는다."""
     if kind == "note" and d.status in ("fixed", "stopped"):
         raise BusinessError(
             "확정·중지된 디자인에는 기록을 더할 수 없어요.", "새 버전에서 기록해 주세요."
         )
-    log = DesignLog(
-        design_id=d.id, kind=kind, content=content or "파일", file_id=file.id if file else None
-    )
-    d.logs.insert(0, log)
-    db.flush()
-    return log
+    return activity.add(db, d, content, kind=kind, file=file)
 
 
 def confirm_design(

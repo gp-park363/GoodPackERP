@@ -120,4 +120,7 @@
   </table>
 </section>
 {% endfor %}
+
+{% from "_activity.html" import activity_card with context %}
+{{ activity_card(sh) }}
 {% endblock %}

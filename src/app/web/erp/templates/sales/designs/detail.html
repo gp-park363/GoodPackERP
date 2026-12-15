@@ -48,6 +48,7 @@
 <div id="design-body">
 {% block design_body %}
 {% from "masters/_macros.html" import field_input, errors_notice %}
+{% from "_activity.html" import activity_card with context %}
 <section class="card" id="confirm">
   <div class="between">
     <h2 class="card-title">고객 컨펌</h2>
@@ -72,41 +73,15 @@
   {% endif %}
 </section>
 
-<section class="card" id="progress">
-  <h2 class="card-title">진행 현황 <span class="chip chip-grey">{{ d.logs | length }}</span></h2>
-  <p class="text-sub">시안 발송·고객 요청·내부 작업을 한 줄씩 남겨요. 작업 시작·컨펌·확정 같은 상태 변경은 저절로 남아요.</p>
+{% call activity_card(d, can_write=can_log and d.status not in ("fixed", "stopped"), title="진행 현황",
+    hint="시안 발송·고객 요청·내부 작업을 한 줄씩 남겨요. 작업 시작·컨펌·확정 같은 상태 변경은 저절로 남아요.",
+    placeholder="예: 1차 시안 메일 발송 / 고객이 로고 크기 줄여 달라고 함", confirmed_file_id=d.confirmed_file_id) %}
   {% set last_rev = (d.proofs | map(attribute="spec_rev") | select | list | last) if d.proofs else none %}
   {% if last_rev and d.item.spec_rev > last_rev and d.status not in ("fixed", "stopped") %}
   <div class="notice notice-warn" role="alert">마지막 시안은 사양 {{ last_rev }}차 기준이에요. 지금 사양은 {{ d.item.spec_rev }}차예요.
     <a href="/masterdata/items/{{ d.item.id }}?tab=spec&from={{ last_rev }}&to={{ d.item.spec_rev }}">바뀐 칸 보기</a></div>
   {% endif %}
-  {% if can_log %}
-  <form class="form mt-16" method="post" action="/sales/designs/{{ d.id }}/log" enctype="multipart/form-data" hx-boost="false">
-    <div class="row gap-8" style="align-items:flex-start">
-      <textarea class="input" name="content" rows="2" placeholder="예: 1차 시안 메일 발송 / 고객이 로고 크기 줄여 달라고 함" aria-label="진행 내용" style="flex:1"></textarea>
-      <input class="input" type="file" name="file" aria-label="파일 (선택)" style="max-width:260px">
-      <button class="btn btn-primary" type="submit">기록</button>
-    </div>
-  </form>
-  {% endif %}
-  {% if d.logs %}
-  <table class="table mt-16">
-    <thead><tr><th style="white-space:nowrap">일시</th><th>작성자</th><th>내용</th><th>파일</th></tr></thead>
-    <tbody>
-    {% for lg in d.logs %}
-      <tr>
-        <td style="white-space:nowrap">{{ lg.created_at | dt }}</td>
-        <td style="white-space:nowrap">{{ users.get(lg.created_by, "") }}</td>
-        <td>{% if lg.kind == "confirm" %}<span class="chip chip-green">컨펌</span> {% elif lg.kind == "status" %}<span class="chip chip-grey">상태</span> {% endif %}{{ lg.content }}</td>
-        <td>{% if lg.file_id and files.get(lg.file_id) %}<a href="/sales/designs/{{ d.id }}/files/{{ lg.file_id }}" hx-boost="false">{{ files[lg.file_id].original_name }}</a>{% if lg.file_id == d.confirmed_file_id %} <span class="chip chip-green">컨펌본</span>{% endif %}{% endif %}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <div class="empty-state"><p class="empty-title">아직 기록이 없어요</p></div>
-  {% endif %}
-</section>
+{% endcall %}
 
 <section class="card">
   <h2 class="card-title">인쇄 사양 <span class="text-sub">디자인</span></h2>

@@ -94,7 +94,7 @@ def test_design_progress_log_and_confirm(
     assert "진행 현황" in page and "발송 기록" not in page and "컨펌 기록" in page
 
     r = client.post(
-        f"/sales/designs/{d.id}/log",
+        f"/activity/design/{d.id}",
         data={"content": "1차 시안 메일 발송"},
         files={"file": ("draft1.pdf", b"%PDF-1.4 test", "application/pdf")},
         follow_redirects=False,
@@ -103,7 +103,7 @@ def test_design_progress_log_and_confirm(
     db.refresh(d)
     note = d.logs[0]
     assert note.content == "1차 시안 메일 발송" and note.file_id and note.kind == "note"
-    assert client.post(f"/sales/designs/{d.id}/log", data={"content": " "}).status_code == 422
+    assert client.post(f"/activity/design/{d.id}", data={"content": " "}).status_code == 422
 
     # 고객 컨펌: 파일을 안 올리면 마지막 파일이 컨펌본
     assert client.post(f"/sales/designs/{d.id}/confirm", data={}).status_code == 422
@@ -120,6 +120,7 @@ def test_design_progress_log_and_confirm(
     page = ok(client, f"/sales/designs/{d.id}")
     assert "컨펌본" in page and "draft1.pdf" in page
     assert client.get(f"/sales/designs/{d.id}/files/{note.file_id}").status_code == 200
+    assert client.get(f"/activity/files/{note.id}").status_code == 200
 
     # 디자인 확정: 디자인비를 남기고, 품목 인쇄 사양도 디자인 버전 값으로 확정
     d.front_colors = (d.item.front_colors or 0) + 1

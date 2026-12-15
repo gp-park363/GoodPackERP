@@ -131,4 +131,7 @@
     </tbody>
   </table>
 </section>
+
+{% from "_activity.html" import activity_card with context %}
+{{ activity_card(job) }}
 {% endblock %}

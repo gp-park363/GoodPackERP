@@ -203,7 +203,6 @@ def _detail(
     open_ = d.status not in ("fixed", "stopped")
     editable = open_ and auth.can(perm.DESIGN_EDIT)
     file_ids = _file_ids(d)
-    user_ids = {lg.created_by for lg in d.logs if lg.created_by}
     return render(
         templates,
         request,
@@ -223,12 +222,9 @@ def _detail(
             "editable": editable,
             "fee_fields": FEE_FIELDS,
             "fee_editable": d.status != "stopped" and auth.can(perm.QUOTE_EDIT),
-            "can_log": editable,
+            "can_log": open_ and auth.can(perm.VIEW),  # 진행 기록은 볼 수 있으면 쓸 수 있다
             "can_customer_confirm": auth.can(perm.DESIGN_CONFIRM)
             and d.status in rules.DESIGN_ACTIONS["confirm"][0],
-            "users": {
-                u.id: u.name for u in db.scalars(select(AppUser).where(AppUser.id.in_(user_ids)))
-            },
             "can_edit": auth.can(perm.DESIGN_EDIT),
             "can_confirm": auth.can(perm.DESIGN_CONFIRM),
             "version_kinds": svc.DESIGN_VERSION_KINDS,
@@ -299,21 +295,6 @@ def _upload(db: Session, file: UploadFile | None) -> files.FileObject | None:
     if file is None or not file.filename:
         return None
     return files.store(db, file.file, file.filename, "design", file.content_type)
-
-
-@router.post("/{design_id}/log")
-def add_log(
-    design_id: int,
-    db: DB,
-    content: str = Form(""),
-    file: UploadFile | None = File(None),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """진행 현황 로그 (발송 기록 대신, 12/15). 파일은 선택."""
-    require_perm(auth, perm.DESIGN_EDIT)
-    d = _design(db, design_id)
-    svc.add_design_log(db, d, content, file=_upload(db, file))
-    return flash_redirect(f"/sales/designs/{design_id}", "design_log")
 
 
 @router.post("/{design_id}/confirm")

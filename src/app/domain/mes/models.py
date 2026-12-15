@@ -13,6 +13,7 @@ from decimal import Decimal
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Item, Partner
 
@@ -80,7 +81,7 @@ class LotUsage(IdMixin, Base):
 OS_STATUSES = ("draft", "sent", "accepted", "adjust", "rejected", "done", "cancelled")
 
 
-class OutsourceOrder(IdMixin, AuditMixin, VersionMixin, Base):
+class OutsourceOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     """외주 발주: 라우팅 외주 줄(작업지시)마다 하나 (15.1, 16.2). Split 전은 매, 후는 EA."""
 
     __tablename__ = "outsource_order"
@@ -142,3 +143,9 @@ class LotMove(IdMixin, AuditMixin, Base):
         foreign_keys=[from_partner_id], lazy="joined"
     )
     to_partner: Mapped[Partner | None] = relationship(foreign_keys=[to_partner_id], lazy="joined")
+
+
+# 상태가 바뀌면 진행 기록에 저절로 한 줄 (12/15)
+from app.domain.mes import rules as _rules  # noqa: E402
+
+track_status("outsource_order", _rules.OS_STATUS)

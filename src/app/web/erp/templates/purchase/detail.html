@@ -143,4 +143,7 @@
   </table>
 </section>
 {% endif %}
+
+{% from "_activity.html" import activity_card with context %}
+{{ activity_card(po) }}
 {% endblock %}

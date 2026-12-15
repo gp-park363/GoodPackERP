@@ -73,6 +73,7 @@ TABS = [
     ("jobs", "합판"),
     ("check", "확정 검증"),
     ("preorder", "선발주"),
+    ("activity", "진행 기록"),
     ("history", "변경 이력"),
 ]
 SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))

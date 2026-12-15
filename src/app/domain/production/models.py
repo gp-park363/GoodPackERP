@@ -22,6 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.models import (
     QTY,
@@ -40,7 +41,7 @@ JOB_STATUSES = ("created", "preparing", "ready", "running", "hold", "split", "cl
 JOB_ENDED = ("split", "closed", "cancelled")
 
 
-class Job(IdMixin, AuditMixin, VersionMixin, Base):
+class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     __tablename__ = "job"
     __table_args__ = (
         CheckConstraint(f"status IN {JOB_STATUSES}", name="status"),
@@ -223,3 +224,9 @@ class PrintPlan(IdMixin, AuditMixin, VersionMixin, Base):
 
     work_order: Mapped[WorkOrder] = relationship(lazy="joined")
     equipment: Mapped[Equipment] = relationship(lazy="joined")
+
+
+# 상태가 바뀌면 진행 기록에 저절로 한 줄 (12/15)
+from app.domain.production import rules as _rules  # noqa: E402
+
+track_status("job", _rules.JOB_STATUS)

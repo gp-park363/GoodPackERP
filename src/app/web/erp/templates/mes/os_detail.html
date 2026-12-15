@@ -84,4 +84,7 @@
   {% else %}<li class="text-sub">아직 없어요.</li>{% endfor %}
   </ul>
 </section>
+
+{% from "_activity.html" import activity_card with context %}
+{{ activity_card(os) }}
 {% endblock %}

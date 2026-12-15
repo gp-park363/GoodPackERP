@@ -1,6 +1,7 @@
 """FastAPI 앱 ①: 내부 ERP (사내망 전용)."""
 
 from app.web.erp.routers import (
+    activity,
     admin,
     change_costs,
     codes,
@@ -32,6 +33,7 @@ from app.web.shared.auth_routes import make_auth_router
 app = create_base_app("좋은상자 ERP", "erp")
 app.include_router(make_auth_router("erp", templates, "좋은상자 ERP"))
 app.include_router(home.router)
+app.include_router(activity.router)
 app.include_router(admin.router)
 # 품목·합판 구성은 /masterdata/{key} 공통 화면보다 먼저 등록한다 (경로 우선순위)
 app.include_router(items.router)

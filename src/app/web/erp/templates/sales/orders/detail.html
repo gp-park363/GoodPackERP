@@ -427,6 +427,10 @@
   {% endif %}
 </section>
 
+{% elif tab == "activity" %}
+{% from "_activity.html" import activity_card with context %}
+{{ activity_card(o, next="/sales/orders/" ~ o.id ~ "?tab=activity") }}
+
 {% elif tab == "history" %}
 <section class="card">
   {% if logs %}

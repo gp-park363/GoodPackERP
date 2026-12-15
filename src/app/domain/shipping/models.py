@@ -12,6 +12,7 @@ from decimal import Decimal
 from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Customer, Item, Partner
 from app.domain.material.models import StockLot
@@ -22,7 +23,7 @@ CHARGE_NAMES = ("개발비", "변경 비용", "운송비", "기타")
 CHARGE_DETAILS = ("디자인비", "목형비", "금형비", "판비", "샘플비")
 
 
-class Shipment(IdMixin, AuditMixin, VersionMixin, Base):
+class Shipment(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     """출하 (SH-날짜-일련, 미결 28). 확정 = 매출 확정, 거래명세서 발행."""
 
     __tablename__ = "shipment"
@@ -123,3 +124,7 @@ class ShipmentPick(IdMixin, Base):
     loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 스캔 적재
 
     lot: Mapped[StockLot] = relationship(lazy="joined")
+
+
+# 상태가 바뀌면 진행 기록에 저절로 한 줄 (12/15)
+track_status("shipment", {"draft": "출하 지시", "confirmed": "출하 확정", "cancelled": "취소"})

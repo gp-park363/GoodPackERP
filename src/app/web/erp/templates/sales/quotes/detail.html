@@ -378,4 +378,7 @@
 {% endif %}
 {% endblock %}
 </div>
+
+{% from "_activity.html" import activity_card with context %}
+{{ activity_card(q) }}
 {% endblock %}

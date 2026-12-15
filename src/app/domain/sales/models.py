@@ -25,6 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.models import (
     MONEY,
@@ -39,7 +40,7 @@ from app.domain.masterdata.models import (
 # ---------------------------------------------------------------- 견적 (13장)
 
 
-class Quote(IdMixin, AuditMixin, VersionMixin, Base):
+class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     __tablename__ = "quote"
     __table_args__ = (CheckConstraint("status IN ('draft','sent','won','lost')", name="status"),)
 
@@ -143,7 +144,7 @@ class QuoteTier(IdMixin, AuditMixin, Base):
 # ---------------------------------------------------------------- 디자인 PP01 (10.2)
 
 
-class Design(IdMixin, AuditMixin, VersionMixin, Base):
+class Design(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     """디자인 버전. 품목 × 버전 하나가 한 행 (`F001050002300-D01-02`, 변경 검토 2.7).
 
     앞 2자리 = 업체 공급 데이터(업체가 새 데이터를 주면 +1, 뒤는 00부터),
@@ -206,9 +207,6 @@ class Design(IdMixin, AuditMixin, VersionMixin, Base):
     proofs: Mapped[list[DesignProof]] = relationship(
         cascade="all, delete-orphan", order_by="DesignProof.round", lazy="selectin"
     )
-    logs: Mapped[list[DesignLog]] = relationship(
-        cascade="all, delete-orphan", order_by="DesignLog.id.desc()", lazy="selectin"
-    )
 
     @property
     def ver_label(self) -> str:
@@ -252,24 +250,10 @@ class DesignProof(IdMixin, AuditMixin, Base):
     spec_rev: Mapped[int | None] = mapped_column(Integer)  # 시안 기준 사양 차수 (v1.4 3.2)
 
 
-class DesignLog(IdMixin, AuditMixin, Base):
-    """디자인 작업 진행 현황 로그 (12/15): 발송 기록 대신 한 줄씩. 누가·언제는 created_by·at.
-
-    kind: note(직접 쓴 기록) · status(작업 시작·컨펌·확정·중지 등 저절로) · confirm(고객 컨펌)."""
-
-    __tablename__ = "design_log"
-    __table_args__ = (CheckConstraint("kind IN ('note','status','confirm')", name="kind"),)
-
-    design_id: Mapped[int] = mapped_column(ForeignKey("design.id"), index=True)
-    kind: Mapped[str] = mapped_column(Text, default="note")
-    content: Mapped[str] = mapped_column(Text)
-    file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
-
-
 # ---------------------------------------------------------------- 디자인 의뢰 (v1.4 3.8)
 
 
-class DesignRequest(IdMixin, AuditMixin, VersionMixin, Base):
+class DesignRequest(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     """디자인 의뢰: 업체 1곳 + 제품 여러 개. 견적에서 요청하면 그 견적 1건에만 연결한다."""
 
     __tablename__ = "design_request"
@@ -345,7 +329,7 @@ class DesignRequestItem(IdMixin, AuditMixin, Base):
 # ---------------------------------------------------------------- 수주 (7·13.3)
 
 
-class SalesOrder(IdMixin, AuditMixin, VersionMixin, Base):
+class SalesOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     """수주. 확정 = 1차 확정 (변경 검토 3.1): Job은 라인별 생산 확정(스케줄잡)에서 생긴다."""
 
     __tablename__ = "sales_order"
@@ -517,3 +501,11 @@ __all__ = [
     "SalesOrderLine",
     "SheetChange",
 ]
+
+
+# 상태가 바뀌면 진행 기록에 저절로 한 줄 (12/15)
+from app.domain.sales import rules as _rules  # noqa: E402
+
+track_status("quote", _rules.QUOTE_STATUS)
+track_status("design_request", _rules.REQUEST_STATUS)
+track_status("sales_order", _rules.ORDER_STATUS)

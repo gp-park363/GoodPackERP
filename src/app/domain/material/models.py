@@ -24,6 +24,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Item, Location, Partner
 
@@ -42,7 +43,7 @@ LINE_STATUSES = (
 )
 
 
-class PurchaseOrder(IdMixin, AuditMixin, VersionMixin, Base):
+class PurchaseOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     __tablename__ = "purchase_order"
     __table_args__ = (CheckConstraint(f"status IN {PO_STATUSES}", name="status"),)
 
@@ -234,3 +235,9 @@ class Requirement(IdMixin, AuditMixin, Base):
     loss_on: Mapped[date | None] = mapped_column(Date)  # 손실 처리일 (그달 손실)
 
     item: Mapped[Item] = relationship(lazy="joined")
+
+
+# 상태가 바뀌면 진행 기록에 저절로 한 줄 (12/15)
+from app.domain.material import rules as _rules  # noqa: E402
+
+track_status("purchase_order", _rules.PO_STATUS)

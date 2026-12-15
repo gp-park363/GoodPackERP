@@ -83,6 +83,7 @@ FLASH_MESSAGES = {
     "start": "작업을 시작했어요",
     "proof_sent": "시안을 발송했어요",
     "design_log": "진행 현황을 기록했어요",
+    "activity_log": "진행 기록을 남겼어요",
     "revision": "수정 요청을 기록했어요",
     "design_confirmed": "컨펌을 기록했어요",
     "stock_moved": "재고를 옮겼어요",
