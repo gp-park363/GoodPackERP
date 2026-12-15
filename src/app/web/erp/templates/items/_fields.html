@@ -17,7 +17,7 @@
   {% if title %}
   <div class="form-group-head">
     <h3 class="form-group-title">{{ title }}</h3>
-    {% if group_notes and group_notes.get(title) %}<span class="text-sub">{{ group_notes[title] }}</span>{% endif %}
+    {% if group_notes and group_notes.get(title) %}<span class="text-sub" title="{{ group_notes[title] }}">{{ group_notes[title] }}</span>{% endif %}
     {% if item is defined and item %}
       {% set confirmed = item.blank_confirmed_at if title == "칼사이즈" else item.print_confirmed_at if title == "인쇄 정보" else none %}
       {% set dept_href = "/design/blanks/" ~ item.id if title == "칼사이즈" else "/design/print/" ~ item.id %}

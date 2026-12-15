@@ -308,16 +308,25 @@ a.step:hover { background: var(--grey-200); }
 .theme-dark .step.is-current .step-no { background: #0F172A; color: var(--blue-600); }
 .step-count { font-family: var(--font-mono, inherit); font-size: 12px; font-weight: 500; opacity: .8; }
 
-/* 항목 | 입력칸 | 설명 한 줄 폼 (12/15, 완제품·구성품 등록) */
+/* 항목 | 입력칸 | 설명 한 줄 폼 (12/15, 완제품·구성품 등록).
+   화면이 길어지지 않게: 설명은 한 줄(넘치면 … , 마우스를 올리면 전체), 여러 개 고르기는 설명 칸까지 넓게, 간격은 좁게 */
+.form-rows { --control-h: 36px; }
 .form-rows .form-grid { display: flex; flex-direction: column; gap: 0; }
-.form-rows .field { display: grid; grid-template-columns: 180px minmax(240px, 420px) minmax(0, 1fr); column-gap: var(--sp-24); row-gap: var(--sp-4, 4px); align-items: center; padding: var(--sp-8) 0; border-bottom: 1px solid var(--grey-100); }
+.form-rows .field { display: grid; grid-template-columns: 160px minmax(220px, 400px) minmax(0, 1fr); column-gap: var(--sp-16); row-gap: 2px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--grey-100); }
 .form-rows .field > .field-label { grid-column: 1; }
 .form-rows .field > :not(.field-label):not(.field-help):not(.field-error) { grid-column: 2; min-width: 0; }
-.form-rows .field > .field-help { grid-column: 3; }
+.form-rows .field > .field-help { grid-column: 3; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .form-rows .field > .field-error { grid-column: 2 / 4; }
 .form-rows .field .input { width: 100%; }
-.form-rows .field-wide > textarea { grid-column: 2 / 4; }
+.form-rows .field-wide > :not(.field-label):not(.field-help):not(.field-error) { grid-column: 2 / 4; }
+.form-rows .field-wide > .field-help { grid-column: 2 / 4; }
+.form-rows .multi-pick { display: flex; flex-wrap: wrap; column-gap: var(--sp-16); row-gap: 2px; }
+.form-rows .form-group + .form-group { margin-top: var(--sp-16); padding-top: var(--sp-16); }
+.form-rows .form-group-head { margin-bottom: var(--sp-4, 4px); flex-wrap: nowrap; min-width: 0; }
+.form-rows .form-group-head .text-sub { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.form-rows textarea.input { height: auto; min-height: 60px; }
 @media (max-width: 900px) {
   .form-rows .field { grid-template-columns: 1fr; }
   .form-rows .field > * { grid-column: 1 !important; }
+  .form-rows .field > .field-help { white-space: normal; }
 }
