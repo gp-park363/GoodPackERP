@@ -60,6 +60,9 @@ def test_write_note_on_documents(
     assert r.status_code == 303 and r.headers["location"].endswith("msg=activity_log#activity")
     page = ok(client, f"/sales/quotes/{q.id}")
     assert 'id="activity"' in page and "고객이 단가 다시 물어봄" in page and "memo.txt" in page
+    # 기록 폼은 htmx로 보낸다: 일반 폼 전송은 CSRF 헤더가 없어 '요청이 만료됐어요'가 된다
+    form = page.split(f'action="/activity/quote/{q.id}"')[1].split(">")[0]
+    assert 'hx-boost="false"' not in form
     log = q.logs[0]
     assert log.author is not None and log.author.name in page
     assert client.get(f"/activity/files/{log.id}").status_code == 200

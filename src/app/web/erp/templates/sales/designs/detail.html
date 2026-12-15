@@ -62,7 +62,7 @@
     <div><dt>컨펌본</dt><dd>{% if d.confirmed_file_id and files.get(d.confirmed_file_id) %}<a href="/sales/designs/{{ d.id }}/files/{{ d.confirmed_file_id }}" hx-boost="false">{{ files[d.confirmed_file_id].original_name }}</a>{% else %}<span class="text-sub">파일 없음</span>{% endif %}</dd></div>
   </dl>
   {% elif can_customer_confirm %}
-  <form class="form mt-16" method="post" action="/sales/designs/{{ d.id }}/confirm" enctype="multipart/form-data" hx-boost="false">
+  <form class="form mt-16" method="post" action="/sales/designs/{{ d.id }}/confirm" enctype="multipart/form-data">
     <div class="form-grid">
       <div class="field"><label class="field-label" for="cf-by">컨펌한 고객 담당자 <span class="req">*</span></label><input id="cf-by" class="input" name="confirmed_by_name" required></div>
       <div class="field"><label class="field-label" for="cf-file">컨펌본 파일</label><input id="cf-file" class="input" type="file" name="file"><p class="field-help">비우면 진행 현황에 마지막으로 올린 파일</p></div>
