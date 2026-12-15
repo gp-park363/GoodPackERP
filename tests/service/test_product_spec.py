@@ -184,8 +184,8 @@ def test_generate_routing_from_spec(demo: Session) -> None:
         },
     )
     lines = md.generate_routing(demo, box, replace=True)
-    first = next(ln for ln in lines if ln.process_code == "OP01")
-    assert lines[0].process_code == "OP00"  # 원단만도 소부부터 (12/15)
+    first = lines[0]
+    assert first.process_code == "OP01"  # 원단만은 인쇄부터 (12/15)
     assert first.is_outsourced and first.partner_id is None
     assert "라우팅 외주처" in (box.missing_fields or "")
     assert box.resin_plate_supply == "company"
@@ -292,10 +292,10 @@ def test_default_routing_on_save(demo: Session) -> None:
         ]
 
     printed = {"print_method": "offset", "front_colors": 4}
-    # 원지만·원단만: 소부·인쇄·톰슨·탈지·접착 (포장은 끝)
+    # 원지만: 소부·인쇄·톰슨·탈지·접착, 원단만은 인쇄부터 (포장은 끝)
     base = ["OP00", "OP01", "OP05", "OP06", "OP07", "OP08"]
     assert make("원지만", paper_item_id=paper, **printed) == base
-    assert make("원단만", board_item_id=board, **printed) == base
+    assert make("원단만", board_item_id=board, **printed) == base[1:]  # 원단은 인쇄부터
     # 원지+원단: 합지 포함
     assert make("합지", paper_item_id=paper, board_item_id=board, **printed) == [
         "OP00", "OP01", "OP04", "OP05", "OP06", "OP07", "OP08",
