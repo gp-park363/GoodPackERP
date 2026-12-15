@@ -286,11 +286,15 @@ def create_item(
     *,
     allow_duplicate: bool = False,
     code: str | None = None,
+    quote_code: str | None = None,
+    source: Item | None = None,
 ) -> Item:
     """품목 등록. code를 주면 그 코드로 등록한다 (프로젝트팀이 미리 채번한 이관 데이터, J26).
     이때 코드가 형식·고객·구조와 맞는지 확인하고, 다음 자동 일련이 겹치지 않게 올려 둔다."""
     if category not in rules.CATEGORIES:
         raise BusinessError(f"알 수 없는 품목 분류예요: {category}")
+    if quote_code and category not in rules.SPEC_CATEGORIES:
+        raise BusinessError("견적에서는 완제품·구성품만 새로 만들 수 있어요.")
     values = _clean(values)
     values.setdefault("base_unit", rules.DEFAULT_UNIT[category])
     if values.get("base_unit") is None:
@@ -305,6 +309,8 @@ def create_item(
         values["procurement"] = "make"
     _apply_materials(db, category, values)
     _check_product_spec(db, category, values, values)
+    if quote_code:
+        return _create_quote_item(db, category, values, quote_code, source)
 
     ctx = _code_context(db, category, values)
     fmt = numbering.get_format(db, f"item.{category}")
@@ -337,6 +343,44 @@ def create_item(
     audit.record(db, "create", "item", item.id, after=snapshot(item), summary=code)
     record_spec(db, item, None, "등록")
     ensure_default_routing(db, item)
+    return item
+
+
+def quote_item_code(db: Session, quote_code: str) -> str:
+    """견적품 임시 코드: 견적번호-n (12/15). 정식 코드는 수주 1차 확정 때."""
+    used = db.scalars(select(Item.code).where(Item.code.like(f"{quote_code}-%"))).all()
+    nums = [int(c.rsplit("-", 1)[1]) for c in used if c.rsplit("-", 1)[1].isdigit()]
+    return f"{quote_code}-{max(nums, default=0) + 1}"
+
+
+def _create_quote_item(
+    db: Session, category: str, values: dict[str, Any], quote_code: str, source: Item | None
+) -> Item:
+    """견적품 (변경 검토 3.9): 코드 없이 견적한다. 구매 품목은 미리 등록한 품목으로 (R5).
+    기존 제품 사양 변경이면 source = 원래 품목 (수주 1차 확정 때 그 품목의 리비전이 된다)."""
+    if values.get("procurement") == "buy":
+        raise BusinessError(
+            "구매 품목은 견적에서 새로 만들지 않아요.",
+            "품목으로 먼저 등록한 뒤 견적에 넣어 주세요.",
+        )
+    item = Item(
+        code=quote_item_code(db, quote_code),
+        category=category,
+        serial=None,
+        revision=0,
+        revision_of_id=source.id if source else None,
+        status="quote",
+        **values,
+    )
+    db.add(item)
+    db.flush()
+    refresh_completeness(db, item)
+    audit.record(db, "create", "item", item.id, after=snapshot(item), summary=f"견적품 {item.code}")
+    record_spec(db, item, None, f"견적품 ({source.code} 사양 변경)" if source else "견적품")
+    if source is not None:
+        copy_structure(db, source, item)
+    else:
+        ensure_default_routing(db, item)
     return item
 
 

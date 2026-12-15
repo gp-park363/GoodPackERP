@@ -673,6 +673,18 @@ def quote_warnings(db: Session, q: Quote) -> list[str]:
     return out
 
 
+def quote_items(q: Quote) -> list[Item]:
+    """이 견적의 견적품 (임시 코드, 12/15 3.9)."""
+    return [ln.item for ln in q.lines if ln.item.status == "quote"]
+
+
+def _set_quote_items_active(db: Session, q: Quote, active: bool) -> None:
+    for it in quote_items(q):
+        if it.is_active != active:
+            it.is_active = active
+            audit.record(db, "activate" if active else "deactivate", "item", it.id, summary=it.code)
+
+
 def transition_quote(db: Session, q: Quote, action: str, reason: str | None = None) -> None:
     match action:
         case "send":
@@ -686,9 +698,12 @@ def transition_quote(db: Session, q: Quote, action: str, reason: str | None = No
             if q.status not in ("draft", "sent"):
                 raise BusinessError("작성·제출 상태 견적만 실주로 바꿀 수 있어요.")
             q.status, q.lost_reason = "lost", reason
+            _set_quote_items_active(db, q, False)  # 견적품은 사용 안 함 (3.9 R6, 지우지 않음)
         case "reopen":
             if q.status not in ("sent", "lost"):
                 raise BusinessError("제출·실주 상태 견적만 다시 작성할 수 있어요.")
+            if q.status == "lost":
+                _set_quote_items_active(db, q, True)
             q.status = "draft"
         case _:
             raise NotFoundError("없는 동작이에요.")

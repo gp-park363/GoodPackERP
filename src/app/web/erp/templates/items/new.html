@@ -1,8 +1,8 @@
 {% extends "layout.html" %}
 {% block page_tabs %}
 <nav class="tabs" aria-label="분류">
-  {% for c, label in categories.items() %}
-  <a class="tab{% if c == category %} is-active{% endif %}" href="/masterdata/items/new?category={{ c }}"{% if c == category %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% for c, label in categories.items() if not quote or c in ("F", "I") %}
+  <a class="tab{% if c == category %} is-active{% endif %}" href="/masterdata/items/new?category={{ c }}{% if quote %}&amp;quote={{ quote.id }}{% endif %}"{% if c == category %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>
 {% endblock %}
@@ -11,23 +11,32 @@
 {% block form %}
   {% from "masters/_macros.html" import field_input, errors_notice %}
   {# 품목 복사 (12/15): 고른 품목의 칸을 채워 시작한다. 코드는 등록할 때 새로 만든다 #}
+  {% if quote %}
+  <div class="notice" style="margin-bottom:var(--sp-16)">견적 <strong>{{ quote.code }}</strong> ({{ quote.customer.name }})에 넣을 견적품이에요. 코드는 임시({{ quote.code }}-n)로 두고, 수주 1차 확정 때 정식 코드가 붙어요. 구매 품목은 품목으로 먼저 등록한 뒤 견적에 넣어 주세요.</div>
+  {% endif %}
   <form class="row gap-8 copy-pick" method="get" action="/masterdata/items/new" data-no-guard>
     <input type="hidden" name="category" value="{{ category }}">
+    {% if quote %}<input type="hidden" name="quote" value="{{ quote.id }}">{% endif %}
     <input class="input" name="copy" list="copy-choices" placeholder="복사할 품목 코드·이름" aria-label="복사할 품목" style="flex:1;max-width:420px">
     <datalist id="copy-choices">{% for code, name in copy_choices %}<option value="{{ code }} {{ name }}">{% endfor %}</datalist>
     <button class="btn btn-secondary" type="submit">복사해서 시작</button>
   </form>
   {% if source %}
+  {% if quote %}
+  <div class="notice mt-16"><strong>{{ source.code }} {{ source.name }}</strong>의 사양 변경 견적이에요. 바꿀 칸을 고치고 넣으세요. 수주 1차 확정 때 이 품목의 리비전이 돼요 (바꾼 게 없으면 이 품목 그대로).</div>
+  {% else %}
   <div class="notice mt-16"><strong>{{ source.code }} {{ source.name }}</strong>을(를) 복사했어요. 바꿀 칸을 고치고 등록하세요. 코드는 새로 만들어요.{% if source.category in ("F", "I") %} 구성품·공정도 같이 복사해요. 디자인·목형·합판은 복사하지 않아요.{% endif %}</div>
+  {% endif %}
   {% endif %}
   <form class="form mt-16" method="post" action="/masterdata/items/new">
     <input type="hidden" name="category" value="{{ category }}">
     {% if values.copy_from %}<input type="hidden" name="copy_from" value="{{ values.copy_from }}">{% endif %}
+    {% if quote %}<input type="hidden" name="quote_id" value="{{ quote.id }}">{% endif %}
     <p class="text-sub">* 칸은 코드를 만드는 데 필요해요. 나머지 필수 칸이 비어 있어도 등록되고 '미완'으로 표시돼요.</p>
     {{ errors_notice(errors) }}
     {% include "items/_duplicates.html" %}
     {% with readonly=false, labels={} %}{% include "items/_fields.html" %}{% endwith %}
-    <div><button class="btn btn-primary" type="submit">등록</button></div>
+    <div><button class="btn btn-primary" type="submit">{{ "견적에 넣기" if quote else "등록" }}</button></div>
   </form>
 {% endblock %}
 </section>

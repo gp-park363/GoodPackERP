@@ -295,7 +295,7 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     __tablename__ = "item"
     __table_args__ = (
         CheckConstraint("category IN ('P','S','R','A','I','F')", name="category"),
-        CheckConstraint("status IN ('draft','confirmed')", name="status"),
+        CheckConstraint("status IN ('quote','draft','confirmed')", name="status"),
         CheckConstraint(
             "procurement IS NULL OR procurement IN ('buy','make','mixed')", name="procurement"
         ),
@@ -612,6 +612,11 @@ class Layout(IdMixin, AuditMixin, VersionMixin, Base):
         ForeignKey("design_request.id", use_alter=True, name="fk_layout_request_id_design_request"),
         index=True,
     )
+    # 견적에서 만든 합판 (12/15, 3.9 R2): 코드는 임시, 목형실이 확정할 때 정식 코드가 붙는다
+    quote_id: Mapped[int | None] = mapped_column(
+        ForeignKey("quote.id", use_alter=True, name="fk_layout_quote_id_quote")
+    )
+    code_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 목형 발주
     locked_reason: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -631,6 +636,8 @@ class LayoutLine(IdMixin, AuditMixin, Base):
     seq: Mapped[int] = mapped_column(Integer, default=10)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
     up: Mapped[int] = mapped_column(Integer)  # 조 (한 판에 앉힌 개수)
+    # 부속품 표시 (12/15, 견적 합판): 배부 0, 몫은 본체로. 구성품(같은 판)이 아니어도
+    is_accessory: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     piece_area: Mapped[Decimal | None] = mapped_column(AREA)  # 칼사이즈 면적 (사용률 참고)
     occupied_area: Mapped[Decimal | None] = mapped_column(AREA)  # 조 × 칼사이즈 면적
     # 배부 비율: 조 수 기준, 같은 판 부속품은 0 (변경 검토 2.6)

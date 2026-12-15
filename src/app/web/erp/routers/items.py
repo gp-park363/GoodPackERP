@@ -25,6 +25,7 @@ from app.domain.masterdata.models import (
 )
 from app.domain.sales import design_dept as dept
 from app.domain.sales import service as sales_svc
+from app.domain.sales.models import Quote
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
 from app.web.erp.masters.specs import (
     COMPONENTS,
@@ -96,6 +97,8 @@ def list_items(
         )
     if status in rules.ITEM_STATUS:
         stmt = stmt.where(Item.status == status)
+    else:
+        stmt = stmt.where(Item.status != "quote")  # 견적품은 상태에서 골라야 보인다 (3.9)
     if incomplete:
         stmt = stmt.where(Item.is_incomplete.is_(True))
     if not inactive:
@@ -145,6 +148,8 @@ def _new_page(
     copy_id = (values or {}).get("copy_from")
     if source is None and copy_id and str(copy_id).isdigit():
         source = db.get(Item, int(copy_id))
+    quote_id = str((values or {}).get("quote_id") or "")
+    quote = db.get(Quote, int(quote_id)) if quote_id.isdigit() else None
     return render(
         templates,
         request,
@@ -161,6 +166,7 @@ def _new_page(
             "duplicates": duplicates or [],
             "options": field_options(db, fields),
             "source": source,
+            "quote": quote,
             "copy_choices": db.execute(
                 select(Item.code, Item.name)
                 .where(Item.category == category, Item.is_active.is_(True))
@@ -178,11 +184,13 @@ def new_item(
     db: DB,
     category: str = "F",
     copy: str | None = None,
+    quote: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.ITEM_EDIT)
     if category not in rules.CATEGORIES:
         category = "F"
+    q = _draft_quote(db, quote) if quote else None
     if copy:
         # 품목 복사 (12/15): 고른 품목의 칸을 채운 등록 화면. 코드는 저장할 때 새로 만든다
         source = db.scalar(select(Item).where(Item.code == copy.split()[0].strip()))
@@ -194,8 +202,35 @@ def new_item(
             f.name: display_value(db, f, getattr(source, f.name, None)) for f in fields
         }
         values["copy_from"] = source.id
+        if q is not None:
+            values["quote_id"] = q.id
         return _new_page(request, db, category, values, source=source)
+    if q is not None:
+        # 견적의 새 제품 (12/15, 3.9): 고객은 견적 고객으로
+        if category not in rules.SPEC_CATEGORIES:
+            category = "F"
+        cust = q.customer
+        return _new_page(
+            request,
+            db,
+            category,
+            {
+                "base_unit": rules.DEFAULT_UNIT[category] or "",
+                "customer_id": cust.code,
+                "procurement": "make" if category == "F" else "",
+                "quote_id": q.id,
+            },
+        )
     return _new_page(request, db, category)
+
+
+def _draft_quote(db: Session, quote_id: Any) -> Quote:
+    q = db.get(Quote, int(quote_id))
+    if q is None:
+        raise NotFoundError("견적을 찾을 수 없어요.")
+    if q.status != "draft":
+        raise BusinessError("작성 상태 견적에만 제품을 넣을 수 있어요.")
+    return q
 
 
 @router.post("/new")
@@ -210,14 +245,23 @@ def create_item(
     if category not in rules.CATEGORIES:
         raise BusinessError("품목 분류를 골라 주세요.")
     fields = _fields(category, editing=False)
+    copy_id = str(data.get("copy_from") or "")
+    source = db.get(Item, int(copy_id)) if copy_id.isdigit() else None
+    q = _draft_quote(db, data["quote_id"]) if str(data.get("quote_id") or "").isdigit() else None
     try:
         values = parse_row(db, None, data, fields, partial=False)
         code = values.pop("code", None)
+        if q is not None:
+            # 견적품: 임시 코드, 견적 줄로 바로 넣는다 (12/15, 3.9)
+            if values.get("customer_id") != q.customer_id:
+                raise BusinessError("견적 고객의 제품만 넣을 수 있어요.")
+            item = svc.create_item(db, category, values, quote_code=q.code, source=source)
+            sales_svc.add_quote_line(db, q, item.id)
+            return flash_redirect(f"/sales/quotes/{q.id}", "quote_item_added")
         item = svc.create_item(
             db, category, values, allow_duplicate=data.get("allow_duplicate") == "on", code=code
         )
-        copy_id = str(data.get("copy_from") or "")
-        if copy_id.isdigit() and (source := db.get(Item, int(copy_id))) is not None:
+        if source is not None:
             svc.copy_structure(db, source, item)
     except FieldErrors as e:
         return _new_page(request, db, category, data, e.errors, status_code=422)

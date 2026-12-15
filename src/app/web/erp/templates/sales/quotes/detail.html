@@ -155,7 +155,18 @@
 
 {% if editable %}
 <section class="card" style="background:var(--grey-50)">
-  <h2 class="card-title">품목 넣기</h2>
+  <div class="between">
+    <h2 class="card-title">품목 넣기</h2>
+    {# 견적품 (12/15, 3.9): 코드 없이 사양만으로 견적. 코드는 수주 1차 확정 때 #}
+    <a class="btn btn-weak" href="/masterdata/items/new?category=F&amp;quote={{ q.id }}">새 제품 (사양 입력)</a>
+  </div>
+  <form class="row gap-8 mt-16" method="get" action="/masterdata/items/new" data-no-guard>
+    <input type="hidden" name="quote" value="{{ q.id }}">
+    <input class="input" name="copy" list="spec-change-items" placeholder="사양을 바꿀 기존 제품 코드·이름" aria-label="사양 변경할 기존 제품" style="flex:1;max-width:420px" required>
+    <datalist id="spec-change-items">{% for code, name in customer_items %}<option value="{{ code }} {{ name }}">{% endfor %}</datalist>
+    <button class="btn btn-secondary" type="submit">기존 제품 사양 변경</button>
+  </form>
+  <p class="text-sub mt-8">새 제품·사양 변경은 견적품(임시 코드 {{ q.code }}-n)으로 만들어 견적해요. 정식 코드는 수주 1차 확정 때 붙어요. 그대로 재주문하는 제품은 아래에서 코드를 골라 넣어요.</p>
   <p class="text-sub">합판 구성·조·배부 비율·시트 단가·판 수는 기준정보에서 채워요. 세트(박스 + 속지 같은 판)는 배부 비율에 속지 몫이 들어가요.</p>
   <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}/lines" hx-target="#quote-body">
     {% if error_line is none %}{{ errors_notice(errors) }}{% endif %}

@@ -14,7 +14,7 @@ from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Customer, Layout
+from app.domain.masterdata.models import Customer, Item, Layout
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
 from app.domain.sales import review, rules
@@ -220,6 +220,17 @@ def _detail(
             "breakdown": breakdown,
             "tier_price": svc.tier_price,
             "editable": q.status == "draft" and auth.can(perm.QUOTE_EDIT),
+            # 기존 제품 사양 변경 후보 (12/15, 3.9): 이 고객의 정식 품목
+            "customer_items": db.execute(
+                select(Item.code, Item.name)
+                .where(
+                    Item.customer_id == q.customer_id,
+                    Item.category.in_(("F", "I")),
+                    Item.status != "quote",
+                    Item.is_active.is_(True),
+                )
+                .order_by(Item.code)
+            ).all(),
             "can_edit": auth.can(perm.QUOTE_EDIT),
             "can_order": auth.can("sales.order.edit") and q.status in ("draft", "sent"),
             "can_price": auth.can(DATA_PRICE),
