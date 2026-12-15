@@ -22,7 +22,7 @@
     <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·품목명·고객" aria-label="검색">
     <select class="input" name="status" aria-label="상태" style="min-width:0">
       <option value="">상태 전체</option>
-      {% for s, label in rules.ITEM_STATUS.items() %}<option value="{{ s }}"{% if status == s %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for s, label in rules.ITEM_STATUS.items() if s != "quote" %}<option value="{{ s }}"{% if status == s %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     <label class="check"><input type="checkbox" name="incomplete" value="true"{% if incomplete %} checked{% endif %}> 미완만</label>
     <label class="check"><input type="checkbox" name="inactive" value="true"{% if inactive %} checked{% endif %}> 사용 안 함 포함</label>
@@ -44,7 +44,7 @@
           <td>{% for t in item_tags(it) %}<span class="chip chip-grey">{{ t }}</span> {% endfor %}</td>
           <td>{{ it.base_unit }}</td>
           <td><div class="row gap-8">
-            {% if it.status == "confirmed" %}<span class="chip chip-green">확인</span>{% elif it.status == "quote" %}<span class="chip chip-orange">견적품</span>{% else %}<span class="chip chip-blue">작성</span>{% endif %}
+            {% if it.status == "confirmed" %}<span class="chip chip-green">확인</span>{% else %}<span class="chip chip-blue">작성</span>{% endif %}
             {% if it.is_incomplete %}<span class="chip chip-orange" title="{{ it.missing_fields or '' }}">미완</span>{% endif %}
             {% if not it.is_active %}<span class="chip chip-grey">사용 안 함</span>{% endif %}
           </div></td>

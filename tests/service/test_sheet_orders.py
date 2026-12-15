@@ -20,7 +20,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     assert '<h1 class="page-title">영업</h1>' in nav
     tabs = nav.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
-    assert labels == ["견적", "수주", "원지·원단 발주", "생산 확정", "변경 비용"]
+    assert labels == ["견적", "수주", "원지·원단 발주", "생산 확정", "변경 비용", "견적품"]
 
     page = ok(c, "/sales/sheet-orders?view=all")
     assert f'href="/sales/sheet-orders/{sheet.id}"' in page

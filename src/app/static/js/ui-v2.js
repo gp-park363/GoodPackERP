@@ -158,7 +158,7 @@
       const inFrame = a.closest("#gp-panel, #gp-modal");
       let opened = false;
       if (isNew(url) && !a.closest("#gp-modal")) opened = openModal(url.pathname + url.search);
-      else if (!inFrame && (isDetail(url) || isLinkedDetail(a, url))) opened = openPanel(url.pathname + url.search);
+      else if (!inFrame && (isDetail(url) || isLinkedDetail(a, url) || a.hasAttribute("data-ui-panel"))) opened = openPanel(url.pathname + url.search);
       if (opened) {
         e.preventDefault();
         e.stopPropagation();

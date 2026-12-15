@@ -18,6 +18,7 @@ from app.web.erp.routers import (
     orders,
     planning,
     purchase,
+    quote_items,
     quotes,
     release,
     requests,
@@ -42,6 +43,7 @@ app.include_router(warehouses.router)  # 창고 상세의 위치 (masters보다 
 app.include_router(layouts.router)
 app.include_router(masters.router)
 app.include_router(quotes.router)
+app.include_router(quote_items.router)  # 영업 › 견적품 (12/15)
 app.include_router(requests.router)
 app.include_router(designs.router)
 app.include_router(design_dept.router)

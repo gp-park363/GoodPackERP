@@ -95,10 +95,9 @@ def list_items(
                 Item.customer_id.in_(select(Customer.id).where(Customer.name.ilike(like))),
             )
         )
+    stmt = stmt.where(Item.status != "quote")  # 견적품은 영업 › 견적품에서 본다 (12/15)
     if status in rules.ITEM_STATUS:
         stmt = stmt.where(Item.status == status)
-    else:
-        stmt = stmt.where(Item.status != "quote")  # 견적품은 상태에서 골라야 보인다 (3.9)
     if incomplete:
         stmt = stmt.where(Item.is_incomplete.is_(True))
     if not inactive:

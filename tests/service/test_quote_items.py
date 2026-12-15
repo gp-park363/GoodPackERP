@@ -60,9 +60,13 @@ def test_new_product_quote_item(client: TestClient, db: Session) -> None:  # noq
     assert it.status == "quote" and it.code == f"{q.code}-1" and it.serial is None
     assert it.revision_of_id is None and md.routing_lines(db, it.id)  # 사양으로 기본 공정
     assert q.lines[-1].tiers  # 넣고 바로 계산
-    # 품목 목록에는 기본으로 안 보이고, 상태 '견적품'으로 고르면 보인다
+    # 기준정보 품목 목록에는 안 보이고, 영업 › 견적품에서 본다 (12/15)
     assert it.code not in ok(client, "/masterdata/items?category=F")
-    assert it.code in ok(client, "/masterdata/items?category=F&status=quote")
+    assert it.code not in ok(client, "/masterdata/items?category=F&status=quote")
+    page = ok(client, "/sales/quote-items")
+    assert it.code in page and it.name in page and q.code in page and "새 제품" in page
+    assert 'href="/sales/quote-items"' in page  # 영업 메뉴
+    assert it.code not in ok(client, "/sales/quote-items?q=없는이름")
     # 둘째 견적품은 -2
     it2 = _quote_item(client, db, q)
     assert it2.code == f"{q.code}-2"

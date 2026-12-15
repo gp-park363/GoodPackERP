@@ -75,6 +75,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("원지·원단 발주", "/sales/sheet-orders", perm="purchase.sheet.order"),
                     NavItem("생산 확정", "/sales/release"),
                     NavItem("변경 비용", "/sales/change-costs"),
+                    NavItem("견적품", "/sales/quote-items"),
                 ),
             ),
             # 디자인 (12/14): 디자인 = 디자인실, 목형 = 목형실, 출력 = 출력실 업무 (한 대메뉴)

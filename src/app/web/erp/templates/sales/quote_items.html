@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">견적에서 만든 제품이에요. 코드는 임시(견적번호-n)이고, 수주 1차 확정 때 정식 코드를 받아 기준정보 품목으로 넘어가요. 새로 만들기·사양 변경은 견적 화면에서 해요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/sales/quote-items" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], submit" hx-push-url="true">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="제품명·고객·임시 코드" aria-label="검색">
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "masters/_macros.html" import pager %}
+    {% if items %}
+    <table class="table mt-16">
+      <thead><tr><th>제품</th><th>고객</th><th>견적</th><th>원본 제품</th><th>만든 날</th></tr></thead>
+      <tbody>
+      {% for it in items %}
+        <tr>
+          <td><a href="/masterdata/items/{{ it.id }}" data-ui-panel>{{ it.name }}</a><br><span class="text-code text-sub">({{ it.code }})</span>
+            {% if it.is_incomplete %} <span class="chip chip-orange" title="{{ it.missing_fields or '' }}">미완</span>{% endif %}</td>
+          <td>{% if it.customer %}{{ it.customer.name }}<br><span class="text-code text-sub">({{ it.customer.code }})</span>{% endif %}</td>
+          <td>{% for qt in quotes.get(it.id, []) %}<a class="text-code" href="/sales/quotes/{{ qt.id }}">{{ qt.code }}</a> <span class="chip chip-grey">{{ quote_status[qt.status] }}</span><br>{% endfor %}</td>
+          <td>{% set o = origins.get(it.revision_of_id) %}{% if o %}<a href="/masterdata/items/{{ o.id }}" data-ui-panel>{{ o.name }}</a><br><span class="text-code text-sub">({{ o.code }})</span>{% else %}<span class="text-sub">새 제품</span>{% endif %}</td>
+          <td style="white-space:nowrap">{{ it.created_at | dt }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ pager(page, pages, "/sales/quote-items") }}
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "찾는 견적품이 없어요" if q else "정식 코드를 기다리는 견적품이 없어요" }}</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}
