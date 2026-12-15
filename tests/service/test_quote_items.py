@@ -1,5 +1,7 @@
 """견적품 (12/15, 변경 검토 3.9): 코드 없이 견적, 수주 1차 확정 때 코드·품목 확정, 견적 합판."""
 
+from decimal import Decimal
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -12,7 +14,7 @@ from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Item
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
-from app.domain.sales.models import Quote
+from app.domain.sales.models import Quote, SalesOrder
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 from tests.service.test_product_form import _form_data
 
@@ -98,3 +100,58 @@ def test_lost_quote_deactivates_quote_items(client: TestClient, db: Session) -> 
     assert it.is_active is False and db.get(Item, it.id) is not None  # 지우지 않는다
     sales.transition_quote(db, q, "reopen")
     assert it.is_active is True
+
+
+def _order_from_quote(db: Session, q: Quote) -> SalesOrder:
+    db.refresh(q)
+    return sales.quote_to_order(db, q, {ln.id: ln.tiers[0].id for ln in q.lines})
+
+
+def test_order_confirm_codes_quote_items(client: TestClient, db: Session) -> None:  # noqa: F811
+    """수주 1차 확정 (3.9 R4): 새 제품 → 새 코드, 사양 변경(바꾼 것 없음) → 원래 품목 그대로,
+    사양 변경(바꿈) → 원래 품목 리비전. 품목은 확정, 디자인 번호도 정식 코드로."""
+    assert seed_sales_demo(db)
+    box = _box(db)
+    q = _new_quote(db)
+    new = _quote_item(client, db, q)
+    same = _quote_item(client, db, q, copy=BOX)
+    changed = _quote_item(client, db, q, copy=BOX)
+    changed.length = (changed.length or Decimal(100)) + 5
+    design = sales.create_design(db, {"item_id": new.id})
+    assert design.code.startswith(f"{q.code}-1-")  # 견적 단계 시안: 임시 코드
+    temp_new = new.code
+    o = _order_from_quote(db, q)
+    page = ok(client, f"/sales/orders/{o.id}")
+    assert "견적품 코드" in page and f'name="code-{new.id}"' in page
+    assert f'value="same:{box.id}" selected' in page  # 바꾼 게 없으면 그대로가 기본
+    assert f'value="rev:{box.id}" selected' in page  # 바꾸면 리비전이 기본
+    r = client.post(f"/sales/orders/{o.id}/confirm", data={}, follow_redirects=False)
+    assert r.status_code == 303
+    db.refresh(o)
+    assert o.status == "confirmed"
+    db.refresh(new)
+    assert new.status == "confirmed" and new.code != temp_new and new.serial is not None
+    assert new.code.startswith("F") and new.revision == 0
+    db.refresh(design)
+    assert design.code.startswith(new.code + "-")
+    db.refresh(changed)
+    assert changed.status == "confirmed" and changed.serial == box.serial
+    assert changed.revision > box.revision and changed.revision_of_id == box.id
+    db.refresh(same)
+    assert same.status == "quote" and same.is_active is False  # 이력으로 남는다
+    items = {ln.item_id for ln in o.lines if ln.parent_line_id is None}
+    assert items == {new.id, box.id, changed.id}
+    assert box.status == "confirmed"  # 품목 확정 = 수주 1차 확정
+
+
+def test_order_confirm_choice_new_code_for_spec_change(
+    client: TestClient,  # noqa: F811
+    db: Session,
+) -> None:
+    assert seed_sales_demo(db)
+    q = _new_quote(db)
+    it = _quote_item(client, db, q, copy=BOX)
+    o = _order_from_quote(db, q)
+    sales.confirm_order(db, o, {it.id: "new"})
+    assert it.status == "confirmed" and it.revision == 0 and it.revision_of_id is None
+    assert it.code != _box(db).code

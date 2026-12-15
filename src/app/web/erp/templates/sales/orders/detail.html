@@ -3,7 +3,7 @@
 {% block page_meta %}{% if o.confirmed_at %}1차 확정 {{ o.confirmed_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if o.status == "draft" and can_confirm %}
-  <form method="post" action="/sales/orders/{{ o.id }}/confirm">
+  <form id="order-confirm" method="post" action="/sales/orders/{{ o.id }}/confirm"{% if quote_items %} hx-confirm="견적품 {{ quote_items | length }}개에 고른 코드를 붙이고 1차 확정해요."{% endif %}>
     <button class="btn btn-primary" type="submit"{% if not o.lines %} disabled title="품목을 넣어 주세요"{% endif %}>1차 확정</button>
   </form>
   {% endif %}
@@ -40,6 +40,28 @@
 {% block tab %}
 {% from "masters/_macros.html" import field_input, errors_notice %}
 {% from "sales/_macros.html" import design_status, line_status %}
+
+{% if quote_items and can_confirm %}
+{# 견적품 코드 (12/15, 3.9 R4): 1차 확정 때 정식 코드가 붙고 품목이 확정된다 #}
+<section class="card">
+  <h2 class="card-title">견적품 코드</h2>
+  <p class="text-sub">견적품은 1차 확정 때 정식 코드가 붙고 품목이 확정돼요 (디자인·목형 확정 전이어도). 사양 변경 견적이면 원래 품목의 리비전이 기본이고, 바꾼 게 없으면 원래 품목 그대로예요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>견적품</th><th>품목명</th><th>붙일 코드</th></tr></thead>
+    <tbody>
+    {% for it, opts, default in quote_items %}
+      <tr>
+        <td class="text-code"><a href="/masterdata/items/{{ it.id }}">{{ it.code }}</a></td>
+        <td>{{ it.name }}</td>
+        <td><select class="input" name="code-{{ it.id }}" form="order-confirm" aria-label="{{ it.code }} 코드">
+          {% for v, label in opts %}<option value="{{ v }}"{% if v == default %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 {% if tab == "lines" %}
 {% if customer_stock %}

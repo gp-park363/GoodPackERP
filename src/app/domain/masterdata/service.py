@@ -384,6 +384,71 @@ def _create_quote_item(
     return item
 
 
+def same_spec(db: Session, a: Item, b: Item) -> bool:
+    """사양 변경 견적품이 원래 품목과 같은지: 사양·구성품·공정 (같으면 수주 때 원래 품목 그대로)."""
+    # 기준 합판은 견적품에 복사하지 않는다 (합판은 견적에서 따로 지정, 3.9 R2)
+    keys = (set(rules.SPEC_FIELDS) - {"base_layout_id"}) | {"name", "customer_id", "category"}
+    sa, sb = snapshot(a), snapshot(b)
+    if any(sa.get(k) != sb.get(k) for k in keys):
+        return False
+
+    def comps(i: Item) -> list[tuple[Any, ...]]:
+        return [tuple(getattr(c, k) for k in _COMP_COPY) for c in components(db, i.id)]
+
+    def steps(i: Item) -> list[tuple[Any, ...]]:
+        return [tuple(getattr(ln, k) for k in _ROUTING_COPY) for ln in routing_lines(db, i.id)]
+
+    return comps(a) == comps(b) and steps(a) == steps(b)
+
+
+def code_quote_item(db: Session, item: Item, revision_of: Item | None = None) -> str:
+    """견적품에 정식 코드를 붙인다 (수주 1차 확정, 3.9 R4): 새 품목 또는 기존 품목의 리비전.
+    품목도 이때 확정한다 (디자인·목형 확정 전이어도). 임시 코드를 돌려준다."""
+    if item.status != "quote":
+        raise BusinessError(f"{item.code}은(는) 견적품이 아니에요.")
+    temp = item.code
+    if revision_of is not None:
+        if revision_of.serial is None or revision_of.category != item.category:
+            raise BusinessError(f"{revision_of.code}의 리비전으로 만들 수 없어요.")
+        if revision_of.customer_id != item.customer_id:
+            raise BusinessError("다른 고객 품목의 리비전으로 만들 수 없어요.")
+        latest = db.scalar(
+            select(func.max(Item.revision)).where(
+                Item.category == item.category,
+                Item.customer_id == item.customer_id,
+                Item.serial == revision_of.serial,
+            )
+        )
+        rev = (latest or 0) + 1
+        if rev > MAX_REVISION:
+            raise BusinessError(
+                f"리비전은 {MAX_REVISION}까지예요: {revision_of.code}", "새 품목으로 해 주세요."
+            )
+        ctx = _code_context(db, item.category, snapshot(item)) | {
+            "seq": revision_of.serial,
+            "rev": rev,
+        }
+        item.code = numbering.render(numbering.get_format(db, f"item.{item.category}"), **ctx)
+        item.serial, item.revision, item.revision_of_id = revision_of.serial, rev, revision_of.id
+    else:
+        ctx = _code_context(db, item.category, snapshot(item))
+        item.code, item.serial = numbering.allocate(db, f"item.{item.category}", **ctx)
+        item.revision, item.revision_of_id = 0, None
+    confirm_item_on_order(db, item)
+    audit.record(db, "code", "item", item.id, summary=f"{temp} → {item.code}")
+    return temp
+
+
+def confirm_item_on_order(db: Session, item: Item) -> None:
+    """수주 1차 확정 때 품목 확정 (3.9 R4). 디자인·목형 확정은 기다리지 않는다 (태그로 보인다)."""
+    if item.status == "confirmed":
+        return
+    item.status = "confirmed"
+    item.confirmed_at = clock.now()
+    item.confirmed_by = current_actor().user_id
+    db.flush()
+
+
 def _detail_codes(db: Session, process_code: str) -> set[str]:
     return set(
         db.scalars(select(ProcessDetail.code).where(ProcessDetail.process_code == process_code))

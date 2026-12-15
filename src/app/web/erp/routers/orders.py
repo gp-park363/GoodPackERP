@@ -293,6 +293,13 @@ def _detail(
         and any(ln.status == "confirmed" and ln.released_at is None for ln in o.lines),
         "can_price": auth.can(DATA_PRICE),
         "open": o.status == "draft" and auth.can(perm.ORDER_EDIT),
+        # 견적품 (12/15, 3.9): 1차 확정 때 붙일 코드 고르기
+        "quote_items": [
+            (it, svc.code_choice_options(db, it), svc.default_code_choice(db, it))
+            for it in {ln.item.id: ln.item for ln in o.lines if ln.item.status == "quote"}.values()
+        ]
+        if o.status == "draft"
+        else [],
     }
     if ctx["tab"] == "lines":
         bought = [ln for ln in o.lines if ln.id in ctx["bought"]]
@@ -504,10 +511,21 @@ def cancel_line(
 
 
 @router.post("/{order_id}/confirm")
-def confirm(order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """1차 확정 (변경 검토 3.1). 디자인·목형 미확정이어도 확정한다."""
+def confirm(
+    order_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """1차 확정 (변경 검토 3.1). 디자인·목형 미확정이어도 확정한다.
+    견적품은 고른 코드(code-<품목 id> = new | rev:<id> | same:<id>)로 정식 품목이 된다 (3.9)."""
     require_perm(auth, perm.ORDER_CONFIRM)
-    svc.confirm_order(db, _order(db, order_id))
+    choices = {
+        int(k.removeprefix("code-")): str(v)
+        for k, v in data.items()
+        if k.startswith("code-") and k.removeprefix("code-").isdigit()
+    }
+    svc.confirm_order(db, _order(db, order_id), choices)
     return flash_redirect(f"/sales/orders/{order_id}", "order_confirmed")
 
 

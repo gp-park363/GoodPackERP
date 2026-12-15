@@ -1766,7 +1766,96 @@ def _unit_lines(o: SalesOrder, ln: SalesOrderLine) -> list[SalesOrderLine]:
     return [ln] + [c for c in _active(o) if c.parent_line_id == ln.id]
 
 
-def confirm_order(db: Session, o: SalesOrder) -> list[SalesOrderLine]:
+# ---------------------------------------------------------------- 견적품 코드 (12/15, 3.9 R4)
+
+
+def code_choice_options(db: Session, item: Item) -> list[tuple[str, str]]:
+    """견적품에 붙일 코드 후보: 새 품목코드, (원래 품목·같은 이름 품목의) 리비전·그대로."""
+    opts = [("new", "새 품목코드")]
+    cands: list[Item] = []
+    if item.revision_of_id and (src := db.get(Item, item.revision_of_id)) is not None:
+        cands.append(src)
+    cands += [
+        it
+        for it in db.scalars(
+            select(Item)
+            .where(
+                Item.customer_id == item.customer_id,
+                Item.category == item.category,
+                Item.name == item.name,
+                Item.status != "quote",
+                Item.serial.is_not(None),
+                Item.is_active.is_(True),
+            )
+            .order_by(Item.code)
+        )
+        if it not in cands
+    ]
+    for c in cands:
+        opts += [(f"rev:{c.id}", f"{c.code}의 리비전"), (f"same:{c.id}", f"{c.code} 그대로")]
+    return opts
+
+
+def default_code_choice(db: Session, item: Item) -> str:
+    """사양 변경 견적품: 바꾼 게 없으면 원래 품목 그대로, 있으면 그 리비전. 새 제품은 새 코드."""
+    if item.revision_of_id and (src := db.get(Item, item.revision_of_id)) is not None:
+        return f"same:{src.id}" if md.same_spec(db, item, src) else f"rev:{src.id}"
+    return "new"
+
+
+def _recode_designs(db: Session, item: Item) -> None:
+    """견적 단계 디자인(시안)의 번호를 정식 품목코드로 다시 붙인다 (3.9 R1)."""
+    fmt = numbering.get_format(db, "design")
+    for d in db.scalars(select(Design).where(Design.item_id == item.id)):
+        d.code = numbering.render(fmt, item_code=item.code, vendor=d.vendor_ver, edit=d.edit_ver)
+
+
+def code_quote_items(
+    db: Session, o: SalesOrder, choices: dict[int, str] | None = None
+) -> list[str]:
+    """수주 1차 확정 때 견적품에 코드를 붙인다. choices = {견적품 id: new | rev:<id> | same:<id>}.
+    고르지 않으면 default_code_choice. 바뀐 내용(임시 코드 → 코드)을 돌려준다."""
+    done: dict[int, Item] = {}
+    out: list[str] = []
+    for ln in _active(o):
+        it = ln.item
+        if it.status != "quote":
+            continue
+        if it.id in done:
+            ln.item = done[it.id]
+            if ln.layout_id is None and ln.item.base_layout_id:
+                ln.layout_id = ln.item.base_layout_id
+            continue
+        choice = (choices or {}).get(it.id) or default_code_choice(db, it)
+        kind, _, target_id = choice.partition(":")
+        target = db.get(Item, int(target_id)) if target_id.isdigit() else None
+        if kind in ("same", "rev") and (
+            target is None or target.customer_id != it.customer_id or target.status == "quote"
+        ):
+            raise BusinessError(f"{it.code}에 붙일 품목을 찾을 수 없어요.")
+        if kind == "same":
+            assert target is not None
+            it.is_active = False  # 견적품은 이력으로 남긴다
+            audit.record(db, "same", "item", it.id, summary=f"{it.code} → {target.code} 그대로")
+            out.append(f"{it.code} → {target.code} (그대로)")
+            done[it.id] = target
+            ln.item = target
+            if ln.layout_id is None and target.base_layout_id:
+                ln.layout_id = target.base_layout_id
+        elif kind in ("new", "rev"):
+            temp = md.code_quote_item(db, it, target if kind == "rev" else None)
+            _recode_designs(db, it)
+            out.append(f"{temp} → {it.code}" + (" (리비전)" if kind == "rev" else ""))
+            done[it.id] = it
+        else:
+            raise BusinessError(f"{it.code}의 코드 고르기를 알 수 없어요.")
+    db.flush()
+    return out
+
+
+def confirm_order(
+    db: Session, o: SalesOrder, choices: dict[int, str] | None = None
+) -> list[SalesOrderLine]:
     """수주 1차 확정 (변경 검토 3.1). Job은 만들지 않는다 (생산 확정 = 스케줄잡).
     디자인 미확정·목형 미확정이어도 확정한다 (조건부 확정 없앰, 6장 Q4).
     기다릴 것이 없는 라인(재주문 등)은 납기까지 확정한다. 납기까지 확정한 라인을 돌려준다."""
@@ -1775,6 +1864,9 @@ def confirm_order(db: Session, o: SalesOrder) -> list[SalesOrderLine]:
     lines = _active(o)
     if not lines:
         raise BusinessError("수주 품목이 없어요.")
+    coded = code_quote_items(db, o, choices)  # 견적품 → 정식 코드 (3.9)
+    for ln in lines:
+        md.confirm_item_on_order(db, ln.item)  # 품목 확정 = 수주 1차 확정 (3.9 R4)
     o.status = "confirmed"
     o.confirmed_at = clock.now()
     o.confirmed_by = current_actor().user_id
@@ -1795,6 +1887,7 @@ def confirm_order(db: Session, o: SalesOrder) -> list[SalesOrderLine]:
         "sales_order",
         o.id,
         summary=f"{o.code} 1차 확정"
+        + (f", 코드 {', '.join(coded)}" if coded else "")
         + (f", 납기까지 확정 {len(auto)}건" if auto else "")
         + f", 납기 미확정 {len([ln for ln in lines if 'due' in line_tags(o, ln)])}건",
     )
