@@ -66,7 +66,7 @@ INDEX_NOTES = {
     "목형": "목형실 업무",
     "출력": "출력실 업무",
     "/sales/requests": "영업 의뢰 접수, 의뢰 제품·합판 요청값",
-    "/sales/designs": "디자인 버전(D01-00), 고객 컨펌",
+    "/sales/designs": "디자인 작업(D01-00), 고객 컨펌",
     "/sales/design-reviews": "사양 변경 검토 요청과 답변",
     "/design/print": "인쇄 방식·도수 요청값 → 확정값",
     "/masterdata/layouts": "같은 고객·유형·원지·원단·공정끼리 합판, 사용률",
@@ -284,7 +284,7 @@ def output_list(
 def _design(db: Session, design_id: int) -> Design:
     d = db.get(Design, design_id)
     if d is None:
-        raise NotFoundError("디자인 버전을 찾을 수 없어요.")
+        raise NotFoundError("디자인 작업을 찾을 수 없어요.")
     return d
 
 
@@ -292,7 +292,7 @@ def _design(db: Session, design_id: int) -> Design:
 def output_detail(
     request: Request, design_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """디자인 버전 하나의 교정지 번호·별색과 판배열마다 CIP (12/14: 출력 메뉴로 분리)."""
+    """디자인 작업 하나의 교정지 번호·별색과 판배열마다 CIP (12/14: 출력 메뉴로 분리)."""
     require_perm(auth, perm.VIEW)
     d = _design(db, design_id)
     return render(
@@ -334,7 +334,7 @@ def cip_save(
     note: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """CIP 데이터 (판배열 = 합판 구성 × 디자인 버전, 출력실)."""
+    """CIP 데이터 (판배열 = 합판 구성 × 디자인 작업, 출력실)."""
     require_perm(auth, perm.DESIGN_OUTPUT)
     sales_svc.save_cip(db, _design(db, design_id), layout_id, data, note=note)
     return flash_redirect(f"/design/output/{design_id}#cip", "saved")

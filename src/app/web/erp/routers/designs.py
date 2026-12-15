@@ -22,6 +22,7 @@ from app.domain.sales import permissions as perm
 from app.domain.sales import rules
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, DesignRequest, DesignRequestItem
+from app.web.erp import stats
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
 from app.web.erp.masters.specs import PRODUCT
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -86,13 +87,18 @@ def list_designs(
     q: str | None = None,
     view: str = "open",
     status: str | None = None,
+    who: str | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     """기본은 컨펌 대기(접수~수정 요청)만, 컨펌 기한이 빠른 순.
 
-    status를 주면 그 상태만 (화면 v2 탭 지표에서 누를 때)."""
+    status를 주면 그 상태만 (화면 v2 탭 지표에서 누를 때).
+    who: mine = 나에게 할당된 작업만(디자인 작업 권한이 있으면 기본), all = 전체 (12/15)."""
     require_perm(auth, perm.VIEW)
+    who = stats.who_of({"who": who or ""}, auth.can, perm.DESIGN_EDIT)
     stmt = select(Design).join(Item).outerjoin(Customer, Item.customer_id == Customer.id)
+    if who == "mine":
+        stmt = stmt.where(Design.designer_id == auth.user_id)
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(
@@ -113,10 +119,18 @@ def list_designs(
         request,
         "sales/designs/list.html",
         {
-            "page_title": "디자인",
+            "page_title": "디자인 작업",
             "designs": designs,
             "q": q or "",
             "view": view,
+            "who": who,
+            "designer_names": dict(
+                db.execute(
+                    select(AppUser.id, AppUser.name).where(
+                        AppUser.id.in_({d.designer_id for d in designs if d.designer_id})
+                    )
+                ).all()
+            ),
             "status": status if status in rules.DESIGN_STATUS else "",
             "rules": rules,
             "lead": lead,

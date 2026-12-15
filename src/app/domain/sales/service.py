@@ -1279,7 +1279,7 @@ def fix_design(db: Session, d: Design, fee: Decimal | None = None) -> None:
         same = all(values[f] == getattr(item, f) for f in md_rules.PRINT_FIELDS)
         if not (same and item.print_confirmed_at):
             md.confirm_print(db, item, values, reason=f"디자인 {d.code} 확정")
-            add_design_log(db, d, "품목 인쇄 사양 확정 (디자인 버전 값으로)", kind="status")
+            add_design_log(db, d, "품목 인쇄 사양 확정 (디자인 작업 값으로)", kind="status")
     add_design_log(db, d, f"디자인비 {d.design_fee:,.0f}원 기록 (청구는 영업)", kind="status")
     users = _design_sales_users(db, d)
     if users and d.design_fee:
@@ -1949,7 +1949,7 @@ def check_order(
         if is_printed(item):
             if ln.design is None:
                 chk.errors.append(
-                    f"{item.code} 디자인 버전이 없어요. 디자인 의뢰·컨펌 뒤 확정할 수 있어요."
+                    f"{item.code} 디자인 작업이 없어요. 디자인 의뢰·컨펌 뒤 확정할 수 있어요."
                 )
             elif ln.design.status not in rules.DESIGN_USABLE:
                 chk.errors.append(

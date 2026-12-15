@@ -46,7 +46,7 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
 
     page = ok(v2, "/sales/requests")
     sub = page.split('aria-label="디자인 하위 메뉴"')[1].split("</nav>")[0]
-    for label in ("디자인 의뢰", "디자인 버전", "디자인 검토", "인쇄 사양 확정"):
+    for label in ("디자인 의뢰", "디자인 작업", "디자인 검토", "인쇄 사양 확정"):
         assert f">{label}</a>" in sub
     assert 'class="tab is-active" href="/sales/requests" aria-current="true">디자인</a>' in page
     assert 'aria-label="출력 하위 메뉴"' in ok(v2, "/design/output")

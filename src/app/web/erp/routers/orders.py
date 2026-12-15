@@ -56,7 +56,7 @@ ADD_LINE_FIELDS = [
     Field("unit_price", "단가(원)", "decimal"),
     Field("due_date", "납기", "date", help="비우면 수주 납기"),
     Field("layout_id", "합판 구성", "ref", ref=LAYOUT, help="비우면 품목의 기준 합판 구성"),
-    Field("design_id", "디자인 버전", "ref", ref=DESIGN, help="비우면 최신 컨펌 버전"),
+    Field("design_id", "디자인 작업", "ref", ref=DESIGN, help="비우면 최신 컨펌 버전"),
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="비우면 기본값"),
 ]
 LINE_FIELDS = [
@@ -64,7 +64,7 @@ LINE_FIELDS = [
     Field("unit_price", "단가(원)", "decimal"),
     Field("due_date", "납기", "date"),
     Field("layout_id", "합판 구성", "ref", ref=LAYOUT),
-    Field("design_id", "디자인 버전", "ref", ref=DESIGN),
+    Field("design_id", "디자인 작업", "ref", ref=DESIGN),
     Field("supply", "구성품 조달", "choice", choices=rules.SUPPLY, help="구성품 라인만"),
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="소부 시작 전까지"),
 ]

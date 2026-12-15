@@ -48,10 +48,17 @@ def _submitted(db: Session) -> DesignRequest:
     return req
 
 
+def _designer(db: Session) -> int:
+    choices = rq.designer_choices(db)
+    assert choices
+    return choices[0][0]
+
+
 def test_request_screen_accept_then_start_design(client: TestClient, db: Session) -> None:  # noqa: F811
     req = _submitted(db)
     page = ok(client, f"/sales/requests/{req.id}")
-    assert "접수 (디자인 버전 작업)" in page and "디자인 작업 없이 완료" in page
+    assert "접수 (디자인 작업)" in page and "디자인 작업 없이 완료" in page
+    assert 'name="designer_id" required' in page
     assert "보완 요청" in page
     # 제출 뒤에는 의뢰 정보를 고치지 못한다, 제품 더하기·빼기·합판 구성 만들기 없음
     assert "의뢰 정보는 작성·보완 요청 상태에서 영업만 고쳐요" in page
@@ -65,8 +72,14 @@ def test_request_screen_accept_then_start_design(client: TestClient, db: Session
     r = client.post(f"/sales/requests/{req.id}", data={"title": "x"})
     assert r.status_code == 422
 
-    # 접수 = 디자인 버전 작업 시작
-    r = client.post(f"/sales/requests/{req.id}/accept", follow_redirects=False)
+    # 접수 = 담당자 지정(필수) + 디자인 작업 시작
+    assert client.post(f"/sales/requests/{req.id}/accept").status_code == 422
+    db.refresh(req)
+    assert req.status == "submitted"
+    who = _designer(db)
+    r = client.post(
+        f"/sales/requests/{req.id}/accept", data={"designer_id": str(who)}, follow_redirects=False
+    )
     assert r.status_code == 303
     db.refresh(req)
     assert req.status == "done"
@@ -74,6 +87,7 @@ def test_request_screen_accept_then_start_design(client: TestClient, db: Session
     assert all(designs[ri.id] for ri in req.items)
     d = designs[req.items[0].id][0]
     assert d.logs and "열림" in d.logs[-1].content
+    assert req.designer_id == who and d.designer_id == who
     assert d.code in ok(client, f"/sales/requests/{req.id}")
 
 
@@ -89,7 +103,7 @@ def test_design_progress_log_and_confirm(
     make_user: Callable[..., AppUser],
 ) -> None:
     req = _submitted(db)
-    (d, *_) = rq.accept_and_start(db, req)
+    (d, *_) = rq.accept_and_start(db, req, _designer(db))
     page = ok(client, f"/sales/designs/{d.id}")
     assert "진행 현황" in page and "발송 기록" not in page and "컨펌 기록" in page
 
@@ -184,7 +198,9 @@ def test_request_designer(
     assert req is not None and req.designer_id == designer.id
     assert f"요청 디자인 담당 {designer.name}" in ok(client, f"/sales/requests/{req.id}")
     rq.submit(db, req)
-    (d,) = rq.accept_and_start(db, req)
+    with pytest.raises(BusinessError, match="담당자를 골라"):
+        rq.accept_and_start(db, req, None)
+    (d,) = rq.accept_and_start(db, req, req.designer_id)  # 기본값 = 영업이 요청한 담당
     assert d.designer_id == designer.id
     assert f"디자인 담당 {designer.name}" in ok(client, f"/sales/designs/{d.id}")
 
@@ -207,3 +223,25 @@ def test_request_title_defaults_to_product_name(client: TestClient, db: Session)
     req.status = "stopped"
     two = rq.create_from_items(db, box.customer_id, [box.id, insert.id])
     assert two.title == f"{box.name} 외 1개-의뢰"
+
+
+def test_design_list_mine_and_all(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    req = _submitted(db)
+    other = make_user(roles=("design",))
+    (d, *_) = rq.accept_and_start(db, req, other.id)
+    # 기본 = 나에게 할당된 작업만, '전체'면 다 보인다 (디자인 작업 권한이 있을 때)
+    mine = ok(client, "/sales/designs")
+    assert d.code not in mine and "내 작업" in mine and "다른 사람 작업은 '전체'에서" in mine
+    page = ok(client, "/sales/designs?who=all")
+    assert d.code in page and other.name in page
+    # 탭 지표도 같은 범위로 세고, 링크에 담당 필터를 붙인다
+    stats_all = ok(client, "/ui/stats/tab?t=/sales/designs&who=all")
+    assert "who=all" in stats_all and "who=mine" not in stats_all
+    assert "who=mine" in ok(client, "/ui/stats/tab?t=/sales/designs")
+    # 담당자로 로그인하면 기본 목록에 자기 작업이 보인다
+    as_other = login_as(("design",), lambda roles: other)
+    assert d.code in as_other.get("/sales/designs").text

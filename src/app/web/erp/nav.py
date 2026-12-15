@@ -85,7 +85,7 @@ NAV: tuple[NavSection, ...] = (
                 perm="sales.view",
                 items=(
                     NavItem("디자인 의뢰", "/sales/requests", part="디자인"),
-                    NavItem("디자인 버전", "/sales/designs", part="디자인"),
+                    NavItem("디자인 작업", "/sales/designs", part="디자인"),
                     NavItem("디자인 검토", "/sales/design-reviews", part="디자인"),
                     NavItem("인쇄 사양 확정", "/design/print", part="디자인"),
                     NavItem("합판 구성", "/masterdata/layouts", perm=MASTER, part="목형"),

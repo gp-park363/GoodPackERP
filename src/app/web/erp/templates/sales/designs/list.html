@@ -6,6 +6,10 @@
 <section class="card">
   <form id="search" class="toolbar" hx-get="/sales/designs" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <div class="seg seg-keep" role="radiogroup" aria-label="담당">
+      <label><input type="radio" name="who" value="mine"{% if who == "mine" %} checked{% endif %}><span>내 작업</span></label>
+      <label><input type="radio" name="who" value="all"{% if who != "mine" %} checked{% endif %}><span>전체</span></label>
+    </div>
     <div class="seg" role="radiogroup" aria-label="보기">
       <label><input type="radio" name="view" value="open"{% if view == "open" %} checked{% endif %}><span>컨펌 대기</span></label>
       <label><input type="radio" name="view" value="all"{% if view != "open" %} checked{% endif %}><span>전체</span></label>
@@ -18,7 +22,7 @@
   {% from "sales/_macros.html" import design_status %}
     {% if designs %}
     <table class="table">
-      <thead><tr><th>디자인 번호</th><th>품목</th><th>고객</th><th>출처</th><th>희망 납기</th><th>컨펌 기한</th><th>최근 진행</th><th>상태</th></tr></thead>
+      <thead><tr><th>디자인 번호</th><th>품목</th><th>고객</th><th>출처</th><th>담당</th><th>희망 납기</th><th>컨펌 기한</th><th>최근 진행</th><th>상태</th></tr></thead>
       <tbody>
       {% for d in designs %}
         <tr{% if d.status == "stopped" %} class="is-off"{% endif %}>
@@ -26,6 +30,7 @@
           <td>{{ d.item.name }}</td>
           <td>{{ d.item.customer.name if d.item.customer else "" }}</td>
           <td>{{ rules.DESIGN_SOURCE[d.source] }}</td>
+          <td>{{ designer_names.get(d.designer_id) or "" }}{% if not d.designer_id %}<span class="text-sub">미지정</span>{% endif %}</td>
           <td>{{ d.due_date or "" }}</td>
           <td>{{ deadline[d.id] or "" }}
             {% if alerts[d.id] == "late" %}<span class="chip chip-red">기한 지남</span>{% elif alerts[d.id] == "soon" %}<span class="chip chip-orange">임박</span>{% endif %}</td>
@@ -36,7 +41,8 @@
       </tbody>
     </table>
     {% else %}
-    <div class="empty-state"><p class="empty-title">{{ "컨펌을 기다리는 디자인이 없어요" if view == "open" else "디자인이 없어요" }}</p></div>
+    <div class="empty-state"><p class="empty-title">{{ "나에게 할당된 " if who == "mine" }}{{ "컨펌 대기 디자인 작업이 없어요" if view == "open" else "디자인 작업이 없어요" }}</p>
+      {% if who == "mine" %}<p class="text-sub">다른 사람 작업은 '전체'에서 봐요.</p>{% endif %}</div>
     {% endif %}
   {% endblock %}
   </div>

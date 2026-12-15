@@ -212,9 +212,12 @@ def _requests_tab(db: Session) -> list[Stat]:
     return cached("tab.requests", build)
 
 
-def _designs_tab(db: Session) -> list[Stat]:
+def _designs_tab(db: Session, designer_id: int | None = None) -> list[Stat]:
+    """designer_id를 주면 그 사람에게 할당된 디자인 작업만 센다 (목록 '내 작업', 12/15)."""
+
     def build() -> list[Stat]:
-        n = _by_status(db, Design.status)
+        where = [Design.designer_id == designer_id] if designer_id is not None else []
+        n = _by_status(db, Design.status, *where)
         p = "/sales/designs"
         out = [Stat("컨펌 대기", sum(n.get(s, 0) for s in sales_rules.DESIGN_OPEN), p)]
         out += [
@@ -235,7 +238,7 @@ def _designs_tab(db: Session) -> list[Stat]:
         )
         return out
 
-    return cached("tab.designs", build)
+    return cached(f"tab.designs.{designer_id or 'all'}", build)
 
 
 ORDER_FLAG_LABELS = {
@@ -625,7 +628,9 @@ def _cost_menu(db: Session) -> list[Stat]:
 class TabSpec:
     perm: str | None
     defaults: dict[str, str]  # 목록 필터의 기본값 (지금 고른 지표 표시용)
-    build: Callable[[Session], list[Stat]]
+    build: Callable[..., list[Stat]]
+    # 담당 필터(who=mine/all)가 있는 목록: 이 권한이 있으면 기본 '내 것' (build(db, user_id))
+    who_perm: str | None = None
 
 
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
@@ -641,7 +646,9 @@ MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
 TAB_STATS: dict[str, TabSpec] = {
     "/sales/quotes": TabSpec(sales_perm.VIEW, {"status": ""}, _quotes_tab),
     "/sales/requests": TabSpec(sales_perm.VIEW, {"status": "active"}, _requests_tab),
-    "/sales/designs": TabSpec(sales_perm.VIEW, {"view": "open", "status": ""}, _designs_tab),
+    "/sales/designs": TabSpec(
+        sales_perm.VIEW, {"view": "open", "status": ""}, _designs_tab, sales_perm.DESIGN_EDIT
+    ),
     "/sales/orders": TabSpec(sales_perm.VIEW, {"status": "", "flag": ""}, _orders_tab),
     "/masterdata/items": TabSpec(md_perm.VIEW, {"status": "", "incomplete": ""}, _items_tab),
     "/masterdata/layouts": TabSpec(md_perm.VIEW, {"status": ""}, _layouts_tab),
@@ -672,16 +679,34 @@ def menu_stats(db: Session, label: str, can: Callable[[str], bool]) -> list[Stat
     return [st for st in spec[1](db) if not st.perm or can(st.perm)]
 
 
+def who_of(query: dict[str, str], can: Callable[[str], bool], who_perm: str) -> str:
+    """담당 필터: mine(나에게 할당된 것) / all. 정하지 않으면 권한이 있을 때 mine."""
+    who = query.get("who", "")
+    return who if who in ("mine", "all") else ("mine" if can(who_perm) else "all")
+
+
 def tab_stats(
-    db: Session, href: str, query: dict[str, str], can: Callable[[str], bool]
+    db: Session,
+    href: str,
+    query: dict[str, str],
+    can: Callable[[str], bool],
+    user_id: int | None = None,
 ) -> list[Stat]:
     """지금 목록 필터(query)와 같은 지표에 active 표시."""
     spec = TAB_STATS.get(href)
     if spec is None or (spec.perm and not can(spec.perm)):
         return []
     current = {k: query.get(k, d) for k, d in spec.defaults.items()}
+    if spec.who_perm:  # 담당 필터: 건수도 그 범위, 지표 링크도 같은 범위로
+        who = who_of(query, can, spec.who_perm)
+        built = [
+            replace(st, params=(*st.params, ("who", who)))
+            for st in spec.build(db, user_id if who == "mine" else None)
+        ]
+    else:
+        built = spec.build(db)
     out = []
-    for st in spec.build(db):
+    for st in built:
         mine = {k: dict(st.params).get(k, d) for k, d in spec.defaults.items()}
         out.append(replace(st, active=mine == current))
     return out

@@ -146,6 +146,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .seg a.is-active, .seg input:checked + span { background: #fff; color: var(--grey-900); }
 .seg input { display: none; }
 details.inline-edit > summary { cursor: pointer; color: var(--blue-600); font-size: var(--fs-13); list-style: none; }
+details.inline-edit:has(> .menu-pop) { position: relative; }  /* 버튼 아래에 띄운다 (12/15) */
+details.inline-edit > .menu-pop { z-index: 40; text-align: left; }
 details.inline-edit[open] { grid-column: 1 / -1; }
 .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--sp-12); margin: var(--sp-16) 0 0; }
 .kv dt { color: var(--grey-500); font-size: var(--fs-13); }

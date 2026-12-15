@@ -253,6 +253,7 @@ def _detail(
             "editable": req.status in rules.REQUEST_EDITABLE and auth.can(perm.REQUEST_EDIT),
             "can_edit": auth.can(perm.REQUEST_EDIT),
             "can_accept": auth.can(perm.REQUEST_ACCEPT),
+            "designers": svc.designer_choices(db),
             # 합판 구성·목형 (v1.4 3.5·3.8·3.11)
             "dies": die.summary_for_request(db, req),
             "briefs": {ri.id: md.item_brief(db, ri.item) for ri in req.items},
@@ -330,6 +331,7 @@ def transition(
     action: str,
     db: DB,
     reason: str | None = Form(None),
+    designer_id: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     req = _request(db, request_id)
@@ -343,7 +345,7 @@ def transition(
             svc.stop(db, req, reason)
         case "accept":
             require_perm(auth, perm.REQUEST_ACCEPT)
-            svc.accept_and_start(db, req)  # 접수 = 디자인 버전 작업 시작 (12/15)
+            svc.accept_and_start(db, req, designer_id)  # 접수 = 담당 지정 + 디자인 작업 시작
         case "return":
             require_perm(auth, perm.REQUEST_ACCEPT)
             svc.return_request(db, req, reason)
@@ -352,7 +354,7 @@ def transition(
             svc.finish(db, req)
         case "start-design":  # 제품마다 디자인 작업 열고 의뢰 마침
             require_perm(auth, perm.REQUEST_ACCEPT)
-            svc.start_design_work(db, req)
+            svc.start_design_work(db, req, designer_id)
         case "ack":
             require_perm(auth, perm.REQUEST_ACCEPT)
             svc.acknowledge(db, req)

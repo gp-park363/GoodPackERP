@@ -68,7 +68,7 @@ LINE_FIELDS = [
     Field("component_unit_cost", "구성비(원/개)", "decimal", help="구매 속지·부속품"),
     Field("prep_cost", "준비 비용(원)", "decimal", help="디자인·목형·판 제작"),
     Field("prep_billing", "준비 비용 청구", "choice", choices=rules.BILLING),
-    Field("design_id", "디자인 버전", "ref", ref=DESIGN),
+    Field("design_id", "디자인 작업", "ref", ref=DESIGN),
     Field("tiers", "수량 구간"),
     Field("note", "비고"),
 ]

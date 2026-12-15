@@ -47,7 +47,7 @@ def ui_tab_stats(
 ) -> Response:
     """화면 v2 탭 지표 (탭 줄 오른쪽). 나머지 쿼리는 지금 목록 필터 (고른 지표 표시)."""
     query = {k: v for k, v in request.query_params.items() if k != "t"}
-    rows = stats.tab_stats(db, t, query, auth.can)
+    rows = stats.tab_stats(db, t, query, auth.can, auth.user_id)
     return templates.TemplateResponse(request, "_ui_stats.html", {"kind": "tab", "stats": rows})
 
 

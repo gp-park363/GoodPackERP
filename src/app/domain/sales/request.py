@@ -501,8 +501,20 @@ def return_request(db: Session, req: DesignRequest, reason: str | None) -> None:
         )
 
 
-def accept_and_start(db: Session, req: DesignRequest) -> list[Design]:
-    """접수 = 디자인 버전 작업 시작 (12/15): 접수하고 제품마다 디자인 버전을 연다."""
+def assign_designer(db: Session, req: DesignRequest, designer_id: Any) -> None:
+    """접수 때 디자인 담당자를 반드시 정한다 (12/15). 영업이 요청한 담당자가 기본값."""
+    values = {"designer_id": designer_id}
+    _check_designer(db, values)
+    if values["designer_id"] is None:
+        raise BusinessError("디자인 담당자를 골라 주세요.", "접수할 때 담당자를 꼭 정해요.")
+    req.designer_id = values["designer_id"]
+
+
+def accept_and_start(db: Session, req: DesignRequest, designer_id: Any) -> list[Design]:
+    """접수 = 디자인 작업 시작 (12/15): 담당자를 정해 접수하고 제품마다 디자인 작업을 연다."""
+    if req.status != "submitted":
+        raise BusinessError("제출된 의뢰만 접수할 수 있어요.")
+    assign_designer(db, req, designer_id)
     accept(db, req)
     return start_design_work(db, req)
 
@@ -515,11 +527,15 @@ def finish(db: Session, req: DesignRequest) -> None:
     audit.record(db, "done", "design_request", req.id, summary=req.code)
 
 
-def start_design_work(db: Session, req: DesignRequest) -> list[Design]:
-    """접수한 의뢰 → 제품마다 디자인 버전을 열고 의뢰를 마친다 (12/15).
-    이어지는 일(진행 현황·컨펌·확정)은 디자인 버전에서 한다."""
+def start_design_work(db: Session, req: DesignRequest, designer_id: Any = None) -> list[Design]:
+    """접수한 의뢰 → 제품마다 디자인 작업을 열고 의뢰를 마친다 (12/15).
+    이어지는 일(진행 현황·컨펌·확정)은 디자인 작업에서 한다. 담당자는 반드시 있어야 한다."""
     if req.status != "accepted":
         raise BusinessError("접수한 의뢰에서만 디자인 작업을 시작할 수 있어요.")
+    if designer_id not in (None, ""):
+        assign_designer(db, req, designer_id)
+    elif req.designer_id is None:
+        raise BusinessError("디자인 담당자를 골라 주세요.", "디자인 작업에는 담당자가 꼭 있어요.")
     designs = [start_design(db, req, ri) for ri in req.items]
     _move(req, ("accepted",), "done")
     audit.record(
