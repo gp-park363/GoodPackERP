@@ -1,0 +1,40 @@
+{# 창고 상세의 위치 (12/15): 표에서 바로 고치고, 아래 한 줄로 추가, 빼기. 칸을 바꾸면 바로 저장 #}
+{% block content %}
+{% set wh_edit = can(request, "masterdata.warehouse.edit") %}
+{% set base = "/masterdata/warehouses/" ~ obj.id ~ "/locations" %}
+<section class="card" id="wh-locations" hx-target="#wh-locations" hx-swap="outerHTML">
+  <div class="between">
+    <h2 class="card-title">위치</h2>
+    <span class="text-sub">위치 키 = {{ obj.code }}-위치 코드</span>
+  </div>
+  {% if wh_edit %}<form id="loc-add" hx-post="{{ base }}"></form>{% endif %}
+  <table class="table mt-16 grid-edit">
+    <thead><tr><th>위치 코드</th><th>이름</th><th>위치 키</th><th>사용</th>{% if wh_edit %}<th></th>{% endif %}</tr></thead>
+    {% for loc in detail.locations %}
+    <tbody{% if wh_edit %} hx-post="{{ base }}/{{ loc.id }}" hx-trigger="change" hx-include="this"{% endif %}>
+      <tr>
+        <td>{% if wh_edit %}<input class="input input-s" name="code" value="{{ loc.code }}" aria-label="위치 코드">{% else %}{{ loc.code }}{% endif %}</td>
+        <td>{% if wh_edit %}<input class="input" name="name" value="{{ loc.name or '' }}" aria-label="이름" placeholder="예: 선반 1">{% else %}{{ loc.name or "" }}{% endif %}</td>
+        <td class="text-code">{{ loc.full_code }}</td>
+        <td>{% if wh_edit %}<label class="check"><input type="checkbox" name="is_active"{% if loc.is_active %} checked{% endif %}> 사용</label>{% else %}{{ "사용" if loc.is_active else "사용 안 함" }}{% endif %}</td>
+        {% if wh_edit %}<td><button class="btn btn-secondary btn-s" type="button" hx-post="{{ base }}/{{ loc.id }}/delete" hx-confirm="위치 {{ loc.full_code }}을(를) 뺄까요?">빼기</button></td>{% endif %}
+      </tr>
+    </tbody>
+    {% else %}
+    <tbody><tr><td colspan="5" class="text-sub">아직 위치가 없어요.{% if wh_edit %} 아래에서 추가해 주세요.{% endif %}</td></tr></tbody>
+    {% endfor %}
+    {% if wh_edit %}
+    <tfoot class="grid-add">
+      <tr><th colspan="5">위치 추가</th></tr>
+      <tr>
+        <td><input class="input input-s" form="loc-add" name="code" aria-label="새 위치 코드" placeholder="A01"></td>
+        <td><input class="input" form="loc-add" name="name" aria-label="새 위치 이름" placeholder="예: 선반 1"></td>
+        <td></td><td></td>
+        <td><button class="btn btn-primary btn-s" type="submit" form="loc-add">추가</button></td>
+      </tr>
+    </tfoot>
+    {% endif %}
+  </table>
+  {% if wh_edit %}<p class="text-sub mt-8">칸을 바꾸면 바로 저장돼요. 재고·자산 기록에 쓴 위치는 뺄 수 없어요. 그때는 '사용'을 꺼 주세요.</p>{% endif %}
+</section>
+{% endblock %}

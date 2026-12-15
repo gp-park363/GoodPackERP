@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.calc import layout as layout_calc
@@ -2223,3 +2224,65 @@ def vat_of(customer: Customer | None, supply: Decimal) -> tuple[int, Decimal]:
     """거래명세서 세액: 세금형태가 과세면 10%, 영세·면세면 0%. (세율 %, 세액 원)"""
     rate = rules.TAX_RATE.get(customer.tax_type if customer else "taxable", 10)
     return rate, (supply * rate / 100).quantize(Decimal(1))
+
+
+# ====================================================== 창고 위치 (12/15: 창고 상세에서 관리)
+
+
+def warehouse_locations(db: Session, warehouse_id: int) -> list[Location]:
+    return list(
+        db.scalars(
+            select(Location).where(Location.warehouse_id == warehouse_id).order_by(Location.code)
+        )
+    )
+
+
+def _location_code(db: Session, wh: Warehouse, code: Any, location_id: int | None) -> str:
+    code = str(code or "").strip()
+    if not code:
+        raise BusinessError("위치 코드를 넣어 주세요.")
+    dup = select(Location.id).where(Location.warehouse_id == wh.id, Location.code == code)
+    if location_id:
+        dup = dup.where(Location.id != location_id)
+    if db.scalar(dup):
+        raise BusinessError(f"{wh.name}에 위치 {code}이(가) 이미 있어요.")
+    return code
+
+
+def add_location(db: Session, wh: Warehouse, code: Any, name: Any) -> Location:
+    loc = Location(
+        warehouse_id=wh.id,
+        code=_location_code(db, wh, code, None),
+        name=str(name or "").strip() or None,
+    )
+    db.add(loc)
+    db.flush()
+    audit.record(db, "create", "location", loc.id, after=snapshot(loc), summary=loc.full_code)
+    return loc
+
+
+def update_location(db: Session, loc: Location, code: Any, name: Any, is_active: bool) -> Location:
+    before = snapshot(loc)
+    loc.code = _location_code(db, loc.warehouse, code, loc.id)
+    loc.name = str(name or "").strip() or None
+    loc.is_active = is_active
+    db.flush()
+    audit.record(
+        db, "update", "location", loc.id, before=before, after=snapshot(loc), summary=loc.full_code
+    )
+    return loc
+
+
+def delete_location(db: Session, loc: Location) -> None:
+    """쓴 적 있는 위치(재고·이동·자산 기록)는 지우지 않고 '사용 안 함'으로 끈다."""
+    before = snapshot(loc)
+    try:
+        with db.begin_nested():
+            db.delete(loc)
+            db.flush()
+    except IntegrityError:
+        raise BusinessError(
+            f"{loc.full_code}은(는) 재고·자산 기록에 쓰여서 뺄 수 없어요.",
+            "'사용'을 끄면 더는 고를 수 없어요.",
+        ) from None
+    audit.record(db, "delete", "location", before["id"], before=before, summary=before["full_code"])

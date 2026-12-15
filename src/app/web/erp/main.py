@@ -22,6 +22,7 @@ from app.web.erp.routers import (
     reviews,
     shipping,
     stock,
+    warehouses,
 )
 from app.web.erp.templating import templates
 from app.web.shared.app_factory import create_base_app
@@ -33,6 +34,7 @@ app.include_router(home.router)
 app.include_router(admin.router)
 # 품목·합판 구성은 /masterdata/{key} 공통 화면보다 먼저 등록한다 (경로 우선순위)
 app.include_router(items.router)
+app.include_router(warehouses.router)  # 창고 상세의 위치 (masters보다 먼저)
 app.include_router(layouts.router)
 app.include_router(masters.router)
 app.include_router(quotes.router)

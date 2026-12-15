@@ -586,8 +586,9 @@ WAREHOUSES = MasterSpec(
     title="창고",
     model=Warehouse,
     edit_perm=perm.WAREHOUSE_EDIT,
-    description="사내 창고와 외주처 창고(사급·보관 자산 위치). 창고 안 위치는 '위치'에서 여러 개 "
-    "등록해요 (예: 목형창고 A01, A02). 공정을 고르면 그 공정의 완료 재고 창고가 돼요.",
+    description="사내 창고와 외주처 창고(사급·보관 자산 위치). "
+    "창고 안 위치는 창고 상세에서 여러 개 추가·수정해요 (예: 목형창고 A01, A02). "
+    "공정을 고르면 그 공정의 완료 재고 창고가 돼요.",
     fields=[
         Field("code", "창고 코드", required=True, in_list=True, readonly_on_edit=True),
         Field("name", "창고명", required=True, in_list=True),
@@ -611,6 +612,8 @@ WAREHOUSES = MasterSpec(
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
     ],
+    detail_template="masters/_warehouse_locations.html",
+    detail_context=lambda db, wh: {"locations": svc.warehouse_locations(db, wh.id)},
 )
 
 LOCATIONS = MasterSpec(
