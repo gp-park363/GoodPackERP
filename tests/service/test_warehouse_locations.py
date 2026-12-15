@@ -2,6 +2,7 @@
 
 import json
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +17,7 @@ pytestmark = pytest.mark.db
 HX = {"HX-Request": "true"}
 
 
-def _toast(r) -> str:  # noqa: ANN001
+def _toast(r: Any) -> str:
     return json.loads(r.headers["HX-Trigger"])["toast"]["message"]
 
 
