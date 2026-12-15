@@ -802,21 +802,39 @@ def print_text(item: Item) -> str:
     return " · ".join(parts)
 
 
-def item_brief(db: Session, item: Item) -> list[tuple[str, str, str | None]]:
-    """디자인 의뢰 화면용 박스 규격·인쇄 정보 (12/15): (항목, 값, 확정 표시).
-    확정 표시 "blank" = 목형 확정(칼사이즈), "print" = 디자인 확정(인쇄). 빈 칸은 '—'."""
+@dataclass
+class BriefRow:
+    """디자인 의뢰 화면의 박스 규격·인쇄 한 칸. 이름 먼저, 코드는 (코드) (12/15).
+    chip: "blank" = 목형 확정(칼사이즈), "print" = 디자인 확정(인쇄), 항목명 옆에 표시."""
+
+    label: str
+    value: str
+    code: str | None = None
+    href: str | None = None
+    chip: str | None = None
+
+
+def item_brief(db: Session, item: Item) -> list[BriefRow]:
+    """디자인 의뢰 화면용 박스 규격·인쇄 정보 (12/15). 빈 칸은 '—'."""
     sheet = db.get(Item, item.base_sheet_item_id) if item.base_sheet_item_id else None
     box, blank, printing = box_size_text(item), blank_size_text(item), print_text(item)
-    rows: list[tuple[str, str, str | None]] = [
-        ("박스 규격", f"{box} mm" if box else "", None),
-        ("칼사이즈", f"{blank} mm" if blank else "", "blank" if blank else None),
-        ("생산 타입", rules.PRODUCTION_TYPE.get(item.production_type or "", ""), None),
-        ("원지·원단", f"{sheet.code} {sheet.name}" if sheet else "", None),
-        ("인쇄", printing, "print" if printing else None),
-        ("코팅", _detail_names(db, item.coating), None),
-        ("후가공", _detail_names(db, item.finishes), None),
+    rows = [
+        BriefRow("박스 규격", f"{box} mm" if box else ""),
+        BriefRow("칼사이즈", f"{blank} mm" if blank else "", chip="blank"),
+        BriefRow("생산 타입", rules.PRODUCTION_TYPE.get(item.production_type or "", "")),
+        BriefRow(
+            "원지·원단",
+            sheet.name if sheet else "",
+            sheet.code if sheet else None,
+            f"/masterdata/items/{sheet.id}" if sheet else None,
+        ),
+        BriefRow("인쇄", printing, chip="print"),
+        BriefRow("코팅", _detail_names(db, item.coating)),
+        BriefRow("후가공", _detail_names(db, item.finishes)),
     ]
-    return [(k, v or "—", c) for k, v, c in rows]
+    for r in rows:
+        r.value = r.value or "—"
+    return rows
 
 
 def spec_value(db: Session, field_name: str, value: Any) -> str:

@@ -85,3 +85,8 @@
 {%- endmacro %}
 {% macro blank_chip(item, href=none, with_date=false) -%}{{ confirm_chip("목형", item.blank_confirmed_at, href, with_date) }}{%- endmacro %}
 {% macro print_chip(item, href=none, with_date=false) -%}{{ confirm_chip("디자인", item.print_confirmed_at, href, with_date) }}{%- endmacro %}
+
+{# 이름 먼저, 코드는 (코드) (12/15). br=true면 다음 줄, false면 같은 줄 #}
+{% macro name_code(name, code, href=none, br=true) -%}
+{{ name }}{% if code %}{% if br %}<br>{% else %} {% endif %}<span class="text-sub text-code" style="white-space:nowrap">({% if href %}<a href="{{ href }}">{{ code }}</a>{% else %}{{ code }}{% endif %})</span>{% endif %}
+{%- endmacro %}

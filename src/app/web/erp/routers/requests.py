@@ -54,12 +54,13 @@ PRODUCT_FIELD = Field("item_id", "제품", "ref", ref=PRODUCT)
 
 
 def _item_view(ri: Any) -> dict[str, str]:
-    """합판 요청값 보기 (12/15: 의뢰 화면은 조회만)."""
+    """합판 요청값 보기 (12/15: 의뢰 화면은 조회만). 희망 시트 코드는 sheet_code로 따로."""
     sheet = ri.req_sheet_item
     return {
         "req_layout": rules.REQ_LAYOUT.get(ri.req_layout) or ri.req_layout,
         "req_up": f"{ri.req_up}조" if ri.req_up else "",
-        "req_sheet_item_id": f"{sheet.code} {sheet.name}" if sheet else "",
+        "req_sheet_item_id": sheet.name if sheet else "",
+        "sheet_code": sheet.code if sheet else "",
         "req_sheet_length": str(ri.req_sheet_length or ""),
         "req_sheet_width": str(ri.req_sheet_width or ""),
         "est_qty": ri.est_qty or "",

@@ -27,14 +27,14 @@
 {% block page_desc %}
 <p class="page-desc">
   <span class="text-code">{{ req.code }}</span>
-  <span>고객 {{ req.customer.code }} {{ req.customer.name }}</span>
+  <span>고객 {{ req.customer.name }} <span class="text-sub">({{ req.customer.code }})</span></span>
   {% if req.quote %}<span>견적 <a class="text-code" href="/sales/quotes/{{ req.quote.id }}">{{ req.quote.code }}</a></span>{% else %}<span>제품에서 의뢰</span>{% endif %}
   {% if req.due_date %}<span>희망 납기 {{ req.due_date }}</span>{% endif %}
   {% if assignee %}<span>담당 {{ assignee.name }}</span>{% endif %}
 </p>
 {% endblock %}
 {% block content %}
-{% from "masters/_macros.html" import field_input, errors_notice, blank_chip, print_chip %}
+{% from "masters/_macros.html" import field_input, errors_notice, blank_chip, print_chip, name_code %}
 {% from "sales/_macros.html" import design_status %}
 {% if req.status == "returned" and req.return_reason %}
 <div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">디자인부 보완 요청: {{ req.return_reason }}</div>
@@ -60,7 +60,7 @@
   {% for ri in req.items %}
   <div class="card mt-16" style="background:var(--grey-50)">
     <div class="between">
-      <h3><a class="text-code" href="/masterdata/items/{{ ri.item.id }}">{{ ri.item.code }}</a> {{ ri.item.name }}</h3>
+      <h3>{{ name_code(ri.item.name, ri.item.code, "/masterdata/items/" ~ ri.item.id) }}</h3>
       <p class="row gap-8">
         <a class="chip chip-grey" href="/masterdata/items/{{ ri.item.id }}?tab=spec">사양 {{ ri.item.spec_rev }}차</a>
         {% if item_unacked[ri.id] and req.status in ("submitted", "accepted") %}
@@ -79,10 +79,10 @@
       {% endif %}
     </p>
     <h4 class="mt-16">박스 규격·인쇄</h4>
-    <dl class="kv">{% for k, v, chip in briefs[ri.id] %}<div><dt>{{ k }}</dt><dd>{{ v }}{% if chip == "blank" %} {{ blank_chip(ri.item, "/design/blanks/" ~ ri.item.id) }}{% elif chip == "print" %} {{ print_chip(ri.item, "/design/print/" ~ ri.item.id) }}{% endif %}</dd></div>{% endfor %}</dl>
+    <dl class="kv">{% for b in briefs[ri.id] %}<div><dt>{{ b.label }}{% if b.chip == "blank" %} {{ blank_chip(ri.item, "/design/blanks/" ~ ri.item.id) }}{% elif b.chip == "print" %} {{ print_chip(ri.item, "/design/print/" ~ ri.item.id) }}{% endif %}</dt><dd>{{ name_code(b.value, b.code, b.href) }}</dd></div>{% endfor %}</dl>
     <p class="text-sub mt-8">품목 사양에서 와요. 고치려면 <a href="/masterdata/items/{{ ri.item.id }}">품목</a>에서 고쳐요 (사양 차수가 올라가요).</p>
     <h4 class="mt-16">합판 요청</h4>
-    <dl class="kv">{% for f in item_fields %}<div><dt>{{ f.label }}</dt><dd>{{ item_values[ri.id][f.name] or "—" }}</dd></div>{% endfor %}</dl>
+    <dl class="kv">{% for f in item_fields %}<div><dt>{{ f.label }}</dt><dd>{% if f.name == "req_sheet_item_id" %}{{ name_code(item_values[ri.id][f.name] or "—", item_values[ri.id].sheet_code) }}{% else %}{{ item_values[ri.id][f.name] or "—" }}{% endif %}</dd></div>{% endfor %}</dl>
     <p class="text-sub mt-8">{% if req.quote %}의뢰할 때 견적에서 가져온 값이에요. 조·합판 묶음은 <a href="/sales/quotes/{{ req.quote.id }}?step=2">견적 ② 제품·합판</a>에서, 목형실 확인은 아래 합판 구성에서 고쳐요.{% else %}의뢰할 때 제품의 기준 원지·원단에서 가져온 값이에요. 조·시트는 아래 합판 구성에서 정해요.{% endif %}</p>
   </div>
   {% endfor %}
@@ -126,11 +126,11 @@
     <tbody>
     {% for lay in dies.layouts %}{% set tasks = dies.dies[lay.id] %}
       <tr>
-        <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}
+        <td>{{ name_code(lay.name, lay.code, "/masterdata/layouts/" ~ lay.id) }}
           <br><span class="text-sub">{{ lay.sheet_length }}×{{ lay.sheet_width }} · 사용률 {{ ((lay.utilization or 0) * 100) | round(1) }}%</span></td>
         <td>{% with lay=lay, rules=md_rules %}{% include "layouts/_status.html" %}{% endwith %}{% if lay.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
-        <td>{% for ln in lay.lines %}<span class="text-code">{{ ln.item.code }}</span> {{ ln.up }}조
-          <span class="text-sub">· 규격 {{ box_size(ln.item) or "—" }} · 칼 {{ blank_size(ln.item) or "—" }}</span>{% if blank_size(ln.item) %} {{ blank_chip(ln.item) }}{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+        <td>{% for ln in lay.lines %}<div{% if not loop.first %} class="mt-8"{% endif %}>{{ name_code(ln.item.name, ln.item.code) }}
+          <br><span class="text-sub">{{ ln.up }}조 · 규격 {{ box_size(ln.item) or "—" }} · 칼 {{ blank_size(ln.item) or "—" }}</span>{% if blank_size(ln.item) %} {{ blank_chip(ln.item) }}{% endif %}</div>{% endfor %}</td>
         <td>
           {% for t in tasks %}
           <div><span class="text-code">{{ t.code }}</span> {{ prod_rules.PREP_STATUS[t.status] }}
@@ -164,7 +164,7 @@
     <p class="text-sub">고른 제품을 영업의 합판 요청값(예상 조·희망 시트)으로 채워요. 만든 뒤 합판 구성 화면에서 고치고 확정해요.</p>
     <div class="row gap-16">
       {% for ri in req.items %}
-      <label class="row gap-8"><input type="checkbox" name="ri" value="{{ ri.id }}" checked> <span class="text-code">{{ ri.item.code }}</span> {{ ri.req_up or 1 }}조</label>
+      <label class="row gap-8"><input type="checkbox" name="ri" value="{{ ri.id }}" checked> {{ name_code(ri.item.name, ri.item.code, br=false) }} {{ ri.req_up or 1 }}조</label>
       {% endfor %}
     </div>
     <div class="row gap-8">

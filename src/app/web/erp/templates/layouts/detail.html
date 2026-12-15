@@ -16,7 +16,7 @@
 <p class="page-desc">
   <span class="text-code">{{ lay.code }}</span><span>버전 {{ lay.layout_version }}</span>
   <span class="chip chip-grey">{{ rules.LAYOUT_TYPE[lay.layout_type] }}</span>
-  <span>고객 {{ lay.customer.code }} {{ lay.customer.name }}</span>
+  <span>고객 {{ lay.customer.name }} <span class="text-sub">({{ lay.customer.code }})</span></span>
   {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
 </p>
 {% if lay.code_pending %}<div class="notice" role="note">견적에서 지정한 합판이에요{% if lay.quote_id %} (<a href="/sales/quotes/{{ lay.quote_id }}">견적</a>){% endif %}. 목형실이 조·시트를 확인하고 확정하면 정식 합판 코드가 붙어요.</div>{% endif %}
@@ -26,7 +26,7 @@
 {% block content %}
 <div id="layout-body">
 {% block layout_body %}
-{% from "masters/_macros.html" import field_input, errors_notice, blank_chip %}
+{% from "masters/_macros.html" import field_input, errors_notice, blank_chip, name_code %}
 <section class="card">
   <div class="stats">
     <div><p class="stat-label">시트 면적</p><p class="stat">{{ lay.sheet_area | num }}<span class="stat-unit">㎡</span></p></div>
@@ -41,8 +41,8 @@
   {% endif %}
   <p class="text-sub mt-16">
     시트 {{ lay.sheet_length }} × {{ lay.sheet_width }} mm
-    {% if sheet %} · 자재 <a href="/masterdata/items/{{ sheet.id }}">{{ sheet.code }}</a> {{ sheet.name }}{% endif %}
-    {% if liner %} · 합지 <a href="/masterdata/items/{{ liner.id }}">{{ liner.code }}</a>{% endif %}
+    {% if sheet %} · 자재 {{ name_code(sheet.name, sheet.code, "/masterdata/items/" ~ sheet.id, br=false) }}{% endif %}
+    {% if liner %} · 합지 {{ name_code(liner.name, liner.code, "/masterdata/items/" ~ liner.id, br=false) }}{% endif %}
   </p>
 </section>
 
@@ -55,7 +55,7 @@
     <tbody>
     {% for ln in lay.lines %}
       <tr>
-        <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}{% if ln.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}</td>
+        <td>{{ name_code(ln.item.name, ln.item.code, "/masterdata/items/" ~ ln.item.id) }}{% if ln.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}</td>
         <td style="white-space:nowrap">{{ box_size(ln.item) or "—" }}</td>
         <td style="white-space:nowrap">{% set bl = blank_size(ln.item) %}{% if bl %}{{ bl }} {{ blank_chip(ln.item, "/design/blanks/" ~ ln.item.id) }}{% else %}<a href="/design/blanks">입력 전</a>{% endif %}</td>
         <td class="num">
@@ -95,7 +95,7 @@
     <thead><tr><th>수주</th><th>자재</th><th>규격</th><th class="num">수량</th><th>발주</th><th>상태 · 할 일</th></tr></thead>
     <tbody>{% for p in purchases %}<tr>
       <td><a class="text-code" href="/sales/orders/{{ p.order.id }}?tab=preorder">{{ p.order.code }}</a></td>
-      <td><span class="text-code">{{ p.item.code }}</span> {{ p.item.name }}</td>
+      <td>{{ name_code(p.item.name, p.item.code) }}</td>
       <td>{% if p.item.sheet_length %}{{ p.item.sheet_length }} × {{ p.item.sheet_width }}{% else %}—{% endif %}</td>
       <td class="num">{{ p.req.gross_qty | num }}</td>
       <td>{% if p.po %}<a class="text-code" href="/purchase/orders/{{ p.po.id }}">{{ p.po.code }}</a>{% else %}—{% endif %}</td>
