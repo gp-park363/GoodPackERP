@@ -57,7 +57,7 @@
   <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}"
     {%- if f.auto %} placeholder="비우면 자동 채번"{% endif %}>
   {%- endif %}
-  {%- if f.help %}<p class="field-help" title="{{ f.help }}">{{ f.help }}</p>{% endif %}
+  {%- if f.help %}<p class="field-help" data-help="{{ f.help }}">{{ f.help }}</p>{% endif %}
   {%- if errors.get(f.name) %}<p class="field-error">{{ errors[f.name] }}</p>{% endif %}
 </div>
 {%- endmacro %}

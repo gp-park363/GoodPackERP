@@ -308,25 +308,32 @@ a.step:hover { background: var(--grey-200); }
 .theme-dark .step.is-current .step-no { background: #0F172A; color: var(--blue-600); }
 .step-count { font-family: var(--font-mono, inherit); font-size: 12px; font-weight: 500; opacity: .8; }
 
-/* 항목 | 입력칸 | 설명 한 줄 폼 (12/15, 완제품·구성품 등록).
-   화면이 길어지지 않게: 설명은 한 줄(넘치면 … , 마우스를 올리면 전체), 여러 개 고르기는 설명 칸까지 넓게, 간격은 좁게 */
+/* 완제품·구성품 등록 (12/15): 항목 이름 아래 작은 글씨로 설명(한 줄, 넘치면 …), 오른쪽에 입력칸.
+   설명에 마우스를 올리면 전체를 큰 글씨로 띄운다 (data-help) */
 .form-rows { --control-h: 36px; }
 .form-rows .form-grid { display: flex; flex-direction: column; gap: 0; }
-.form-rows .field { display: grid; grid-template-columns: 160px minmax(220px, 400px) minmax(0, 1fr); column-gap: var(--sp-16); row-gap: 2px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--grey-100); }
-.form-rows .field > .field-label { grid-column: 1; }
-.form-rows .field > :not(.field-label):not(.field-help):not(.field-error) { grid-column: 2; min-width: 0; }
-.form-rows .field > .field-help { grid-column: 3; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.form-rows .field > .field-error { grid-column: 2 / 4; }
-.form-rows .field .input { width: 100%; }
+.form-rows .field { position: relative; display: grid; grid-template-columns: 220px minmax(220px, 440px) minmax(0, 1fr); column-gap: var(--sp-16); row-gap: 0; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--grey-100); }
+.form-rows .field > .field-label { grid-column: 1; grid-row: 1; align-self: end; }
+.form-rows .field:not(:has(> .field-help)) > .field-label { grid-row: 1 / span 2; align-self: center; }
+.form-rows .field > :not(.field-label):not(.field-help):not(.field-error) { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
 .form-rows .field-wide > :not(.field-label):not(.field-help):not(.field-error) { grid-column: 2 / 4; }
-.form-rows .field-wide > .field-help { grid-column: 2 / 4; }
+.form-rows .field > .field-help { grid-column: 1; grid-row: 2; align-self: start; min-width: 0; font-size: 12px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.form-rows .field > .field-error { grid-column: 2 / 4; grid-row: 3; }
+.form-rows .field .input { width: 100%; }
 .form-rows .multi-pick { display: flex; flex-wrap: wrap; column-gap: var(--sp-16); row-gap: 2px; }
 .form-rows .form-group + .form-group { margin-top: var(--sp-16); padding-top: var(--sp-16); }
-.form-rows .form-group-head { margin-bottom: var(--sp-4, 4px); flex-wrap: nowrap; min-width: 0; }
-.form-rows .form-group-head .text-sub { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.form-rows .form-group-head { position: relative; margin-bottom: var(--sp-4, 4px); flex-wrap: nowrap; min-width: 0; }
+.form-rows .group-note { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 .form-rows textarea.input { height: auto; min-height: 60px; }
+/* 마우스를 올리면 전체 설명 (큰 글씨). 칸(.field)을 기준으로 띄워서 잘리지 않는다 */
+.form-rows .field-help:hover::after, .form-rows .group-note:hover::after {
+  content: attr(data-help); position: absolute; left: 0; top: calc(100% - 2px); z-index: 30;
+  width: max-content; max-width: min(560px, 90vw); padding: var(--sp-8) var(--sp-12);
+  font-size: var(--fs-15); line-height: 1.5; white-space: normal; color: var(--grey-900);
+  background: var(--bg-card, #fff); border: 1px solid var(--grey-200); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .12); pointer-events: none;
+}
 @media (max-width: 900px) {
   .form-rows .field { grid-template-columns: 1fr; }
-  .form-rows .field > * { grid-column: 1 !important; }
-  .form-rows .field > .field-help { white-space: normal; }
+  .form-rows .field > * { grid-column: 1 !important; grid-row: auto !important; }
 }
