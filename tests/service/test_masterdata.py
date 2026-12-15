@@ -10,7 +10,14 @@ import app.core.models  # noqa: F401
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import Customer, Item, Layout, ProductComponent, RoutingLine
+from app.domain.masterdata.models import (
+    Customer,
+    Item,
+    Layout,
+    Partner,
+    ProductComponent,
+    RoutingLine,
+)
 
 pytestmark = pytest.mark.db
 
@@ -173,13 +180,25 @@ def test_component_categories_and_supply(demo: Session) -> None:
     ("values", "message"),
     [
         ({"process_code": "OP02"}, "세부 공정"),
-        ({"process_code": "OP06", "is_outsourced": True}, "외주로 할 수 없어요"),
         ({"process_code": "OP09"}, "외주로만"),
     ],
 )
 def test_routing_rules(demo: Session, values: dict, message: str) -> None:
     with pytest.raises(BusinessError, match=message):
         svc.add_routing_line(demo, item(demo, "I001050005100"), {"seq": 500, **values})
+
+
+@pytest.mark.parametrize("code", ["OP06", "OP08"])
+def test_split_and_pack_can_be_outsourced(demo: Session, code: str) -> None:
+    """탈지·포장도 외주 가능 (12/15)."""
+    partner = demo.scalar(select(Partner).where(Partner.kind.in_(("outsource", "both"))))
+    assert partner is not None
+    ln = svc.add_routing_line(
+        demo,
+        item(demo, "I001050005100"),
+        {"seq": 500, "process_code": code, "is_outsourced": True, "partner_id": partner.id},
+    )
+    assert ln.is_outsourced and ln.partner_id == partner.id
 
 
 def test_missing_detail_makes_item_incomplete(demo: Session) -> None:
