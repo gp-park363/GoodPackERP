@@ -554,6 +554,7 @@ def update_routing(
             "partner_id",
             "loss_rate",
             "lead_time_days",
+            "note",
         )
     ]
     if data.get("grid"):

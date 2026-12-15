@@ -150,6 +150,7 @@ def test_routing_grid_edit(
         "partner_id": partner.code,
         "loss_rate": "3",
         "lead_time_days": "2",
+        "note": "첫 줄\n둘째 줄",
     }
     r = seller.post(url, data=form, headers={"HX-Request": "true"})
     demo.refresh(ln)
@@ -157,6 +158,7 @@ def test_routing_grid_edit(
     assert r.status_code == 200 and toast == "공정 줄을 고쳤어요"
     assert ln.is_outsourced and ln.partner_id == partner.id
     assert str(ln.seq) == form["seq"] and float(ln.loss_rate or 0) == 0.03
+    assert ln.note == "첫 줄\n둘째 줄"  # 공정마다 비고 여러 줄
     r = seller.post(url, data={**form, "partner_id": ""}, headers={"HX-Request": "true"})
     demo.refresh(ln)
     assert r.status_code == 200 and not ln.is_outsourced and ln.partner_id is None

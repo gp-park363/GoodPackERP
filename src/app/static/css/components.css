@@ -106,6 +106,10 @@ textarea.input { height: auto; min-height: 80px; padding: var(--sp-12) var(--sp-
 select.input { padding-right: var(--sp-8); }
 .input:disabled { color: var(--grey-500); background: var(--grey-100); }
 .input-s { height: 32px; width: 96px; padding: 0 var(--sp-8); font-size: var(--fs-13); }
+textarea.input-note { width: 100%; min-height: 32px; padding: 6px var(--sp-8); font-size: var(--fs-13); line-height: 1.5; field-sizing: content; resize: vertical; }
+.pre-line { white-space: pre-line; }
+.grid-edit tbody.grid-line > tr:first-child > td { border-bottom: 0; padding-bottom: 4px; }
+.grid-edit tbody.grid-line > tr.grid-note > td { padding-top: 0; }
 .check { display: inline-flex; align-items: center; gap: var(--sp-8); height: var(--control-h); }
 .between { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-16); flex-wrap: wrap; }
 .toolbar { display: flex; gap: var(--sp-8); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-16); }

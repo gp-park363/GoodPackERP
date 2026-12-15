@@ -213,10 +213,10 @@
     {% endif %}
     <table class="table mt-16 grid-edit">
       <thead><tr><th class="num">순번</th><th>공정</th><th>세부 공정</th><th>작업처</th><th class="num">로스율(%)</th><th class="num">리드타임(일)</th>{% if can_routing %}<th></th>{% endif %}</tr></thead>
-      <tbody>
       {% for ln in lines %}
-        {# 그리드에서 바로 고치기 (12/15): 칸을 바꾸면 그 줄을 저장한다 #}
-        <tr{% if grid %} hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}" hx-target="#tab" hx-trigger="change" hx-include="this"{% endif %}>
+      {# 그리드에서 바로 고치기 (12/15): 칸을 바꾸면 그 공정(두 줄: 칸 + 비고)을 저장한다 #}
+      <tbody class="grid-line"{% if grid %} hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}" hx-target="#tab" hx-trigger="change" hx-include="this"{% endif %}>
+        <tr>
           <td class="num">
             {% if grid %}<input type="hidden" name="grid" value="1">
             <input class="input input-s" name="seq" value="{{ ln.seq }}" inputmode="numeric" aria-label="순번">
@@ -250,10 +250,20 @@
           </td>
           {% if can_routing %}<td><button class="btn btn-secondary btn-s" type="button" hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 공정을 뺄까요?">빼기</button></td>{% endif %}
         </tr>
-      {% else %}
-        <tr><td colspan="7" class="text-sub">공정이 없어요. 사양에서 만들거나 표준 공정을 적용하거나 아래에서 추가해 주세요.</td></tr>
-      {% endfor %}
+        {% if can_routing or ln.note %}
+        <tr class="grid-note">
+          <td class="num text-sub">비고</td>
+          <td colspan="5">
+            {% if can_routing %}<textarea class="input input-note" name="note" rows="{{ [(ln.note or '').count('\n') + 1, 1] | max }}" aria-label="비고" placeholder="여러 줄로 적을 수 있어요">{{ ln.note or "" }}</textarea>
+            {% else %}<span class="pre-line">{{ ln.note }}</span>{% endif %}
+          </td>
+          {% if can_routing %}<td></td>{% endif %}
+        </tr>
+        {% endif %}
       </tbody>
+      {% else %}
+      <tbody><tr><td colspan="7" class="text-sub">공정이 없어요. 사양에서 만들거나 표준 공정을 적용하거나 아래에서 추가해 주세요.</td></tr></tbody>
+      {% endfor %}
       {% if can_routing %}
       {% set nv = values or {} %}
       {% set next_seq = (lines | map(attribute="seq") | max + 10) if lines else 10 %}
@@ -285,7 +295,7 @@
         </tr>
         <tr>
           <td class="num text-sub">비고</td>
-          <td colspan="5"><input class="input" form="rt-add" name="note" value="{{ nv.get('note') or '' }}" aria-label="비고"></td>
+          <td colspan="5"><textarea class="input input-note" form="rt-add" name="note" rows="1" aria-label="비고" placeholder="여러 줄로 적을 수 있어요">{{ nv.get('note') or '' }}</textarea></td>
           <td><button class="btn btn-primary btn-s" type="submit" form="rt-add">추가</button></td>
         </tr>
       </tfoot>
