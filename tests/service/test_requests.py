@@ -231,7 +231,7 @@ def test_request_screens(sales: TestClient, db: Session) -> None:
     ok(sales, "/sales/requests/new")
     page = ok(sales, f"/sales/requests/{req.id}")
     assert BOX in page and "화면 확인" in page
-    assert req.code in ok(sales, f"/sales/quotes/{q.id}")  # 견적 화면에 연결 의뢰
+    assert req.code in ok(sales, f"/sales/quotes/{q.id}?step=4")  # 견적 화면에 연결 의뢰
     box = _item(db, BOX)
     assert "사양 차수" in ok(sales, f"/masterdata/items/{box.id}")
     ok(sales, f"/masterdata/items/{box.id}?tab=spec")

@@ -184,6 +184,7 @@ def parse_tiers(text: str) -> list[int]:
     """
     out: set[int] = set()
     for token in re.split(r"[\s/;]+", text.strip()):
+        token = token.strip(",")  # '1,000, 3,000'의 '1,000,' (12/15)
         parts = [token] if _THOUSANDS.match(token) else token.split(",")
         for part in parts:
             part = part.replace(",", "").strip()

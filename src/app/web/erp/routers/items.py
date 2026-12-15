@@ -265,7 +265,7 @@ def create_item(
                 raise BusinessError(f"견적 고객({q.customer.name})의 제품만 사양 변경할 수 있어요.")
             item = svc.create_item(db, category, values, quote_code=q.code, source=source)
             sales_svc.add_quote_line(db, q, item.id)
-            return flash_redirect(f"/sales/quotes/{q.id}", "quote_item_added")
+            return flash_redirect(f"/sales/quotes/{q.id}?step=2", "quote_item_added")
         item = svc.create_item(
             db, category, values, allow_duplicate=data.get("allow_duplicate") == "on", code=code
         )

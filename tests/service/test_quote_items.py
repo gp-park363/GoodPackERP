@@ -158,7 +158,8 @@ def test_order_confirm_choice_new_code_for_spec_change(
 
 
 def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # noqa: F811
-    """견적에서 합판 지정 (3.9 R2): 줄을 골라 조, 부속품 표시 → 임시 코드 합판, 다시 계산.
+    """② 제품·조 표에서 합판 묶음 (3.9 R2, 12/15 단계): 같은 글자끼리 임시 코드 합판, 조·부속품.
+    그대로 다시 보내면 그 합판 그대로, 글자를 빼면 단독으로, 안 쓰는 합판은 중지.
     목형실이 확정하면 정식 합판 코드."""
     assert seed_sales_demo(db)
     q = _new_quote(db)
@@ -168,20 +169,21 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     db.flush()
     db.refresh(q)
     lm, la = (next(ln for ln in q.lines if ln.item_id == i.id) for i in (main, acc))
-    page = ok(client, f"/sales/quotes/{q.id}")
-    assert "합판 지정" in page and f'name="pick-{lm.id}"' in page
-    r = client.post(
-        f"/sales/quotes/{q.id}/layout",
-        data={
-            f"pick-{lm.id}": "on",
-            f"up-{lm.id}": "4",
-            f"pick-{la.id}": "on",
-            f"up-{la.id}": "2",
-            f"acc-{la.id}": "on",
-        },
-        headers={"HX-Request": "true", "HX-Target": "quote-body"},
-    )
+    page = ok(client, f"/sales/quotes/{q.id}?step=2")
+    assert "② 제품·조" in page and f'name="grp-{lm.id}"' in page and "계산하기" in page
+    hx = {"HX-Request": "true", "HX-Target": "quote-body"}
+    grid = {
+        f"up-{lm.id}": "4",
+        f"grp-{lm.id}": "a",
+        f"tiers-{lm.id}": "1,000 / 3,000",
+        f"up-{la.id}": "2",
+        f"grp-{la.id}": "A",
+        f"acc-{la.id}": "on",
+        f"tiers-{la.id}": "1,000 / 3,000",
+    }
+    r = client.post(f"/sales/quotes/{q.id}/compose", data=grid, headers=hx)
     assert r.status_code == 200, r.text[:300]
+    assert "공정비 산출 근거" in r.text or "산출 단가" in r.text  # ③ 계산으로 넘어감
     db.refresh(lm)
     db.refresh(la)
     lay = lm.layout
@@ -189,12 +191,26 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     assert lay.code_pending and lay.code == f"{q.code}-L1" and lay.quote_id == q.id
     assert lm.up == 4 and lm.allocation_ratio == 1  # 부속품 몫까지 본체로
     assert la.allocation_ratio == 0
+    assert [t.qty for t in lm.tiers] == [1000, 3000]
     acc_line = next(ll for ll in lay.lines if ll.item_id == acc.id)
     assert acc_line.is_accessory and acc_line.allocation_ratio == 0
-    assert "목형실 확인 전 (임시 코드)" in r.text
+    assert sales.quote_groups(db, q) == {lm.id: "A", la.id: "A"}
+    # 그대로 다시 보내면 새 합판을 만들지 않는다
+    r = client.post(f"/sales/quotes/{q.id}/compose", data=grid, headers=hx)
+    assert r.status_code == 200 and [x.id for x in sales.quote_layouts(db, q)] == [lay.id]
+    # 부속품을 묶음에서 빼면: 본체만 새 합판, 부속품은 단독, 예전 합판은 중지
+    grid[f"grp-{la.id}"] = ""
+    r = client.post(f"/sales/quotes/{q.id}/compose", data=grid, headers=hx)
+    assert r.status_code == 200, r.text[:300]
+    db.refresh(lm)
+    db.refresh(la)
+    assert la.layout_id is None and la.up == 2 and la.allocation_ratio == 1
+    assert lm.layout is not None and lm.layout.code == f"{q.code}-L2"
+    assert lay.status == "stopped" and [x.id for x in sales.quote_layouts(db, q)] == [lm.layout.id]
     # 목형실 확정 → 정식 코드
-    md.confirm_layout(db, lay)
-    assert not lay.code_pending and lay.code.startswith("L") and lay.status == "confirmed"
+    new = lm.layout
+    md.confirm_layout(db, new)
+    assert not new.code_pending and new.code.startswith("L") and new.status == "confirmed"
 
 
 def test_quote_item_customer_locked(client: TestClient, db: Session) -> None:  # noqa: F811

@@ -288,3 +288,21 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 .confirm-message { margin: 0 0 var(--sp-24); font-size: var(--fs-15); line-height: 1.6; white-space: pre-line; word-break: keep-all; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--sp-8); }
 .confirm-actions .btn { min-width: 80px; }
+
+/* 견적 단계 표시줄 (12/15): ① 고객 ─ ② 제품·조 ─ ③ 계산 ─ ④ 디자인 의뢰 ─ ⑤ 수주 */
+.steps { list-style: none; padding: 0; margin: 0 0 var(--sp-16); display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; }
+.steps li { display: flex; align-items: center; gap: var(--sp-8); }
+.steps li + li::before { content: ""; width: 24px; height: 2px; background: var(--grey-300); }
+.step { display: inline-flex; align-items: center; gap: var(--sp-8); padding: 6px 14px 6px 6px; border-radius: 999px; background: var(--grey-100); color: var(--grey-700); text-decoration: none; font-weight: 600; white-space: nowrap; }
+.step-no { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--grey-300); color: #fff; font-size: 13px; }
+a.step:hover { background: var(--grey-200); }
+.step.is-done .step-no { background: #03B26C; }
+.step.is-current { background: var(--blue-600); color: #fff; }
+.step.is-current .step-no { background: #fff; color: var(--blue-600); }
+.step.is-off { opacity: .5; }
+.step-next { display: flex; justify-content: flex-end; gap: var(--sp-8); margin-top: var(--sp-16); }
+.theme-v2 .step { background: var(--bg-sub); color: var(--text-secondary, inherit); }
+.theme-v2 .step.is-done .step-no { background: var(--ok-fg); }
+.theme-v2 .step.is-current { background: var(--blue-600); color: #fff; }
+.theme-dark .step.is-current { color: #0F172A; }
+.theme-dark .step.is-current .step-no { background: #0F172A; color: var(--blue-600); }

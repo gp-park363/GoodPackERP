@@ -32,7 +32,7 @@ def test_sales_screens_open(sales: TestClient, db: Session) -> None:
     d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
     assert q.code in ok(sales, "/sales/quotes")
-    page = ok(sales, f"/sales/quotes/{q.id}")
+    page = ok(sales, f"/sales/quotes/{q.id}?step=3")
     assert "1,900" in page and "공정비 산출 근거" in page
     ok(sales, "/sales/quotes/new")
     designs = ok(sales, "/sales/designs")

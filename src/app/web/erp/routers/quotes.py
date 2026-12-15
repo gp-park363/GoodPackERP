@@ -1,4 +1,7 @@
-"""견적 화면: 등록 → 품목(합판·조·배부·단가) → 수량 구간별 산출 → 제출 → 수주 전환 (설계서 13장)."""
+"""견적 화면: 등록 → 품목(합판·조·배부·단가) → 수량 구간별 산출 → 제출 → 수주 전환 (설계서 13장).
+
+12/15부터 단계로 진행: ① 고객 → ② 제품·조 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주 (?step=N).
+"""
 
 from decimal import Decimal
 from typing import Any
@@ -19,7 +22,7 @@ from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
 from app.domain.sales import review, rules
 from app.domain.sales import service as svc
-from app.domain.sales.models import Design, Quote, QuoteLine
+from app.domain.sales.models import Design, DesignRequest, Quote, QuoteLine, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -37,9 +40,11 @@ HEADER_FIELDS = [
     Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER),
     Field("valid_until", "유효 기한", "date", help="비우면 설정의 유효 기간"),
     Field("margin_rate", "목표 마진율(%)", "percent", help="비우면 설정의 기본값"),
+    Field("default_tiers", "수량 구간", help="제품마다 기본으로 계산할 수량. 예: 1,000 / 3,000"),
     Field("note", "비고", "textarea"),
 ]
 EDIT_FIELDS = HEADER_FIELDS[1:]
+TIERS_FIELD = Field("tiers", "수량 구간")  # 넣을 때 따로 주면 (화면은 ② 표에서 고친다)
 ADD_LINE_FIELDS = [
     Field(
         "item_id",
@@ -50,7 +55,6 @@ ADD_LINE_FIELDS = [
         help="새 품목이면 기준정보에서 먼저 채번",
     ),
     Field("layout_id", "합판 구성", "ref", ref=LAYOUT, help="비우면 품목의 기준 합판 구성"),
-    Field("tiers", "수량 구간", help="예: 1,000 / 3,000 / 5,000"),
 ]
 LINE_FIELDS = [
     Field("up", "조", "int", required=True),
@@ -103,6 +107,11 @@ def list_quotes(
         stmt = stmt.where(Quote.status == status)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     quotes = db.scalars(stmt.order_by(Quote.id.desc()).limit(200)).unique().all()
+    with_request = set(
+        db.scalars(
+            select(DesignRequest.quote_id).where(DesignRequest.quote_id.in_([x.id for x in quotes]))
+        )
+    )
     return render(
         templates,
         request,
@@ -117,6 +126,9 @@ def list_quotes(
             "can_edit": auth.can(perm.QUOTE_EDIT),
             "can_price": auth.can(DATA_PRICE),
             "amounts": {x.id: _quote_amount(x) for x in quotes},
+            # 견적 단계 (12/15): 지금 할 차례
+            "steps_now": {x.id: svc.quote_step(x, x.id in with_request) for x in quotes},
+            "step_names": svc.QUOTE_STEPS,
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
@@ -142,10 +154,13 @@ def _new_page(
         {
             "page_title": "새 견적",
             "action": "/sales/quotes/new",
-            "desc": "만든 뒤 품목을 넣으면 합판 구성·조·배부 비율·단가를 채우고 "
-            "수량 구간별로 계산해요.",
+            "desc": "고객을 고르고 만들면 ② 제품·조 단계로 넘어가요. "
+            "수량 구간은 제품마다 기본으로 계산할 수량이에요.",
             "fields": HEADER_FIELDS,
             "values": values or {},
+            # 견적 단계 표시 (12/15): 새 견적은 ① 고객
+            "quote_steps": svc.QUOTE_STEPS,
+            "submit_label": "만들고 다음",
             "errors": errors or {},
             "options": field_options(db, HEADER_FIELDS),
         },
@@ -172,8 +187,11 @@ def create_quote(
         values = parse_row(db, None, data, HEADER_FIELDS, partial=False)
     except FieldErrors as e:
         return _new_page(request, db, data, e.errors, status_code=422)
-    q = svc.create_quote(db, values)
-    return flash_redirect(f"/sales/quotes/{q.id}", "created")
+    try:
+        q = svc.create_quote(db, values)
+    except BusinessError as e:
+        return _new_page(request, db, data, {"default_tiers": e.message}, status_code=422)
+    return flash_redirect(f"/sales/quotes/{q.id}?step=2", "created")
 
 
 def _line_values(db: Session, line: QuoteLine) -> dict[str, Any]:
@@ -182,7 +200,7 @@ def _line_values(db: Session, line: QuoteLine) -> dict[str, Any]:
         for f in LINE_FIELDS
         if f.name != "tiers"
     }
-    vals["tiers"] = ", ".join(f"{t.qty:,}" for t in line.tiers)
+    vals["tiers"] = " / ".join(f"{t.qty:,}" for t in line.tiers)
     return vals
 
 
@@ -197,9 +215,13 @@ def _detail(
     error_line: int | None = None,
     status_code: int = 200,
     toast: str | None = None,
+    step: int | None = None,
 ) -> Response:
     breakdown = {ln.id: [svc.quote_detail(db, q, ln, t.qty) for t in ln.tiers] for ln in q.lines}
-    return render(
+    requests = req_svc.requests_of_quote(db, q.id)
+    if step not in svc.QUOTE_STEPS:
+        step = svc.quote_step(q, bool(requests))
+    resp = render(
         templates,
         request,
         "sales/quotes/detail.html",
@@ -211,7 +233,16 @@ def _detail(
             "fields": EDIT_FIELDS,
             "values": {f.name: display_value(db, f, getattr(q, f.name)) for f in EDIT_FIELDS},
             "add_fields": ADD_LINE_FIELDS,
-            "add_values": add_values or {"tiers": setting.get(db, setting.QUOTE_TIERS)},
+            "add_values": add_values or {},
+            # 견적 단계 (12/15)
+            "step": step,
+            "steps": svc.QUOTE_STEPS,
+            "steps_done": svc.quote_steps_done(q, bool(requests)),
+            "groups": svc.quote_groups(db, q),
+            "tiers_default": svc.quote_tiers(db, q),
+            "orders": db.scalars(
+                select(SalesOrder).where(SalesOrder.quote_id == q.id).order_by(SalesOrder.id)
+            ).all(),
             "line_fields": LINE_FIELDS,
             "line_values": {ln.id: _line_values(db, ln) for ln in q.lines},
             "errors": errors or {},
@@ -235,7 +266,7 @@ def _detail(
             "can_order": auth.can("sales.order.edit") and q.status in ("draft", "sent"),
             "can_price": auth.can(DATA_PRICE),
             # 디자인 의뢰 (v1.4 3.8): 이 견적의 의뢰, 줄마다 들어 있는 진행 중 의뢰
-            "requests": req_svc.requests_of_quote(db, q.id),
+            "requests": requests,
             "line_request": {ln.id: req_svc.active_request_of(db, ln.item_id) for ln in q.lines},
             "can_request": auth.can(perm.REQUEST_EDIT) and q.status in ("draft", "sent"),
             # 디자인 검토 (변경 검토 3.5): 견적 제출을 막지 않는다
@@ -261,14 +292,22 @@ def _detail(
         block="quote_body" if request.headers.get("HX-Target") == "quote-body" else "content",
         toast=toast,
     )
+    if request.method == "POST" and request.headers.get("HX-Request"):
+        # 저장 뒤 다른 단계를 보여 주면 주소도 그 단계로 (새로고침해도 같은 단계)
+        resp.headers["HX-Replace-Url"] = f"/sales/quotes/{q.id}?step={step}"
+    return resp
 
 
 @router.get("/{quote_id}")
 def quote_detail(
-    request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    quote_id: int,
+    db: DB,
+    step: int | None = None,
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
-    return _detail(request, db, _quote(db, quote_id), auth)
+    return _detail(request, db, _quote(db, quote_id), auth, step=step)
 
 
 @router.post("/{quote_id}")
@@ -284,9 +323,9 @@ def update_quote(
     try:
         values = parse_row(db, None, data, EDIT_FIELDS, partial=False)
     except FieldErrors as e:
-        return _detail(request, db, q, auth, errors=e.errors, status_code=422)
+        return _detail(request, db, q, auth, errors=e.errors, status_code=422, step=1)
     svc.update_quote(db, q, values)
-    return _detail(request, db, q, auth, toast="저장하고 다시 계산했어요")
+    return _detail(request, db, q, auth, toast="저장했어요", step=2)
 
 
 @router.post("/{quote_id}/lines")
@@ -300,11 +339,13 @@ def add_line(
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     try:
-        values = parse_row(db, None, data, ADD_LINE_FIELDS, partial=False)
+        values = parse_row(db, None, data, [*ADD_LINE_FIELDS, TIERS_FIELD], partial=False)
     except FieldErrors as e:
-        return _detail(request, db, q, auth, errors=e.errors, add_values=data, status_code=422)
+        return _detail(
+            request, db, q, auth, errors=e.errors, add_values=data, status_code=422, step=2
+        )
     svc.add_quote_line(db, q, values["item_id"], values.get("layout_id"), values.get("tiers"))
-    return _detail(request, db, q, auth, toast="품목을 넣고 계산했어요")
+    return _detail(request, db, q, auth, toast="제품을 넣었어요", step=2)
 
 
 @router.post("/{quote_id}/lines/{line_id}")
@@ -322,9 +363,11 @@ def update_line(
     try:
         values = parse_row(db, None, data, LINE_FIELDS, partial=False)
     except FieldErrors as e:
-        return _detail(request, db, q, auth, errors=e.errors, error_line=line_id, status_code=422)
+        return _detail(
+            request, db, q, auth, errors=e.errors, error_line=line_id, status_code=422, step=3
+        )
     svc.update_quote_line(db, q, line, values, values.pop("tiers", None))
-    return _detail(request, db, q, auth, toast="다시 계산했어요")
+    return _detail(request, db, q, auth, toast="다시 계산했어요", step=3)
 
 
 @router.post("/{quote_id}/lines/{line_id}/delete")
@@ -334,7 +377,7 @@ def delete_line(
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     svc.delete_quote_line(db, q, _line(q, line_id))
-    return _detail(request, db, q, auth, toast="품목을 뺐어요")
+    return _detail(request, db, q, auth, toast="제품을 뺐어요", step=2)
 
 
 @router.post("/{quote_id}/tiers/{tier_id}/price")
@@ -357,34 +400,45 @@ def set_price(
         raise BusinessError("단가는 숫자로 넣어 주세요.") from e
     svc.set_tier_price(db, q, tier, value)
     return _detail(
-        request, db, q, auth, toast="단가를 바꿨어요" if value else "산출 단가로 되돌렸어요"
+        request,
+        db,
+        q,
+        auth,
+        toast="단가를 바꿨어요" if value else "산출 단가로 되돌렸어요",
+        step=3,
     )
 
 
-@router.post("/{quote_id}/layout")
-def designate_layout(
+@router.post("/{quote_id}/compose")
+def compose(
     request: Request,
     quote_id: int,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """합판 지정 (12/15, 3.9 R2): pick-<줄 id>=on, up-<줄 id>=조, acc-<줄 id>=on(부속품)."""
+    """② 제품·조 표 반영 (12/15): up-/acc-/grp-/tiers-<줄 id>. 같은 글자끼리 합판, 계산 뒤 ③으로."""
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
-    picks: list[tuple[int, int]] = []
-    for k in data:
-        if not k.startswith("pick-") or not k.removeprefix("pick-").isdigit():
-            continue
-        lid = int(k.removeprefix("pick-"))
-        up = str(data.get(f"up-{lid}") or "").strip()
-        if not up.isdigit() or int(up) <= 0:
-            raise BusinessError("고른 줄마다 조를 1 이상으로 넣어 주세요.")
-        picks.append((lid, int(up)))
-    lay = svc.designate_quote_layout(
-        db, q, [(lid, up, data.get(f"acc-{lid}") == "on") for lid, up in picks]
-    )
-    return _detail(request, db, q, auth, toast=f"합판 {lay.code}을(를) 지정하고 다시 계산했어요")
+    rows = []
+    for ln in q.lines:
+        up = str(data.get(f"up-{ln.id}") or "").strip()
+        if up and not up.isdigit():
+            raise BusinessError(f"{ln.item.code}: 조는 숫자로 넣어 주세요.")
+        rows.append(
+            svc.ComposeRow(
+                ln.id,
+                int(up) if up else ln.up,
+                accessory=data.get(f"acc-{ln.id}") == "on",
+                group=str(data.get(f"grp-{ln.id}") or ""),
+                tiers=str(data.get(f"tiers-{ln.id}") or "") or None,
+            )
+        )
+    if not rows:
+        raise BusinessError("제품을 먼저 넣어 주세요.")
+    made = svc.compose_quote(db, q, rows)
+    toast = "계산했어요" + (f" (합판 {', '.join(lay.code for lay in made)} 지정)" if made else "")
+    return _detail(request, db, q, auth, toast=toast, step=3)
 
 
 @router.post("/{quote_id}/convert")
@@ -418,7 +472,7 @@ def refresh_line(
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     svc.refresh_quote_line(db, q, _line(q, line_id))
-    return _detail(request, db, q, auth, toast="다시 산출했어요")
+    return _detail(request, db, q, auth, toast="다시 산출했어요", step=3)
 
 
 @router.post("/{quote_id}/lines/{line_id}/sheet-price")
@@ -438,7 +492,7 @@ def apply_sheet_price(
     except ValueError:
         partner_id = 0
     opt = svc.apply_sheet_option(db, q, _line(q, line_id), str(data.get("which")), partner_id)
-    return _detail(request, db, q, auth, toast=f"{opt.partner.name} 단가로 다시 계산했어요")
+    return _detail(request, db, q, auth, toast=f"{opt.partner.name} 단가로 다시 계산했어요", step=3)
 
 
 @router.get("/{quote_id}/versions/{ver_no}")
@@ -492,4 +546,6 @@ def transition(
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     svc.transition_quote(db, q, action, reason)
-    return flash_redirect(f"/sales/quotes/{quote_id}", action)
+    # 제출하면 ④ 디자인 의뢰로, 다시 작성하면 ② 제품·조로 (12/15)
+    step = {"send": "?step=4", "reopen": "?step=2"}.get(action, "")
+    return flash_redirect(f"/sales/quotes/{quote_id}{step}", action)

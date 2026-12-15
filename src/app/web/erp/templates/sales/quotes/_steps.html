@@ -1,0 +1,15 @@
+{# 견적 단계 표시줄 (12/15): ① 고객 → ② 제품·조 → ③ 계산 → ④ 디자인 의뢰 → ⑤ 수주.
+   q가 있으면 단계를 눌러 그 단계를 연다 (본문만 바꾸고 주소도 ?step=N). 새 견적은 ① 고객만 #}
+<ol class="steps" aria-label="견적 단계">
+{% for n, label in steps.items() %}
+  {% set cls = "is-current" if n == step else ("is-done" if n in steps_done else "") %}
+  <li>
+  {% if q %}
+    <a class="step {{ cls }}" href="/sales/quotes/{{ q.id }}?step={{ n }}" hx-get="/sales/quotes/{{ q.id }}?step={{ n }}" hx-target="#quote-body" hx-push-url="true"{% if n == step %} aria-current="step"{% endif %}>
+      <span class="step-no">{{ "✓" if n in steps_done and n != step else n }}</span>{{ label }}</a>
+  {% else %}
+    <span class="step {{ cls }}{% if n != step %} is-off{% endif %}"{% if n == step %} aria-current="step"{% endif %}><span class="step-no">{{ n }}</span>{{ label }}</span>
+  {% endif %}
+  </li>
+{% endfor %}
+</ol>

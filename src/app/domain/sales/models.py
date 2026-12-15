@@ -49,6 +49,7 @@ class Quote(IdMixin, AuditMixin, VersionMixin, Base):
     margin_rate: Mapped[Decimal] = mapped_column(RATE)  # 목표 마진율
     lost_reason: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+    default_tiers: Mapped[str | None] = mapped_column(Text)  # 수량 구간 기본값 (12/15)
 
     customer: Mapped[Customer] = relationship(lazy="joined")
     lines: Mapped[list[QuoteLine]] = relationship(

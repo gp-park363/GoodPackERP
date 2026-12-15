@@ -2,9 +2,6 @@
 {% block page_status %}{% from "sales/_macros.html" import quote_status %}{{ quote_status(q.status, rules) }}{% endblock %}
 {% block page_actions %}
   {% if q.lines %}<a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}/document" target="_blank">고객용 견적서</a>{% endif %}
-  {% if q.status == "draft" and can_edit %}
-  <form method="post" action="/sales/quotes/{{ q.id }}/send"><button class="btn btn-primary" type="submit">제출</button></form>
-  {% endif %}
   {% if q.status in ("sent", "lost") and can_edit %}
   <form method="post" action="/sales/quotes/{{ q.id }}/reopen"><button class="btn btn-secondary" type="submit">다시 작성</button></form>
   {% endif %}
@@ -28,19 +25,109 @@
 <div id="quote-body">
 {% block quote_body %}
 {% from "masters/_macros.html" import field_input, errors_notice %}
+{# 견적 단계 (12/15): 한 번에 한 단계만. 표시줄을 눌러 앞뒤 단계를 연다 #}
+{% macro go(n, label, primary=true) -%}
+<a class="btn {{ 'btn-primary' if primary else 'btn-secondary' }}" href="/sales/quotes/{{ q.id }}?step={{ n }}" hx-get="/sales/quotes/{{ q.id }}?step={{ n }}" hx-target="#quote-body" hx-push-url="true">{{ label }}</a>
+{%- endmacro %}
+{% include "sales/quotes/_steps.html" %}
+
+{% if step == 1 %}
+<section class="card">
+  <h2 class="card-title">① 고객</h2>
+  <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}" hx-target="#quote-body">
+    {{ errors_notice(errors) }}
+    <div class="form-grid">
+      <div class="field"><label class="field-label" for="hd-customer">고객</label>
+        <input id="hd-customer" class="input" value="{{ q.customer.code }} {{ q.customer.name }}" disabled></div>
+      {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="hd-") }}{% endfor %}
+    </div>
+    <p class="text-sub">수량 구간을 비우면 {{ tiers_default }}로 계산해요. 고객은 바꿀 수 없어요 (다른 고객이면 새 견적).</p>
+    <div class="step-next">
+    {% if editable %}<button class="btn btn-primary" type="submit">저장하고 다음 →</button>
+    {% else %}<span class="text-sub">작성 상태에서만 고칠 수 있어요. 제출·실주한 견적은 '다시 작성'으로 되돌려요.</span>{{ go(2, "다음 →") }}{% endif %}
+    </div>
+  </form>
+</section>
+
+{% elif step == 2 %}
+<section class="card">
+  <h2 class="card-title">② 제품·조</h2>
+  <p class="text-sub">같이 앉힐 제품은 <strong>합판 묶음</strong>에 같은 글자(A, B…)를 넣어요. 비우면 단독이에요 (제품에 기준 합판이 있으면 그 합판). 부속품은 원지 몫을 본체가 가져가요. 합판 코드는 목형실이 확정할 때 붙어요.</p>
+  {% if q.lines %}
+  {% set grid_id = "compose-" ~ q.id %}
+  <form id="{{ grid_id }}" class="mt-16" hx-post="/sales/quotes/{{ q.id }}/compose" hx-target="#quote-body">
+  <table class="table grid-edit">
+    <thead><tr><th>제품</th><th style="white-space:nowrap">지금 합판</th><th class="num">조</th><th>부속품</th><th>합판 묶음</th><th>수량 구간</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for ln in q.lines %}
+      {% set ll = (ln.layout.lines | selectattr("item_id", "equalto", ln.item_id) | first) if ln.layout else none %}
+      {% set tiers_text = ln.tiers | map(attribute="qty") | map("num") | join(" / ") %}
+      <tr>
+        <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}" data-no-panel>{{ ln.item.code }}</a> {{ ln.item.name }}
+          {% if ln.item.status == "quote" %}<span class="chip chip-orange">{{ "사양 변경" if ln.item.revision_of_id else "새 제품" }}</span>{% endif %}</td>
+        <td style="white-space:nowrap">{% if ln.layout %}<span class="text-code">{{ ln.layout.code }}</span>{% if ln.layout.code_pending %} <span class="chip chip-grey">임시</span>{% endif %}{% else %}<span class="text-sub">단독</span>{% endif %}</td>
+        {% if editable %}
+        <td class="num"><input class="input input-s" name="up-{{ ln.id }}" value="{{ ln.up }}" inputmode="numeric" aria-label="{{ ln.item.code }} 조" style="width:64px"></td>
+        <td><label class="check"><input type="checkbox" name="acc-{{ ln.id }}"{% if ll and ll.is_accessory %} checked{% endif %}> 부속품</label></td>
+        <td><input class="input input-s" name="grp-{{ ln.id }}" value="{{ groups.get(ln.id, '') }}" maxlength="2" placeholder="—" aria-label="{{ ln.item.code }} 합판 묶음" style="width:56px;text-transform:uppercase"></td>
+        <td><input class="input input-s" name="tiers-{{ ln.id }}" value="{{ tiers_text }}" aria-label="{{ ln.item.code }} 수량 구간" style="width:180px"></td>
+        <td><button class="btn btn-secondary btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/delete" hx-target="#quote-body" hx-confirm="{{ ln.item.code }}을(를) 견적에서 뺄까요?">빼기</button></td>
+        {% else %}
+        <td class="num">{{ ln.up }}</td>
+        <td>{% if ll and ll.is_accessory %}<span class="chip chip-grey">부속품</span>{% endif %}</td>
+        <td>{{ groups.get(ln.id, "") }}</td>
+        <td>{{ tiers_text }}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="step-next">
+    {% if editable %}<button class="btn btn-primary" type="submit">계산하기 →</button>{% else %}{{ go(3, "다음 →") }}{% endif %}
+  </div>
+  </form>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">아직 제품이 없어요</p><p class="text-sub">아래에서 제품을 넣어 주세요.</p></div>
+  {% endif %}
+</section>
+
+{% if editable %}
+<section class="card" style="background:var(--grey-50)">
+  <h2 class="card-title">제품 넣기</h2>
+  <div class="row gap-8 mt-16">
+    {# 견적품 (12/15, 3.9): 코드 없이 사양만으로 견적. 정식 코드는 수주 1차 확정 때. 사양은 팝업에서 넣는다 #}
+    <a class="btn btn-secondary" href="/masterdata/items/new?category=F&amp;quote={{ q.id }}">+ 새 제품 (사양 입력)</a>
+    <form class="row gap-8" method="get" action="/masterdata/items/new" data-no-guard data-ui-modal style="flex:1">
+      <input type="hidden" name="quote" value="{{ q.id }}">
+      <input class="input" name="copy" list="spec-change-items" placeholder="사양을 바꿀 기존 제품 코드·이름" aria-label="사양 변경할 기존 제품" style="flex:1;max-width:360px" required>
+      <datalist id="spec-change-items">{% for code, name in customer_items %}<option value="{{ code }} {{ name }}">{% endfor %}</datalist>
+      <button class="btn btn-secondary" type="submit">+ 기존 제품 사양 변경</button>
+    </form>
+  </div>
+  <p class="text-sub mt-8">새 제품·사양 변경은 견적품(임시 코드 {{ q.code }}-n)으로 만들어요. 정식 코드는 수주 1차 확정 때 붙어요. 구매 품목은 기준정보에 먼저 등록해 주세요.</p>
+  <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}/lines" hx-target="#quote-body">
+    {% if error_line is none %}{{ errors_notice(errors) }}{% endif %}
+    <div class="form-grid">
+      {% for f in add_fields %}{{ field_input(f, add_values, errors if error_line is none else {}, options, prefix="add-") }}{% endfor %}
+    </div>
+    <div><button class="btn btn-secondary" type="submit">+ 기존 제품 넣기 (재주문)</button></div>
+  </form>
+</section>
+{% endif %}
+
+{% elif step == 3 %}
 {% if warnings %}
 <div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">확인해 주세요
   <ul>{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>
 </div>
 {% endif %}
-
+{% if not q.lines %}
+<section class="card"><div class="empty-state"><p class="empty-title">계산할 제품이 없어요</p><p class="text-sub">② 제품·조에서 제품을 넣어 주세요.</p>{{ go(2, "② 제품·조로") }}</div></section>
+{% endif %}
 {% for ln in q.lines %}
 <section class="card">
   <div class="between">
     <h2 class="card-title"><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}</h2>
-    {% if editable %}
-    <button class="btn btn-secondary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/delete" hx-target="#quote-body" hx-confirm="이 품목을 뺄까요?">빼기</button>
-    {% endif %}
   </div>
   <p class="meta-row">
     {% if ln.layout %}<span>합판 <a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a> {{ ln.layout.name }}</span>{% else %}<span>합판 없음(단독)</span>{% endif %}
@@ -149,80 +236,45 @@
   </details>
   {% endif %}
 </section>
-{% else %}
-<section class="card"><div class="empty-state"><p class="empty-title">아직 품목이 없어요</p><p class="text-sub">아래에서 품목을 넣어 주세요.</p></div></section>
 {% endfor %}
 
-{% if editable %}
-<section class="card" style="background:var(--grey-50)">
+{% if q.lines %}
+<section class="card">
   <div class="between">
-    <h2 class="card-title">품목 넣기</h2>
-    {# 견적품 (12/15, 3.9): 코드 없이 사양만으로 견적. 코드는 수주 1차 확정 때 #}
-    <a class="btn btn-weak" href="/masterdata/items/new?category=F&amp;quote={{ q.id }}">새 제품 (사양 입력)</a>
+    <h2 class="card-title">③ 계산 끝내기</h2>
+    <a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}/document" target="_blank">고객용 견적서</a>
   </div>
-  <form class="row gap-8 mt-16" method="get" action="/masterdata/items/new" data-no-guard>
-    <input type="hidden" name="quote" value="{{ q.id }}">
-    <input class="input" name="copy" list="spec-change-items" placeholder="사양을 바꿀 기존 제품 코드·이름" aria-label="사양 변경할 기존 제품" style="flex:1;max-width:420px" required>
-    <datalist id="spec-change-items">{% for code, name in customer_items %}<option value="{{ code }} {{ name }}">{% endfor %}</datalist>
-    <button class="btn btn-secondary" type="submit">기존 제품 사양 변경</button>
-  </form>
-  <p class="text-sub mt-8">새 제품·사양 변경은 견적품(임시 코드 {{ q.code }}-n)으로 만들어 견적해요. 정식 코드는 수주 1차 확정 때 붙어요. 그대로 재주문하는 제품은 아래에서 코드를 골라 넣어요.</p>
-  <p class="text-sub">합판 구성·조·배부 비율·시트 단가·판 수는 기준정보에서 채워요. 세트(박스 + 속지 같은 판)는 배부 비율에 속지 몫이 들어가요.</p>
-  <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}/lines" hx-target="#quote-body">
-    {% if error_line is none %}{{ errors_notice(errors) }}{% endif %}
-    <div class="form-grid">
-      {% for f in add_fields %}{{ field_input(f, add_values, errors if error_line is none else {}, options, prefix="add-") }}{% endfor %}
-    </div>
-    <div><button class="btn btn-primary" type="submit">넣고 계산</button></div>
-  </form>
+  <div class="step-next">
+  {% if q.status == "draft" and can_edit %}
+    <p class="text-sub" style="margin-right:auto">단가를 확인했으면 고객에게 제출해요. 제출하면 이 내용을 견적 차수로 남기고 ④ 디자인 의뢰로 넘어가요.</p>
+    <form method="post" action="/sales/quotes/{{ q.id }}/send"><button class="btn btn-primary" type="submit">제출하고 다음 →</button></form>
+  {% else %}
+    <p class="text-sub" style="margin-right:auto">{{ "제출한" if q.status == "sent" else rules.QUOTE_STATUS[q.status] }} 견적이에요. 고치려면 위의 '다시 작성'을 눌러요.</p>
+    {{ go(4, "다음 →") }}
+  {% endif %}
+  </div>
 </section>
 {% endif %}
-
-{% if q.lines and (editable or quote_layouts) %}
-{# 합판 지정 (12/15, 3.9 R2): 줄을 골라 조를 넣는다. 코드는 임시, 목형실 확정 때 정식 코드 #}
-<section class="card">
-  <h2 class="card-title">합판 지정</h2>
-  <p class="text-sub">같이 앉힐 줄을 고르고 조를 넣으면 합판 구성을 만들고 다시 계산해요. 같은 고객·유형·원지·원단·공정(탈지까지)끼리만 돼요. 부속품으로 표시하면 시트 몫은 본체로 가요. 합판 코드는 목형실이 확인·확정할 때 붙어요.</p>
-  {% if quote_layouts %}
+{% if versions %}
+<details class="card">
+  <summary class="card-title">견적 차수 ({{ versions | length }})</summary>
+  <p class="text-sub">제출할 때마다 고객에게 보낸 내용을 남겨요. 지금 견적과 단가를 비교할 수 있어요.</p>
   <table class="table mt-16">
-    <thead><tr><th>합판</th><th>품목 (조)</th><th>사용률</th><th>상태</th></tr></thead>
+    <thead><tr><th>차수</th><th>제출</th><th>품목</th><th></th></tr></thead>
     <tbody>
-    {% for lay in quote_layouts %}
-      <tr>
-        <td class="text-code"><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a></td>
-        <td>{% for ll in lay.lines %}<span class="text-code">{{ ll.item.code }}</span> {{ ll.up }}조{% if ll.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}</td>
-        <td>{{ ((lay.utilization * 100) | round(1)) ~ "%" if lay.utilization is not none else "—" }}</td>
-        <td>{% if lay.code_pending %}<span class="chip chip-orange">목형실 확인 전 (임시 코드)</span>{% elif lay.status == "confirmed" %}<span class="chip chip-green">확정</span>{% else %}<span class="chip chip-blue">작성</span>{% endif %}</td>
-      </tr>
+    {% for v in versions %}
+      <tr><td>{{ v.ver_no }}차</td><td>{{ v.created_at | dt }}</td>
+        <td>{% for l in v.snapshot.lines %}<span class="text-code">{{ l.item }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
+        <td><a href="/sales/quotes/{{ q.id }}/versions/{{ v.ver_no }}">지금과 비교</a></td></tr>
     {% endfor %}
     </tbody>
   </table>
-  {% endif %}
-  {% if editable %}
-  <form class="mt-16" hx-post="/sales/quotes/{{ q.id }}/layout" hx-target="#quote-body">
-    <table class="table grid-edit">
-      <thead><tr><th>합판</th><th>품목</th><th>지금 합판</th><th>조</th><th>부속품</th></tr></thead>
-      <tbody>
-      {% for ln in q.lines %}
-        <tr>
-          <td><label class="check"><input type="checkbox" name="pick-{{ ln.id }}"> 고르기</label></td>
-          <td><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</td>
-          <td class="text-code">{{ ln.layout.code if ln.layout else "—" }}</td>
-          <td><input class="input input-s" name="up-{{ ln.id }}" value="{{ ln.up }}" inputmode="numeric" aria-label="{{ ln.item.code }} 조"></td>
-          <td><label class="check"><input type="checkbox" name="acc-{{ ln.id }}"> 부속품</label></td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    <div class="mt-16"><button class="btn btn-primary" type="submit">합판으로 지정</button></div>
-  </form>
-  {% endif %}
-</section>
+</details>
 {% endif %}
 
-{% if q.lines and (requests or can_request) %}
+{% elif step == 4 %}
 <section class="card">
-  <h2 class="card-title">디자인 의뢰</h2>
+  <h2 class="card-title">④ 디자인 의뢰</h2>
   <p class="text-sub">합판할 수 있다고 보는 제품을 골라 디자인부에 의뢰해요. 의뢰는 이 견적에만 연결되고, 한 제품은 진행 중인 의뢰 하나에만 들어가요.</p>
   {% if requests %}
   <table class="table mt-16">
@@ -259,11 +311,27 @@
   </form>
   {% endif %}
 </section>
-{% endif %}
+<div class="step-next">{{ go(5, "다음 →" if requests else "건너뛰기 →", primary=requests|length > 0) }}</div>
+<p class="text-sub" style="text-align:right">재주문처럼 디자인이 필요 없으면 건너뛰어요.</p>
 
+{% else %}
+{% if orders %}
+<section class="card">
+  <h2 class="card-title">이 견적으로 만든 수주</h2>
+  <table class="table mt-16">
+    <thead><tr><th>수주</th><th>수주일</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for o in orders %}
+      <tr><td class="text-code"><a href="/sales/orders/{{ o.id }}" data-no-panel>{{ o.code }}</a></td><td>{{ o.order_date }}</td><td>{{ rules.ORDER_STATUS[o.status] }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="text-sub mt-8">1차 확정과 견적품 코드 정하기는 수주 화면에서 해요.</p>
+</section>
+{% endif %}
 {% if can_order and q.lines %}
 <section class="card">
-  <h2 class="card-title">수주로 바꾸기</h2>
+  <h2 class="card-title">⑤ 수주</h2>
   <p class="text-sub">품목마다 수량 구간을 고르면 사양·합판 구성·디자인·단가를 그대로 가져가요. 속지는 구성품으로 자동으로 붙어요.</p>
   <form class="form mt-16" method="post" action="/sales/quotes/{{ q.id }}/convert">
     {% for ln in q.lines %}
@@ -278,35 +346,12 @@
     <div><button class="btn btn-primary" type="submit">수주로 바꾸기</button></div>
   </form>
 </section>
+{% elif not orders %}
+<section class="card"><div class="empty-state">
+  <p class="empty-title">{% if q.status == "lost" %}실주한 견적이에요{% elif not q.lines %}수주할 제품이 없어요{% else %}수주를 만들 권한이 없어요{% endif %}</p>
+</div></section>
 {% endif %}
-
-{% if versions %}
-<section class="card">
-  <h2 class="card-title">견적 차수</h2>
-  <p class="text-sub">제출할 때마다 고객에게 보낸 내용을 남겨요. 지금 견적과 단가를 비교할 수 있어요.</p>
-  <table class="table mt-16">
-    <thead><tr><th>차수</th><th>제출</th><th>품목</th><th></th></tr></thead>
-    <tbody>
-    {% for v in versions %}
-      <tr><td>{{ v.ver_no }}차</td><td>{{ v.created_at | dt }}</td>
-        <td>{% for l in v.snapshot.lines %}<span class="text-code">{{ l.item }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
-        <td><a href="/sales/quotes/{{ q.id }}/versions/{{ v.ver_no }}">지금과 비교</a></td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</section>
 {% endif %}
-
-<section class="card">
-  <h2 class="card-title">기본 정보</h2>
-  <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}" hx-target="#quote-body">
-    <div class="form-grid">
-      {% for f in fields %}{{ field_input(f, values, {}, options, readonly=not editable, prefix="hd-") }}{% endfor %}
-    </div>
-    {% if editable %}<div><button class="btn btn-primary" type="submit">저장하고 다시 계산</button></div>
-    {% else %}<p class="text-sub">작성 상태에서만 고칠 수 있어요. 제출·실주한 견적은 '다시 작성'으로 되돌려요.</p>{% endif %}
-  </form>
-</section>
 {% endblock %}
 </div>
 {% endblock %}

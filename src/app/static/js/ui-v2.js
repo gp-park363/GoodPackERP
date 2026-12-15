@@ -155,6 +155,22 @@
     true,
   );
 
+  // 조회 폼을 팝업으로 (data-ui-modal, 12/15): 견적의 '기존 제품 사양 변경' 등
+  document.addEventListener(
+    "submit",
+    (e) => {
+      const form = e.target.closest("form[data-ui-modal]");
+      if (!form || !shell() || form.closest("#gp-modal")) return;
+      const url = new URL(form.getAttribute("action") || location.pathname, location.href);
+      url.search = new URLSearchParams(new FormData(form)).toString();
+      if (openModal(url.pathname + url.search)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true,
+  );
+
   // 패널·팝업을 겨냥한 요청(그 안의 링크·폼 boost 포함)에는 틀 헤더를 붙인다.
   // 자기 hx-target이 따로 있는 부분 요청(탭 내용, 검색 결과 등)은 그대로 둔다.
   document.addEventListener("htmx:configRequest", (e) => {
@@ -182,7 +198,9 @@
       if (to.pathname !== from.pathname) {
         e.detail.shouldSwap = false;
         hide(modal());
-        if (!openPanel(to.pathname + to.search)) location.assign(to.href);
+        // 지금 보고 있는 화면으로 돌아오면(견적에서 연 새 제품 등) 그 화면을 새로 읽는다 (12/15)
+        if (to.pathname === location.pathname) location.assign(to.href);
+        else if (!openPanel(to.pathname + to.search)) location.assign(to.href);
       }
     }
   });

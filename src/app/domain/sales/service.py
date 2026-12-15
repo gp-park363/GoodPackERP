@@ -377,12 +377,28 @@ def create_quote(db: Session, values: dict[str, Any]) -> Quote:
         if values.get("margin_rate") is not None
         else setting.get(db, setting.QUOTE_MARGIN_RATE),
         note=values.get("note"),
+        default_tiers=_tiers_text(values.get("default_tiers")),
         status="draft",
     )
     db.add(q)
     db.flush()
     audit.record(db, "create", "quote", q.id, summary=q.code)
     return q
+
+
+def _tiers_text(text: str | None) -> str | None:
+    """수량 구간 기본값 (12/15): 검사해서 '1,000, 3,000' 꼴로. 비우면 설정값을 쓴다."""
+    if not text or not str(text).strip():
+        return None
+    try:
+        qtys = quote_calc.parse_tiers(str(text))
+    except ValueError as e:
+        raise BusinessError(str(e)) from e
+    return " / ".join(f"{n:,}" for n in qtys)
+
+
+def quote_tiers(db: Session, q: Quote) -> str:
+    return q.default_tiers or setting.get(db, setting.QUOTE_TIERS)
 
 
 def _quote_editable(q: Quote) -> None:
@@ -397,6 +413,8 @@ def update_quote(db: Session, q: Quote, values: dict[str, Any]) -> Quote:
     for k in ("valid_until", "margin_rate", "note"):
         if k in values:
             setattr(q, k, values[k])
+    if "default_tiers" in values:
+        q.default_tiers = _tiers_text(values["default_tiers"])
     if q.margin_rate is None:
         q.margin_rate = setting.get(db, setting.QUOTE_MARGIN_RATE)
     db.flush()
@@ -434,7 +452,7 @@ def add_quote_line(
     )
     q.lines.append(line)
     db.flush()
-    set_tiers(db, q, line, tiers or setting.get(db, setting.QUOTE_TIERS))
+    set_tiers(db, q, line, tiers or quote_tiers(db, q))
     audit.record(db, "add_line", "quote", q.id, summary=f"{q.code} {item.code}")
     return line
 
@@ -542,8 +560,131 @@ def designate_quote_layout(db: Session, q: Quote, picks: list[tuple[int, int, bo
 
 
 def quote_layouts(db: Session, q: Quote) -> list[Layout]:
-    """이 견적에서 지정한 합판 구성 (목형실 확정 전이면 임시 코드)."""
-    return list(db.scalars(select(Layout).where(Layout.quote_id == q.id).order_by(Layout.id)))
+    """이 견적에서 만든 합판 구성 (목형실 확정 전이면 임시 코드). 중지한 것은 뺀다."""
+    return list(
+        db.scalars(
+            select(Layout)
+            .where(Layout.quote_id == q.id, Layout.status != "stopped")
+            .order_by(Layout.id)
+        )
+    )
+
+
+def quote_groups(db: Session, q: Quote) -> dict[int, str]:
+    """② 제품·조 표의 합판 묶음 글자: 이 견적에서 만든 합판마다 A, B, C… (줄 id → 글자)."""
+    letters = {lay.id: chr(ord("A") + i) for i, lay in enumerate(quote_layouts(db, q)) if i < 26}
+    return {ln.id: letters[ln.layout_id] for ln in q.lines if ln.layout_id in letters}
+
+
+@dataclass
+class ComposeRow:
+    """② 제품·조 표의 한 줄: 조, 부속품, 합판 묶음 글자(비우면 단독·기준 합판), 수량 구간."""
+
+    line_id: int
+    up: int
+    accessory: bool = False
+    group: str = ""
+    tiers: str | None = None
+
+
+def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]:
+    """견적 단계 ② (12/15): 제품·조 표를 한 번에 반영하고 계산한다.
+
+    같은 글자끼리 합판 하나(임시 코드)로 묶는다. 묶음이 그대로면 그 합판을 그대로 쓴다.
+    글자를 비우면 이 견적에서 만든 합판에서 빼서 제품의 기준 합판(없으면 단독)으로 되돌린다.
+    더는 쓰지 않는 이 견적의 합판은 중지한다. 새로 만든 합판을 돌려준다."""
+    _quote_editable(q)
+    by_id = {ln.id: ln for ln in q.lines}
+    groups: dict[str, list[ComposeRow]] = {}
+    for r in rows:
+        ln = by_id.get(r.line_id)
+        if ln is None:
+            raise NotFoundError("견적 줄을 찾을 수 없어요.")
+        if r.up <= 0:
+            raise BusinessError(f"{ln.item.code}: 조는 1 이상이어야 해요.")
+        g = r.group.strip().upper()
+        if g:
+            groups.setdefault(g, []).append(r)
+            continue
+        if ln.layout is not None and ln.layout.quote_id == q.id:
+            base = ln.item.base_layout_id and db.get(Layout, ln.item.base_layout_id)
+            lay = base if base and base.status != "stopped" else None
+            ln.layout = lay
+            for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
+                setattr(ln, k, v)
+        if ln.layout is None:
+            ln.up = r.up  # 단독은 조를 바로 (합판이 있으면 합판의 조)
+    made: list[Layout] = []
+    for g in sorted(groups):
+        members = groups[g]
+        lines = [by_id[r.line_id] for r in members]
+        if len({ln.item_id for ln in lines}) < len(lines):
+            raise BusinessError(f"합판 {g}에 같은 제품이 두 번 있어요.")
+        cur = lines[0].layout
+        want = {(by_id[r.line_id].item_id, r.up, r.accessory) for r in members}
+        # 합판에 저절로 붙은 같은 판 구성품(속지 등)은 견적 줄이 아니면 비교에서 뺀다
+        in_quote = {ln.item_id for ln in q.lines}
+        have = (
+            {(ll.item_id, ll.up, ll.is_accessory) for ll in cur.lines if ll.item_id in in_quote}
+            if cur
+            else set()
+        )
+        if (
+            cur is not None
+            and cur.quote_id == q.id
+            and all(ln.layout_id == cur.id for ln in lines)
+            and want == have
+        ):
+            continue
+        made.append(
+            designate_quote_layout(db, q, [(r.line_id, r.up, r.accessory) for r in members])
+        )
+    db.flush()
+    used = {ln.layout_id for ln in q.lines}
+    for lay in quote_layouts(db, q):
+        if lay.id not in used:
+            lay.status = "stopped"
+    for r in rows:
+        ln = by_id[r.line_id]
+        if r.tiers and r.tiers.strip():
+            try:
+                qtys = quote_calc.parse_tiers(r.tiers)
+            except ValueError as e:
+                raise BusinessError(f"{ln.item.code}: {e}") from e
+            if qtys != [t.qty for t in ln.tiers]:
+                set_tiers(db, q, ln, r.tiers)
+                continue
+        recalc_line(db, q, ln)
+    db.flush()
+    audit.record(db, "compose", "quote", q.id, summary=f"{q.code} 제품·조 반영")
+    return made
+
+
+QUOTE_STEPS = {1: "고객", 2: "제품·조", 3: "계산", 4: "디자인 의뢰", 5: "수주"}
+
+
+def quote_step(q: Quote, has_request: bool) -> int:
+    """견적을 열면 보일 단계 (12/15): 지금 할 차례."""
+    if q.status == "draft":
+        return 3 if q.lines else 2
+    if q.status == "sent":
+        return 5 if has_request else 4
+    if q.status == "won":
+        return 5
+    return 3  # 실주: 계산 결과를 본다
+
+
+def quote_steps_done(q: Quote, has_request: bool) -> set[int]:
+    done = {1}
+    if q.lines:
+        done.add(2)
+    if q.status in ("sent", "won"):
+        done.add(3)
+    if has_request or q.status == "won":
+        done.add(4)
+    if q.status == "won":
+        done.add(5)
+    return done
 
 
 LINE_EDITABLE = (

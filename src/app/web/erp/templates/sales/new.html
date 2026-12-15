@@ -1,5 +1,6 @@
 {% extends "layout.html" %}
 {% block content %}
+{% if quote_steps %}{% with steps=quote_steps, step=1, steps_done=[], q=none %}{% include "sales/quotes/_steps.html" %}{% endwith %}{% endif %}
 <section class="card">
 {% block form %}
   {% from "masters/_macros.html" import field_input, errors_notice %}
@@ -9,7 +10,7 @@
     <div class="form-grid">
       {% for f in fields %}{{ field_input(f, values, errors, options) }}{% endfor %}
     </div>
-    <div><button class="btn btn-primary" type="submit">만들기</button></div>
+    <div><button class="btn btn-primary" type="submit">{{ submit_label or "만들기" }}</button></div>
   </form>
 {% endblock %}
 </section>

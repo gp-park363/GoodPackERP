@@ -143,5 +143,5 @@ def test_web_print_confirm_and_quote(client: TestClient, db: Session) -> None:  
     assert "판비" not in doc and "구성비" not in doc  # 고객용은 제품 단가 하나
 
     client.post(f"/sales/quotes/{q.id}/send", follow_redirects=False)
-    assert "견적 차수" in ok(client, f"/sales/quotes/{q.id}")
+    assert "견적 차수" in ok(client, f"/sales/quotes/{q.id}?step=3")
     assert "1차 단가" in ok(client, f"/sales/quotes/{q.id}/versions/1")
