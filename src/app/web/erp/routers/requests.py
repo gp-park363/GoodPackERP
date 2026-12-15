@@ -23,7 +23,7 @@ from app.domain.sales import permissions as perm
 from app.domain.sales import request as svc
 from app.domain.sales import rules
 from app.domain.sales.models import DesignRequest, Quote
-from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
+from app.web.erp.masters.engine import Field, FieldErrors, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.templating import templates
@@ -51,6 +51,20 @@ ITEM_FIELDS = [
     Field("note", "메모"),
 ]
 PRODUCT_FIELD = Field("item_id", "제품", "ref", ref=PRODUCT)
+
+
+def _item_view(ri: Any) -> dict[str, str]:
+    """합판 요청값 보기 (12/15: 의뢰 화면은 조회만)."""
+    sheet = ri.req_sheet_item
+    return {
+        "req_layout": rules.REQ_LAYOUT.get(ri.req_layout) or ri.req_layout,
+        "req_up": f"{ri.req_up}조" if ri.req_up else "",
+        "req_sheet_item_id": f"{sheet.code} {sheet.name}" if sheet else "",
+        "req_sheet_length": str(ri.req_sheet_length or ""),
+        "req_sheet_width": str(ri.req_sheet_width or ""),
+        "est_qty": ri.est_qty or "",
+        "note": ri.note or "",
+    }
 
 
 def _request(db: Session, request_id: int) -> DesignRequest:
@@ -201,10 +215,7 @@ def _detail(
             "header_fields": HEADER_FIELDS,
             "header_values": {f.name: getattr(req, f.name) for f in HEADER_FIELDS},
             "item_fields": ITEM_FIELDS,
-            "item_values": {
-                ri.id: {f.name: display_value(db, f, getattr(ri, f.name)) for f in ITEM_FIELDS}
-                for ri in req.items
-            },
+            "item_values": {ri.id: _item_view(ri) for ri in req.items},
             "options": field_options(db, [*ITEM_FIELDS, PRODUCT_FIELD]),
             "errors": errors or {},
             "error_item": error_item,
@@ -287,28 +298,6 @@ async def link_lines(
     form = await request.form()
     svc.link_quote_lines(db, req, _ids(form.getlist("line")))
     return flash_redirect(f"/sales/requests/{req.id}", "item_added")
-
-
-@router.post("/{request_id}/items/{ri_id}")
-def update_item(
-    request: Request,
-    request_id: int,
-    ri_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """합판 요청값은 영업(작성)과 디자인부(검토) 모두 고칠 수 있다."""
-    if not (auth.can(perm.REQUEST_EDIT) or auth.can(perm.REQUEST_ACCEPT)):
-        require_perm(auth, perm.REQUEST_EDIT)
-    req = _request(db, request_id)
-    ri = svc.get_request_item(req, ri_id)
-    try:
-        values = parse_row(db, None, data, ITEM_FIELDS, partial=False)
-    except FieldErrors as e:
-        return _detail(request, db, req, auth, errors=e.errors, error_item=ri.id, status_code=422)
-    svc.update_request_item(db, req, ri, values)
-    return flash_redirect(f"/sales/requests/{req.id}", "saved")
 
 
 @router.post("/{request_id}/items/{ri_id}/delete")

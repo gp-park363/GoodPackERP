@@ -57,6 +57,16 @@ def get_request_item(req: DesignRequest, ri_id: int) -> DesignRequestItem:
     return ri
 
 
+def active_request_of_quote(db: Session, quote_id: int) -> DesignRequest | None:
+    """이 견적의 진행 중 의뢰 (12/15: 견적 하나에 하나만)."""
+    return db.scalars(
+        select(DesignRequest).where(
+            DesignRequest.quote_id == quote_id,
+            DesignRequest.status.in_(rules.REQUEST_ACTIVE),
+        )
+    ).first()
+
+
 def active_request_of(
     db: Session, item_id: int, exclude_request_id: int | None = None
 ) -> DesignRequest | None:
@@ -226,6 +236,11 @@ def create_from_quote(
     lines = [ln for ln in q.lines if ln.id in set(line_ids)]
     if not lines:
         raise BusinessError("의뢰할 견적 줄을 골라 주세요.")
+    if (cur := active_request_of_quote(db, q.id)) is not None:
+        raise BusinessError(
+            f"이 견적에는 진행 중인 디자인 의뢰가 있어요 ({cur.code}).",
+            "견적 하나에 진행 중인 의뢰는 하나예요. 그 의뢰에 제품을 더해 주세요.",
+        )
     req = _new_request(db, q.customer_id, q.id, values or {})
     for ln in lines:
         _add_from_line(db, req, ln)

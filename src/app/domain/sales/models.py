@@ -16,9 +16,11 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -258,6 +260,15 @@ class DesignRequest(IdMixin, AuditMixin, VersionMixin, Base):
         CheckConstraint(
             "status IN ('draft','submitted','accepted','returned','done','stopped')",
             name="status",
+        ),
+        # 견적 하나에 진행 중 의뢰는 하나 (12/15, 두 번 눌러도 중복이 생기지 않게)
+        Index(
+            "uq_design_request_quote_active",
+            "quote_id",
+            unique=True,
+            postgresql_where=text(
+                "quote_id IS NOT NULL AND status IN ('draft','submitted','accepted','returned')"
+            ),
         ),
     )
 

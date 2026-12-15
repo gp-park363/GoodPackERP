@@ -81,13 +81,9 @@
     <h4 class="mt-16">박스 규격·인쇄</h4>
     <dl class="kv">{% for k, v, chip in briefs[ri.id] %}<div><dt>{{ k }}</dt><dd>{{ v }}{% if chip == "blank" %} {{ blank_chip(ri.item, "/design/blanks/" ~ ri.item.id) }}{% elif chip == "print" %} {{ print_chip(ri.item, "/design/print/" ~ ri.item.id) }}{% endif %}</dd></div>{% endfor %}</dl>
     <p class="text-sub mt-8">품목 사양에서 와요. 고치려면 <a href="/masterdata/items/{{ ri.item.id }}">품목</a>에서 고쳐요 (사양 차수가 올라가요).</p>
-    <form class="form mt-16" method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}">
-      {% if error_item == ri.id %}{{ errors_notice(errors) }}{% endif %}
-      <div class="form-grid">
-        {% for f in item_fields %}{{ field_input(f, item_values[ri.id], errors if error_item == ri.id else {}, options, readonly=not (active and (can_edit or can_accept)), prefix="ri" ~ ri.id ~ "-") }}{% endfor %}
-      </div>
-      {% if active and (can_edit or can_accept) %}<div><button class="btn btn-secondary btn-s" type="submit">합판 요청 저장</button></div>{% endif %}
-    </form>
+    <h4 class="mt-16">합판 요청</h4>
+    <dl class="kv">{% for f in item_fields %}<div><dt>{{ f.label }}</dt><dd>{{ item_values[ri.id][f.name] or "—" }}</dd></div>{% endfor %}</dl>
+    <p class="text-sub mt-8">{% if req.quote %}의뢰할 때 견적에서 가져온 값이에요. 조·합판 묶음은 <a href="/sales/quotes/{{ req.quote.id }}?step=2">견적 ② 제품·합판</a>에서, 목형실 확인은 아래 합판 구성에서 고쳐요.{% else %}의뢰할 때 제품의 기준 원지·원단에서 가져온 값이에요. 조·시트는 아래 합판 구성에서 정해요.{% endif %}</p>
   </div>
   {% endfor %}
 

@@ -275,7 +275,7 @@
 {% elif step == 4 %}
 <section class="card">
   <h2 class="card-title">④ 디자인 의뢰</h2>
-  <p class="text-sub">합판할 수 있다고 보는 제품을 골라 디자인부에 의뢰해요. 의뢰는 이 견적에만 연결되고, 한 제품은 진행 중인 의뢰 하나에만 들어가요.</p>
+  <p class="text-sub">합판할 수 있다고 보는 제품을 골라 디자인부에 의뢰해요. 의뢰는 이 견적에만 연결되고, 견적 하나에 진행 중인 의뢰는 하나예요.</p>
   {% if requests %}
   <table class="table mt-16">
     <thead><tr><th>의뢰</th><th>제목</th><th>제품</th><th>희망 납기</th><th>상태</th></tr></thead>
@@ -292,7 +292,18 @@
     </tbody>
   </table>
   {% endif %}
-  {% if can_request %}
+  {% if can_request and open_request %}
+  {% set addable = [] %}{% for ln in q.lines if not line_request[ln.id] %}{% set _ = addable.append(ln) %}{% endfor %}
+  <div class="notice mt-24" role="note">진행 중인 디자인 의뢰가 있어요 (<a class="text-code" href="/sales/requests/{{ open_request.id }}">{{ open_request.code }}</a>). 견적 하나에 진행 중인 의뢰는 하나라서, 제품을 더하려면 그 의뢰에 넣어요.</div>
+  {% if addable %}
+  <form class="form mt-16" method="post" action="/sales/requests/{{ open_request.id }}/link">
+    <div class="row gap-8">
+      {% for ln in addable %}<label class="check"><input type="checkbox" name="line" value="{{ ln.id }}"> {{ ln.item.code }} {{ ln.item.name }}</label>{% endfor %}
+    </div>
+    <div><button class="btn btn-secondary" type="submit">{{ open_request.code }}에 더하기</button></div>
+  </form>
+  {% else %}<p class="text-sub mt-16">이 견적의 제품이 모두 의뢰에 들어 있어요.</p>{% endif %}
+  {% elif can_request %}
   <form class="form mt-24" method="post" action="/sales/requests/from-quote/{{ q.id }}">
     <div class="row gap-8">
       {% for ln in q.lines %}

@@ -268,6 +268,7 @@ def _detail(
             # 디자인 의뢰 (v1.4 3.8): 이 견적의 의뢰, 줄마다 들어 있는 진행 중 의뢰
             "requests": requests,
             "line_request": {ln.id: req_svc.active_request_of(db, ln.item_id) for ln in q.lines},
+            "open_request": req_svc.active_request_of_quote(db, q.id),
             "can_request": auth.can(perm.REQUEST_EDIT) and q.status in ("draft", "sent"),
             # 디자인 검토 (변경 검토 3.5): 견적 제출을 막지 않는다
             "reviews": {ln.id: review.latest(db, quote_line=ln) for ln in q.lines},

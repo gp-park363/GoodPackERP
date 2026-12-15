@@ -97,8 +97,8 @@ def test_request_from_quote_and_one_active_per_item(demo: Session) -> None:
     assert rq.requests_of_quote(demo, q.id) == [req]
     assert [ln.item.code for ln in rq.unlinked_quote_lines(demo, req)] == [INSERT]
 
-    with pytest.raises(BusinessError, match="진행 중인 의뢰"):
-        rq.create_from_quote(demo, q, [_line_of(q, BOX)])  # 같은 제품 두 번 안 됨
+    with pytest.raises(BusinessError, match="진행 중인 디자인 의뢰"):
+        rq.create_from_quote(demo, q, [_line_of(q, BOX)])  # 견적 하나에 의뢰 하나
     with pytest.raises(BusinessError, match="진행 중인 의뢰"):
         rq.create_from_items(demo, q.customer_id, [_item(demo, BOX).id])
     with pytest.raises(BusinessError, match="견적에서 만든 의뢰"):
@@ -308,3 +308,29 @@ def test_solo_line_gets_single_layout_on_request(demo: Session) -> None:
     assert solo.status == "stopped" and grp.request_id == req.id
     lays = die.summary_for_request(demo, req)["layouts"]
     assert grp in lays and solo not in lays
+
+
+def test_one_active_request_per_quote(
+    demo: Session,
+    client: TestClient,  # noqa: F811
+) -> None:
+    """견적 하나에 진행 중 디자인 의뢰는 하나 (12/15). 더할 제품은 그 의뢰에 연결.
+    의뢰 화면의 합판 요청은 조회만."""
+    q = _new_quote(demo)
+    req = rq.create_from_quote(demo, q, [_line_of(q, BOX)])
+    with pytest.raises(BusinessError, match="진행 중인 디자인 의뢰"):
+        rq.create_from_quote(demo, q, [_line_of(q, INSERT)])
+    page = ok(client, f"/sales/quotes/{q.id}?step=4")
+    assert f"/sales/requests/{req.id}/link" in page and f"{req.code}에 더하기" in page
+    assert f"/sales/requests/from-quote/{q.id}" not in page
+    rq.link_quote_lines(demo, req, [_line_of(q, INSERT)])
+    assert "모두 의뢰에 들어 있어요" in ok(client, f"/sales/quotes/{q.id}?step=4")
+    # 의뢰 화면: 합판 요청은 보기만
+    page = ok(client, f"/sales/requests/{req.id}")
+    assert "합판 요청 저장" not in page and "합판 요청" in page and "단독" in page
+    r = client.post(f"/sales/requests/{req.id}/items/{req.items[0].id}", data={"req_up": "3"})
+    assert r.status_code in (404, 405)
+    # 중지하면 새로 의뢰할 수 있다
+    rq.stop(demo, req)
+    demo.flush()
+    assert rq.create_from_quote(demo, q, [_line_of(q, BOX)]).id != req.id
