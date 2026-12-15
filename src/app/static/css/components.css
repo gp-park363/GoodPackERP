@@ -308,7 +308,7 @@ a.step:hover { background: var(--grey-200); }
 .theme-dark .step.is-current .step-no { background: #0F172A; color: var(--blue-600); }
 .step-count { font-family: var(--font-mono, inherit); font-size: 12px; font-weight: 500; opacity: .8; }
 
-/* 완제품·구성품 등록 (12/15): 항목 이름 아래 작은 글씨로 설명(한 줄, 넘치면 …), 오른쪽에 입력칸.
+/* 품목 등록·상세 (12/15): 항목 이름 아래 작은 글씨로 설명(한 줄, 넘치면 …), 오른쪽에 입력칸.
    설명에 마우스를 올리면 전체를 큰 글씨로 띄운다 (data-help) */
 .form-rows { --control-h: 36px; }
 .form-rows .form-grid { display: flex; flex-direction: column; gap: 0; }
@@ -320,6 +320,9 @@ a.step:hover { background: var(--grey-200); }
 .form-rows .field > .field-help { grid-column: 1; grid-row: 2; align-self: start; min-width: 0; font-size: 12px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 .form-rows .field > .field-error { grid-column: 2 / 4; grid-row: 3; }
 .form-rows .field .input { width: 100%; }
+.form-rows .ref-pick { display: flex; flex-direction: row; align-items: center; gap: var(--sp-12); }
+.form-rows .ref-pick .input { flex: 1; min-width: 0; }
+.form-rows .ref-name { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey-600); font-size: var(--fs-13); }
 .form-rows .multi-pick { display: flex; flex-wrap: wrap; column-gap: var(--sp-16); row-gap: 2px; }
 .form-rows .form-group + .form-group { margin-top: var(--sp-16); padding-top: var(--sp-16); }
 .form-rows .form-group-head { position: relative; margin-bottom: var(--sp-4, 4px); flex-wrap: nowrap; min-width: 0; }

@@ -64,8 +64,11 @@
     <form class="form mt-24" method="post" action="/masterdata/items/{{ item.id }}">
       {{ errors_notice(errors) }}
       {% include "items/_duplicates.html" %}
+      {# 품목 상세도 등록과 같은 줄 폼: 항목(아래 설명) | 입력칸 (12/15) #}
+      <div class="form-rows">
       {% with readonly=not can_edit %}{% include "items/_fields.html" %}{% endwith %}
       {% if can_edit and has_product_tabs %}
+      <div class="form-group">
       <div class="form-grid">
         <div class="field"><label class="field-label" for="f-spec_reason_kind">사양 변경 구분</label>
           <select id="f-spec_reason_kind" class="input" name="spec_reason_kind">
@@ -74,9 +77,11 @@
           </select></div>
         <div class="field field-wide"><label class="field-label" for="f-spec_reason">사양 변경 사유</label>
           <input id="f-spec_reason" class="input" name="spec_reason" placeholder="예: 고객 요청으로 높이 50 → 60">
-          <p class="field-help">사양 칸이 바뀌면 사양 {{ item.spec_rev + 1 }}차로 기록되고, 진행 중인 디자인 의뢰의 담당자에게 알려요.</p></div>
+          <p class="field-help" data-help="사양 칸이 바뀌면 사양 {{ item.spec_rev + 1 }}차로 기록되고, 진행 중인 디자인 의뢰의 담당자에게 알려요.">사양 칸이 바뀌면 사양 {{ item.spec_rev + 1 }}차로 기록되고, 진행 중인 디자인 의뢰의 담당자에게 알려요.</p></div>
+      </div>
       </div>
       {% endif %}
+      </div>
       {% if can_edit %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
     </form>
 
