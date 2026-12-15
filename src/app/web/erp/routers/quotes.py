@@ -20,7 +20,7 @@ from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Customer, Item, Layout
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
-from app.domain.sales import review, rules
+from app.domain.sales import rules
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, DesignRequest, Quote, QuoteLine, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
@@ -274,8 +274,6 @@ def _detail(
             "mold_changes": svc.unacked_layout_changes(db, q),
             "can_request": auth.can(perm.REQUEST_EDIT) and q.status in ("draft", "sent"),
             # 디자인 검토 (변경 검토 3.5): 견적 제출을 막지 않는다
-            "reviews": {ln.id: review.latest(db, quote_line=ln) for ln in q.lines},
-            "can_review_request": auth.can(perm.QUOTE_EDIT) and q.status in ("draft", "sent"),
             # 견적 연동 (v1.4 3.12): 산출 기준, 다시 산출 경고, 견적 차수
             "basis_label": svc.BASIS_LABEL,
             "stale": {

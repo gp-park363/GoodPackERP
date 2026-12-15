@@ -53,18 +53,13 @@ def request_review(
     order_line: int | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """견적·수주 라인에서 디자인 검토 요청 (영업)."""
+    """수주 라인에서 디자인 검토 요청 (영업). 견적은 디자인 의뢰에서 본다."""
     try:
         due = date.fromisoformat(reply_by) if reply_by else None
     except ValueError as e:
         raise BusinessError("회신 희망일을 확인해 주세요.") from e
-    if quote_line is not None:
-        require_perm(auth, perm.QUOTE_EDIT)
-        ql = db.get(QuoteLine, quote_line)
-        if ql is None:
-            raise NotFoundError("견적 라인을 찾을 수 없어요.")
-        review.request(db, quote_line=ql, text=text, reply_by=due)
-        return flash_redirect(f"/sales/quotes/{ql.quote_id}", "review_requested")
+    if quote_line is not None:  # 12/15: 견적에서는 디자인 의뢰에서 함께 본다
+        review.request(db, quote_line=db.get(QuoteLine, quote_line), text=text, reply_by=due)
     require_perm(auth, perm.ORDER_EDIT)
     ol = db.get(SalesOrderLine, order_line) if order_line is not None else None
     if ol is None:

@@ -179,7 +179,6 @@
     {% if ln.print_basis %}<span>도수 {{ basis_label[ln.print_basis] }}</span>{% endif %}
     {% if ln.layout_basis %}<span>합판 {{ basis_label[ln.layout_basis] }}</span>{% endif %}
   </p>
-  {% with rv=reviews.get(ln.id), target="quote_line", line_id=ln.id, can_request=can_review_request %}{% include "sales/_review.html" %}{% endwith %}
   {% if stale[ln.id] %}
   <div class="notice notice-warn row gap-8 between">다시 산출해 주세요: {{ stale[ln.id] | join(", ") }}
     {% if editable %}<button class="btn btn-primary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/refresh" hx-target="#quote-body">다시 산출</button>{% endif %}
@@ -308,7 +307,7 @@
   {% if addable %}
   <form class="form mt-16" method="post" action="/sales/requests/{{ open_request.id }}/link">
     <div class="row gap-8">
-      {% for ln in addable %}<label class="check"><input type="checkbox" name="line" value="{{ ln.id }}"> {{ ln.item.code }} {{ ln.item.name }}</label>{% endfor %}
+      {% for ln in addable %}<label class="check"><input type="checkbox" name="line" value="{{ ln.id }}"> {{ ln.item.name }} <span class="text-sub">({{ ln.item.code }})</span></label>{% endfor %}
     </div>
     <div><button class="btn btn-secondary" type="submit">{{ open_request.code }}에 더하기</button></div>
   </form>
@@ -319,7 +318,7 @@
       {% for ln in q.lines %}
       {% set other = line_request[ln.id] %}
       <label class="check"><input type="checkbox" name="line" value="{{ ln.id }}"{% if other %} disabled{% endif %}>
-        {{ ln.item.code }} {{ ln.item.name }}{% if other %} <span class="text-sub">({{ other.code }} 진행 중)</span>{% endif %}</label>
+        {{ ln.item.name }} <span class="text-sub">({{ ln.item.code }})</span>{% if other %} <span class="text-sub">· {{ other.code }} 진행 중</span>{% endif %}</label>
       {% endfor %}
     </div>
     <div class="form-grid">
@@ -328,7 +327,8 @@
       <div class="field"><label class="field-label" for="rq-contact">고객 담당자</label><input id="rq-contact" class="input" name="contact_name"></div>
       <div class="field"><label class="field-label" for="rq-designer">디자인 담당자 (요청)</label>
         <select id="rq-designer" class="input" name="designer_id"><option value="">디자인부가 정해요</option>{% for uid, name in designers %}<option value="{{ uid }}">{{ name }}</option>{% endfor %}</select></div>
-      <div class="field field-wide"><label class="field-label" for="rq-note">요청 사항</label><textarea id="rq-note" class="input" name="note" rows="2"></textarea></div>
+      <div class="field field-wide"><label class="field-label" for="rq-note">요청 사항</label><textarea id="rq-note" class="input" name="note" rows="2" placeholder="예: 업체 데이터로 별색 2도 인쇄가 되는지 같이 봐 주세요"></textarea>
+        <p class="field-help">만들 수 있는지(디자인 검토)도 여기에 적어요. 디자인부가 접수하거나 보완을 요청하며 답해요.</p></div>
     </div>
     <div><button class="btn btn-primary" type="submit">디자인 의뢰 요청</button></div>
   </form>

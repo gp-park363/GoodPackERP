@@ -253,6 +253,16 @@ def test_design_review_screens(
     )
     assert r.status_code == 303 and rv.result == "ok"
 
+    # 견적에서는 디자인 검토를 따로 요청하지 않는다: 디자인 의뢰에서 함께 본다 (12/15)
+    ql = demo.scalars(select(QuoteLine)).first()
+    assert ql is not None
+    with pytest.raises(BusinessError, match="따로 요청하지 않아요"):
+        review.request(demo, quote_line=ql, text="별색 되는지")
+    r = seller.post("/sales/design-reviews/request", data={"quote_line": str(ql.id), "text": "x"})
+    assert r.status_code == 422
+    page = seller.get(f"/sales/quotes/{ql.quote_id}").text
+    assert "디자인 검토 요청" not in page and 'action="/sales/design-reviews/request"' not in page
+
 
 # ---------------------------------------------------------------- 3.6 발주 변경·비용
 

@@ -1,9 +1,10 @@
 """디자인 검토 (변경 검토 3.5): 만들 수 있는지 사내에서 미리 확인 (고객 컨펌과 다름).
 
-영업이 견적·수주 라인에서 요청 → 디자인 검토 목록·알림 → 디자인부가 가능/조건부 가능/불가 회신
+영업이 수주 라인에서 요청 → 디자인 검토 목록·알림 → 디자인부가 가능/조건부 가능/불가 회신
 → 요청한 영업에 알림. 검토 중이어도 견적 제출·수주 1차 확정은 된다 (표시만).
 "불가"는 디자인이 확정되지 않으므로 생산 확정으로 내려가지 않는다 (막지 않고 표시만).
-견적에서 한 검토는 수주 전환 때 수주 라인으로 이어진다.
+견적에서는 따로 요청하지 않고 디자인 의뢰(요청 사항·접수·보완 요청)에서 함께 본다 (12/15).
+예전에 견적에서 한 검토는 수주 전환 때 수주 라인으로 이어진다.
 """
 
 from datetime import date
@@ -31,8 +32,13 @@ def request(
     reply_by: date | None = None,
 ) -> DesignReview:
     """검토 요청. 열린 요청이 있으면 막는다 (다시 체크 = 회신 뒤 재검토)."""
-    if (quote_line is None) == (order_line is None):
-        raise BusinessError("견적 라인이나 수주 라인 중 하나에서 요청해요.")
+    if quote_line is not None:  # 12/15: 견적에서는 디자인 의뢰에서 함께 본다
+        raise BusinessError(
+            "견적에서는 디자인 검토를 따로 요청하지 않아요.",
+            "견적 ④ 디자인 의뢰의 요청 사항에 적어 주세요.",
+        )
+    if order_line is None:
+        raise BusinessError("수주 라인에서 요청해요.")
     text = (text or "").strip()
     if not text:
         raise BusinessError(
