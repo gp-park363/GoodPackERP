@@ -7,7 +7,15 @@
   <form method="post" action="/sales/designs/{{ d.id }}/start"><button class="btn btn-secondary" type="submit">작업 시작</button></form>
   {% endif %}
   {% if can_confirm and d.status == "confirmed" %}
-  <form method="post" action="/sales/designs/{{ d.id }}/fix" hx-confirm="확정하면 더 고칠 수 없어요. 바꿀 땐 새 버전을 만들어요."><button class="btn btn-primary" type="submit">확정</button></form>
+  <details class="inline-edit">
+    <summary class="btn btn-primary">디자인 확정</summary>
+    <form class="menu-pop" method="post" action="/sales/designs/{{ d.id }}/fix" hx-confirm="확정하면 더 고칠 수 없어요. 품목의 인쇄 사양도 이 디자인 버전 값으로 확정돼요." style="padding:var(--sp-12);min-width:320px">
+      <label class="field-label" for="fx-fee">디자인비(원)</label>
+      <input id="fx-fee" class="input" name="design_fee" value="{{ '%.0f' % d.design_fee if d.design_fee else '' }}" inputmode="numeric" placeholder="0">
+      <p class="text-sub mt-8">금액만 남겨요. 청구 방식은 영업이 정해요 (알림이 가요).<br>품목 인쇄 사양도 이 디자인 버전 값으로 확정돼요.</p>
+      <button class="btn btn-primary btn-s mt-8" type="submit">확정</button>
+    </form>
+  </details>
   {% endif %}
   {% if can_edit and d.status in ("confirmed", "fixed", "stopped") %}
   <details class="inline-edit">
@@ -110,16 +118,17 @@
     {% elif d.status in ("fixed", "stopped") %}<p class="text-sub">확정·중지된 디자인은 고칠 수 없어요. 인쇄 내용을 바꾸려면 새 버전을 만들어요.</p>{% endif %}
     {% if d.status == "confirmed" and editable %}<p class="text-sub">컨펌 뒤에는 인쇄 사양(방식·도수)을 바꿀 수 없어요.</p>{% endif %}
   </form>
-  <p class="text-sub mt-8">품목의 인쇄 사양 확정은 <a href="/design/print/{{ d.item.id }}">인쇄 사양 확정</a>에서 디자인실이 해요.</p>
+  <p class="text-sub mt-8">디자인 확정 때 품목의 인쇄 사양도 이 값으로 확정돼요. 디자인 버전 없이 확정할 때는 <a href="/design/print/{{ d.item.id }}">인쇄 사양 확정</a>에서 해요.</p>
 </section>
 
-<section class="card">
-  <h2 class="card-title">디자인비·청구 <span class="text-sub">영업</span></h2>
+<section class="card" id="fee">
+  <h2 class="card-title">디자인비·청구</h2>
+  <p class="text-sub">디자인비 금액은 디자인 확정 때 디자인이 남겨요. 청구 방식은 영업이 정해요.</p>
   <form class="form mt-16" hx-post="/sales/designs/{{ d.id }}/fee" hx-target="#design-body">
     <div class="form-grid">
-      {% for f in fee_fields %}{{ field_input(f, values, errors, options, readonly=not fee_editable, prefix="fee-") }}{% endfor %}
+      {% for f in fee_fields %}{{ field_input(f, values, errors, options, readonly=(f.name == "design_fee" or not fee_editable), prefix="fee-") }}{% endfor %}
     </div>
-    {% if fee_editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% else %}<p class="text-sub">디자인비와 청구 방식은 영업이 정해요.</p>{% endif %}
+    {% if fee_editable %}<div><button class="btn btn-primary" type="submit">청구 방식 저장</button></div>{% else %}<p class="text-sub">청구 방식은 영업이 정해요.</p>{% endif %}
   </form>
 </section>
 

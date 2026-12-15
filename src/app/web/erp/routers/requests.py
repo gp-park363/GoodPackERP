@@ -324,7 +324,7 @@ def transition(
             svc.stop(db, req, reason)
         case "accept":
             require_perm(auth, perm.REQUEST_ACCEPT)
-            svc.accept(db, req)
+            svc.accept_and_start(db, req)  # 접수 = 디자인 버전 작업 시작 (12/15)
         case "return":
             require_perm(auth, perm.REQUEST_ACCEPT)
             svc.return_request(db, req, reason)

@@ -3,6 +3,7 @@
 목록(컨펌 기한순) → 시안 발송 → 고객 회신(수정 요청/컨펌) → 확정.
 """
 
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
 
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core import files, setting
 from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo
-from app.core.errors import NotFoundError
+from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata.models import Customer, Item
 from app.domain.masterdata.rules import PRINT_METHOD
 from app.domain.sales import permissions as perm
@@ -220,7 +221,7 @@ def _detail(
             "options": field_options(db, SPEC_FIELDS + FEE_FIELDS),
             "editable": editable,
             "fee_fields": FEE_FIELDS,
-            "fee_editable": open_ and auth.can(perm.QUOTE_EDIT),
+            "fee_editable": d.status != "stopped" and auth.can(perm.QUOTE_EDIT),
             "can_log": editable,
             "can_customer_confirm": auth.can(perm.DESIGN_CONFIRM)
             and d.status in rules.DESIGN_ACTIONS["confirm"][0],
@@ -282,15 +283,15 @@ def update_fee(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """디자인비·청구는 영업이 정한다 (12/15)."""
+    """청구 방식은 영업이 정한다 (12/15). 디자인비 금액은 디자인 확정 때 디자인이 남긴다."""
     require_perm(auth, perm.QUOTE_EDIT)
     d = _design(db, design_id)
     try:
-        values = parse_row(db, None, data, FEE_FIELDS, partial=False)
+        values = parse_row(db, None, data, FEE_FIELDS[1:], partial=False)  # 청구 방식만
     except FieldErrors as e:
         return _detail(request, db, d, auth, errors=e.errors, status_code=422)
-    svc.update_design(db, d, values)
-    return _detail(request, db, d, auth, toast="저장했어요")
+    svc.set_fee_billing(db, d, values["fee_billing"])
+    return _detail(request, db, d, auth, toast="청구 방식을 저장했어요")
 
 
 def _upload(db: Session, file: UploadFile | None) -> files.FileObject | None:
@@ -328,6 +329,24 @@ def customer_confirm(
     d = _design(db, design_id)
     svc.confirm_design(db, d, confirmed_by_name, file=_upload(db, file), note=note)
     return flash_redirect(f"/sales/designs/{design_id}", "design_confirmed")
+
+
+@router.post("/{design_id}/fix")
+def fix(
+    design_id: int,
+    db: DB,
+    design_fee: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """디자인 확정: 디자인비를 남기고 품목 인쇄 사양도 확정 (12/15)."""
+    require_perm(auth, perm.DESIGN_CONFIRM)
+    text = design_fee.replace(",", "").strip()
+    try:
+        fee = Decimal(text) if text else None
+    except InvalidOperation as e:
+        raise BusinessError("디자인비는 숫자로 넣어 주세요.") from e
+    svc.fix_design(db, _design(db, design_id), fee)
+    return flash_redirect(f"/sales/designs/{design_id}", "fix")
 
 
 @router.post("/{design_id}/new-version")

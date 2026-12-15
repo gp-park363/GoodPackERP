@@ -50,7 +50,8 @@ def _submitted(db: Session) -> DesignRequest:
 def test_request_screen_accept_then_start_design(client: TestClient, db: Session) -> None:  # noqa: F811
     req = _submitted(db)
     page = ok(client, f"/sales/requests/{req.id}")
-    assert f"/sales/requests/{req.id}/accept" in page and "보완 요청" in page
+    assert "접수 (디자인 버전 작업)" in page and "디자인 작업 없이 완료" in page
+    assert "보완 요청" in page
     # 제출 뒤에는 의뢰 정보를 고치지 못한다, 제품 더하기·빼기·합판 구성 만들기 없음
     assert "의뢰 정보는 작성·보완 요청 상태에서 영업만 고쳐요" in page
     for gone in (
@@ -63,10 +64,8 @@ def test_request_screen_accept_then_start_design(client: TestClient, db: Session
     r = client.post(f"/sales/requests/{req.id}", data={"title": "x"})
     assert r.status_code == 422
 
-    assert client.post(f"/sales/requests/{req.id}/accept").status_code in (200, 303)
-    page = ok(client, f"/sales/requests/{req.id}")
-    assert "디자인 작업 시작" in page and "디자인 작업 없이 완료" in page
-    r = client.post(f"/sales/requests/{req.id}/start-design", follow_redirects=False)
+    # 접수 = 디자인 버전 작업 시작
+    r = client.post(f"/sales/requests/{req.id}/accept", follow_redirects=False)
     assert r.status_code == 303
     db.refresh(req)
     assert req.status == "done"
@@ -79,8 +78,7 @@ def test_request_screen_accept_then_start_design(client: TestClient, db: Session
 
 def test_finish_without_design(db: Session) -> None:
     req = _submitted(db)
-    rq.accept(db, req)
-    rq.finish(db, req)
+    rq.finish(db, req)  # 제출된 의뢰를 바로 (접수 + 완료)
     assert req.status == "done" and not any(rq.designs_of(db, req).values())
 
 
@@ -90,8 +88,7 @@ def test_design_progress_log_and_confirm(
     make_user: Callable[..., AppUser],
 ) -> None:
     req = _submitted(db)
-    rq.accept(db, req)
-    (d, *_) = rq.start_design_work(db, req)
+    (d, *_) = rq.accept_and_start(db, req)
     page = ok(client, f"/sales/designs/{d.id}")
     assert "진행 현황" in page and "발송 기록" not in page and "컨펌 기록" in page
 
@@ -123,12 +120,29 @@ def test_design_progress_log_and_confirm(
     assert "컨펌본" in page and "draft1.pdf" in page
     assert client.get(f"/sales/designs/{d.id}/files/{note.file_id}").status_code == 200
 
-    # 확정하면 상태 로그
-    svc.transition_design(db, d, "fix")
-    assert d.logs[0].content == "디자인 확정"
+    # 디자인 확정: 디자인비를 남기고, 품목 인쇄 사양도 디자인 버전 값으로 확정
+    d.front_colors = (d.item.front_colors or 0) + 1
+    item = d.item
+    assert item.print_confirmed_at is None
+    r = client.post(
+        f"/sales/designs/{d.id}/fix", data={"design_fee": "150,000"}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    db.refresh(d)
+    assert d.status == "fixed" and d.design_fee == 150000
+    assert item.print_confirmed_at is not None and item.front_colors == d.front_colors
+    assert item.print_confirm_reason and d.code in item.print_confirm_reason
+    contents = [lg.content for lg in d.logs]
+    assert "디자인 확정" in contents and any("디자인비 150,000원" in c for c in contents)
 
-    # 디자인비·청구는 영업만
+    # 청구 방식은 영업만, 디자인비 금액은 확정 때 남긴 값 그대로
     designer = login_as(("design",), make_user)
     page = ok(designer, f"/sales/designs/{d.id}")
-    assert "디자인비와 청구 방식은 영업이 정해요" in page
-    assert designer.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1"}).status_code == 403
+    assert "청구 방식은 영업이 정해요" in page
+    assert (
+        designer.post(f"/sales/designs/{d.id}/fee", data={"fee_billing": "free"}).status_code == 403
+    )
+    r = client.post(f"/sales/designs/{d.id}/fee", data={"fee_billing": "free", "design_fee": "1"})
+    assert r.status_code == 200
+    db.refresh(d)
+    assert d.fee_billing == "free" and d.design_fee == 150000

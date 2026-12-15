@@ -150,12 +150,12 @@ def test_submit_accept_track_spec_changes(demo: Session) -> None:
 
     rq.submit(demo, req)
     assert req.status == "submitted" and req.submitted_at is not None
-    with pytest.raises(BusinessError, match="상태에서는"):
-        rq.finish(demo, req)
     with pytest.raises(BusinessError, match="보완할 내용"):
         rq.return_request(demo, req, " ")
     rq.return_request(demo, req, "속지 크기 확인 필요")
     assert req.status == "returned" and req.return_reason
+    with pytest.raises(BusinessError, match="상태에서는"):
+        rq.finish(demo, req)  # 보완 요청 중에는 완료 못 함
     rq.update_request(demo, req, {"note": "속지 크기 확인함"})
     rq.submit(demo, req)
     assert req.return_reason is None

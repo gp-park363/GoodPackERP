@@ -462,15 +462,23 @@ def return_request(db: Session, req: DesignRequest, reason: str | None) -> None:
         )
 
 
+def accept_and_start(db: Session, req: DesignRequest) -> list[Design]:
+    """접수 = 디자인 버전 작업 시작 (12/15): 접수하고 제품마다 디자인 버전을 연다."""
+    accept(db, req)
+    return start_design_work(db, req)
+
+
 def finish(db: Session, req: DesignRequest) -> None:
-    """디자인 작업 없이 완료 (재주문·업체 데이터 그대로 등)."""
+    """디자인 작업 없이 완료 (재주문·업체 데이터 그대로 등). 제출된 의뢰면 접수까지 함께."""
+    if req.status == "submitted":
+        accept(db, req)
     _move(req, ("accepted",), "done")
     audit.record(db, "done", "design_request", req.id, summary=req.code)
 
 
 def start_design_work(db: Session, req: DesignRequest) -> list[Design]:
-    """접수한 의뢰 → 제품마다 디자인 작업을 열고 의뢰를 마친다 (12/15).
-    이어지는 일(진행 현황·컨펌·확정)은 디자인 작업에서 한다."""
+    """접수한 의뢰 → 제품마다 디자인 버전을 열고 의뢰를 마친다 (12/15).
+    이어지는 일(진행 현황·컨펌·확정)은 디자인 버전에서 한다."""
     if req.status != "accepted":
         raise BusinessError("접수한 의뢰에서만 디자인 작업을 시작할 수 있어요.")
     designs = [start_design(db, req, ri) for ri in req.items]

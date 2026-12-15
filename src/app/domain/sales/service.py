@@ -48,6 +48,7 @@ from app.domain.sales.models import (
     DesignLog,
     DesignProof,
     DesignRequest,
+    DesignRequestItem,
     Quote,
     QuoteLine,
     QuoteTier,
@@ -1272,6 +1273,63 @@ def _design_action(d: Design, action: str) -> str:
             f"'{rules.DESIGN_STATUS[d.status]}' 상태에서는 할 수 없는 동작이에요.",
         )
     return nxt
+
+
+def fix_design(db: Session, d: Design, fee: Decimal | None = None) -> None:
+    """디자인 확정 (12/15): 디자인비(금액)를 남기고, 디자인 버전의 인쇄 사양으로 품목의 인쇄 사양을
+    확정한다 (요청값과 다르면 품목 사양이 바뀌고 차수 +1). 청구 방식은 영업이 정한다 → 알림."""
+    if fee is not None:
+        if fee < 0:
+            raise BusinessError("디자인비는 0 이상이어야 해요.")
+        d.design_fee = fee
+    transition_design(db, d, "fix")
+    item = d.item
+    if item.category in md_rules.SPEC_CATEGORIES:
+        values = {f: getattr(d, f) for f in md_rules.PRINT_FIELDS}
+        same = all(values[f] == getattr(item, f) for f in md_rules.PRINT_FIELDS)
+        if not (same and item.print_confirmed_at):
+            md.confirm_print(db, item, values, reason=f"디자인 {d.code} 확정")
+            add_design_log(db, d, "품목 인쇄 사양 확정 (디자인 버전 값으로)", kind="status")
+    add_design_log(db, d, f"디자인비 {d.design_fee:,.0f}원 기록 (청구는 영업)", kind="status")
+    users = _design_sales_users(db, d)
+    if users and d.design_fee:
+        notify.notify(
+            db,
+            "design_fee",
+            f"디자인 {d.code} 확정: 디자인비 {d.design_fee:,.0f}원",
+            body="청구 방식을 정해 주세요.",
+            link=f"/sales/designs/{d.id}#fee",
+            entity="design",
+            entity_id=d.id,
+            user_ids=users,
+        )
+
+
+def set_fee_billing(db: Session, d: Design, billing: str) -> None:
+    """디자인비 청구 방식 (영업, 12/15). 디자인 확정 뒤에도 정한다."""
+    if billing not in rules.BILLING:
+        raise BusinessError("청구 방식을 골라 주세요.")
+    if d.status == "stopped":
+        raise BusinessError("중지된 디자인이에요.")
+    before = d.fee_billing
+    d.fee_billing = billing
+    audit.record(
+        db, "fee_billing", "design", d.id, summary=f"{d.code} 디자인비 청구 {before} → {billing}"
+    )
+    add_design_log(db, d, f"디자인비 청구: {rules.BILLING[billing]} (영업)", kind="status")
+
+
+def _design_sales_users(db: Session, d: Design) -> list[int]:
+    """디자인비 청구를 정할 영업: 의뢰·견적을 만든 사람."""
+    users: list[int | None] = []
+    if d.request_item_id:
+        ri = db.get(DesignRequestItem, d.request_item_id)
+        req = db.get(DesignRequest, ri.request_id) if ri else None
+        users.append(req.created_by if req else None)
+        if req and req.quote_id:
+            q = db.get(Quote, req.quote_id)
+            users.append(q.created_by if q else None)
+    return [u for u in dict.fromkeys(users) if u]
 
 
 def transition_design(db: Session, d: Design, action: str) -> None:
