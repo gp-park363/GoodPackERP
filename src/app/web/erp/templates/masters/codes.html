@@ -1,0 +1,59 @@
+{% extends "layout.html" %}
+{# 코드표 (12/15): 종류를 고르고 그 종류의 코드를 표에서 바로 추가·수정·뺀다 #}
+{% block page_actions %}
+{% if can_edit %}<a class="btn btn-secondary" href="/masterdata/codes/import">엑셀 일괄 등록</a>{% endif %}
+{% endblock %}
+{% block page_desc %}<p class="page-desc">종류를 고르면 그 종류의 코드를 고치고 추가하고 뺄 수 있어요. 코드는 품목에 저장되는 값이라 만든 뒤에는 바꾸지 않아요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <nav class="seg" aria-label="코드 종류" hx-target="#code-table" hx-push-url="true">
+    {% for key, label in types.items() %}
+    <a class="seg-item{% if key == code_type %} is-active{% endif %}" href="/masterdata/codes?type={{ key }}" hx-get="/masterdata/codes?type={{ key }}"
+      hx-on::after-request="this.parentNode.querySelectorAll('.seg-item').forEach(t => t.classList.toggle('is-active', t === this))">{{ label }} <span class="text-sub">{{ counts.get(key, 0) }}</span></a>
+    {% endfor %}
+  </nav>
+  <div id="code-table" class="mt-16">
+  {% block code_table %}
+  {% set base = "/masterdata/codes/" ~ code_type ~ "/rows" %}
+  <div hx-target="#code-table">
+  {% if can_edit %}<form id="code-add" hx-post="{{ base }}"></form>{% endif %}
+  <table class="table grid-edit">
+    <thead><tr><th>코드</th><th>이름</th><th>정렬</th><th>비고</th><th>사용</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+    {% for cv in rows %}
+    <tbody{% if can_edit %} hx-post="{{ base }}/{{ cv.code }}" hx-trigger="change" hx-include="this"{% endif %}{% if not cv.is_active %} class="is-off"{% endif %}>
+      <tr>
+        <td class="text-code">{{ cv.code }}</td>
+        {% if can_edit %}
+        <td><input class="input" name="name" value="{{ cv.name }}" aria-label="이름"></td>
+        <td><input class="input input-s" name="sort_order" value="{{ cv.sort_order }}" inputmode="numeric" aria-label="정렬"></td>
+        <td><input class="input" name="note" value="{{ cv.note or '' }}" aria-label="비고"></td>
+        <td><label class="check"><input type="checkbox" name="is_active"{% if cv.is_active %} checked{% endif %}> 사용</label></td>
+        <td><button class="btn btn-secondary btn-s" type="button" hx-post="{{ base }}/{{ cv.code }}/delete" hx-confirm="코드 {{ cv.code }} {{ cv.name }}을(를) 뺄까요?">빼기</button></td>
+        {% else %}
+        <td>{{ cv.name }}</td><td>{{ cv.sort_order }}</td><td>{{ cv.note or "" }}</td><td>{{ "사용" if cv.is_active else "사용 안 함" }}</td>
+        {% endif %}
+      </tr>
+    </tbody>
+    {% else %}
+    <tbody><tr><td colspan="6" class="text-sub">{{ types[code_type] }} 코드가 아직 없어요.</td></tr></tbody>
+    {% endfor %}
+    {% if can_edit %}
+    <tfoot class="grid-add">
+      <tr><th colspan="6">{{ types[code_type] }} 코드 추가</th></tr>
+      <tr>
+        <td><input class="input input-s" form="code-add" name="code" aria-label="새 코드" placeholder="영문·숫자"></td>
+        <td><input class="input" form="code-add" name="name" aria-label="새 이름" placeholder="이름"></td>
+        <td><input class="input input-s" form="code-add" name="sort_order" value="{{ (rows | map(attribute='sort_order') | max + 10) if rows else 10 }}" inputmode="numeric" aria-label="새 정렬"></td>
+        <td><input class="input" form="code-add" name="note" aria-label="새 비고"></td>
+        <td></td>
+        <td><button class="btn btn-primary btn-s" type="submit" form="code-add">추가</button></td>
+      </tr>
+    </tfoot>
+    {% endif %}
+  </table>
+  {% if can_edit %}<p class="text-sub mt-8">칸을 바꾸면 바로 저장돼요. 품목 등에서 쓰고 있는 코드는 뺄 수 없어요. 그때는 '사용'을 꺼 주세요.</p>{% endif %}
+  </div>
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

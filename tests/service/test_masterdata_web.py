@@ -82,7 +82,7 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
     for key, spec in SPECS.items():
         ok(client, f"/masterdata/{key}/import")
         assert client.get(f"/masterdata/{key}/import/template.xlsx").status_code == 200
-        if spec.screens:
+        if spec.screens and key != "codes":  # 코드표는 전용 화면 (test_code_table)
             listing = ok(client, f"/masterdata/{key}")
             ok(client, f"/masterdata/{key}/new")
             first = re.search(rf'href="(/masterdata/{key}/(?!new|import)[^"]+)"', listing)

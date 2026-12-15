@@ -110,6 +110,9 @@ textarea.input-note { display: block; width: 100%; min-height: 32px; padding: 6p
 .pre-line { white-space: pre-line; }
 .grid-edit tr:has(+ tr.grid-note) > td { border-bottom: 0; padding-bottom: 4px; }
 .grid-edit tr.grid-note > td { padding-top: 0; }
+.grid-edit .check, .grid-edit .btn { white-space: nowrap; }
+.grid-edit td > .input:not(.input-s) { width: 100%; min-width: 0; }
+.grid-edit td:has(> .btn:only-child), .grid-edit td:has(> .check) { width: 1%; }
 .check { display: inline-flex; align-items: center; gap: var(--sp-8); height: var(--control-h); }
 .between { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-16); flex-wrap: wrap; }
 .toolbar { display: flex; gap: var(--sp-8); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-16); }
