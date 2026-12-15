@@ -252,12 +252,10 @@
         </tr>
         {% if can_routing or ln.note %}
         <tr class="grid-note">
-          <td class="num text-sub">비고</td>
-          <td colspan="5">
-            {% if can_routing %}<textarea class="input input-note" name="note" rows="{{ [(ln.note or '').count('\n') + 1, 1] | max }}" aria-label="비고" placeholder="여러 줄로 적을 수 있어요">{{ ln.note or "" }}</textarea>
-            {% else %}<span class="pre-line">{{ ln.note }}</span>{% endif %}
+          <td colspan="{{ 7 if can_routing else 6 }}">
+            {% if can_routing %}<textarea class="input input-note" name="note" rows="{{ [(ln.note or '').count('\n') + 1, 2] | max }}" aria-label="비고" placeholder="비고는 여러 줄로 적을 수 있어요">{{ ln.note or "" }}</textarea>
+            {% else %}<span class="pre-line text-sub">{{ ln.note }}</span>{% endif %}
           </td>
-          {% if can_routing %}<td></td>{% endif %}
         </tr>
         {% endif %}
       </tbody>
@@ -291,12 +289,10 @@
           </td>
           <td class="num"><input class="input input-s" form="rt-add" name="loss_rate" value="{{ nv.get('loss_rate') or '' }}" placeholder="기본값" inputmode="decimal" aria-label="로스율"></td>
           <td class="num"><input class="input input-s" form="rt-add" name="lead_time_days" value="{{ nv.get('lead_time_days') or '' }}" inputmode="decimal" aria-label="리드타임"></td>
-          <td></td>
-        </tr>
-        <tr>
-          <td class="num text-sub">비고</td>
-          <td colspan="5"><textarea class="input input-note" form="rt-add" name="note" rows="1" aria-label="비고" placeholder="여러 줄로 적을 수 있어요">{{ nv.get('note') or '' }}</textarea></td>
           <td><button class="btn btn-primary btn-s" type="submit" form="rt-add">추가</button></td>
+        </tr>
+        <tr class="grid-note">
+          <td colspan="7"><textarea class="input input-note" form="rt-add" name="note" rows="2" aria-label="비고" placeholder="비고는 여러 줄로 적을 수 있어요">{{ nv.get('note') or '' }}</textarea></td>
         </tr>
       </tfoot>
       {% endif %}
