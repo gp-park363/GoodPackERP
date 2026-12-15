@@ -192,11 +192,11 @@ def test_coating_multi_and_code_names(client: TestClient, db: Session) -> None: 
     assert '<span class="text-code">SPOT_UV</span> 부분 UV' in page
     assert 'name="coating" value="MATTE, SPOT_UV"' in page
     assert '<span class="text-code">GOLD</span> 금박' in page
-    # 참조 칸은 코드 옆에 이름
+    # 참조 칸은 이름으로 검색해 고르고, 코드는 숨은 칸으로 간다 (12/15)
     paper = db.scalar(select(Item).where(Item.code == PAPER))
     assert paper is not None
     after = page.split('name="paper_item_id"')[1][:800]
-    assert f'<span class="ref-name">{paper.name}</span>' in after
+    assert f'value="{PAPER}"' in after and f'value="{paper.name}"' in after
 
 
 def test_sabari_group_and_board_fields(client: TestClient, db: Session) -> None:  # noqa: F811

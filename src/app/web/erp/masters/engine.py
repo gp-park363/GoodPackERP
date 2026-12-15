@@ -4,6 +4,7 @@
 화면·엑셀 양식·검증이 같이 바뀌게 한다.
 """
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -132,6 +133,9 @@ def _text(raw: Any) -> str | None:
     return s or None
 
 
+_NAME_CODE = re.compile(r"^(.*)\(([^()]+)\)\s*$")
+
+
 def _lookup_ref(db: Session, f: Field, key: str, row: Mapping[str, Any]) -> Any:
     ref = f.ref
     assert ref is not None
@@ -147,6 +151,18 @@ def _lookup_ref(db: Session, f: Field, key: str, row: Mapping[str, Any]) -> Any:
     found = db.scalars(q.limit(2)).all()
     if not found and ref.pad and key.isdigit() and len(key) < ref.pad:
         return _lookup_ref(db, f, key.zfill(ref.pad), row)
+    if not found and (m := _NAME_CODE.match(key)):  # '이름 (코드)'
+        return _lookup_ref(db, f, m.group(2).strip(), row)
+    if not found and ref.label_attr:  # 이름으로 친 경우 (12/15): 하나일 때만
+        nq = select(getattr(model, ref.id_attr)).where(getattr(model, ref.label_attr) == key)
+        if ref.where is not None:
+            nq = nq.where(ref.where(model))
+        if ref.scope_field and row.get(ref.scope_field) is not None:
+            nq = nq.where(getattr(model, ref.scope_attr or ref.scope_field) == row[ref.scope_field])
+        named = db.scalars(nq.limit(2)).all()
+        if len(named) > 1:
+            raise ValueError(f"{f.label} '{key}' 이름이 여럿이에요. 목록에서 골라 주세요")
+        found = named
     if not found:
         raise ValueError(f"{f.label} '{key}'을(를) 찾을 수 없어요")
     return found[0]
@@ -204,7 +220,13 @@ def parse_value(db: Session, f: Field, raw: Any, row: Mapping[str, Any]) -> Any:
         case "code":
             from app.domain.masterdata.models import CodeValue
 
+            if m := _NAME_CODE.match(s):  # '이름 (코드)'
+                s = m.group(2).strip()
             cv = db.get(CodeValue, (f.code_type, s.upper()))
+            if cv is None:  # 이름으로 친 경우 (12/15)
+                cv = db.scalars(
+                    select(CodeValue).where(CodeValue.type == f.code_type, CodeValue.name == s)
+                ).first()
             if cv is None or not cv.is_active:
                 raise ValueError(f"{f.label} 코드표에 없는 값이에요: {s}")
             return cv.code
@@ -323,7 +345,7 @@ def detail_options(db: Session, process_code: str) -> list[tuple[str, str]]:
     return [(d.code, d.name) for d in db.scalars(q)]
 
 
-def ref_options(db: Session, f: Field, limit: int = 300) -> list[tuple[str, str]]:
+def ref_options(db: Session, f: Field, limit: int = 2000) -> list[tuple[str, str]]:
     """입력 도움말(datalist)용 (코드, 이름)."""
     if f.ref is None:
         return []

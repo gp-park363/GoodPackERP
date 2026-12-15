@@ -196,6 +196,8 @@ def new_item(
     if copy:
         # 품목 복사 (12/15): 고른 품목의 칸을 채운 등록 화면. 코드는 저장할 때 새로 만든다
         source = db.scalar(select(Item).where(Item.code == copy.split()[0].strip()))
+        if source is None:  # 이름으로 친 경우 (12/15)
+            source = db.scalars(select(Item).where(Item.name == copy.strip())).first()
         if source is None:
             raise NotFoundError(f"복사할 품목을 찾을 수 없어요: {copy}")
         category = source.category

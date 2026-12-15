@@ -166,3 +166,71 @@ window.addEventListener(
   },
   true,
 );
+
+// 이름으로 검색해 고르기 (12/15): 화면에는 '이름 (코드)', 서버로는 코드가 간다.
+// <div class="combo" x-data="combo" data-options='[["코드","이름"], ...]' data-multi?>
+//   <input type="hidden" name="..." value="코드"> <input class="input combo-text"> ...
+// 목록에서 고르지 않고 친 글자는 그대로 보내 서버가 이름으로 찾는다 (없으면 칸 오류).
+document.addEventListener('alpine:init', () => {
+  Alpine.data('combo', () => ({
+    opts: [], text: '', value: '', open: false, active: 0, multi: false, picked: [],
+    init() {
+      this.opts = JSON.parse(this.$el.dataset.options || '[]');
+      this.multi = 'multi' in this.$el.dataset;
+      const v = this.value = this.$refs.val.value.trim();
+      if (this.multi) {
+        this.picked = v.split(',').map(s => s.trim()).filter(Boolean);
+      } else {
+        const hit = this.opts.find(o => o[0] === v);
+        this.text = hit ? hit[1] : (this.$el.dataset.label || v);
+      }
+    },
+    nameOf(code) { const o = this.opts.find(x => x[0] === code); return o ? o[1] : code; },
+    get code() {
+      if (this.multi) return '';
+      const o = this.opts.find(x => x[0] === this.value);
+      return o && o[1] !== o[0] ? o[0] : '';
+    },
+    get hits() {
+      const q = this.text.trim().toLowerCase().replace(/\s+/g, '');
+      const pool = this.multi ? this.opts.filter(o => !this.picked.includes(o[0])) : this.opts;
+      if (!q) return pool.slice(0, 50);
+      return pool.filter(o => (o[1] + o[0]).toLowerCase().replace(/\s+/g, '').includes(q)).slice(0, 50);
+    },
+    set(value) {
+      this.value = this.$refs.val.value = value;
+      this.$refs.val.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    typed() {
+      this.open = true; this.active = 0;
+      if (this.multi) return;
+      const t = this.text.trim();
+      const exact = this.opts.filter(o => o[1] === t || o[0] === t);
+      this.value = this.$refs.val.value = exact.length === 1 ? exact[0][0] : t;
+    },
+    pick(o) {
+      if (!o) return;
+      if (this.multi) {
+        this.picked.push(o[0]); this.text = '';
+        this.set(this.picked.join(', '));
+      } else {
+        this.text = o[1]; this.open = false;
+        this.set(o[0]);
+      }
+    },
+    drop(code) {
+      this.picked = this.picked.filter(c => c !== code);
+      this.set(this.picked.join(', '));
+    },
+    key(e) {
+      if (e.key === 'ArrowDown') { this.open = true; this.active = Math.min(this.active + 1, this.hits.length - 1); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { this.active = Math.max(this.active - 1, 0); e.preventDefault(); }
+      else if (e.key === 'Enter' && this.open && this.hits.length) { this.pick(this.hits[this.active]); e.preventDefault(); }
+      else if (e.key === 'Escape') { this.open = false; }
+    },
+    leave() {
+      this.open = false;
+      if (!this.multi && this.text.trim() === '' && this.value !== '') this.set('');
+    },
+  }));
+});

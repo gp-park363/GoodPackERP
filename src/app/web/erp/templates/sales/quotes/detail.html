@@ -24,7 +24,7 @@
 {% block content %}
 <div id="quote-body">
 {% block quote_body %}
-{% from "masters/_macros.html" import field_input, errors_notice %}
+{% from "masters/_macros.html" import field_input, errors_notice, combo %}
 {# 견적 단계 (12/15): 한 번에 한 단계만. 표시줄을 눌러 앞뒤 단계를 연다 #}
 {% macro go(n, label, primary=true) -%}
 <a class="btn {{ 'btn-primary' if primary else 'btn-secondary' }}" href="/sales/quotes/{{ q.id }}?step={{ n }}" hx-get="/sales/quotes/{{ q.id }}?step={{ n }}" hx-target="#quote-body" hx-push-url="true">{{ label }}</a>
@@ -110,8 +110,7 @@
     <a class="btn btn-secondary" href="/masterdata/items/new?category=F&amp;quote={{ q.id }}">+ 새 제품 (사양 입력)</a>
     <form class="row gap-8" method="get" action="/masterdata/items/new" data-no-guard data-ui-modal style="flex:1">
       <input type="hidden" name="quote" value="{{ q.id }}">
-      <input class="input" name="copy" list="spec-change-items" placeholder="사양을 바꿀 기존 제품 코드·이름" aria-label="사양 변경할 기존 제품" style="flex:1;max-width:360px" required>
-      <datalist id="spec-change-items">{% for code, name in customer_items %}<option value="{{ code }} {{ name }}">{% endfor %}</datalist>
+      <div style="flex:1;max-width:360px">{{ combo("copy", customer_items, "", placeholder="사양을 바꿀 기존 제품 이름으로 검색", aria="사양 변경할 기존 제품", required=true) }}</div>
       <button class="btn btn-secondary" type="submit">+ 기존 제품 사양 변경</button>
     </form>
   </div>

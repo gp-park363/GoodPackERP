@@ -102,11 +102,11 @@ def _ids(values: list[Any]) -> list[int]:
 def _items_by_code(db: Session, text: str) -> list[int]:
     codes = [c for c in re.split(r"[\s,]+", text or "") if c]
     if not codes:
-        raise BusinessError("제품 코드를 넣어 주세요.")
+        raise BusinessError("제품을 골라 주세요.")
     found = dict(db.execute(select(Item.code, Item.id).where(Item.code.in_(codes))).all())
     missing = [c for c in codes if c not in found]
     if missing:
-        raise BusinessError(f"없는 제품 코드예요: {', '.join(missing)}")
+        raise BusinessError(f"목록에 없는 제품이에요: {', '.join(missing)}")
     return [found[c] for c in codes]
 
 

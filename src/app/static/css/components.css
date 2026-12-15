@@ -340,3 +340,19 @@ a.step:hover { background: var(--grey-200); }
   .form-rows .field { grid-template-columns: 1fr; }
   .form-rows .field > * { grid-column: 1 !important; grid-row: auto !important; }
 }
+
+/* 이름으로 검색해 고르기 (12/15) */
+.combo { position: relative; display: flex; flex-direction: column; gap: var(--sp-4); }
+.combo-row { display: flex; align-items: center; gap: var(--sp-8); }
+.combo-row .input { flex: 1; min-width: 0; }
+.combo-code { color: var(--grey-600); font-size: var(--fs-13); white-space: nowrap; }
+.combo-code:empty { display: none; }
+.combo-list { position: absolute; top: 100%; left: 0; right: 0; z-index: 50; margin-top: 4px; max-height: 16rem; overflow-y: auto;
+  background: var(--bg-card, #fff); border: 1px solid var(--grey-200); border-radius: var(--radius-input); box-shadow: 0 6px 20px rgba(0,0,0,.12); padding: 4px 0; list-style: none; }
+.combo-list li { padding: 6px 12px; cursor: pointer; display: flex; justify-content: space-between; gap: var(--sp-8); }
+.combo-list li.is-active, .combo-list li:hover { background: var(--bg-hover, var(--grey-100)); }
+.combo-list li .combo-code { font-size: var(--fs-13); }
+.combo-empty { padding: 6px 12px; color: var(--grey-500); }
+.combo-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.combo-chips .chip { cursor: default; }
+.combo-chips button { border: 0; background: none; cursor: pointer; padding: 0 0 0 4px; color: inherit; }

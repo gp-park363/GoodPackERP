@@ -42,6 +42,8 @@ def _asset_version(path: str) -> str:
 def make_templates(app_templates: Path) -> Jinja2Blocks:
     templates = Jinja2Blocks(directory=[app_templates, SHARED_TEMPLATES])
     env = templates.env
+    # tojson: 한글을 \uXXXX로 바꾸지 않는다 (이름 검색 칸 목록, 12/15). <>&' 는 그대로 이스케이프
+    env.policies["json.dumps_kwargs"] = {"sort_keys": True, "ensure_ascii": False}
     env.filters["num"] = _num
     env.filters["mm"] = _mm
     env.globals["can"] = _can

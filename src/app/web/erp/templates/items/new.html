@@ -9,7 +9,7 @@
 {% block content %}
 <section class="card">
 {% block form %}
-  {% from "masters/_macros.html" import field_input, errors_notice %}
+  {% from "masters/_macros.html" import field_input, errors_notice, combo %}
   {# 품목 복사 (12/15): 고른 품목의 칸을 채워 시작한다. 코드는 등록할 때 새로 만든다 #}
   {% if quote %}
   <div class="notice" style="margin-bottom:var(--sp-16)">견적 <strong>{{ quote.code }}</strong> ({{ quote.customer.name }})에 넣을 견적품이에요. 코드는 임시({{ quote.code }}-n)로 두고, 수주 1차 확정 때 정식 코드가 붙어요. 구매 품목은 품목으로 먼저 등록한 뒤 견적에 넣어 주세요.</div>
@@ -17,8 +17,7 @@
   <form class="row gap-8 copy-pick" method="get" action="/masterdata/items/new" data-no-guard>
     <input type="hidden" name="category" value="{{ category }}">
     {% if quote %}<input type="hidden" name="quote" value="{{ quote.id }}">{% endif %}
-    <input class="input" name="copy" list="copy-choices" placeholder="복사할 품목 코드·이름" aria-label="복사할 품목" style="flex:1;max-width:420px">
-    <datalist id="copy-choices">{% for code, name in copy_choices %}<option value="{{ code }} {{ name }}">{% endfor %}</datalist>
+    <div style="flex:1;max-width:420px">{{ combo("copy", copy_choices, "", placeholder="복사할 품목 이름으로 검색", aria="복사할 품목") }}</div>
     <button class="btn btn-secondary" type="submit">복사해서 시작</button>
   </form>
   {% if source %}

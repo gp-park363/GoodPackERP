@@ -1,15 +1,11 @@
 {% extends "layout.html" %}
 {% block page_desc %}<p class="page-desc">합판할 품목을 먼저 골라요. 같은 고객, 같은 생산 유형·원지·원단·공정인 제품끼리만 합판할 수 있어요. 만든 뒤에도 품목·조·시트를 고칠 수 있어요.</p>{% endblock %}
 {% block content %}
+{% from "masters/_macros.html" import combo %}
 <section class="card">
   <h2 class="card-title">1. 고객</h2>
   <form class="row gap-8 mt-8" method="get" action="/masterdata/layouts/new">
-    <div class="ref-pick">
-      <input id="f-customer" class="input" name="customer" value="{{ cust_values.customer_id }}" list="f-customer-list" autocomplete="off" placeholder="고객 코드" aria-label="고객"
-        x-data @input="$el.nextElementSibling.textContent = ([...$el.list.options].find(o => o.value === $el.value.trim()) || {}).label || ''">
-      <span class="ref-name">{{ customer.name if customer else "" }}</span>
-    </div>
-    <datalist id="f-customer-list">{% for code, label in options.get("customer_id", []) %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</datalist>
+    {{ combo("customer", options.get("customer_id", []), cust_values.customer_id, id="f-customer", placeholder="고객 이름으로 검색", aria="고객", extra_class="combo-inline") }}
     <button class="btn btn-secondary" type="submit">품목 보기</button>
   </form>
   {% if error and not customer %}<div class="notice notice-warn mt-16" role="alert">{{ error }}</div>{% endif %}

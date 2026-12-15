@@ -1,5 +1,30 @@
 {# 기준정보 공통 입력 칸. f = engine.Field, values/errors/options = 화면 dict #}
 {# labels = 저장된 값의 보기용 이름 (코드 이름) — 읽기 전용 칸과 참조 칸 아래에 쓴다 #}
+{# 이름으로 검색해 고르기 (12/15): 화면에는 이름, 목록에는 '이름 (코드)', 서버로는 코드.
+   multi=true면 여러 개를 골라 쉼표로 이어 보낸다. #}
+{% macro combo(name, options, value="", id=none, placeholder="이름으로 검색", label="", multi=false, required=false, form=none, aria=none, extra_class="") -%}
+{%- set shown = namespace(v=label or value) %}
+{%- for c, n in options if c == (value | string) %}{% set shown.v = n %}{% endfor %}
+<div class="combo{{ ' ' ~ extra_class if extra_class }}" x-data="combo" data-options="{{ options | map('list') | list | tojson | forceescape }}"{% if multi %} data-multi{% endif %}{% if label %} data-label="{{ label }}"{% endif %}>
+  <input type="hidden" name="{{ name }}" value="{{ value }}" x-ref="val"{% if form %} form="{{ form }}"{% endif %}>
+  {%- if multi %}
+  <div class="combo-chips" x-show="picked.length"><template x-for="c in picked" :key="c"><span class="chip chip-grey"><span x-text="nameOf(c)"></span>&nbsp;<span class="combo-code" x-text="'(' + c + ')'"></span><button type="button" @click="drop(c)" aria-label="빼기">×</button></span></template></div>
+  {%- endif %}
+  <div class="combo-row">
+    <input{% if id %} id="{{ id }}"{% endif %} class="input combo-text" value="{{ '' if multi else shown.v }}" x-model="text" autocomplete="off" placeholder="{{ placeholder }}"
+      @input="typed()" @focus="open = true" @keydown="key($event)" @change.stop @blur="setTimeout(() => leave(), 150)"
+      {%- if aria %} aria-label="{{ aria }}"{% endif %}{% if required and not multi %} required{% endif %} role="combobox" :aria-expanded="open">
+    <span class="combo-code" x-text="code ? '(' + code + ')' : ''"></span>
+  </div>
+  <ul class="combo-list" x-show="open" x-cloak role="listbox">
+    <template x-for="(o, i) in hits" :key="o[0]">
+      <li :class="i === active && 'is-active'" @mousedown.prevent="pick(o)" role="option"><span x-text="o[1]"></span><span class="combo-code" x-text="o[1] !== o[0] ? '(' + o[0] + ')' : ''"></span></li>
+    </template>
+    <li class="combo-empty" x-show="!hits.length">찾는 이름이 없어요</li>
+  </ul>
+</div>
+{%- endmacro %}
+
 {% macro field_input(f, values, errors, options, readonly=false, prefix="", labels={}) -%}
 {%- set raw = values.get(f.name) -%}
 {%- set v = "" if raw is none else raw -%}
@@ -13,15 +38,16 @@
     {%- if (v | string | lower) in ("y", "on", "true", "1") %} checked{% endif %}> 예</label>
   {%- elif f.kind == "textarea" %}
   <textarea id="{{ fid }}" class="input" name="{{ f.name }}" rows="3">{{ v }}</textarea>
-  {%- elif f.kind in ("choice", "code") %}
+  {%- elif f.kind == "choice" %}
   <select id="{{ fid }}" class="input" name="{{ f.name }}">
     {%- if not f.required %}<option value="">선택 안 함</option>
     {%- elif (v | string) == "" %}<option value="" selected>고르기</option>{% endif %}
     {%- for code, label in options.get(f.name, []) %}
-    <option value="{{ code }}"{% if (v | string) == code or (v | string) == label %} selected{% endif %}>
-      {{- label if f.kind == "choice" else code ~ " " ~ label }}</option>
+    <option value="{{ code }}"{% if (v | string) == code or (v | string) == label %} selected{% endif %}>{{ label }}</option>
     {%- endfor %}
   </select>
+  {%- elif f.kind == "code" %}
+  {{ combo(f.name, options.get(f.name, []), v, id=fid, placeholder="이름으로 검색" if f.required else "이름으로 검색 (비우면 없음)") }}
   {%- elif f.kind == "multi" %}
   {# 여러 개 선택: 고른 순서대로 쉼표로 이어 숨은 칸에 담는다 (12/14, 15: 선택 순서 = 라우팅 순서).
      체크 칸 옆 숫자가 순서. 빼면 뒤 순서가 당겨진다 #}
@@ -37,18 +63,9 @@
     {%- if not options.get(f.name) %}<span class="text-sub">고를 세부 공정이 없어요</span>{% endif %}
   </div>
   {%- elif f.kind == "ref" %}
-  {# 코드 입력 + 이름 표시: 고르거나 칠 때마다 이름이 바뀐다 (12/14) #}
-  {%- set ref_name = namespace(v="") %}
-  {%- for code, label in options.get(f.name, []) if code == (v | string) %}{% set ref_name.v = label %}{% endfor %}
-  <div class="ref-pick">
-    <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}" list="{{ fid }}-list"
-      autocomplete="off" placeholder="{{ '비우면 자동' if f.auto else '코드 입력' }}"
-      x-data @input="$el.nextElementSibling.textContent = ([...$el.list.options].find(o => o.value === $el.value.trim()) || {}).label || ''">
-    <span class="ref-name">{{ ref_name.v or (labels.get(f.name, "")[(v | string | length):] | trim) }}</span>
-  </div>
-  <datalist id="{{ fid }}-list">
-    {%- for code, label in options.get(f.name, []) %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
-  </datalist>
+  {#- 이름으로 검색해 고르고, 코드가 저장된다 (12/15) #}
+  {{ combo(f.name, options.get(f.name, []), v, id=fid, label=(labels.get(f.name, "")[(v | string | length):] | trim),
+     placeholder="비우면 자동" if f.auto else "이름으로 검색") }}
   {%- elif f.kind == "date" %}
   <input id="{{ fid }}" class="input" type="date" name="{{ f.name }}" value="{{ v }}">
   {%- elif f.kind in ("int", "decimal", "percent") %}

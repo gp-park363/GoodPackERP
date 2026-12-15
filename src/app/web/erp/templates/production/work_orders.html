@@ -6,7 +6,7 @@
   <form class="toolbar" method="get" action="/production/work-orders">
     <select class="input" name="process" aria-label="공정" style="min-width:0" onchange="this.form.requestSubmit()">
       <option value="">모든 공정</option>
-      {% for code, name in processes %}<option value="{{ code }}"{% if process == code %} selected{% endif %}>{{ code }} {{ name }}</option>{% endfor %}
+      {% for code, name in processes %}<option value="{{ code }}"{% if process == code %} selected{% endif %}>{{ name }} ({{ code }})</option>{% endfor %}
     </select>
   </form>
   {% if wos %}

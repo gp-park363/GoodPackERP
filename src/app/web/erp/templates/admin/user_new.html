@@ -11,7 +11,7 @@
     <div class="field"><label class="field-label" for="u-partner">소속 협력사</label>
       <select id="u-partner" class="input" name="partner_id">
         <option value="">내부 사용자는 비워 두세요</option>
-        {% for p in partners %}<option value="{{ p.id }}"{% if (values.partner_id | string) == (p.id | string) %} selected{% endif %}>{{ p.code }} {{ p.name }}</option>{% endfor %}
+        {% for p in partners %}<option value="{{ p.id }}"{% if (values.partner_id | string) == (p.id | string) %} selected{% endif %}>{{ p.name }} ({{ p.code }})</option>{% endfor %}
       </select></div>
     <div class="field"><label class="field-label" for="u-login">아이디 <span class="req">*</span></label>
       <input id="u-login" class="input" name="login" value="{{ values.login or '' }}" required autocomplete="off"></div>

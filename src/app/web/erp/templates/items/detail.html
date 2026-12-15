@@ -279,7 +279,7 @@
           <td>
             <select class="input input-s" form="rt-add" name="process_code" x-model="p" aria-label="공정" style="min-width:9rem">
               <option value="">골라 주세요</option>
-              {% for code, label in options.get("process_code", []) %}<option value="{{ code }}"{% if nv.get('process_code') == code %} selected{% endif %}>{{ code }} {{ label }}</option>{% endfor %}
+              {% for code, label in options.get("process_code", []) %}<option value="{{ code }}"{% if nv.get('process_code') == code %} selected{% endif %}>{{ label }} ({{ code }})</option>{% endfor %}
             </select>
           </td>
           <td>

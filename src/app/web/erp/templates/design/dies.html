@@ -15,7 +15,7 @@
         <form class="row gap-8" method="post" action="/design/dies/layouts/{{ lay.id }}" hx-confirm="목형을 발주하면 합판 구성이 잠겨요. 발주할까요?">
           <select class="input input-s" name="partner_id" aria-label="목형 업체" required>
             <option value="">목형 업체</option>
-            {% for p in die_partners %}<option value="{{ p.code }}">{{ p.code }} {{ p.name }}</option>{% endfor %}
+            {% for p in die_partners %}<option value="{{ p.code }}">{{ p.name }} ({{ p.code }})</option>{% endfor %}
           </select>
           <input class="input input-s" name="cost" inputmode="numeric" placeholder="목형비(원)" aria-label="목형비">
           <input class="input input-s" name="due_date" type="date" aria-label="입고 예정일">
