@@ -36,16 +36,16 @@ def _partner(db: Session, code: str) -> Partner:
 
 
 def test_standard_price_matching(db: Session) -> None:
-    """규격 일치 줄이 규격 무관 줄보다 먼저, 평량·규격이 다르거나 적용일 전이면 안 쓴다."""
+    """규격 일치 줄이 규격 무관 줄보다 먼저, 평량이 다르거나 적용일 전이면 안 쓴다."""
     assert seed_demo(db)
     paper = _item(db, "P")  # MNL 350g 788×1091
     v5 = _partner(db, "V0005")
     rows = md.standard_prices(db, paper)
     assert [(r.partner_id, r.price_unit) for r in rows] == [(v5.id, "REAM")]
-    # 다른 평량·다른 규격·미래 적용분은 후보가 아니다
+    # 다른 평량·미래 적용분은 후보가 아니다
     v1 = _partner(db, "V0001")
     tomorrow = clock.today() + timedelta(days=1)
-    for gsm, size, start in ((300, None, None), (350, (800, 1100), None), (350, None, tomorrow)):
+    for gsm, size, start in ((300, None, None), (350, None, tomorrow)):
         db.add(
             SheetPrice(
                 partner_id=v1.id,
@@ -64,6 +64,57 @@ def test_standard_price_matching(db: Session) -> None:
     # 원단은 지종배합·골로 맞춘다
     board = _item(db, "S")  # EF K01 788×1091
     assert [r.price_unit for r in md.standard_prices(db, board)] == ["M2"]
+
+
+def test_other_size_scaled_by_area(db: Session) -> None:
+    """규격이 다른 매·연 단가는 면적 비율로 환산 (12/15). 같은 공급사면 규격 일치·무관이 먼저."""
+    assert seed_demo(db)
+    paper = _item(db, "P")  # MNL 350g 788×1091
+    paper.sheet_length, paper.sheet_width = 605, 505
+    v1 = _partner(db, "V0001")
+    row = SheetPrice(
+        partner_id=v1.id,
+        category="P",
+        paper_type="MNL",
+        gsm=350,
+        sheet_length=788,
+        sheet_width=1091,
+        price_unit="SHT",
+        unit_price=D(500),
+    )
+    db.add(row)
+    db.flush()
+    assert row in md.standard_prices(db, paper)
+    want = D(500) * D(605 * 505) / D(788 * 1091)
+    assert md.standard_per_sheet(row, paper) == want
+    opt = next(o for o in md.sheet_price_options(db, paper) if o.partner.id == v1.id)
+    assert opt.per_sheet == want and "면적 비율" in opt.label
+    # 같은 공급사에 규격 무관 줄이 있으면 그 줄
+    plain = SheetPrice(
+        partner_id=v1.id,
+        category="P",
+        paper_type="MNL",
+        gsm=350,
+        price_unit="SHT",
+        unit_price=D(300),
+    )
+    db.add(plain)
+    db.flush()
+    assert plain in md.standard_prices(db, paper) and row not in md.standard_prices(db, paper)
+    # 시트 규격을 모르면 환산하지 않는다
+    paper.sheet_length = None
+    assert md.standard_per_sheet(row, paper) is None
+
+
+def test_zero_sheet_price_reason(db: Session) -> None:
+    """시트 단가 0원 경고에 이유를 붙인다 (12/15)."""
+    assert seed_demo(db)
+    paper = _item(db, "P")
+    paper.gsm = 999
+    db.flush()
+    msg = md.sheet_price_missing(db, paper)
+    assert "표준 단가가 없어요" in msg and "999g" in msg
+    assert "원지·원단이 없어요" in md.sheet_price_missing(db, None)
 
 
 def test_per_sheet_conversion(db: Session) -> None:

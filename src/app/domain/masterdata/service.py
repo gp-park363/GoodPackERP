@@ -2287,10 +2287,31 @@ def _spec_label(r: SheetPrice) -> str:
     return f"{kind}{size}"
 
 
-def standard_prices(db: Session, sheet: Item, today: date | None = None) -> list[SheetPrice]:
-    """시트 품목에 맞는 표준 단가 줄.
+def _other_size(r: SheetPrice, sheet: Item) -> bool:
+    return (
+        r.sheet_length is not None
+        and r.sheet_width is not None
+        and (r.sheet_length, r.sheet_width) != (sheet.sheet_length, sheet.sheet_width)
+    )
 
-    공급사마다 가장 맞는 한 줄: 규격 일치 > 규격 무관, 그다음 최근 적용."""
+
+def standard_per_sheet(r: SheetPrice, sheet: Item) -> Decimal | None:
+    """표준 단가 한 줄 → 이 시트 1매 단가. 규격이 다른 매·연 단가는 면적 비율로 (12/15 결정):
+    788×1091 매당 500원이면 605×505는 500 × (605×505)/(788×1091). kg·㎡ 단가는 원래 면적으로."""
+    v = per_sheet_price(r.price_unit, r.unit_price, sheet)
+    if v is None or r.price_unit not in ("SHT", "REAM") or not _other_size(r, sheet):
+        return v
+    if not (sheet.sheet_length and sheet.sheet_width):
+        return None  # 이 시트 규격을 몰라 환산 못 함
+    assert r.sheet_length is not None and r.sheet_width is not None
+    return v * Decimal(sheet.sheet_length * sheet.sheet_width) / (r.sheet_length * r.sheet_width)
+
+
+def standard_prices(db: Session, sheet: Item, today: date | None = None) -> list[SheetPrice]:
+    """시트 품목에 맞는 표준 단가 줄 (지종·평량 / 지종배합·골이 같은 것).
+
+    공급사마다 가장 맞는 한 줄: 규격 일치 > 규격 무관 > 다른 규격(면적 비율로 환산),
+    그다음 최근 적용."""
     if sheet.category == "P" and sheet.paper_type and sheet.gsm:
         match = (SheetPrice.paper_type == sheet.paper_type, SheetPrice.gsm == sheet.gsm)
     elif sheet.category == "S" and sheet.mix and sheet.flute:
@@ -2307,9 +2328,8 @@ def standard_prices(db: Session, sheet: Item, today: date | None = None) -> list
     best: dict[int, tuple[tuple[int, date, int], SheetPrice]] = {}
     for r in db.scalars(stmt):
         sized = r.sheet_length is not None and r.sheet_width is not None
-        if sized and (r.sheet_length, r.sheet_width) != (sheet.sheet_length, sheet.sheet_width):
-            continue
-        rank = (int(sized), r.valid_from or date.min, r.id)
+        level = 0 if _other_size(r, sheet) else (2 if sized else 1)
+        rank = (level, r.valid_from or date.min, r.id)
         if r.partner_id not in best or rank > best[r.partner_id][0]:
             best[r.partner_id] = (rank, r)
     return [r for _, r in best.values()]
@@ -2332,14 +2352,52 @@ def sheet_price_options(db: Session, sheet: Item | None) -> list[PriceOption]:
         unit = SHEET_PRICE_UNITS.get(p.price_unit, p.price_unit)
         out[p.partner_id] = PriceOption(partner, v, "품목 단가", f"{unit} {p.unit_price:,.0f}원")
     for r in standard_prices(db, sheet):
-        v = per_sheet_price(r.price_unit, r.unit_price, sheet)
+        v = standard_per_sheet(r, sheet)
         if v is None or r.partner_id in out:  # 품목 단가가 있으면 그 공급사는 품목 단가
             continue
         unit = SHEET_PRICE_UNITS[r.price_unit]
+        scaled = (
+            " → 면적 비율로 환산"
+            if r.price_unit in ("SHT", "REAM") and _other_size(r, sheet)
+            else ""
+        )
         out[r.partner_id] = PriceOption(
-            r.partner, v, "표준 단가", f"{unit} {r.unit_price:,.0f}원 ({_spec_label(r)})"
+            r.partner, v, "표준 단가", f"{unit} {r.unit_price:,.0f}원 ({_spec_label(r)}{scaled})"
         )
     return sorted(out.values(), key=lambda o: o.per_sheet)
+
+
+def sheet_price_missing(db: Session, sheet: Item | None) -> str:
+    """시트 단가를 못 찾은 이유 (견적 경고용, 12/15)."""
+    if sheet is None:
+        return "원지·원단이 없어요. 제품 사양에서 원지·원단을 넣어 주세요."
+    kind = "원지" if sheet.category == "P" else "원단"
+    if sheet.category == "P" and not (sheet.paper_type and sheet.gsm):
+        return f"원지 {sheet.code}에 지종·평량이 없어요."
+    if sheet.category == "S" and not (sheet.mix and sheet.flute):
+        return f"원단 {sheet.code}에 지종배합·골이 없어요."
+    rows = standard_prices(db, sheet)
+    spec = (
+        f"{code_label(db, 'paper_type', sheet.paper_type)} {sheet.gsm}g"
+        if sheet.category == "P"
+        else f"{sheet.mix} {sheet.flute}"
+    )
+    if not rows:
+        return (
+            f"{kind} {sheet.code}({spec})에 맞는 표준 단가가 없어요. "
+            f"{kind} 지종이 맞는지, 표준 단가에 {spec}이(가) 있는지 확인해 주세요."
+        )
+    if not (sheet.sheet_length and sheet.sheet_width):
+        return f"{kind} {sheet.code}의 규격(장·폭)이 없어 표준 단가를 매당으로 바꾸지 못해요."
+    return f"{kind} {sheet.code}의 단가를 계산하지 못했어요."
+
+
+def code_label(db: Session, code_type: str, code: str | None) -> str:
+    """코드표 이름 (없으면 코드 그대로)."""
+    if not code:
+        return ""
+    cv = db.get(CodeValue, (code_type, code))
+    return f"{cv.name}({code})" if cv else code
 
 
 def check_sheet_price(values: dict[str, Any]) -> dict[str, Any]:

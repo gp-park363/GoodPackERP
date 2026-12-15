@@ -15,7 +15,8 @@
   <textarea id="{{ fid }}" class="input" name="{{ f.name }}" rows="3">{{ v }}</textarea>
   {%- elif f.kind in ("choice", "code") %}
   <select id="{{ fid }}" class="input" name="{{ f.name }}">
-    {%- if not f.required %}<option value="">선택 안 함</option>{% endif %}
+    {%- if not f.required %}<option value="">선택 안 함</option>
+    {%- elif (v | string) == "" %}<option value="" selected>고르기</option>{% endif %}
     {%- for code, label in options.get(f.name, []) %}
     <option value="{{ code }}"{% if (v | string) == code or (v | string) == label %} selected{% endif %}>
       {{- label if f.kind == "choice" else code ~ " " ~ label }}</option>

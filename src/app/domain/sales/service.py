@@ -849,13 +849,20 @@ def quote_warnings(db: Session, q: Quote) -> list[str]:
             out.append(
                 f"{ln.item.code}: 공정단가표에 없는 공정 {', '.join(rc.missing_rates)} (0원)"
             )
-        if ln.sheet_price == 0:
-            out.append(
-                f"{ln.item.code}: 시트 단가가 0원이에요. "
-                "자재 단가나 원지·원단 표준 단가를 확인해 주세요."
+        for which, item_id, price in (
+            ("시트", ln.sheet_item_id, ln.sheet_price),
+            ("합지 원단", ln.liner_item_id, ln.liner_price),
+        ):
+            if price != 0 or (which == "합지 원단" and not item_id):
+                continue
+            sheet = db.get(Item, item_id) if item_id else None
+            now = sheet_unit_price(db, sheet)
+            why = (
+                f"지금 단가는 {now:,.1f}원/매예요. '다시 산출'을 눌러 주세요."
+                if now > 0
+                else md.sheet_price_missing(db, sheet)
             )
-        if ln.liner_item_id and ln.liner_price == 0:
-            out.append(f"{ln.item.code}: 합지 원단 단가가 0원이에요. 자재 단가를 확인해 주세요.")
+            out.append(f"{ln.item.code}: {which} 단가가 0원이에요. {why}")
         if not rc.processes and not rc.missing_rates:
             out.append(f"{ln.item.code}: 공정이 없어 공정비가 0원이에요.")
     return out
