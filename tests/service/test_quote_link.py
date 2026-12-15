@@ -107,11 +107,11 @@ def test_web_print_confirm_and_quote(client: TestClient, db: Session) -> None:  
     box = _box(db)
     # 인쇄 사양 확정은 디자인부 디자인실 화면에서 (12/14). 품목은 상태만 보인다
     page = ok(client, f"/masterdata/items/{box.id}?tab=design")
-    assert "요청값 (확정 전)" in page and f'href="/design/print/{box.id}"' in page
+    assert "디자인 확정 전" in page and f'href="/design/print/{box.id}"' in page
     assert "print-confirm" not in page
     assert box.code in ok(client, "/design/print")
     page = ok(client, f"/design/print/{box.id}")
-    assert "인쇄 사양 확정" in page and "요청값 (확정 전)" in page
+    assert "인쇄 사양 확정" in page and "디자인 확정 전" in page
     q, ln = _quote(db)
     front = box.front_colors or 0
     r = client.post(

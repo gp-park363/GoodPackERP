@@ -265,7 +265,7 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     assert lay2.id != lay.id and lay2.request_id == req.id
 
     box = _item(demo, BOX)
-    brief = dict(md.item_brief(demo, box))
+    brief = {k: v for k, v, _ in md.item_brief(demo, box)}
     assert brief["박스 규격"] == f"{md.box_size_text(box)} mm" and "×" in brief["박스 규격"]
     assert "인쇄" in brief
     page = ok(client, f"/sales/requests/{req.id}")

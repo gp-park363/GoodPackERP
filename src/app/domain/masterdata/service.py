@@ -802,25 +802,21 @@ def print_text(item: Item) -> str:
     return " · ".join(parts)
 
 
-def item_brief(db: Session, item: Item) -> list[tuple[str, str]]:
-    """디자인 의뢰·합판 구성 화면용 박스 규격·인쇄 정보 (12/15). 빈 칸은 '—'."""
+def item_brief(db: Session, item: Item) -> list[tuple[str, str, str | None]]:
+    """디자인 의뢰 화면용 박스 규격·인쇄 정보 (12/15): (항목, 값, 확정 표시).
+    확정 표시 "blank" = 목형 확정(칼사이즈), "print" = 디자인 확정(인쇄). 빈 칸은 '—'."""
     sheet = db.get(Item, item.base_sheet_item_id) if item.base_sheet_item_id else None
-    blank = blank_size_text(item)
-    if blank:
-        blank += " mm" + (" (확정)" if item.blank_confirmed_at else " (확정 전)")
-    printing = print_text(item)
-    if printing:
-        printing += " (확정)" if item.print_confirmed_at else " (요청값, 디자인부 확정 전)"
-    rows = [
-        ("박스 규격", f"{box_size_text(item)} mm" if box_size_text(item) else ""),
-        ("칼사이즈", blank),
-        ("생산 타입", rules.PRODUCTION_TYPE.get(item.production_type or "", "")),
-        ("원지·원단", f"{sheet.code} {sheet.name}" if sheet else ""),
-        ("인쇄", printing),
-        ("코팅", _detail_names(db, item.coating)),
-        ("후가공", _detail_names(db, item.finishes)),
+    box, blank, printing = box_size_text(item), blank_size_text(item), print_text(item)
+    rows: list[tuple[str, str, str | None]] = [
+        ("박스 규격", f"{box} mm" if box else "", None),
+        ("칼사이즈", f"{blank} mm" if blank else "", "blank" if blank else None),
+        ("생산 타입", rules.PRODUCTION_TYPE.get(item.production_type or "", ""), None),
+        ("원지·원단", f"{sheet.code} {sheet.name}" if sheet else "", None),
+        ("인쇄", printing, "print" if printing else None),
+        ("코팅", _detail_names(db, item.coating), None),
+        ("후가공", _detail_names(db, item.finishes), None),
     ]
-    return [(k, v or "—") for k, v in rows]
+    return [(k, v or "—", c) for k, v, c in rows]
 
 
 def spec_value(db: Session, field_name: str, value: Any) -> str:

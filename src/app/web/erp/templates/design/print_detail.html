@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_status %}{% if item.print_confirmed_at %}<span class="chip chip-green">디자인실 확정 {{ item.print_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">요청값 (확정 전)</span>{% endif %}{% endblock %}
+{% block page_status %}{% from "masters/_macros.html" import print_chip %}{{ print_chip(item, with_date=true) }}{% endblock %}
 {% block page_desc %}<p class="page-desc"><a class="text-code" href="/masterdata/items/{{ item.id }}">{{ item.code }}</a> {{ item.name }}{% if item.customer %} · {{ item.customer.name }}{% endif %}</p>{% endblock %}
 {% block content %}
 <section class="card" id="print-spec">

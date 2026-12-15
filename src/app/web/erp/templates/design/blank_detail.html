@@ -1,11 +1,11 @@
 {% extends "layout.html" %}
-{% block page_status %}{% if item.blank_confirmed_at %}<span class="chip chip-green">목형실 확정 {{ item.blank_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">확정 전</span>{% endif %}{% endblock %}
+{% block page_status %}{% from "masters/_macros.html" import blank_chip %}{{ blank_chip(item, with_date=true) }}{% endblock %}
 {% block page_desc %}<p class="page-desc"><a class="text-code" href="/masterdata/items/{{ item.id }}">{{ item.code }}</a> {{ item.name }}{% if item.customer %} · {{ item.customer.name }}{% endif %}
   {% if item.length %} · 박스 {{ item.length | mm }}×{{ item.width | mm }}×{{ item.height | mm }}{% endif %}</p>{% endblock %}
 {% block content %}
 <section class="card" id="blank-spec">
   <h2 class="card-title">칼사이즈</h2>
-  <p class="text-sub">확정 뒤 칼사이즈를 바꾸면 다시 확정 전이 돼요. 지금 {{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm</p>
+  <p class="text-sub">확정 뒤 칼사이즈를 바꾸면 다시 목형 확정 전이 돼요. 지금 {{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm</p>
   {% if can_confirm %}
   <form class="form mt-16" method="post" action="/design/blanks/{{ item.id }}">
     <div class="form-grid">

@@ -90,7 +90,7 @@
     <section class="card mt-16" id="blank-spec">
       <div class="between">
         <h2 class="card-title">칼사이즈 <span class="text-sub">목형실</span></h2>
-        {% if item.blank_confirmed_at %}<span class="chip chip-green">확정 {{ item.blank_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">확정 전</span>{% endif %}
+        {% from "masters/_macros.html" import blank_chip, print_chip %}{{ blank_chip(item, with_date=true) }}
       </div>
       <p>{{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm
         <a class="btn btn-secondary btn-s" href="/design/blanks/{{ item.id }}">목형실에서 보기</a></p>
@@ -99,7 +99,7 @@
     <section class="card mt-24" id="print-spec">
       <div class="between">
         <h2 class="card-title">인쇄 사양 <span class="text-sub">디자인실</span></h2>
-        {% if item.print_confirmed_at %}<span class="chip chip-green">확정 {{ item.print_confirmed_at | dt }}</span>{% else %}<span class="chip chip-orange">요청값 (확정 전)</span>{% endif %}
+        {{ print_chip(item, with_date=true) }}{% if not item.print_confirmed_at %} <span class="text-sub">요청값</span>{% endif %}
       </div>
       <p>{{ rules.PRINT_METHOD.get(item.print_method, "—") if item.print_method else "—" }}
         · 앞 {{ item.front_colors if item.front_colors is not none else "—" }}도{% if item.front_spot %}+별색 {{ item.front_spot }}{% endif %}

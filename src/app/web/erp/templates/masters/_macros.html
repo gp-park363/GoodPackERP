@@ -77,3 +77,11 @@
 {% if errors %}<div class="notice notice-error" role="alert">입력한 값을 확인해 주세요.
   <ul>{% for msg in errors.values() %}<li>{{ msg }}</li>{% endfor %}</ul></div>{% endif %}
 {%- endmacro %}
+
+{# 확정 표시 통일 (12/15): 칼사이즈 = 목형 확정, 인쇄 정보 = 디자인 확정. at = 확정 일시 #}
+{% macro confirm_chip(who, at, href=none, with_date=false) -%}
+{%- set tag = "a" if href else "span" -%}
+<{{ tag }} class="chip {{ 'chip-green' if at else 'chip-orange' }}"{% if href %} href="{{ href }}"{% endif %}{% if at %} title="{{ at | dt }}"{% endif %}>{{ who }} 확정{% if not at %} 전{% elif with_date %} {{ at | dt }}{% endif %}</{{ tag }}>
+{%- endmacro %}
+{% macro blank_chip(item, href=none, with_date=false) -%}{{ confirm_chip("목형", item.blank_confirmed_at, href, with_date) }}{%- endmacro %}
+{% macro print_chip(item, href=none, with_date=false) -%}{{ confirm_chip("디자인", item.print_confirmed_at, href, with_date) }}{%- endmacro %}

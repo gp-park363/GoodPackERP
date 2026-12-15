@@ -4,7 +4,7 @@
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="보기">
-    <a class="btn btn-s {{ 'btn-primary' if view != 'all' else 'btn-secondary' }}" href="/design/print">확정 전</a>
+    <a class="btn btn-s {{ 'btn-primary' if view != 'all' else 'btn-secondary' }}" href="/design/print">디자인 확정 전</a>
     <a class="btn btn-s {{ 'btn-primary' if view == 'all' else 'btn-secondary' }}" href="/design/print?view=all">전체</a>
   </div>
   {% if rows %}
@@ -15,7 +15,7 @@
       <td>{{ it.customer.name if it.customer else "" }}</td>
       <td>{{ rules.PRINT_METHOD.get(it.print_method, "—") }} · 앞 {{ it.front_colors or 0 }}{% if it.front_spot %}+별{{ it.front_spot }}{% endif %} / 뒤 {{ it.back_colors or 0 }}{% if it.back_spot %}+별{{ it.back_spot }}{% endif %}</td>
       <td>{% if r.design %}<a class="text-code" href="/sales/designs/{{ r.design.id }}">{{ r.design.code }}</a>{% else %}—{% endif %}</td>
-      <td>{% if r.confirmed %}<span class="chip chip-green">확정</span>{% else %}<span class="chip chip-orange">확정 전</span>{% endif %}</td>
+      <td>{% if r.confirmed %}<span class="chip chip-green">디자인 확정</span>{% else %}<span class="chip chip-orange">디자인 확정 전</span>{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table>
   {% else %}<div class="empty-state"><p class="empty-title">확정할 인쇄 사양이 없어요</p></div>{% endif %}

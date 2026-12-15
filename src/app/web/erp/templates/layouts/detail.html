@@ -26,7 +26,7 @@
 {% block content %}
 <div id="layout-body">
 {% block layout_body %}
-{% from "masters/_macros.html" import field_input, errors_notice %}
+{% from "masters/_macros.html" import field_input, errors_notice, blank_chip %}
 <section class="card">
   <div class="stats">
     <div><p class="stat-label">시트 면적</p><p class="stat">{{ lay.sheet_area | num }}<span class="stat-unit">㎡</span></p></div>
@@ -57,7 +57,7 @@
       <tr>
         <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}{% if ln.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}</td>
         <td style="white-space:nowrap">{{ box_size(ln.item) or "—" }}</td>
-        <td style="white-space:nowrap">{% set bl = blank_size(ln.item) %}{% if bl %}{{ bl }} {% if ln.item.blank_confirmed_at %}<span class="chip chip-green">확정</span>{% else %}<span class="chip chip-grey">확정 전</span>{% endif %}{% else %}<a href="/design/blanks">입력 전</a>{% endif %}</td>
+        <td style="white-space:nowrap">{% set bl = blank_size(ln.item) %}{% if bl %}{{ bl }} {{ blank_chip(ln.item, "/design/blanks/" ~ ln.item.id) }}{% else %}<a href="/design/blanks">입력 전</a>{% endif %}</td>
         <td class="num">
           {% if editable %}
           <input class="input input-s" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="조"
