@@ -67,3 +67,42 @@ function initPlanBoard() {
 }
 document.addEventListener("DOMContentLoaded", initPlanBoard);
 document.addEventListener("htmx:afterSettle", initPlanBoard);
+
+// 확인 창 (12/15): 브라우저 시스템 창(alert·confirm·prompt)을 쓰지 않는다.
+// hx-confirm 문구를 화면 안 확인 창으로 묻고, '확인'이면 요청을 보낸다.
+function askConfirm(message) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    dlg.className = "confirm-dialog";
+    dlg.setAttribute("aria-label", "확인");
+    const p = document.createElement("p");
+    p.className = "confirm-message";
+    p.textContent = message;
+    const row = document.createElement("div");
+    row.className = "confirm-actions";
+    const no = document.createElement("button");
+    no.type = "button";
+    no.className = "btn btn-secondary";
+    no.textContent = "취소";
+    const yes = document.createElement("button");
+    yes.type = "button";
+    yes.className = "btn btn-primary";
+    yes.textContent = "확인";
+    row.append(no, yes);
+    dlg.append(p, row);
+    let answer = false;
+    no.addEventListener("click", () => dlg.close());
+    yes.addEventListener("click", () => { answer = true; dlg.close(); });
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(answer); });
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    yes.focus();
+  });
+}
+window.askConfirm = askConfirm;
+document.addEventListener("htmx:confirm", (e) => {
+  if (!e.detail.question) return;
+  e.preventDefault();
+  askConfirm(e.detail.question).then((ok) => { if (ok) e.detail.issueRequest(true); });
+});

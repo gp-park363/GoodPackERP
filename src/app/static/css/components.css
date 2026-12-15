@@ -278,3 +278,10 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 .ref-pick { display: flex; flex-direction: column; gap: var(--sp-4); }
 .ref-name { color: var(--grey-600); font-size: var(--fs-13); line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
 .ref-name:empty { display: none; }
+
+/* 확인 창 (12/15): 시스템 confirm 대신 */
+.confirm-dialog { border: 0; border-radius: 16px; padding: var(--sp-24); width: min(400px, calc(100vw - 32px)); box-shadow: 0 12px 40px rgba(0, 0, 0, .18); background: var(--bg-card, #fff); color: var(--text-primary, inherit); }
+.confirm-dialog::backdrop { background: rgba(0, 0, 0, .35); }
+.confirm-message { margin: 0 0 var(--sp-24); font-size: var(--fs-15); line-height: 1.6; white-space: pre-line; word-break: keep-all; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: var(--sp-8); }
+.confirm-actions .btn { min-width: 80px; }
