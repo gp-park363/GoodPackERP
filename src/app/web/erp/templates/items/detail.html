@@ -177,7 +177,7 @@
         <h3>사양에서 만들기</h3>
         {% if can_routing and suggested %}
         <form hx-post="/masterdata/items/{{ item.id }}/routing/generate" hx-target="#tab"
-          {% if lines %}hx-confirm="지금 공정 줄을 지우고 사양 기준으로 새로 만들어요."{% endif %}>
+          {% if lines %}hx-confirm="직접 추가한 공정까지 지금 공정을 모두 지우고 사양 기준으로 새로 만들어요."{% endif %}>
           {% if lines %}<input type="hidden" name="replace" value="true">{% endif %}
           <button class="btn btn-weak" type="submit">{{ "사양 기준으로 다시 만들기" if lines else "사양에서 공정 만들기" }}</button>
         </form>
@@ -212,12 +212,12 @@
     <div class="mt-16">{{ errors_notice(errors) }}</div>
     {% endif %}
     <table class="table mt-16 grid-edit">
-      <thead><tr><th class="num">순번</th><th>공정</th><th>세부 공정</th><th>작업처</th><th class="num">로스율(%)</th><th class="num">리드타임(일)</th>{% if can_routing %}<th></th>{% endif %}</tr></thead>
+      <thead><tr><th>순번</th><th>공정</th><th>세부 공정</th><th>작업처</th><th class="num">로스율(%)</th><th class="num">리드타임(일)</th>{% if can_routing %}<th></th>{% endif %}</tr></thead>
       {% for ln in lines %}
       {# 그리드에서 바로 고치기 (12/15): 칸을 바꾸면 그 공정(두 줄: 칸 + 비고)을 저장한다 #}
       <tbody class="grid-line"{% if grid %} hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}" hx-target="#tab" hx-trigger="change" hx-include="this"{% endif %}>
         <tr>
-          <td class="num">
+          <td>
             {% if grid %}<input type="hidden" name="grid" value="1">
             <input class="input input-s" name="seq" value="{{ ln.seq }}" inputmode="numeric" aria-label="순번">
             {% else %}{{ ln.seq }}{% endif %}
@@ -252,10 +252,11 @@
         </tr>
         {% if can_routing or ln.note %}
         <tr class="grid-note">
-          <td colspan="{{ 7 if can_routing else 6 }}">
-            {% if can_routing %}<textarea class="input input-note" name="note" rows="{{ [(ln.note or '').count('\n') + 1, 2] | max }}" aria-label="비고" placeholder="비고는 여러 줄로 적을 수 있어요">{{ ln.note or "" }}</textarea>
+          <td colspan="6">
+            {% if can_routing %}<textarea class="input input-note" name="note" rows="{{ (ln.note or '').count('\n') + 1 }}" aria-label="비고" placeholder="비고는 여러 줄로 적을 수 있어요">{{ ln.note or "" }}</textarea>
             {% else %}<span class="pre-line text-sub">{{ ln.note }}</span>{% endif %}
           </td>
+          {% if can_routing %}<td></td>{% endif %}
         </tr>
         {% endif %}
       </tbody>
@@ -268,7 +269,7 @@
       <tfoot class="grid-add">
         <tr><th colspan="7">공정 추가</th></tr>
         <tr x-data="{ p: {{ (nv.get('process_code') or '') | tojson | forceescape }}, d: {{ details_by_process | tojson | forceescape }} }">
-          <td class="num"><input class="input input-s" form="rt-add" name="seq" value="{{ nv.get('seq') or next_seq }}" inputmode="numeric" aria-label="순번"><input type="hidden" form="rt-add" name="grid" value="1"></td>
+          <td><input class="input input-s" form="rt-add" name="seq" value="{{ nv.get('seq') or next_seq }}" inputmode="numeric" aria-label="순번"><input type="hidden" form="rt-add" name="grid" value="1"></td>
           <td>
             <select class="input input-s" form="rt-add" name="process_code" x-model="p" aria-label="공정" style="min-width:9rem">
               <option value="">골라 주세요</option>
@@ -292,7 +293,8 @@
           <td><button class="btn btn-primary btn-s" type="submit" form="rt-add">추가</button></td>
         </tr>
         <tr class="grid-note">
-          <td colspan="7"><textarea class="input input-note" form="rt-add" name="note" rows="2" aria-label="비고" placeholder="비고는 여러 줄로 적을 수 있어요">{{ nv.get('note') or '' }}</textarea></td>
+          <td colspan="6"><textarea class="input input-note" form="rt-add" name="note" rows="1" aria-label="비고" placeholder="비고는 여러 줄로 적을 수 있어요">{{ nv.get('note') or '' }}</textarea></td>
+          <td></td>
         </tr>
       </tfoot>
       {% endif %}
