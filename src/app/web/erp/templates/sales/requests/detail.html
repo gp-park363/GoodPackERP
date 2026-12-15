@@ -8,20 +8,28 @@
   {% if req.status == "submitted" and can_accept %}
   <form method="post" action="/sales/requests/{{ req.id }}/accept"><button class="btn btn-primary" type="submit">접수</button></form>
   {% endif %}
+  {# 접수한 의뢰는 디자인 작업 시작 또는 디자인 작업 없이 완료 (12/15) #}
   {% if req.status == "accepted" and can_accept %}
-  <form method="post" action="/sales/requests/{{ req.id }}/done" hx-confirm="의뢰를 완료할까요? 제품은 다른 의뢰에 넣을 수 있게 돼요."><button class="btn btn-secondary" type="submit">완료</button></form>
+  <form method="post" action="/sales/requests/{{ req.id }}/start-design" hx-confirm="제품마다 디자인 작업을 열고 의뢰를 마칠까요? 이어서 디자인 작업에서 진행해요."><button class="btn btn-primary" type="submit">디자인 작업 시작</button></form>
+  <form method="post" action="/sales/requests/{{ req.id }}/done" hx-confirm="디자인 작업 없이 의뢰를 완료할까요? 제품은 다른 의뢰에 넣을 수 있게 돼요."><button class="btn btn-secondary" type="submit">디자인 작업 없이 완료</button></form>
   {% endif %}
   {% if req.status in ("submitted", "accepted") and can_accept %}
-  <form class="row gap-8" method="post" action="/sales/requests/{{ req.id }}/return">
-    <input class="input" name="reason" placeholder="보완할 내용" aria-label="보완할 내용" required>
-    <button class="btn btn-secondary" type="submit">보완 요청</button>
-  </form>
+  <details class="inline-edit">
+    <summary class="btn btn-secondary">보완 요청</summary>
+    <form class="menu-pop row gap-8" method="post" action="/sales/requests/{{ req.id }}/return" style="padding:var(--sp-12)">
+      <input class="input" name="reason" placeholder="보완할 내용" aria-label="보완할 내용" required>
+      <button class="btn btn-primary btn-s" type="submit">보내기</button>
+    </form>
+  </details>
   {% endif %}
   {% if active and (can_edit or can_accept) %}
-  <form class="row gap-8" method="post" action="/sales/requests/{{ req.id }}/stop" hx-confirm="의뢰를 중지할까요? 디자인 이력과 품목코드는 남아요.">
-    <input class="input" name="reason" placeholder="중지 사유" aria-label="중지 사유">
-    <button class="btn btn-weak" type="submit">중지</button>
-  </form>
+  <details class="inline-edit">
+    <summary class="btn btn-weak">중지</summary>
+    <form class="menu-pop row gap-8" method="post" action="/sales/requests/{{ req.id }}/stop" hx-confirm="의뢰를 중지할까요? 디자인 이력과 품목코드는 남아요." style="padding:var(--sp-12)">
+      <input class="input" name="reason" placeholder="중지 사유" aria-label="중지 사유">
+      <button class="btn btn-primary btn-s" type="submit">중지</button>
+    </form>
+  </details>
   {% endif %}
 {% endblock %}
 {% block page_desc %}
@@ -67,16 +75,10 @@
         <a class="chip chip-orange" href="/masterdata/items/{{ ri.item.id }}?tab=spec&from={{ ri.ack_rev }}&to={{ ri.item.spec_rev }}">변경 보기 ({{ ri.ack_rev }}차 → {{ ri.item.spec_rev }}차)</a>
         {% endif %}
         {% if ri.quote_line_id %}<span class="chip chip-blue">견적 줄</span>{% endif %}
-        {% if editable and req.items | length > 1 %}
-        <form method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}/delete" hx-confirm="이 제품을 의뢰에서 뺄까요?"><button class="btn btn-secondary btn-s" type="submit">빼기</button></form>
-        {% endif %}
       </p>
     </div>
     <p class="meta-row">
-      {% for d in designs[ri.id] %}<span><a class="text-code" href="/sales/designs/{{ d.id }}">{{ d.code }}</a> {{ design_status(d.status, rules) }}</span>{% else %}<span class="text-sub">디자인 작업 전</span>{% endfor %}
-      {% if req.status == "accepted" and can_accept %}
-      <form method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}/design"><button class="btn btn-weak btn-s" type="submit">{{ "디자인 작업 열기" if designs[ri.id] else "디자인 작업 시작" }}</button></form>
-      {% endif %}
+      {% for d in designs[ri.id] %}<span>디자인 작업 <a class="text-code" href="/sales/designs/{{ d.id }}">{{ d.code }}</a> {{ design_status(d.status, rules) }}</span>{% else %}<span class="text-sub">디자인 작업 전</span>{% endfor %}
     </p>
     <h4 class="mt-16">박스 규격·인쇄</h4>
     <dl class="kv">{% for b in briefs[ri.id] %}<div><dt>{{ b.label }}{% if b.chip == "blank" %} {{ blank_chip(ri.item, "/design/blanks/" ~ ri.item.id) }}{% elif b.chip == "print" %} {{ print_chip(ri.item, "/design/print/" ~ ri.item.id) }}{% endif %}</dt><dd>{{ name_code(b.value, b.code, b.href) }}</dd></div>{% endfor %}</dl>
@@ -87,34 +89,14 @@
   </div>
   {% endfor %}
 
-  {% if active and can_edit %}
-    {% if req.quote %}
-      {% if candidates %}
-      <form class="form mt-24" method="post" action="/sales/requests/{{ req.id }}/link">
-        <h3>견적 줄 연결</h3>
-        <p class="text-sub">이 의뢰는 견적 {{ req.quote.code }}에서 만들었어요. 제품을 더하려면 견적에 넣은 뒤 여기서 연결해요.</p>
-        <div class="row gap-8">{% for ln in candidates %}<label class="check"><input type="checkbox" name="line" value="{{ ln.id }}"> {{ ln.item.code }} {{ ln.item.name }}</label>{% endfor %}</div>
-        <div><button class="btn btn-secondary" type="submit">연결</button></div>
-      </form>
-      {% else %}
-      <p class="text-sub mt-24">제품을 더하려면 <a href="/sales/quotes/{{ req.quote.id }}">견적 {{ req.quote.code }}</a>에 먼저 넣어 주세요.</p>
-      {% endif %}
-    {% else %}
-    <form class="form mt-24" method="post" action="/sales/requests/{{ req.id }}/items">
-      <h3>제품 더하기</h3>
-      <div class="row gap-8">
-        <input class="input" name="items" list="add-items-list" autocomplete="off" placeholder="제품 코드 (여러 개는 쉼표)" aria-label="제품 코드" required>
-        <datalist id="add-items-list">{% for code, label in options.get("item_id", []) %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</datalist>
-        <button class="btn btn-secondary" type="submit">넣기</button>
-      </div>
-    </form>
-    {% endif %}
+  {% if active and can_edit and req.quote %}
+  <p class="text-sub mt-24">제품을 더하려면 <a href="/sales/quotes/{{ req.quote.id }}?step=4">견적 {{ req.quote.code }} ④ 디자인 의뢰</a>에서 더해요.</p>
   {% endif %}
 </section>
 
 <section class="card" id="layouts">
   <h2 class="card-title">합판 구성·목형 <span class="chip chip-grey">{{ dies.layouts | length }}개</span></h2>
-  <p class="text-sub">견적에서 정한 합판은 여기에 바로 연결돼요. 디자인부가 의뢰 제품으로 합판 구성을 만들고 확정해요. 목형 발주·입고는 디자인부 목형실 업무(목형 발주)에서 해요. 발주하면 그 합판 구성이 잠겨요 (조·배치·시트는 새 버전으로).</p>
+  <p class="text-sub">견적에서 정한 합판이 여기에 연결돼요. 조·칼사이즈·시트는 목형(합판 구성)에서 고치고 확정해요. 목형 발주·입고는 디자인부 목형실 업무(목형 발주)에서 해요. 발주하면 그 합판 구성이 잠겨요 (조·배치·시트는 새 버전으로).</p>
   {% if dies.needs_decision %}
   <div class="notice notice-warn mt-16" role="alert">
     의뢰가 중지됐어요. 발주한 목형 {{ dies.needs_decision | length }}건의 비용 처리를 정해 주세요 (기본: {{ prod_rules.COST_OPTION[default_cost_option] }}).
@@ -162,23 +144,7 @@
     </tbody>
   </table>
   {% endif %}
-  {% if can_layout and req.status == "accepted" %}
-  <form class="form mt-16" method="post" action="/sales/requests/{{ req.id }}/layouts">
-    <h3>합판 구성 만들기</h3>
-    <p class="text-sub">고른 제품을 영업의 합판 요청값(예상 조·희망 시트)으로 채워요. 만든 뒤 합판 구성 화면에서 고치고 확정해요.</p>
-    <div class="row gap-16">
-      {% for ri in req.items %}
-      <label class="row gap-8"><input type="checkbox" name="ri" value="{{ ri.id }}" checked> {{ name_code(ri.item.name, ri.item.code, br=false) }} {{ ri.req_up or 1 }}조</label>
-      {% endfor %}
-    </div>
-    <div class="row gap-8">
-      <input class="input" name="name" placeholder="합판 구성 이름 (비우면 의뢰 제목)" aria-label="합판 구성 이름">
-      <button class="btn btn-secondary" type="submit">만들기</button>
-    </div>
-  </form>
-  {% elif not dies.layouts %}
-  <p class="text-sub mt-16">디자인부가 의뢰를 접수하면 합판 구성을 만들 수 있어요.</p>
-  {% endif %}
+  {% if not dies.layouts %}<p class="text-sub mt-16">연결된 합판 구성이 없어요. 합판은 견적 ② 제품·합판에서 정해요.</p>{% endif %}
 </section>
 
 <section class="card">
@@ -186,9 +152,9 @@
   <form class="form mt-16" method="post" action="/sales/requests/{{ req.id }}">
     {% if error_item is none %}{{ errors_notice(errors) }}{% endif %}
     <div class="form-grid">
-      {% for f in header_fields %}{{ field_input(f, header_values, errors if error_item is none else {}, options, readonly=not (active and can_edit), prefix="hd-") }}{% endfor %}
+      {% for f in header_fields %}{{ field_input(f, header_values, errors if error_item is none else {}, options, readonly=not editable, prefix="hd-") }}{% endfor %}
     </div>
-    {% if active and can_edit %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
+    {% if editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% else %}<p class="text-sub">의뢰 정보는 작성·보완 요청 상태에서 영업만 고쳐요.</p>{% endif %}
   </form>
 </section>
 {% endblock %}

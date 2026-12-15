@@ -206,6 +206,9 @@ class Design(IdMixin, AuditMixin, VersionMixin, Base):
     proofs: Mapped[list[DesignProof]] = relationship(
         cascade="all, delete-orphan", order_by="DesignProof.round", lazy="selectin"
     )
+    logs: Mapped[list[DesignLog]] = relationship(
+        cascade="all, delete-orphan", order_by="DesignLog.id.desc()", lazy="selectin"
+    )
 
     @property
     def ver_label(self) -> str:
@@ -247,6 +250,20 @@ class DesignProof(IdMixin, AuditMixin, Base):
     changes: Mapped[str | None] = mapped_column(Text)  # 수정 요청 내용
     replied_by: Mapped[str | None] = mapped_column(Text)  # 고객 담당자
     spec_rev: Mapped[int | None] = mapped_column(Integer)  # 시안 기준 사양 차수 (v1.4 3.2)
+
+
+class DesignLog(IdMixin, AuditMixin, Base):
+    """디자인 작업 진행 현황 로그 (12/15): 발송 기록 대신 한 줄씩. 누가·언제는 created_by·at.
+
+    kind: note(직접 쓴 기록) · status(작업 시작·컨펌·확정·중지 등 저절로) · confirm(고객 컨펌)."""
+
+    __tablename__ = "design_log"
+    __table_args__ = (CheckConstraint("kind IN ('note','status','confirm')", name="kind"),)
+
+    design_id: Mapped[int] = mapped_column(ForeignKey("design.id"), index=True)
+    kind: Mapped[str] = mapped_column(Text, default="note")
+    content: Mapped[str] = mapped_column(Text)
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
 
 
 # ---------------------------------------------------------------- 디자인 의뢰 (v1.4 3.8)

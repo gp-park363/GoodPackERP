@@ -25,12 +25,12 @@
   <p class="text-sub">컨펌이 늦어지면 수주 확정도 늦어져요. 희망 납기가 빠른 순이에요.</p>
   {% if sales.designs_waiting %}
   <table class="table mt-16">
-    <thead><tr><th>디자인 번호</th><th>품목</th><th>희망 납기</th><th>시안</th><th></th></tr></thead>
+    <thead><tr><th>디자인 번호</th><th>품목</th><th>희망 납기</th><th>최근 진행</th><th></th></tr></thead>
     <tbody>
     {% for d in sales.designs_waiting %}{% set al = design_alert(d) %}
       <tr>
         <td class="text-code"><a href="/sales/designs/{{ d.id }}">{{ d.code }}</a></td>
-        <td>{{ d.item.name }}</td><td>{{ d.due_date or "" }}</td><td>{{ d.proofs | length }}차</td>
+        <td>{{ d.item.name }}</td><td>{{ d.due_date or "" }}</td><td class="text-sub">{{ d.logs[0].content | truncate(30) if d.logs else "" }}</td>
         <td>{% if al == "late" %}<span class="chip chip-red">기한 지남</span>{% elif al == "soon" %}<span class="chip chip-orange">임박</span>{% endif %}</td>
       </tr>
     {% endfor %}

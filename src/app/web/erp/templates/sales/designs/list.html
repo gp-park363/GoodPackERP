@@ -18,7 +18,7 @@
   {% from "sales/_macros.html" import design_status %}
     {% if designs %}
     <table class="table">
-      <thead><tr><th>디자인 번호</th><th>품목</th><th>고객</th><th>출처</th><th>희망 납기</th><th>컨펌 기한</th><th class="num">시안</th><th>상태</th></tr></thead>
+      <thead><tr><th>디자인 번호</th><th>품목</th><th>고객</th><th>출처</th><th>희망 납기</th><th>컨펌 기한</th><th>최근 진행</th><th>상태</th></tr></thead>
       <tbody>
       {% for d in designs %}
         <tr{% if d.status == "stopped" %} class="is-off"{% endif %}>
@@ -29,7 +29,7 @@
           <td>{{ d.due_date or "" }}</td>
           <td>{{ deadline[d.id] or "" }}
             {% if alerts[d.id] == "late" %}<span class="chip chip-red">기한 지남</span>{% elif alerts[d.id] == "soon" %}<span class="chip chip-orange">임박</span>{% endif %}</td>
-          <td class="num">{{ d.proofs | length }}차</td>
+          <td class="text-sub">{% if d.logs %}{{ d.logs[0].content | truncate(30) }} <span style="white-space:nowrap">({{ d.logs[0].created_at | dt }})</span>{% endif %}</td>
           <td>{{ design_status(d.status, rules) }}</td>
         </tr>
       {% endfor %}

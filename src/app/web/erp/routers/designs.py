@@ -3,7 +3,6 @@
 목록(컨펌 기한순) → 시안 발송 → 고객 회신(수정 요청/컨펌) → 확정.
 """
 
-from datetime import date
 from typing import Any
 from urllib.parse import quote
 
@@ -13,6 +12,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core import files, setting
+from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo
 from app.core.errors import NotFoundError
 from app.domain.masterdata.models import Customer, Item
@@ -39,6 +39,7 @@ def _request_of(db: Session, d: Design) -> DesignRequest | None:
 
 router = APIRouter(prefix="/sales/designs")
 
+# 인쇄 사양은 디자인(DESIGN_EDIT), 디자인비·청구는 영업(견적 권한)이 고친다 (12/15)
 SPEC_FIELDS = [
     Field("source", "출처", "choice", required=True, choices=rules.DESIGN_SOURCE),
     Field("due_date", "희망 납기", "date", help="컨펌 대기 경고의 기준"),
@@ -49,18 +50,25 @@ SPEC_FIELDS = [
     Field("back_spot", "뒷면 별색", "int"),
     Field("spot_numbers", "별색 번호"),
     Field("finishing", "후가공 위치", help="박·형압·코팅 위치"),
-    Field("design_fee", "디자인비(원)", "decimal"),
-    Field("fee_billing", "디자인비 청구", "choice", choices=rules.BILLING),
     Field("change_summary", "바뀐 내용", help="이전 버전 대비"),
     Field("note", "비고", "textarea"),
+]
+FEE_FIELDS = [
+    Field("design_fee", "디자인비(원)", "decimal"),
+    Field("fee_billing", "디자인비 청구", "choice", choices=rules.BILLING),
 ]
 NEW_FIELDS = [
     Field("item_id", "품목", "ref", required=True, ref=PRODUCT, help="번호 = 품목코드-Dnn"),
     *SPEC_FIELDS[:2],
-    SPEC_FIELDS[9],
-    SPEC_FIELDS[10],
+    *FEE_FIELDS,
     SPEC_FIELDS[-1],
 ]
+
+
+def _file_ids(d: Design) -> set[int]:
+    """이 디자인의 파일: 진행 현황 로그·시안 발송(포털)·컨펌본."""
+    ids = {p.file_id for p in d.proofs if p.file_id} | {lg.file_id for lg in d.logs if lg.file_id}
+    return ids | ({d.confirmed_file_id} if d.confirmed_file_id else set())
 
 
 def _design(db: Session, design_id: int) -> Design:
@@ -191,8 +199,10 @@ def _detail(
     status_code: int = 200,
     toast: str | None = None,
 ) -> Response:
-    editable = d.status not in ("fixed", "stopped") and auth.can(perm.DESIGN_EDIT)
-    file_ids = {p.file_id for p in d.proofs if p.file_id}
+    open_ = d.status not in ("fixed", "stopped")
+    editable = open_ and auth.can(perm.DESIGN_EDIT)
+    file_ids = _file_ids(d)
+    user_ids = {lg.created_by for lg in d.logs if lg.created_by}
     return render(
         templates,
         request,
@@ -203,10 +213,20 @@ def _detail(
             "d": d,
             "rules": rules,
             "fields": SPEC_FIELDS,
-            "values": {f.name: display_value(db, f, getattr(d, f.name)) for f in SPEC_FIELDS},
+            "values": {
+                f.name: display_value(db, f, getattr(d, f.name)) for f in SPEC_FIELDS + FEE_FIELDS
+            },
             "errors": errors or {},
-            "options": field_options(db, SPEC_FIELDS),
+            "options": field_options(db, SPEC_FIELDS + FEE_FIELDS),
             "editable": editable,
+            "fee_fields": FEE_FIELDS,
+            "fee_editable": open_ and auth.can(perm.QUOTE_EDIT),
+            "can_log": editable,
+            "can_customer_confirm": auth.can(perm.DESIGN_CONFIRM)
+            and d.status in rules.DESIGN_ACTIONS["confirm"][0],
+            "users": {
+                u.id: u.name for u in db.scalars(select(AppUser).where(AppUser.id.in_(user_ids)))
+            },
             "can_edit": auth.can(perm.DESIGN_EDIT),
             "can_confirm": auth.can(perm.DESIGN_CONFIRM),
             "version_kinds": svc.DESIGN_VERSION_KINDS,
@@ -254,47 +274,60 @@ def update_design(
     return _detail(request, db, d, auth, toast="저장했어요")
 
 
-@router.post("/{design_id}/proofs")
-def send_proof(
+@router.post("/{design_id}/fee")
+def update_fee(
+    request: Request,
     design_id: int,
     db: DB,
-    file: UploadFile | None = File(None),
-    sent_on: date | None = Form(None),
+    data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """시안 발송 (파일은 선택). 컨펌되면 이 파일이 '컨펌한 시안'으로 고정된다."""
+    """디자인비·청구는 영업이 정한다 (12/15)."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    d = _design(db, design_id)
+    try:
+        values = parse_row(db, None, data, FEE_FIELDS, partial=False)
+    except FieldErrors as e:
+        return _detail(request, db, d, auth, errors=e.errors, status_code=422)
+    svc.update_design(db, d, values)
+    return _detail(request, db, d, auth, toast="저장했어요")
+
+
+def _upload(db: Session, file: UploadFile | None) -> files.FileObject | None:
+    if file is None or not file.filename:
+        return None
+    return files.store(db, file.file, file.filename, "design", file.content_type)
+
+
+@router.post("/{design_id}/log")
+def add_log(
+    design_id: int,
+    db: DB,
+    content: str = Form(""),
+    file: UploadFile | None = File(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """진행 현황 로그 (발송 기록 대신, 12/15). 파일은 선택."""
     require_perm(auth, perm.DESIGN_EDIT)
     d = _design(db, design_id)
-    obj = None
-    if file is not None and file.filename:
-        obj = files.store(db, file.file, file.filename, "design", file.content_type)
-    svc.send_proof(db, d, obj, sent_on)
-    return flash_redirect(f"/sales/designs/{design_id}", "proof_sent")
+    svc.add_design_log(db, d, content, file=_upload(db, file))
+    return flash_redirect(f"/sales/designs/{design_id}", "design_log")
 
 
-@router.post("/{design_id}/reply")
-def reply(
+@router.post("/{design_id}/confirm")
+def customer_confirm(
     design_id: int,
     db: DB,
-    result: str = Form(...),
-    replied_by: str | None = Form(None),
-    changes: str | None = Form(None),
-    replied_on: date | None = Form(None),
+    confirmed_by_name: str = Form(""),
+    note: str = Form(""),
+    file: UploadFile | None = File(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.DESIGN_CONFIRM if result == "confirmed" else perm.DESIGN_EDIT)
+    """고객 컨펌: 컨펌자·일시·컨펌본 파일을 고정 (인쇄 사고 때 근거)."""
+    require_perm(auth, perm.DESIGN_CONFIRM)
     d = _design(db, design_id)
-    svc.reply_proof(
-        db,
-        d,
-        result,
-        replied_by=(replied_by or "").strip() or None,
-        changes=(changes or "").strip() or None,
-        replied_on=replied_on,
-    )
-    return flash_redirect(
-        f"/sales/designs/{design_id}", "design_confirmed" if result == "confirmed" else "revision"
-    )
+    svc.confirm_design(db, d, confirmed_by_name, file=_upload(db, file), note=note)
+    return flash_redirect(f"/sales/designs/{design_id}", "design_confirmed")
 
 
 @router.post("/{design_id}/new-version")
@@ -316,7 +349,7 @@ def download(
 ) -> Response:
     require_perm(auth, perm.VIEW)
     d = _design(db, design_id)
-    if file_id not in {p.file_id for p in d.proofs}:
+    if file_id not in _file_ids(d):
         raise NotFoundError("이 디자인의 시안 파일이 아니에요.")
     obj, fh = files.open_for_download(db, file_id, purpose=f"디자인 시안 {d.code}")
     return StreamingResponse(

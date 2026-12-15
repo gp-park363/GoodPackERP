@@ -289,7 +289,8 @@ def _editable(req: DesignRequest) -> None:
 
 
 def update_request(db: Session, req: DesignRequest, values: dict[str, Any]) -> DesignRequest:
-    _active(req)
+    """의뢰 정보는 작성·보완 요청 상태에서만 (12/15: 제출 뒤엔 조회만)."""
+    _editable(req)
     before = audit.snapshot(req)
     for k in HEADER_FIELDS:
         if k in values:
@@ -462,8 +463,26 @@ def return_request(db: Session, req: DesignRequest, reason: str | None) -> None:
 
 
 def finish(db: Session, req: DesignRequest) -> None:
+    """디자인 작업 없이 완료 (재주문·업체 데이터 그대로 등)."""
     _move(req, ("accepted",), "done")
     audit.record(db, "done", "design_request", req.id, summary=req.code)
+
+
+def start_design_work(db: Session, req: DesignRequest) -> list[Design]:
+    """접수한 의뢰 → 제품마다 디자인 작업을 열고 의뢰를 마친다 (12/15).
+    이어지는 일(진행 현황·컨펌·확정)은 디자인 작업에서 한다."""
+    if req.status != "accepted":
+        raise BusinessError("접수한 의뢰에서만 디자인 작업을 시작할 수 있어요.")
+    designs = [start_design(db, req, ri) for ri in req.items]
+    _move(req, ("accepted",), "done")
+    audit.record(
+        db,
+        "start_design",
+        "design_request",
+        req.id,
+        summary=f"{req.code} 디자인 작업 {len(designs)}건: " + ", ".join(d.code for d in designs),
+    )
+    return designs
 
 
 # 생산(목형)이 등록: 의뢰 중지 → 발주한 목형의 비용 처리 결정 요청 (v1.4 3.11). (db, req)

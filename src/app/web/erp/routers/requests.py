@@ -12,7 +12,6 @@ from app.core import setting
 from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
-from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item
@@ -226,9 +225,6 @@ def _detail(
             "missing": svc.missing_for_submit(db, req)
             if req.status in rules.REQUEST_EDITABLE
             else [],
-            "candidates": svc.unlinked_quote_lines(db, req)
-            if req.status in rules.REQUEST_ACTIVE
-            else [],
             "lost": svc.lost_quote(req),
             "assignee": db.get(AppUser, req.assignee_id) if req.assignee_id else None,
             "spec_label": md.spec_label,
@@ -244,7 +240,6 @@ def _detail(
             "prod_rules": prod_rules,
             "md_rules": md_rules,
             "default_cost_option": setting.get(db, setting.DIE_COST_OPTION),
-            "can_layout": auth.can(md_perm.LAYOUT_EDIT),
             "can_decide": auth.can(prod_perm.COST_DECIDE),
         },
         status_code=status_code,
@@ -277,19 +272,6 @@ def update_request(
     return flash_redirect(f"/sales/requests/{req.id}", "saved")
 
 
-@router.post("/{request_id}/items")
-def add_items(
-    request_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    require_perm(auth, perm.REQUEST_EDIT)
-    req = _request(db, request_id)
-    svc.add_items(db, req, _items_by_code(db, data.get("items", "")))
-    return flash_redirect(f"/sales/requests/{req.id}", "item_added")
-
-
 @router.post("/{request_id}/link")
 async def link_lines(
     request: Request, request_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
@@ -299,42 +281,6 @@ async def link_lines(
     form = await request.form()
     svc.link_quote_lines(db, req, _ids(form.getlist("line")))
     return flash_redirect(f"/sales/requests/{req.id}", "item_added")
-
-
-@router.post("/{request_id}/items/{ri_id}/delete")
-def remove_item(
-    request_id: int, ri_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
-) -> Response:
-    require_perm(auth, perm.REQUEST_EDIT)
-    req = _request(db, request_id)
-    svc.remove_item(db, req, svc.get_request_item(req, ri_id))
-    return flash_redirect(f"/sales/requests/{req.id}", "item_removed")
-
-
-@router.post("/{request_id}/items/{ri_id}/design")
-def start_design(
-    request_id: int, ri_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
-) -> Response:
-    require_perm(auth, perm.REQUEST_ACCEPT)
-    req = _request(db, request_id)
-    d = svc.start_design(db, req, svc.get_request_item(req, ri_id))
-    return flash_redirect(f"/sales/designs/{d.id}", "start")
-
-
-# ================================================================ 합판 구성·목형
-
-
-@router.post("/{request_id}/layouts")
-async def create_layout(
-    request: Request, request_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
-) -> Response:
-    """의뢰 → 합판 구성 (고른 의뢰 제품, 합판 요청값으로 채움)."""
-    require_perm(auth, md_perm.LAYOUT_EDIT)
-    req = _request(db, request_id)
-    form = await request.form()
-    name = str(form.get("name") or "").strip() or None
-    lay = svc.create_layout(db, req, _ids(form.getlist("ri")), name)
-    return flash_redirect(f"/masterdata/layouts/{lay.id}", "created")
 
 
 def _die_of(db: Session, req: DesignRequest, task_id: int) -> Any:
@@ -382,9 +328,12 @@ def transition(
         case "return":
             require_perm(auth, perm.REQUEST_ACCEPT)
             svc.return_request(db, req, reason)
-        case "done":
+        case "done":  # 디자인 작업 없이 완료
             require_perm(auth, perm.REQUEST_ACCEPT)
             svc.finish(db, req)
+        case "start-design":  # 제품마다 디자인 작업 열고 의뢰 마침
+            require_perm(auth, perm.REQUEST_ACCEPT)
+            svc.start_design_work(db, req)
         case "ack":
             require_perm(auth, perm.REQUEST_ACCEPT)
             svc.acknowledge(db, req)

@@ -172,7 +172,7 @@ def test_submit_accept_track_spec_changes(demo: Session) -> None:
 
     rq.finish(demo, req)
     assert req.status == "done"
-    with pytest.raises(BusinessError, match="고칠 수 없어요"):
+    with pytest.raises(BusinessError, match="작성·보완"):
         rq.update_request(demo, req, {"note": "x"})
 
 

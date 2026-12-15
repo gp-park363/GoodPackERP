@@ -51,8 +51,8 @@ def test_order_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
     d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
     client.post(
-        f"/sales/designs/{d.id}/reply",
-        data={"result": "confirmed", "replied_by": "김담당"},
+        f"/sales/designs/{d.id}/confirm",
+        data={"confirmed_by_name": "김담당"},
         follow_redirects=False,
     )
     db.refresh(o)

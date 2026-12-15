@@ -45,6 +45,7 @@ from app.domain.sales import rules
 from app.domain.sales.models import (
     CipData,
     Design,
+    DesignLog,
     DesignProof,
     DesignRequest,
     Quote,
@@ -1165,7 +1166,63 @@ def create_design(
     db.add(d)
     db.flush()
     audit.record(db, "create", "design", d.id, summary=d.code)
+    add_design_log(db, d, f"디자인 작업 {d.ver_label} 열림", kind="status")
     return d
+
+
+def add_design_log(
+    db: Session,
+    d: Design,
+    content: str,
+    *,
+    kind: str = "note",
+    file: FileObject | None = None,
+) -> DesignLog:
+    """진행 현황 로그 한 줄 (12/15, 발송 기록 대신). 누가·언제는 저절로 남는다."""
+    content = (content or "").strip()
+    if not content and file is None:
+        raise BusinessError("진행 내용을 넣어 주세요.")
+    if kind == "note" and d.status in ("fixed", "stopped"):
+        raise BusinessError(
+            "확정·중지된 디자인에는 기록을 더할 수 없어요.", "새 버전에서 기록해 주세요."
+        )
+    log = DesignLog(
+        design_id=d.id, kind=kind, content=content or "파일", file_id=file.id if file else None
+    )
+    d.logs.insert(0, log)
+    db.flush()
+    return log
+
+
+def confirm_design(
+    db: Session,
+    d: Design,
+    confirmed_by_name: str | None,
+    *,
+    file: FileObject | None = None,
+    note: str | None = None,
+) -> None:
+    """고객 컨펌 (12/15): 컨펌자·일시·컨펌본 파일을 고정한다 (인쇄 사고 때 근거).
+    회신을 기다리는 시안이 있으면 그 시안의 회신으로 남긴다 (포털 시안과 같은 흐름)."""
+    name = (confirmed_by_name or "").strip()
+    if not name:
+        raise BusinessError("컨펌한 고객 담당자를 넣어 주세요.", "인쇄 사고 때 근거로 써요.")
+    extra = f" · {note.strip()}" if note and note.strip() else ""
+    if d.proofs and d.proofs[-1].result is None and d.status == "sent":
+        reply_proof(db, d, "confirmed", replied_by=name)  # 로그도 거기서
+        if file is not None or extra:
+            add_design_log(db, d, f"컨펌본{extra}", kind="confirm", file=file)
+    else:
+        d.status = _design_action(d, "confirm")
+        d.confirmed_at = clock.now()
+        d.confirmed_by_name = name
+        _release_holds(db, d)
+        audit.record(db, "confirm", "design", d.id, summary=f"{d.code} {name}")
+        add_design_log(db, d, f"고객 컨펌 ({name}){extra}", kind="confirm", file=file)
+    if file is not None:
+        d.confirmed_file_id = file.id
+    elif d.confirmed_file_id is None:  # 마지막으로 올린 파일을 컨펌본으로
+        d.confirmed_file_id = next((lg.file_id for lg in d.logs if lg.file_id), None)
 
 
 def _pick(values: dict[str, Any], key: str, default: Any) -> Any:
@@ -1225,6 +1282,8 @@ def transition_design(db: Session, d: Design, action: str) -> None:
     if action == "fix":
         d.fixed_at = clock.now()
     audit.record(db, action, "design", d.id, summary=d.code)
+    label = {"start": "작업 시작", "fix": "디자인 확정", "stop": "중지"}[action]
+    add_design_log(db, d, label, kind="status")
 
 
 def send_proof(
@@ -1241,6 +1300,7 @@ def send_proof(
     d.proofs.append(p)
     db.flush()
     audit.record(db, "send_proof", "design", d.id, summary=f"{d.code} {p.round}차 시안")
+    add_design_log(db, d, f"{p.round}차 시안 고객 발송", kind="status", file=file)
     return p
 
 
@@ -1278,6 +1338,10 @@ def reply_proof(
         d.id,
         summary=f"{d.code} {p.round}차 {replied_by or ''} {changes or ''}".strip(),
     )
+    if result == "revision":
+        add_design_log(db, d, f"{p.round}차 시안 고객 수정 요청: {changes}", kind="status")
+    else:
+        add_design_log(db, d, f"{p.round}차 시안 고객 컨펌 ({replied_by})", kind="confirm")
 
 
 DESIGN_VERSION_KINDS = {"internal": "내부 수정 (뒷자리 +1)", "vendor": "업체 새 데이터 (앞자리 +1)"}

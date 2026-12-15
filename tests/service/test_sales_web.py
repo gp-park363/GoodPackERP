@@ -39,7 +39,8 @@ def test_sales_screens_open(sales: TestClient, db: Session) -> None:
     # 컨펌 대기만
     assert "I001050005100-D01-00" in designs and "F001050002300-D01-00" not in designs
     assert "F001050002300-D01-00" in ok(sales, "/sales/designs?view=all")
-    assert "회신 기록" in ok(sales, f"/sales/designs/{d.id}")
+    page = ok(sales, f"/sales/designs/{d.id}")
+    assert "진행 현황" in page and "컨펌 기록" in page and "회신 기록" not in page
     ok(sales, "/sales/designs/new?item=F001050002300")
     listing = ok(sales, "/sales/orders")
     assert o.code in listing and "디자인 대기" in listing
@@ -66,8 +67,8 @@ def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
     d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
     r = sales.post(
-        f"/sales/designs/{d.id}/reply",
-        data={"result": "confirmed", "replied_by": "김담당"},
+        f"/sales/designs/{d.id}/confirm",
+        data={"confirmed_by_name": "김담당"},
         follow_redirects=False,
     )
     assert r.status_code == 303 and d.status == "confirmed"

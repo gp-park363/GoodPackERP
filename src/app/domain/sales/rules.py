@@ -25,7 +25,8 @@ DESIGN_ACTIONS: dict[str, tuple[tuple[str, ...], str]] = {
     "start": (("received", "revision"), "working"),
     "send": (("received", "working", "revision"), "sent"),
     "revise": (("sent",), "revision"),
-    "confirm": (("sent",), "confirmed"),
+    # 고객 컨펌 (12/15): 진행 현황 로그로 관리하므로 시안 발송 기록 없이도
+    "confirm": (("received", "working", "sent", "revision"), "confirmed"),
     "fix": (("confirmed",), "fixed"),
     "stop": (("received", "working", "sent", "revision", "confirmed", "fixed"), "stopped"),
 }

@@ -192,14 +192,11 @@ def web(client: TestClient, db: Session) -> TestClient:  # noqa: F811
 
 def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     req = _accepted_request(db)
+    # 의뢰 화면에서는 합판 구성을 만들지 않는다 (12/15: 견적·목형에서)
     page = ok(web, f"/sales/requests/{req.id}")
-    assert "합판 구성 만들기" in page
-    r = web.post(
-        f"/sales/requests/{req.id}/layouts",
-        data={"ri": [str(ri.id) for ri in req.items], "name": "세트 합판"},
-        follow_redirects=False,
-    )
-    assert r.status_code == 303
+    assert "합판 구성 만들기" not in page
+    assert web.post(f"/sales/requests/{req.id}/layouts", data={}).status_code in (404, 405)
+    rq.create_layout(db, req, [ri.id for ri in req.items], "세트 합판")
     (lay,) = rq.layouts_of(db, req)
     assert lay.name == "세트 합판" and len(lay.lines) == 2
     layout_page = ok(web, f"/masterdata/layouts/{lay.id}")

@@ -1,0 +1,134 @@
+"""디자인 의뢰 → 디자인 작업 (12/15).
+
+의뢰 화면: 디자인부는 접수·보완 요청, 접수 뒤 '디자인 작업 시작' 또는 '디자인 작업 없이 완료'만.
+정보 수정·제품 더하기/빼기·합판 구성 만들기는 없다.
+디자인 작업: 발송 기록 대신 진행 현황 로그, 고객 컨펌은 따로. 디자인비·청구는 영업만.
+"""
+
+from collections.abc import Callable
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import app.core.models  # noqa: F401
+from app.core.auth.models import AppUser
+from app.domain.masterdata.demo import seed_demo
+from app.domain.masterdata.models import Item
+from app.domain.sales import request as rq
+from app.domain.sales import service as svc
+from app.domain.sales.demo import seed_sales_demo
+from app.domain.sales.models import Design, DesignRequest
+from tests.service.test_masterdata_web import client, login_as, ok  # noqa: F401  같은 픽스처
+
+pytestmark = pytest.mark.db
+BOX, INSERT = "F001050002300", "I001050005100"
+
+
+def _item(db: Session, code: str) -> Item:
+    it = db.scalar(select(Item).where(Item.code == code))
+    assert it is not None
+    return it
+
+
+def _submitted(db: Session) -> DesignRequest:
+    seed_demo(db)
+    seed_sales_demo(db)
+    for d in db.scalars(select(Design)):  # 데모 디자인은 닫아 둔다 (제품마다 열린 작업 하나)
+        d.status = "stopped"
+    box = _item(db, BOX)
+    q = svc.create_quote(db, {"customer_id": box.customer_id})
+    svc.add_quote_line(db, q, box.id, tiers="1000")
+    svc.add_quote_line(db, q, _item(db, INSERT).id, tiers="1000")
+    req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], {"due_date": None})
+    req.due_date = q.valid_until
+    rq.submit(db, req)
+    return req
+
+
+def test_request_screen_accept_then_start_design(client: TestClient, db: Session) -> None:  # noqa: F811
+    req = _submitted(db)
+    page = ok(client, f"/sales/requests/{req.id}")
+    assert f"/sales/requests/{req.id}/accept" in page and "보완 요청" in page
+    # 제출 뒤에는 의뢰 정보를 고치지 못한다, 제품 더하기·빼기·합판 구성 만들기 없음
+    assert "의뢰 정보는 작성·보완 요청 상태에서 영업만 고쳐요" in page
+    for gone in (
+        "합판 구성 만들기",
+        f"/sales/requests/{req.id}/items",
+        "제품 더하기",
+        "견적 줄 연결",
+    ):
+        assert gone not in page
+    r = client.post(f"/sales/requests/{req.id}", data={"title": "x"})
+    assert r.status_code == 422
+
+    assert client.post(f"/sales/requests/{req.id}/accept").status_code in (200, 303)
+    page = ok(client, f"/sales/requests/{req.id}")
+    assert "디자인 작업 시작" in page and "디자인 작업 없이 완료" in page
+    r = client.post(f"/sales/requests/{req.id}/start-design", follow_redirects=False)
+    assert r.status_code == 303
+    db.refresh(req)
+    assert req.status == "done"
+    designs = rq.designs_of(db, req)
+    assert all(designs[ri.id] for ri in req.items)
+    d = designs[req.items[0].id][0]
+    assert d.logs and "열림" in d.logs[-1].content
+    assert d.code in ok(client, f"/sales/requests/{req.id}")
+
+
+def test_finish_without_design(db: Session) -> None:
+    req = _submitted(db)
+    rq.accept(db, req)
+    rq.finish(db, req)
+    assert req.status == "done" and not any(rq.designs_of(db, req).values())
+
+
+def test_design_progress_log_and_confirm(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    req = _submitted(db)
+    rq.accept(db, req)
+    (d, *_) = rq.start_design_work(db, req)
+    page = ok(client, f"/sales/designs/{d.id}")
+    assert "진행 현황" in page and "발송 기록" not in page and "컨펌 기록" in page
+
+    r = client.post(
+        f"/sales/designs/{d.id}/log",
+        data={"content": "1차 시안 메일 발송"},
+        files={"file": ("draft1.pdf", b"%PDF-1.4 test", "application/pdf")},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    db.refresh(d)
+    note = d.logs[0]
+    assert note.content == "1차 시안 메일 발송" and note.file_id and note.kind == "note"
+    assert client.post(f"/sales/designs/{d.id}/log", data={"content": " "}).status_code == 422
+
+    # 고객 컨펌: 파일을 안 올리면 마지막 파일이 컨펌본
+    assert client.post(f"/sales/designs/{d.id}/confirm", data={}).status_code == 422
+    r = client.post(
+        f"/sales/designs/{d.id}/confirm",
+        data={"confirmed_by_name": "김담당", "note": "메일 회신"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    db.refresh(d)
+    assert d.status == "confirmed" and d.confirmed_by_name == "김담당"
+    assert d.confirmed_file_id == note.file_id
+    assert d.logs[0].kind == "confirm" and "김담당" in d.logs[0].content
+    page = ok(client, f"/sales/designs/{d.id}")
+    assert "컨펌본" in page and "draft1.pdf" in page
+    assert client.get(f"/sales/designs/{d.id}/files/{note.file_id}").status_code == 200
+
+    # 확정하면 상태 로그
+    svc.transition_design(db, d, "fix")
+    assert d.logs[0].content == "디자인 확정"
+
+    # 디자인비·청구는 영업만
+    designer = login_as(("design",), make_user)
+    page = ok(designer, f"/sales/designs/{d.id}")
+    assert "디자인비와 청구 방식은 영업이 정해요" in page
+    assert designer.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1"}).status_code == 403
