@@ -10,8 +10,19 @@
 <section class="card">
 {% block form %}
   {% from "masters/_macros.html" import field_input, errors_notice %}
-  <form class="form" method="post" action="/masterdata/items/new">
+  {# 품목 복사 (12/15): 고른 품목의 칸을 채워 시작한다. 코드는 등록할 때 새로 만든다 #}
+  <form class="row gap-8 copy-pick" method="get" action="/masterdata/items/new" data-no-guard>
     <input type="hidden" name="category" value="{{ category }}">
+    <input class="input" name="copy" list="copy-choices" placeholder="복사할 품목 코드·이름" aria-label="복사할 품목" style="flex:1;max-width:420px">
+    <datalist id="copy-choices">{% for code, name in copy_choices %}<option value="{{ code }} {{ name }}">{% endfor %}</datalist>
+    <button class="btn btn-secondary" type="submit">복사해서 시작</button>
+  </form>
+  {% if source %}
+  <div class="notice mt-16"><strong>{{ source.code }} {{ source.name }}</strong>을(를) 복사했어요. 바꿀 칸을 고치고 등록하세요. 코드는 새로 만들어요.{% if source.category in ("F", "I") %} 구성품·공정도 같이 복사해요. 디자인·목형·합판은 복사하지 않아요.{% endif %}</div>
+  {% endif %}
+  <form class="form mt-16" method="post" action="/masterdata/items/new">
+    <input type="hidden" name="category" value="{{ category }}">
+    {% if values.copy_from %}<input type="hidden" name="copy_from" value="{{ values.copy_from }}">{% endif %}
     <p class="text-sub">* 칸은 코드를 만드는 데 필요해요. 나머지 필수 칸이 비어 있어도 등록되고 '미완'으로 표시돼요.</p>
     {{ errors_notice(errors) }}
     {% include "items/_duplicates.html" %}

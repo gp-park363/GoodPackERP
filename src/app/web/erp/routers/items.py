@@ -139,8 +139,12 @@ def _new_page(
     errors: dict[str, str] | None = None,
     duplicates: list[Item] | None = None,
     status_code: int = 200,
+    source: Item | None = None,
 ) -> Response:
     fields = _fields(category, editing=False)
+    copy_id = (values or {}).get("copy_from")
+    if source is None and copy_id and str(copy_id).isdigit():
+        source = db.get(Item, int(copy_id))
     return render(
         templates,
         request,
@@ -156,6 +160,12 @@ def _new_page(
             "errors": errors or {},
             "duplicates": duplicates or [],
             "options": field_options(db, fields),
+            "source": source,
+            "copy_choices": db.execute(
+                select(Item.code, Item.name)
+                .where(Item.category == category, Item.is_active.is_(True))
+                .order_by(Item.code)
+            ).all(),
         },
         status_code=status_code,
         block="form" if (errors or duplicates) else "content",
@@ -164,11 +174,27 @@ def _new_page(
 
 @router.get("/new")
 def new_item(
-    request: Request, db: DB, category: str = "F", auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    db: DB,
+    category: str = "F",
+    copy: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.ITEM_EDIT)
     if category not in rules.CATEGORIES:
         category = "F"
+    if copy:
+        # 품목 복사 (12/15): 고른 품목의 칸을 채운 등록 화면. 코드는 저장할 때 새로 만든다
+        source = db.scalar(select(Item).where(Item.code == copy.split()[0].strip()))
+        if source is None:
+            raise NotFoundError(f"복사할 품목을 찾을 수 없어요: {copy}")
+        category = source.category
+        fields = [f for f in _fields(category, editing=False) if f.name != "code"]
+        values: dict[str, Any] = {
+            f.name: display_value(db, f, getattr(source, f.name, None)) for f in fields
+        }
+        values["copy_from"] = source.id
+        return _new_page(request, db, category, values, source=source)
     return _new_page(request, db, category)
 
 
@@ -190,6 +216,9 @@ def create_item(
         item = svc.create_item(
             db, category, values, allow_duplicate=data.get("allow_duplicate") == "on", code=code
         )
+        copy_id = str(data.get("copy_from") or "")
+        if copy_id.isdigit() and (source := db.get(Item, int(copy_id))) is not None:
+            svc.copy_structure(db, source, item)
     except FieldErrors as e:
         return _new_page(request, db, category, data, e.errors, status_code=422)
     except svc.DuplicateItemWarning as e:

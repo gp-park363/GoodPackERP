@@ -283,3 +283,87 @@ def test_new_item_button_follows_category(client: TestClient) -> None:  # noqa: 
     assert "n.href = '/masterdata/items/new?category='" in page  # 분류를 바꾸면 따라 바뀐다
     for c, title in (("S", "원단 등록"), ("R", "부자재 등록"), ("A", "부속품 등록")):
         assert title in ok(client, f"/masterdata/items/new?category={c}")
+
+
+def _form_data(html: str, action: str) -> dict[str, str]:
+    """화면의 폼 값을 브라우저처럼 모은다 (입력·선택·체크·글상자)."""
+    from html.parser import HTMLParser
+
+    out: dict[str, str] = {}
+
+    class P(HTMLParser):
+        inside = False
+        select: str | None = None
+        textarea: str | None = None
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            a = {k: v or "" for k, v in attrs}
+            if tag == "form":
+                self.inside = a.get("action") == action
+            if not self.inside:
+                return
+            name = a.get("name")
+            if tag == "input" and name:
+                kind = a.get("type", "text")
+                if kind == "checkbox":
+                    if "checked" in a:
+                        out[name] = a.get("value") or "on"
+                else:
+                    out[name] = a.get("value", "")
+            elif tag == "select" and name:
+                self.select = name
+                out.setdefault(name, "")
+            elif tag == "option" and self.select and "selected" in a:
+                out[self.select] = a.get("value", "")
+            elif tag == "textarea" and name:
+                self.textarea = name
+                out[name] = ""
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "form":
+                self.inside = False
+            elif tag == "select":
+                self.select = None
+            elif tag == "textarea":
+                self.textarea = None
+
+        def handle_data(self, data: str) -> None:
+            if self.textarea:
+                out[self.textarea] += data
+
+    P().feed(html)
+    return out
+
+
+def test_copy_item_with_components_and_routing(client: TestClient, db: Session) -> None:  # noqa: F811
+    """품목 복사 (12/15): 고른 품목 칸을 채운 등록 화면 → 새 코드, 구성품·공정도 복사."""
+    src = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    assert src is not None
+    detail = ok(client, f"/masterdata/items/{src.id}")
+    assert f"/masterdata/items/new?category=F&amp;copy={src.code}" in detail
+    page = ok(client, f"/masterdata/items/new?category=F&copy={src.code} {src.name}")
+    assert f"{src.code} {src.name}</strong>을(를) 복사했어요" in page
+    data = _form_data(page, "/masterdata/items/new")
+    assert data["copy_from"] == str(src.id) and data["name"] == src.name
+    data["name"] = src.name + " 복사본"
+    r = client.post("/masterdata/items/new", data=data, follow_redirects=False)
+    if r.status_code == 409:  # 비슷한 품목 경고 → 그래도 저장
+        r = client.post(
+            "/masterdata/items/new",
+            data={**data, "allow_duplicate": "on"},
+            follow_redirects=False,
+        )
+    assert r.status_code in (200, 303), r.text[:500]
+    new = db.scalar(select(Item).where(Item.name == src.name + " 복사본"))
+    assert new is not None and new.code != src.code and new.customer_id == src.customer_id
+    assert new.paper_item_id == src.paper_item_id and new.board_item_id == src.board_item_id
+
+    def kids(i: Item) -> list[tuple]:
+        return [(c.child_item_id, c.qty) for c in md.components(db, i.id)]
+
+    def steps(i: Item) -> list[tuple]:
+        return [
+            (ln.seq, ln.process_code, ln.process_detail_id) for ln in md.routing_lines(db, i.id)
+        ]
+
+    assert kids(new) == kids(src) and steps(new) == steps(src)

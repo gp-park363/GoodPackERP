@@ -724,6 +724,21 @@ def revise_item(db: Session, item: Item) -> Item:
     return new
 
 
+def copy_structure(db: Session, source: Item, new: Item) -> None:
+    """품목 복사 (12/15): 원본의 구성품·공정을 새 품목에 복사한다. 저장 때 만든 기본 공정 대신
+    원본 공정을 쓴다. 디자인·목형·합판은 복사하지 않는다 (새 품목은 새로 확정)."""
+    if new.category not in rules.SPEC_CATEGORIES or source.category != new.category:
+        return
+    clear_routing(db, new)
+    for c in components(db, source.id):
+        db.add(ProductComponent(parent_item_id=new.id, **{k: getattr(c, k) for k in _COMP_COPY}))
+    for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == source.id)):
+        db.add(RoutingLine(item_id=new.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
+    db.flush()
+    refresh_completeness(db, new)
+    audit.record(db, "copy", "item", new.id, summary=f"{source.code} → {new.code}")
+
+
 def set_item_active(db: Session, item: Item, active: bool) -> None:
     item.is_active = active
     audit.record(db, "activate" if active else "deactivate", "item", item.id, summary=item.code)
