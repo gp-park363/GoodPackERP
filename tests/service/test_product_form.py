@@ -345,16 +345,14 @@ def test_copy_item_with_components_and_routing(client: TestClient, db: Session) 
     assert f"{src.code} {src.name}</strong>을(를) 복사했어요" in page
     data = _form_data(page, "/masterdata/items/new")
     assert data["copy_from"] == str(src.id) and data["name"] == src.name
-    data["name"] = src.name + " 복사본"
+    # 이름 그대로면 비슷한 품목 경고: 화면이 다시 그려지는 422 (409면 화면에 안 보인다)
     r = client.post("/masterdata/items/new", data=data, follow_redirects=False)
-    if r.status_code == 409:  # 비슷한 품목 경고 → 그래도 저장
-        r = client.post(
-            "/masterdata/items/new",
-            data={**data, "allow_duplicate": "on"},
-            follow_redirects=False,
-        )
-    assert r.status_code in (200, 303), r.text[:500]
-    new = db.scalar(select(Item).where(Item.name == src.name + " 복사본"))
+    assert r.status_code == 422 and "비슷한 품목" in r.text and 'name="copy_from"' in r.text
+    r = client.post(
+        "/masterdata/items/new", data={**data, "allow_duplicate": "on"}, follow_redirects=False
+    )
+    assert r.status_code == 303, r.text[:500]
+    new = db.scalar(select(Item).where(Item.name == src.name, Item.id != src.id))
     assert new is not None and new.code != src.code and new.customer_id == src.customer_id
     assert new.paper_item_id == src.paper_item_id and new.board_item_id == src.board_item_id
 

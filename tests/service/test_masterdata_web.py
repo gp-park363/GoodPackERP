@@ -160,7 +160,7 @@ def test_item_create_warns_duplicate_then_allows(client: TestClient, db: Session
         "height": "120",
     }
     r = client.post("/masterdata/items/new", data=data, follow_redirects=False)
-    assert r.status_code == 409 and "비슷한 품목" in r.text
+    assert r.status_code == 422 and "비슷한 품목" in r.text
     r = client.post(
         "/masterdata/items/new", data={**data, "allow_duplicate": "on"}, follow_redirects=False
     )

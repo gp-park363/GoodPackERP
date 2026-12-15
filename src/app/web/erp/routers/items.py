@@ -222,7 +222,7 @@ def create_item(
     except FieldErrors as e:
         return _new_page(request, db, category, data, e.errors, status_code=422)
     except svc.DuplicateItemWarning as e:
-        return _new_page(request, db, category, data, duplicates=e.duplicates, status_code=409)
+        return _new_page(request, db, category, data, duplicates=e.duplicates, status_code=422)
     return flash_redirect(f"/masterdata/items/{item.id}", "created")
 
 
@@ -411,7 +411,7 @@ def update_item(
         )
     except svc.DuplicateItemWarning as e:  # 저장 전에 걸러지므로 되돌릴 것이 없다
         return _detail(
-            request, db, item, auth, "basic", values=data, duplicates=e.duplicates, status_code=409
+            request, db, item, auth, "basic", values=data, duplicates=e.duplicates, status_code=422
         )
     return flash_redirect(f"/masterdata/items/{item.id}", "saved")
 
