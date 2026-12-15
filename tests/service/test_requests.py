@@ -241,3 +241,70 @@ def test_request_screens(sales: TestClient, db: Session) -> None:
     page = ok(sales, f"/sales/designs/{design.id}")
     assert req.code in page and f"{box.spec_rev}차" in page  # 의뢰 링크 · 사양 차수
     assert design.code in ok(sales, f"/sales/requests/{req.id}")  # 의뢰 화면에 디자인 버전
+
+
+def test_quote_layout_goes_to_request_with_box_and_print(
+    demo: Session,
+    client: TestClient,  # noqa: F811
+) -> None:
+    """견적에서 정한 합판은 디자인 의뢰에 연결되고(목형 > 합판 구성), 의뢰 화면에 박스 규격·인쇄,
+    합판 구성 화면에 박스 규격·칼사이즈가 보인다 (12/15)."""
+    q = _new_quote(demo)
+    box_ln, ins_ln = _line_of(q, BOX), _line_of(q, INSERT)
+    rows = [
+        svc.ComposeRow(box_ln, 2, group="A"),
+        svc.ComposeRow(ins_ln, 2, group="A"),
+    ]
+    (lay,) = svc.compose_quote(demo, q, rows)
+    assert lay.request_id is None
+    req = rq.create_from_quote(demo, q, [box_ln, ins_ln], {"title": "세트"})
+    assert lay.request_id == req.id
+    # 의뢰 뒤에 합판을 다시 묶어도 새 합판이 의뢰에 붙는다
+    rows[1] = svc.ComposeRow(ins_ln, 3, group="A")
+    (lay2,) = svc.compose_quote(demo, q, rows)
+    assert lay2.id != lay.id and lay2.request_id == req.id
+
+    box = _item(demo, BOX)
+    brief = dict(md.item_brief(demo, box))
+    assert brief["박스 규격"] == f"{md.box_size_text(box)} mm" and "×" in brief["박스 규격"]
+    assert "인쇄" in brief
+    page = ok(client, f"/sales/requests/{req.id}")
+    assert "박스 규격·인쇄" in page and md.box_size_text(box) in page
+    assert lay2.code in page
+    page = ok(client, f"/masterdata/layouts/{lay2.id}")
+    assert "박스 규격(mm)" in page and "칼사이즈(mm)" in page and md.box_size_text(box) in page
+    assert f"/sales/requests/{req.id}" in page
+    page = ok(client, "/masterdata/layouts")
+    assert lay2.code in page and md.box_size_text(box) in page
+
+
+def test_solo_line_gets_single_layout_on_request(demo: Session) -> None:
+    """단독 제품도 의뢰 때 단독 합판 구성(임시)을 만든다. 견적 줄은 그대로 (12/15).
+    기준 합판을 쓰는 제품은 그 합판을 의뢰 화면에 같이 보인다."""
+    from app.domain.production import die
+
+    q = _new_quote(demo)
+    box_ln, ins_ln = _line_of(q, BOX), _line_of(q, INSERT)
+    box = next(x for x in q.lines if x.id == box_ln)
+    ins = next(x for x in q.lines if x.id == ins_ln)
+    assert box.layout is not None and ins.layout is None  # 박스는 기준 합판, 속지는 단독
+    before = (ins.layout_id, ins.up, ins.sheet_price)
+    req = rq.create_from_quote(demo, q, [box_ln, ins_ln])
+    lays = die.summary_for_request(demo, req)["layouts"]
+    assert box.layout in lays and box.layout.request_id != req.id  # 기준 합판은 보이기만
+    (solo,) = [lay for lay in lays if lay.quote_id == q.id]
+    assert solo.layout_type == "single" and solo.code_pending and solo.request_id == req.id
+    assert [(ll.item_id, ll.up) for ll in solo.lines] == [(ins.item_id, ins.up)]
+    ri = next(r for r in req.items if r.item_id == ins.item_id)
+    assert (solo.sheet_length, solo.sheet_width) == (ri.req_sheet_length, ri.req_sheet_width)
+    assert (ins.layout_id, ins.up, ins.sheet_price) == before
+    # 그대로 다시 계산하면 그 합판을 둔다
+    svc.compose_quote(demo, q, [svc.ComposeRow(box_ln, box.up), svc.ComposeRow(ins_ln, ins.up)])
+    assert solo.status != "stopped"
+    assert solo in die.summary_for_request(demo, req)["layouts"]
+    # 묶으면 단독 합판은 중지되고(의뢰 화면에서 빠짐) 묶은 합판이 의뢰에 붙는다
+    rows = [svc.ComposeRow(box_ln, 2, group="A"), svc.ComposeRow(ins_ln, 2, group="A")]
+    (grp,) = svc.compose_quote(demo, q, rows)
+    assert solo.status == "stopped" and grp.request_id == req.id
+    lays = die.summary_for_request(demo, req)["layouts"]
+    assert grp in lays and solo not in lays

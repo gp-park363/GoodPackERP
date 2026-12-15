@@ -51,11 +51,13 @@
   <p class="text-sub">배부 비율 = 품목의 조 ÷ 판의 조 합계. 같은 판에 앉힌 부속품은 0이고 그 몫은 본체에 들어가요. 단 면적 비교는 (장 + 폭) × 2 × 고 × 조로 나눴다면의 비율이에요 (비교용). 사용률은 칼사이즈가 모두 있을 때만 계산해요.</p>
   {% if lay.lines %}
   <table class="table mt-16">
-    <thead><tr><th>품목</th><th class="num">조</th><th class="num">칼사이즈 면적(㎡)</th><th class="num">배부 비율</th><th class="num">단 면적 비교</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>품목</th><th>박스 규격(mm)</th><th>칼사이즈(mm)</th><th class="num">조</th><th class="num">칼사이즈 면적(㎡)</th><th class="num">배부 비율</th><th class="num">단 면적 비교</th>{% if editable %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for ln in lay.lines %}
       <tr>
         <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}{% if ln.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}</td>
+        <td style="white-space:nowrap">{{ box_size(ln.item) or "—" }}</td>
+        <td style="white-space:nowrap">{% set bl = blank_size(ln.item) %}{% if bl %}{{ bl }} {% if ln.item.blank_confirmed_at %}<span class="chip chip-green">확정</span>{% else %}<span class="chip chip-grey">확정 전</span>{% endif %}{% else %}<a href="/design/blanks">입력 전</a>{% endif %}</td>
         <td class="num">
           {% if editable %}
           <input class="input input-s" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="조"

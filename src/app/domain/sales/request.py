@@ -26,7 +26,7 @@ from app.domain.masterdata.models import Item, Layout, SpecRevision
 from app.domain.sales import permissions as perm
 from app.domain.sales import rules
 from app.domain.sales.models import Design, DesignRequest, DesignRequestItem, Quote, QuoteLine
-from app.domain.sales.service import _customer, _product, create_design
+from app.domain.sales.service import _customer, _product, create_design, link_quote_layouts
 
 HEADER_FIELDS = ("title", "due_date", "contact_name", "note")
 ITEM_FIELDS = (
@@ -229,6 +229,7 @@ def create_from_quote(
     req = _new_request(db, q.customer_id, q.id, values or {})
     for ln in lines:
         _add_from_line(db, req, ln)
+    link_quote_layouts(db, q)
     audit.record(
         db,
         "create",
@@ -343,6 +344,7 @@ def link_quote_lines(
         if any(ri.item_id == ln.item_id for ri in req.items):
             raise BusinessError(f"{ln.item.code}은(는) 이미 이 의뢰에 있어요.")
         added.append(_add_from_line(db, req, ln))
+    link_quote_layouts(db, req.quote)
     _after_add(db, req, [ri.item for ri in added])
     return added
 

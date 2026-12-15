@@ -758,6 +758,71 @@ def spec_label(field_name: str) -> str:
     return rules.FIELD_LABELS.get(field_name, field_name)
 
 
+def _mm_short(v: Decimal | None) -> str:
+    """150.00 → 150, 150.50 → 150.5"""
+    if v is None:
+        return "?"
+    return f"{v.to_integral_value():f}" if v == v.to_integral_value() else f"{v.normalize():f}"
+
+
+def box_size_text(item: Item) -> str:
+    """박스 규격 장×폭×고 (없으면 빈 문자열)."""
+    if item.length is None and item.width is None and item.height is None:
+        return ""
+    return "×".join(_mm_short(v) for v in (item.length, item.width, item.height))
+
+
+def blank_size_text(item: Item) -> str:
+    """칼사이즈 장×폭 (없으면 빈 문자열)."""
+    if item.blank_length is None and item.blank_width is None:
+        return ""
+    return "×".join(_mm_short(v) for v in (item.blank_length, item.blank_width))
+
+
+def _detail_names(db: Session, codes: str | None) -> str:
+    out = []
+    for c in [c.strip() for c in (codes or "").split(",") if c.strip()]:
+        name = db.scalar(select(ProcessDetail.name).where(ProcessDetail.code == c).limit(1))
+        out.append(name or c)
+    return ", ".join(out)
+
+
+def print_text(item: Item) -> str:
+    """인쇄 정보 한 줄: 오프셋 · 앞 4도+별색 1 · 뒤 1도."""
+    if not item.print_method:
+        return ""
+    parts = [rules.PRINT_METHOD.get(item.print_method, item.print_method)]
+    if item.print_method != "none":
+        for side, colors, spot in (
+            ("앞", item.front_colors, item.front_spot),
+            ("뒤", item.back_colors, item.back_spot),
+        ):
+            if colors or spot:
+                parts.append(f"{side} {colors or 0}도" + (f"+별색 {spot}" if spot else ""))
+    return " · ".join(parts)
+
+
+def item_brief(db: Session, item: Item) -> list[tuple[str, str]]:
+    """디자인 의뢰·합판 구성 화면용 박스 규격·인쇄 정보 (12/15). 빈 칸은 '—'."""
+    sheet = db.get(Item, item.base_sheet_item_id) if item.base_sheet_item_id else None
+    blank = blank_size_text(item)
+    if blank:
+        blank += " mm" + (" (확정)" if item.blank_confirmed_at else " (확정 전)")
+    printing = print_text(item)
+    if printing:
+        printing += " (확정)" if item.print_confirmed_at else " (요청값, 디자인부 확정 전)"
+    rows = [
+        ("박스 규격", f"{box_size_text(item)} mm" if box_size_text(item) else ""),
+        ("칼사이즈", blank),
+        ("생산 타입", rules.PRODUCTION_TYPE.get(item.production_type or "", "")),
+        ("원지·원단", f"{sheet.code} {sheet.name}" if sheet else ""),
+        ("인쇄", printing),
+        ("코팅", _detail_names(db, item.coating)),
+        ("후가공", _detail_names(db, item.finishes)),
+    ]
+    return [(k, v or "—") for k, v in rows]
+
+
 def spec_value(db: Session, field_name: str, value: Any) -> str:
     """사양 값 보기용 (품목 참조는 코드, 선택 값은 이름)."""
     if value is None or value == "":

@@ -78,6 +78,9 @@
       <form method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}/design"><button class="btn btn-weak btn-s" type="submit">{{ "디자인 작업 열기" if designs[ri.id] else "디자인 작업 시작" }}</button></form>
       {% endif %}
     </p>
+    <h4 class="mt-16">박스 규격·인쇄</h4>
+    <dl class="kv">{% for k, v in briefs[ri.id] %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>
+    <p class="text-sub mt-8">품목 사양에서 와요. 고치려면 <a href="/masterdata/items/{{ ri.item.id }}">품목</a>에서 고쳐요 (사양 차수가 올라가요).</p>
     <form class="form mt-16" method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}">
       {% if error_item == ri.id %}{{ errors_notice(errors) }}{% endif %}
       <div class="form-grid">
@@ -115,7 +118,7 @@
 
 <section class="card" id="layouts">
   <h2 class="card-title">합판 구성·목형 <span class="chip chip-grey">{{ dies.layouts | length }}개</span></h2>
-  <p class="text-sub">디자인부가 의뢰 제품으로 합판 구성을 만들고 확정해요. 목형 발주·입고는 디자인부 목형실 업무(목형 발주)에서 해요. 발주하면 그 합판 구성이 잠겨요 (조·배치·시트는 새 버전으로).</p>
+  <p class="text-sub">견적에서 정한 합판은 여기에 바로 연결돼요. 디자인부가 의뢰 제품으로 합판 구성을 만들고 확정해요. 목형 발주·입고는 디자인부 목형실 업무(목형 발주)에서 해요. 발주하면 그 합판 구성이 잠겨요 (조·배치·시트는 새 버전으로).</p>
   {% if dies.needs_decision %}
   <div class="notice notice-warn mt-16" role="alert">
     의뢰가 중지됐어요. 발주한 목형 {{ dies.needs_decision | length }}건의 비용 처리를 정해 주세요 (기본: {{ prod_rules.COST_OPTION[default_cost_option] }}).
@@ -130,7 +133,8 @@
         <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}
           <br><span class="text-sub">{{ lay.sheet_length }}×{{ lay.sheet_width }} · 사용률 {{ ((lay.utilization or 0) * 100) | round(1) }}%</span></td>
         <td>{% with lay=lay, rules=md_rules %}{% include "layouts/_status.html" %}{% endwith %}{% if lay.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
-        <td>{% for ln in lay.lines %}<span class="text-code">{{ ln.item.code }}</span> {{ ln.up }}조{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+        <td>{% for ln in lay.lines %}<span class="text-code">{{ ln.item.code }}</span> {{ ln.up }}조
+          <span class="text-sub">· 규격 {{ box_size(ln.item) or "—" }} · 칼 {{ blank_size(ln.item) or "—" }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
         <td>
           {% for t in tasks %}
           <div><span class="text-code">{{ t.code }}</span> {{ prod_rules.PREP_STATUS[t.status] }}

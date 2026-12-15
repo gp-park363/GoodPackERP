@@ -260,9 +260,27 @@ def cost_decisions(db: Session, month: str | None = None) -> list[PrepTask]:
     return rows
 
 
+def _line_layouts(req: DesignRequest) -> list[int]:
+    """의뢰 제품의 견적 줄이 쓰는 합판 (기준 합판 등, 다른 의뢰 것이어도 보이기만)."""
+    if req.quote is None:
+        return []
+    ids = {ri.quote_line_id for ri in req.items}
+    return [ln.layout_id for ln in req.quote.lines if ln.id in ids and ln.layout_id]
+
+
 def summary_for_request(db: Session, req: DesignRequest) -> dict[str, Any]:
     """의뢰 화면용: 합판 구성별 목형 작업."""
-    lays = list(db.scalars(select(Layout).where(Layout.request_id == req.id).order_by(Layout.code)))
+    # 견적에서 다시 묶어 중지된 임시 합판은 뺀다
+    lays = list(
+        db.scalars(
+            select(Layout)
+            .where(
+                (Layout.request_id == req.id) | Layout.id.in_(_line_layouts(req)),
+                ~(Layout.code_pending.is_(True) & (Layout.status == "stopped")),
+            )
+            .order_by(Layout.code)
+        )
+    )
     return {
         "layouts": lays,
         "dies": {lay.id: die_tasks(db, layout_id=lay.id) for lay in lays},

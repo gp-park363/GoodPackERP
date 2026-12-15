@@ -82,6 +82,8 @@ def list_layouts(
         "layouts/list.html",
         {
             "page_title": "합판 구성",
+            "box_size": svc.box_size_text,
+            "blank_size": svc.blank_size_text,
             "layouts": layouts,
             "q": q or "",
             "status": status or "",
@@ -221,6 +223,8 @@ def _detail(
             "sheet": db.get(Item, lay.sheet_item_id) if lay.sheet_item_id else None,
             "liner": db.get(Item, lay.liner_item_id) if lay.liner_item_id else None,
             "request_": db.get(DesignRequest, lay.request_id) if lay.request_id else None,
+            "box_size": svc.box_size_text,
+            "blank_size": svc.blank_size_text,
             # 발주 변경 (변경 검토 3.6)
             "purchases": sheet_change.purchases(db, lay),
             "change": sheet_change.open_change(db, lay),

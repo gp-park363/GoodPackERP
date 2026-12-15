@@ -17,15 +17,17 @@
     <p class="text-sub">{{ total | num }}건{% if total > layouts | length %} (최근 {{ layouts | length }}건만){% endif %}</p>
     {% if layouts %}
     <table class="table mt-16">
-      <thead><tr><th>코드</th><th>이름</th><th>고객</th><th>유형</th><th>시트(mm)</th><th class="num">총 조</th><th class="num">사용률</th><th>상태</th></tr></thead>
+      <thead><tr><th>코드</th><th>이름</th><th>고객</th><th style="white-space:nowrap">유형</th><th>제품 · 박스 규격 · 칼사이즈(mm)</th><th>시트(mm)</th><th style="white-space:nowrap">의뢰·견적</th><th class="num" style="white-space:nowrap">총 조</th><th class="num">사용률</th><th>상태</th></tr></thead>
       <tbody>
       {% for lay in layouts %}
         <tr{% if lay.status == "stopped" %} class="is-off"{% endif %}>
           <td class="text-code"><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a></td>
           <td>{{ lay.name }}</td>
           <td>{{ lay.customer.name }}</td>
-          <td>{{ rules.LAYOUT_TYPE[lay.layout_type] }}</td>
-          <td>{{ lay.sheet_length }} × {{ lay.sheet_width }}</td>
+          <td style="white-space:nowrap">{{ rules.LAYOUT_TYPE[lay.layout_type] }}</td>
+          <td class="text-sub">{% for ln in lay.lines %}<span class="text-code">{{ ln.item.code }}</span> {{ ln.up }}조 · {{ box_size(ln.item) or "—" }} · 칼 {{ blank_size(ln.item) or "—" }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+          <td style="white-space:nowrap">{{ lay.sheet_length }} × {{ lay.sheet_width }}</td>
+          <td>{% if lay.request_id %}<a class="text-code" href="/sales/requests/{{ lay.request_id }}">의뢰</a>{% endif %}{% if lay.quote_id %} <a class="text-code" href="/sales/quotes/{{ lay.quote_id }}">견적</a>{% endif %}</td>
           <td class="num">{{ lay.total_up or "" }}</td>
           <td class="num">{{ ((lay.utilization * 100) | round(1)) ~ "%" if lay.utilization is not none else "" }}</td>
           <td>{% include "layouts/_status.html" %}</td>

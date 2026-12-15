@@ -46,6 +46,7 @@ from app.domain.sales.models import (
     CipData,
     Design,
     DesignProof,
+    DesignRequest,
     Quote,
     QuoteLine,
     QuoteTier,
@@ -556,6 +557,7 @@ def designate_quote_layout(db: Session, q: Quote, picks: list[tuple[int, int, bo
         db.flush()
         recalc_line(db, q, ln)
     audit.record(db, "layout", "quote", q.id, summary=f"{q.code} 합판 지정 {lay.code}")
+    link_quote_layouts(db, q)
     return lay
 
 
@@ -568,6 +570,64 @@ def quote_layouts(db: Session, q: Quote) -> list[Layout]:
             .order_by(Layout.id)
         )
     )
+
+
+def link_quote_layouts(db: Session, q: Quote) -> None:
+    """견적에서 정한 합판을 그 견적의 디자인 의뢰에 연결 (12/15): 의뢰 화면과 목형 > 합판 구성에서
+    같은 합판을 본다. 의뢰 제품이 들어 있는 합판만, 이미 다른 의뢰에 연결된 것은 그대로."""
+    reqs = list(
+        db.scalars(
+            select(DesignRequest).where(
+                DesignRequest.quote_id == q.id,
+                DesignRequest.status.in_(("draft", "submitted", "accepted", "returned")),
+            )
+        )
+    )
+    if not reqs:
+        return
+    lays = quote_layouts(db, q)
+    for lay in lays:
+        if lay.request_id is not None:
+            continue
+        items = {ln.item_id for ln in lay.lines}
+        for r in reqs:
+            if items & {ri.item_id for ri in r.items}:
+                lay.request_id = r.id
+                break
+    # 합판 글자 없이 단독으로 둔 제품도 조·시트로 단독 합판 구성을 만들어 목형실에 넘긴다.
+    # 견적 줄에는 붙이지 않는다 (견적 계산은 그대로)
+    by_line = {ln.id: ln for ln in q.lines}
+    for r in reqs:
+        for ri in r.items:
+            ln = by_line.get(ri.quote_line_id or 0)
+            if ln is None or ln.layout_id is not None:
+                continue
+            if any(_solo_of(lay) == (ln.item_id, ln.up) for lay in lays):
+                continue
+            try:
+                lay = md.create_layout_from_items(
+                    db,
+                    q.customer_id,
+                    [(ln.item_id, ln.up)],
+                    "single",
+                    name=ln.item.name,
+                    sheet_length=ri.req_sheet_length,
+                    sheet_width=ri.req_sheet_width,
+                    quote=(q.id, q.code),
+                )
+            except BusinessError:
+                continue  # 원지·원단이 없는 등: 디자인부가 의뢰 화면에서 만든다
+            lay.request_id = r.id
+            lays.append(lay)
+    db.flush()
+
+
+def _solo_of(lay: Layout) -> tuple[int, int] | None:
+    """단독 합판의 (제품, 조). 같은 판 구성품·부속품은 빼고 본다."""
+    if lay.layout_type != "single" or lay.status == "stopped":
+        return None
+    main = [ll for ll in lay.lines if not ll.is_accessory and ll.allocation_ratio != 0]
+    return (main[0].item_id, main[0].up) if len(main) == 1 else None
 
 
 def quote_groups(db: Session, q: Quote) -> dict[int, str]:
@@ -641,8 +701,11 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
         )
     db.flush()
     used = {ln.layout_id for ln in q.lines}
+    solo = {(ln.item_id, ln.up) for ln in q.lines if ln.layout_id is None}
     for lay in quote_layouts(db, q):
-        if lay.id not in used:
+        # 의뢰 때 만든 단독 합판은 그 제품이 그대로 단독·같은 조면 둔다
+        keep = lay.request_id is not None and _solo_of(lay) in solo
+        if lay.id not in used and not keep:
             lay.status = "stopped"
     for r in rows:
         ln = by_id[r.line_id]
@@ -657,6 +720,7 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
         recalc_line(db, q, ln)
     db.flush()
     audit.record(db, "compose", "quote", q.id, summary=f"{q.code} 제품·합판 반영")
+    link_quote_layouts(db, q)
     return made
 
 
