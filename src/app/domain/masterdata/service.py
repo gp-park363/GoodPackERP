@@ -1735,6 +1735,7 @@ def _editable(lay: Layout) -> None:
 
 def update_layout(db: Session, lay: Layout, values: dict[str, Any]) -> Layout:
     _editable(lay)
+    keep_layout_origin(lay)
     _check_sheet_item(db, values.get("sheet_item_id"), "시트 자재")
     _check_sheet_item(db, values.get("liner_item_id"), "합지 원단")
     if values.get("layout_type") not in (None, *rules.LAYOUT_TYPE):
@@ -1748,6 +1749,7 @@ def update_layout(db: Session, lay: Layout, values: dict[str, Any]) -> Layout:
     audit.record(
         db, "update", "layout", lay.id, before=before, after=snapshot(lay), summary=lay.code
     )
+    _after_mold_edit(db, lay)
     return lay
 
 
@@ -1781,8 +1783,121 @@ def update_layout_line(db: Session, lay: Layout, line: LayoutLine, up: int) -> N
     _editable(lay)
     if up <= 0:
         raise BusinessError("조는 1 이상이어야 해요.")
+    keep_layout_origin(lay)
     line.up = up
     recalc_layout(db, lay)
+    _after_mold_edit(db, lay)
+
+
+def update_layout_blank(
+    db: Session, lay: Layout, line: LayoutLine, length: Any, width: Any
+) -> None:
+    """목형실이 합판 구성에서 칼사이즈를 고친다 (12/15). 품목 사양이 바뀌고(차수 +1)
+    칼사이즈 목형 확정은 풀린다. 이 품목이 들어간 잠기지 않은 합판의 면적도 다시 계산."""
+    _editable(lay)
+    values = {"blank_length": mm(length, "칼사이즈 장"), "blank_width": mm(width, "칼사이즈 폭")}
+    item = line.item
+    if all(getattr(item, k) == v for k, v in values.items()):
+        return
+    keep_layout_origin(lay)
+    update_item(
+        db,
+        item,
+        values,
+        allow_duplicate=True,
+        reason=f"합판 구성 {lay.code}에서 목형실 수정",
+        reason_kind="design",
+    )
+    others = db.scalars(
+        select(Layout)
+        .join(LayoutLine, LayoutLine.layout_id == Layout.id)
+        .where(
+            LayoutLine.item_id == item.id,
+            Layout.status != "stopped",
+            Layout.locked_at.is_(None),
+        )
+    ).unique()
+    for other in {lay, *others}:
+        for ll in other.lines:
+            if ll.item_id == item.id:
+                ll.piece_area = knife_area(item)
+        recalc_layout(db, other)
+    _after_mold_edit(db, lay)
+
+
+def layout_state(lay: Layout) -> dict[str, Any]:
+    """영업 확인용 비교 값: 시트 장·폭, 품목별 조·칼사이즈."""
+    return {
+        "sheet": [lay.sheet_length, lay.sheet_width],
+        "lines": {
+            str(ll.item_id): {
+                "name": ll.item.name,
+                "up": ll.up,
+                "blank": blank_size_text(ll.item),
+            }
+            for ll in lay.lines
+        },
+    }
+
+
+def keep_layout_origin(lay: Layout) -> None:
+    """목형실이 처음 고치기 전 값을 남긴다 (견적·의뢰에서 온 값)."""
+    if lay.origin is None:
+        lay.origin = layout_state(lay)
+
+
+def layout_changes(lay: Layout) -> list[str]:
+    """처음 값과 지금 값의 차이 (예: "시트 605×505 → 788×545", "속지: 조 4 → 1")."""
+    if lay.origin is None:
+        return []
+    now = layout_state(lay)
+    out: list[str] = []
+    (ol, ow), (nl, nw) = lay.origin["sheet"], now["sheet"]
+    if (ol, ow) != (nl, nw):
+        out.append(f"시트 {ol}×{ow} → {nl}×{nw} mm")
+    for key, cur in now["lines"].items():
+        was = lay.origin["lines"].get(key)
+        if was is None:
+            continue
+        if was["up"] != cur["up"]:
+            out.append(f"{cur['name']}: 조 {was['up']} → {cur['up']}")
+        if was["blank"] != cur["blank"]:
+            out.append(
+                f"{cur['name']}: 칼사이즈 {was['blank'] or '없음'} → {cur['blank'] or '없음'} mm"
+            )
+    return out
+
+
+# 영업에 알림 (sales가 등록): (db, 합판 구성, 바뀐 내용)
+LAYOUT_CHANGED_HOOKS: list[Callable[[Session, Layout, list[str]], None]] = []
+
+
+def _refresh_changes(db: Session, lay: Layout) -> None:
+    """확정 때(확정 뒤 고치면 그때도) 바뀐 내용을 남기고 영업에 알린다. 영업 확인은 다시."""
+    changes = layout_changes(lay)
+    if changes == (lay.changes or []):
+        return
+    lay.changes = changes or None
+    lay.changes_ack_at = None
+    lay.changes_ack_by = None
+    if changes:
+        audit.record(db, "changes", "layout", lay.id, summary=f"{lay.code}: " + ", ".join(changes))
+        for hook in LAYOUT_CHANGED_HOOKS:
+            hook(db, lay, changes)
+
+
+def _after_mold_edit(db: Session, lay: Layout) -> None:
+    if lay.status == "confirmed":
+        _refresh_changes(db, lay)
+
+
+def ack_layout_changes(db: Session, lay: Layout) -> None:
+    """영업이 목형실 수정 내용을 확인했다."""
+    if not lay.changes:
+        raise BusinessError("확인할 변경 내용이 없어요.")
+    lay.changes_ack_at = clock.now()
+    lay.changes_ack_by = current_actor().user_id
+    audit.record(db, "changes_ack", "layout", lay.id, summary=f"{lay.code} 영업 확인")
 
 
 def remove_layout_line(db: Session, lay: Layout, line: LayoutLine) -> None:
@@ -1909,6 +2024,7 @@ def confirm_layout(db: Session, lay: Layout) -> None:
     lay.confirmed_at = clock.now()
     lay.confirmed_by = current_actor().user_id
     audit.record(db, "confirm", "layout", lay.id, summary=lay.code)
+    _refresh_changes(db, lay)
     db.flush()
     for hook in LAYOUT_CONFIRMED_HOOKS:
         hook(db, lay)

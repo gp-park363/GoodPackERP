@@ -30,6 +30,17 @@
 <a class="btn {{ 'btn-primary' if primary else 'btn-secondary' }}" href="/sales/quotes/{{ q.id }}?step={{ n }}" hx-get="/sales/quotes/{{ q.id }}?step={{ n }}" hx-target="#quote-body" hx-push-url="true">{{ label }}</a>
 {%- endmacro %}
 {% include "sales/quotes/_steps.html" %}
+{% if mold_changes %}
+<div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">
+  <strong>목형실이 합판을 바꿨어요.</strong> 견적 ② 제품·합판의 조를 맞추고 다시 계산한 뒤 확인해 주세요.
+  {% for lay in mold_changes %}
+  <div class="between mt-8">
+    <div><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.name }}</a> <span class="text-sub text-code">({{ lay.code }})</span>: {{ lay.changes | join(", ") }}</div>
+    {% if can_edit %}<form method="post" action="/masterdata/layouts/{{ lay.id }}/ack-changes"><input type="hidden" name="next" value="/sales/quotes/{{ q.id }}?step={{ step }}"><button class="btn btn-secondary btn-s" type="submit">확인했어요</button></form>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 
 {% if step == 1 %}
 <section class="card">

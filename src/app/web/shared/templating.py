@@ -104,6 +104,7 @@ FLASH_MESSAGES = {
     "review_answered": "검토 결과를 회신했어요",
     "sheet_change": "변경안을 등록했어요. 담당 영업에 알렸어요",
     "sheet_change_done": "발주 변경 처리를 마쳤어요",
+    "ack-changes": "목형실 수정을 확인했어요",
     "cost_added": "변경 비용을 기록했어요",
     "release_done": "생산 확정을 실행했어요",
     "order_confirmed": "수주를 1차 확정했어요. 디자인·목형이 확정되면 납기를 확정해 주세요",

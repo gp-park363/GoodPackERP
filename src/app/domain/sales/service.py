@@ -2430,3 +2430,55 @@ def _layout_confirmed(db: Session, lay: Layout) -> None:
 
 if _layout_confirmed not in md.LAYOUT_CONFIRMED_HOOKS:
     md.LAYOUT_CONFIRMED_HOOKS.append(_layout_confirmed)
+
+
+def layout_sales_users(db: Session, lay: Layout) -> list[int]:
+    """합판 구성을 쓰는 영업 담당: 연결된 디자인 의뢰·견적을 만든 사람."""
+    users: list[int | None] = []
+    if lay.request_id:
+        req = db.get(DesignRequest, lay.request_id)
+        users.append(req.created_by if req else None)
+    if lay.quote_id:
+        q = db.get(Quote, lay.quote_id)
+        users.append(q.created_by if q else None)
+    return [u for u in dict.fromkeys(users) if u]
+
+
+def _layout_changed(db: Session, lay: Layout, changes: list[str]) -> None:
+    """목형실이 조·칼사이즈·시트를 바꿔 확정했다 → 영업이 확인 (12/15)."""
+    users = layout_sales_users(db, lay)
+    if users:
+        notify.notify(
+            db,
+            "layout_changed",
+            f"합판 구성 {lay.code}: 목형실이 바꿨어요",
+            body=", ".join(changes),
+            link=f"/masterdata/layouts/{lay.id}",
+            entity="layout",
+            entity_id=lay.id,
+            user_ids=users,
+        )
+
+
+def unacked_layout_changes(db: Session, q: Quote) -> list[Layout]:
+    """견적 화면 알림: 이 견적·이 견적의 의뢰에 연결된 합판 중 영업 확인 전인 목형실 수정."""
+    req_ids = select(DesignRequest.id).where(DesignRequest.quote_id == q.id)
+    line_lays = [ln.layout_id for ln in q.lines if ln.layout_id]
+    return list(
+        db.scalars(
+            select(Layout)
+            .where(
+                (Layout.quote_id == q.id)
+                | Layout.request_id.in_(req_ids)
+                | Layout.id.in_(line_lays),
+                Layout.changes.is_not(None),
+                Layout.changes_ack_at.is_(None),
+                Layout.status != "stopped",
+            )
+            .order_by(Layout.id)
+        )
+    )
+
+
+if _layout_changed not in md.LAYOUT_CHANGED_HOOKS:
+    md.LAYOUT_CHANGED_HOOKS.append(_layout_changed)

@@ -619,6 +619,11 @@ class Layout(IdMixin, AuditMixin, VersionMixin, Base):
     code_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 목형 발주
     locked_reason: Mapped[str | None] = mapped_column(Text)
+    # 목형실 수정 → 영업 확인 (12/15): 처음 고치기 전 값(origin), 확정 때 바뀐 내용(changes)
+    origin: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    changes: Mapped[list[str] | None] = mapped_column(JSONB)
+    changes_ack_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    changes_ack_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
 

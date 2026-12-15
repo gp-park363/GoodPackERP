@@ -127,6 +127,10 @@
     {% for lay in dies.layouts %}{% set tasks = dies.dies[lay.id] %}
       <tr>
         <td>{{ name_code(lay.name, lay.code, "/masterdata/layouts/" ~ lay.id) }}
+          {% if lay.changes %}<div class="mt-8"><span class="chip {{ 'chip-green' if lay.changes_ack_at else 'chip-orange' }}">{{ "영업 확인" if lay.changes_ack_at else "목형실 수정 · 영업 확인 전" }}</span>
+            <ul class="text-sub">{% for c in lay.changes %}<li>{{ c }}</li>{% endfor %}</ul>
+            {% if not lay.changes_ack_at and can_edit %}<form method="post" action="/masterdata/layouts/{{ lay.id }}/ack-changes"><input type="hidden" name="next" value="/sales/requests/{{ req.id }}"><button class="btn btn-secondary btn-s" type="submit">확인했어요</button></form>{% endif %}
+          </div>{% endif %}
           <br><span class="text-sub">{{ lay.sheet_length }}×{{ lay.sheet_width }} · 사용률 {{ ((lay.utilization or 0) * 100) | round(1) }}%</span></td>
         <td>{% with lay=lay, rules=md_rules %}{% include "layouts/_status.html" %}{% endwith %}{% if lay.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
         <td>{% for ln in lay.lines %}<div{% if not loop.first %} class="mt-8"{% endif %}>{{ name_code(ln.item.name, ln.item.code) }}

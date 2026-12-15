@@ -18,7 +18,7 @@ from app.domain.sales import permissions as sales_perm
 from app.domain.sales import sheet_change
 from app.domain.sales.models import DesignRequest, SheetChange
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
-from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
+from app.web.erp.masters.specs import CUSTOMER, Ref
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -39,10 +39,9 @@ HEADER_FIELDS = [
     Field("note", "비고", "textarea"),
 ]
 EDIT_FIELDS = HEADER_FIELDS[1:]
-LINE_FIELDS = [
-    Field("item_id", "품목", "ref", required=True, ref=PRODUCT),
-    Field("up", "조", "int", required=True),
-]
+# 목형실은 조·칼사이즈·시트 크기만 고친다 (12/15). 품목 구성·유형·시트 자재는 영업(견적)이 정한다
+LOCKED_FIELDS = ["layout_type", "sheet_item_id", "liner_item_id"]
+MOLD_FIELDS = [f for f in EDIT_FIELDS if f.name not in LOCKED_FIELDS]
 
 
 def _layout(db: Session, layout_id: int) -> Layout:
@@ -197,7 +196,6 @@ def _detail(
     auth: AuthInfo,
     *,
     errors: dict[str, str] | None = None,
-    line_values: dict[str, Any] | None = None,
     status_code: int = 200,
     toast: str | None = None,
 ) -> Response:
@@ -212,10 +210,11 @@ def _detail(
             "warnings": svc.layout_warnings(db, lay),
             "fields": EDIT_FIELDS,
             "values": {f.name: display_value(db, f, getattr(lay, f.name)) for f in EDIT_FIELDS},
-            "line_fields": LINE_FIELDS,
-            "line_values": line_values or {},
+            "locked_fields": LOCKED_FIELDS,
+            "pending_changes": svc.layout_changes(lay) if lay.status == "draft" else [],
+            "can_ack": auth.can(sales_perm.QUOTE_EDIT) or auth.can(sales_perm.REQUEST_EDIT),
             "errors": errors or {},
-            "options": field_options(db, EDIT_FIELDS + LINE_FIELDS),
+            "options": field_options(db, EDIT_FIELDS),
             "editable": lay.status in ("draft", "confirmed")
             and lay.locked_at is None
             and auth.can(perm.LAYOUT_EDIT),
@@ -262,29 +261,11 @@ def update_layout(
     require_perm(auth, perm.LAYOUT_EDIT)
     lay = _layout(db, layout_id)
     try:
-        values = parse_row(db, None, data, EDIT_FIELDS, partial=False)
+        values = parse_row(db, None, data, MOLD_FIELDS, partial=False)
     except FieldErrors as e:
         return _detail(request, db, lay, auth, errors=e.errors, status_code=422)
     svc.update_layout(db, lay, values)
     return _detail(request, db, lay, auth, toast="저장했어요")
-
-
-@router.post("/{layout_id}/lines")
-def add_line(
-    request: Request,
-    layout_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    require_perm(auth, perm.LAYOUT_EDIT)
-    lay = _layout(db, layout_id)
-    try:
-        values = parse_row(db, None, data, LINE_FIELDS, partial=False)
-    except FieldErrors as e:
-        return _detail(request, db, lay, auth, errors=e.errors, line_values=data, status_code=422)
-    svc.add_layout_line(db, lay, values["item_id"], values["up"])
-    return _detail(request, db, lay, auth, toast="품목을 넣었어요")
 
 
 def _line(lay: Layout, line_id: int) -> LayoutLine:
@@ -309,14 +290,21 @@ def update_line(
     return _detail(request, db, lay, auth)
 
 
-@router.post("/{layout_id}/lines/{line_id}/delete")
-def delete_line(
-    request: Request, layout_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+@router.post("/{layout_id}/lines/{line_id}/blank")
+def update_blank(
+    request: Request,
+    layout_id: int,
+    line_id: int,
+    db: DB,
+    blank_length: str = Form(""),
+    blank_width: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
+    """목형실: 합판 구성에서 칼사이즈 고치기 (12/15)."""
     require_perm(auth, perm.LAYOUT_EDIT)
     lay = _layout(db, layout_id)
-    svc.remove_layout_line(db, lay, _line(lay, line_id))
-    return _detail(request, db, lay, auth, toast="품목을 뺐어요")
+    svc.update_layout_blank(db, lay, _line(lay, line_id), blank_length, blank_width)
+    return _detail(request, db, lay, auth, toast="칼사이즈를 고쳤어요")
 
 
 @router.post("/{layout_id}/sheet-change")
@@ -365,6 +353,7 @@ def transition(
     layout_id: int,
     action: str,
     db: DB,
+    next: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     lay = _layout(db, layout_id)
@@ -375,6 +364,12 @@ def transition(
         case "stop":
             require_perm(auth, perm.LAYOUT_EDIT)
             svc.stop_layout(db, lay)
+        case "ack-changes":  # 영업: 목형실 수정 확인 (12/15)
+            if not (auth.can(sales_perm.QUOTE_EDIT) or auth.can(sales_perm.REQUEST_EDIT)):
+                require_perm(auth, sales_perm.QUOTE_EDIT)
+            svc.ack_layout_changes(db, lay)
+            if next.startswith("/") and not next.startswith("//"):  # 견적·의뢰 화면으로 돌아가기
+                return flash_redirect(next, "ack-changes")
         case "new-version":
             require_perm(auth, perm.LAYOUT_EDIT)
             new = svc.new_layout_version(db, lay)
