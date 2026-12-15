@@ -11,7 +11,7 @@ import app.core.models  # noqa: F401
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import Item
+from app.domain.masterdata.models import Customer, Item
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import Quote, SalesOrder
@@ -195,3 +195,31 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     # 목형실 확정 → 정식 코드
     md.confirm_layout(db, lay)
     assert not lay.code_pending and lay.code.startswith("L") and lay.status == "confirmed"
+
+
+def test_quote_item_customer_locked(client: TestClient, db: Session) -> None:  # noqa: F811
+    """견적품 고객은 견적 고객으로 잠근다 (다른 값이 와도), 복사도 견적 고객 제품만."""
+    assert seed_sales_demo(db)
+    box = _box(db)
+    other = Customer(code="09999", name="다른 고객")
+    db.add(other)
+    db.flush()
+    md.create_item(db, "F", {"customer_id": other.id, "name": "다른 고객 박스"})
+    other_box = db.scalar(select(Item).where(Item.name == "다른 고객 박스"))
+    assert other_box is not None
+    q = _new_quote(db)
+    page = ok(client, f"/masterdata/items/new?category=F&quote={q.id}")
+    data = _form_data(page, "/masterdata/items/new")
+    assert "customer_id" not in data  # 잠긴 칸 (보기만)
+    assert box.code in page and other_box.code not in page  # 복사 목록은 견적 고객 제품만
+    src = _form_data(
+        ok(client, f"/masterdata/items/new?category=F&copy={BOX}"), "/masterdata/items/new"
+    )
+    src.pop("copy_from", None)
+    data = {**src, **data, "name": "견적 새 박스", "customer_id": other.code}
+    r = client.post("/masterdata/items/new", data=data, follow_redirects=False)
+    assert r.status_code == 303
+    db.refresh(q)
+    assert q.lines[-1].item.customer_id == q.customer_id
+    r = client.get(f"/masterdata/items/new?category=F&quote={q.id}&copy={other_box.code}")
+    assert r.status_code == 422 and "견적 고객" in r.text + r.headers.get("HX-Trigger", "")

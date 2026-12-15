@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.core.auth.service import AuthInfo
@@ -170,6 +170,8 @@ def _new_page(
             "copy_choices": db.execute(
                 select(Item.code, Item.name)
                 .where(Item.category == category, Item.is_active.is_(True))
+                # 견적품은 견적 고객의 제품만 복사 (12/15)
+                .where(Item.customer_id == quote.customer_id if quote else true())
                 .order_by(Item.code)
             ).all(),
         },
@@ -203,6 +205,10 @@ def new_item(
         }
         values["copy_from"] = source.id
         if q is not None:
+            if source.customer_id != q.customer_id:
+                raise BusinessError(
+                    f"견적 고객({q.customer.name})의 제품만 사양 변경할 수 있어요: {source.code}"
+                )
             values["quote_id"] = q.id
         return _new_page(request, db, category, values, source=source)
     if q is not None:
@@ -248,13 +254,15 @@ def create_item(
     copy_id = str(data.get("copy_from") or "")
     source = db.get(Item, int(copy_id)) if copy_id.isdigit() else None
     q = _draft_quote(db, data["quote_id"]) if str(data.get("quote_id") or "").isdigit() else None
+    if q is not None:
+        data["customer_id"] = q.customer.code  # 견적품의 고객은 견적 고객 (화면에서 잠금)
     try:
         values = parse_row(db, None, data, fields, partial=False)
         code = values.pop("code", None)
         if q is not None:
             # 견적품: 임시 코드, 견적 줄로 바로 넣는다 (12/15, 3.9)
-            if values.get("customer_id") != q.customer_id:
-                raise BusinessError("견적 고객의 제품만 넣을 수 있어요.")
+            if source is not None and source.customer_id != q.customer_id:
+                raise BusinessError(f"견적 고객({q.customer.name})의 제품만 사양 변경할 수 있어요.")
             item = svc.create_item(db, category, values, quote_code=q.code, source=source)
             sales_svc.add_quote_line(db, q, item.id)
             return flash_redirect(f"/sales/quotes/{q.id}", "quote_item_added")

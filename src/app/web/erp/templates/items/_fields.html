@@ -31,7 +31,7 @@
   </div>
   {% endif %}
   <div class="form-grid">
-    {% for f in gfields %}{{ field_input(f, values, errors, options, readonly=readonly, labels=labels) }}{% endfor %}
+    {% for f in gfields %}{{ field_input(f, values, errors, options, readonly=readonly or f.name in (locked_fields | default([])), labels=labels) }}{% endfor %}
   </div>
   </div>
 {% endfor %}
