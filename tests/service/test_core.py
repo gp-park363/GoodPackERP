@@ -151,6 +151,8 @@ def test_file_store_blocked_on_staging(
     with pytest.raises(BusinessError, match="테스트 서버"):
         files.store(db, io.BytesIO(b"x"), "디자인.ai", "design")
     assert not any(storage.root.rglob("*.ai"))
+    # 엑셀 일괄 등록은 예외 (연습용)
+    assert files.store(db, io.BytesIO(b"x"), "고객.xlsx", "import").category == "import"
 
 
 def test_storage_rejects_path_escape(storage: files.LocalFileStorage) -> None:
