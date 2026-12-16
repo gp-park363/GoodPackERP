@@ -55,8 +55,10 @@ def test_v2_shell_menu_title_tabs(v2: TestClient) -> None:
     assert 'class="tab is-active" href="/sales/orders"' in page
     assert 'data-tab="/sales/orders"' in page  # 이 탭 아래 상세는 패널로
     assert "기존 화면으로 보기" in page
-    # 대메뉴 나누기: 출하·원가 → 출하 / 원가, 기준정보의 전체·엑셀은 버튼
-    assert ">출하</span>" in page and ">원가</span>" in page and ">출하·원가<" not in page
+    # 부서별 대메뉴 (12/16), 기준정보의 전체·엑셀은 버튼
+    for label in ("기준정보", "영업", "디자인", "생산관리", "생산현장", "출하", "자재구매", "재무"):
+        assert f">{label}</span>" in page, label
+    assert ">출하·원가<" not in page and ">원가</span>" not in page
     md = ok(v2, "/masterdata/customers")
     assert 'class="btn btn-secondary" href="/masterdata">기준정보 전체' in md
     assert 'class="tab" href="/masterdata/import"' not in md
@@ -217,11 +219,11 @@ def test_stats_respect_permission(client: TestClient, make_user) -> None:  # noq
 MENU_LABELS = {
     "기준정보": ("미완 품목", "품목 확인 대기"),
     "디자인": ("의뢰 접수 대기", "합판 작성 중", "목형 발주 대기", "목형 입고 대기"),
-    "Job·구매·발주": ("납기 위험 Job", "회신 기한 지남", "입고 지연"),
-    "인쇄 계획·작업지시": ("편성 대기", "오늘 소부", "자재 미확약"),
-    "생산·외주 (MES)": ("지금 할 작업", "외주 납기 지남", "반입 대기"),
+    "생산관리": ("납기 위험 Job", "편성 대기", "자재 미확약", "외주 납기 지남"),
+    "생산현장": ("지금 할 작업", "오늘 소부", "반입 대기"),
     "출하": ("출하 대기 수주", "출하 지시", "인수 증빙 대기"),
-    "원가": ("미확정 정산", "월 마감"),
+    "자재구매": ("회신 기한 지남", "입고 지연"),
+    "재무": ("미확정 정산", "월 마감"),
 }
 TAB_PAGES = {
     "/masterdata/items": ("status=draft", "incomplete=true"),
@@ -239,7 +241,7 @@ def test_stats_for_every_menu_and_tab(v2: TestClient) -> None:
         menu = ok(v2, f"/ui/stats/menu?m={label}")
         for p in pills:
             assert p in menu, (label, p)
-    assert "/5</b>" in ok(v2, "/ui/stats/menu?m=원가")  # 마감 단계 n/5
+    assert "/5</b>" in ok(v2, "/ui/stats/menu?m=재무")  # 마감 단계 n/5
     for href, filters in TAB_PAGES.items():
         assert "has-tab-stats" in ok(v2, href)
         assert 'class="tab-stat is-active"' in ok(v2, f"/ui/stats/tab?t={href}"), href
@@ -252,8 +254,8 @@ def test_stats_for_every_menu_and_tab(v2: TestClient) -> None:
 def test_menu_stat_needs_its_own_permission(db: Session) -> None:
     from app.web.erp import stats
 
-    only_jobs = stats.menu_stats(db, "Job·구매·발주", lambda p: p == "production.job.view")
-    assert [s.label for s in only_jobs] == ["납기 위험 Job"]
+    only_os = stats.menu_stats(db, "생산관리", lambda p: p == "outsource.view")
+    assert [s.label for s in only_os] == ["외주 납기 지남"]
     assert stats.menu_stats(db, "출하", lambda p: False) == []
 
 

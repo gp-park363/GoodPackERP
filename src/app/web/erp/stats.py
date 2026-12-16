@@ -334,7 +334,7 @@ def _layouts_tab(db: Session) -> list[Stat]:
     return cached("tab.layouts", build)
 
 
-# ------------------------------------------------------------ Job·구매·발주
+# ------------------------------------------------------------ 생산관리 Job·자재구매
 
 
 def _job_risks(db: Session) -> dict[str, list[int]]:
@@ -390,15 +390,12 @@ def _late_receipts(db: Session) -> int:
 
 
 def _purchase_menu(db: Session) -> list[Stat]:
-    jobs = _job_risks(db).get("late", [])
+    """자재구매 (12/16)."""
     over = _po_flags(db).get("overdue", [])
     return [
-        Stat("납기 위험 Job", len(jobs), "/production/jobs", (("view", "risk"),), "crit",
-             only=_one("/production/jobs", jobs), perm=prod_perm.JOB_VIEW),
         Stat("회신 기한 지남", len(over), "/purchase/orders", (("flag", "overdue"),), "crit",
-             only=_one("/purchase/orders", over), perm=mat_perm.VIEW),
-        Stat("입고 지연", _late_receipts(db), "/purchase/receiving", (("late", "true"),), "warn",
-             perm=mat_perm.VIEW),
+             only=_one("/purchase/orders", over)),
+        Stat("입고 지연", _late_receipts(db), "/purchase/receiving", (("late", "true"),), "warn"),
     ]  # fmt: skip
 
 
@@ -462,49 +459,59 @@ def _receiving_tab(db: Session) -> list[Stat]:
 # ------------------------------------------------------------ 인쇄 계획·작업지시
 
 
+def _late_outsource(db: Session) -> list[int]:
+    return list(
+        db.scalars(
+            select(OutsourceOrder.id).where(
+                OutsourceOrder.status.notin_(("done", "cancelled")),
+                OutsourceOrder.required_date < clock.today(),
+            )
+        )
+    )
+
+
 def _plan_menu(db: Session) -> list[Stat]:
+    """생산관리 (12/16): Job·인쇄 계획·외주 발주."""
+
     def build() -> list[Stat]:
         today = clock.today()
         pool = planning.board(db, today, 1).pool
-        plates = [
-            r
-            for r in planning.plate_list(db)
-            if r.wo.status != "done" and r.need_at.date() <= today
-        ]
-        waiting = _job_risks(db).get("waiting", [])
+        risks = _job_risks(db)
+        late, waiting = risks.get("late", []), risks.get("waiting", [])
+        os_late = _late_outsource(db)
+        J = prod_perm.JOB_VIEW
         return [
-            Stat("편성 대기", len(pool), "/production/plan", (), "info"),
-            Stat("오늘 소부", len(plates), "/production/plates", (), "info"),
+            Stat("납기 위험 Job", len(late), "/production/jobs", (("view", "risk"),), "crit",
+                 only=_one("/production/jobs", late), perm=J),
+            Stat("편성 대기", len(pool), "/production/plan", (), "info", perm=J),
             Stat("자재 미확약", len(waiting), "/production/jobs", (("view", "waiting"),), "warn",
-                 only=_one("/production/jobs", waiting)),
+                 only=_one("/production/jobs", waiting), perm=J),
+            Stat("외주 납기 지남", len(os_late), "/outsource/orders", (("flag", "late"),), "crit",
+                 only=_one("/outsource/orders", os_late), perm=mes_perm.OS_VIEW),
         ]  # fmt: skip
 
     return cached("menu.plan", build)
 
 
-# ------------------------------------------------------------ 생산·외주 (MES)
+# ------------------------------------------------------------ 생산현장
 
 
 def _mes_menu(db: Session) -> list[Stat]:
+    """생산현장 (12/16): 실적 입력·소부·사내 반입."""
     from app.web.erp.routers.mes import ready_work
 
     def build() -> list[Stat]:
         today = clock.today()
-        late = list(
-            db.scalars(
-                select(OutsourceOrder.id).where(
-                    OutsourceOrder.status.notin_(("done", "cancelled")),
-                    OutsourceOrder.required_date < today,
-                )
-            )
-        )
+        plates = [
+            r
+            for r in planning.plate_list(db)
+            if r.wo.status != "done" and r.need_at.date() <= today
+        ]
         return [
-            Stat("지금 할 작업", len(ready_work(db)), "/mes", (), "info", perm=prod_perm.JOB_VIEW),
-            Stat("외주 납기 지남", len(late), "/outsource/orders", (("flag", "late"),), "crit",
-                 only=_one("/outsource/orders", late), perm=mes_perm.OS_VIEW),
-            Stat("반입 대기", len(mes.moves(db, inhouse=True)), "/mes/moves", (), "warn",
-                 perm=prod_perm.JOB_VIEW),
-        ]  # fmt: skip
+            Stat("지금 할 작업", len(ready_work(db)), "/mes", (), "info"),
+            Stat("오늘 소부", len(plates), "/production/plates", (), "info"),
+            Stat("반입 대기", len(mes.moves(db, inhouse=True)), "/mes/moves", (), "warn"),
+        ]
 
     return cached("menu.mes", build)
 
@@ -581,7 +588,7 @@ def _shipments_tab(db: Session) -> list[Stat]:
     return cached("tab.shipments", build)
 
 
-# ------------------------------------------------------------ 원가
+# ------------------------------------------------------------ 재무
 
 
 def _prev_month(m: str) -> str:
@@ -637,11 +644,11 @@ MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "기준정보": (md_perm.VIEW, _md_menu),
     "영업": (sales_perm.VIEW, _sales_menu),
     "디자인": (sales_perm.VIEW, lambda db: _design_menu(db) + _die_menu(db)),
-    "Job·구매·발주": (None, _purchase_menu),
-    "인쇄 계획·작업지시": (prod_perm.JOB_VIEW, _plan_menu),
-    "생산·외주 (MES)": (None, _mes_menu),
+    "생산관리": (None, _plan_menu),
+    "생산현장": (prod_perm.JOB_VIEW, _mes_menu),
     "출하": (ship_perm.VIEW, _ship_menu),
-    "원가": (cost_perm.VIEW, _cost_menu),
+    "자재구매": (mat_perm.VIEW, _purchase_menu),
+    "재무": (cost_perm.VIEW, _cost_menu),
 }
 TAB_STATS: dict[str, TabSpec] = {
     "/sales/quotes": TabSpec(sales_perm.VIEW, {"status": ""}, _quotes_tab),

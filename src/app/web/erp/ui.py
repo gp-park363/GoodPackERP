@@ -67,17 +67,9 @@ class Menu:
     actions: tuple[nav.NavItem, ...] = ()  # 탭 대신 제목 줄 오른쪽 버튼으로 보일 메뉴
 
 
-# 하위 메뉴가 많은 묶음 나누기: 원래 묶음 이름 → (새 이름, 아이콘, 넣을 메뉴 주소들)
-SPLIT: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
-    "출하·원가": (
-        ("출하", "truck", ("/shipping", "/shipping/shipments", "/inventory")),
-        (
-            "원가",
-            "chart",
-            ("/costing/jobs", "/costing/settlements", "/costing/close", "/costing/pnl"),
-        ),
-    ),
-}
+# 하위 메뉴가 많은 묶음 나누기: 원래 묶음 이름 → (새 이름, 아이콘, 넣을 메뉴 주소들).
+# 12/16 대메뉴를 부서별로 나눠 지금은 나눌 묶음이 없다 (출하·원가 → 출하 / 재무).
+SPLIT: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {}
 # 탭이 아니라 버튼으로 올릴 메뉴 (주소)
 AS_ACTION = {"/masterdata", "/masterdata/import", "/design"}
 

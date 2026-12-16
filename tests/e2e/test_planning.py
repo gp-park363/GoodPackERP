@@ -11,11 +11,14 @@ pytestmark = pytest.mark.e2e
 
 def test_plan_board_and_plates(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("button", name="인쇄 계획·작업지시").click()
+    page.get_by_role("button", name="생산관리").click()
     page.get_by_role("link", name="인쇄 계획", exact=True).click()
     expect(page.locator(".plan-card").first).to_be_visible()
     expect(page.locator("[data-plan-cell][data-eq]").first).to_be_visible()
-    page.get_by_role("link", name="소부 작업", exact=True).click()
-    expect(page.locator("main")).to_contain_text("필요 시각")
     page.get_by_role("link", name="작업지시", exact=True).click()
     expect(page.locator("main")).to_contain_text("착수 조건")
+    plates = page.locator("nav a[href='/production/plates']")  # 소부 작업 = 생산현장 (12/16)
+    if not plates.is_visible():
+        page.get_by_role("button", name="생산현장").click()
+    plates.click()
+    expect(page.locator("main")).to_contain_text("필요 시각")

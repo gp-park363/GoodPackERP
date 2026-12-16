@@ -13,7 +13,7 @@ pytestmark = pytest.mark.e2e
 
 def test_job_detail_shows_mrp_and_prep(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("button", name="Job·구매·발주").click()  # 메뉴 묶음 펼치기
+    page.get_by_role("button", name="생산관리").click()  # 메뉴 묶음 펼치기
     page.get_by_role("link", name="Job", exact=True).click()
     page.get_by_role("link", name=re.compile(r"^SO-\d{8}-\d{3}-J\d{2}$")).first.click()
     expect(page.get_by_text("자재 소요 (MRP)")).to_be_visible()
@@ -23,7 +23,7 @@ def test_job_detail_shows_mrp_and_prep(logged_in: Page) -> None:
 
 def test_purchase_order_detail(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("button", name="Job·구매·발주").click()
+    page.get_by_role("button", name="자재구매").click()
     page.get_by_role("link", name="발주", exact=True).click()
     page.get_by_text("전체", exact=True).click()
     page.get_by_role("link", name=re.compile(r"^PO-\d{8}-\d{3}$")).first.click()
