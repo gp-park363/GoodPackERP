@@ -122,7 +122,7 @@ def job_detail(
             "can_prep": auth.can(perm.PREP_EDIT),
             "file_tasks": prod.FILE_TASKS,
             "can_purchase": auth.can("purchase.view"),
-            "can_plate": auth.can(perm.PLATE_EDIT),
+            "can_remake": auth.can_any(perm.PLATE_REMAKE, perm.PLATE_EDIT),
             "unmet": {w.id: planning.start_conditions(db, w) for w in job.work_orders},
             "plans": {
                 p.work_order_id: p

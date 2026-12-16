@@ -104,7 +104,7 @@
     <a class="btn btn-secondary btn-s" href="/production/jobs/{{ job.id }}/print" target="_blank">작업지시서 출력</a>
   </div>
   <table class="table table-compact mt-16">
-    <thead><tr><th>작업지시</th><th>공정</th><th>세부</th><th>구분</th><th class="num">계획 수량</th><th>상태</th><th>착수 조건</th>{% if can_plate %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>작업지시</th><th>공정</th><th>세부</th><th>구분</th><th class="num">계획 수량</th><th>상태</th><th>착수 조건</th>{% if can_remake %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for w in job.work_orders %}
       <tr>
@@ -115,7 +115,7 @@
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
         <td>{{ rules.WO_STATUS[w.status] }}{% if w.process_code == "OP01" and plans.get(w.id) %}{% set p = plans[w.id] %} · {{ p.equipment.code }} {{ p.plan_date.strftime("%m/%d") }} {{ p.seq }}번 {{ rules.PLAN_STATUS[p.status] }}{% endif %}</td>
         <td>{% if unmet[w.id] %}{% for u in unmet[w.id] %}<span class="chip chip-red">{{ u }}</span> {% endfor %}{% else %}<span class="chip chip-green">착수 가능</span>{% endif %}</td>
-        {% if can_plate %}<td>{% if w.process_code == "OP00" and w.status == "done" %}
+        {% if can_remake %}<td>{% if w.process_code == "OP00" and w.status == "done" %}
           <details class="inline-edit"><summary>재소부</summary>
             <form class="row gap-8 mt-8" method="post" action="/production/plates/{{ w.id }}">
               <input type="hidden" name="status" value="remake">

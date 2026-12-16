@@ -487,6 +487,18 @@ def set_plate_status(
         wo.urgent, wo.done_at = True, None  # PS 필름은 다시 쓴다
         material.add_plate_requirement(db, job, n, f"재소부 {n}판: {note}")
         _notify_planners(db, f"재소부 {wo.code}", note, "/production/plates")
+        # 소부는 출력실 (12/16): 긴급 재소부를 소부 담당에게도 알린다
+        planners = set(users_with_permission(db, "production.plan.edit"))
+        ids = [
+            i
+            for i in users_with_permission(db, "production.plate.edit", explicit=True)
+            if i not in planners
+        ]
+        if ids:
+            notify.notify(
+                db, "plan.change", f"긴급 재소부 {wo.code}", body=note,
+                link="/production/plates", user_ids=ids,
+            )  # fmt: skip
     elif status != "waiting":
         raise BusinessError("알 수 없는 상태예요.")
     wo.status = status

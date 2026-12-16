@@ -204,3 +204,21 @@ def test_web_plate_type_change_and_ps_film(m4: TestClient, db: Session) -> None:
     # 재소부: 판 수를 넣으면 그만큼 판재 소요를 더한다
     m4.post(url, data={"status": "remake", "note": "판 긁힘", "plates": "1"})
     assert _plate_reqs(db, job)[-1] == ("RPL0002", D(1), "재소부 1판: 판 긁힘")
+
+
+def test_floor_requests_remake_only(m4: TestClient, db: Session, make_user) -> None:
+    """소부 처리는 출력실, 현장은 재소부 요청만 (12/16). 요청 뒤 Job 화면으로 돌아간다."""
+    from tests.service.test_masterdata_web import login_as
+
+    job = _job(db)
+    wo = _plate_wo(job)
+    url = f"/production/plates/{wo.id}"
+    floor = login_as(("floor",), make_user)
+    assert floor.post(url, data={"status": "working"}).status_code == 403
+    assert floor.get("/production/plates").status_code == 403
+    assert m4.post(url, data={"status": "working"}, follow_redirects=False).status_code == 303
+    assert m4.post(url, data={"status": "done"}, follow_redirects=False).status_code == 303
+    assert f'action="{url}"' in ok(floor, f"/production/jobs/{job.id}")  # 재소부 버튼
+    r = floor.post(url, data={"status": "remake", "note": "판 불량"}, follow_redirects=False)
+    assert r.status_code == 303 and f"/production/jobs/{job.id}" in r.headers["location"]
+    assert wo.status == "remake" and wo.urgent

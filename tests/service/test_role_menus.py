@@ -16,7 +16,8 @@ CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("/design/output", "/production/plates"),
         ("/sales/quotes", "/production/jobs", "/mes"),
     ),
-    "floor": (("/mes", "/production/plates"), ("/sales/requests",)),
+    # 현장: 소부 처리는 출력실, 현장은 재소부 요청만 (Job 화면)
+    "floor": (("/mes", "/production/jobs"), ("/production/plates", "/sales/requests")),
     # 출하는 반입 알림을 받으니 사내 반입은 연다 (생산현장의 다른 화면은 아님)
     "shipping": (("/mes/moves", "/shipping"), ("/mes", "/mes/wip")),
     # 영업: 원가 조회 = Job 원가·손익, 정산·마감은 재무

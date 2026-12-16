@@ -170,14 +170,21 @@ def plate_status(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.PLATE_EDIT)
+    status = str(data.get("status") or "")
+    if status == "remake":  # 재소부 요청: 현장도 (Job 화면에서) → Job 화면으로 돌아간다
+        require_perm(auth, perm.PLATE_REMAKE, perm.PLATE_EDIT)
+    else:
+        require_perm(auth, perm.PLATE_EDIT)
+    wo = _wo(db, wo_id)
     planning.set_plate_status(
         db,
-        _wo(db, wo_id),
-        str(data.get("status") or ""),
+        wo,
+        status,
         (data.get("note") or "").strip() or None,
         int(data["plates"]) if str(data.get("plates") or "").isdigit() else None,
     )
+    if status == "remake":
+        return flash_redirect(f"/production/jobs/{wo.job_id}", "saved")
     return flash_redirect("/production/plates", "saved")
 
 

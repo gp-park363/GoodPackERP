@@ -15,7 +15,9 @@ COST_DECIDE = define(
     "production.cost.decide", "선발주 남는 수량·무산 목형비 처리 결정 (영업 팀장급·재무)", G
 )
 PLAN_EDIT = define("production.plan.edit", "인쇄 계획 편성·확정", G)
-PLATE_EDIT = define("production.plate.edit", "소부 처리 (태블릿)", G)
+PLATE_EDIT = define("production.plate.edit", "소부 처리 (디자인부 출력실)", G)
+# 소부 처리와 나눔 (12/16): 인쇄 중 판 불량을 찾은 현장이 재소부를 요청한다 (소부 처리 권한으로도)
+PLATE_REMAKE = define("production.plate.remake", "재소부 요청 (인쇄 중 판 불량, 현장)", G)
 # 판 결정·발주 (변경 검토 2.9): 박·형압판은 디자인, 수지판은 영업·디자인 둘 다 (서로 알림)
 FOIL_ORDER = define("production.plate.foil", "박·형압판(PP04) 결정·발주 (디자인)", G)
 RESIN_ORDER = define("production.plate.resin", "수지판(PP05) 결정·발주 (영업·디자인)", G)
