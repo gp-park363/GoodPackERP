@@ -156,6 +156,8 @@ class ProcessMaterial(IdMixin, AuditMixin, Base):
     process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
     qty_per_unit: Mapped[Decimal] = mapped_column(BOM_QTY)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    note: Mapped[str | None] = mapped_column(Text)
 
 
 class RoutingTemplate(AuditMixin, Base):

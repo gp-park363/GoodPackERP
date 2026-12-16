@@ -1248,9 +1248,52 @@ def plate_detail(db: Session, plate_type: str | None) -> ProcessDetail | None:
     )
 
 
+def check_process_material(
+    db: Session, values: dict[str, Any], obj: ProcessMaterial | None = None
+) -> dict[str, Any]:
+    """공정 소모 자재 저장 전 검사 (12/16). 소부는 판 종류(CTP·PS)마다 판재가 달라
+    세부 공정을 꼭 고른다 (비우면 두 판 종류 모두에 들어간다)."""
+    v = (
+        {k: getattr(obj, k) for k in ("process_code", "process_detail_id", "item_id")}
+        if obj
+        else {}
+    )
+    v |= values
+    qty = v.get("qty_per_unit", obj.qty_per_unit if obj else None)
+    if qty is None or Decimal(qty) <= 0:
+        raise BusinessError("단위당 수량은 0보다 커야 해요.")
+    if v.get("process_code") == rules.PLATE_PROCESS and v.get("process_detail_id") is None:
+        raise BusinessError(
+            "소부는 판 종류(세부 공정)를 골라 주세요.",
+            "CTP판은 CTP 판재, PS판은 PS 판재처럼 판 종류마다 넣어요.",
+        )
+    if v.get("process_detail_id") is not None:
+        d = db.get(ProcessDetail, v["process_detail_id"])
+        if d is None or d.process_code != v.get("process_code"):
+            raise BusinessError("세부 공정이 이 공정의 것이 아니에요.")
+    dup = db.scalar(
+        select(ProcessMaterial).where(
+            ProcessMaterial.process_code == v.get("process_code"),
+            ProcessMaterial.process_detail_id.is_(None)
+            if v.get("process_detail_id") is None
+            else ProcessMaterial.process_detail_id == v["process_detail_id"],
+            ProcessMaterial.item_id == v.get("item_id"),
+            ProcessMaterial.id != (obj.id if obj else -1),
+        )
+    )
+    if dup is not None:
+        raise BusinessError(
+            "같은 공정·세부 공정에 이미 등록한 자재예요.",
+            None if dup.is_active else "사용 안 함으로 꺼 둔 행이 있어요. 그 행을 다시 켜 주세요.",
+        )
+    return values
+
+
 def plate_materials(db: Session, detail_id: int | None) -> list[ProcessMaterial]:
     """판 1장당 판재: 그 판 종류에 지정한 판재 + 세부 공정 없이 공통으로 지정한 판재."""
-    q = select(ProcessMaterial).where(ProcessMaterial.process_code == rules.PLATE_PROCESS)
+    q = select(ProcessMaterial).where(
+        ProcessMaterial.process_code == rules.PLATE_PROCESS, ProcessMaterial.is_active.is_(True)
+    )
     cond = ProcessMaterial.process_detail_id.is_(None)
     if detail_id is not None:
         cond = cond | (ProcessMaterial.process_detail_id == detail_id)

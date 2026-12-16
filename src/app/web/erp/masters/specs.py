@@ -28,6 +28,7 @@ from app.domain.masterdata.models import (
     Partner,
     Process,
     ProcessDetail,
+    ProcessMaterial,
     ProcessRate,
     ProductComponent,
     RoutingLine,
@@ -111,6 +112,16 @@ def _sheet_price_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
     for k, v in svc.check_sheet_price(merged).items():
         setattr(obj, k, v)
     db.flush()
+    return obj
+
+
+def _pm_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    return default_create(db, ProcessMaterial, svc.check_process_material(db, values))
+
+
+def _pm_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    for k, v in svc.check_process_material(db, values, obj).items():
+        setattr(obj, k, v)
     return obj
 
 
@@ -390,6 +401,47 @@ PROCESS_RATES = MasterSpec(
         Field("std_loss_rate", "표준 로스율(%)", "percent", in_list=True),
         Field("lead_time_days", "리드타임(일)", "decimal"),
         Field("valid_from", "적용 시작일", "date"),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
+PROCESS_MATERIALS = MasterSpec(
+    key="process-materials",
+    title="공정 소모 자재",
+    model=ProcessMaterial,
+    edit_perm=perm.PROCESS_EDIT,
+    description=(
+        "공정 단위당 재고에서 빠지는 자재 (설계서 4.2). "
+        "소부(OP00)는 판 종류마다 판재가 달라요: CTP판 → CTP 판재, PS판 → PS 판재 (판 1장당). "
+        "Job 판재 소요·소부 실적 차감·재소부에 써요. "
+        "잉크·접착제 같은 공정 원료는 여기가 아니라 공정단가표 원료비로 잡아요."
+    ),
+    search=("process_code", "note"),
+    order_by=("process_code", "process_detail_id", "id"),
+    key_fields=("process_code", "process_detail_id", "item_id"),
+    create=_pm_create,
+    update=_pm_update,
+    fields=[
+        Field("process_code", "공정", "ref", required=True, ref=PROCESS, in_list=True),
+        Field(
+            "process_detail_id",
+            "세부 공정",
+            "ref",
+            ref=DETAIL,
+            in_list=True,
+            help="소부는 판 종류(CTP·PS)를 꼭 골라요. 다른 공정은 비우면 모든 세부 공정에 공통",
+        ),
+        Field("item_id", "자재", "ref", required=True, ref=MATERIAL, in_list=True),
+        Field(
+            "qty_per_unit",
+            "단위당 수량",
+            "decimal",
+            required=True,
+            default=1,
+            in_list=True,
+            help="공정 단위 1개당 (소부: 판 1장당 판재 1장)",
+        ),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
     ],
@@ -925,6 +977,7 @@ SPECS: dict[str, MasterSpec] = {
         PROCESS_DETAILS,
         ROUTING_TEMPLATES,
         PROCESS_RATES,
+        PROCESS_MATERIALS,
         MATERIAL_PRICES,
         SHEET_PRICES,
         ASSETS,

@@ -222,3 +222,47 @@ def test_floor_requests_remake_only(m4: TestClient, db: Session, make_user) -> N
     r = floor.post(url, data={"status": "remake", "note": "판 불량"}, follow_redirects=False)
     assert r.status_code == 303 and f"/production/jobs/{job.id}" in r.headers["location"]
     assert wo.status == "remake" and wo.urgent
+
+
+def test_process_material_screen(client: TestClient, db: Session) -> None:  # noqa: F811
+    """공정 소모 자재 화면 (12/16): 판 종류별 판재. 소부는 판 종류 필수, 끄면 소요에서 빠진다.
+    client 픽스처가 기준정보 데모(판재 CTP ← RPL0001, PS ← RPL0002)를 깐다."""
+    base = "/masterdata/process-materials"
+    page = ok(client, base)
+    assert "CTP 판재" in page and "PS 판재" in page
+    r = client.post(
+        f"{base}/new", data={"process_code": "OP00", "item_id": "RPL0001", "qty_per_unit": "1"}
+    )
+    assert r.status_code == 422 and "판 종류" in r.text
+    r = client.post(
+        f"{base}/new",
+        data={
+            "process_code": "OP00",
+            "process_detail_id": "CTP",
+            "item_id": "RPL0001",
+            "qty_per_unit": "1",
+        },
+    )
+    assert r.status_code == 422 and "이미 등록" in r.text
+    ps = md.plate_detail(db, "PS")
+    ctp = md.plate_detail(db, "CTP")
+    assert ps and ctp
+    codes = [db.get(Item, pm.item_id).code for pm in md.plate_materials(db, ps.id)]  # type: ignore[union-attr]
+    assert codes == ["RPL0002"]
+    row = md.plate_materials(db, ctp.id)[0]
+    assert client.post(f"{base}/{row.id}/active", data={"active": "false"}).status_code in (
+        200,
+        303,
+    )
+    assert md.plate_materials(db, ctp.id) == []
+    # 꺼 둔 행과 같은 걸 새로 넣으면 다시 켜라고 알려 준다
+    r = client.post(
+        f"{base}/new",
+        data={
+            "process_code": "OP00",
+            "process_detail_id": "CTP",
+            "item_id": "RPL0001",
+            "qty_per_unit": "1",
+        },
+    )
+    assert r.status_code == 422 and "다시 켜" in r.text
