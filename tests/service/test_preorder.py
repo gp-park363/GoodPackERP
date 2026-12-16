@@ -92,7 +92,7 @@ def test_suggest_and_create(demo: Session) -> None:
     line = preorder.po_line_of(demo, req)
     assert req.preorder and req.job_id is None and req.order_id == o.id
     assert line is not None and line.preorder_order_id == o.id and line.job_id is None
-    assert line.note == preorder.NOTE and line.qty == 1100
+    assert line.note is not None and line.note.startswith(preorder.NOTE) and line.qty == 1100
     with pytest.raises(BusinessError, match="원지·원단"):
         preorder.create(demo, o, _item(demo, "RPL0001").id, D(10))
     preorder.cancel(demo, req)  # 발주 초안이면 취소된다
@@ -209,7 +209,7 @@ def test_web_preorder_tab(client: TestClient, db: Session) -> None:  # noqa: F81
     assert seed_sales_demo(db)
     o = _order(db)
     page = ok(client, f"/sales/orders/{o.id}?tab=preorder")
-    assert "이대로 선발주" in page and PAPER in page
+    assert "확정하고 선발주" in page and "기준 단가" in page and PAPER in page
     r = client.post(
         f"/sales/orders/{o.id}/preorders",
         data={"item_id": PAPER, "qty": "1011"},
@@ -253,3 +253,48 @@ def test_web_leftover_needs_cost_decide(
     assert url in ok(client, f"/sales/orders/{o.id}?tab=preorder")
     r = client.post(url, data={"option": "loss"}, headers={"HX-Request": "true"})
     assert r.status_code == 200 and req.leftover_option == "loss"
+
+
+def test_preorder_price_from_quote(demo: Session) -> None:
+    """공급사 단가가 없어도 견적 산출 시트 단가로 선발주한다 (12/16). 영업이 공급사·단가 확정."""
+    from app.domain.masterdata.models import Partner, SheetPrice
+    from app.domain.sales.models import QuoteLine
+
+    o = _order(demo)
+    paper = _item(demo, PAPER)
+    for p in demo.scalars(select(MaterialPrice).where(MaterialPrice.item_id == paper.id)):
+        p.is_active = False
+    from sqlalchemy import delete
+
+    demo.execute(delete(SheetPrice))  # 표준 단가도 없다 (테스트 트랜잭션 안)
+    assert mat.supplier_price(demo, paper) is None
+    # 견적이 없으면 기준 단가가 없다 → 공급사·단가를 넣어야 한다
+    quote_id, o.quote_id = o.quote_id, None
+    assert preorder.price_bases(demo, o, paper) == []
+    with pytest.raises(BusinessError, match="공급사를 골라"):
+        preorder.create(demo, o, paper.id, D(100))
+    # 견적 산출 단가가 기준
+    if quote_id is None:
+        quote_id = sales.create_quote(demo, {"customer_id": o.customer_id}).id
+    ql = demo.scalar(select(QuoteLine).where(QuoteLine.quote_id == quote_id))
+    if ql is None or ql.sheet_item_id != paper.id:
+        pytest.skip("데모 견적에 원지 줄이 없어요")
+    ql.sheet_price = D("123.4567")
+    o.quote_id = quote_id
+    demo.flush()
+    (b,) = preorder.price_bases(demo, o, paper)
+    assert (b.source, b.price, b.partner) == ("견적 산출", D("123.4567"), None)
+    supplier = demo.scalar(select(Partner).where(Partner.kind.in_(("supply", "both"))))
+    assert supplier is not None
+    with pytest.raises(BusinessError, match="공급사를 골라"):  # 견적은 공급사를 모른다
+        preorder.create(demo, o, paper.id, D(100))
+    req = preorder.create(demo, o, paper.id, D(100), partner_id=supplier.id)
+    line = preorder.po_line_of(demo, req)
+    assert line is not None and line.unit_price == D("123.4567")
+    assert line.note is not None and "단가 견적 산출" in line.note
+    po = demo.get(PurchaseOrder, line.po_id)
+    assert po is not None and po.partner_id == supplier.id
+    # 영업이 단가를 바꿔 확정
+    req2 = preorder.create(demo, o, paper.id, D(50), partner_id=supplier.id, unit_price=D(130))
+    line2 = preorder.po_line_of(demo, req2)
+    assert line2 is not None and line2.unit_price == 130 and "영업 확정" in (line2.note or "")

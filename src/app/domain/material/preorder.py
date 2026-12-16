@@ -14,6 +14,9 @@
     규격·자재 다름 → 발주 초안이면 지우고 MRP가 맞는 자재로 새로.
                      이미 보냈으면 경고 + 남는 수량 옵션
 남는 수량 옵션 (설정 기본값 + 건별): 고객 재고로 둔다 / 그달 손실로 뺀다.
+
+단가 (12/16): 공급사 단가가 없어도 견적에서 산출한 시트 단가로 발주한다. 기준 단가 후보
+(견적 산출 → 품목 자재 단가 → 표준 단가)를 보여 주고 영업이 공급사·단가를 최종 확정한다.
 """
 
 from collections.abc import Sequence
@@ -26,11 +29,12 @@ from sqlalchemy.orm import Session
 
 from app.core import audit, clock, setting
 from app.core.errors import BusinessError
-from app.domain.masterdata.models import Item
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Item, Partner
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement
 from app.domain.production.models import Job
-from app.domain.sales.models import DesignRequestItem, QuoteTier, SalesOrder
+from app.domain.sales.models import DesignRequestItem, Quote, QuoteTier, SalesOrder
 
 ZERO = Decimal(0)
 SHEET_CATEGORIES = ("P", "S")  # 원지 / 원단
@@ -98,6 +102,49 @@ def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
     return sorted(by_item.values(), key=lambda s: s.item.code)
 
 
+@dataclass
+class PriceBasis:
+    """선발주 기준 단가 후보 (기준 단위당, 원지는 매당)."""
+
+    source: str  # 견적 산출 / 품목 단가 / 표준 단가 / 자재 단가
+    partner: Partner | None  # 모르면 None (영업이 고른다)
+    price: Decimal
+    detail: str
+
+
+def price_bases(db: Session, order: SalesOrder, item: Item) -> list[PriceBasis]:
+    """기준 단가 후보: ① 견적에서 산출한 시트·합지 원단 단가 ② 공급사별 품목 단가·표준 단가."""
+    options = md.sheet_price_options(db, item) if item.base_unit == "SHT" else []
+    out: list[PriceBasis] = []
+    q = db.get(Quote, order.quote_id) if order.quote_id else None
+    if q is not None:
+        for ln in q.lines:
+            for which in ("sheet", "liner"):
+                price = getattr(ln, f"{which}_price")
+                if getattr(ln, f"{which}_item_id") != item.id or not price:
+                    continue
+                # 견적에서 고른 공급사: 단가가 같은 후보 (견적 줄에는 공급사를 두지 않는다)
+                same = next(
+                    (o for o in options if abs(o.per_sheet - price) < Decimal("0.01")), None
+                )
+                out.append(
+                    PriceBasis(
+                        "견적 산출",
+                        same.partner if same else None,
+                        price,
+                        f"견적 {q.code} {ln.item.name}",
+                    )
+                )
+                break
+            if out:
+                break
+    for o in options:
+        out.append(PriceBasis(o.source, o.partner, o.per_sheet, o.label))
+    if not options and (sp := mat.supplier_price(db, item)) is not None:
+        out.append(PriceBasis("자재 단가", db.get(Partner, sp[0]), sp[1], ""))
+    return out
+
+
 def preorders(db: Session, order_id: int) -> list[Requirement]:
     return list(
         db.scalars(
@@ -129,8 +176,12 @@ def create(
     qty: Decimal,
     need: date | None = None,
     note: str | None = None,
+    *,
+    partner_id: int | None = None,
+    unit_price: Decimal | None = None,
 ) -> Requirement:
-    """가수주·1차 확정 수주에서 원지·원단 선발주 → 발주서 초안 (구매 담당이 확인 후 발주)."""
+    """가수주·1차 확정 수주에서 원지·원단 선발주 → 발주서 초안 (구매 담당이 확인 후 발주).
+    공급사·단가는 영업이 확정한 값, 비우면 첫 기준 단가 (견적 산출 → 자재·표준 단가, 12/16)."""
     if not open_for_preorder(order):
         raise BusinessError("선발주는 생산 확정 전 수주에서만 해요.")
     item = db.get(Item, item_id)
@@ -138,10 +189,27 @@ def create(
         raise BusinessError("원지·원단 품목만 선발주할 수 있어요.")
     if qty <= 0:
         raise BusinessError("수량은 0보다 커야 해요.")
-    if mat.supplier_price(db, item) is None:
+    bases = price_bases(db, order, item)
+    first = bases[0] if bases else None
+    if partner_id is None and first is not None and first.partner is not None:
+        partner_id = first.partner.id
+    if unit_price is None and first is not None:
+        unit_price = first.price
+    if partner_id is None or db.get(Partner, partner_id) is None:
+        raise BusinessError(f"{item.code} 공급사를 골라 주세요.", "발주할 공급사를 정해야 해요.")
+    if unit_price is None or unit_price <= 0:
         raise BusinessError(
-            f"{item.code} 공급 단가가 없어요.", "기준정보 자재 단가에서 공급사를 넣어 주세요."
+            f"{item.code} 단가를 넣어 주세요.", "견적 산출·자재 단가·표준 단가가 없어요."
         )
+    basis = next(
+        (
+            b.source
+            for b in bases
+            if b.price == unit_price and b.partner and b.partner.id == partner_id
+        ),
+        None,
+    ) or next((b.source for b in bases if b.price == unit_price), None)
+    price_note = f"단가 {basis}" if basis else "단가 영업 확정"
     req = Requirement(
         order_id=order.id,
         item_id=item.id,
@@ -157,16 +225,17 @@ def create(
     )
     db.add(req)
     db.flush()
-    (po,) = mat.draft_purchase_orders(db, [req])
+    (po,) = mat.draft_purchase_orders(db, [req], {req.id: (partner_id, unit_price)})
     line = po_line_of(db, req)
     assert line is not None
-    line.preorder_order_id, line.note = order.id, NOTE
+    line.preorder_order_id, line.note = order.id, f"{NOTE} · {price_note}"
     audit.record(
         db,
         "preorder",
         "sales_order",
         order.id,
-        summary=f"{order.code} {item.code} {qty:,.0f}{item.base_unit} 선발주 → {po.code}",
+        summary=f"{order.code} {item.code} {qty:,.0f}{item.base_unit} 선발주 → {po.code} "
+        f"({price_note} {unit_price:,.2f}원)",
     )
     return req
 

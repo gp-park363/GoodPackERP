@@ -358,6 +358,15 @@ def _detail(
     elif ctx["tab"] == "preorder":
         ctx["preorders"] = [(r, preorder.po_line_of(db, r)) for r in preorder.preorders(db, o.id)]
         ctx["suggestions"] = preorder.suggest(db, o) if preorder.open_for_preorder(o) else []
+        # 기준 단가 (12/16): 견적 산출 → 자재·표준 단가. 영업이 공급사·단가를 확정한다
+        ctx["bases"] = {s.item.id: preorder.price_bases(db, o, s.item) for s in ctx["suggestions"]}
+        ctx["suppliers"] = list(
+            db.scalars(
+                select(Partner)
+                .where(Partner.kind.in_(md_rules.SUPPLIER_KINDS), Partner.is_active.is_(True))
+                .order_by(Partner.name)
+            )
+        )
         ctx["preorder_open"] = preorder.open_for_preorder(o)
         ctx["change_costs"] = sheet_change.costs_of_order(db, o.id)
         ctx["cost_kinds"] = sheet_change.COST_KIND
@@ -439,7 +448,21 @@ def add_preorder(
         values = parse_row(db, None, data, PREORDER_FIELDS, partial=False)
     except FieldErrors as e:
         return _detail(request, db, o, auth, "preorder", errors=e.errors, status_code=422)
-    preorder.create(db, o, values["item_id"], values["qty"], note=values.get("note"))
+    partner = str(data.get("partner_id") or "").strip()
+    raw = str(data.get("unit_price") or "").replace(",", "").strip()
+    try:
+        price = Decimal(raw) if raw else None
+    except InvalidOperation:
+        raise BusinessError("단가는 숫자로 넣어 주세요.") from None
+    preorder.create(
+        db,
+        o,
+        values["item_id"],
+        values["qty"],
+        note=values.get("note"),
+        partner_id=int(partner) if partner.isdigit() else None,
+        unit_price=price,
+    )
     return _detail(request, db, o, auth, "preorder", toast="선발주 발주서 초안을 만들었어요")
 
 

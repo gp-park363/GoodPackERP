@@ -392,15 +392,20 @@ def ship_to_text(partner: Partner | None) -> str:
     return f"외주처 직납: {partner.name}" + (f" ({partner.address})" if partner.address else "")
 
 
-def draft_purchase_orders(db: Session, reqs: Iterable[Requirement]) -> list[PurchaseOrder]:
+def draft_purchase_orders(
+    db: Session,
+    reqs: Iterable[Requirement],
+    chosen: dict[int, tuple[int, Decimal]] | None = None,
+) -> list[PurchaseOrder]:
     """순소요를 공급사·입고지별로 묶어 발주서 초안 (구매 담당이 확인 후 발주).
 
-    외주 인쇄처럼 자재를 쓰는 공정이 외주면 입고지 = 그 외주처 (직납, 14.3)."""
+    외주 인쇄처럼 자재를 쓰는 공정이 외주면 입고지 = 그 외주처 (직납, 14.3).
+    chosen = {소요량 id: (공급사, 단가)}: 영업이 확정한 공급사·단가 (선발주, 12/16)."""
     by_partner: dict[tuple[int, int | None], list[tuple[Requirement, Decimal]]] = {}
     for r in reqs:
         if r.action != "purchase" or r.net_qty <= 0:
             continue
-        sp = supplier_price(db, r.item)
+        sp = (chosen or {}).get(r.id) or supplier_price(db, r.item)
         if sp is None:
             continue
         by_partner.setdefault((sp[0], direct_partner(db, r)), []).append((r, sp[1]))
