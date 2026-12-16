@@ -3,8 +3,8 @@
 iwinv 서버 1대에 전체를 Docker Compose로 올린다 (개발 계획 3.1, 9.3). 파일은 `deploy/`에 있다.
 
 ```
-인터넷 ──443──▶ caddy ──▶ erp-web    (ERP_DOMAIN, 회사 IP만)
-                      └─▶ portal-web (PORTAL_DOMAIN, 공개)
+인터넷 ──8443──▶ caddy ──▶ erp-web    (https://서버IP:8443, 회사 IP만)
+       ──443───▶       └─▶ portal-web (https://서버IP, 공개)
                 worker ─┐
                         ├─▶ postgres (서버 밖에 안 열림)
                 files 볼륨 (업로드 파일)
@@ -14,7 +14,7 @@ iwinv 서버 1대에 전체를 Docker Compose로 올린다 (개발 계획 3.1, 9
 | --- | --- |
 | `deploy/compose.prod.yaml` | 운영 구성: postgres, migrate, erp-web, portal-web, worker, caddy |
 | `deploy/Caddyfile` | HTTPS 자동 발급·갱신, ERP 접근 IP 제한, 보안 헤더, 업로드 200MB |
-| `deploy/.env.prod.example` | 서버의 `deploy/.env` 틀 (도메인, 허용 IP, 비밀값, 백업) |
+| `deploy/.env.prod.example` | 서버의 `deploy/.env` 틀 (접속 주소, 허용 IP, 비밀값, 백업) |
 | `deploy/deploy.sh` | `git pull` → 빌드 → 마이그레이션 → 기동 |
 | `deploy/backup.sh` | DB 덤프 + 업로드 파일 묶음, 오래된 백업 정리 |
 
@@ -24,17 +24,33 @@ iwinv 서버 1대에 전체를 Docker Compose로 올린다 (개발 계획 3.1, 9
 
 | 항목 | 내용 | 관련 |
 | --- | --- | --- |
-| 도메인 2개 | 예: `erp.회사도메인`, `portal.회사도메인` | T2 |
+| 접속 주소 | 서버 고정 IP 하나. 포털 `https://IP`, ERP `https://IP:8443`. 도메인은 필요할 때 (아래) | T2 |
 | ERP 허용 IP | 회사 공인 IP (고정 IP인지 통신사 확인). 외근·재택이 있으면 VPN 출구 IP | 개발 계획 3.1 |
 | 서버 사양 | 시작 권장: 2 vCPU · 4GB RAM · SSD 50GB 이상, Ubuntu 24.04 LTS. PDF 출력·동시 사용자가 늘면 4 vCPU · 8GB | 9.3 성능 |
 | 파일 저장 | 지금은 서버 디스크(`files` 볼륨). 디자인 파일이 크면 블록 스토리지 추가 | T4 |
 | 백업 보관처 | 서버 안 + 서버 밖 1곳 (iwinv 오브젝트 스토리지 또는 사내 NAS) | 9.3 백업 |
 
+### 도메인 없이 IP로 (HTTPS)
+
+Let's Encrypt가 2026-01-15부터 IP 주소 인증서를 정식 발급한다. Caddy가 자동으로 받고 갱신하므로
+브라우저 경고 없이 `https://IP`로 쓸 수 있다.
+
+- IP 인증서는 유효 기간이 약 6일(160시간)이다. Caddy가 미리 갱신하므로 손댈 것은 없지만,
+  **80·443 포트가 막히면 며칠 안에 인증서가 끝난다.** 방화벽에서 80을 닫지 않는다.
+- 서버 IP가 바뀌면 `.env`의 주소와 회사·협력사에 알린 주소를 모두 바꿔야 한다. iwinv 공인 IP를 고정으로 받는다.
+- 도메인으로 바꾸려면: 도메인 구입(.kr·.com 연 1~2만 원) → DNS A 레코드를 서버 IP로 →
+  `.env`의 `ERP_SITE`·`PORTAL_SITE`만 바꾸고 `docker compose -f compose.prod.yaml up -d`.
+  협력사에 주소를 알리기 전에 정하는 것이 좋다 (나중에 바꾸면 다시 알려야 한다).
+- 단축 URL(링크 줄이기 서비스)은 접속 안내용으로만 쓴다. 단축 URL은 원래 주소로 넘겨 줄 뿐이라
+  HTTPS·로그인과는 상관없고, 서비스가 없어지거나 가로채이면 협력사가 엉뚱한 곳으로 갈 수 있어
+  포털 주소는 IP나 회사 도메인 그대로 알리는 것을 권한다.
+
 ## 2. 서버 준비 (처음 1번)
 
 1. iwinv 콘솔에서 서버 생성 (Ubuntu 24.04), SSH 키 등록.
-2. **iwinv 방화벽**: 인바운드 `22`(관리자 IP만), `80`, `443`(TCP), `443`(UDP, HTTP/3)만 연다. 5432·8000 등은 열지 않는다.
-3. DNS: 두 도메인의 A 레코드를 서버 공인 IP로. (인증서 발급 전에 연결돼 있어야 한다)
+2. 공인 IP를 고정으로 받는다.
+3. **iwinv 방화벽**: 인바운드 `22`(관리자 IP만), `80`·`443`(TCP, 전체), `443`(UDP, HTTP/3),
+   `8443`(TCP·UDP, 회사 IP만 — Caddy의 `ERP_ALLOW_IPS`와 이중 제한)만 연다. 5432·8000 등은 열지 않는다.
 4. 서버에서:
 
 ```bash
@@ -47,7 +63,7 @@ cd /srv/goodpack/deploy
 cp .env.prod.example .env && chmod 600 .env
 openssl rand -hex 32   # → GP_SECRET_KEY
 openssl rand -hex 24   # → POSTGRES_PASSWORD
-vi .env                # 도메인, ERP_ALLOW_IPS, ACME_EMAIL, 비밀값
+vi .env                # ERP_SITE·PORTAL_SITE(서버 IP), ERP_ALLOW_IPS, 비밀값
 ```
 
 > `.env`의 비밀값은 서버에만 둔다. 잃어버리면: `GP_SECRET_KEY`는 바꾸면 모두 다시 로그인하면 되지만,
@@ -61,8 +77,9 @@ cd /srv/goodpack/deploy
 docker compose -f compose.prod.yaml exec erp-web goodpackerp create-user admin 관리자 --role sysadmin
 ```
 
-- `https://ERP_DOMAIN` (회사에서) 로그인 확인, 허용 IP 밖에서는 403인지 확인.
-- `https://PORTAL_DOMAIN` 로그인 화면 확인.
+- 처음 몇십 초는 인증서를 받는 중이다 (`logs caddy`에서 `certificate obtained` 확인).
+- `https://IP:8443` (회사에서) ERP 로그인 확인, 허용 IP 밖(휴대폰 데이터 등)에서는 막히는지 확인.
+- `https://IP` 포털 로그인 화면 확인.
 - 운영에는 **데모 데이터를 넣지 않는다** (`seed-demo`, `reset-demo`는 운영에서 막혀 있다). 기준정보는 엑셀 일괄 등록으로 이관.
 - 운영 설정 `company.*`(회사 정보)를 관리 화면에서 확인.
 
@@ -111,12 +128,27 @@ dc up -d --wait
 | 로그 | `docker compose -f compose.prod.yaml logs -f --tail=100 erp-web` |
 | DB 접속 | `docker compose -f compose.prod.yaml exec postgres psql -U goodpack` |
 | 재시작 | `docker compose -f compose.prod.yaml restart erp-web portal-web worker` |
-| 인증서 문제 | `logs caddy` — DNS가 서버를 가리키는지, 80·443이 열려 있는지 |
+| 인증서 문제 | `logs caddy` — 80·443이 열려 있는지, (도메인이면) DNS가 서버를 가리키는지 |
 | ERP 403 | 지금 회사 공인 IP가 `ERP_ALLOW_IPS`에 있는지. 고친 뒤 `up -d caddy` |
 
 로그는 서비스마다 20MB × 5개까지만 남는다.
 
-## 8. 아직 남은 것
+## 8. DB와 웹을 나눌지
+
+**지금은 한 서버로 충분하다.** 사용자가 사내 수십 명 + 협력사 정도이고, DB는 이미 서버 밖에 열리지 않는다.
+서버를 나누면 비용·관리 대상·네트워크 설정(사설망, DB 접속 제한)이 늘어나는 데 비해 얻는 것이 작다.
+한 서버의 진짜 위험은 "서버가 망가지면 DB도 같이 잃는다"인데, 이것은 서버 분리보다
+**서버 밖 백업**(5장)으로 막는 것이 싸고 확실하다.
+
+나누는 시점:
+- 응답이 느려지고 원인이 CPU·메모리 경합일 때 (`docker stats`로 확인) → 먼저 서버 사양을 올린다
+- 웹을 2대 이상으로 늘려야 할 때 (이때는 업로드 파일도 공용 저장소로 옮겨야 한다, T4)
+- 보안 점검·고객사 요구로 DB를 인터넷 연결 서버와 분리해야 할 때
+
+나눌 때는 `postgres` 서비스만 다른 서버(또는 관리형 DB)로 옮기고 `GP_DATABASE_URL`만 바꾸면 된다.
+앱 코드는 바꿀 것이 없다.
+
+## 9. 아직 남은 것
 
 - 포털 요청 수 제한: Caddy 기본판에는 없다. 지금은 앱의 로그인 실패 잠금만. 필요하면 rate-limit 모듈을 넣은 Caddy 이미지로 (T3).
 - 서버 밖 백업 복사, WAL 보관 (5장).

@@ -1,6 +1,10 @@
 # HTTPS(Let's Encrypt 자동 발급·갱신) + 접근 제어. 값은 deploy/.env → compose → 환경 변수.
+# 도메인 없이 고정 IP로: IP 인증서는 shortlived(약 6일) 프로필로만 발급된다. Caddy가 알아서 갱신한다.
+# 나중에 도메인으로 바꿔도 이 설정 그대로 쓸 수 있다 (.env의 ERP_SITE·PORTAL_SITE만 변경).
 {
-	email {$ACME_EMAIL}
+	cert_issuer acme {
+		profile shortlived
+	}
 }
 
 (common) {
@@ -20,7 +24,7 @@
 }
 
 # 내부 ERP: 회사 공인 IP(ERP_ALLOW_IPS)에서만 (개발 계획 3.1 "사내망/VPN만")
-{$ERP_DOMAIN} {
+{$ERP_SITE} {
 	import common
 	@outside not remote_ip {$ERP_ALLOW_IPS}
 	respond @outside "허용되지 않은 위치에서의 접속입니다." 403
@@ -28,7 +32,7 @@
 }
 
 # 협력사 포털: 인터넷 공개. 로그인 실패 잠금은 앱이 한다.
-{$PORTAL_DOMAIN} {
+{$PORTAL_SITE} {
 	import common
 	reverse_proxy portal-web:8000
 }

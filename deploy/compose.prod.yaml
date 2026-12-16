@@ -21,7 +21,7 @@ x-app: &app
     GP_TIMEZONE: Asia/Seoul
     GP_FILE_BACKEND: local
     GP_FILE_ROOT: /app/var/files
-    GP_ERP_BASE_URL: https://${ERP_DOMAIN}
+    GP_ERP_BASE_URL: ${ERP_SITE}
     GP_BAROCHANNEL_URL: ${GP_BAROCHANNEL_URL:-}
     GP_BAROCHANNEL_TOKEN: ${GP_BAROCHANNEL_TOKEN:-}
     TZ: Asia/Seoul
@@ -88,14 +88,16 @@ services:
   caddy:
     image: caddy:2
     environment:
-      ERP_DOMAIN: ${ERP_DOMAIN:?deploy/.env에 ERP_DOMAIN을 넣어 주세요}
-      PORTAL_DOMAIN: ${PORTAL_DOMAIN:?deploy/.env에 PORTAL_DOMAIN을 넣어 주세요}
+      ERP_SITE: ${ERP_SITE:?deploy/.env에 ERP_SITE를 넣어 주세요}
+      PORTAL_SITE: ${PORTAL_SITE:?deploy/.env에 PORTAL_SITE를 넣어 주세요}
       ERP_ALLOW_IPS: ${ERP_ALLOW_IPS:?deploy/.env에 ERP_ALLOW_IPS를 넣어 주세요 (회사 공인 IP)}
-      ACME_EMAIL: ${ACME_EMAIL:?deploy/.env에 ACME_EMAIL을 넣어 주세요}
+    # 80: 인증서 발급 확인·https로 넘김, 443: 포털, 8443: ERP (도메인 없이 IP 하나라 포트로 나눈다)
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+      - "8443:8443"
+      - "8443:8443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
