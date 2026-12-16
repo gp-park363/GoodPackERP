@@ -28,13 +28,17 @@ pytestmark = pytest.mark.db
 BOX = "F001050002300"
 
 
-def _quote_with_design(db: Session, designer: AppUser) -> tuple[Quote, Design]:
+def _quote_with_design(
+    db: Session, designer: AppUser, *, no_base_layout: bool = False
+) -> tuple[Quote, Design]:
     seed_demo(db)
     seed_sales_demo(db)
     for d in db.scalars(select(Design)):
         d.status = "stopped"
     box = db.scalar(select(Item).where(Item.code == BOX))
     assert box is not None
+    if no_base_layout:  # 새 제품: 견적 줄에 합판 없음 → 의뢰에서 단독 합판을 만든다
+        box.base_layout_id = None
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     svc.add_quote_line(db, q, box.id, tiers="1000")
     req = rq.create_from_quote(db, q, [q.lines[0].id], {"due_date": q.valid_until})
@@ -153,3 +157,29 @@ def test_order_line_without_design_goes_to_request(
     req = rq.create_from_items(db, box.customer_id, [box.id], {})
     page = ok(client, f"/sales/orders/{o.id}")
     assert f"/sales/requests/{req.id}" in page and url not in page  # 구성품 줄은 따로
+
+
+def test_request_layout_goes_to_order(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    """단독 제품 합판은 의뢰에만 붙는다 → 수주 전환 때 가져오고, 목형실 확정 때 합판 없는
+    수주 줄에도 붙인다 (12/16)."""
+    from app.domain.masterdata import service as md
+    from app.domain.masterdata.models import Layout
+
+    q, _d = _quote_with_design(db, make_user(roles=("design",)), no_base_layout=True)
+    ln = q.lines[0]
+    assert ln.layout_id is None
+    lay = db.scalar(select(Layout).where(Layout.request_id.is_not(None)))
+    assert lay is not None and lay.status == "draft"
+    assert svc.request_layout_id(db, q, ln.item_id) == lay.id
+    order = svc.quote_to_order(db, q, {ln.id: ln.tiers[0].id})
+    top = next(x for x in order.lines if x.item_id == ln.item_id)
+    assert top.layout_id == lay.id
+    top.layout_id = None  # 예전 수주: 합판 없이 들어온 줄
+    db.flush()
+    md.confirm_layout(db, lay)
+    db.refresh(top)
+    assert top.layout_id == lay.id

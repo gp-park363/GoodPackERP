@@ -1204,7 +1204,8 @@ def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOr
                 "item_id": ln.item_id,
                 "qty": Decimal(tier.qty),
                 "unit_price": tier_price(tier),
-                "layout_id": ln.layout_id,
+                # 단독 제품은 견적 줄이 아니라 의뢰에 합판이 붙는다 (12/16)
+                "layout_id": ln.layout_id or request_layout_id(db, q, ln.item_id),
                 "design_id": ln.design_id,
                 "plate_type": ln.plate_type,
                 "quote_tier_id": tier.id,
@@ -2687,7 +2688,54 @@ def todo(db: Session, limit: int = 50) -> SalesTodo:
     )
 
 
+def request_layout_id(db: Session, q: Quote, item_id: int) -> int | None:
+    """견적의 디자인 의뢰에 붙은 이 제품의 합판 구성 (단독 제품은 견적 줄에 붙이지 않는다).
+    확정된 것 먼저, 중지 빼고."""
+    return db.scalar(
+        select(Layout.id)
+        .join(DesignRequest, DesignRequest.id == Layout.request_id)
+        .join(LayoutLine, LayoutLine.layout_id == Layout.id)
+        .where(
+            DesignRequest.quote_id == q.id,
+            LayoutLine.item_id == item_id,
+            Layout.status != "stopped",
+        )
+        .order_by((Layout.status == "confirmed").desc(), Layout.id.desc())
+        .limit(1)
+    )
+
+
+def attach_layout_to_orders(db: Session, lay: Layout) -> list[SalesOrderLine]:
+    """확정된 합판 구성을 합판 없는 수주 줄에 붙인다 (12/16, 디자인 컨펌 때와 같은 방식).
+    같은 고객, 그 합판에 든 제품, 생산 확정 전, 등록·1차 확정 수주만."""
+    item_ids = [ln.item_id for ln in lay.lines]
+    if not item_ids:
+        return []
+    lines = list(
+        db.scalars(
+            select(SalesOrderLine)
+            .join(SalesOrder)
+            .where(
+                SalesOrder.customer_id == lay.customer_id,
+                SalesOrderLine.item_id.in_(item_ids),
+                SalesOrderLine.layout_id.is_(None),
+                SalesOrderLine.released_at.is_(None),
+                SalesOrderLine.status != "cancelled",
+                SalesOrder.status.in_(("draft", "confirmed")),
+            )
+        )
+    )
+    for ln in lines:
+        ln.layout = lay  # 관계로 넣어야 이미 읽은 줄에도 바로 보인다
+        audit.record(
+            db, "layout", "sales_order", ln.order_id, summary=f"{ln.item.code} 합판 {lay.code}"
+        )
+    db.flush()
+    return lines
+
+
 def _layout_confirmed(db: Session, lay: Layout) -> None:
+    attach_layout_to_orders(db, lay)
     notify_due_ready(db, layout_id=lay.id)
 
 
