@@ -10,7 +10,7 @@
   {% set act = "accept" if req.status == "submitted" else "start-design" %}
   <details class="inline-edit">
     <summary class="btn btn-primary">{{ "접수 (디자인 작업)" if act == "accept" else "디자인 작업 시작" }}</summary>
-    <form class="menu-pop form" method="post" action="/sales/requests/{{ req.id }}/{{ act }}" hx-confirm="제품마다 디자인 작업을 열고 의뢰를 마칠까요? 이어서 디자인 작업에서 진행해요." style="padding:var(--sp-12);min-width:18rem">
+    <form class="menu-pop form" method="post" action="/sales/requests/{{ req.id }}/{{ act }}" hx-confirm="{{ '접수할까요? 제품마다 디자인 작업이 만들어지고, 이후 진행은 디자인 작업에서 해요.' if act == 'accept' else '디자인 작업을 시작할까요? 제품마다 디자인 작업이 만들어지고, 이후 진행은 디자인 작업에서 해요.' }}" style="padding:var(--sp-12);min-width:18rem">
       <label class="field"><span class="field-label">디자인 담당자 <span class="req">*</span></span>
         <select class="input" name="designer_id" required>
           <option value="">고르기</option>
