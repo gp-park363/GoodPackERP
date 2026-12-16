@@ -143,6 +143,7 @@ dc up -d --wait
 | 로그 | `docker compose -f compose.prod.yaml logs -f --tail=100 erp-web` |
 | DB 접속 | `docker compose -f compose.prod.yaml exec postgres psql -U goodpack` |
 | 재시작 | `docker compose -f compose.prod.yaml restart erp-web portal-web worker` |
+| 빌드 중 `apt-get ... exit code: 100` | 컨테이너 안 DNS 실패. iwinv 아웃바운드 **UDP** 53(TCP만 열면 안 됨)과 **적용** 확인. 확인: `docker run --rm python:3.15-slim getent hosts deb.debian.org` |
 | 인증서 문제 | `logs caddy` — 80·443이 열려 있는지, (도메인이면) DNS가 서버를 가리키는지 |
 | ERP 403 | `ERP_ALLOW_IPS`를 넣었다면 지금 접속 IP가 그 안에 있는지. 고친 뒤 `up -d caddy` |
 
