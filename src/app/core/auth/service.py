@@ -174,12 +174,21 @@ def authenticate(db: Session, login: str, password: str, app: AppName, ip: str |
             )
         if not _verify(user.password_hash, password):
             user.failed_login_count += 1
-            if app == "portal":  # 로그인 실패 잠금은 외부에 노출되는 포털에만 (개발 계획 5장)
-                limit = settings_store.get(db, settings_store.PORTAL_LOGIN_MAX_FAILURES)
-                if user.failed_login_count >= limit:
-                    minutes = settings_store.get(db, settings_store.PORTAL_LOCK_MINUTES)
-                    user.locked_until = now + timedelta(minutes=minutes)
-                    user.failed_login_count = 0
+            # 두 앱 모두 외부에서 접속한다 (ERP 모바일 사용, 12/16). 잠금 해제는 관리 → 사용자
+            if app == "portal":
+                max_key, lock_key = (
+                    settings_store.PORTAL_LOGIN_MAX_FAILURES,
+                    settings_store.PORTAL_LOCK_MINUTES,
+                )
+            else:
+                max_key, lock_key = (
+                    settings_store.ERP_LOGIN_MAX_FAILURES,
+                    settings_store.ERP_LOCK_MINUTES,
+                )
+            if user.failed_login_count >= settings_store.get(db, max_key):
+                minutes = settings_store.get(db, lock_key)
+                user.locked_until = now + timedelta(minutes=minutes)
+                user.failed_login_count = 0
             audit.record(db, "login_failed", "app_user", user.id, summary=app)
             raise generic
         if not user.is_active or user.kind != APP_USER_KIND[app]:

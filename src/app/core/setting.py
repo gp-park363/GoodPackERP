@@ -162,6 +162,13 @@ PORTAL_LOGIN_MAX_FAILURES = define(
 PORTAL_LOCK_MINUTES = define(
     "portal.login_lock_minutes", int, 30, "포털 로그인 잠금 시간(분) (가정값)", "T3"
 )
+# 내부 ERP도 외부(모바일)에서 접속하므로 같은 방식으로 잠근다 (12/16 운영 배포)
+ERP_LOGIN_MAX_FAILURES = define(
+    "auth.erp_login_max_failures", int, 5, "내부 ERP 로그인 실패 잠금 횟수 (가정값)", "운영 배포"
+)
+ERP_LOCK_MINUTES = define(
+    "auth.erp_login_lock_minutes", int, 15, "내부 ERP 로그인 잠금 시간(분) (가정값)", "운영 배포"
+)
 YIELD_DECIMALS = define(
     "calc.yield_decimals",
     int | None,

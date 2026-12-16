@@ -23,7 +23,7 @@
 	log
 }
 
-# 내부 ERP: 회사 공인 IP(ERP_ALLOW_IPS)에서만 (개발 계획 3.1 "사내망/VPN만")
+# 내부 ERP: 모바일 사용으로 외부 접속 허용 (12/16). ERP_ALLOW_IPS로 다시 좁힐 수 있다 (기본: 전체)
 {$ERP_SITE} {
 	import common
 	@outside not remote_ip {$ERP_ALLOW_IPS}

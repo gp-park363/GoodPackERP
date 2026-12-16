@@ -90,7 +90,8 @@ services:
     environment:
       ERP_SITE: ${ERP_SITE:?deploy/.env에 ERP_SITE를 넣어 주세요}
       PORTAL_SITE: ${PORTAL_SITE:?deploy/.env에 PORTAL_SITE를 넣어 주세요}
-      ERP_ALLOW_IPS: ${ERP_ALLOW_IPS:?deploy/.env에 ERP_ALLOW_IPS를 넣어 주세요 (회사 공인 IP)}
+      # 비우면 어디서나 (ERP 모바일 사용). 회사 IP만 허용하려면 .env에 값을 넣는다
+      ERP_ALLOW_IPS: ${ERP_ALLOW_IPS:-0.0.0.0/0 ::/0}
     # 80: 인증서 발급 확인·https로 넘김, 443: 포털, 8443: ERP (도메인 없이 IP 하나라 포트로 나눈다)
     ports:
       - "80:80"

@@ -3,7 +3,7 @@
 iwinv 서버 1대에 전체를 Docker Compose로 올린다 (개발 계획 3.1, 9.3). 파일은 `deploy/`에 있다.
 
 ```
-인터넷 ──8443──▶ caddy ──▶ erp-web    (https://서버IP:8443, 회사 IP만)
+인터넷 ──8443──▶ caddy ──▶ erp-web    (https://서버IP:8443, PC·모바일)
        ──443───▶       └─▶ portal-web (https://서버IP, 공개)
                 worker ─┐
                         ├─▶ postgres (서버 밖에 안 열림)
@@ -13,7 +13,7 @@ iwinv 서버 1대에 전체를 Docker Compose로 올린다 (개발 계획 3.1, 9
 | 파일 | 하는 일 |
 | --- | --- |
 | `deploy/compose.prod.yaml` | 운영 구성: postgres, migrate, erp-web, portal-web, worker, caddy |
-| `deploy/Caddyfile` | HTTPS 자동 발급·갱신, ERP 접근 IP 제한, 보안 헤더, 업로드 200MB |
+| `deploy/Caddyfile` | HTTPS 자동 발급·갱신, (선택) ERP 접근 IP 제한, 보안 헤더, 업로드 200MB |
 | `deploy/.env.prod.example` | 서버의 `deploy/.env` 틀 (접속 주소, 허용 IP, 비밀값, 백업) |
 | `deploy/deploy.sh` | `git pull` → 빌드 → 마이그레이션 → 기동 |
 | `deploy/backup.sh` | DB 덤프 + 업로드 파일 묶음, 오래된 백업 정리 |
@@ -25,10 +25,21 @@ iwinv 서버 1대에 전체를 Docker Compose로 올린다 (개발 계획 3.1, 9
 | 항목 | 내용 | 관련 |
 | --- | --- | --- |
 | 접속 주소 | 서버 고정 IP 하나. 포털 `https://IP`, ERP `https://IP:8443`. 도메인은 필요할 때 (아래) | T2 |
-| ERP 허용 IP | 회사 공인 IP (고정 IP인지 통신사 확인). 외근·재택이 있으면 VPN 출구 IP | 개발 계획 3.1 |
+| ERP 외부 접속 | **허용** (모바일 사용, 12/16). 개발 계획 3.1의 "사내망/VPN만"을 바꾼 것. 아래 "ERP를 밖에 열 때" | 개발 계획 3.1 |
 | 서버 사양 | 시작 권장: 2 vCPU · 4GB RAM · SSD 50GB 이상, Ubuntu 24.04 LTS. PDF 출력·동시 사용자가 늘면 4 vCPU · 8GB | 9.3 성능 |
 | 파일 저장 | 지금은 서버 디스크(`files` 볼륨). 디자인 파일이 크면 블록 스토리지 추가 | T4 |
 | 백업 보관처 | 서버 안 + 서버 밖 1곳 (iwinv 오브젝트 스토리지 또는 사내 NAS) | 9.3 백업 |
+
+### ERP를 밖에 열 때
+
+ERP는 단가·원가·고객 정보가 있어 포털보다 민감하다. 외부에 열면서 다음을 둔다.
+
+- 로그인 실패 잠금: ERP도 5번 틀리면 15분 잠김 (운영 설정 `auth.erp_login_max_failures`·`auth.erp_login_lock_minutes`).
+  잠긴 계정은 관리 → 사용자에서 바로 풀 수 있다.
+- 세션: 8시간 쓰지 않으면, 또는 12시간이 지나면 다시 로그인 (`auth.erp_idle_minutes`·`auth.session_max_hours`).
+- 계정마다 추측하기 어려운 비밀번호, 퇴사자 계정은 바로 사용 중지.
+- 다시 좁히고 싶으면 `.env`의 `ERP_ALLOW_IPS`에 회사 IP를 넣고 `up -d caddy` (모바일은 막힌다).
+- 더 필요하면 (9장): 2단계 인증(OTP), 요청 수 제한, 접속 기록 감시.
 
 ### 도메인 없이 IP로 (HTTPS)
 
@@ -50,7 +61,7 @@ Let's Encrypt가 2026-01-15부터 IP 주소 인증서를 정식 발급한다. Ca
 1. iwinv 콘솔에서 서버 생성 (Ubuntu 24.04), SSH 키 등록.
 2. 공인 IP를 고정으로 받는다.
 3. **iwinv 방화벽**: 인바운드 `22`(관리자 IP만), `80`·`443`(TCP, 전체), `443`(UDP, HTTP/3),
-   `8443`(TCP·UDP, 회사 IP만 — Caddy의 `ERP_ALLOW_IPS`와 이중 제한)만 연다. 5432·8000 등은 열지 않는다.
+   `8443`(TCP·UDP, 전체 — ERP 모바일 사용)만 연다. 5432·8000 등은 열지 않는다.
 4. 서버에서:
 
 ```bash
@@ -63,7 +74,7 @@ cd /srv/goodpack/deploy
 cp .env.prod.example .env && chmod 600 .env
 openssl rand -hex 32   # → GP_SECRET_KEY
 openssl rand -hex 24   # → POSTGRES_PASSWORD
-vi .env                # ERP_SITE·PORTAL_SITE(서버 IP), ERP_ALLOW_IPS, 비밀값
+vi .env                # ERP_SITE·PORTAL_SITE(서버 IP), 비밀값
 ```
 
 > `.env`의 비밀값은 서버에만 둔다. 잃어버리면: `GP_SECRET_KEY`는 바꾸면 모두 다시 로그인하면 되지만,
@@ -78,7 +89,7 @@ docker compose -f compose.prod.yaml exec erp-web goodpackerp create-user admin �
 ```
 
 - 처음 몇십 초는 인증서를 받는 중이다 (`logs caddy`에서 `certificate obtained` 확인).
-- `https://IP:8443` (회사에서) ERP 로그인 확인, 허용 IP 밖(휴대폰 데이터 등)에서는 막히는지 확인.
+- `https://IP:8443` ERP 로그인을 PC와 휴대폰(데이터 통신) 양쪽에서 확인.
 - `https://IP` 포털 로그인 화면 확인.
 - 운영에는 **데모 데이터를 넣지 않는다** (`seed-demo`, `reset-demo`는 운영에서 막혀 있다). 기준정보는 엑셀 일괄 등록으로 이관.
 - 운영 설정 `company.*`(회사 정보)를 관리 화면에서 확인.
@@ -129,7 +140,7 @@ dc up -d --wait
 | DB 접속 | `docker compose -f compose.prod.yaml exec postgres psql -U goodpack` |
 | 재시작 | `docker compose -f compose.prod.yaml restart erp-web portal-web worker` |
 | 인증서 문제 | `logs caddy` — 80·443이 열려 있는지, (도메인이면) DNS가 서버를 가리키는지 |
-| ERP 403 | 지금 회사 공인 IP가 `ERP_ALLOW_IPS`에 있는지. 고친 뒤 `up -d caddy` |
+| ERP 403 | `ERP_ALLOW_IPS`를 넣었다면 지금 접속 IP가 그 안에 있는지. 고친 뒤 `up -d caddy` |
 
 로그는 서비스마다 20MB × 5개까지만 남는다.
 
@@ -150,7 +161,8 @@ dc up -d --wait
 
 ## 9. 아직 남은 것
 
-- 포털 요청 수 제한: Caddy 기본판에는 없다. 지금은 앱의 로그인 실패 잠금만. 필요하면 rate-limit 모듈을 넣은 Caddy 이미지로 (T3).
+- 요청 수 제한 (포털·ERP): Caddy 기본판에는 없다. 지금은 앱의 로그인 실패 잠금만. 필요하면 rate-limit 모듈을 넣은 Caddy 이미지로 (T3).
+- ERP 2단계 인증(OTP 앱): ERP를 외부에 열었으므로 관리자·원가 권한 계정부터 검토.
 - 서버 밖 백업 복사, WAL 보관 (5장).
 - 오류 알림: 지금은 `docker logs`뿐. 헬스 체크(`/healthz`) 외부 감시(예: UptimeRobot)부터 붙인다.
 - 바로채널 연동 값 (D4 결정 후 `.env`).

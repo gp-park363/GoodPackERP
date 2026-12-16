@@ -122,6 +122,17 @@ def test_portal_lockout_after_failures(make_user: Callable[..., AppUser]) -> Non
     assert r.status_code == 422 and "잠겼어요" in r.text
 
 
+def test_erp_lockout_after_failures(make_user: Callable[..., AppUser]) -> None:
+    user = make_user()
+    client = TestClient(erp_app)
+    with SessionLocal() as s:
+        limit = setting.get(s, setting.ERP_LOGIN_MAX_FAILURES)
+    for _ in range(limit):
+        login(client, user, password="wrong-password")
+    r = login(client, user)  # 맞는 비밀번호여도 잠김 (외부·모바일 접속)
+    assert r.status_code == 422 and "잠겼어요" in r.text
+
+
 def test_idle_session_expires(make_user: Callable[..., AppUser]) -> None:
     user = make_user()
     client = TestClient(erp_app)
