@@ -1568,7 +1568,7 @@ def new_design_version(
 ) -> Design:
     """인쇄 내용 변경 → 디자인 버전 올림 (품목 리비전 유지). 앞·뒤 어느 자리가 바뀌어도
     인쇄에 쓰려면 다시 컨펌. 교정지 번호·별색 데이터는 새 버전에서 출력실이 다시 넣는다.
-    확정 수주 라인: 소부 전이면 새 버전으로 바꾸고 판배열만 다시, 소부 뒤면 보류 (v1.4 3.6 7.8)."""
+    확정 수주 라인: 소부 전이면 새 버전으로 바꾸고 재컨펌 대기, 소부 뒤면 보류 (v1.4 3.6 7.8)."""
     vendor_ver, edit_ver = next_design_ver(db, d, kind)
     new = create_design(
         db,
@@ -1677,7 +1677,7 @@ def item_output_data(db: Session, item: Item) -> OutputData:
 
 def hold_lines_for_design_change(db: Session, item_id: int, new: Design) -> list[SalesOrderLine]:
     """확정 수주 라인에 디자인 변경 반영. 보류한 라인을 돌려준다.
-    소부를 시작하지 않은 Job의 라인은 보류하지 않고 새 버전으로 바꾼다 (판배열 PP02만 재작업).
+    소부를 시작하지 않은 Job의 라인은 보류하지 않고 새 버전으로 바꾼다 (재컨펌 전까지 가편성).
     소부를 시작했으면 지금처럼 보류 → Job 보류·편성 해제·판 폐기 (재컨펌되면 풀림)."""
     lines = db.scalars(
         select(SalesOrderLine)
@@ -1699,7 +1699,7 @@ def hold_lines_for_design_change(db: Session, item_id: int, new: Design) -> list
     reset_due(db, [ln for ln in swap if ln.released_at is None], why)
     if swap:
         db.flush()
-        for hook in DESIGN_SWAP_HOOKS:  # 생산: Job 디자인 버전 교체, 판배열 재작업
+        for hook in DESIGN_SWAP_HOOKS:  # 생산: Job 디자인 버전 교체, 재컨펌 전까지 가편성
             hook(db, swap, why)
     for ln in held:
         ln.on_hold = True
@@ -2012,7 +2012,7 @@ class JobPlan:
     items: list[JobItem]
     plate_type: str = "CTP"
     prep: list[tuple[str, str]] = field(default_factory=list)  # (PP 코드, 이유)
-    notes: list[str] = field(default_factory=list)  # 안내 (예: 판배열 재사용)
+    notes: list[str] = field(default_factory=list)  # 안내 (예: 재고 먼저 충당)
 
 
 @dataclass
@@ -2195,14 +2195,7 @@ def check_order(
             if msg:
                 chk.warnings.append(f"{lay.code}: {msg}")
         # 준비 작업 (7.3 끝 두 줄, 10.1)
-        printed = [ln for ln in valid if is_printed(ln.item)]
-        reuse = next((r for h in PREP_REUSE_CHECKS if (r := h(db, lay, printed))), None)
-        if printed and reuse:
-            jp.notes.append(f"판배열 재사용: {reuse} (같은 합판 구성·디자인 버전) → PP02 생략")
-        elif printed:
-            jp.prep.append(
-                ("PP02", "인쇄 품목: 같은 합판 구성·디자인 버전 판배열이 없으면 새로 만든다")
-            )
+        # 판배열은 목형실이 확정한 합판 구성(①)을 그대로 쓴다: 생산 준비 작업 아님 (12/17)
         if not _has_asset(db, "MD", lay.id):
             jp.prep.append(("PP03", "이 합판 구성의 목형이 없어요"))
         if any(_uses_foil(db, ln.item_id) for ln in valid) and not _has_asset(db, "MT", lay.id):
@@ -2221,10 +2214,8 @@ COMPONENT_STOCK_CHECKS: list[Callable[[Session, SalesOrder, SalesOrderLine], Dec
 LINE_HOLD_HOOKS: list[Callable[[Session, list[SalesOrderLine], bool], None]] = []
 # 생산이 등록: 디자인 변경 시 소부를 이미 시작한 Job의 수주 라인 id (그 라인만 보류, v1.4 3.6)
 PLATE_STARTED_CHECKS: list[Callable[[Session, list[SalesOrderLine]], set[int]]] = []
-# 생산이 등록: 소부 전 디자인 변경 → Job 디자인 버전 교체·판배열(PP02) 재작업. (db, lines, 사유)
+# 생산이 등록: 소부 전 디자인 변경 → Job 디자인 버전 교체, 재컨펌 전까지 가편성. (db, lines, 사유)
 DESIGN_SWAP_HOOKS: list[Callable[[Session, list[SalesOrderLine], str], None]] = []
-# M3가 등록: 같은 합판 구성·디자인 버전으로 판배열(PP02)을 끝낸 Job이 있으면 그 Job 번호 (재주문)
-PREP_REUSE_CHECKS: list[Callable[[Session, Layout, list[SalesOrderLine]], str | None]] = []
 # M3(Job·MRP)가 여기에 등록해 생산 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥, 3.2).
 # final = 이번에 수주의 남은 생산 라인이 모두 확정됨 (선발주 맞춰 보기를 끝낼 때)
 ORDER_RELEASED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck, bool], object]] = []

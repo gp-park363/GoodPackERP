@@ -97,7 +97,7 @@ LAYOUT_PREP_LEAD_DAYS = define(
     "plan.layout_prep_lead_days",
     int,
     1,
-    "판배열(PP02) 리드타임(일): 디자인 컨펌 기한 = 인쇄 시작 − 소부 리드타임 − 이 일수",
+    "출력 리드타임(일): 디자인 컨펌 기한 = 인쇄 시작 − 소부 리드타임 − 이 일수",
     "v1.4 3.6 (가정값)",
 )
 PLATE_OS_LEAD_DAYS = define(

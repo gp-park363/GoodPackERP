@@ -2,14 +2,17 @@
 
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core import files
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.core.files import FileObject
 from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as svc
@@ -219,6 +222,7 @@ def _detail(
             and lay.locked_at is None
             and auth.can(perm.LAYOUT_EDIT),
             "can_edit": auth.can(perm.LAYOUT_EDIT),
+            "layout_file": db.get(FileObject, lay.file_id) if lay.file_id else None,
             "sheet": db.get(Item, lay.sheet_item_id) if lay.sheet_item_id else None,
             "liner": db.get(Item, lay.liner_item_id) if lay.liner_item_id else None,
             "request_": db.get(DesignRequest, lay.request_id) if lay.request_id else None,
@@ -346,6 +350,39 @@ def resolve_change(
         )  # fmt: skip
     sheet_change.resolve(db, ch, str(data.get("resolution") or ""), costs)
     return flash_redirect(f"/masterdata/layouts/{layout_id}", "sheet_change_done")
+
+
+@router.post("/{layout_id}/file")
+def layout_file(
+    layout_id: int,
+    db: DB,
+    file: UploadFile | None = File(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """판배열 파일 등록 (목형실, 12/17). 생산·외주처 포털은 받아 쓰기만."""
+    require_perm(auth, perm.LAYOUT_EDIT)
+    lay = _layout(db, layout_id)
+    if file is None or not file.filename:
+        raise BusinessError("파일을 골라 주세요.")
+    obj = files.store(db, file.file, file.filename, "imposition", file.content_type)
+    svc.attach_layout_file(db, lay, obj.id)
+    return flash_redirect(f"/masterdata/layouts/{layout_id}#layout-file", "saved")
+
+
+@router.get("/{layout_id}/file")
+def layout_file_download(
+    layout_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    lay = _layout(db, layout_id)
+    if lay.file_id is None:
+        raise NotFoundError("판배열 파일이 없어요.")
+    obj, fh = files.open_for_download(db, lay.file_id, purpose=f"판배열 {lay.code}")
+    return StreamingResponse(
+        fh,
+        media_type=obj.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(obj.original_name)}"},
+    )
 
 
 @router.post("/{layout_id}/{action}")

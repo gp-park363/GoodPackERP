@@ -1,4 +1,4 @@
-"""M4 데모 데이터: 인쇄기 2대, 작업지시, 판배열 완료 → 내일 주간 인쇄 작업계획·확정 → 소부 목록.
+"""M4 데모 데이터: 인쇄기 2대, 작업지시 → 내일 주간 인쇄 작업계획·확정 → 소부 목록.
 
 M3 데모 다음에 넣는다. 데모 수주 Job에 인쇄 계획이 있으면 인쇄기·작업지시만 맞추고 끝낸다.
 데모 수주의 Job만 편성한다 (직접 넣은 Job은 건드리지 않는다, 12/16).
@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.domain.masterdata.models import Equipment
 from app.domain.production import planning
-from app.domain.production import service as prod
 from app.domain.production.models import Job, WorkOrder, WorkPlan
 from app.domain.sales.demo import DEMO_PO
 from app.domain.sales.models import SalesOrder
@@ -65,12 +64,8 @@ def seed_planning_demo(db: Session) -> list[str]:
         .limit(1)
     ):
         return log
-    if planning.design_gate(job):  # 디자인 컨펌 전 Job은 판배열 못 함
+    if planning.design_gate(job):  # 디자인 컨펌 전 Job은 확정 못 함
         return log
-    for t in job.prep_tasks:
-        if t.task_code == "PP02" and t.status not in ("done", "skipped"):
-            prod.set_prep_status(db, t, "done", "데모: 판배열 완료")
-            log.append(f"판배열 완료 {t.code}")
     printing = planning.wo_of(job, planning.PRINT)
     p01 = db.scalar(select(Equipment).where(Equipment.code == "P01"))
     if printing is None or p01 is None:

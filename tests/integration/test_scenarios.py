@@ -86,7 +86,7 @@ def test_s01_corrugated_plain_single(db: Session) -> None:
     o = b.order(w, [(box, 1000, 900)], layout_of={box.id: lay})  # 무지: 디자인 없이 확정
     (job,) = b.jobs_of(w, o)
 
-    # 인쇄 구간 없음: 소부·인쇄 작업지시도, 판배열(PP02)도 없다
+    # 인쇄 구간 없음: 소부·인쇄 작업지시가 없다
     assert "OP00" not in _codes(job) and "OP01" not in _codes(job)
     assert _codes(job)[0] == "OP05"
     assert "PP02" not in {t.task_code for t in job.prep_tasks}
@@ -300,7 +300,7 @@ def test_s02_flexo_reorder_reuses_resin_plate(db: Session) -> None:
     (j2,) = b.jobs_of(w, o2)
     prep2 = {t.task_code for t in j2.prep_tasks}
     assert "PP05" not in prep2 and "PP03" not in prep2  # 수지판·목형 재사용
-    assert "PP02" not in prep2  # 같은 합판 구성·디자인 → 판배열 재사용
+    assert "PP02" not in prep2  # 판배열은 합판 구성 그대로 (12/17)
     finish_job(db, j2)
     sheets2 = mes.result_of(db, planning.wo_of(j2, planning.PRINT)).input_qty  # type: ignore[union-attr, arg-type]
     assert mp.use_count == sheets1 + sheets2  # 누적
@@ -517,17 +517,15 @@ def test_s08_separately_made_insert(db: Session) -> None:
 def test_s10_reorder_same_layout_and_design(db: Session) -> None:
     w = b.world(db)
     _, j1 = _offset_job(w, "10-재주문 박스")
-    finish_job(db, j1)  # PP02 완료
+    finish_job(db, j1)
     box = j1.items[0].item
     first_design = j1.items[0].design_id
     o2 = b.order(w, [(box, 3000, 120)], layout_of={box.id: j1.layout})
     line = o2.lines[0]
     assert line.design_id == first_design  # 기존 컨펌 디자인 자동 선택, 재컨펌 없음
     (j2,) = b.jobs_of(w, o2)
-    assert "PP02" not in {t.task_code for t in j2.prep_tasks}  # 판배열 생략
+    assert "PP02" not in {t.task_code for t in j2.prep_tasks}  # 판배열 = 합판 구성 (12/17)
     assert planning.wo_of(j2, planning.PLATE) is not None  # OP00 소부는 다시
-    chk = sales.check_order(db, o2, o2.lines)
-    assert any("판배열 재사용" in n for jp in chk.jobs for n in jp.notes)
 
 
 # ---- 10-2. 라인별 생산 확정 (변경 검토 3.1·3.2): 합판 구성이 늦은 라인은 나중에 내려간다
@@ -578,9 +576,7 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     assert plate.is_outsourced
     os = mes.os_of(db, plate)
     assert os is not None and os.required_date == job.due_date  # 편성 전: 납기 기준
-    with pytest.raises(BusinessError, match="판배열"):  # 외주 소부 관문: 판배열 완료 (v1.4 3.9)
-        mes.send_os(db, os)
-    printing = _plan_ready(db, job)
+    printing = _plan_ready(db, job)  # 외주 소부 관문은 디자인 컨펌만 (판배열 = 합판 구성)
     mes.send_os(db, os)
     them = mes.Actor(user_id=None, partner_id=os.partner_id, method="portal")
     mes.os_reply(db, os, them, "accept", start=clock.today(), finish=clock.today())
@@ -634,24 +630,20 @@ def test_s21_design_change_before_plate(db: Session) -> None:
     _put(db, printing, p02.id, clock.today() + timedelta(days=3))
     first_design = o.lines[0].design_id
 
-    # 소부 전 변경 (v1.4 3.6 7.8): Job 보류·편성 해제 없이 새 버전으로 바꾸고 판배열만 다시
+    # 소부 전 변경 (v1.4 3.6 7.8): Job 보류·편성 해제 없이 새 버전으로 바꾸고 재컨펌 대기
     _new_version(db, job.items[0].item)
     assert job.status != "hold" and not o.lines[0].on_hold
     assert o.lines[0].design_id != first_design  # 새 버전으로 교체
     assert job.items[0].design_id == o.lines[0].design_id
     plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
     assert plan is not None and plan.status == "planned"  # 가편성으로 남는다
-    pp02 = next(t for t in job.prep_tasks if t.task_code == "PP02")
-    assert pp02.status == "open"  # 판배열 재작업
-    with pytest.raises(BusinessError, match="디자인 컨펌 대기"):
-        prod.set_prep_status(db, pp02, "done", "시나리오")  # 판배열은 컨펌 뒤
+    assert "PP02" not in {t.task_code for t in job.prep_tasks}  # 판배열은 합판 구성 그대로
     _put(db, printing, p02.id, clock.today() + timedelta(days=1))  # 작성은 된다
     n, skipped = planning.confirm(db)
     assert n == 0 and any("디자인 컨펌 대기" in s for s in skipped)
 
     _reconfirm(db, job.items[0].item)
     assert planning.design_gate(job) is None
-    _plan_ready(db, job)  # 판배열 재작업 완료
     n, _ = planning.confirm(db)
     assert n == 1
 
@@ -676,7 +668,6 @@ def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
     _new_version(db, job.items[0].item)
     assert plate.status == "waiting" and "판 폐기" in (plate.note or "")
     _reconfirm(db, job.items[0].item)
-    _plan_ready(db, job)  # 판배열 재작업 완료
     _put(db, printing, p02.id, day)
     plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
     assert plan is not None
@@ -829,9 +820,6 @@ def test_s16_supplier_to_outsourced_printer(db: Session) -> None:
     # 외주 인쇄 실적 → 인쇄소 보관 원단에서 차감 (사내 재고는 그대로) → 코팅 외주로 직송
     p_wo = next(wo for wo in job.work_orders if wo.process_code == "OP01")
     c_wo = next(wo for wo in job.work_orders if wo.process_code == "OP02")
-    for t in job.prep_tasks:  # 외주 인쇄 발주 관문: 판배열 완료 (11.4)
-        if t.status not in ("done", "skipped"):
-            prod.set_prep_status(db, t, "done", "시나리오")
     for wo in (p_wo, c_wo):
         os = mes.os_of(db, wo)
         assert os is not None

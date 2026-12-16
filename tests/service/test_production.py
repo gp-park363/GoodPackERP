@@ -56,7 +56,7 @@ def test_confirm_creates_job_mrp_and_po(m3: Session) -> None:
     assert {ji.item.code for ji in job.items} == {"F001050002300", "I001050005100"}
     assert [r.process_code for r in job.routing][:2] == ["OP00", "OP01"]
     assert all(not r.process.after_split for r in job.routing)
-    assert "PP02" in {t.task_code for t in job.prep_tasks}
+    assert "PP02" not in {t.task_code for t in job.prep_tasks}  # 판배열 = 합판 구성
     reqs = mat.requirements(m3, job_id=job.id)
     sheets = [r for r in reqs if r.kind == "sheet"]  # 칼라합지: 원지 + 원단
     assert len(sheets) == 2

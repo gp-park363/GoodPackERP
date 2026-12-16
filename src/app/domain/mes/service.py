@@ -36,7 +36,7 @@ from app.domain.material.models import Delivery, StockLot
 from app.domain.mes import rules
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
 from app.domain.production import planning
-from app.domain.production.models import Job, JobItem, PrepTask, WorkOrder, WorkPlan
+from app.domain.production.models import Job, JobItem, WorkOrder, WorkPlan
 from app.domain.sales.models import SalesOrderLine
 
 ZERO = Decimal(0)
@@ -107,24 +107,13 @@ OS_FILE_STATUSES = ("sent", "accepted", "adjust")  # 작업 중인 외주 발주
 
 
 def work_files(db: Session, os: OutsourceOrder) -> list[WorkFile]:
-    """외주처에 전달하는 작업 파일 (G5): Job의 판배열 파일(재사용이면 같은 합판 구성의 최근
-    것)과 품목별 디자인 확정 파일. 작업지시서는 포털 화면으로 본다."""
+    """외주처에 전달하는 작업 파일 (G5): 합판 구성의 판배열 파일(목형실이 올림, 12/17)과
+    품목별 디자인 확정 파일. 작업지시서는 포털 화면으로 본다."""
     wo = os_wo(db, os)
     job = job_of(db, wo)
     out: list[WorkFile] = []
-    task = db.scalar(
-        select(PrepTask)
-        .join(Job, PrepTask.job_id == Job.id)
-        .where(
-            PrepTask.task_code == "PP02",
-            PrepTask.file_id.is_not(None),
-            (PrepTask.job_id == job.id) | (Job.layout_id == job.layout_id),
-        )
-        .order_by((PrepTask.job_id == job.id).desc(), PrepTask.id.desc())
-        .limit(1)
-    )
-    if task is not None and task.file_id is not None:
-        obj = db.get(FileObject, task.file_id)
+    if job.layout.file_id is not None:
+        obj = db.get(FileObject, job.layout.file_id)
         if obj is not None:
             out.append(WorkFile("판배열", obj.id, obj.original_name))
     for ji in job.items:
@@ -846,15 +835,12 @@ def send_os(db: Session, os: OutsourceOrder) -> None:
         raise BusinessError("작성 상태 외주 발주만 보낼 수 있어요.")
     wo = os_wo(db, os)
     if wo.process_code in (planning.PLATE, planning.PRINT):
-        # 외주 소부·인쇄 발주 관문: 디자인 컨펌 + 판배열 완료 (파일은 포털로, v1.4 3.9)
+        # 외주 소부·인쇄 발주 관문: 디자인 컨펌 (판배열은 확정된 합판 구성 그대로, v1.4 3.9)
         job = db.get(Job, wo.job_id)
         assert job is not None
         gate = planning.design_gate(job)
-        pp02 = next((t for t in job.prep_tasks if t.task_code == "PP02"), None)
         if gate:
             raise BusinessError(f"외주 발주를 보낼 수 없어요: {gate}")
-        if pp02 is not None and pp02.status not in ("done", "skipped"):
-            raise BusinessError("외주 발주를 보낼 수 없어요: 판배열(PP02) 미완료")
     os.status, os.sent_at = "sent", clock.now()
     notify.notify(
         db,

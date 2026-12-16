@@ -28,7 +28,6 @@ from app.domain.production.models import (
     SHIFTS,
     Job,
     JobItem,
-    PrepTask,
     WorkOrder,
     WorkPlan,
 )
@@ -88,7 +87,7 @@ def _job(db: Session, wo: WorkOrder) -> Job:
 
 
 def design_pending(job: Job) -> list[str]:
-    """디자인 컨펌 전 품목 코드 (조건부 확정 수주, v1.4 3.6). 관문: 판배열·소부·외주 인쇄 발주."""
+    """디자인 컨펌 전 품목 코드 (조건부 확정 수주, v1.4 3.6). 관문: 소부·편성 확정·외주 발주."""
     return [
         ji.item.code
         for ji in job.items
@@ -117,8 +116,6 @@ def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
         gate = design_gate(job)
         if gate:
             out.append(gate)
-        if prep_open("PP02"):
-            out.append("판배열(PP02) 미완료")
         printing = wo_of(job, PRINT)
         plan = _plan(db, printing) if printing else None
         if plan is None or plan.status == "planned":
@@ -236,18 +233,15 @@ def est_minutes(db: Session, wo: WorkOrder, eq: Equipment | None) -> int | None:
 
 
 def blocked_reason(job: Job, *, tentative: bool = False) -> str | None:
-    """인쇄 편성·확정 불가 (11.2): Job 보류, 디자인 컨펌 대기, 판배열 미완료.
-    tentative=True(작성)면 디자인 미확정 Job도 계획할 수 있다 (판배열은 컨펌 뒤라 미완료여도).
-    확정(confirm)은 디자인 컨펌과 판배열이 끝나야 한다 (v1.4 3.9)."""
+    """인쇄 편성·확정 불가 (11.2): Job 보류, 디자인 컨펌 대기.
+    tentative=True(작성)면 디자인 미확정 Job도 계획할 수 있고, 확정(confirm)은 컨펌 뒤 (v1.4 3.9).
+    판배열은 목형실이 확정한 합판 구성을 그대로 쓰므로 생산 쪽 관문이 아니다 (12/17)."""
     why = _job_blocked(job)
     if why:
         return why
     gate = design_gate(job)
     if gate and not tentative:
         return gate
-    pp02 = next((t for t in job.prep_tasks if t.task_code == "PP02"), None)
-    if pp02 is not None and pp02.status not in ("done", "skipped") and not gate:
-        return "판배열(PP02) 미완료"
     return None
 
 
@@ -262,7 +256,7 @@ def _job_blocked(job: Job) -> str | None:
 
 
 def plan_blocked(db: Session, wo: WorkOrder, *, tentative: bool = False) -> str | None:
-    """작업계획 불가 사유. 인쇄는 디자인·판배열까지, 다른 공정은 Job 상태만."""
+    """작업계획 불가 사유. 인쇄는 디자인 컨펌까지, 다른 공정은 Job 상태만."""
     job = _job(db, wo)
     if wo.process_code == PRINT:
         return blocked_reason(job, tentative=tentative)
@@ -824,7 +818,7 @@ def _notify_planners(db: Session, title: str, body: str | None, link: str) -> No
 class DesignDue:
     job: Job
     items: list[str]  # 컨펌 전 품목 코드
-    plan_due: date | None  # 인쇄 시작 − 소부 리드타임 − 판배열 리드타임
+    plan_due: date | None  # 인쇄 시작 − 소부 리드타임 − 출력 리드타임
     deadline: date | None  # = plan_due (조건부 확정의 컨펌 기한은 없앰, 변경 검토 6장 Q4)
 
     @property
@@ -876,7 +870,7 @@ def notify_design_due(db: Session, today: date | None = None) -> int:
             db,
             "order.design_due",
             f"디자인 컨펌 기한 {r.deadline:%m/%d} 지남: {r.job.code}",
-            body=f"컨펌 전 {', '.join(r.items)}. 늦어지면 판배열·소부·인쇄 일정이 밀려요.",
+            body=f"컨펌 전 {', '.join(r.items)}. 늦어지면 출력·소부·인쇄 일정이 밀려요.",
             link=f"/sales/orders/{r.order.id}",
             entity="job",
             entity_id=r.job.id,
@@ -887,26 +881,6 @@ def notify_design_due(db: Session, today: date | None = None) -> int:
 
 
 # ================================================================ 변경 처리 (11.5)
-
-
-def _reopen_layout_prep(db: Session, job: Job, why: str | None) -> None:
-    """디자인 변경 → 판배열·출력 데이터(PP02) 재작업 (23.2 #21). 재사용으로 없었으면 새로."""
-    if not any(ji.item.print_method in ("offset", "flexo") for ji in job.items):
-        return
-    note = f"재작업: {why or '디자인 변경'}"
-    task = next((t for t in job.prep_tasks if t.task_code == "PP02"), None)
-    if task is None:
-        job.prep_tasks.append(
-            PrepTask(
-                code=numbering.next_number(db, "prep_task", job_no=job.code, task_code="PP02"),
-                task_code="PP02",
-                reason=note,
-                status="open",
-            )
-        )
-    elif task.status in ("done", "skipped", "working"):
-        task.status, task.done_at, task.note = "open", None, note
-    db.flush()
 
 
 def plate_started_lines(db: Session, lines: list[SalesOrderLine]) -> set[int]:
@@ -924,7 +898,7 @@ def plate_started_lines(db: Session, lines: list[SalesOrderLine]) -> set[int]:
 
 
 def on_design_swap(db: Session, lines: list[SalesOrderLine], why: str) -> None:
-    """소부 전 디자인 변경: Job 보류 없이 디자인 버전만 바꾸고 판배열(PP02)을 다시 한다.
+    """소부 전 디자인 변경: Job 보류 없이 디자인 버전만 바꾼다 (합판 구성·판배열은 그대로).
     새 버전이 컨펌될 때까지 소부·편성 확정은 관문에서 막힌다."""
     job_ids = set(
         db.scalars(select(JobItem.job_id).where(JobItem.order_line_id.in_([ln.id for ln in lines])))
@@ -935,17 +909,16 @@ def on_design_swap(db: Session, lines: list[SalesOrderLine], why: str) -> None:
             continue
         for ji in job.items:
             ji.design = ji.order_line.design
-        _reopen_layout_prep(db, job, why)
         material.refresh_job_dates(db, job)
         printing = wo_of(job, PRINT)
         plan = _plan(db, printing) if printing else None
         if plan is not None and plan.status in ACTIVE_PLAN:
             if plan.status == "confirmed":
-                plan.status, plan.confirmed_at = "planned", None  # 컨펌·판배열 뒤 다시 확정
+                plan.status, plan.confirmed_at = "planned", None  # 재컨펌 뒤 다시 확정
             _notify_planners(
                 db,
                 f"디자인 변경 {job.code}",
-                f"{why}: 판배열 재작업, 재컨펌 전까지 가편성",
+                f"{why}: 재컨펌 전까지 가편성",
                 "/production/plan",
             )
         audit.record(db, "design_swap", "job", job.id, summary=f"{job.code} {why}")
@@ -973,7 +946,6 @@ def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
                     removed.append(wo.code)
                 if wo.process_code == PLATE and wo.status in ("working", "done"):
                     wo.status, wo.note = "waiting", "판 폐기 (디자인 변경, 재소부 필요)"
-            _reopen_layout_prep(db, job, lines[0].hold_reason)
             if removed:
                 _notify_planners(
                     db,
@@ -983,7 +955,7 @@ def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
                 )
         elif job.status == "hold":
             job.status, job.hold_reason = "preparing", None
-            for ji in job.items:  # 재컨펌된 디자인 버전으로 (재주문 판배열 재사용 판단 기준)
+            for ji in job.items:  # 재컨펌된 디자인 버전으로
                 ji.design_id = ji.order_line.design_id
             material.refresh_job_dates(db, job)
         audit.record(db, "hold" if held else "release", "job", job.id, summary=job.code)

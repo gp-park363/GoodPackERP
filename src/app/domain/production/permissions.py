@@ -9,7 +9,7 @@ JOB_VIEW = define("production.job.view", "Job·작업계획·작업지시 조회
 FLOOR_VIEW = define(
     "production.floor.view", "실적 입력·소부 작업·재공 현황·사내 반입 조회 (생산현장 메뉴)", G
 )
-PREP_EDIT = define("production.prep.edit", "준비 작업 처리 (판배열·목형·판 제작)", G)
+PREP_EDIT = define("production.prep.edit", "준비 작업 처리 (목형·판 제작)", G)
 DIE_ORDER = define("production.die.order", "목형 발주 (디자인 의뢰 합판 구성 기준)", G)
 COST_DECIDE = define(
     "production.cost.decide", "선발주 남는 수량·무산 목형비 처리 결정 (영업 팀장급·재무)", G

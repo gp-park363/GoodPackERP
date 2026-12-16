@@ -67,7 +67,7 @@ def test_m3_screens_open(m3: TestClient, db: Session) -> None:
     jobs = ok(m3, "/production/jobs")
     assert job.code in jobs and "자재 확약 대기" in jobs
     detail = ok(m3, f"/production/jobs/{job.id}")
-    assert "PP02" in detail and "자재 소요" in detail and "시트 자재" in detail
+    assert "판배열" in detail and "자재 소요" in detail and "시트 자재" in detail
     assert po.code in ok(m3, "/purchase/orders?view=open")
     page = ok(m3, f"/purchase/orders/{po.id}")
     assert "회신 대리 입력" in page and job.code in page

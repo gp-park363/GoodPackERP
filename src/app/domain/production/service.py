@@ -15,7 +15,7 @@ from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Layout, RoutingLine
+from app.domain.masterdata.models import RoutingLine
 from app.domain.material import preorder
 from app.domain.material import service as material
 from app.domain.mes import service as mes
@@ -133,50 +133,12 @@ def _notify_buyers(db: Session, order: SalesOrder, msgs: list[str]) -> None:
         )
 
 
-def layout_reused(db: Session, lay: Layout, lines: list[SalesOrderLine]) -> str | None:
-    """재주문 (23.2 #10): 같은 합판 구성에 같은 디자인 버전으로 판배열을 끝낸 Job이 있나."""
-    want = {ln.item_id: ln.design_id for ln in lines}
-    if not want or None in want.values():
-        return None
-    for job in db.scalars(
-        select(Job)
-        .where(
-            Job.layout_id == lay.id,
-            Job.status != "cancelled",
-            Job.order_id != lines[0].order_id,
-        )
-        .order_by(Job.id.desc())
-    ).unique():
-        pp02 = next((t for t in job.prep_tasks if t.task_code == "PP02"), None)
-        if pp02 is None or pp02.status != "done":
-            continue
-        have = {ji.item_id: ji.design_id for ji in job.items if ji.item_id in want}
-        if have == want:
-            return job.code
-    return None
-
-
-FILE_TASKS = ("PP02",)  # 작업 파일을 붙이는 준비 작업: 판배열
-
-
-def attach_prep_file(db: Session, task: PrepTask, file_id: int) -> None:
-    """판배열 파일 등록 (새로 올리면 바꾼다). 외주처는 포털 작업 파일로 받는다 (G5)."""
-    if task.task_code not in FILE_TASKS:
-        raise BusinessError("파일을 붙일 수 있는 준비 작업이 아니에요 (판배열만).")
-    task.file_id = file_id
-    audit.record(db, "attach_file", "prep_task", task.id, summary=f"{task.code} 파일 등록")
-
-
 def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None = None) -> None:
     if status not in ("open", "working", "done", "skipped"):
         raise BusinessError("알 수 없는 상태예요.")
     if status == "skipped" and not note:
-        raise BusinessError("생략 사유를 넣어 주세요 (예: 기존 판배열 재사용).")
+        raise BusinessError("생략 사유를 넣어 주세요 (예: 기존 목형 재사용).")
     job = db.get(Job, task.job_id) if task.job_id else None
-    if task.task_code == "PP02" and status in ("working", "done") and job is not None:
-        gate = planning.design_gate(job)  # 판배열은 디자인 컨펌 뒤 (v1.4 3.9)
-        if gate:
-            raise BusinessError(f"판배열을 할 수 없어요: {gate}")
     if task.task_code == RESIN and status in ("working", "done") and task.status == "open":
         _order_resin_plate(db, task, job)
     if status == "done" and task.task_code == die.DIE and task.layout_id and not task.asset_id:
@@ -325,8 +287,6 @@ def on_plate_type(
 
 if material.component_stock not in sales.COMPONENT_STOCK_CHECKS:
     sales.COMPONENT_STOCK_CHECKS.append(material.component_stock)
-if layout_reused not in sales.PREP_REUSE_CHECKS:
-    sales.PREP_REUSE_CHECKS.append(layout_reused)
 if create_jobs not in sales.ORDER_RELEASED_HOOKS:
     sales.ORDER_RELEASED_HOOKS.append(create_jobs)
 if job_flags not in sales.ORDER_FLAG_CHECKS:

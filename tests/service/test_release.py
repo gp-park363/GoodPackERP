@@ -1,7 +1,7 @@
 """수주·생산 확정 흐름 (변경 검토 3.1~3.3): 1차 확정 → 납기 최종 확정 → 생산 확정 스케줄잡.
 
 데모: 등록 상태 수주 (박스 + 같은 판 속지). 박스 디자인은 컨펌, 속지 디자인은 시안 발송 상태.
-디자인 관문(판배열·소부·편성 확정은 컨펌 뒤, v1.4 3.9)은 생산 확정 뒤 디자인이 바뀐 경우에 남는다.
+디자인 관문(소부·편성 확정은 컨펌 뒤, v1.4 3.9)은 생산 확정 뒤 디자인이 바뀐 경우에 남는다.
 """
 
 import json
@@ -187,13 +187,10 @@ def test_scheduled_slots(demo: Session) -> None:
 
 
 def test_design_gates_after_release_change(demo: Session) -> None:
-    """생산 확정 뒤 디자인 새 버전: Job 디자인 교체, 판배열·소부·편성 확정은 다시 컨펌 뒤."""
+    """생산 확정 뒤 디자인 새 버전: Job 디자인 교체, 소부·편성 확정은 다시 컨펌 뒤."""
     _, job = _released(demo)
     sales.new_design_version(demo, _design(demo, f"{INSERT}-D01-00"), "문구 수정")
     assert planning.design_pending(job) == [INSERT]
-    pp02 = next(t for t in job.prep_tasks if t.task_code == "PP02")
-    with pytest.raises(BusinessError, match="디자인 컨펌 대기"):
-        prod.set_prep_status(demo, pp02, "done", "판배열")
     plate = planning.wo_of(job, planning.PLATE)
     printing = planning.wo_of(job, planning.PRINT)
     assert plate is not None and printing is not None
@@ -207,12 +204,11 @@ def test_design_gates_after_release_change(demo: Session) -> None:
     sales.send_proof(demo, new)
     sales.reply_proof(demo, new, "confirmed", replied_by="김담당")
     assert planning.design_gate(job) is None
-    prod.set_prep_status(demo, pp02, "done", "판배열")
     assert not any("디자인" in u for u in planning.start_conditions(demo, plate))
 
 
 def test_design_due_alert_after_release_change(demo: Session) -> None:
-    """컨펌 기한 = 인쇄 시작 − 소부 리드타임 − 판배열 리드타임 (조건부 확정 기한은 없앰)."""
+    """컨펌 기한 = 인쇄 시작 − 소부 리드타임 − 출력 리드타임 (조건부 확정 기한은 없앰)."""
     planner = create_user(demo, "plan-t", "생산관리", "test-password-1", roles=("planning",))
     o, job = _released(demo)
     sales.new_design_version(demo, _design(demo, f"{INSERT}-D01-00"), "문구 수정")

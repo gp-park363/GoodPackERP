@@ -625,6 +625,8 @@ class Layout(IdMixin, AuditMixin, VersionMixin, Base):
     code_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 목형 발주
     locked_reason: Mapped[str | None] = mapped_column(Text)
+    # 판배열 파일 (12/17): 목형실이 합판 구성과 함께 올린다. 생산·외주처는 받아 쓰기만 (G5)
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
     # 목형실 수정 → 영업 확인 (12/15): 처음 고치기 전 값(origin), 확정 때 바뀐 내용(changes)
     origin: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     changes: Mapped[list[str] | None] = mapped_column(JSONB)

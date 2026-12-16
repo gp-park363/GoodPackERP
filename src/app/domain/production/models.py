@@ -159,7 +159,7 @@ class PrepTask(IdMixin, AuditMixin, Base):
     billed_on: Mapped[date | None] = mapped_column(Date, index=True)
     billed_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
     billed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
-    # 작업 파일 (판배열 PP02 = 판배열 파일): 외주처 포털에 작업 파일로 전달 (G5)
+    # 예전 판배열(PP02) 파일 이력. 12/17부터 판배열 파일은 합판 구성(layout.file_id)에
     file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
     reason: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="open")

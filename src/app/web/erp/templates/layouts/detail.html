@@ -105,6 +105,19 @@
   <p class="text-sub mt-16">목형실은 조·칼사이즈·시트 크기만 고쳐요. 품목 구성은 영업이 견적 ② 제품·합판에서 정해요. 칼사이즈를 고치면 품목 사양 차수가 오르고 목형 확정이 풀려요.</p>
 </section>
 
+<section class="card" id="layout-file">
+  <h2 class="card-title">판배열 파일</h2>
+  <p class="text-sub">판배열은 이 합판 구성 그대로예요. 목형실이 파일을 올리면 생산(Job)과 외주처 포털(작업 파일)에서 내려받아 써요.</p>
+  <div class="row gap-8 mt-16">
+    {% if lay.file_id %}<a href="/masterdata/layouts/{{ lay.id }}/file">{{ layout_file.original_name if layout_file else "판배열 파일" }}</a>{% else %}<span class="text-sub">아직 없어요</span>{% endif %}
+  </div>
+  {% if can_edit and lay.status != "stopped" %}
+  <form class="row gap-8 mt-8" method="post" action="/masterdata/layouts/{{ lay.id }}/file" enctype="multipart/form-data">
+    <input class="input" type="file" name="file" aria-label="판배열 파일" required>
+    <button class="btn btn-secondary btn-s" type="submit">{{ "파일 바꾸기" if lay.file_id else "판배열 파일 올리기" }}</button>
+  </form>{% endif %}
+</section>
+
 {% if purchases or changes or (can_edit and lay.status == "draft" and change_orders) %}
 <section class="card" id="purchases">
   <div class="between">

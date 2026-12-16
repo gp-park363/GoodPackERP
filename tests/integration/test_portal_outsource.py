@@ -24,7 +24,7 @@ from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot
-from app.domain.production.models import Job, PrepTask
+from app.domain.production.models import Job
 from app.domain.sales.models import SalesOrder
 from app.domain.shipping.models import Shipment
 from app.web.erp.main import app as erp_app
@@ -117,26 +117,33 @@ def test_portal_sabari_split_and_direct_delivery(
 def _work_file(
     c: TestClient, erp: TestClient, db: Session, user: AppUser, os: OutsourceOrder, job: Job
 ) -> int:
-    """판배열 파일을 ERP에 올리면 외주처 포털 작업 파일로 받고, 다운로드 기록이 남는다 (G5)."""
-    pp02 = db.scalar(select(PrepTask).where(PrepTask.job_id == job.id,
-                                            PrepTask.task_code == "PP02"))  # fmt: skip
-    assert pp02 is not None
+    """목형실이 합판 구성에 판배열 파일을 올리면 외주처 포털 작업 파일로 받고,
+    다운로드 기록이 남는다 (G5, 12/17). 생산 Job 화면은 내려받기만."""
     erp.headers["X-CSRF-Token"] = csrf_of(erp.get("/").text)
     r = erp.post(
-        f"/production/jobs/{job.id}/prep/{pp02.id}/file",
+        f"/masterdata/layouts/{job.layout_id}/file",
         files={"file": ("판배열.pdf", b"%PDF-1.4 test", "application/pdf")},
         follow_redirects=False,
     )
-    assert r.status_code == 303 and pp02.file_id
-    assert "판배열 파일" in erp.get(f"/production/jobs/{job.id}").text
+    db.refresh(job.layout)
+    file_id = job.layout.file_id
+    assert r.status_code == 303 and file_id
+    assert "판배열.pdf" in erp.get(f"/masterdata/layouts/{job.layout_id}").text
+    assert "/layout-file" in erp.get(f"/production/jobs/{job.id}").text
+    assert erp.get(f"/production/jobs/{job.id}/layout-file").content.startswith(b"%PDF")
     page = c.get(f"/os/{os.id}").text
     assert "작업 파일" in page and "판배열.pdf" in page
-    r = c.get(f"/os/{os.id}/files/{pp02.file_id}")
+    r = c.get(f"/os/{os.id}/files/{file_id}")
     assert r.status_code == 200 and r.content.startswith(b"%PDF")
-    log = db.scalar(select(FileDownloadLog).where(FileDownloadLog.file_id == pp02.file_id))
+    log = db.scalar(
+        select(FileDownloadLog)
+        .where(FileDownloadLog.file_id == file_id)
+        .order_by(FileDownloadLog.id.desc())
+        .limit(1)
+    )
     assert log is not None and log.partner_id == user.partner_id
-    assert c.get(f"/os/{os.id}/files/{pp02.file_id + 1000}").status_code == 404
-    return pp02.file_id
+    assert c.get(f"/os/{os.id}/files/{file_id + 1000}").status_code == 404
+    return file_id
 
 
 def _portal_flow(

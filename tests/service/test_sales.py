@@ -98,7 +98,7 @@ def test_unconfirmed_design_blocks_order(demo: Session) -> None:
     assert [it.plan.up for it in job.items] == [2, 4]
     assert job.input_sheets == job.items[0].plan.required_sheets + 1  # 여분 1매
     prep = [code for code, _ in job.prep]
-    assert "PP02" in prep  # 인쇄 품목 → 판배열
+    assert "PP02" not in prep  # 판배열은 목형실 확정 합판 구성 그대로 (12/17)
     assert "PP03" not in prep  # 목형 MD000012 보유
     assert "PP04" in prep  # 은박(OP03 SILVER) + 박판 없음
     assert md.open_order_usage(demo, o.lines[0].item_id) == [o.code]

@@ -17,7 +17,6 @@ from app.domain.masterdata.models import Equipment, Process
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder
 from app.domain.production import planning
-from app.domain.production import service as prod
 from app.domain.production.demo import seed_production_demo
 from app.domain.production.models import Job, JobRouting, WorkPlan
 from app.domain.production.plan_demo import seed_planning_demo
@@ -71,7 +70,7 @@ def test_demo_plan_confirmed_and_plate_list(m4: Session) -> None:
     assert rows[0].print_start == planning.shift_start(m4, "OP01", plan.plan_date, "day")
     assert rows[0].print_start.strftime("%H:%M") == "09:00"
     assert rows[0].material == "waiting"  # 공급사 회신 전
-    # 착수 조건: 소부는 판배열 완료 + 확정 → 가능, 인쇄는 소부·자재 미완
+    # 착수 조건: 소부는 확정 → 가능, 인쇄는 소부·자재 미완
     plate = planning.wo_of(job, "OP00")
     printing = planning.wo_of(job, "OP01")
     assert plate and printing
@@ -125,19 +124,20 @@ def test_reorder_moves_plate_list(m4: Session) -> None:
 
 
 def test_blocked_job_cannot_be_planned(m4: Session) -> None:
+    """판배열은 목형실이 확정한 합판 구성 그대로 (12/17): 생산 PP02 없고 관문도 아니다."""
     job = _job(m4)
+    assert "PP02" not in {t.task_code for t in job.prep_tasks}
+    assert job.layout.status == "confirmed"
     printing = planning.wo_of(job, "OP01")
     assert printing is not None
-    pp02 = next(t for t in job.prep_tasks if t.task_code == "PP02")
-    prod.set_prep_status(m4, pp02, "open")
-    with pytest.raises(BusinessError, match="판배열"):
+    job.status, job.hold_reason = "hold", "고객 요청"
+    with pytest.raises(BusinessError, match="Job 보류"):
         planning.set_plan(m4, printing, (clock.today(), "night"), _eq(m4, "P01").id)
-    planning.unplan(m4, printing)  # 작성은 된다 → 확정은 안 된다
-    pp02.status = "done"
+    job.status, job.hold_reason = "preparing", None
     planning.set_plan(m4, printing, (clock.today(), "night"))
-    pp02.status = "open"
+    job.status = "hold"
     n, skipped = planning.confirm(m4)
-    assert n == 0 and "판배열" in skipped[0]
+    assert n == 0 and "Job 보류" in skipped[0]
 
 
 def test_plate_flow_and_remake(m4: Session) -> None:
