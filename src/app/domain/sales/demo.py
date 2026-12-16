@@ -1,6 +1,7 @@
 """M2 데모 데이터: 견적 → 디자인 컨펌 → 수주 (통합 시나리오 9: 미컨펌 디자인이면 확정 불가).
 
-기준정보 데모(masterdata.demo)가 먼저 있어야 한다. 견적이 하나라도 있으면 아무것도 하지 않는다.
+기준정보 데모(masterdata.demo)가 먼저 있어야 한다. 데모 고객(00105)의 견적이 있으면 아무것도
+하지 않는다 (직접 넣은 견적·수주가 있어도 더한다, 12/16).
 `uv run goodpackerp seed-demo` 가 기준정보에 이어 이 데이터도 넣는다.
 """
 
@@ -17,6 +18,8 @@ from app.domain.sales import service as svc
 from app.domain.sales.models import Design, Quote
 
 PRE_SPLIT = 8  # 박스 라우팅 OP00~OP06 줄 수 (masterdata.demo)
+DEMO_PO = "PO-DEMO-0001"  # 데모 수주 (생산·출하 데모는 이 고객의 수주만 다룬다)
+DEMO_CUSTOMER = "00105"
 
 
 def _align_insert_routing(db: Session, box: Item, insert: Item) -> bool:
@@ -95,12 +98,12 @@ def seed_product_demo(db: Session) -> list[str]:
 
 
 def seed_sales_demo(db: Session) -> list[str]:
-    if db.scalar(select(Quote.id).limit(1)):
-        return []
     cust = db.scalar(select(Customer).where(Customer.code == "00105"))
+    if cust is None or db.scalar(select(Quote.id).where(Quote.customer_id == cust.id).limit(1)):
+        return []
     box = db.scalar(select(Item).where(Item.code == "F001050002300"))
     lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
-    if not (cust and box and lay):
+    if not (box and lay):
         return []
     log = seed_product_demo(db)
     due = clock.today() + timedelta(days=21)
@@ -117,7 +120,7 @@ def seed_sales_demo(db: Session) -> list[str]:
     # ---- 수주: 견적 1,900개 구간 전환 → 속지 3,800 자동 추가. 속지 미컨펌 → 생산 확정 대기
     order = svc.quote_to_order(db, q, {line.id: tier.id})
     order.due_date = due
-    order.customer_po = "PO-DEMO-0001"
+    order.customer_po = DEMO_PO
     for ln in order.lines:
         ln.due_date = due
     log.append(

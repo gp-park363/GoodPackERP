@@ -1,6 +1,7 @@
 """M6 데모 데이터: 두 번째 수주를 처음부터 끝까지 돌려 출하·정산·원가를 볼 수 있게 한다.
 
-기존 데모 Job(인쇄 계획 보드용)은 건드리지 않는다. 출하가 하나라도 있으면 아무것도 안 한다.
+기존 데모 Job(인쇄 계획 보드용)은 건드리지 않는다. 두 번째 데모 수주(PO-DEMO-0002)가 있으면
+아무것도 안 한다. 데모 수주(PO-DEMO-0001)를 본떠 만든다 (직접 넣은 수주는 안 쓴다, 12/16).
 `finish_job`은 테스트에서도 쓴다: 자재 입고 → 소부·인쇄 → 외주 직송 → 사내 반입 → Split → 포장.
 """
 
@@ -23,11 +24,12 @@ from app.domain.production import service as prod
 from app.domain.production.models import Job, PrintPlan, WorkOrder
 from app.domain.sales import release
 from app.domain.sales import service as sales
+from app.domain.sales.demo import DEMO_PO
 from app.domain.sales.models import SalesOrder
 from app.domain.shipping import service as shipping
-from app.domain.shipping.models import Shipment
 
 ME = mes.Actor(user_id=None)
+DEMO_PO_2 = "PO-DEMO-0002"
 ZERO = Decimal(0)
 
 
@@ -139,10 +141,12 @@ def finish_job(db: Session, job: Job) -> None:
 
 
 def seed_costing_demo(db: Session) -> list[str]:
-    if db.scalar(select(Shipment.id).limit(1)):
+    if db.scalar(select(SalesOrder.id).where(SalesOrder.customer_po == DEMO_PO_2)):
         return []
     first = db.scalar(
-        select(SalesOrder).where(SalesOrder.status == "confirmed").order_by(SalesOrder.id)
+        select(SalesOrder).where(
+            SalesOrder.status == "confirmed", SalesOrder.customer_po == DEMO_PO
+        )
     )
     if first is None:
         return []
@@ -155,7 +159,7 @@ def seed_costing_demo(db: Session) -> list[str]:
         {
             "customer_id": first.customer_id,
             "due_date": clock.today() + timedelta(days=7),
-            "customer_po": "PO-DEMO-0002",
+            "customer_po": DEMO_PO_2,
         },
     )
     sales.add_order_line(

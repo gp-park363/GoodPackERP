@@ -2,6 +2,9 @@
 
 `uv run goodpackerp seed-demo` 로 넣는다. 고객 00105가 이미 있으면 아무것도 하지 않는다.
 판정 회의 뒤 기준이 바뀌면 이 파일의 값만 고친다.
+
+직접 넣은 데이터가 있는 DB에도 더할 수 있다 (12/16): 같은 코드의 자재·창고·판재 설정·사내 공정
+단가는 있는 것을 쓰고, 같은 코드에 다른 협력사가 있으면 데모 협력사는 새 코드로 만든다.
 """
 
 from decimal import Decimal
@@ -29,6 +32,21 @@ from app.domain.masterdata.models import (
 D = Decimal
 
 
+def _inhouse_rate(db: Session, process_code: str, detail_id: int | None) -> bool:
+    """사내 공정 단가가 이미 있으면 데모 단가를 더하지 않는다 (같은 조건 두 줄이면 고르기 모호)."""
+    return bool(
+        db.scalar(
+            select(ProcessRate.id).where(
+                ProcessRate.process_code == process_code,
+                ProcessRate.process_detail_id.is_(None)
+                if detail_id is None
+                else ProcessRate.process_detail_id == detail_id,
+                ProcessRate.partner_id.is_(None),
+            )
+        )
+    )
+
+
 def _detail(db: Session, process_code: str, code: str) -> int:
     pid = db.scalar(
         select(ProcessDetail.id).where(
@@ -49,7 +67,8 @@ def seed_demo(db: Session) -> list[str]:
     numbering.ensure_at_least(db, "customer", 105)
     cust = Customer(code="00105", name="데모 화장품", contact_name="김담당")
     db.add(cust)
-    partners: dict[str, Partner] = {}
+    partners: dict[str, Partner] = {}  # 데모 코드 → 협력사
+    numbering.ensure_at_least(db, "partner", 5)
     for code, name, kind in [
         ("V0001", "A코팅", "outsource"),
         ("V0002", "B실크", "outsource"),
@@ -57,14 +76,24 @@ def seed_demo(db: Session) -> list[str]:
         ("V0004", "한국제지", "supply"),
         ("V0005", "D목형", "both"),
     ]:
-        partners[code] = Partner(code=code, name=name, kind=kind)
+        have = db.scalar(select(Partner).where(Partner.code == code))
+        if have is not None and have.name == name:  # 같은 협력사가 이미 있다
+            partners[code] = have
+            continue
+        real = code if have is None else numbering.next_number(db, "partner")
+        partners[code] = Partner(code=real, name=name, kind=kind)
         db.add(partners[code])
-    numbering.ensure_at_least(db, "partner", 5)
+        if real != code:
+            log.append(f"협력사 {code}가 이미 있어 데모 {name}은(는) {real}")
     db.flush()
-    log.append("고객 00105, 협력사 V0001~V0005")
+    log.append("고객 00105, 협력사 " + ", ".join(f"{p.code} {p.name}" for p in partners.values()))
 
     # ---- 자재 (원지·원단은 규격으로 코드가 정해진다)
     def item(category: str, values: dict[str, Any], code: str | None = None) -> Item:
+        have = db.scalar(select(Item).where(Item.code == code)) if code else None
+        if have is not None:  # 같은 코드의 자재가 이미 있으면 그대로 쓴다
+            log.append(f"{have.code} {have.name} (있는 품목)")
+            return have
         it = svc.create_item(db, category, values, code=code, allow_duplicate=True)
         db.flush()
         log.append(f"{it.code} {it.name}")
@@ -154,6 +183,13 @@ def seed_demo(db: Session) -> list[str]:
         )
     # 판 종류 → 판재 (v1.4 3.10): CTP판 ← RPL0001, PS판 ← RPL0002
     for code, pl in (("CTP", plate), ("PS", ps_plate)):
+        if db.scalar(
+            select(ProcessMaterial.id).where(
+                ProcessMaterial.process_code == "OP00",
+                ProcessMaterial.process_detail_id == _detail(db, "OP00", code),
+            )
+        ):
+            continue  # 판 종류별 판재가 이미 있다
         db.add(
             ProcessMaterial(
                 process_code="OP00",
@@ -218,6 +254,8 @@ def seed_demo(db: Session) -> list[str]:
         ("OP10", "EA", None, 0, 10),
         ("OP08", "EA", None, 0, 5),
     ]:
+        if _inhouse_rate(db, proc, None):
+            continue
         db.add(
             ProcessRate(
                 process_code=proc,
@@ -229,16 +267,17 @@ def seed_demo(db: Session) -> list[str]:
             )
         )
     # PS판 소부 단가 (필름 출력 포함). CTP는 위의 세부 공정 없는 행
-    db.add(
-        ProcessRate(
-            process_code="OP00",
-            process_detail_id=_detail(db, "OP00", "PS"),
-            unit_code="PLATE",
-            base_fee=D(0),
-            unit_price=D(12000),
-            min_charge=D(0),
+    if not _inhouse_rate(db, "OP00", _detail(db, "OP00", "PS")):
+        db.add(
+            ProcessRate(
+                process_code="OP00",
+                process_detail_id=_detail(db, "OP00", "PS"),
+                unit_code="PLATE",
+                base_fee=D(0),
+                unit_price=D(12000),
+                min_charge=D(0),
+            )
         )
-    )
     # 외주 단가: 코팅·후가공 외주처별 (OP03은 실크·은박 외주처가 다르다, 23.2 #22)
     for proc, detail, partner, price, minimum, loss in [
         ("OP02", "MATTE", "V0001", 40, 50000, D("0.01")),
@@ -316,30 +355,37 @@ def seed_demo(db: Session) -> list[str]:
         ("WH03", "금형창고", (("B01", "선반 B1"), ("B02", "선반 B2"))),
         ("WH04", "완제품창고", (("F01", "적치 1열"), ("F02", "적치 2열"), ("S01", "출하장"))),
     ):
-        wh = Warehouse(code=wcode, name=wname, kind="internal")
-        db.add(wh)
-        db.flush()
+        wh = db.scalar(select(Warehouse).where(Warehouse.code == wcode))
+        if wh is None:
+            wh = Warehouse(code=wcode, name=wname, kind="internal")
+            db.add(wh)
+            db.flush()
         for code, name in places:
-            locs[f"{wcode}-{code}"] = Location(warehouse_id=wh.id, code=code, name=name)
-            db.add(locs[f"{wcode}-{code}"])
+            have = db.scalar(
+                select(Location).where(Location.warehouse_id == wh.id, Location.code == code)
+            )
+            locs[f"{wcode}-{code}"] = have or Location(warehouse_id=wh.id, code=code, name=name)
+            if have is None:
+                db.add(locs[f"{wcode}-{code}"])
     db.flush()
     loc = locs["WH02-A01"]
     numbering.ensure_at_least(db, "asset", 12, kind="MD")
-    db.add(
-        Asset(
-            code="MD000012",  # 목형 ID (구분 + 일련 6, 변경 검토 2.8)
-            kind="MD",
-            mgmt_no="A-01-012",  # 관리번호 (목형실, 보관 위치를 옮기면 바뀜)
-            name="칼라합지박스 목형",
-            customer_id=cust.id,
-            owner="customer",
-            layout_id=lay.id,
-            maker_partner_id=partners["V0005"].id,
-            location_id=loc.id,
-            use_count=0,
-            status="active",
+    if db.scalar(select(Asset.id).where(Asset.code == "MD000012")) is None:
+        db.add(
+            Asset(
+                code="MD000012",  # 목형 ID (구분 + 일련 6, 변경 검토 2.8)
+                kind="MD",
+                mgmt_no="A-01-012",  # 관리번호 (목형실, 보관 위치를 옮기면 바뀜)
+                name="칼라합지박스 목형",
+                customer_id=cust.id,
+                owner="customer",
+                layout_id=lay.id,
+                maker_partner_id=partners["V0005"].id,
+                location_id=loc.id,
+                use_count=0,
+                status="active",
+            )
         )
-    )
     log.append("창고 4곳(자재·목형·금형·완제품)과 위치, 목형 MD000012 (목형창고 A01)")
     db.flush()
     return log
