@@ -128,3 +128,28 @@ def test_designer_saves_fee_while_working(
     sales.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1", "fee_billing": "free"})
     db.refresh(d)
     assert d.design_fee == Decimal(150000) and d.fee_billing == "free"
+
+
+def test_order_line_without_design_goes_to_request(
+    client: TestClient,  # noqa: F811
+    db: Session,
+) -> None:
+    """수주 품목 '디자인 없음' → 디자인 의뢰 (12/16): 고객·제품·납기를 채워 연다.
+    의뢰가 진행 중이면 그 의뢰를 보여 준다. 컨펌되면 디자인이 수주 줄에 붙는다 (기존)."""
+    seed_demo(db)
+    seed_sales_demo(db)
+    for d in db.scalars(select(Design)):
+        d.status = "stopped"
+    box = db.scalar(select(Item).where(Item.code == BOX))
+    assert box is not None
+    o = svc.create_order(db, {"customer_id": box.customer_id})
+    ln = svc.add_order_line(db, o, {"item_id": box.id, "qty": Decimal(1000)})
+    assert ln.design_id is None
+    page = ok(client, f"/sales/orders/{o.id}")
+    url = f"/sales/requests/new?order={o.id}&amp;item={box.code}"
+    assert url in page and "디자인 없음 · 의뢰" in page
+    new = ok(client, url.replace("&amp;", "&"))
+    assert box.code in new and o.customer.code in new and f"수주 {o.code}" in new
+    req = rq.create_from_items(db, box.customer_id, [box.id], {})
+    page = ok(client, f"/sales/orders/{o.id}")
+    assert f"/sales/requests/{req.id}" in page and url not in page  # 구성품 줄은 따로

@@ -40,6 +40,13 @@
 {% block tab %}
 {% from "masters/_macros.html" import field_input, errors_notice %}
 {% from "sales/_macros.html" import design_status, line_status %}
+{# 디자인 없는 줄 (12/16): 진행 중 의뢰가 있으면 그 의뢰, 없으면 디자인 의뢰 만들기 #}
+{% macro no_design(ln) -%}
+{% set rq = line_request.get(ln.id) %}
+{% if rq %}<a class="chip chip-orange" href="/sales/requests/{{ rq.id }}" data-ui-panel>의뢰 {{ rules.REQUEST_STATUS[rq.status] }} · {{ rq.code }}</a>
+{% elif can_request %}<a class="chip chip-red" href="/sales/requests/new?order={{ o.id }}&amp;item={{ ln.item.code }}">디자인 없음 · 의뢰</a>
+{% else %}<span class="chip chip-red">디자인 없음</span>{% endif %}
+{%- endmacro %}
 {# 견적품 코드 (12/15, 3.9 R4): 1차 확정 때 정식 코드가 붙고 품목이 확정된다 #}
 {% macro quote_codes(inside=false) %}
 {% if not inside %}<section class="card">{% endif %}
@@ -97,7 +104,7 @@
         <td>
         {% if step == 2 %}
           {% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}" data-no-panel>{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}
-          {% else %}<a class="chip chip-red" href="/sales/designs/new?item={{ ln.item.code }}">디자인 없음 · 만들기</a>{% endif %}
+          {% else %}{{ no_design(ln) }}{% endif %}
         {% elif step == 3 %}
           {% if ln.layout %}<a class="text-code" href="/masterdata/layouts/{{ ln.layout.id }}" data-no-panel>{{ ln.layout.code }}</a>
             {% if ln.layout.code_pending %}<span class="chip chip-orange">목형실 확인 전 (임시 코드)</span>{% elif ln.layout.status != "confirmed" %}<span class="chip chip-orange">목형실 확정 전</span>{% endif %}
@@ -152,7 +159,7 @@
         {% if can_price %}<td class="num">{{ ln.unit_price | round(0) | int | num if ln.demand_kind == "order" else "" }}</td><td class="num">{{ ln.amount | num if ln.demand_kind == "order" else "" }}</td>{% endif %}
         <td class="nowrap">{{ ln.due_date or "" }}</td>
         <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
-        <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") %}<a class="chip chip-red" href="/sales/designs/new?item={{ ln.item.code }}">디자인 없음</a>{% endif %}</td>
+        <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") %}{{ no_design(ln) }}{% endif %}</td>
         <td>{{ line_status(ln.status, rules) }}</td>
         <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>
           {% set bs = buy[ln.id] %}{% if bs.lines %}<br><span class="text-sub">발주 {{ bs.ordered | num }} · 입고 {{ bs.received | num }}{{ ln.item.base_unit }}</span>

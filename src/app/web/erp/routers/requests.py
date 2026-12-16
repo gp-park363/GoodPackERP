@@ -21,7 +21,7 @@ from app.domain.production import rules as prod_rules
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as svc
 from app.domain.sales import rules
-from app.domain.sales.models import DesignRequest, Quote
+from app.domain.sales.models import DesignRequest, Quote, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -164,9 +164,27 @@ def _new_page(
 
 
 @router.get("/new")
-def new_request(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+def new_request(
+    request: Request,
+    db: DB,
+    order: int | None = None,
+    item: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """수주 품목의 '디자인 없음 · 의뢰'에서 오면 고객·제품·희망 납기를 채운다 (12/16)."""
     require_perm(auth, perm.REQUEST_EDIT)
-    return _new_page(request, db)
+    values: dict[str, Any] = {}
+    o = db.get(SalesOrder, order) if order else None
+    if o is not None:
+        line = next((ln for ln in o.lines if ln.item.code == item), None)
+        due = (line.due_date if line else None) or o.due_date
+        values = {
+            "customer_id": o.customer.code,
+            "items": item or "",
+            "due_date": due.isoformat() if due else "",
+            "note": f"수주 {o.code} 품목 디자인",
+        }
+    return _new_page(request, db, values)
 
 
 @router.post("/new")

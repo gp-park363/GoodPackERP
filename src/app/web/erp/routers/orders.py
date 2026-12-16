@@ -28,6 +28,7 @@ from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
 from app.domain.sales import buy, release, review, rules, sheet_change
 from app.domain.sales import permissions as perm
+from app.domain.sales import request as req_svc
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
 from app.domain.shipping import service as shipping
@@ -314,6 +315,11 @@ def _detail(
         "step": step if step in svc.ORDER_STEPS else step_now,
         "due_ready": {ln.id: svc.due_ready(o, ln) for ln in o.lines},
         "release_times": ", ".join(f"{t:%H:%M}" for t in release.release_times(db)),
+        # 디자인 없는 줄 → 디자인 의뢰 (12/16): 진행 중 의뢰가 있으면 그 의뢰를 보여 준다
+        "line_request": {
+            ln.id: req_svc.active_request_of(db, ln.item_id) for ln in o.lines if not ln.design_id
+        },
+        "can_request": auth.can(perm.REQUEST_EDIT),
     }
     if ctx["tab"] == "lines":
         bought = [ln for ln in o.lines if ln.id in ctx["bought"]]
