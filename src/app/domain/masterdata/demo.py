@@ -136,7 +136,7 @@ def seed_demo(db: Session) -> list[str]:
         "I",
         {
             **common,
-            "name": "속지",
+            "name": "패딩",
             "procurement": "make",
             "production_type": "paper_board",  # 박스와 같은 판: 같은 원지·원단 (12/14)
             "coating": "MATTE",  # 같은 판은 탈지까지 공정이 같다 (12/14)
@@ -152,7 +152,7 @@ def seed_demo(db: Session) -> list[str]:
         "F",
         {
             **common,
-            "name": "칼라합지박스 (속지 2장 세트)",
+            "name": "칼라합지박스 (패딩 2장 세트)",
             "production_type": "paper_board",  # 인쇄면 원지 + 합지 원단
             "coating": "MATTE",
             "finishes": "SILK, SILVER",
