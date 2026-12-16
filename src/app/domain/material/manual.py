@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core import audit, numbering
 from app.core.errors import BusinessError
 from app.domain.masterdata import rules as md_rules
-from app.domain.masterdata.models import Item, Partner
+from app.domain.masterdata.models import Item, MaterialPrice, Partner
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement
 
@@ -57,6 +57,26 @@ def default_price(db: Session, item: Item, partner_id: int) -> Decimal:
     """그 공급사 단가, 없으면 기본 공급사 단가, 그것도 없으면 0 (발주서에서 고친다)."""
     sp = mat.supplier_price(db, item, partner_id) or mat.supplier_price(db, item)
     return sp[1] if sp else ZERO
+
+
+def price_table(
+    db: Session, items: list[Item]
+) -> tuple[dict[int, dict[int, Decimal]], dict[int, Decimal]]:
+    """화면에 먼저 보여 줄 단가: ({공급사: {품목: 그 공급사 단가}}, {품목: 기준 단가}).
+    기준 단가 = 기본 공급사 단가 (그 공급사 단가가 없을 때). 모두 기준 단위당."""
+    ids = {it.id: it for it in items}
+    by_partner: dict[int, dict[int, Decimal]] = {}
+    pairs = db.execute(
+        select(MaterialPrice.item_id, MaterialPrice.partner_id)
+        .where(MaterialPrice.item_id.in_(ids), MaterialPrice.is_active.is_(True))
+        .distinct()
+    ).all()
+    for item_id, partner_id in pairs:
+        sp = mat.supplier_price(db, ids[item_id], partner_id)
+        if sp:
+            by_partner.setdefault(partner_id, {})[item_id] = sp[1]
+    base = {it.id: sp[1] for it in items if (sp := mat.supplier_price(db, it))}
+    return by_partner, base
 
 
 def _item(db: Session, item_id: int) -> Item:

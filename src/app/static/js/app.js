@@ -233,3 +233,12 @@ document.addEventListener("toggle", (e) => {
 const replaceOpenPops = () => document.querySelectorAll("details[open]").forEach(placeMenuPop);
 window.addEventListener("resize", replaceOpenPops);
 document.addEventListener("scroll", replaceOpenPops, true);
+
+// 부자재·부속품 발주 (12/16): 그 공급사 단가 먼저, 없으면 기준 단가 → [단가, 출처]
+window.poSuggest = (prices, partner, item) => {
+  const own = (prices.partner[partner] || {})[item];
+  if (own !== undefined) return [own, "공급사 단가"];
+  const std = prices.base[item];
+  if (std !== undefined) return [std, "기준 단가 (다른 공급사)"];
+  return ["", item ? "단가 없음" : ""];
+};

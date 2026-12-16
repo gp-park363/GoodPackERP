@@ -223,6 +223,11 @@ def _new_page(
     values = values or {}
     filled = [i for i in range(1, MAX_ROWS + 1) if values.get(f"item-{i}")]
     items = manual.items(db)
+    by_partner, base = manual.price_table(db, items)
+    prices = {  # 화면: 공급사 단가 먼저, 없으면 기준 단가 (12/16)
+        "partner": {p: {i: float(v) for i, v in m.items()} for p, m in by_partner.items()},
+        "base": {i: float(v) for i, v in base.items()},
+    }
     return render(
         templates,
         request,
@@ -232,6 +237,7 @@ def _new_page(
             "suppliers": manual.suppliers(db),
             "items": items,
             "stock": {it.id: mat.available(db, it.id) for it in items},
+            "prices": prices,
             "categories": {c: md_rules.CATEGORIES[c] for c in manual.CATEGORIES},
             "values": values,
             "row_count": max([5, *filled]),
@@ -355,6 +361,14 @@ def _detail(
     auth: AuthInfo,
     base: str = "/purchase/orders",
 ) -> Response:
+    add_items: list = []
+    add_prices: dict[int, tuple] = {}
+    if po.status == "draft":  # 줄 더하기: 이 공급사 단가가 있는 품목 먼저 (12/16)
+        items = manual.items(db)
+        by_partner, std = manual.price_table(db, items)
+        mine = by_partner.get(po.partner_id, {})
+        add_prices = {i: (mine[i], True) if i in mine else (std[i], False) for i in {*mine, *std}}
+        add_items = sorted(items, key=lambda it: it.id not in mine)
     users = {r.user_id for ln in po.lines for r in ln.replies if r.user_id}  # 회신자 이름
     names = (
         dict(db.execute(select(AppUser.id, AppUser.name).where(AppUser.id.in_(users))).all())
@@ -379,7 +393,8 @@ def _detail(
             "can_edit": can_edit_po(auth, po),
             "can_proxy": can_proxy_po(auth, po),
             # 작성 중: 부자재·부속품 줄 더하기·직접 넣은 줄 빼기 (12/16)
-            "add_items": manual.items(db) if po.status == "draft" else [],
+            "add_items": add_items,
+            "add_prices": add_prices,
             "removable": {ln.id for ln in po.lines if manual.is_manual(db, ln)},
             "can_price": auth.can(DATA_PRICE),
             "base": base,

@@ -1087,15 +1087,22 @@ def _covered_on(r: Requirement, line: PurchaseOrderLine | None, today: date) -> 
     return None
 
 
+# 계획·편성을 막는 자재 = 원지·원단(시트)만 (12/16). 부자재(판재 등)·부속품은 확약·재고가 없어도
+# 작업계획·확정·Job 준비 완료가 된다. 실적 때 재고가 모자라면 차감 못 한 만큼 경고만 남긴다.
+PLAN_GATE_KINDS = ("sheet",)
+
+
 def refresh_job_dates(db: Session, job: Job) -> None:
-    """편성 가능일 = MAX(시트 자재가 채워지는 날) + 준비 여유.
+    """편성 가능일 = MAX(시트 자재가 채워지는 날) + 준비 여유. 부자재·부속품은 보지 않는다.
 
     예상 완료일 = 편성 가능일 + 인쇄 이후 리드타임.
     """
     today = clock.today()
     dates: list[date | None] = []
     for r in db.scalars(
-        select(Requirement).where(Requirement.job_id == job.id, Requirement.kind == "sheet")
+        select(Requirement).where(
+            Requirement.job_id == job.id, Requirement.kind.in_(PLAN_GATE_KINDS)
+        )
     ):
         line = db.get(PurchaseOrderLine, r.po_line_id) if r.po_line_id else None
         dates.append(_covered_on(r, line, today))
@@ -1119,7 +1126,9 @@ def sheet_status(db: Session, job: Job, today: date | None = None) -> tuple[str,
     today = today or clock.today()
     reqs = list(
         db.scalars(
-            select(Requirement).where(Requirement.job_id == job.id, Requirement.kind == "sheet")
+            select(Requirement).where(
+                Requirement.job_id == job.id, Requirement.kind.in_(PLAN_GATE_KINDS)
+            )
         )
     )
     if not reqs:

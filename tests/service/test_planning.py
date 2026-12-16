@@ -247,3 +247,41 @@ def test_lead_sees_confirmed_by_machine(m4: Session) -> None:
     assert other is not None
     with pytest.raises(BusinessError, match="OP04 공정의 기계"):
         planning.set_plan(m4, other, (today, "night"), _eq(m4, "P01").id)
+
+
+def test_sub_materials_do_not_block_plan(m4: Session) -> None:
+    """부자재(판재)·부속품은 확약·재고 없이도 계획·확정 (12/16). 막는 건 원지·원단만."""
+    from app.domain.material.models import PurchaseOrderLine, Requirement
+
+    job, today = _job(m4), clock.today()
+    reqs = list(m4.scalars(select(Requirement).where(Requirement.job_id == job.id)))
+    assert {r.kind for r in reqs} >= {"sheet", "plate"}
+    me = None
+    for r in reqs:  # 원지·원단만 확약, 판재·부속품은 회신 대기 그대로
+        line = m4.get(PurchaseOrderLine, r.po_line_id) if r.po_line_id else None
+        if r.kind != "sheet" or line is None:
+            continue
+        po = m4.get(PurchaseOrder, line.po_id)
+        assert po is not None
+        if po.status == "draft":
+            mat.send_po(m4, po)
+        me = mat.Actor(user_id=None, partner_id=po.partner_id)
+        mat.accept(m4, po, line, [(line.qty, today)], me)
+    assert me is not None
+    others = [r for r in reqs if r.kind != "sheet"]
+    # 판재·부속품: 재고 없이 순소요가 남고 확약(발주 확약)도 없다
+    assert others and all(r.net_qty > 0 and r.allocated_qty == 0 for r in others)
+    assert not any(
+        (ln := m4.get(PurchaseOrderLine, r.po_line_id)) and ln.status == "confirmed"
+        for r in others
+        if r.po_line_id
+    )
+    mat.refresh_job_dates(m4, job)
+    assert job.ready_date is not None  # 판재·부속품 미확약이어도 편성 가능일이 나온다
+    assert planning.material.sheet_status(m4, job, today)[0] == "confirmed"
+    wo = planning.wo_of(job, "OP04")
+    assert wo is not None
+    warn = planning.set_plan(m4, wo, (today, "night"))
+    assert not any("자재" in w for w in warn)
+    n, skipped = planning.confirm(m4)
+    assert n == 1 and not skipped

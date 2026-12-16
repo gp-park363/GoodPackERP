@@ -40,6 +40,7 @@ def test_create_manual_po_screen(client: TestClient, db: Session) -> None:  # no
     assert 'href="/purchase/orders/new"' in ok(client, "/purchase/orders")
     page = ok(client, "/purchase/orders/new")
     assert "CTP 판재 (RPL0001)" in page and "봉인 스티커 (AST0001)" in page
+    assert "poSuggest(prices, partner, item)" in page and '"base"' in page
     assert "부자재" in page and "부속품" in page and "원지" not in page.split("<tbody>")[1]
     day = clock.today().isoformat()
     r = client.post(
@@ -66,6 +67,10 @@ def test_create_manual_po_screen(client: TestClient, db: Session) -> None:  # no
     assert (b.qty, b.unit_price, b.job_id) == (2000, D("12.5"), None)
     detail = ok(client, f"/purchase/orders/{po.id}")
     assert "부자재·부속품 더하기" in detail and "이 품목 빼기" in detail
+    # 줄 더하기: 이 공급사 단가가 있는 품목이 먼저, 단가도 보인다
+    adds = detail.split("부자재·부속품 더하기")[1]
+    assert "공급사 단가 9,000원" in adds
+    assert adds.index("CTP 판재") < adds.index("PS 판재")
     # 줄 더하기·빼기
     r = client.post(
         f"/purchase/orders/{po.id}/add-line",
@@ -116,3 +121,19 @@ def test_only_purchasing_creates(client: TestClient, make_user: Callable[..., Ap
     assert 'href="/purchase/orders/new"' not in ok(planner, "/purchase/orders")
     buyer = login_as(("purchasing",), make_user)
     assert "발주서 만들기" in ok(buyer, "/purchase/orders/new")
+
+
+def test_price_table_supplier_first(client: TestClient, db: Session) -> None:  # noqa: F811
+    plate, sup, other = _item(db, "RPL0001"), _supplier(db), _supplier(db, "V0005")
+    db.add(
+        MaterialPrice(item_id=plate.id, partner_id=sup.id, price_unit="PLATE", unit_price=D(9000))
+    )
+    db.add(
+        MaterialPrice(item_id=plate.id, partner_id=other.id, price_unit="PLATE", unit_price=D(8000))
+    )
+    db.flush()
+    by_partner, base = manual.price_table(db, [plate])
+    assert by_partner[sup.id][plate.id] == 9000 and by_partner[other.id][plate.id] == 8000
+    assert plate.id in base
+    assert manual.default_price(db, plate, sup.id) == 9000  # 그 공급사 단가 먼저
+    assert manual.default_price(db, plate, other.id) == 8000

@@ -143,9 +143,9 @@
   <details class="inline-edit"><summary>부자재·부속품 더하기</summary>
     <form class="form mt-16" method="post" action="/purchase/orders/{{ po.id }}/add-line">
       <div class="form-grid">
-        <label class="field"><span class="field-label">품목</span>{{ item_select("item-1", add_items, {"R": "부자재", "A": "부속품"}, None) }}</label>
+        <label class="field"><span class="field-label">품목</span>{{ item_select("item-1", add_items, {"R": "부자재", "A": "부속품"}, None, prices=add_prices) }}</label>
         <label class="field"><span class="field-label">수량</span><input class="input" name="qty-1" inputmode="decimal" required></label>
-        {% if can_price %}<label class="field"><span class="field-label">단가(원)</span><input class="input" name="price-1" inputmode="decimal" placeholder="비우면 기준 단가"></label>{% endif %}
+        {% if can_price %}<label class="field"><span class="field-label">단가(원)</span><input class="input" name="price-1" inputmode="decimal" placeholder="비우면 공급사 단가 → 기준 단가"></label>{% endif %}
         <label class="field"><span class="field-label">요청 입고일</span><input class="input" type="date" name="date-1"></label>
       </div>
       <div><button class="btn btn-primary btn-s" type="submit">더하기</button></div>
