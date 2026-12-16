@@ -405,6 +405,12 @@ def _late_receipts(db: Session) -> int:
     )
 
 
+def _sub_short(db: Session) -> int:
+    from app.domain.material import manual
+
+    return cached("subs.short", lambda: sum(1 for r in manual.stock_rows(db) if r.short > 0))
+
+
 def _purchase_menu(db: Session) -> list[Stat]:
     """자재구매 (12/16)."""
     over = _po_flags(db).get("overdue", [])
@@ -412,7 +418,28 @@ def _purchase_menu(db: Session) -> list[Stat]:
         Stat("회신 기한 지남", len(over), "/purchase/orders", (("flag", "overdue"),), "crit",
              only=_one("/purchase/orders", over)),
         Stat("입고 지연", _late_receipts(db), "/purchase/receiving", (("late", "true"),), "warn"),
+        Stat("부자재·부속품 부족", _sub_short(db), "/purchase/subs/stock", (("short", "true"),),
+             "warn"),
     ]  # fmt: skip
+
+
+def _group_po_ids(db: Session, group: str) -> set[int]:
+    """그 구분(원지·원단 / 부자재·부속품) 품목이 한 줄이라도 든 발주서 id."""
+    from app.domain.material import manual
+    from app.domain.material.models import PurchaseOrderLine
+
+    cats = manual.GROUPS[group][1]
+    return cached(
+        f"po.group.{group}",
+        lambda: set(
+            db.scalars(
+                select(PurchaseOrderLine.po_id)
+                .join(Item, Item.id == PurchaseOrderLine.item_id)
+                .where(Item.category.in_(cats))
+                .distinct()
+            )
+        ),
+    )
 
 
 JOB_FLAGS = {
@@ -442,15 +469,20 @@ def _jobs_tab(db: Session) -> list[Stat]:
 PO_FLAG_TONE = {"draft": "info", "overdue": "crit", "waiting": "warn", "buyer": "warn"}
 
 
-def _pos_tab(db: Session) -> list[Stat]:
-    from app.web.erp.routers.purchase import ATTENTION, VIEWS
+def _pos_tab(db: Session, group: str | None = None) -> list[Stat]:
+    from app.web.erp.routers.purchase import ATTENTION, GROUP_BASE, VIEWS
 
     def build() -> list[Stat]:
         flags = _po_flags(db)
-        p = "/purchase/orders"
+        p = GROUP_BASE[group] if group else "/purchase/orders"
+        where: list[Any] = []
+        if group:
+            ids = _group_po_ids(db, group)
+            flags = {f: [i for i in v if i in ids] for f, v in flags.items()}
+            where = [PurchaseOrder.id.in_(ids)]
         attn = {i for f in ("draft", "overdue", "buyer") for i in flags.get(f, [])}
         out = [Stat(VIEWS["attention"], len(attn), p)]
-        n = _by_status(db, PurchaseOrder.status)
+        n = _by_status(db, PurchaseOrder.status, *where)
         out += [
             Stat(VIEWS["open"], n.get("draft", 0) + n.get("sent", 0), p, (("view", "open"),)),
             Stat(VIEWS["all"], sum(n.values()), p, (("view", "all"),)),
@@ -461,14 +493,41 @@ def _pos_tab(db: Session) -> list[Stat]:
         ]
         return out
 
-    return cached("tab.pos", build)
+    return cached(f"tab.pos.{group or 'all'}", build)
 
 
-def _receiving_tab(db: Session) -> list[Stat]:
-    p = "/purchase/receiving"
+def _receiving_tab(db: Session, group: str | None = None) -> list[Stat]:
+    from app.domain.material import manual
+    from app.domain.material.models import PurchaseOrderLine
+    from app.web.erp.routers.purchase import GROUP_BASE
+
+    if group is None:
+        p = "/purchase/receiving"
+        return [
+            Stat("입고 예정", len(mat.expected_receipts(db)), p),
+            Stat("지연", _late_receipts(db), p, (("late", "true"),), "crit", "flag"),
+        ]
+    p = GROUP_BASE[group] + "/receiving"
+    today = clock.today()
+    rows = [
+        d
+        for d in mat.expected_receipts(db)
+        if (ln := db.get(PurchaseOrderLine, d.line_id)) and manual.line_in_group(ln, group)
+    ]
+    late = sum(1 for d in rows if d.confirmed_date and d.confirmed_date < today)
     return [
-        Stat("입고 예정", len(mat.expected_receipts(db)), p),
-        Stat("지연", _late_receipts(db), p, (("late", "true"),), "crit", "flag"),
+        Stat("입고 예정", len(rows), p),
+        Stat("지연", late, p, (("late", "true"),), "crit", "flag"),
+    ]
+
+
+def _sub_stock_tab(db: Session) -> list[Stat]:
+    from app.domain.material import manual
+
+    p = "/purchase/subs/stock"
+    return [
+        Stat("전체", len(manual.items(db)), p),
+        Stat("부족", _sub_short(db), p, (("short", "true"),), "warn", "flag"),
     ]
 
 
@@ -677,6 +736,20 @@ TAB_STATS: dict[str, TabSpec] = {
     "/production/jobs": TabSpec(prod_perm.JOB_VIEW, {"view": "open"}, _jobs_tab),
     "/purchase/orders": TabSpec(mat_perm.VIEW, {"view": "attention", "flag": ""}, _pos_tab),
     "/purchase/receiving": TabSpec(mat_perm.VIEW, {"late": ""}, _receiving_tab),
+    # 자재구매 구분 (12/16)
+    "/purchase/sheets": TabSpec(
+        mat_perm.VIEW, {"view": "attention", "flag": ""}, lambda db: _pos_tab(db, "sheet")
+    ),
+    "/purchase/subs": TabSpec(
+        mat_perm.VIEW, {"view": "attention", "flag": ""}, lambda db: _pos_tab(db, "sub")
+    ),
+    "/purchase/sheets/receiving": TabSpec(
+        mat_perm.VIEW, {"late": ""}, lambda db: _receiving_tab(db, "sheet")
+    ),
+    "/purchase/subs/receiving": TabSpec(
+        mat_perm.VIEW, {"late": ""}, lambda db: _receiving_tab(db, "sub")
+    ),
+    "/purchase/subs/stock": TabSpec(mat_perm.VIEW, {"short": ""}, _sub_stock_tab),
     "/outsource/orders": TabSpec(
         mes_perm.OS_VIEW, {"view": "open", "status": "", "flag": ""}, _os_tab
     ),

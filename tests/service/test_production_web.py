@@ -75,7 +75,7 @@ def test_m3_screens_open(m3: TestClient, db: Session) -> None:
     order_jobs = ok(m3, f"/sales/orders/{job.order_id}?tab=jobs")
     assert f'href="/production/jobs/{job.id}"' in order_jobs
     nav = ok(m3, "/production/jobs")
-    assert 'href="/purchase/orders"' in nav  # 왼쪽 메뉴 열림 (M3)
+    assert 'href="/purchase/sheets"' in nav  # 자재구매 메뉴 (12/16 원지·원단 먼저)
     assert "발주 확인" in ok(m3, "/todo")
 
 

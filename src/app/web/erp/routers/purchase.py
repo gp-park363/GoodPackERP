@@ -73,10 +73,15 @@ def _proxy_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
     return po
 
 
+# 자재구매 구분 화면 (12/16): 원지·원단 / 부자재·부속품. 처리는 /purchase/orders/... 를 같이 쓴다
+GROUP_BASE = {"sheet": "/purchase/sheets", "sub": "/purchase/subs"}
+
+
 def _back(request: Request, po_id: int) -> str:
-    """영업 화면에서 처리했으면 영업 화면으로 돌아간다."""
+    """처리한 화면(영업 원지·원단 발주 / 자재구매 구분 화면)으로 돌아간다."""
     ref = request.headers.get("referer") or ""
-    base = SHEET_BASE if SHEET_BASE in ref else "/purchase/orders"
+    bases = [SHEET_BASE, *GROUP_BASE.values()]
+    base = next((b for b in bases if b + "/" in ref or ref.endswith(b)), "/purchase/orders")
     return f"{base}/{po_id}"
 
 
@@ -141,6 +146,7 @@ def _list(
     base: str = "/purchase/orders",
     title: str = "발주",
     sheet_only: bool = False,
+    group: str | None = None,
 ) -> Response:
     view = view if view in VIEWS else "attention"
     flag = flag if flag in ATTENTION else ""
@@ -155,6 +161,8 @@ def _list(
     pos = list(db.scalars(stmt.order_by(PurchaseOrder.id.desc()).limit(300)).unique())
     if sheet_only:
         pos = [po for po in pos if is_sheet_po(po)]
+    if group:
+        pos = [po for po in pos if manual.in_group(po, group)]
     now = clock.now()
     flags = {po.id: attention(db, po, now) for po in pos}
     if flag:
@@ -180,7 +188,9 @@ def _list(
             "can_price": auth.can(DATA_PRICE),
             "base": base,
             "sheet_only": sheet_only,
-            "can_create": not sheet_only and auth.can(perm.ORDER_EDIT),
+            "can_create": group != "sheet" and not sheet_only and auth.can(perm.ORDER_EDIT),
+            "group": group,
+            "group_label": manual.GROUPS[group][0] if group else "",
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
@@ -244,19 +254,29 @@ def _new_page(
             "max_rows": MAX_ROWS,
             "error": error,
             "can_price": auth.can(DATA_PRICE),
+            "action": request.url.path,
         },
         status_code=422 if error else 200,
     )
 
 
+@router.get("/subs/new")
 @router.get("/orders/new")
 def new_po(
-    request: Request, db: DB, item: int | None = None, auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    db: DB,
+    item: int | None = None,
+    qty: int | None = None,
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.ORDER_EDIT)
-    return _new_page(request, db, auth, {"item-1": str(item)} if item else None)
+    values = {"item-1": str(item)} if item else {}
+    if item and qty:
+        values["qty-1"] = str(qty)
+    return _new_page(request, db, auth, values)
 
 
+@router.post("/subs/new")
 @router.post("/orders/new")
 def create_po(
     request: Request,
@@ -278,7 +298,7 @@ def create_po(
     except BusinessError as e:
         sp.rollback()
         return _new_page(request, db, auth, data, e.display())
-    return flash_redirect(f"/purchase/orders/{po.id}", "created")
+    return flash_redirect(f"{GROUP_BASE['sub']}/{po.id}", "created")
 
 
 @router.post("/orders/{po_id}/add-line")
@@ -306,6 +326,65 @@ def remove_line(
     po = _edit_po(auth, db, po_id)
     manual.remove_line(db, po, mat.get_line(po, line_id))
     return flash_redirect(_back(request, po_id), "saved")
+
+
+@router.get("/sheets")
+@router.get("/subs")
+def group_pos(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    view: str = "attention",
+    flag: str = "",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """원지·원단 / 부자재·부속품 발주 (12/16): 그 구분 품목이 든 발주서만."""
+    require_perm(auth, perm.VIEW)
+    group = "sheet" if request.url.path.endswith("/sheets") else "sub"
+    return _list(
+        request,
+        db,
+        auth,
+        q,
+        view,
+        flag,
+        base=GROUP_BASE[group],
+        title=f"{manual.GROUPS[group][0]} 발주",
+        group=group,
+    )
+
+
+@router.get("/subs/stock")
+def sub_stock(
+    request: Request, db: DB, short: bool = False, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """부자재·부속품 재고·발주 잔량·미발주 소요 (12/16). 부족하면 바로 발주."""
+    require_perm(auth, perm.VIEW)
+    rows = manual.stock_rows(db)
+    n_short = sum(1 for r in rows if r.short > 0)
+    return render(
+        templates,
+        request,
+        "purchase/sub_stock.html",
+        {
+            "page_title": "부자재·부속품 재고·소요",
+            "rows": [r for r in rows if r.short > 0] if short else rows,
+            "short": short,
+            "n_short": n_short,
+            "n_all": len(rows),
+            "can_create": auth.can(perm.ORDER_EDIT),
+        },
+    )
+
+
+@router.get("/sheets/{po_id:int}")
+@router.get("/subs/{po_id:int}")
+def group_po_detail(
+    request: Request, po_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW)
+    group = "sheet" if "/sheets/" in request.url.path else "sub"
+    return _detail(request, db, _po(db, po_id), auth, base=GROUP_BASE[group])
 
 
 @router.get("/orders")
@@ -539,7 +618,13 @@ def change(
 # ================================================================ 입고
 
 
+def _group_of_path(path: str) -> str | None:
+    return next((g for g, b in GROUP_BASE.items() if path.startswith(b + "/")), None)
+
+
 @router.get("/receiving")
+@router.get("/sheets/receiving")
+@router.get("/subs/receiving")
 def receiving(
     request: Request,
     db: DB,
@@ -547,8 +632,10 @@ def receiving(
     late: bool = False,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """입고 예정. 공급사 납품 라벨 바코드를 스캔하면(scan) 그 납품만 보여 준다. late: 지연만."""
+    """입고 예정. 공급사 납품 라벨 바코드를 스캔하면(scan) 그 납품만 보여 준다. late: 지연만.
+    /sheets·/subs 아래면 그 구분 품목만 (12/16)."""
     require_perm(auth, perm.VIEW)
+    group = _group_of_path(request.url.path)
     rows = []
     found: Delivery | None = None
     expected = mat.expected_receipts(db)
@@ -561,6 +648,8 @@ def receiving(
     for d in expected:
         line = db.get(PurchaseOrderLine, d.line_id)
         assert line is not None
+        if not manual.line_in_group(line, group):
+            continue
         po = db.get(PurchaseOrder, line.po_id)
         rows.append((d, line, po))
     locations = list(
@@ -573,13 +662,19 @@ def receiving(
         request,
         "purchase/receiving.html",
         {
-            "page_title": "입고",
+            "page_title": f"{manual.GROUPS[group][0]} 입고" if group else "입고",
             "rows": rows,
+            "here": request.url.path,
+            "po_base": GROUP_BASE[group] if group else "/purchase/orders",
             "rules": rules,
             "locations": locations,
             "today": clock.today(),
             "can_receive": auth.can(perm.RECEIVE),
-            "lots": mat.recent_lots(db),
+            "lots": [
+                lot
+                for lot in mat.recent_lots(db)
+                if not group or lot.item.category in manual.GROUPS[group][1]
+            ],
             "scan": scan.strip(),
             "scan_done": found is not None and found.status == "received",
             "components": COMPONENT_CATEGORIES,
@@ -590,6 +685,7 @@ def receiving(
 
 @router.post("/receiving/{delivery_id}")
 def receive(
+    request: Request,
     delivery_id: int,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
@@ -618,4 +714,9 @@ def receive(
         reject_qty=_dec(data.get("reject_qty"), "불합격 수량"),
         reject_reason=str(data.get("reject_reason") or "") or None,
     )
-    return flash_redirect("/purchase/receiving", "received")
+    ref = request.headers.get("referer") or ""
+    back = next(
+        (b + "/receiving" for b in GROUP_BASE.values() if b + "/receiving" in ref),
+        "/purchase/receiving",
+    )
+    return flash_redirect(back, "received")

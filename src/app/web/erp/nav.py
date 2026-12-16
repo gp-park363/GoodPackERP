@@ -146,9 +146,15 @@ NAV: tuple[NavSection, ...] = (
                 "자재구매",
                 "cart",
                 perm="purchase.view",
+                # 원지·원단 / 부자재·부속품 구분 관리 (12/16). 전체는 두 구분을 함께
                 items=(
-                    NavItem("발주", "/purchase/orders"),
-                    NavItem("입고", "/purchase/receiving"),
+                    NavItem("발주", "/purchase/sheets", part="원지·원단"),
+                    NavItem("입고", "/purchase/sheets/receiving", part="원지·원단"),
+                    NavItem("발주", "/purchase/subs", part="부자재·부속품"),
+                    NavItem("입고", "/purchase/subs/receiving", part="부자재·부속품"),
+                    NavItem("재고·소요", "/purchase/subs/stock", part="부자재·부속품"),
+                    NavItem("발주", "/purchase/orders", part="전체"),
+                    NavItem("입고", "/purchase/receiving", part="전체"),
                 ),
             ),
             # 재무 (12/16): 원가 조회 = Job 원가·손익, 매입 정산·월 마감은 따로 조회

@@ -165,3 +165,98 @@ def is_manual(db: Session, line: PurchaseOrderLine) -> bool:
     if line.job_id or line.preorder_order_id or line.order_line_id:
         return False
     return db.scalar(select(Requirement.id).where(Requirement.po_line_id == line.id)) is None
+
+
+# ================================================================ 자재구매 구분 (12/16)
+#
+# 자재구매 화면을 원지·원단 / 부자재·부속품으로 나눠 본다. 발주서는 품목이 섞일 수 있어
+# (같은 공급사 MRP 초안) 해당 구분 품목이 한 줄이라도 있으면 그 구분에 보인다.
+
+GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "sheet": ("원지·원단", ("P", "S")),
+    "sub": ("부자재·부속품", CATEGORIES),
+}
+OPEN_LINE = ("ordered", "received", "confirmed", "adjust", "shipped", "partial")
+SUB_REQ_KINDS = ("plate", "accessory")
+
+
+def in_group(po: PurchaseOrder, group: str | None) -> bool:
+    if not group:
+        return True
+    cats = GROUPS[group][1]
+    return any(ln.item.category in cats for ln in po.lines)
+
+
+def line_in_group(line: PurchaseOrderLine, group: str | None) -> bool:
+    return not group or line.item.category in GROUPS[group][1]
+
+
+def open_qty(line: PurchaseOrderLine) -> Decimal:
+    """발주 잔량: 발주했고 아직 안 들어온 수량."""
+    if line.status not in OPEN_LINE:
+        return ZERO
+    got = sum((d.received_qty or ZERO for d in line.deliveries if d.status == "received"), ZERO)
+    return max(line.qty - got, ZERO)
+
+
+@dataclass
+class StockRow:
+    item: Item
+    on_hand: Decimal
+    available: Decimal
+    on_order: Decimal  # 발주 잔량 (전체)
+    unordered: Decimal  # 진행 중 Job의 미발주 소요 (공급사 단가 없어 MRP가 발주 못 한 것 등)
+    free_order: Decimal  # 소요에 묶이지 않은 발주 잔량 (직접 발주)
+
+    @property
+    def short(self) -> Decimal:
+        """부족 = 미발주 소요 − 가용 재고 − 직접 발주 잔량."""
+        return max(self.unordered - self.available - self.free_order, ZERO)
+
+
+def stock_rows(db: Session) -> list[StockRow]:
+    """부자재·부속품 재고·발주·소요 현황. 부족한 품목 먼저."""
+    from app.domain.production.models import JOB_ENDED, Job
+
+    items_ = items(db)
+    ids = [it.id for it in items_]
+    linked = set(
+        db.scalars(select(Requirement.po_line_id).where(Requirement.po_line_id.is_not(None)))
+    )
+    on_order: dict[int, Decimal] = {}
+    free: dict[int, Decimal] = {}
+    for ln in db.scalars(
+        select(PurchaseOrderLine).where(
+            PurchaseOrderLine.item_id.in_(ids), PurchaseOrderLine.status.in_(OPEN_LINE)
+        )
+    ):
+        q = open_qty(ln)
+        on_order[ln.item_id] = on_order.get(ln.item_id, ZERO) + q
+        if ln.id not in linked:
+            free[ln.item_id] = free.get(ln.item_id, ZERO) + q
+    need: dict[int, Decimal] = {}
+    for r in db.scalars(
+        select(Requirement)
+        .join(Job, Job.id == Requirement.job_id)
+        .where(
+            Requirement.item_id.in_(ids),
+            Requirement.kind.in_(SUB_REQ_KINDS),
+            Requirement.po_line_id.is_(None),
+            Requirement.net_qty > 0,
+            Job.status.notin_(JOB_ENDED),
+        )
+    ):
+        need[r.item_id] = need.get(r.item_id, ZERO) + r.net_qty
+    rows = [
+        StockRow(
+            it,
+            mat.on_hand(db, it.id),
+            mat.available(db, it.id),
+            on_order.get(it.id, ZERO),
+            need.get(it.id, ZERO),
+            free.get(it.id, ZERO),
+        )
+        for it in items_
+    ]
+    rows.sort(key=lambda r: (r.short <= 0, r.item.category != "R", r.item.name))
+    return rows

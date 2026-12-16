@@ -1,0 +1,35 @@
+{% extends "layout.html" %}
+{% block page_status %}{% if n_short %}<span class="chip chip-red">부족 {{ n_short }}품목</span>{% endif %}{% endblock %}
+{% block page_actions %}{% if can_create %}<a class="btn btn-primary" href="/purchase/subs/new">부자재·부속품 발주</a>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">부자재·부속품의 재고와 발주 잔량, 진행 중 Job에서 아직 발주하지 않은 소요예요. 부족 = 미발주 소요 − 가용 재고 − 직접 발주 잔량. 부자재·부속품은 계획을 막지 않으니 실적 전까지 채우면 돼요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="toolbar">
+    <nav class="seg" aria-label="보기">
+      <a href="/purchase/subs/stock" class="{{ 'is-active' if not short }}">전체 <span class="chip chip-grey">{{ n_all }}</span></a>
+      <a href="/purchase/subs/stock?short=true" class="{{ 'is-active' if short }}">부족 <span class="chip chip-grey">{{ n_short }}</span></a>
+    </nav>
+  </div>
+  {% if rows %}
+  <table class="table">
+    <thead><tr><th>품목</th><th>구분</th><th class="num">현재고</th><th class="num">가용</th><th class="num">발주 잔량</th><th class="num">미발주 소요</th><th class="num">부족</th>{% if can_create %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.item.name }}<br><span class="text-code text-sub">({{ r.item.code }})</span></td>
+        <td>{{ "부자재" if r.item.category == "R" else "부속품" }}</td>
+        <td class="num">{{ r.on_hand | int | num }}{{ r.item.base_unit }}</td>
+        <td class="num">{{ r.available | int | num }}</td>
+        <td class="num">{{ r.on_order | int | num }}</td>
+        <td class="num">{{ r.unordered | int | num }}</td>
+        <td class="num">{% if r.short > 0 %}<span class="chip chip-red">{{ r.short | int | num }}</span>{% else %}<span class="text-sub">-</span>{% endif %}</td>
+        {% if can_create %}<td><a class="btn btn-secondary btn-s" href="/purchase/subs/new?item={{ r.item.id }}{% if r.short > 0 %}&qty={{ r.short | int }}{% endif %}">발주</a></td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">{{ "부족한 품목이 없어요" if short else "부자재·부속품이 없어요" }}</p></div>
+  {% endif %}
+</section>
+{% endblock %}

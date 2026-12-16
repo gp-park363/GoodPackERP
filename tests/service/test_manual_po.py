@@ -37,7 +37,7 @@ def test_create_manual_po_screen(client: TestClient, db: Session) -> None:  # no
         MaterialPrice(item_id=plate.id, partner_id=sup.id, price_unit="PLATE", unit_price=D(9000))
     )
     db.flush()
-    assert 'href="/purchase/orders/new"' in ok(client, "/purchase/orders")
+    assert 'href="/purchase/subs/new"' in ok(client, "/purchase/orders")
     page = ok(client, "/purchase/orders/new")
     assert "CTP 판재 (RPL0001)" in page and "봉인 스티커 (AST0001)" in page
     assert "poSuggest(prices, partner, item)" in page and '"base"' in page
@@ -118,7 +118,7 @@ def test_received_manual_po_is_stock(client: TestClient, db: Session) -> None:  
 def test_only_purchasing_creates(client: TestClient, make_user: Callable[..., AppUser]) -> None:  # noqa: F811
     planner = login_as(("planning",), make_user)
     assert planner.get("/purchase/orders/new").status_code == 403
-    assert 'href="/purchase/orders/new"' not in ok(planner, "/purchase/orders")
+    assert 'href="/purchase/subs/new"' not in ok(planner, "/purchase/subs")
     buyer = login_as(("purchasing",), make_user)
     assert "발주서 만들기" in ok(buyer, "/purchase/orders/new")
 
@@ -137,3 +137,54 @@ def test_price_table_supplier_first(client: TestClient, db: Session) -> None:  #
     assert plate.id in base
     assert manual.default_price(db, plate, sup.id) == 9000  # 그 공급사 단가 먼저
     assert manual.default_price(db, plate, other.id) == 8000
+
+
+def test_purchase_split_screens(client: TestClient, db: Session) -> None:  # noqa: F811
+    """자재구매 구분 (12/16): 원지·원단 / 부자재·부속품 발주·입고, 부자재·부속품 재고·소요."""
+    from app.domain.material import service as mat
+    from app.domain.production.demo import seed_production_demo
+    from app.domain.sales.demo import seed_sales_demo
+
+    assert seed_sales_demo(db) and seed_production_demo(db)
+    sheet_po = db.scalar(select(PurchaseOrder))
+    assert sheet_po is not None
+    sticker, sup = _item(db, "AST0001"), _supplier(db)
+    sub_po = manual.create(db, sup.id, [manual.LineInput(sticker.id, D(300), D(10))])
+    sheets, subs = ok(client, "/purchase/sheets"), ok(client, "/purchase/subs")
+    assert sheet_po.code in ok(client, "/purchase/sheets?view=all")
+    assert sub_po.code not in ok(client, "/purchase/sheets?view=all")
+    assert sub_po.code in ok(client, "/purchase/subs?view=all")
+    assert sheet_po.code not in ok(client, "/purchase/subs?view=all")
+    assert "원지·원단 발주" in sheets and "부자재·부속품 발주" in subs
+    # 3단 메뉴: 자재구매 › 원지·원단·부자재·부속품·전체 › 발주·입고(·재고·소요)
+    assert 'href="/purchase/subs/receiving"' in subs and 'href="/purchase/subs/stock"' in subs
+    detail = ok(client, f"/purchase/subs/{sub_po.id}")
+    assert sub_po.code in detail and 'aria-current="page"' in detail
+    # 발주 → 확약 → 구분 입고 화면
+    mat.send_po(db, sub_po)
+    ln = sub_po.lines[0]
+    mat.accept(
+        db, sub_po, ln, [(D(300), clock.today())], mat.Actor(user_id=None, partner_id=sup.id)
+    )
+    rec = ok(client, "/purchase/subs/receiving")
+    assert sub_po.code in rec and f'href="/purchase/subs/{sub_po.id}"' in rec
+    assert sub_po.code not in ok(client, "/purchase/sheets/receiving")
+    d = ln.deliveries[0]
+    r = client.post(
+        f"/purchase/receiving/{d.id}",
+        data={"qty": "300", "received_on": clock.today().isoformat()},
+        headers={"referer": "http://testserver/purchase/subs/receiving"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"].startswith("/purchase/subs/receiving")
+    # 재고·소요: 판재는 Job 소요가 있고 재고·발주가 없어 부족
+    stock = ok(client, "/purchase/subs/stock")
+    assert "봉인 스티커" in stock and "CTP 판재" in stock
+    rows = {r.item.code: r for r in manual.stock_rows(db)}
+    assert rows["AST0001"].on_hand >= 300
+    plate = rows["RPL0001"]
+    assert plate.unordered > 0 and plate.short == plate.unordered - max(plate.available, D(0))
+    short = ok(client, "/purchase/subs/stock?short=true")
+    assert "CTP 판재" in short and f"/purchase/subs/new?item={plate.item.id}&qty=" in short
+    new = ok(client, f"/purchase/subs/new?item={plate.item.id}&qty=4")
+    assert 'action="/purchase/subs/new"' in new and 'value="4"' in new
