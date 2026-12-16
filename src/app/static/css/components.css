@@ -224,8 +224,10 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 
 /* 인쇄 계획 보드 (M4) */
 .plan-warn { color: var(--red-500); font-weight: var(--fw-semibold); margin: 0; }
-.plan-loads { display: flex; gap: var(--sp-12); flex-wrap: wrap; margin-bottom: var(--sp-12); }
-.plan-load { background: var(--grey-50); border-radius: 12px; padding: var(--sp-8) var(--sp-12); min-width: 220px; }
+.plan-head { justify-content: space-between; }
+.plan-loads { display: flex; gap: var(--sp-8); flex-wrap: wrap; margin-left: auto; }
+.plan-load { display: flex; align-items: center; gap: var(--sp-8); background: var(--grey-50); border-radius: 10px; padding: var(--sp-4) var(--sp-12); font-size: var(--fs-13); white-space: nowrap; }
+.plan-load-n b { font-size: var(--fs-15); }
 #plan-list select.input-s, #assign-list select.input-s { width: auto; min-width: 96px; }
 tr.is-muted-row td { color: var(--grey-600); }
 .assign-group { margin-top: var(--sp-12); }

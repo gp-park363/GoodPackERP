@@ -51,6 +51,7 @@ def _plan_page(
     db: Session,
     auth: AuthInfo,
     process: str | None,
+    view: str | None = None,
     *,
     toast: str | None = None,
     tone: str | None = None,
@@ -58,7 +59,11 @@ def _plan_page(
     today = clock.today()
     procs = planning.plan_processes(db)
     code = _proc(db, process, [p.code for p in procs])
+    view = view if view in planning.PLAN_VIEWS else ""
     rows = planning.plan_rows(db, code, today) if code else []
+    kinds = {r.wo.id: planning.plan_view(r) for r in rows}
+    view_counts = {v: sum(1 for k in kinds.values() if k == v) for v in planning.PLAN_VIEWS}
+    view_counts[""] = len(rows)
     slots = planning.slots(today)
     counts = dict(
         db.execute(
@@ -90,7 +95,11 @@ def _plan_page(
             "page_title": "작업계획",
             "procs": procs,
             "process": code,
-            "rows": rows,
+            "rows": [r for r in rows if not view or kinds[r.wo.id] == view],
+            "all_rows": rows,
+            "view": view,
+            "views": planning.PLAN_VIEWS,
+            "view_counts": view_counts,
             "counts": counts,
             "slots": [
                 (d, sh, planning.slot_key(d, sh), planning.slot_label(d, sh, today))
@@ -115,10 +124,14 @@ def _plan_page(
 
 @router.get("/plan")
 def plan_list(
-    request: Request, db: DB, process: str | None = None, auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    db: DB,
+    process: str | None = None,
+    view: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.JOB_VIEW)
-    return _plan_page(request, db, auth, process)
+    return _plan_page(request, db, auth, process, view)
 
 
 @router.post("/plan/wo/{wo_id}")
@@ -141,9 +154,11 @@ def plan_wo(
         sp.commit()
     except BusinessError as e:
         sp.rollback()
-        return _plan_page(request, db, auth, wo.process_code, toast=e.display(), tone="error")
+        return _plan_page(
+            request, db, auth, wo.process_code, data.get("view"), toast=e.display(), tone="error"
+        )
     msg = f"{wo.code} 저장했어요" + (". 확인: " + ", ".join(warnings) if warnings else "")
-    return _plan_page(request, db, auth, wo.process_code, toast=msg)
+    return _plan_page(request, db, auth, wo.process_code, data.get("view"), toast=msg)
 
 
 @router.post("/plan/confirm")
@@ -158,7 +173,7 @@ def plan_confirm(
     msg = f"{n}건 확정했어요. 현장 기계 배정·소부 목록에 올라가요" if n else "확정할 계획이 없어요"
     if skipped:
         msg += f" (건너뜀: {'; '.join(skipped)})"
-    return _plan_page(request, db, auth, data.get("process"), toast=msg)
+    return _plan_page(request, db, auth, data.get("process"), data.get("view"), toast=msg)
 
 
 # ================================================================ 기계 배정 (공정 팀장)

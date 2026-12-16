@@ -340,6 +340,18 @@ def _plan(db: Session, wo: WorkOrder) -> WorkPlan | None:
     return db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id))
 
 
+# 작업계획 화면 필터 (12/16)
+PLAN_VIEWS = {"": "전체", "ready": "편성 가능", "planned": "미확정", "confirmed": "확정"}
+
+
+def plan_view(card: Card) -> str:
+    """줄 구분: ready = 계획 없고 막힌 데 없음, planned = 작성(확정 전), confirmed = 확정 뒤,
+    blocked = 계획 없고 계획 불가 (전체에만)."""
+    if card.plan is None:
+        return "blocked" if card.signal == "blocked" else "ready"
+    return "planned" if card.plan.status == "planned" else "confirmed"
+
+
 def plannable(db: Session, process_code: str | None = None) -> list[WorkOrder]:
     """계획할 작업: 생산 확정된 Job의 사내 작업지시 (소부 빼고), 아직 끝나지 않은 것. 납기순."""
     stmt = (

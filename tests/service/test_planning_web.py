@@ -91,6 +91,29 @@ def test_plan_row_then_confirm(m4: TestClient, db: Session) -> None:
     assert toast(r)["tone"] == "error" and "오늘 야간" in toast(r)["message"]
 
 
+def test_plan_filters_and_slot_loads(m4: TestClient, db: Session) -> None:
+    """필터: 편성 가능 · 미확정 · 확정. 근무조 시간·건수는 공정 탭 줄 오른쪽 (12/16)."""
+    job = _job(db)
+    op04 = planning.wo_of(job, "OP04")
+    assert op04 is not None
+    page = ok(m4, "/production/plan?process=OP04")
+    assert 'class="toolbar plan-head"' in page and "20:00~" in page and "09:00~" in page
+    assert f"{op04.code}" in ok(m4, "/production/plan?process=OP04&view=ready")
+    assert f"{op04.code}" not in ok(m4, "/production/plan?process=OP04&view=planned")
+    night = f"{clock.today().isoformat()}:night"
+    r = m4.post(
+        f"/production/plan/wo/{op04.id}", data={"slot": night, "view": "ready"}, headers=PLAN
+    )
+    assert f"{op04.code}" not in r.text  # 편성 가능 목록에서 빠진다
+    assert f"{op04.code}" in ok(m4, "/production/plan?process=OP04&view=planned")
+    assert "<b>1</b>건" in ok(m4, "/production/plan?process=OP04")  # 오늘 야간 1건
+    printing = planning.wo_of(job, "OP01")
+    assert printing is not None
+    confirmed = ok(m4, "/production/plan?process=OP01&view=confirmed")
+    assert printing.code in confirmed
+    assert printing.code not in ok(m4, "/production/plan?process=OP01&view=ready")
+
+
 def test_blocked_row_shows_error_toast(m4: TestClient, db: Session) -> None:
     job = _job(db)
     wo = planning.wo_of(job, "OP04")
