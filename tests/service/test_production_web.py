@@ -185,3 +185,43 @@ def test_portal_isolation(portal: tuple[TestClient, PurchaseOrder], db: Session)
     assert c.get(f"/po/{po2.id}").status_code == 404
     assert c.post(f"/po/{po2.id}/lines/1/reject", data={"reason": "x"}).status_code == 404
     assert c.get("/purchase/orders").status_code == 404
+
+
+def test_planning_proxy_reply_only(
+    m3: TestClient, db: Session, make_user: Callable[..., AppUser]
+) -> None:
+    """생산관리: 공급사 회신·일정 변경 대리 입력만 (12/16). 발주서 수정·조정 승인은 구매."""
+    from tests.service.test_masterdata_web import login_as
+
+    po = db.scalar(select(PurchaseOrder))
+    assert po is not None and po.status == "sent"
+    ln = po.lines[0]
+    planner = login_as(("planning",), make_user)
+    page = ok(planner, f"/purchase/orders/{po.id}")
+    assert "회신 대리 입력" in page and f"/lines/{ln.id}/approve" not in page
+    today = clock.today()
+    r = planner.post(
+        f"/purchase/orders/{po.id}/lines/{ln.id}/reply",
+        data={
+            "kind": "accept",
+            "method": "phone",
+            "qty-1": str(int(ln.qty)),
+            "date-1": (today + timedelta(days=3)).isoformat(),
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text[:300]
+    assert ln.status == "confirmed" and ln.replies[-1].is_proxy
+    d = ln.deliveries[0]
+    r = planner.post(
+        f"/purchase/orders/{po.id}/deliveries/{d.id}/change",
+        data={
+            "new_date": (today + timedelta(days=5)).isoformat(),
+            "reason": "지연",
+            "method": "phone",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and d.confirmed_date == today + timedelta(days=5)
+    assert planner.post(f"/purchase/orders/{po.id}/lines/{ln.id}/approve").status_code == 403
+    assert planner.post(f"/purchase/orders/{po.id}/cancel").status_code == 403

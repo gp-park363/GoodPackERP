@@ -60,6 +60,18 @@ def _edit_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
     return po
 
 
+def can_proxy_po(auth: AuthInfo, po: PurchaseOrder) -> bool:
+    """공급사 회신·일정 변경 대리 입력: 발주 담당 또는 대리 입력 권한 (12/16)."""
+    return can_edit_po(auth, po) or auth.can(perm.REPLY_PROXY)
+
+
+def _proxy_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
+    po = _po(db, po_id)
+    if not can_proxy_po(auth, po):
+        require_perm(auth, perm.ORDER_EDIT, perm.REPLY_PROXY)  # 권한 없음 응답
+    return po
+
+
 def _back(request: Request, po_id: int) -> str:
     """영업 화면에서 처리했으면 영업 화면으로 돌아간다."""
     ref = request.headers.get("referer") or ""
@@ -247,6 +259,7 @@ def _detail(
             "jobs": jobs,
             "today": clock.today(),
             "can_edit": can_edit_po(auth, po),
+            "can_proxy": can_proxy_po(auth, po),
             "can_price": auth.can(DATA_PRICE),
             "base": base,
             "logs": list(
@@ -323,7 +336,7 @@ def proxy_reply(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     """전화·메일로 받은 회신을 대신 넣는다 (17.1 대리 입력)."""
-    po = _edit_po(auth, db, po_id)
+    po = _proxy_po(auth, db, po_id)
     line = mat.get_line(po, line_id)
     method = _method(data)
     actor = mat.Actor(auth.user_id, method=method, is_proxy=True)
@@ -366,7 +379,7 @@ def change(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    po = _edit_po(auth, db, po_id)
+    po = _proxy_po(auth, db, po_id)  # 공급사가 알려 온 일정 변경 대리 입력
     d = db.get(Delivery, delivery_id)
     line = db.get(PurchaseOrderLine, d.line_id) if d else None
     if d is None or line is None or line.po_id != po.id:

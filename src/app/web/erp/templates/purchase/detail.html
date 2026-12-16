@@ -47,7 +47,7 @@
 
   {% if ln.deliveries %}
   <table class="table mt-16">
-    <thead><tr><th>차수</th><th class="num">수량</th><th>확약 입고일</th><th>최초 확약</th><th>상태</th><th>출하·입고</th>{% if can_edit and po.status == "sent" %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>차수</th><th class="num">수량</th><th>확약 입고일</th><th>최초 확약</th><th>상태</th><th>출하·입고</th>{% if can_proxy and po.status == "sent" %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for d in ln.deliveries %}
       <tr>
@@ -57,7 +57,7 @@
         <td class="nowrap text-sub">{{ d.first_confirmed_date }}</td>
         <td>{{ {"confirmed": "확약", "shipped": "출하", "received": "입고", "cancelled": "취소"}[d.status] }}</td>
         <td class="text-sub">{% if d.shipped_on %}출하 {{ d.shipped_on }} {{ d.ship_qty | int | num }}{% if d.vehicle %} · {{ d.vehicle }}{% endif %}{% endif %}{% if d.received_on %} 입고 {{ d.received_on }} {{ d.received_qty | int | num }}{% endif %}</td>
-        {% if can_edit and po.status == "sent" %}<td>
+        {% if can_proxy and po.status == "sent" %}<td>
           {% if d.status != "received" %}
           <details class="inline-edit"><summary>일정 변경</summary>
             <form class="form mt-16" method="post" action="/purchase/orders/{{ po.id }}/deliveries/{{ d.id }}/change">
@@ -90,7 +90,7 @@
   </details>
   {% endif %}
 
-  {% if can_edit and po.status == "sent" and ln.status in ("ordered", "received", "confirmed", "adjust") %}
+  {% if can_proxy and po.status == "sent" and ln.status in ("ordered", "received", "confirmed", "adjust") %}
   <details class="inline-edit mt-16"><summary>회신 대리 입력 (전화·메일로 받은 경우)</summary>
     <form class="form mt-16" method="post" action="/purchase/orders/{{ po.id }}/lines/{{ ln.id }}/reply" x-data="{ kind: 'accept' }">
       <div class="seg" role="radiogroup" aria-label="회신 종류">
