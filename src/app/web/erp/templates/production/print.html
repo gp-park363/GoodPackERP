@@ -1,3 +1,4 @@
+{% from "production/_plan_macros.html" import plan_text %}
 <!doctype html>
 <html lang="ko">
 <head>
@@ -32,7 +33,7 @@
     <p><span class="stat-label">합판 구성</span><br>{{ job.layout.code }}</p>
     <p><span class="stat-label">투입 시트</span><br>{{ job.input_sheets | num }}매 (여분 {{ job.spare_sheets }})</p>
     <p><span class="stat-label">판 수</span><br>{{ job.plates }}판</p>
-    <p><span class="stat-label">인쇄 계획</span><br>{% if plan %}{{ plan.equipment.code }} {{ plan.plan_date }} {{ plan.seq }}번 ({{ rules.PLAN_STATUS[plan.status] }}){% else %}미편성{% endif %}</p>
+    <p><span class="stat-label">인쇄 작업계획</span><br>{% if plan %}{{ plan_text(plan, rules) }}{% else %}미계획{% endif %}</p>
     <p><span class="stat-label">출력</span><br>{{ printed_at | dt }}</p>
   </div>
   <table class="table">

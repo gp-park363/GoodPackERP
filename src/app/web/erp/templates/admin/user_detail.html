@@ -52,6 +52,11 @@
       <input id="u-phone" class="input" name="phone" value="{{ user.phone or '' }}"></div>
     <div class="field"><label class="field-label" for="u-emp">사원번호</label>
       <input id="u-emp" class="input" name="employee_no" value="{{ user.employee_no or '' }}"></div>
+    {% if user.kind == "internal" %}
+    <div class="field"><label class="field-label" for="u-procs">담당 공정</label>
+      <input id="u-procs" class="input" name="process_codes" value="{{ user.process_codes or '' }}" placeholder="OP01, OP05">
+      <p class="text-sub">공정 팀장이 기계 배정을 할 공정 코드 (쉼표로 여러 개)</p></div>
+    {% endif %}
     <div class="field-wide"><button class="btn btn-primary" type="submit">저장</button></div>
   </form>
 </section>

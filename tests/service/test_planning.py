@@ -1,4 +1,4 @@
-"""M4: 작업지시 → 인쇄 계획 편성·확정 → 소부 목록 Pull → 순서 변경 → 재소부 → 디자인 변경.
+"""M4: 작업지시 → 작업계획(근무조)·확정 → 기계 배정 → 소부 목록 Pull → 순서 변경 → 재소부.
 
 통합 시나리오 11~14 (개발 계획 M4) 를 서비스 수준에서 확인한다.
 """
@@ -13,13 +13,13 @@ import app.core.models  # noqa: F401
 from app.core import clock
 from app.core.errors import BusinessError
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import Equipment
+from app.domain.masterdata.models import Equipment, Process
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder
 from app.domain.production import planning
 from app.domain.production import service as prod
 from app.domain.production.demo import seed_production_demo
-from app.domain.production.models import Job, JobRouting, PrintPlan
+from app.domain.production.models import Job, JobRouting, WorkPlan
 from app.domain.production.plan_demo import seed_planning_demo
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
@@ -61,13 +61,15 @@ def test_work_orders_follow_routing(m4: Session) -> None:
 
 def test_demo_plan_confirmed_and_plate_list(m4: Session) -> None:
     job = _job(m4)
-    plan = m4.scalar(select(PrintPlan))
+    plan = m4.scalar(select(WorkPlan))
     assert plan is not None and plan.status == "confirmed" and plan.seq == 1
     rows = planning.plate_list(m4)
     assert [r.wo.process_code for r in rows] == ["OP00"]
     lead = timedelta(minutes=120)
     assert rows[0].need_at == rows[0].print_start - lead
-    assert rows[0].print_start == planning.day_start(m4, plan.plan_date)
+    assert (plan.plan_date, plan.shift) == (clock.today() + timedelta(days=1), "day")
+    assert rows[0].print_start == planning.shift_start(m4, "OP01", plan.plan_date, "day")
+    assert rows[0].print_start.strftime("%H:%M") == "09:00"
     assert rows[0].material == "waiting"  # 공급사 회신 전
     # 착수 조건: 소부는 판배열 완료 + 확정 → 가능, 인쇄는 소부·자재 미완
     plate = planning.wo_of(job, "OP00")
@@ -80,7 +82,7 @@ def test_demo_plan_confirmed_and_plate_list(m4: Session) -> None:
 def test_reorder_moves_plate_list(m4: Session) -> None:
     """같은 인쇄기에 두 번째 Job을 앞 순번으로 넣으면 소부 목록 순서도 바뀐다 (11.5)."""
     job = _job(m4)
-    plan = m4.scalar(select(PrintPlan))
+    plan = m4.scalar(select(WorkPlan))
     assert plan is not None
     # 두 번째 Job: 다른 수주에 작업지시만 가진 Job을 직접 만든다
     o2 = sales.create_order(m4, {"customer_id": job.order.customer_id})
@@ -105,15 +107,20 @@ def test_reorder_moves_plate_list(m4: Session) -> None:
     planning.create_work_orders(m4, other)
     wo2 = planning.wo_of(other, "OP01")
     assert wo2 is not None
-    planning.place(m4, wo2, plan.equipment_id, plan.plan_date, index=0)
-    assert plan.seq == 2
-    planning.confirm(m4)
+    planning.set_plan(m4, wo2, (plan.plan_date, plan.shift), plan.equipment_id)
+    assert plan.seq == 1  # 새로 넣은 계획은 그 기계 맨 뒤
+    n, skipped = planning.confirm(m4)
+    assert n == 1 and not skipped
+    new = m4.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo2.id))
+    assert new is not None
+    planning.move_plan(m4, new, -1)  # 공정 팀장이 앞으로
+    assert (new.seq, plan.seq) == (1, 2)
     rows = planning.plate_list(m4)
     assert [r.job.code for r in rows] == ["SO-TEST-J01", job.code]
     # 앞 Job 예상 시간(전환 30분 + 6000매 ÷ 6000매/시 = 90분) 뒤에 시작
     assert rows[1].print_start - rows[0].print_start == timedelta(minutes=90)
     # 다른 인쇄기로 옮기면 원래 칸 순번이 다시 매겨진다
-    planning.place(m4, wo2, _eq(m4, "P02").id, plan.plan_date)
+    planning.assign_equipment(m4, new, _eq(m4, "P02").id)
     assert plan.seq == 1
 
 
@@ -124,7 +131,13 @@ def test_blocked_job_cannot_be_planned(m4: Session) -> None:
     pp02 = next(t for t in job.prep_tasks if t.task_code == "PP02")
     prod.set_prep_status(m4, pp02, "open")
     with pytest.raises(BusinessError, match="판배열"):
-        planning.place(m4, printing, _eq(m4, "P01").id, clock.today())
+        planning.set_plan(m4, printing, (clock.today(), "night"), _eq(m4, "P01").id)
+    planning.unplan(m4, printing)  # 작성은 된다 → 확정은 안 된다
+    pp02.status = "done"
+    planning.set_plan(m4, printing, (clock.today(), "night"))
+    pp02.status = "open"
+    n, skipped = planning.confirm(m4)
+    assert n == 0 and "판배열" in skipped[0]
 
 
 def test_plate_flow_and_remake(m4: Session) -> None:
@@ -152,7 +165,7 @@ def test_design_change_unplans_job(m4: Session) -> None:
     assert d is not None
     new = sales.new_design_version(m4, d, "뒷면 문구 변경")
     assert job.status == "hold"
-    assert m4.scalar(select(PrintPlan)) is None
+    assert m4.scalar(select(WorkPlan)) is None
     assert plate.status == "waiting" and "판 폐기" in (plate.note or "")
     sales.send_proof(m4, new)
     sales.reply_proof(m4, new, "confirmed", replied_by="김담당")
@@ -172,6 +185,65 @@ def test_material_change_flags_plan(m4: Session) -> None:
     mat.change_schedule(m4, po, ln, ln.deliveries[0], today + timedelta(days=5), "지연", me)
     hit = planning.plans_behind_material(m4, [job])
     assert len(hit) == 1
-    b = planning.board(m4, today, 3)
-    cards = [c for cs in b.cells.values() for c in cs]
+    cards = planning.plan_rows(m4, "OP01", today)
     assert any("확약일" in w for c in cards for w in c.warnings)
+
+
+def test_slots_and_shift_times(m4: Session) -> None:
+    """근무조는 오늘 야간 · 내일 주간만. 시작 = 공정 값, 없으면 기본 (주간 09:00 · 야간 20:00)."""
+    today = clock.today()
+    assert planning.slots(today) == [(today, "night"), (today + timedelta(days=1), "day")]
+    assert planning.shift_start(m4, "OP03", today, "night").strftime("%H:%M") == "20:00"
+    assert planning.shift_minutes(m4, "OP03") == 480
+    proc = m4.get(Process, "OP03")
+    assert proc is not None
+    proc.night_start, proc.shift_hours = "19:30", 10
+    assert planning.shift_start(m4, "OP03", today, "night").strftime("%H:%M") == "19:30"
+    assert planning.shift_minutes(m4, "OP03") == 600
+    job = _job(m4)
+    printing = planning.wo_of(job, "OP01")
+    assert printing is not None
+    with pytest.raises(BusinessError, match="오늘 야간 또는 내일 주간"):
+        planning.set_plan(m4, printing, (today + timedelta(days=2), "day"))
+    plate = planning.wo_of(job, "OP00")
+    assert plate is not None
+    with pytest.raises(BusinessError, match="소부"):
+        planning.set_plan(m4, plate, (today, "night"))
+    assert "OP00" not in [p.code for p in planning.plan_processes(m4)]
+
+
+def test_every_inhouse_process_planned(m4: Session) -> None:
+    """인쇄 말고 다른 사내 공정도 근무조에 넣고, 바꾸면 다시 작성 상태 → 확정."""
+    job, today = _job(m4), clock.today()
+    wo = next(
+        w for w in job.work_orders if w.process_code not in ("OP00", "OP01") and not w.is_outsourced
+    )
+    assert wo in planning.plannable(m4, wo.process_code)
+    planning.set_plan(m4, wo, (today, "night"))
+    plan = m4.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id))
+    assert plan is not None and plan.equipment_id is None and plan.status == "planned"
+    n, _ = planning.confirm(m4)
+    assert n == 1 and plan.status == "confirmed"
+    planning.set_plan(m4, wo, (today + timedelta(days=1), "day"))
+    assert plan.status == "planned"  # 근무조를 바꾸면 다시 확정해야
+    planning.set_plan(m4, wo, None)
+    assert m4.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id)) is None
+
+
+def test_lead_sees_confirmed_by_machine(m4: Session) -> None:
+    """공정 팀장 화면: 확정 계획을 기계별로, 근무 시간을 넘으면 추가근무."""
+    job, today = _job(m4), clock.today()
+    views = planning.assign_view(m4, ["OP01"], today)
+    assert [v.label for v in views] == ["오늘 야간", "내일 주간"]
+    day = views[1]
+    p01 = next(g for g in day.groups if g.equipment and g.equipment.code == "P01")
+    assert [p.work_order.job_id for p, _, _ in p01.rows] == [job.id]
+    _, at, mins = p01.rows[0]
+    assert at is not None and at.strftime("%H:%M") == "09:00" and mins
+    assert p01.overtime == 0
+    p01.minutes = p01.limit + 30
+    assert p01.overtime == 30
+    other = planning.wo_of(job, "OP04")
+    assert other is not None
+    with pytest.raises(BusinessError, match="OP04 공정의 기계"):
+        planning.set_plan(m4, other, (today, "night"), _eq(m4, "P01").id)

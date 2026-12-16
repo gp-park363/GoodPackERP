@@ -1,4 +1,4 @@
-"""M4 화면: 인쇄 계획 보드(드래그 편성 요청)·소부 작업 목록·작업지시·작업지시서 출력."""
+"""M4 화면: 작업계획(공정별 목록)·기계 배정(공정 팀장)·소부 작업 목록·작업지시·작업지시서 출력."""
 
 import json
 from datetime import timedelta
@@ -10,17 +10,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.core.auth.models import AppUser
 from app.domain.masterdata.models import Equipment
 from app.domain.production import planning
 from app.domain.production.demo import seed_production_demo
-from app.domain.production.models import Job, PrintPlan
+from app.domain.production.models import Job, WorkPlan
 from app.domain.production.plan_demo import seed_planning_demo
 from app.domain.sales.demo import seed_sales_demo
-from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+from tests.service.test_masterdata_web import client, login_as, ok  # noqa: F401  같은 픽스처
 
 pytestmark = pytest.mark.db
 
-BOARD = {"HX-Request": "true", "HX-Target": "board"}
+PLAN = {"HX-Request": "true", "HX-Target": "plan-list"}
+ASSIGN = {"HX-Request": "true", "HX-Target": "assign-list"}
 
 
 def toast(r: Any) -> dict[str, str]:
@@ -41,56 +43,137 @@ def _job(db: Session) -> Job:
     return job
 
 
+def _eq(db: Session, code: str) -> Equipment:
+    eq = db.scalar(select(Equipment).where(Equipment.code == code))
+    assert eq is not None
+    return eq
+
+
 def test_m4_screens_open(m4: TestClient, db: Session) -> None:
     job = _job(db)
-    board = ok(m4, "/production/plan")
-    assert "P01" in board and job.code in board and "data-plan-cell" in board
-    assert "08:30" in board  # 순번 1 예정 시작
+    page = ok(m4, "/production/plan")
+    assert f"{job.code}-020" in page and "오늘 야간" in page and "내일 주간" in page
+    assert 'href="/production/plan?process=OP00"' not in page  # 소부는 출력실
+    assert "P01" in page and "확정" in page
     plates = ok(m4, "/production/plates")
-    assert f"{job.code}-010" in plates and "06:30" in plates  # 필요 시각 = 08:30 − 2시간
+    # 내일 주간 09:00 시작 → 필요 시각 = 09:00 − 2시간
+    assert f"{job.code}-010" in plates and "07:00" in plates and "주간" in plates
     assert "자재 지연" in plates  # 회신 대기 자재
     wos = ok(m4, "/production/work-orders")
-    assert f"{job.code}-020" in wos and "착수 가능" in wos
+    assert f"{job.code}-020" in wos and "착수 가능" in wos and "주간 · P01 1번 · 확정" in wos
     detail = ok(m4, f"/production/jobs/{job.id}")
-    assert "작업지시서 출력" in detail
+    assert "작업지시서 출력" in detail and "주간 · P01 1번" in detail
     printed = ok(m4, f"/production/jobs/{job.id}/print")
     assert "작업지시서" in printed and f"{job.code}-080" in printed
     assert 'href="/design/output"' in ok(m4, "/production/plates")  # 디자인 › 출력 (12/16)
+    assign = ok(m4, "/production/assign")
+    assert "기계 배정" in assign and "09:00" in assign and f"{job.code}-020" in assign
 
 
-def test_drag_place_move_unplace(m4: TestClient, db: Session) -> None:
+def test_plan_row_then_confirm(m4: TestClient, db: Session) -> None:
+    """줄마다 근무조를 고르면 저장 (작성) → [확정]으로 한 번에."""
     job = _job(db)
-    wo = planning.wo_of(job, "OP01")
-    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
-    assert wo and p02
-    day = clock.today() + timedelta(days=2)
-    r = m4.post(
-        "/production/plan/place",
-        data={"wo_id": wo.id, "equipment_id": p02.id, "plan_date": day.isoformat(), "index": 0},
-        headers=BOARD,
-    )
-    assert r.status_code == 200 and "<html" not in r.text and "편성했어요" in toast(r)["message"]
-    plan = db.scalar(select(PrintPlan))
-    assert plan and plan.equipment_id == p02.id and plan.plan_date == day
-    assert plan.status == "planned"  # 확정 범위(오늘·내일) 밖으로 옮기면 다시 계획
-    r = m4.post("/production/plan/place", data={"wo_id": wo.id, "pool": "1"}, headers=BOARD)
-    assert r.status_code == 200 and db.scalar(select(PrintPlan)) is None
+    wo = planning.wo_of(job, "OP04")
+    assert wo is not None
+    url = f"/production/plan/wo/{wo.id}"
+    night = f"{clock.today().isoformat()}:night"
+    r = m4.post(url, data={"slot": night, "equipment_id": ""}, headers=PLAN)
+    assert r.status_code == 200 and "<html" not in r.text and "저장했어요" in toast(r)["message"]
+    plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id))
+    assert plan and plan.shift == "night" and plan.equipment_id is None and plan.status == "planned"
+    r = m4.post("/production/plan/confirm", data={"process": "OP04"}, headers=PLAN)
+    assert "1건 확정" in toast(r)["message"] and plan.status == "confirmed"
+    r = m4.post(url, data={"slot": ""}, headers=PLAN)
+    assert r.status_code == 200
+    assert db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id)) is None
+    later = f"{(clock.today() + timedelta(days=3)).isoformat()}:day"
+    r = m4.post(url, data={"slot": later}, headers=PLAN)
+    assert toast(r)["tone"] == "error" and "오늘 야간" in toast(r)["message"]
 
 
-def test_blocked_drag_shows_error_toast(m4: TestClient, db: Session) -> None:
+def test_blocked_row_shows_error_toast(m4: TestClient, db: Session) -> None:
     job = _job(db)
-    wo = planning.wo_of(job, "OP01")
+    wo = planning.wo_of(job, "OP04")
     assert wo is not None
     job.status, job.hold_reason = "hold", "디자인 변경"
-    p01 = db.scalar(select(Equipment).where(Equipment.code == "P01"))
-    assert p01
-    r = m4.post(
-        "/production/plan/place",
-        data={"wo_id": wo.id, "equipment_id": p01.id, "plan_date": clock.today().isoformat()},
-        headers=BOARD,
-    )
+    night = f"{clock.today().isoformat()}:night"
+    r = m4.post(f"/production/plan/wo/{wo.id}", data={"slot": night}, headers=PLAN)
     t = toast(r)
     assert r.status_code == 200 and t["tone"] == "error" and "보류" in t["message"]
+
+
+def test_lead_assigns_own_process_only(m4: TestClient, db: Session, make_user) -> None:
+    """공정 팀장: 담당 공정의 확정 계획에만 기계·순서 (12/16)."""
+    job = _job(db)
+    printing = planning.wo_of(job, "OP01")
+    assert printing is not None
+    plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
+    assert plan is not None and plan.status == "confirmed"
+    lead = make_user(roles=("floor_lead",))
+    as_lead = login_as(("floor_lead",), lambda roles: lead)
+    assert "담당 공정이 없어요" in ok(as_lead, "/production/assign")
+    p02 = _eq(db, "P02")
+    url = f"/production/assign/{plan.id}"
+    assert as_lead.post(url, data={"equipment_id": p02.id}).status_code == 403
+    # 작업계획은 조회만 (작성·확정은 생산관리)
+    assert 'hx-post="/production/plan/wo/' not in ok(as_lead, "/production/plan")
+    assert as_lead.post(f"/production/plan/wo/{printing.id}", data={"slot": ""}).status_code == 403
+    user = db.get(AppUser, lead.id)
+    assert user is not None
+    user.process_codes = "OP01"
+    db.flush()
+    page = ok(as_lead, "/production/assign")
+    assert f"{job.code}-020" in page and 'name="equipment_id"' in page
+    r = as_lead.post(url, data={"equipment_id": p02.id}, headers=ASSIGN)
+    assert r.status_code == 200 and plan.equipment_id == p02.id
+    r = as_lead.post(url, data={"move": "up"}, headers=ASSIGN)
+    assert r.status_code == 200 and plan.seq == 1
+    op04 = planning.wo_of(job, "OP04")
+    assert op04 is not None
+    planning.set_plan(db, op04, (clock.today(), "night"))
+    planning.confirm(db)
+    other = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == op04.id))
+    assert other is not None
+    assert as_lead.post(f"/production/assign/{other.id}", data={"move": "up"}).status_code == 403
+
+
+def test_user_process_codes(m4: TestClient, db: Session, make_user) -> None:
+    lead = make_user(roles=("floor_lead",))
+    r = m4.post(
+        f"/admin/users/{lead.id}",
+        data={"name": lead.name, "process_codes": "op01 op05,OP01"},
+        follow_redirects=False,
+    )
+    user = db.get(AppUser, lead.id)
+    assert r.status_code == 303 and user and user.process_codes == "OP01, OP05"
+    assert 'name="process_codes"' in ok(m4, f"/admin/users/{lead.id}")
+
+
+def test_process_shift_fields(m4: TestClient, db: Session) -> None:
+    from app.domain.masterdata.models import Process
+
+    r = m4.post(
+        "/masterdata/processes/OP04",
+        data={
+            "name": "톰슨",
+            "unit_code": "SHT",
+            "day_start": "830",
+            "night_start": "",
+            "shift_hours": "10",
+            "inhouse_capable": "on",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text[:300]
+    proc = db.get(Process, "OP04")
+    assert (
+        proc and proc.day_start == "08:30" and proc.night_start is None and proc.shift_hours == 10
+    )
+    r = m4.post(
+        "/masterdata/processes/OP04",
+        data={"name": "톰슨", "unit_code": "SHT", "day_start": "25:00"},
+    )
+    assert r.status_code == 422 and "09:00처럼" in r.text
 
 
 def test_plate_tablet_flow(m4: TestClient, db: Session) -> None:

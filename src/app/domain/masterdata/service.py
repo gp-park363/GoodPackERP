@@ -1256,6 +1256,31 @@ def plate_detail(db: Session, plate_type: str | None) -> ProcessDetail | None:
     )
 
 
+def check_shift_times(values: dict[str, Any]) -> dict[str, Any]:
+    """공정 근무조 시작 (작업계획, 12/16): '9' · '9:00' · '0900' → '09:00'. 비우면 기본 설정."""
+    out = dict(values)
+    for key, label in (("day_start", "주간 시작"), ("night_start", "야간 시작")):
+        if key not in out:
+            continue
+        raw = str(out[key] or "").replace(" ", "")
+        if not raw:
+            out[key] = None
+            continue
+        if ":" in raw:
+            h, _, m = raw.partition(":")
+        elif len(raw) > 2:
+            h, m = raw[:-2], raw[-2:]
+        else:
+            h, m = raw, "0"
+        if not (h.isdigit() and m.isdigit() and int(h) < 24 and int(m) < 60):
+            raise BusinessError(f"{label}은 09:00처럼 넣어 주세요.")
+        out[key] = f"{int(h):02d}:{int(m):02d}"
+    hours = out.get("shift_hours")
+    if hours is not None and not 1 <= int(hours) <= 24:
+        raise BusinessError("근무 시간은 1~24시간으로 넣어 주세요.")
+    return out
+
+
 def check_process_material(
     db: Session, values: dict[str, Any], obj: ProcessMaterial | None = None
 ) -> dict[str, Any]:

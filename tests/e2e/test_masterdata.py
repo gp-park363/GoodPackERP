@@ -13,7 +13,7 @@ def test_item_tabs_and_save_toast(logged_in: Page) -> None:
     page.get_by_role("link", name="품목", exact=True).click()
     page.get_by_placeholder("코드·품목명·고객").fill("칼라합지박스")
     page.get_by_role("link", name="F001050002300").click()
-    expect(page.get_by_role("heading", level=1)).to_have_text("칼라합지박스 (속지 2장 세트)")
+    expect(page.get_by_role("heading", level=1)).to_have_text("칼라합지박스 (패딩 2장 세트)")
 
     page.get_by_role("link", name="구성품", exact=True).click()
     expect(page.locator("#tab")).to_contain_text("I001050005100")

@@ -127,6 +127,10 @@ class Process(AuditMixin, Base):
     outsourcable: Mapped[bool] = mapped_column(Boolean, default=True)
     inhouse_capable: Mapped[bool] = mapped_column(Boolean, default=True)
     requires_detail: Mapped[bool] = mapped_column(Boolean, default=False)  # OP02·OP03
+    # 근무조 (12/16): 공정마다 다르면 넣는다. 비우면 운영 설정 기본값 (주간 09:00·야간 20:00·8시간)
+    day_start: Mapped[str | None] = mapped_column(Text)  # "09:00"
+    night_start: Mapped[str | None] = mapped_column(Text)  # "20:00"
+    shift_hours: Mapped[int | None] = mapped_column(Integer)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)

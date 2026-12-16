@@ -1,24 +1,25 @@
-"""인쇄 계획 보드·소부 작업 목록·작업지시 (설계서 11장, 개발 계획 M4).
+"""작업계획·기계 배정·소부 작업 목록·작업지시 (설계서 11장, 개발 계획 M4, 작업계획 12/16).
 
-보드는 드래그(SortableJS)로 편성한다. 드래그가 끝나면 HTMX로 보드 전체를 다시 그린다.
-편성 오류(판배열 미완료 등)는 보드를 원래대로 다시 그리고 빨간 토스트로 알린다.
+작업계획 (생산관리): 공정 탭 × 목록. 줄마다 근무조(오늘 야간·내일 주간)·기계(선택)를 고르면
+바로 저장하고 목록을 다시 그린다. 다 정하면 [확정]으로 한 번에 확정.
+기계 배정 (생산현장 공정 팀장): 확정된 계획을 근무조 × 기계로 묶어 보여 주고 기계·순서를 정한다.
 """
 
-from datetime import date, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import clock
-from app.core.auth.service import AuthInfo
+from app.core.auth.models import AppUser
+from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.material import rules as mat_rules
 from app.domain.production import permissions as perm
 from app.domain.production import planning, rules
-from app.domain.production.models import Job, PrintPlan, WorkOrder
+from app.domain.production.models import Job, WorkOrder, WorkPlan
 from app.domain.sales import permissions as sales_perm
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
@@ -28,8 +29,6 @@ from app.web.shared.templating import render
 
 router = APIRouter(prefix="/production")
 
-DAYS = 5
-
 
 def _wo(db: Session, wo_id: int) -> WorkOrder:
     wo = db.get(WorkOrder, wo_id)
@@ -38,93 +37,117 @@ def _wo(db: Session, wo_id: int) -> WorkOrder:
     return wo
 
 
-def _start(start: str | None) -> date:
-    try:
-        return date.fromisoformat(start) if start else clock.today()
-    except ValueError:
-        return clock.today()
+def _proc(db: Session, process: str | None, codes: list[str]) -> str | None:
+    if process and process in codes:
+        return process
+    return codes[0] if codes else None
 
 
-def _board(
+# ================================================================ 작업계획 (생산관리)
+
+
+def _plan_page(
     request: Request,
     db: Session,
     auth: AuthInfo,
-    start: date,
+    process: str | None,
     *,
     toast: str | None = None,
     tone: str | None = None,
 ) -> Response:
-    b = planning.board(db, start, DAYS)
+    today = clock.today()
+    procs = planning.plan_processes(db)
+    code = _proc(db, process, [p.code for p in procs])
+    rows = planning.plan_rows(db, code, today) if code else []
+    slots = planning.slots(today)
+    counts = dict(
+        db.execute(
+            select(WorkOrder.process_code, func.count())
+            .select_from(WorkOrder)
+            .join(Job)
+            .outerjoin(WorkPlan, WorkPlan.work_order_id == WorkOrder.id)
+            .where(
+                WorkPlan.id.is_(None),
+                WorkOrder.process_code != planning.PLATE,
+                WorkOrder.is_outsourced.is_(False),
+                WorkOrder.status.in_(("waiting", "working")),
+                Job.status.notin_(("split", "closed", "hold", "cancelled")),
+            )
+            .group_by(WorkOrder.process_code)
+        ).all()
+    )
+    to_confirm = db.scalar(
+        select(func.count()).select_from(WorkPlan).where(WorkPlan.status == "planned")
+    )
+    loads = {
+        s: [r for r in rows if r.plan and (r.plan.plan_date, r.plan.shift) == s] for s in slots
+    }
     return render(
         templates,
         request,
         "production/plan.html",
         {
-            "page_title": "인쇄 계획",
-            "b": b,
-            "start": start,
-            "prev": start - timedelta(days=DAYS),
-            "next": start + timedelta(days=DAYS),
-            "today": clock.today(),
+            "page_title": "작업계획",
+            "procs": procs,
+            "process": code,
+            "rows": rows,
+            "counts": counts,
+            "slots": [
+                (d, sh, planning.slot_key(d, sh), planning.slot_label(d, sh, today))
+                for d, sh in slots
+            ],
+            "loads": loads,
+            "starts": {s: planning.shift_start(db, code, *s) for s in slots} if code else {},
+            "shift_minutes": planning.shift_minutes(db, code) if code else 0,
+            "equipments": planning.equipments(db, code) if code else [],
+            "to_confirm": to_confirm or 0,
+            "today": today,
             "rules": rules,
+            "slot_key": planning.slot_key,
+            "slot_label": planning.slot_label,
             "can_edit": auth.can(perm.PLAN_EDIT),
-            "to_confirm": db.scalar(
-                select(PrintPlan.id)
-                .where(PrintPlan.status == "planned", PrintPlan.plan_date <= b.confirm_until)
-                .limit(1)
-            )
-            is not None,
         },
-        block="board" if request.headers.get("HX-Target") == "board" else "content",
+        block="list" if request.headers.get("HX-Target") == "plan-list" else "content",
         toast=toast,
         toast_tone=tone,
     )
 
 
 @router.get("/plan")
-def plan_board(
-    request: Request, db: DB, start: str | None = None, auth: AuthInfo = Depends(current_auth)
+def plan_list(
+    request: Request, db: DB, process: str | None = None, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     require_perm(auth, perm.JOB_VIEW)
-    return _board(request, db, auth, _start(start))
+    return _plan_page(request, db, auth, process)
 
 
-@router.post("/plan/place")
-def place(
+@router.post("/plan/wo/{wo_id}")
+def plan_wo(
+    wo_id: int,
     request: Request,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
+    """줄 하나의 근무조·기계 (고르면 바로 저장)."""
     require_perm(auth, perm.PLAN_EDIT)
-    start = _start(data.get("start"))
-    sp = db.begin_nested()  # 편성 오류면 이 드래그만 되돌리고 보드를 다시 그린다
+    sp = db.begin_nested()  # 오류면 이 줄만 되돌리고 목록을 다시 그린다
+    wo = _wo(db, wo_id)
     try:
-        wo = _wo(db, int(data.get("wo_id") or 0))
-        if data.get("pool"):
-            planning.unplace(db, wo)
-            sp.commit()
-            return _board(request, db, auth, start, toast=f"{wo.code} 편성을 뺐어요")
-        idx = str(data.get("index") or "")
-        warnings = planning.place(
-            db,
-            wo,
-            int(data.get("equipment_id") or 0),
-            date.fromisoformat(str(data.get("plan_date"))),
-            int(idx) if idx.isdigit() else None,
+        eq = str(data.get("equipment_id") or "")
+        warnings = planning.set_plan(
+            db, wo, planning.parse_slot(data.get("slot")), int(eq) if eq.isdigit() else None
         )
         sp.commit()
-    except (BusinessError, ValueError) as e:
+    except BusinessError as e:
         sp.rollback()
-        msg = e.display() if isinstance(e, BusinessError) else "편성 정보가 맞지 않아요."
-        return _board(request, db, auth, start, toast=msg, tone="error")
-    if warnings:
-        return _board(request, db, auth, start, toast="편성했어요. 확인: " + ", ".join(warnings))
-    return _board(request, db, auth, start, toast="편성했어요")
+        return _plan_page(request, db, auth, wo.process_code, toast=e.display(), tone="error")
+    msg = f"{wo.code} 저장했어요" + (". 확인: " + ", ".join(warnings) if warnings else "")
+    return _plan_page(request, db, auth, wo.process_code, toast=msg)
 
 
 @router.post("/plan/confirm")
-def confirm(
+def plan_confirm(
     request: Request,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
@@ -132,10 +155,102 @@ def confirm(
 ) -> Response:
     require_perm(auth, perm.PLAN_EDIT)
     n, skipped = planning.confirm(db)
-    msg = f"{n}건 확정했어요. 소부 목록에 올라가요" if n else "확정할 계획이 없어요"
+    msg = f"{n}건 확정했어요. 현장 기계 배정·소부 목록에 올라가요" if n else "확정할 계획이 없어요"
     if skipped:
         msg += f" (건너뜀: {'; '.join(skipped)})"
-    return _board(request, db, auth, _start(data.get("start")), toast=msg)
+    return _plan_page(request, db, auth, data.get("process"), toast=msg)
+
+
+# ================================================================ 기계 배정 (공정 팀장)
+
+
+def _assignable(db: Session, auth: AuthInfo) -> list[str]:
+    """기계·순서를 정할 수 있는 공정: 생산관리(작업계획 권한)는 전부, 공정 팀장은 담당 공정만."""
+    if auth.can(perm.PLAN_EDIT):
+        return [p.code for p in planning.plan_processes(db)]
+    if auth.can(perm.EQUIPMENT_ASSIGN):
+        user = db.get(AppUser, auth.user_id)
+        return planning.user_processes(user.process_codes if user else None)
+    return []
+
+
+def _assign_page(
+    request: Request,
+    db: Session,
+    auth: AuthInfo,
+    process: str | None,
+    *,
+    toast: str | None = None,
+    tone: str | None = None,
+) -> Response:
+    mine = _assignable(db, auth)
+    procs = planning.plan_processes(db)
+    shown = [p for p in procs if p.code in mine] if mine else procs  # 조회만이면 전부
+    code = _proc(db, process, [p.code for p in shown])
+    views = planning.assign_view(db, [code]) if code else []
+    return render(
+        templates,
+        request,
+        "production/assign.html",
+        {
+            "page_title": "기계 배정",
+            "procs": shown,
+            "process": code,
+            "views": views,
+            "jobs": {
+                p.work_order.job_id: db.get(Job, p.work_order.job_id)
+                for v in views
+                for g in v.groups
+                for p, _, _ in g.rows
+            },
+            "equipments": planning.equipments(db, code) if code else [],
+            "can_edit": code in mine,
+            "no_process": auth.can(perm.EQUIPMENT_ASSIGN) and not mine,
+            "rules": rules,
+        },
+        block="list" if request.headers.get("HX-Target") == "assign-list" else "content",
+        toast=toast,
+        toast_tone=tone,
+    )
+
+
+@router.get("/assign")
+def assign_list(
+    request: Request, db: DB, process: str | None = None, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.FLOOR_VIEW, perm.JOB_VIEW, perm.EQUIPMENT_ASSIGN)
+    return _assign_page(request, db, auth, process)
+
+
+@router.post("/assign/{plan_id}")
+def assign(
+    plan_id: int,
+    request: Request,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """기계 (equipment_id) 또는 순서 (move=up|down)."""
+    require_perm(auth, perm.EQUIPMENT_ASSIGN, perm.PLAN_EDIT)
+    plan = db.get(WorkPlan, plan_id)
+    if plan is None:
+        raise NotFoundError("작업계획을 찾을 수 없어요.")
+    code = plan.work_order.process_code
+    if code not in _assignable(db, auth):
+        raise ForbiddenError("담당 공정이 아니에요.")
+    sp = db.begin_nested()
+    try:
+        move = data.get("move")
+        if move in ("up", "down"):
+            planning.move_plan(db, plan, -1 if move == "up" else 1)
+        else:
+            eq = str(data.get("equipment_id") or "")
+            planning.assign_equipment(db, plan, int(eq) if eq.isdigit() else None)
+        sp.commit()
+    except BusinessError as e:
+        sp.rollback()
+        return _assign_page(request, db, auth, code, toast=e.display(), tone="error")
+    return _assign_page(request, db, auth, code, toast="저장했어요")
 
 
 # ================================================================ 소부 작업 목록 (태블릿)
@@ -228,7 +343,7 @@ def work_orders(
             "plans": {
                 p.work_order_id: p
                 for p in db.scalars(
-                    select(PrintPlan).where(PrintPlan.work_order_id.in_([w.id for w in wos]))
+                    select(WorkPlan).where(WorkPlan.work_order_id.in_([w.id for w in wos]))
                 ).unique()
             },
             "process": process or "",
@@ -249,7 +364,7 @@ def print_job(
         raise NotFoundError("Job을 찾을 수 없어요.")
     printing = planning.wo_of(job, planning.PRINT)
     plan = (
-        db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+        db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
         if printing
         else None
     )

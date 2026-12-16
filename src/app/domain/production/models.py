@@ -209,21 +209,31 @@ class WorkOrder(IdMixin, AuditMixin, Base):
 PLAN_STATUSES = ("planned", "confirmed", "running", "done")
 
 
-class PrintPlan(IdMixin, AuditMixin, VersionMixin, Base):
-    """인쇄 계획: OP01 작업지시를 인쇄기 × 일자 × 순번에 편성 (11.2). 1차는 수기 드래그."""
+SHIFTS = ("night", "day")
 
-    __tablename__ = "print_plan"
-    __table_args__ = (CheckConstraint(f"status IN {PLAN_STATUSES}", name="status"),)
+
+class WorkPlan(IdMixin, AuditMixin, VersionMixin, Base):
+    """작업계획 (12/16): 소부를 뺀 사내 공정 작업지시를 근무조(일자 + 주간/야간)에 배정.
+
+    생산관리가 오늘 야간·내일 주간으로 작성 → 한 번에 확정. 기계·순번은 선택이고,
+    생산현장 공정 팀장이 확정된 계획에 기계·순서를 정한다 (예전 인쇄 계획 보드를 대신한다)."""
+
+    __tablename__ = "work_plan"
+    __table_args__ = (
+        CheckConstraint(f"status IN {PLAN_STATUSES}", name="status"),
+        CheckConstraint(f"shift IN {SHIFTS}", name="shift"),
+    )
 
     work_order_id: Mapped[int] = mapped_column(ForeignKey("work_order.id"), unique=True)
-    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
     plan_date: Mapped[date] = mapped_column(Date, index=True)
-    seq: Mapped[int] = mapped_column(Integer)
+    shift: Mapped[str] = mapped_column(Text, default="day")
+    equipment_id: Mapped[int | None] = mapped_column(ForeignKey("equipment.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)  # 같은 근무조·기계 안 순서
     status: Mapped[str] = mapped_column(Text, default="planned")
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     work_order: Mapped[WorkOrder] = relationship(lazy="joined")
-    equipment: Mapped[Equipment] = relationship(lazy="joined")
+    equipment: Mapped[Equipment | None] = relationship(lazy="joined")
 
 
 # 상태가 바뀌면 진행 기록에 저절로 한 줄 (12/15)

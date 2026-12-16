@@ -198,8 +198,8 @@ def test_design_gates_after_release_change(demo: Session) -> None:
     printing = planning.wo_of(job, planning.PRINT)
     assert plate is not None and printing is not None
     assert any("디자인 컨펌 대기" in u for u in planning.start_conditions(demo, plate))
-    warn = planning.place(demo, printing, _printer(demo).id, clock.today())  # 가편성
-    assert any("가편성" in w for w in warn)
+    warn = planning.set_plan(demo, printing, (clock.today(), "night"), _printer(demo).id)
+    assert any("작성만" in w for w in warn)  # 작성은 되고 확정은 컨펌 뒤
     n, skipped = planning.confirm(demo)
     assert n == 0 and any("디자인 컨펌 대기" in s for s in skipped)
 
@@ -221,7 +221,9 @@ def test_design_due_alert_after_release_change(demo: Session) -> None:
     printing = planning.wo_of(job, planning.PRINT)
     assert printing is not None
     day = clock.today() + timedelta(days=2)
-    planning.place(demo, printing, _printer(demo).id, day)
+    planning.set_plan(
+        demo, printing, (day, "day"), _printer(demo).id, today=day - timedelta(days=1)
+    )
     (row,) = planning.design_due_list(demo)
     assert row.plan_due == day - timedelta(days=1) and row.deadline == row.plan_due
     assert planning.design_late(demo) == [] and planning.notify_design_due(demo) == 0

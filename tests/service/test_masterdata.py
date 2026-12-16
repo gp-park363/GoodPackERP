@@ -92,7 +92,7 @@ def test_same_spec_paper_is_rejected(demo: Session) -> None:
 def test_duplicate_box_warns_unless_allowed(demo: Session) -> None:
     # 고객 + 품목명 + 박스 규격 + 태그가 같으면 중복 경고 (변경 검토 2.2·2.5)
     values = {
-        "name": "칼라합지박스 (속지 2장 세트)",
+        "name": "칼라합지박스 (패딩 2장 세트)",
         "customer_id": customer_id(demo),
         "production_type": "paper_board",
         "length": 150,

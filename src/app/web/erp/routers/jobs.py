@@ -21,7 +21,7 @@ from app.domain.material.models import PurchaseOrderLine
 from app.domain.production import permissions as perm
 from app.domain.production import planning, rules
 from app.domain.production import service as prod
-from app.domain.production.models import Job, PrepTask, PrintPlan
+from app.domain.production.models import Job, PrepTask, WorkPlan
 from app.domain.sales import rules as sales_rules
 from app.domain.sales.models import SalesOrder
 from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
@@ -127,8 +127,8 @@ def job_detail(
             "plans": {
                 p.work_order_id: p
                 for p in db.scalars(
-                    select(PrintPlan).where(
-                        PrintPlan.work_order_id.in_([w.id for w in job.work_orders])
+                    select(WorkPlan).where(
+                        WorkPlan.work_order_id.in_([w.id for w in job.work_orders])
                     )
                 ).unique()
             },

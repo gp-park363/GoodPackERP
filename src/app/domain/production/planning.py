@@ -1,10 +1,11 @@
-"""작업지시·인쇄 계획 보드·소부 작업 목록 (설계서 11장, 개발 계획 M4).
+"""작업지시·작업계획·소부 작업 목록 (설계서 11장, 개발 계획 M4, 작업계획 12/16).
 
 - 작업지시는 Job 생성 때 확정 라우팅(Split 전) 줄마다 만든다. 일정은 없다.
-- OP01 인쇄 작업지시를 보드에서 인쇄기 × 일자 × 순번으로 편성 → 확정(운영 규칙: 당일 + 다음 날).
-- 소부(OP00)는 자체 일정이 없다. 확정된 인쇄 계획에서 필요 시각을 이어받는다 (Pull).
+- 작업계획 (12/16): 생산관리가 소부를 뺀 사내 공정 작업지시를 근무조(오늘 야간·내일 주간)에
+  배정 → 한 번에 확정. 기계·순서는 선택이고, 생산현장 공정 팀장이 담당 공정에 정한다.
+- 소부(OP00)는 자체 일정이 없다. 확정된 인쇄 작업계획에서 필요 시각을 이어받는다 (Pull).
   필요 시각 = 인쇄 예정 시작 − 소부 리드타임. 인쇄 순서가 바뀌면 목록이 다시 정렬된다.
-- 예정 시작·종료 시각은 저장하지 않고 순번과 예상 작업 시간으로 그때그때 계산한다.
+- 예정 시작 시각은 저장하지 않고 근무조 시작 + 같은 기계 앞 순서 작업 시간으로 계산한다.
 """
 
 from collections.abc import Callable, Iterable
@@ -19,15 +20,17 @@ from app.calc import ceil_int
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError
-from app.domain.masterdata.models import Equipment
+from app.domain.masterdata.models import Equipment, Process
 from app.domain.material import service as material
+from app.domain.production import rules
 from app.domain.production.models import (
     JOB_ENDED,
+    SHIFTS,
     Job,
     JobItem,
     PrepTask,
-    PrintPlan,
     WorkOrder,
+    WorkPlan,
 )
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder, SalesOrderLine
@@ -119,7 +122,7 @@ def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
         printing = wo_of(job, PRINT)
         plan = _plan(db, printing) if printing else None
         if plan is None or plan.status == "planned":
-            out.append("인쇄 계획 미확정")
+            out.append("인쇄 작업계획 미확정")
     elif wo.process_code == PRINT:
         plate = wo_of(job, PLATE)
         if plate is not None and plate.status != "done":
@@ -133,36 +136,112 @@ def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
     return out
 
 
-# ================================================================ 인쇄 계획 보드
+# ================================================================ 작업계획 (12/16)
+#
+# 생산관리가 소부를 뺀 사내 공정 작업지시를 근무조에 배정한다: 오늘 야간 · 내일 주간.
+# 작성(planned) → 한 번에 확정(confirmed) → 현장 진행(running) → 완료(done).
+# 기계·순서는 선택이고, 확정된 계획에 생산현장 공정 팀장이 정한다 (담당 공정만).
+# 예정 시작 시각은 저장하지 않는다: 근무조 시작 + 같은 기계 앞 순서 작업 시간으로 계산.
+
+NIGHT, DAY = "night", "day"
 
 
-def printers(db: Session) -> list[Equipment]:
+def slots(today: date | None = None) -> list[tuple[date, str]]:
+    """계획할 수 있는 근무조: 오늘 야간, 내일 주간."""
+    today = today or clock.today()
+    return [(today, NIGHT), (today + timedelta(days=1), DAY)]
+
+
+def slot_key(d: date, shift: str) -> str:
+    return f"{d.isoformat()}:{shift}"
+
+
+def parse_slot(value: str | None) -> tuple[date, str] | None:
+    """'2026-12-16:night' → (날짜, 근무조). 비우면 None (미배정)."""
+    if not value:
+        return None
+    d, _, shift = value.partition(":")
+    try:
+        day = date.fromisoformat(d)
+    except ValueError:
+        raise BusinessError("근무조를 다시 골라 주세요.") from None
+    if shift not in SHIFTS:
+        raise BusinessError("근무조를 다시 골라 주세요.")
+    return day, shift
+
+
+def slot_label(d: date, shift: str, today: date | None = None) -> str:
+    today = today or clock.today()
+    day = {today: "오늘", today + timedelta(days=1): "내일", today - timedelta(days=1): "어제"}.get(
+        d, f"{d:%m/%d}"
+    )
+    return f"{day} {rules.SHIFT[shift]}"
+
+
+def plan_processes(db: Session) -> list[Process]:
+    """작업계획 대상 공정: 사내에서 하는 공정 (소부는 출력실이 인쇄 계획을 따라 한다)."""
+    return list(
+        db.scalars(
+            select(Process)
+            .where(
+                Process.code != PLATE,
+                Process.inhouse_capable.is_(True),
+                Process.is_active.is_(True),
+            )
+            .order_by(Process.sort_order, Process.code)
+        )
+    )
+
+
+def _shift_time(db: Session, process_code: str, shift: str) -> time:
+    proc = db.get(Process, process_code)
+    own = (proc.night_start if shift == NIGHT else proc.day_start) if proc else None
+    default = setting.SHIFT_NIGHT_START if shift == NIGHT else setting.SHIFT_DAY_START
+    return time.fromisoformat(own or setting.get(db, default))
+
+
+def shift_start(db: Session, process_code: str, d: date, shift: str) -> datetime:
+    return datetime.combine(d, _shift_time(db, process_code, shift), tzinfo=clock.local_tz())
+
+
+def shift_minutes(db: Session, process_code: str) -> int:
+    proc = db.get(Process, process_code)
+    return 60 * ((proc.shift_hours if proc else None) or setting.get(db, setting.SHIFT_HOURS))
+
+
+def equipments(db: Session, process_code: str) -> list[Equipment]:
     return list(
         db.scalars(
             select(Equipment)
-            .where(Equipment.process_code == PRINT, Equipment.is_active.is_(True))
+            .where(Equipment.process_code == process_code, Equipment.is_active.is_(True))
             .order_by(Equipment.code)
         )
     )
 
 
-def est_minutes(db: Session, wo: WorkOrder, eq: Equipment | None) -> int:
-    """예상 작업 시간 = 전환 준비 + 투입 시트 ÷ 인쇄 속도."""
-    sph = (eq.sheets_per_hour if eq else None) or setting.get(db, setting.PRINT_SHEETS_PER_HOUR)
+def printers(db: Session) -> list[Equipment]:
+    return equipments(db, PRINT)
+
+
+def est_minutes(db: Session, wo: WorkOrder, eq: Equipment | None) -> int | None:
+    """예상 작업 시간. 인쇄 = 전환 준비 + 투입 시트 ÷ 인쇄 속도 (설비 값 없으면 기본 속도).
+    다른 공정은 설비에 시간당 처리량이 있을 때만 (없으면 모름)."""
+    sph = eq.sheets_per_hour if eq else None
+    if wo.process_code == PRINT:
+        sph = sph or setting.get(db, setting.PRINT_SHEETS_PER_HOUR)
+    if not sph:
+        return None
     run = ceil_int(Decimal(wo.planned_qty) * 60 / Decimal(max(sph, 1)))
-    return setting.get(db, setting.MAKEREADY_MINUTES) + run
+    return run + (setting.get(db, setting.MAKEREADY_MINUTES) if wo.process_code == PRINT else 0)
 
 
 def blocked_reason(job: Job, *, tentative: bool = False) -> str | None:
-    """편성·확정 불가 (11.2): Job 보류, 디자인 컨펌 대기, 판배열 미완료.
-    tentative=True(가편성)면 디자인 미확정 Job은 편성할 수 있다 (판배열은 컨펌 뒤라 미완료여도).
+    """인쇄 편성·확정 불가 (11.2): Job 보류, 디자인 컨펌 대기, 판배열 미완료.
+    tentative=True(작성)면 디자인 미확정 Job도 계획할 수 있다 (판배열은 컨펌 뒤라 미완료여도).
     확정(confirm)은 디자인 컨펌과 판배열이 끝나야 한다 (v1.4 3.9)."""
-    if job.status == "hold":
-        return f"Job 보류 ({job.hold_reason or '사유 없음'})"
-    if job.status == "cancelled":
-        return "취소된 Job"
-    if job.status in ("split", "closed"):
-        return "종료된 Job"
+    why = _job_blocked(job)
+    if why:
+        return why
     gate = design_gate(job)
     if gate and not tentative:
         return gate
@@ -172,214 +251,420 @@ def blocked_reason(job: Job, *, tentative: bool = False) -> str | None:
     return None
 
 
+def _job_blocked(job: Job) -> str | None:
+    if job.status == "hold":
+        return f"Job 보류 ({job.hold_reason or '사유 없음'})"
+    if job.status == "cancelled":
+        return "취소된 Job"
+    if job.status in ("split", "closed"):
+        return "종료된 Job"
+    return None
+
+
+def plan_blocked(db: Session, wo: WorkOrder, *, tentative: bool = False) -> str | None:
+    """작업계획 불가 사유. 인쇄는 디자인·판배열까지, 다른 공정은 Job 상태만."""
+    job = _job(db, wo)
+    if wo.process_code == PRINT:
+        return blocked_reason(job, tentative=tentative)
+    return _job_blocked(job)
+
+
 @dataclass
 class Card:
     wo: WorkOrder
     job: Job
-    plan: PrintPlan | None
-    minutes: int
+    plan: WorkPlan | None
+    minutes: int | None
     signal: str  # rules.SIGNAL 키
     signal_date: date | None
     start: datetime | None = None
     end: datetime | None = None
     warnings: list[str] = field(default_factory=list)
+    prev: str | None = None  # 앞 공정 상태 (예: "OP01 인쇄 진행")
 
 
-def _signal(db: Session, job: Job, plan_date: date | None, today: date) -> tuple[str, date | None]:
-    if blocked_reason(job, tentative=True):
+def _signal(db: Session, wo: WorkOrder, job: Job, today: date) -> tuple[str, date | None]:
+    if plan_blocked(db, wo, tentative=True):
         return "blocked", None
     return material.sheet_status(db, job, today)
 
 
-def _warnings(card: Card, today: date) -> list[str]:
+def _prev(job: Job, wo: WorkOrder) -> str | None:
+    before = [w for w in job.work_orders if w.routing_seq < wo.routing_seq and not w.piece_lot_id]
+    if wo.piece_lot_id is not None:  # Split 뒤 개체 공정: 같은 개체의 앞 공정
+        before = [
+            w
+            for w in job.work_orders
+            if w.piece_lot_id == wo.piece_lot_id and w.routing_seq < wo.routing_seq
+        ]
+    w = before[-1] if before else None
+    if w is None or w.status == "done":
+        return None
+    return f"{w.process_code} {w.process.name} {rules.WO_STATUS.get(w.status, w.status)}"
+
+
+def _warnings(db: Session, card: Card, today: date) -> list[str]:
     out = []
     pd = card.plan.plan_date if card.plan else None
-    if design_pending(card.job):
-        out.append("디자인 미확정 (가편성만)")
-    if card.signal == "waiting":
-        out.append("자재 회신 대기")
-    elif card.signal == "late":
-        out.append("자재 확약일 지남 (미입고)")
-    elif card.signal == "confirmed" and pd and card.signal_date and pd < card.signal_date:
-        out.append(f"자재 확약일({card.signal_date:%m/%d}) 전 편성")
+    if card.wo.process_code == PRINT:
+        if design_pending(card.job):
+            out.append("디자인 미확정 (작성만)")
+        if card.signal == "waiting":
+            out.append("자재 회신 대기")
+        elif card.signal == "late":
+            out.append("자재 확약일 지남 (미입고)")
+        elif card.signal == "confirmed" and pd and card.signal_date and pd < card.signal_date:
+            out.append(f"자재 확약일({card.signal_date:%m/%d}) 전 계획")
+    elif card.signal == "blocked":
+        out.append(plan_blocked(db, card.wo) or "계획 불가")
+    if card.prev:
+        out.append(f"앞 공정: {card.prev}")
     if pd and card.job.due_date and pd > card.job.due_date:
-        out.append("납기 뒤 편성")
+        out.append("납기 뒤 계획")
+    plan = card.plan
+    if plan and plan.status in ACTIVE_PLAN and (plan.plan_date, plan.shift) < slots(today)[0]:
+        out.append("지난 근무조 계획 (미완료): 다시 정해 주세요")
     return out
 
 
-def _card(db: Session, wo: WorkOrder, plan: PrintPlan | None, today: date) -> Card:
+def _card(db: Session, wo: WorkOrder, plan: WorkPlan | None, today: date) -> Card:
     job = _job(db, wo)
-    sig, sig_date = _signal(db, job, plan.plan_date if plan else None, today)
-    c = Card(wo, job, plan, est_minutes(db, wo, plan.equipment if plan else None), sig, sig_date)
-    c.warnings = _warnings(c, today)
+    sig, sig_date = _signal(db, wo, job, today)
+    eq = plan.equipment if plan else None
+    c = Card(wo, job, plan, est_minutes(db, wo, eq), sig, sig_date, prev=_prev(job, wo))
+    c.warnings = _warnings(db, c, today)
     return c
 
 
-def day_start(db: Session, d: date) -> datetime:
-    t = time.fromisoformat(setting.get(db, setting.PRINT_DAY_START))
-    return datetime.combine(d, t, tzinfo=clock.local_tz())
+def _plan(db: Session, wo: WorkOrder) -> WorkPlan | None:
+    return db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id))
 
 
-def cell_plans(db: Session, equipment_id: int, plan_date: date) -> list[PrintPlan]:
+def plannable(db: Session, process_code: str | None = None) -> list[WorkOrder]:
+    """계획할 작업: 생산 확정된 Job의 사내 작업지시 (소부 빼고), 아직 끝나지 않은 것. 납기순."""
+    stmt = (
+        select(WorkOrder)
+        .join(Job)
+        .where(
+            WorkOrder.process_code != PLATE,
+            WorkOrder.is_outsourced.is_(False),
+            WorkOrder.status.in_(("waiting", "working")),
+            Job.status.notin_(JOB_ENDED),
+        )
+    )
+    if process_code:
+        stmt = stmt.where(WorkOrder.process_code == process_code)
+    return list(
+        db.scalars(stmt.order_by(Job.due_date.nulls_last(), Job.code, WorkOrder.code)).unique()
+    )
+
+
+def plan_rows(db: Session, process_code: str, today: date | None = None) -> list[Card]:
+    today = today or clock.today()
+    wos = plannable(db, process_code)
+    plans = {
+        p.work_order_id: p
+        for p in db.scalars(
+            select(WorkPlan).where(WorkPlan.work_order_id.in_([w.id for w in wos]))
+        ).unique()
+    }
+    return [_card(db, wo, plans.get(wo.id), today) for wo in wos]
+
+
+def unplanned_count(db: Session) -> int:
+    """대메뉴 지표 '계획 대기': 계획이 없는 작업 (계획 불가 Job 빼고)."""
+    planned = set(db.scalars(select(WorkPlan.work_order_id)))
+    return sum(
+        1
+        for wo in plannable(db)
+        if wo.id not in planned and not plan_blocked(db, wo, tentative=True)
+    )
+
+
+def group_plans(
+    db: Session, d: date, shift: str, process_code: str, equipment_id: int | None
+) -> list[WorkPlan]:
+    """같은 근무조·공정·기계(미배정 포함)의 계획, 순서대로."""
+    eq = (
+        WorkPlan.equipment_id.is_(None)
+        if equipment_id is None
+        else WorkPlan.equipment_id == equipment_id
+    )
     return list(
         db.scalars(
-            select(PrintPlan)
-            .where(PrintPlan.equipment_id == equipment_id, PrintPlan.plan_date == plan_date)
-            .order_by(PrintPlan.seq, PrintPlan.id)
+            select(WorkPlan)
+            .join(WorkOrder, WorkOrder.id == WorkPlan.work_order_id)
+            .where(
+                WorkPlan.plan_date == d,
+                WorkPlan.shift == shift,
+                WorkOrder.process_code == process_code,
+                eq,
+            )
+            .order_by(WorkPlan.seq, WorkPlan.id)
         ).unique()
     )
 
 
-def _timed(db: Session, plans: list[PrintPlan], today: date) -> list[Card]:
-    cards = [_card(db, p.work_order, p, today) for p in plans]
-    if plans:
-        at = day_start(db, plans[0].plan_date)
-        for c in cards:
-            c.start, c.end = at, at + timedelta(minutes=c.minutes)
-            at = c.end
-    return cards
-
-
-@dataclass
-class Board:
-    days: list[date]
-    printers: list[Equipment]
-    cells: dict[tuple[int, date], list[Card]]
-    pool: list[Card]
-    confirm_until: date
-
-
-def board(db: Session, start: date, days: int = 5) -> Board:
-    today = clock.today()
-    dates = [start + timedelta(days=i) for i in range(days)]
-    eqs = printers(db)
-    plans = db.scalars(
-        select(PrintPlan)
-        .where(PrintPlan.plan_date.between(dates[0], dates[-1]))
-        .order_by(PrintPlan.equipment_id, PrintPlan.plan_date, PrintPlan.seq, PrintPlan.id)
-    ).unique()
-    grouped: dict[tuple[int, date], list[PrintPlan]] = {}
-    for p in plans:
-        grouped.setdefault((p.equipment_id, p.plan_date), []).append(p)
-    cells = {key: _timed(db, ps, today) for key, ps in grouped.items()}
-    planned_ids = select(PrintPlan.work_order_id)
-    pool_wos = db.scalars(
-        select(WorkOrder)
-        .join(Job)
-        .where(
-            WorkOrder.process_code == PRINT,
-            WorkOrder.is_outsourced.is_(False),
-            WorkOrder.status.in_(("waiting",)),
-            WorkOrder.id.notin_(planned_ids),
-            Job.status.notin_(JOB_ENDED),
-        )
-        .order_by(Job.due_date.nulls_last(), Job.code)
-    ).unique()
-    pool = [_card(db, wo, None, today) for wo in pool_wos]
-    return Board(dates, eqs, cells, pool, confirm_until(db, today))
-
-
-def confirm_until(db: Session, today: date | None = None) -> date:
-    """확정 범위 마지막 날 (미결 7, 기본 당일 + 다음 날)."""
-    today = today or clock.today()
-    return today + timedelta(days=max(setting.get(db, setting.PLAN_CONFIRM_DAYS), 1) - 1)
-
-
-def _plan(db: Session, wo: WorkOrder) -> PrintPlan | None:
-    return db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == wo.id))
-
-
-def _renumber(db: Session, plans: list[PrintPlan]) -> None:
+def _renumber(db: Session, plans: list[WorkPlan]) -> None:
     for i, p in enumerate(plans, start=1):
         p.seq = i
     db.flush()
+
+
+def _append(db: Session, plan: WorkPlan) -> None:
+    """근무조·기계가 바뀐 계획을 그 묶음 맨 뒤로."""
+    wo = plan.work_order
+    others = [
+        p
+        for p in group_plans(db, plan.plan_date, plan.shift, wo.process_code, plan.equipment_id)
+        if p.id != plan.id
+    ]
+    _renumber(db, [*others, plan])
+
+
+def _check_equipment(db: Session, wo: WorkOrder, equipment_id: int | None) -> Equipment | None:
+    if equipment_id is None:
+        return None
+    eq = db.get(Equipment, equipment_id)
+    if eq is None or eq.process_code != wo.process_code:
+        raise BusinessError(f"{wo.process_code} 공정의 기계를 골라 주세요.")
+    return eq
 
 
 # 인쇄 예정일이 정해지거나 바뀌면 (Job, 새 날짜) → 안내 문구. mes가 출력소 납기를 맞춘다.
 PLAN_DATE_HOOKS: list[Callable[[Session, Job, date], list[str]]] = []
 
 
-def place(
-    db: Session, wo: WorkOrder, equipment_id: int, plan_date: date, index: int | None = None
+def set_plan(
+    db: Session,
+    wo: WorkOrder,
+    slot: tuple[date, str] | None,
+    equipment_id: int | None = None,
+    today: date | None = None,
 ) -> list[str]:
-    """편성·이동 (드래그). index는 칸 안 위치(0부터). 경고 목록을 돌려준다 (막지는 않음)."""
-    if wo.process_code != PRINT or wo.is_outsourced:
-        raise BusinessError("사내 인쇄(OP01) 작업지시만 편성할 수 있어요.")
-    if wo.status not in ("waiting",):
-        raise BusinessError("이미 시작했거나 끝난 인쇄는 옮길 수 없어요.")
-    eq = db.get(Equipment, equipment_id)
-    if eq is None or eq.process_code != PRINT:
-        raise BusinessError("인쇄기를 골라 주세요.")
-    job = _job(db, wo)
-    why = blocked_reason(job, tentative=True)
-    if why:
-        raise BusinessError(f"편성할 수 없어요: {why}")
+    """생산관리: 근무조 배정 (오늘 야간·내일 주간, 비우면 빼기). 기계는 선택.
+    확정된 계획의 근무조를 바꾸면 다시 작성 상태 (다시 확정해야 현장에 보인다).
+    경고 목록을 돌려준다 (막지는 않음)."""
+    today = today or clock.today()
+    if wo.process_code == PLATE or wo.is_outsourced:
+        raise BusinessError("소부·외주 작업지시는 작업계획에 넣지 않아요.")
+    if slot is None:
+        unplan(db, wo)
+        return []
+    if wo.status not in ("waiting", "working"):
+        raise BusinessError("끝난 작업은 계획할 수 없어요.")
     plan = _plan(db, wo)
-    old_cell = (plan.equipment_id, plan.plan_date) if plan else None
+    same = plan is not None and (plan.plan_date, plan.shift) == slot
+    if not same and slot not in slots(today):
+        raise BusinessError("오늘 야간 또는 내일 주간으로 정해 주세요.")
+    why = plan_blocked(db, wo, tentative=True)
+    if why:
+        raise BusinessError(f"계획할 수 없어요: {why}")
+    eq = _check_equipment(db, wo, equipment_id)
+    job = _job(db, wo)
+    old = (plan.plan_date, plan.shift, plan.equipment_id) if plan else None
     if plan is None:
-        plan = PrintPlan(work_order_id=wo.id, equipment_id=eq.id, plan_date=plan_date, seq=0)
+        plan = WorkPlan(
+            work_order_id=wo.id, plan_date=slot[0], shift=slot[1], equipment_id=eq and eq.id
+        )
         db.add(plan)
         db.flush()
         action = "plan"
     else:
         action = "move"
-        plan.equipment_id, plan.plan_date = eq.id, plan_date
-        if plan.status == "confirmed" and (plan_date > confirm_until(db) or design_gate(job)):
-            plan.status = "planned"  # 확정 범위 밖으로 밀리면 다시 계획
-            plan.confirmed_at = None
+        plan.plan_date, plan.shift = slot
+        plan.equipment_id = eq.id if eq else None
+        if not same and plan.status == "confirmed":
+            plan.status, plan.confirmed_at = "planned", None
         db.flush()
-    others = [p for p in cell_plans(db, eq.id, plan_date) if p.id != plan.id]
-    pos = len(others) if index is None else max(0, min(index, len(others)))
-    _renumber(db, [*others[:pos], plan, *others[pos:]])
-    if old_cell and old_cell != (eq.id, plan_date):
-        _renumber(db, cell_plans(db, *old_cell))
     db.refresh(plan)
-    card = _card(db, wo, plan, clock.today())
+    if old is None or old != (plan.plan_date, plan.shift, plan.equipment_id):
+        _append(db, plan)
+        if old is not None:
+            _renumber(db, group_plans(db, old[0], old[1], wo.process_code, old[2]))
     notes: list[str] = []
-    if old_cell is None or old_cell[1] != plan_date:
+    if wo.process_code == PRINT and (old is None or old[0] != plan.plan_date):
         for hook in PLAN_DATE_HOOKS:
-            notes += hook(db, job, plan_date)
+            notes += hook(db, job, plan.plan_date)
+    label = slot_label(plan.plan_date, plan.shift, today)
     audit.record(
         db,
         action,
-        "print_plan",
+        "work_plan",
         plan.id,
-        summary=f"{wo.code} → {eq.code} {plan_date:%m/%d} {plan.seq}번",
+        summary=f"{wo.code} → {label}" + (f" {eq.code}" if eq else ""),
     )
-    return [*card.warnings, *notes]
+    return [*_card(db, wo, plan, today).warnings, *notes]
 
 
-def unplace(db: Session, wo: WorkOrder) -> None:
+def unplan(db: Session, wo: WorkOrder) -> None:
     plan = _plan(db, wo)
     if plan is None:
         return
     if plan.status not in ACTIVE_PLAN:
-        raise BusinessError("진행 중이거나 끝난 인쇄는 편성을 뺄 수 없어요.")
-    cell = (plan.equipment_id, plan.plan_date)
+        raise BusinessError("진행 중이거나 끝난 작업은 계획을 뺄 수 없어요.")
+    group = (plan.plan_date, plan.shift, wo.process_code, plan.equipment_id)
     db.delete(plan)
     db.flush()
-    _renumber(db, cell_plans(db, *cell))
-    audit.record(db, "unplan", "work_order", wo.id, summary=f"{wo.code} 편성 해제")
+    _renumber(db, group_plans(db, *group))
+    audit.record(db, "unplan", "work_order", wo.id, summary=f"{wo.code} 작업계획 해제")
 
 
-def confirm(db: Session, until: date | None = None) -> tuple[int, list[str]]:
-    """확정 범위(기본 당일 + 다음 날)의 계획을 확정한다. 편성 불가 Job은 건너뛴다."""
-    until = until or confirm_until(db)
+unplace = unplan  # 예전 이름 (보류·취소 처리에서)
+
+
+def confirm(db: Session, today: date | None = None) -> tuple[int, list[str]]:
+    """작성한 계획(오늘 야간·내일 주간)을 한 번에 확정한다. 계획 불가 Job은 건너뛴다.
+    확정되면 현장(공정 팀장)·소부 목록에 보인다."""
+    today = today or clock.today()
     n, skipped = 0, []
+    touched: set[str] = set()
     for p in db.scalars(
-        select(PrintPlan)
-        .where(PrintPlan.status == "planned", PrintPlan.plan_date <= until)
-        .order_by(PrintPlan.plan_date, PrintPlan.equipment_id, PrintPlan.seq)
+        select(WorkPlan)
+        .where(WorkPlan.status == "planned")
+        .order_by(WorkPlan.plan_date, WorkPlan.shift, WorkPlan.seq)
     ).unique():
-        why = blocked_reason(_job(db, p.work_order))
+        if (p.plan_date, p.shift) not in slots(today):
+            skipped.append(f"{p.work_order.code}: 지난 근무조 (다시 정해 주세요)")
+            continue
+        why = plan_blocked(db, p.work_order)
         if why:
             skipped.append(f"{p.work_order.code}: {why}")
             continue
         p.status, p.confirmed_at = "confirmed", clock.now()
+        touched.add(p.work_order.process_code)
         n += 1
     if n:
-        audit.record(db, "confirm", "print_plan", None, summary=f"{until:%m/%d}까지 {n}건 확정")
+        audit.record(db, "confirm", "work_plan", None, summary=f"작업계획 {n}건 확정")
+        _notify_leads(db, touched, n)
     return n, skipped
+
+
+def leads_of(db: Session, process_code: str) -> list[int]:
+    """그 공정을 맡은 공정 팀장 (기계 배정 권한 + 담당 공정)."""
+    from app.core.auth.models import AppUser
+
+    ids = users_with_permission(db, "production.equipment.assign", explicit=True)
+    return [
+        u.id
+        for u in db.scalars(select(AppUser).where(AppUser.id.in_(ids)))
+        if process_code in user_processes(u.process_codes)
+    ]
+
+
+def user_processes(value: str | None) -> list[str]:
+    return [c.strip().upper() for c in (value or "").split(",") if c.strip()]
+
+
+def _notify_leads(db: Session, processes: set[str], n: int) -> None:
+    ids = sorted({i for code in processes for i in leads_of(db, code)})
+    if ids:
+        notify.notify(
+            db,
+            "plan.change",
+            "작업계획 확정",
+            body=f"{n}건. 기계·순서를 정해 주세요.",
+            link="/production/assign",
+            user_ids=ids,
+        )
+
+
+# ---------------------------------------------------------------- 기계 배정 (공정 팀장)
+
+
+def assign_equipment(db: Session, plan: WorkPlan, equipment_id: int | None) -> None:
+    """확정된 계획의 기계 (비우면 미배정). 그 기계 묶음 맨 뒤로."""
+    if plan.status not in ("confirmed", "running"):
+        raise BusinessError("확정된 작업계획에만 기계를 정해요.")
+    wo = plan.work_order
+    eq = _check_equipment(db, wo, equipment_id)
+    old = plan.equipment_id
+    if old == (eq.id if eq else None):
+        return
+    plan.equipment_id = eq.id if eq else None
+    db.flush()
+    _append(db, plan)
+    _renumber(db, group_plans(db, plan.plan_date, plan.shift, wo.process_code, old))
+    audit.record(
+        db, "assign", "work_plan", plan.id, summary=f"{wo.code} → {eq.code if eq else '미배정'}"
+    )
+
+
+def move_plan(db: Session, plan: WorkPlan, delta: int) -> None:
+    """같은 근무조·기계 안에서 순서를 앞(-1)·뒤(+1)로."""
+    wo = plan.work_order
+    group = group_plans(db, plan.plan_date, plan.shift, wo.process_code, plan.equipment_id)
+    i = next(k for k, p in enumerate(group) if p.id == plan.id)
+    j = i + (1 if delta > 0 else -1)
+    if 0 <= j < len(group):
+        group[i], group[j] = group[j], group[i]
+        _renumber(db, group)
+
+
+def timed(db: Session, plans: list[WorkPlan]) -> list[tuple[WorkPlan, datetime | None, int | None]]:
+    """한 기계 묶음의 예정 시작 (근무조 시작 + 앞 순서 작업 시간). 시간을 모르면 그 뒤로는 None."""
+    out: list[tuple[WorkPlan, datetime | None, int | None]] = []
+    at: datetime | None = None
+    for p in plans:
+        if at is None and not out:
+            at = shift_start(db, p.work_order.process_code, p.plan_date, p.shift)
+        mins = est_minutes(db, p.work_order, p.equipment)
+        out.append((p, at, mins))
+        at = at + timedelta(minutes=mins) if at is not None and mins is not None else None
+    return out
+
+
+@dataclass
+class MachineGroup:
+    equipment: Equipment | None  # None = 미배정
+    rows: list[tuple[WorkPlan, datetime | None, int | None]]
+    minutes: int  # 시간을 아는 작업 합
+    unknown: int  # 시간을 모르는 작업 수
+    limit: int  # 근무 시간(분)
+
+    @property
+    def overtime(self) -> int:
+        return max(0, self.minutes - self.limit) if self.equipment else 0
+
+
+@dataclass
+class ShiftView:
+    d: date
+    shift: str
+    label: str
+    process: Process
+    groups: list[MachineGroup]
+
+
+def assign_view(
+    db: Session, process_codes: list[str], today: date | None = None
+) -> list[ShiftView]:
+    """공정 팀장 화면: 담당 공정 × (오늘 야간·내일 주간)의 확정 계획, 기계별 묶음."""
+    today = today or clock.today()
+    out = []
+    for code in process_codes:
+        proc = db.get(Process, code)
+        if proc is None:
+            continue
+        machines = equipments(db, code)
+        limit = shift_minutes(db, code)
+        for d, shift in slots(today):
+            groups = []
+            for eq in [None, *machines]:
+                plans = [
+                    p
+                    for p in group_plans(db, d, shift, code, eq.id if eq else None)
+                    if p.status in ("confirmed", "running", "done")
+                ]
+                if eq is not None or plans:
+                    rows: list[tuple[WorkPlan, datetime | None, int | None]] = (
+                        timed(db, plans) if eq else [(p, None, None) for p in plans]
+                    )
+                    mins = sum(m or 0 for _, _, m in rows)
+                    unknown = sum(1 for _, _, m in rows if m is None)
+                    groups.append(MachineGroup(eq, rows, mins, unknown, limit))
+            out.append(ShiftView(d, shift, slot_label(d, shift, today), proc, groups))
+    return out
 
 
 # ================================================================ 소부 작업 목록 (11.3)
@@ -389,51 +674,59 @@ def confirm(db: Session, until: date | None = None) -> tuple[int, list[str]]:
 class PlateRow:
     wo: WorkOrder  # OP00
     job: Job
-    plan: PrintPlan  # 그 Job의 인쇄 계획
+    plan: WorkPlan  # 그 Job의 인쇄 작업계획
     print_start: datetime
     need_at: datetime
     material: str  # rules.SIGNAL 키
-    preview: bool  # 계획(미확정) → 미리보기
+    preview: bool  # 작성(미확정) → 미리보기
 
 
 def plate_list(db: Session, *, preview: bool = False) -> list[PlateRow]:
-    """확정된 인쇄 계획의 OP00, 재소부 먼저 → 필요 시각순. preview=True면 계획 상태도 (흐리게)."""
+    """확정된 인쇄 작업계획의 OP00, 재소부 먼저 → 필요 시각순. preview=True면 작성 상태도 (흐리게).
+    필요 시각 = 인쇄 예정 시작(근무조 시작 + 같은 기계 앞 순서) − 소부 리드타임."""
     today = clock.today()
     lead = timedelta(minutes=setting.get(db, setting.PLATE_LEAD_MINUTES))
     statuses = ("confirmed", "running", "planned") if preview else ("confirmed", "running")
-    plans = db.scalars(
-        select(PrintPlan)
-        .where(PrintPlan.status.in_(statuses), PrintPlan.plan_date >= today - timedelta(days=7))
-        .order_by(PrintPlan.plan_date, PrintPlan.equipment_id, PrintPlan.seq)
-    ).unique()
-    times: dict[int, datetime] = {}
-    cells: dict[tuple[int, date], list[PrintPlan]] = {}
-    for p in plans:
-        cells.setdefault((p.equipment_id, p.plan_date), []).append(p)
-    for eq_id, d in cells:
-        # 시작 시각은 칸 전체(미확정 포함) 순번으로 계산해야 보드와 같다
-        for c in _timed(db, cell_plans(db, eq_id, d), today):
-            if c.plan and c.start:
-                times[c.plan.id] = c.start
-    rows: list[PlateRow] = []
-    for ps in cells.values():
-        for p in ps:
-            job = _job(db, p.work_order)
-            plate = wo_of(job, PLATE)
-            if plate is None or plate.status in ("done", "cancelled"):
-                continue
-            start = times[p.id]
-            rows.append(
-                PlateRow(
-                    plate,
-                    job,
-                    p,
-                    start,
-                    start - lead,
-                    material.sheet_status(db, job, today)[0],
-                    p.status == "planned",
-                )
+    plans = list(
+        db.scalars(
+            select(WorkPlan)
+            .join(WorkOrder, WorkOrder.id == WorkPlan.work_order_id)
+            .where(
+                WorkOrder.process_code == PRINT,
+                WorkPlan.status.in_(statuses),
+                WorkPlan.plan_date >= today - timedelta(days=7),
             )
+            .order_by(WorkPlan.plan_date, WorkPlan.shift, WorkPlan.seq)
+        ).unique()
+    )
+    starts: dict[int, datetime] = {}
+    groups = {(p.plan_date, p.shift, p.equipment_id) for p in plans}
+    for d, shift, eq_id in groups:
+        group = group_plans(db, d, shift, PRINT, eq_id)
+        if eq_id is None:  # 기계 미정: 근무조 시작
+            for p in group:
+                starts[p.id] = shift_start(db, PRINT, d, shift)
+            continue
+        for p, at, _ in timed(db, group):
+            starts[p.id] = at or shift_start(db, PRINT, d, shift)
+    rows: list[PlateRow] = []
+    for p in plans:
+        job = _job(db, p.work_order)
+        plate = wo_of(job, PLATE)
+        if plate is None or plate.status in ("done", "cancelled"):
+            continue
+        start = starts[p.id]
+        rows.append(
+            PlateRow(
+                plate,
+                job,
+                p,
+                start,
+                start - lead,
+                material.sheet_status(db, job, today)[0],
+                p.status == "planned",
+            )
+        )
     rows.sort(key=lambda r: (r.preview, not r.wo.urgent, r.need_at))
     return rows
 
@@ -542,7 +835,7 @@ def design_due_list(db: Session, jobs: Iterable[Job] | None = None) -> list[Desi
         plan = _plan(db, printing) if printing else None
         plan_due = None
         if plan is not None and plan.status in ACTIVE_PLAN:
-            start = day_start(db, plan.plan_date) - plate_lead - prep_lead
+            start = shift_start(db, PRINT, plan.plan_date, plan.shift) - plate_lead - prep_lead
             plan_due = clock.to_local(start).date()
         out.append(DesignDue(job, pending, plan_due, plan_due))
     out.sort(key=lambda r: (r.deadline is None, r.deadline or date.max, r.job.code))
@@ -706,7 +999,7 @@ def cancel_job(db: Session, job: Job, reason: str | None) -> list[str]:
     return [f"판 폐기 {c} (손실 원가)" for c in scrapped]
 
 
-def plans_behind_material(db: Session, jobs: list[Job]) -> list[PrintPlan]:
+def plans_behind_material(db: Session, jobs: list[Job]) -> list[WorkPlan]:
     """자재 확약일 변경 영향: 편성일이 새 편성 가능일보다 앞선 계획 (11.5)."""
     out = []
     for job in jobs:
@@ -721,12 +1014,12 @@ def plans_behind_material(db: Session, jobs: list[Job]) -> list[PrintPlan]:
     return out
 
 
-def notify_material_change(db: Session, jobs: list[Job]) -> list[PrintPlan]:
+def notify_material_change(db: Session, jobs: list[Job]) -> list[WorkPlan]:
     hit = plans_behind_material(db, jobs)
     if hit:
         _notify_planners(
             db,
-            "자재 일정 변경: 인쇄 계획 확인",
+            "자재 일정 변경: 인쇄 작업계획 확인",
             ", ".join(f"{p.work_order.code} {p.plan_date:%m/%d}" for p in hit),
             "/production/plan",
         )

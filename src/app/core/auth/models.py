@@ -40,6 +40,8 @@ class AppUser(IdMixin, AuditMixin, Base):
     email: Mapped[str | None] = mapped_column(Text)
     employee_no: Mapped[str | None] = mapped_column(Text, unique=True)  # 태블릿 사원증 스캔
     barochannel_id: Mapped[str | None] = mapped_column(Text)  # 바로채널 계정 (D4)
+    # 담당 공정 (12/16, 생산현장 공정 팀장): "OP01, OP05". 기계 배정은 이 공정만
+    process_codes: Mapped[str | None] = mapped_column(Text)
 
     failed_login_count: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

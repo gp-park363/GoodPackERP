@@ -90,9 +90,6 @@ def all_values(db: Session) -> list[tuple[SettingDef[Any], Any, bool]]:
 
 # ------------------------------------------------------------ 운영 규칙값 (설계서 22.2 제안값)
 
-PLAN_CONFIRM_DAYS = define(
-    "plan.confirm_days", int, 2, "인쇄 계획 확정 범위(일): 당일 + 다음 날", "미결 7"
-)
 PLATE_LEAD_MINUTES = define(
     "plan.plate_lead_minutes", int, 120, "소부 리드타임(분): 인쇄 시작 전", "미결 8"
 )
@@ -110,8 +107,13 @@ PLATE_OS_LEAD_DAYS = define(
     "소부 외주(출력소) 납기 = 인쇄 예정일 − N일 (가정값, 11.3)",
     "확정 필요 (11.3)",
 )
-PRINT_DAY_START = define(
-    "plan.day_start", str, "08:30", "인쇄 작업 시작 시각 (순번 1의 예정 시작)", "확정 필요"
+# 근무조 (12/16): 작업계획은 오늘 야간 · 내일 주간. 공정마다 다르면 기준정보 공정에서 바꾼다
+SHIFT_DAY_START = define("plan.shift_day_start", str, "09:00", "주간 근무 시작 시각", "12/16 기본")
+SHIFT_NIGHT_START = define(
+    "plan.shift_night_start", str, "20:00", "야간 근무 시작 시각", "12/16 기본"
+)
+SHIFT_HOURS = define(
+    "plan.shift_hours", int, 8, "근무조 기본 근무 시간(시간), 넘으면 추가근무로 표시", "12/16 기본"
 )
 PRINT_SHEETS_PER_HOUR = define(
     "plan.sheets_per_hour", int, 5000, "인쇄 속도 기본값(매/시), 설비에 값이 없을 때", "확정 필요"

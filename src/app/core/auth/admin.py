@@ -371,7 +371,7 @@ def user_role_codes(user: AppUser) -> list[str]:
     return sorted(r.role_code for r in user.roles)
 
 
-USER_FIELDS = ("name", "email", "phone", "employee_no")
+USER_FIELDS = ("name", "email", "phone", "employee_no", "process_codes")
 
 
 def _clean_user_values(db: Session, values: dict[str, str | None], user_id: int | None) -> dict:
@@ -383,6 +383,10 @@ def _clean_user_values(db: Session, values: dict[str, str | None], user_id: int 
         select(AppUser.id).where(AppUser.employee_no == emp, AppUser.id != (user_id or 0))
     ):
         raise BusinessError(f"이미 쓰는 사원번호예요: {emp}")
+    procs = out.get("process_codes")
+    if procs:  # 담당 공정 (공정 팀장, 12/16): "op01 op05" → "OP01, OP05"
+        codes = [c.upper() for c in procs.replace(",", " ").split()]
+        out["process_codes"] = ", ".join(dict.fromkeys(codes))
     return out
 
 

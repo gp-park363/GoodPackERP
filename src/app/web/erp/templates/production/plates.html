@@ -3,9 +3,9 @@
 {% block page_actions %}
   {% if preview %}<a class="btn btn-secondary" href="/production/plates">확정분만</a>{% else %}<a class="btn btn-secondary" href="/production/plates?preview=1">계획도 미리 보기</a>{% endif %}
 {% endblock %}
-{% block page_desc %}<p class="page-desc">확정된 인쇄 계획을 따라 위에서부터 처리해요. 필요 시각 = 인쇄 예정 시작 − 소부 리드타임. 재소부는 맨 위에 올라와요. PS판은 필름 출력을 먼저 끝내요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">확정된 인쇄 작업계획을 따라 위에서부터 처리해요. 필요 시각 = 인쇄 예정 시작 − 소부 리드타임. 재소부는 맨 위에 올라와요. PS판은 필름 출력을 먼저 끝내요.</p>{% endblock %}
 {% block content %}
-{% from "production/_plan_macros.html" import signal_chip %}
+{% from "production/_plan_macros.html" import signal_chip, plan_text %}
 {% if rows %}
 <ul class="plate-list">
 {% for r in rows %}
@@ -13,7 +13,7 @@
     <div class="plate-time">
       <p class="stat-label">필요 시각</p>
       <p class="stat{% if r.need_at < now and r.wo.status == 'waiting' %} text-danger{% endif %}">{{ r.need_at.strftime("%m/%d %H:%M") }}</p>
-      <p class="text-sub">인쇄 {{ r.plan.equipment.code }} {{ r.print_start.strftime("%H:%M") }} · {{ r.plan.seq }}번</p>
+      <p class="text-sub">인쇄 {{ r.plan.plan_date.strftime("%m/%d") }} {{ rules.SHIFT[r.plan.shift] }} {{ r.print_start.strftime("%H:%M") }}{% if r.plan.equipment %} · {{ r.plan.equipment.code }} {{ r.plan.seq }}번{% else %} · 기계 미정{% endif %}</p>
     </div>
     <div class="plate-body">
       <p class="list-title"><a class="text-code" href="/production/jobs/{{ r.job.id }}">{{ r.wo.code }}</a>{% if r.wo.urgent %} <span class="chip chip-red">긴급 재소부</span>{% endif %}{% if r.preview %} <span class="chip chip-grey">계획(미확정)</span>{% endif %}</p>
@@ -34,6 +34,6 @@
 {% endfor %}
 </ul>
 {% else %}
-<section class="card"><div class="empty-state"><p class="empty-title">소부할 판이 없어요</p><p class="text-sub">인쇄 계획을 확정하면 여기에 올라와요.</p></div></section>
+<section class="card"><div class="empty-state"><p class="empty-title">소부할 판이 없어요</p><p class="text-sub">인쇄 작업계획을 확정하면 여기에 올라와요.</p></div></section>
 {% endif %}
 {% endblock %}

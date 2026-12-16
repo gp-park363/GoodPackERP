@@ -26,7 +26,8 @@ WO_STATUS = {
     "cancelled": "취소",
 }
 PLATE_STATUS = {"waiting": "대기", "working": "소부 중", "done": "완료", "remake": "재소부"}
-PLAN_STATUS = {"planned": "계획", "confirmed": "확정", "running": "진행", "done": "완료"}
+PLAN_STATUS = {"planned": "작성", "confirmed": "확정", "running": "진행", "done": "완료"}
+SHIFT = {"night": "야간", "day": "주간"}
 # 신호등 (11.2): 자재 상태 → 색
 SIGNAL = {
     "blocked": ("편성 불가", "grey"),

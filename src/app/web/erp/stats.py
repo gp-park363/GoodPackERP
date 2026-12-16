@@ -472,7 +472,7 @@ def _receiving_tab(db: Session) -> list[Stat]:
     ]
 
 
-# ------------------------------------------------------------ 인쇄 계획·작업지시
+# ------------------------------------------------------------ 작업계획·작업지시
 
 
 def _late_outsource(db: Session) -> list[int]:
@@ -487,11 +487,10 @@ def _late_outsource(db: Session) -> list[int]:
 
 
 def _plan_menu(db: Session) -> list[Stat]:
-    """생산관리 (12/16): Job·인쇄 계획·외주 발주."""
+    """생산관리 (12/16): Job·작업계획·외주 발주."""
 
     def build() -> list[Stat]:
-        today = clock.today()
-        pool = planning.board(db, today, 1).pool
+        unplanned = planning.unplanned_count(db)
         risks = _job_risks(db)
         late, waiting = risks.get("late", []), risks.get("waiting", [])
         os_late = _late_outsource(db)
@@ -499,7 +498,7 @@ def _plan_menu(db: Session) -> list[Stat]:
         return [
             Stat("납기 위험 Job", len(late), "/production/jobs", (("view", "risk"),), "crit",
                  only=_one("/production/jobs", late), perm=J),
-            Stat("편성 대기", len(pool), "/production/plan", (), "info", perm=J),
+            Stat("계획 대기", unplanned, "/production/plan", (), "info", perm=J),
             Stat("자재 미확약", len(waiting), "/production/jobs", (("view", "waiting"),), "warn",
                  only=_one("/production/jobs", waiting), perm=J),
             Stat("외주 납기 지남", len(os_late), "/outsource/orders", (("flag", "late"),), "crit",

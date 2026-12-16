@@ -36,7 +36,7 @@ from app.domain.material.models import Delivery, StockLot
 from app.domain.mes import rules
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
 from app.domain.production import planning
-from app.domain.production.models import Job, JobItem, PrepTask, PrintPlan, WorkOrder
+from app.domain.production.models import Job, JobItem, PrepTask, WorkOrder, WorkPlan
 from app.domain.sales.models import SalesOrderLine
 
 ZERO = Decimal(0)
@@ -405,6 +405,9 @@ def record_result(
     db.flush()
     wo.status, wo.done_at = "done", now
     wo.started_at = wo.started_at or res.started_at
+    plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id))
+    if plan is not None:  # 작업계획 완료 (모든 공정, 12/16)
+        plan.status = "done"
     warnings: list[str] = []
     if wo.is_outsourced:
         finish_os(db, wo)
@@ -445,9 +448,6 @@ def _after_sheet_result(
         plate = planning.wo_of(job, planning.PLATE)
         if plate is not None:
             plate.note = "인쇄 완료: 판 폐기"  # 기본은 OP01 완료 시 폐기 (11.3)
-        plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == wo.id))
-        if plan is not None:
-            plan.status = "done"
     _consume_all(db, res, needs, warnings, scanned)
     _count_assets(db, job, wo, res, warnings)
 

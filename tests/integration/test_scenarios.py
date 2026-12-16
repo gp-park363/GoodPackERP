@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -26,7 +26,7 @@ from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, LotUsage, PieceLot
 from app.domain.production import planning
 from app.domain.production import service as prod
-from app.domain.production.models import PrintPlan, WorkOrder
+from app.domain.production.models import WorkOrder, WorkPlan
 from app.domain.sales import release
 from app.domain.sales import service as sales
 from app.domain.sales.models import Design
@@ -195,6 +195,11 @@ def _offset_job(w: b.World, name: str, qty: int = 2000):
     return o, job
 
 
+def _put(db: Session, wo: WorkOrder, eq_id: int | None, day: date) -> list[str]:
+    """작업계획: day 주간 (그 전날을 오늘로 보고 근무조를 고른다)."""
+    return planning.set_plan(db, wo, (day, "day"), eq_id, today=day - timedelta(days=1))
+
+
 def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
     w = b.world(db)
     o1, j1 = _offset_job(w, "13-첫째")
@@ -203,13 +208,15 @@ def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
     assert p02 is not None
     day = clock.today() + timedelta(days=5)
     pr1, pr2 = _plan_ready(db, j1), _plan_ready(db, j2)
-    planning.place(db, pr1, p02.id, day)
-    planning.place(db, pr2, p02.id, day)
-    # 인쇄 순서 변경: 둘째를 맨 앞으로 → 소부 목록도 같은 순서
-    planning.place(db, pr2, p02.id, day, index=0)
-    order = [p.work_order_id for p in planning.cell_plans(db, p02.id, day)]
+    _put(db, pr1, p02.id, day)
+    _put(db, pr2, p02.id, day)
+    # 인쇄 순서 변경 (공정 팀장): 둘째를 앞으로 → 소부 목록도 같은 순서
+    second = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == pr2.id))
+    assert second is not None
+    planning.move_plan(db, second, -1)
+    order = [p.work_order_id for p in planning.group_plans(db, day, "day", "OP01", p02.id)]
     assert order == [pr2.id, pr1.id]
-    for p in planning.cell_plans(db, p02.id, day):
+    for p in planning.group_plans(db, day, "day", "OP01", p02.id):
         p.status, p.confirmed_at = "confirmed", clock.now()
     plates = [r.job.id for r in planning.plate_list(db, preview=True)]
     assert plates.index(j2.id) < plates.index(j1.id)
@@ -222,7 +229,7 @@ def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
     mes.record_result(db, plate_wo, ME, input_qty=D(4), good_qty=D(4))
     msgs = sales.cancel_order(db, o1, "고객 취소")
     assert j1.status == "cancelled"
-    assert db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == pr1.id)) is None
+    assert db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == pr1.id)) is None
     assert pr1.status == "cancelled"
     assert any("판 폐기" in m for m in msgs)
     assert any("발주" in m for m in msgs)  # 원지 발주는 구매 담당에게 알림
@@ -230,7 +237,7 @@ def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
     assert cost.cancelled and cost.element_total("plate") > 0
     # 둘째 Job은 그대로
     assert j2.status != "cancelled"
-    assert db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == pr2.id)) is not None
+    assert db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == pr2.id)) is not None
 
 
 def test_s13_line_cancel_of_mixed_job_keeps_job(db: Session) -> None:
@@ -581,17 +588,17 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
     assert p02 is not None
     day = clock.today() + timedelta(days=5)
-    msgs = planning.place(db, printing, p02.id, day)
+    msgs = _put(db, printing, p02.id, day)
     assert os.required_date == day - timedelta(days=1)  # 출력소 납기 = 인쇄 예정일 − 여유
     assert any("납기" in m for m in msgs)
     assert _notes(db, "os.due_change") == 1
-    planning.place(db, printing, p02.id, day + timedelta(days=2))  # 인쇄 계획 변경
+    _put(db, printing, p02.id, day + timedelta(days=2))  # 인쇄 계획 변경
     assert os.required_date == day + timedelta(days=1)
-    planning.place(db, printing, p02.id, day + timedelta(days=2), index=0)  # 같은 날 순서만
+    _put(db, printing, None, day + timedelta(days=2))  # 같은 날 기계만 바꾸면 납기 그대로
     assert _notes(db, "os.due_change") == 2
 
     # 출력소가 포털에서 소부 실적 → 사내 인쇄
-    plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+    plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
     assert plan is not None
     plan.status, plan.confirmed_at = "confirmed", clock.now()
     for ln in db.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.job_id == job.id)):
@@ -624,7 +631,7 @@ def test_s21_design_change_before_plate(db: Session) -> None:
     p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
     assert p02 is not None
     printing = _plan_ready(db, job)
-    planning.place(db, printing, p02.id, clock.today() + timedelta(days=3))
+    _put(db, printing, p02.id, clock.today() + timedelta(days=3))
     first_design = o.lines[0].design_id
 
     # 소부 전 변경 (v1.4 3.6 7.8): Job 보류·편성 해제 없이 새 버전으로 바꾸고 판배열만 다시
@@ -632,13 +639,13 @@ def test_s21_design_change_before_plate(db: Session) -> None:
     assert job.status != "hold" and not o.lines[0].on_hold
     assert o.lines[0].design_id != first_design  # 새 버전으로 교체
     assert job.items[0].design_id == o.lines[0].design_id
-    plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+    plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
     assert plan is not None and plan.status == "planned"  # 가편성으로 남는다
     pp02 = next(t for t in job.prep_tasks if t.task_code == "PP02")
     assert pp02.status == "open"  # 판배열 재작업
     with pytest.raises(BusinessError, match="디자인 컨펌 대기"):
         prod.set_prep_status(db, pp02, "done", "시나리오")  # 판배열은 컨펌 뒤
-    planning.place(db, printing, p02.id, clock.today() + timedelta(days=1))  # 가편성은 된다
+    _put(db, printing, p02.id, clock.today() + timedelta(days=1))  # 작성은 된다
     n, skipped = planning.confirm(db)
     assert n == 0 and any("디자인 컨펌 대기" in s for s in skipped)
 
@@ -656,8 +663,8 @@ def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
     assert p02 is not None
     printing = _plan_ready(db, job)
     day = clock.today() + timedelta(days=3)
-    planning.place(db, printing, p02.id, day)
-    plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+    _put(db, printing, p02.id, day)
+    plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
     assert plan is not None
     plan.status, plan.confirmed_at = "confirmed", clock.now()
     for ln in db.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.job_id == job.id)):
@@ -670,8 +677,8 @@ def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
     assert plate.status == "waiting" and "판 폐기" in (plate.note or "")
     _reconfirm(db, job.items[0].item)
     _plan_ready(db, job)  # 판배열 재작업 완료
-    planning.place(db, printing, p02.id, day)
-    plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+    _put(db, printing, p02.id, day)
+    plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
     assert plan is not None
     plan.status, plan.confirmed_at = "confirmed", clock.now()
     mes.record_result(db, plate, ME, input_qty=D(4), good_qty=D(4))  # 재소부

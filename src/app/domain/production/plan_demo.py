@@ -1,4 +1,4 @@
-"""M4 데모 데이터: 인쇄기 2대, 작업지시, 판배열 완료 → 내일 인쇄 편성·확정 → 소부 목록.
+"""M4 데모 데이터: 인쇄기 2대, 작업지시, 판배열 완료 → 내일 주간 인쇄 작업계획·확정 → 소부 목록.
 
 M3 데모 다음에 넣는다. 데모 수주 Job에 인쇄 계획이 있으면 인쇄기·작업지시만 맞추고 끝낸다.
 데모 수주의 Job만 편성한다 (직접 넣은 Job은 건드리지 않는다, 12/16).
@@ -13,7 +13,7 @@ from app.core import clock
 from app.domain.masterdata.models import Equipment
 from app.domain.production import planning
 from app.domain.production import service as prod
-from app.domain.production.models import Job, PrintPlan, WorkOrder
+from app.domain.production.models import Job, WorkOrder, WorkPlan
 from app.domain.sales.demo import DEMO_PO
 from app.domain.sales.models import SalesOrder
 
@@ -59,8 +59,8 @@ def seed_planning_demo(db: Session) -> list[str]:
         .order_by(Job.id)
     )
     if job is None or db.scalar(
-        select(PrintPlan.id)
-        .join(WorkOrder, WorkOrder.id == PrintPlan.work_order_id)
+        select(WorkPlan.id)
+        .join(WorkOrder, WorkOrder.id == WorkPlan.work_order_id)
         .where(WorkOrder.job_id == job.id)
         .limit(1)
     ):
@@ -76,10 +76,13 @@ def seed_planning_demo(db: Session) -> list[str]:
     if printing is None or p01 is None:
         return log
     tomorrow = clock.today() + timedelta(days=1)
-    warnings = planning.place(db, printing, p01.id, tomorrow)
-    n, _ = planning.confirm(db)
+    warnings = planning.set_plan(db, printing, (tomorrow, planning.DAY), p01.id)
+    plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
+    if plan is not None and not planning.plan_blocked(db, printing):  # 이 Job 계획만 확정
+        plan.status, plan.confirmed_at = "confirmed", clock.now()
     log.append(
-        f"인쇄 편성 {printing.code} → P01 {tomorrow:%m/%d} 1번, 확정 {n}건"
+        f"인쇄 작업계획 {printing.code} → 내일 주간 P01 1번"
+        + (", 확정" if plan is not None and plan.status == "confirmed" else "")
         + (f" (경고: {', '.join(warnings)})" if warnings else "")
     )
     return log

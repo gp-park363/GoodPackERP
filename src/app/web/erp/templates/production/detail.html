@@ -9,6 +9,7 @@
 {% endblock %}
 {% block content %}
 {% from "purchase/_macros.html" import line_status %}
+{% from "production/_plan_macros.html" import plan_text %}
 <section class="card">
   <div class="stats">
     <div><p class="stat-label">투입 시트</p><p class="stat">{{ job.input_sheets | num }}<span class="stat-unit">매 (여분 {{ job.spare_sheets }})</span></p></div>
@@ -113,7 +114,7 @@
         <td>{{ w.detail.name if w.detail else "" }}</td>
         <td>{% if w.is_outsourced %}외주{% if w.partner %} · {{ w.partner.name }}{% endif %}{% else %}사내{% endif %}</td>
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
-        <td>{{ rules.WO_STATUS[w.status] }}{% if w.process_code == "OP01" and plans.get(w.id) %}{% set p = plans[w.id] %} · {{ p.equipment.code }} {{ p.plan_date.strftime("%m/%d") }} {{ p.seq }}번 {{ rules.PLAN_STATUS[p.status] }}{% endif %}</td>
+        <td>{{ rules.WO_STATUS[w.status] }}{% if plans.get(w.id) %} · {{ plan_text(plans[w.id], rules) }}{% endif %}</td>
         <td>{% if unmet[w.id] %}{% for u in unmet[w.id] %}<span class="chip chip-red">{{ u }}</span> {% endfor %}{% else %}<span class="chip chip-green">착수 가능</span>{% endif %}</td>
         {% if can_remake %}<td>{% if w.process_code == "OP00" and w.status == "done" %}
           <details class="inline-edit"><summary>재소부</summary>

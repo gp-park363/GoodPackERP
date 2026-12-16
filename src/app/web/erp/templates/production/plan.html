@@ -1,46 +1,73 @@
 {% extends "layout.html" %}
-{% block page_status %}<span class="chip chip-grey">확정 범위 ~{{ b.confirm_until.strftime("%m/%d") }}</span>{% endblock %}
+{% block page_status %}{% if to_confirm %}<span class="chip chip-yellow">확정 전 {{ to_confirm }}건</span>{% endif %}{% endblock %}
 {% block page_actions %}
-  <a class="btn btn-secondary" href="/production/plan?start={{ prev }}">이전</a>
-  <a class="btn btn-secondary" href="/production/plan">오늘</a>
-  <a class="btn btn-secondary" href="/production/plan?start={{ next }}">다음</a>
   {% if can_edit %}
-  <form hx-post="/production/plan/confirm" hx-target="#board"><input type="hidden" name="start" value="{{ start }}"><button class="btn btn-primary" type="submit">확정 (~{{ b.confirm_until.strftime("%m/%d") }})</button></form>
+  <form hx-post="/production/plan/confirm" hx-target="#plan-list"><input type="hidden" name="process" value="{{ process or '' }}"><button class="btn btn-primary" type="submit">확정{% if to_confirm %} ({{ to_confirm }}건){% endif %}</button></form>
   {% endif %}
 {% endblock %}
-{% block page_desc %}<p class="page-desc">인쇄 작업지시(OP01)를 인쇄기·일자 칸으로 끌어 놓아 편성해요. 확정하면 소부 작업 목록에 필요 시각순으로 올라가요. 칸 안 위치가 순번이에요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">공정별로 작업을 오늘 야간 · 내일 주간에 넣어요 (소부는 인쇄 계획을 따라 출력실이 해요). 고르면 바로 저장되고, 다 정한 뒤 [확정]을 누르면 한 번에 확정돼요. 기계는 비워 둬도 돼요: 확정되면 생산현장 공정 팀장이 기계 배정에서 정해요.</p>{% endblock %}
 {% block content %}
-<div id="board" data-plan-board data-start="{{ start }}"{% if can_edit %} data-editable{% endif %}>
-{% block board %}
-{% from "production/_plan_macros.html" import plan_card %}
-<div class="plan-layout">
-  <section class="card plan-pool">
-    <h2 class="card-title">편성 대기 <span class="chip chip-grey">{{ b.pool | length }}</span></h2>
-    <p class="text-sub">납기 순. 여기로 끌어오면 편성이 빠져요.</p>
-    <div class="plan-cell plan-cell-pool" data-plan-cell data-pool="1">
-      {% for c in b.pool %}{{ plan_card(c, rules) }}{% endfor %}
+<div id="plan-list">
+{% block list %}
+{% from "production/_plan_macros.html" import signal_chip %}
+<section class="card">
+  <div class="toolbar">
+    <nav class="seg seg-keep" aria-label="공정">
+      {% for p in procs %}<a href="/production/plan?process={{ p.code }}" class="{{ 'is-active' if p.code == process }}">{{ p.name }} <span class="text-code">{{ p.code }}</span>{% if counts.get(p.code) %} <span class="chip chip-grey">{{ counts[p.code] }}</span>{% endif %}</a>{% endfor %}
+    </nav>
+  </div>
+  {% if process %}
+  <div class="plan-loads">
+    {% for d, sh, key, label in slots %}{% set rs = loads[(d, sh)] %}{% set mins = rs | map(attribute="minutes") | select | sum %}
+    <div class="plan-load">
+      <strong>{{ label }}</strong> <span class="text-sub">{{ d.strftime("%m/%d") }} {{ starts[(d, sh)].strftime("%H:%M") }}~ · 근무 {{ shift_minutes // 60 }}시간</span><br>
+      {{ rs | length }}건{% if mins %} · 예상 {{ mins | num }}분{% endif %}
+      {% if equipments and mins > shift_minutes * (equipments | length) %}<span class="chip chip-red">추가근무 필요</span>{% endif %}
     </div>
-  </section>
-  <section class="card plan-grid-wrap">
-    {% if b.printers %}
-    <div class="plan-grid" style="grid-template-columns: 120px repeat({{ b.days | length }}, minmax(200px, 1fr))">
-      <div></div>
-      {% for d in b.days %}<div class="plan-day{% if d == today %} is-today{% endif %}{% if d <= b.confirm_until and d >= today %} is-confirm{% endif %}">{{ d.strftime("%m/%d") }} ({{ "월화수목금토일"[d.weekday()] }})</div>{% endfor %}
-      {% for eq in b.printers %}
-        <div class="plan-eq"><strong>{{ eq.code }}</strong><span class="text-sub">{{ eq.name }}</span>{% if eq.status != "running" %} <span class="chip chip-{{ 'red' if eq.status == 'broken' else 'yellow' }}">{{ {"broken": "고장", "maintenance": "점검·수리 중"}[eq.status] }}</span>{% endif %}</div>
-        {% for d in b.days %}
-        <div class="plan-cell{% if d < today %} is-past{% endif %}" data-plan-cell data-eq="{{ eq.id }}" data-date="{{ d }}">
-          {% for c in b.cells.get((eq.id, d), []) %}{{ plan_card(c, rules) }}{% endfor %}
-        </div>
-        {% endfor %}
-      {% endfor %}
-    </div>
-    {% else %}
-    <div class="empty-state"><p class="empty-title">인쇄기가 없어요</p><p class="text-sub">기준정보 <a href="/masterdata/equipment">인쇄기·설비</a>에 공정 OP01 설비를 넣어 주세요.</p></div>
-    {% endif %}
-  </section>
-</div>
-<p class="text-sub mt-16">신호등: 회색 = 회신 대기(편성 시 경고) · 노랑 = 자재 확약(확약일 이후 편성) · 녹색 = 입고 완료 · 빨강 = 확약일 지남. 판배열 미완료·보류 Job은 편성할 수 없어요.</p>
+    {% endfor %}
+  </div>
+  {% if rows %}
+  <table class="table">
+    <thead><tr><th>작업지시</th><th>Job · 거래처</th><th>납기</th><th class="num">수량</th><th class="num">예상</th><th>자재</th><th>근무조</th><th>기계 (선택)</th><th>상태</th><th>확인</th></tr></thead>
+    <tbody>
+    {% for c in rows %}{% set p = c.plan %}{% set locked = not can_edit or (p and p.status not in ("planned", "confirmed")) %}
+      <tr{% if not locked %} hx-post="/production/plan/wo/{{ c.wo.id }}" hx-trigger="change" hx-include="this" hx-target="#plan-list"{% endif %}{% if not p %} class="is-muted-row"{% endif %}>
+        <td class="text-code"><a href="/mes/wo/{{ c.wo.id }}">{{ c.wo.code }}</a>{% if c.wo.urgent %} <span class="chip chip-red">긴급</span>{% endif %}</td>
+        <td><a class="text-code" href="/production/jobs/{{ c.job.id }}">{{ c.job.code }}</a><br><span class="text-sub">{{ c.job.order.customer.name }}</span></td>
+        <td class="nowrap">{{ c.job.due_date.strftime("%m/%d") if c.job.due_date else "" }}</td>
+        <td class="num">{{ c.wo.planned_qty | int | num }}{{ c.wo.unit_code }}</td>
+        <td class="num">{% if c.minutes %}{{ c.minutes | num }}분{% endif %}</td>
+        <td>{{ signal_chip(c.signal, c.signal_date, rules) }}</td>
+        <td>
+          <select class="input input-s" name="slot" aria-label="{{ c.wo.code }} 근무조"{% if locked %} disabled{% endif %}>
+            <option value="">안 정함</option>
+            {% set cur = (p.plan_date, p.shift) if p else None %}
+            {% if cur and cur not in loads %}<option value="{{ slot_key(cur[0], cur[1]) }}" selected>{{ slot_label(cur[0], cur[1], today) }}</option>{% endif %}
+            {% for d, sh, key, label in slots %}<option value="{{ key }}"{% if cur == (d, sh) %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </td>
+        <td>
+          {% if equipments %}
+          <select class="input input-s" name="equipment_id" aria-label="{{ c.wo.code }} 기계"{% if locked or not p %} disabled{% endif %}>
+            <option value="">현장이 정함</option>
+            {% for eq in equipments %}<option value="{{ eq.id }}"{% if p and p.equipment_id == eq.id %} selected{% endif %}>{{ eq.code }} {{ eq.name }}</option>{% endfor %}
+          </select>
+          {% else %}<span class="text-sub">기계 없음</span>{% endif %}
+        </td>
+        <td class="nowrap">{% if p %}<span class="chip chip-{{ {'planned': 'yellow', 'confirmed': 'blue', 'running': 'green', 'done': 'grey'}[p.status] }}">{{ rules.PLAN_STATUS[p.status] }}</span>{% if p.equipment %} {{ p.seq }}번{% endif %}{% else %}<span class="text-sub">미계획</span>{% endif %}</td>
+        <td>{% for w in c.warnings %}<p class="plan-warn">{{ w }}</p>{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">계획할 작업이 없어요</p><p class="text-sub">이 공정의 사내 작업지시가 모두 끝났거나 아직 없어요.</p></div>
+  {% endif %}
+  {% else %}
+  <div class="empty-state"><p class="empty-title">계획할 공정이 없어요</p><p class="text-sub">기준정보 공정에서 사내 가능 공정을 확인해 주세요.</p></div>
+  {% endif %}
+  <p class="text-sub mt-16">근무조 시작: 주간 09:00 · 야간 20:00, 근무 8시간 (공정별로 기준정보 공정에서 바꿀 수 있어요). 확정한 계획의 근무조를 바꾸면 다시 확정 전으로 돌아가요. 자재 신호: 회색 = 회신 대기 · 노랑 = 확약 · 녹색 = 입고 · 빨강 = 확약일 지남.</p>
+</section>
 {% endblock %}
 </div>
 {% endblock %}

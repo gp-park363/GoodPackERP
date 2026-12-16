@@ -21,7 +21,7 @@ from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove
 from app.domain.production import planning
 from app.domain.production import service as prod
-from app.domain.production.models import Job, PrintPlan, WorkOrder
+from app.domain.production.models import Job, WorkOrder, WorkPlan
 from app.domain.sales import release
 from app.domain.sales import service as sales
 from app.domain.sales.demo import DEMO_PO
@@ -61,8 +61,8 @@ def _plan(db: Session, job: Job) -> None:
     printing = planning.wo_of(job, planning.PRINT)
     p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
     if printing is not None and p02 is not None:
-        planning.place(db, printing, p02.id, clock.today())
-        plan = db.scalar(select(PrintPlan).where(PrintPlan.work_order_id == printing.id))
+        planning.set_plan(db, printing, (clock.today(), planning.NIGHT), p02.id)
+        plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
         if plan is not None:  # 이 Job 계획만 확정 (다른 Job 계획은 그대로)
             plan.status, plan.confirmed_at = "confirmed", clock.now()
 

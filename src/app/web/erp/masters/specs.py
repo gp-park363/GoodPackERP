@@ -115,6 +115,16 @@ def _sheet_price_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
     return obj
 
 
+def _process_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    return default_create(db, Process, svc.check_shift_times(values))
+
+
+def _process_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    for k, v in svc.check_shift_times(values).items():
+        setattr(obj, k, v)
+    return obj
+
+
 def _pm_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
     return default_create(db, ProcessMaterial, svc.check_process_material(db, values))
 
@@ -295,9 +305,15 @@ PROCESSES = MasterSpec(
         Field("inhouse_capable", "사내 가능", "bool", in_list=True),
         Field("requires_detail", "세부 공정 필수", "bool", in_list=True),
         Field("sort_order", "정렬", "int", default=0),
+        # 작업계획 근무조 (12/16). 비우면 기본 설정 (주간 09:00 · 야간 20:00 · 8시간)
+        Field("day_start", "주간 시작", help="예: 09:00. 비우면 기본 설정"),
+        Field("night_start", "야간 시작", help="예: 20:00. 비우면 기본 설정"),
+        Field("shift_hours", "근무 시간(시간)", "int", help="비우면 기본 설정 (8시간)"),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
     ],
+    create=_process_create,
+    update=_process_update,
 )
 
 PROCESS_DETAILS = MasterSpec(

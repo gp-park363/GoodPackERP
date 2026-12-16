@@ -1,0 +1,63 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">생산관리가 확정한 작업계획(오늘 야간 · 내일 주간)에 기계와 순서를 정해요. 담당 공정만 바꿀 수 있어요. 예정 시작은 근무조 시작 + 같은 기계 앞 작업 시간이에요.</p>{% endblock %}
+{% block content %}
+<div id="assign-list">
+{% block list %}
+<section class="card">
+  {% if no_process %}
+  <div class="empty-state"><p class="empty-title">담당 공정이 없어요</p><p class="text-sub">시스템 관리자에게 사용자 화면에서 담당 공정을 넣어 달라고 해 주세요.</p></div>
+  {% else %}
+  <div class="toolbar">
+    <nav class="seg seg-keep" aria-label="공정">
+      {% for p in procs %}<a href="/production/assign?process={{ p.code }}" class="{{ 'is-active' if p.code == process }}">{{ p.name }} <span class="text-code">{{ p.code }}</span></a>{% endfor %}
+    </nav>
+  </div>
+  {% for v in views %}
+  <h2 class="card-title mt-16">{{ v.label }} <span class="text-sub">{{ v.d.strftime("%m/%d") }}</span></h2>
+  {% set any = v.groups | selectattr("rows") | list %}
+  {% if not any %}<p class="text-sub">확정된 작업이 없어요.</p>{% endif %}
+  {% for g in v.groups %}{% if g.rows or g.equipment %}
+  <div class="assign-group">
+    <p class="between">
+      <span>{% if g.equipment %}<strong>{{ g.equipment.code }}</strong> {{ g.equipment.name }}{% if g.equipment.status != "running" %} <span class="chip chip-{{ 'red' if g.equipment.status == 'broken' else 'yellow' }}">{{ {"broken": "고장", "maintenance": "점검·수리 중"}[g.equipment.status] }}</span>{% endif %}{% else %}<strong>기계 미정</strong>{% endif %}</span>
+      {% if g.equipment %}<span class="text-sub">{{ g.rows | length }}건 · {{ g.minutes | num }}분 / {{ g.limit | num }}분{% if g.unknown %} · 시간 모름 {{ g.unknown }}건{% endif %}{% if g.overtime %} <span class="chip chip-red">추가근무 {{ g.overtime | num }}분</span>{% endif %}</span>{% endif %}
+    </p>
+    {% if g.rows %}
+    <table class="table">
+      <thead><tr><th class="num">순서</th><th>작업지시</th><th>Job · 거래처</th><th class="num">수량</th><th class="num">예상</th><th>예정 시작</th><th>상태</th>{% if can_edit %}<th>기계</th><th></th>{% endif %}</tr></thead>
+      <tbody>
+      {% for p, at, mins in g.rows %}{% set wo = p.work_order %}
+        <tr>
+          <td class="num">{{ p.seq if g.equipment else "" }}</td>
+          <td class="text-code"><a href="/mes/wo/{{ wo.id }}">{{ wo.code }}</a>{% if wo.urgent %} <span class="chip chip-red">긴급</span>{% endif %}</td>
+          <td><a class="text-code" href="/production/jobs/{{ wo.job_id }}">{{ jobs[wo.job_id].code }}</a><br><span class="text-sub">{{ jobs[wo.job_id].order.customer.name }}</span></td>
+          <td class="num">{{ wo.planned_qty | int | num }}{{ wo.unit_code }}</td>
+          <td class="num">{% if mins %}{{ mins | num }}분{% endif %}</td>
+          <td class="nowrap">{{ at.strftime("%H:%M") if at else "" }}</td>
+          <td>{{ rules.PLAN_STATUS[p.status] }}</td>
+          {% if can_edit %}
+          <td>{% if p.status == "confirmed" %}
+            <select class="input input-s" name="equipment_id" aria-label="{{ wo.code }} 기계" hx-post="/production/assign/{{ p.id }}" hx-trigger="change" hx-target="#assign-list">
+              <option value="">미정</option>
+              {% for eq in equipments %}<option value="{{ eq.id }}"{% if p.equipment_id == eq.id %} selected{% endif %}>{{ eq.code }} {{ eq.name }}</option>{% endfor %}
+            </select>{% endif %}</td>
+          <td class="nowrap">{% if g.equipment and g.rows | length > 1 %}
+            <button class="btn btn-secondary btn-s" type="button" hx-post="/production/assign/{{ p.id }}" hx-vals='{"move": "up"}' hx-target="#assign-list" aria-label="앞으로"{% if loop.first %} disabled{% endif %}>▲</button>
+            <button class="btn btn-secondary btn-s" type="button" hx-post="/production/assign/{{ p.id }}" hx-vals='{"move": "down"}' hx-target="#assign-list" aria-label="뒤로"{% if loop.last %} disabled{% endif %}>▼</button>
+          {% endif %}</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+  {% endif %}{% endfor %}
+  {% else %}
+  <div class="empty-state"><p class="empty-title">공정이 없어요</p></div>
+  {% endfor %}
+  {% endif %}
+</section>
+{% endblock %}
+</div>
+{% endblock %}
