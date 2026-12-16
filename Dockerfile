@@ -20,5 +20,9 @@ COPY migrations ./migrations
 COPY alembic.ini ./
 RUN uv sync --frozen --no-dev
 
+# root가 아닌 계정으로 실행한다. 업로드 파일 볼륨(/app/var/files)은 이 계정이 쓴다.
+RUN useradd --create-home --uid 1000 app && mkdir -p var/files && chown -R app:app var
+USER app
+
 EXPOSE 8000
 CMD ["uvicorn", "app.web.erp.main:app", "--host", "0.0.0.0", "--port", "8000"]

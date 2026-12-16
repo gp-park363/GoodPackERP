@@ -1,0 +1,111 @@
+# 운영 서버 (iwinv 클라우드 1대) 구성. 안내: docs/운영 배포 (iwinv).md
+#   cd deploy && cp .env.prod.example .env   # 값 채우기
+#   ./deploy.sh                              # 빌드 → 마이그레이션 → 기동
+#
+# 밖으로 열리는 포트는 caddy의 80·443뿐이다. DB·앱 포트는 서버 밖에서 보이지 않는다.
+name: goodpack-prod
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+x-app: &app
+  image: goodpack-app:prod
+  build: ..
+  environment:
+    GP_ENV: prod
+    GP_DEBUG: "false"
+    GP_COOKIE_SECURE: "true"
+    GP_SECRET_KEY: ${GP_SECRET_KEY:?deploy/.env에 GP_SECRET_KEY를 넣어 주세요}
+    GP_DATABASE_URL: postgresql+psycopg://goodpack:${POSTGRES_PASSWORD}@postgres:5432/goodpack
+    GP_TIMEZONE: Asia/Seoul
+    GP_FILE_BACKEND: local
+    GP_FILE_ROOT: /app/var/files
+    GP_ERP_BASE_URL: https://${ERP_DOMAIN}
+    GP_BAROCHANNEL_URL: ${GP_BAROCHANNEL_URL:-}
+    GP_BAROCHANNEL_TOKEN: ${GP_BAROCHANNEL_TOKEN:-}
+    TZ: Asia/Seoul
+  volumes:
+    - files:/app/var/files
+  restart: unless-stopped
+  logging: *logging
+
+x-web-health: &web-health
+  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 20s
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: goodpack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?deploy/.env에 POSTGRES_PASSWORD를 넣어 주세요}
+      POSTGRES_DB: goodpack
+      TZ: Asia/Seoul
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U goodpack -d goodpack"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  # 앱은 caddy 뒤에만 있으므로 전달 헤더(X-Forwarded-For)를 믿는다 (로그인 잠금·감사 기록 IP)
+  erp-web:
+    <<: *app
+    command: [uvicorn, app.web.erp.main:app, --host, 0.0.0.0, --port, "8000", --workers, "2",
+              --proxy-headers, --forwarded-allow-ips, "*"]
+    healthcheck: *web-health
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  portal-web:
+    <<: *app
+    command: [uvicorn, app.web.portal.main:app, --host, 0.0.0.0, --port, "8000", --workers, "2",
+              --proxy-headers, --forwarded-allow-ips, "*"]
+    healthcheck: *web-health
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    command: ["goodpackerp", "worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  caddy:
+    image: caddy:2
+    environment:
+      ERP_DOMAIN: ${ERP_DOMAIN:?deploy/.env에 ERP_DOMAIN을 넣어 주세요}
+      PORTAL_DOMAIN: ${PORTAL_DOMAIN:?deploy/.env에 PORTAL_DOMAIN을 넣어 주세요}
+      ERP_ALLOW_IPS: ${ERP_ALLOW_IPS:?deploy/.env에 ERP_ALLOW_IPS를 넣어 주세요 (회사 공인 IP)}
+      ACME_EMAIL: ${ACME_EMAIL:?deploy/.env에 ACME_EMAIL을 넣어 주세요}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [erp-web, portal-web]
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:
+  files:
+  caddy_data:
+  caddy_config:

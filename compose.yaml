@@ -67,7 +67,7 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # caddy(HTTPS·접근 제어)는 서버·도메인 결정(T2) 후 추가한다.
+  # 운영(HTTPS·접근 제어·백업)은 deploy/compose.prod.yaml
 
 volumes:
   pgdata:

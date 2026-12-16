@@ -56,8 +56,6 @@ def test_masterdata_admin_role(db: Session) -> None:
     assert not has(perms, "sales.order.confirm")
 
 
-
-
 def test_create_role_copies_permissions(db: Session, admin_user: AppUser) -> None:
     role = svc.create_role(db, "design_lead", "디자인 팀장", "erp", copy_from="sales")
     assert role.scope == "erp"

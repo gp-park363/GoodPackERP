@@ -45,6 +45,12 @@ make migrate      # 개발 DB와 테스트 DB에 적용
 - `tests/integration`: 설계서 23.2 통합 시나리오 끝-끝 테스트 (`builder.py`로 시나리오별 제품·합판·수주를 만든다). 결과표는 `docs/통합테스트_1차_결과.md`
 - `tests/e2e`: Playwright (`@pytest.mark.e2e`, 기본 실행에서 제외)
 
+## 운영 배포
+
+iwinv 서버 1대에 `deploy/compose.prod.yaml`(Caddy HTTPS + ERP·포털·워커·PostgreSQL)로 올린다.
+서버 준비·첫 배포·업데이트(`deploy/deploy.sh`)·백업(`deploy/backup.sh`)·복구는
+[docs/운영 배포 (iwinv).md](docs/운영%20배포%20(iwinv).md). `GP_ENV=prod`는 개발용 비밀키·http 쿠키·debug로는 뜨지 않는다.
+
 ## 구조 (개발 계획 3.2)
 
 ```

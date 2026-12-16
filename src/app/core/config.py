@@ -4,10 +4,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[1]  # src/app
+DEV_SECRET_KEY = "dev-only-change-me"
 
 
 class Settings(BaseSettings):
@@ -17,7 +18,7 @@ class Settings(BaseSettings):
     debug: bool = False
 
     database_url: str = "postgresql+psycopg://goodpack:goodpack@localhost:5435/goodpack"
-    secret_key: SecretStr = SecretStr("dev-only-change-me")
+    secret_key: SecretStr = SecretStr(DEV_SECRET_KEY)
 
     # 운영(HTTPS)에서는 true. 개발은 http라 false
     cookie_secure: bool = False
@@ -36,6 +37,23 @@ class Settings(BaseSettings):
     # 바로채널 연동 (리스크 D4: 연동 방식 2주차 확인)
     barochannel_url: str | None = None
     barochannel_token: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def _check_prod(self) -> Settings:
+        """운영(prod)에서 개발용 값으로 뜨지 않게 막는다."""
+        if self.env != "prod":
+            return self
+        problems = []
+        key = self.secret_key.get_secret_value()
+        if key == DEV_SECRET_KEY or len(key) < 32:
+            problems.append("GP_SECRET_KEY: 32자 이상 임의 값 (openssl rand -hex 32)")
+        if not self.cookie_secure:
+            problems.append("GP_COOKIE_SECURE=true (HTTPS 전용 쿠키)")
+        if self.debug:
+            problems.append("GP_DEBUG=false")
+        if problems:
+            raise ValueError("운영 설정을 확인해 주세요: " + "; ".join(problems))
+        return self
 
 
 @lru_cache

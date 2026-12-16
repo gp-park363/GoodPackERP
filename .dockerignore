@@ -5,3 +5,7 @@
 plan
 var
 tests
+deploy
+docs
+.github
+.claude

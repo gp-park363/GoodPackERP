@@ -30,6 +30,7 @@ def _worker() -> None:
 
 
 def _create_user(args: argparse.Namespace) -> None:
+    import app.core.models  # noqa: F401  모든 테이블 등록 (app_user → partner FK 해석)
     from app.core.auth.service import create_user
     from app.core.db import SessionLocal
     from app.core.errors import BusinessError
@@ -42,7 +43,6 @@ def _create_user(args: argparse.Namespace) -> None:
             if args.partner:
                 from sqlalchemy import select
 
-                import app.core.models  # noqa: F401
                 from app.domain.masterdata.models import Partner
 
                 p = db.scalar(select(Partner).where(Partner.code == args.partner))
@@ -84,8 +84,11 @@ def _seed(db: Any, master: bool) -> list[str]:
 
 def _seed_demo(master: bool) -> None:
     import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
+    from app.core.config import get_settings
     from app.core.db import SessionLocal
 
+    if get_settings().env not in ("dev", "demo"):
+        sys.exit("개발·시연 환경에서만 쓸 수 있어요 (GP_ENV).")
     with SessionLocal.begin() as db:  # 작업자 = system
         log = _seed(db, master)
     print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 00105, 견적, Job).")
