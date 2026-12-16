@@ -292,8 +292,10 @@ def test_group_roles(client: TestClient, db: Session, make_user: Callable[..., A
 
 
 def test_department_roles(
-    client: TestClient, db: Session, make_user: Callable[..., AppUser]
-) -> None:  # noqa: F811
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
     """부자재·부속품 = 구매, 원지·원단 입고 = 생산관리, 원지·원단 발주 = 영업 (12/16)."""
     from app.domain.material import service as mat
     from app.domain.production.demo import seed_production_demo
