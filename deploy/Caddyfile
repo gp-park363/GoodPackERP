@@ -2,6 +2,9 @@
 # 도메인 없이 고정 IP로: IP 인증서는 shortlived(약 6일) 프로필로만 발급된다. Caddy가 알아서 갱신한다.
 # 나중에 도메인으로 바꿔도 이 설정 그대로 쓸 수 있다 (.env의 ERP_SITE·PORTAL_SITE만 변경).
 {
+	# 브라우저는 IP로 접속할 때 SNI(접속 이름)를 보내지 않는다. 그러면 Caddy는 받은 주소의 IP로
+	# 인증서를 찾는데, 컨테이너 안에서는 그 주소가 내부 IP(172.x)라 못 찾고 연결이 끊긴다.
+	default_sni {$SERVER_HOST}
 	cert_issuer acme {
 		profile shortlived
 	}

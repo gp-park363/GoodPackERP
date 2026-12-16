@@ -50,7 +50,7 @@ Let's Encrypt가 2026-01-15부터 IP 주소 인증서를 정식 발급한다. Ca
   **80·443 포트가 막히면 며칠 안에 인증서가 끝난다.** 방화벽에서 80을 닫지 않는다.
 - 서버 IP가 바뀌면 `.env`의 주소와 회사·협력사에 알린 주소를 모두 바꿔야 한다. iwinv 공인 IP를 고정으로 받는다.
 - 도메인으로 바꾸려면: 도메인 구입(.kr·.com 연 1~2만 원) → DNS A 레코드를 서버 IP로 →
-  `.env`의 `ERP_SITE`·`PORTAL_SITE`만 바꾸고 `docker compose -f compose.prod.yaml up -d`.
+  `.env`에 `ERP_SITE`·`PORTAL_SITE`를 넣고 `docker compose -f compose.prod.yaml up -d`.
   협력사에 주소를 알리기 전에 정하는 것이 좋다 (나중에 바꾸면 다시 알려야 한다).
 - 단축 URL(링크 줄이기 서비스)은 접속 안내용으로만 쓴다. 단축 URL은 원래 주소로 넘겨 줄 뿐이라
   HTTPS·로그인과는 상관없고, 서비스가 없어지거나 가로채이면 협력사가 엉뚱한 곳으로 갈 수 있어
@@ -78,7 +78,7 @@ cd /srv/goodpack/deploy
 cp .env.prod.example .env && chmod 600 .env
 openssl rand -hex 32   # → GP_SECRET_KEY
 openssl rand -hex 24   # → POSTGRES_PASSWORD
-vi .env                # ERP_SITE·PORTAL_SITE(서버 IP), 비밀값
+vi .env                # SERVER_HOST(서버 공인 IP), 비밀값
 ```
 
 > `.env`의 비밀값은 서버에만 둔다. 잃어버리면: `GP_SECRET_KEY`는 바꾸면 모두 다시 로그인하면 되지만,
@@ -144,6 +144,7 @@ dc up -d --wait
 | DB 접속 | `docker compose -f compose.prod.yaml exec postgres psql -U goodpack` |
 | 재시작 | `docker compose -f compose.prod.yaml restart erp-web portal-web worker` |
 | 빌드 중 `apt-get ... exit code: 100` | 컨테이너 안 DNS 실패. iwinv 아웃바운드 **UDP** 53(TCP만 열면 안 됨)과 **적용** 확인. 확인: `docker run --rm python:3.15-slim getent hosts deb.debian.org` |
+| 공인 IP로 https 응답 없음 (http는 308) | Caddy `default_sni`가 없을 때. IP 접속은 SNI가 없어 컨테이너 안에서 인증서를 못 찾는다. `.env`의 `SERVER_HOST` 확인 |
 | 인증서 문제 | `logs caddy` — 80·443이 열려 있는지, (도메인이면) DNS가 서버를 가리키는지 |
 | ERP 403 | `ERP_ALLOW_IPS`를 넣었다면 지금 접속 IP가 그 안에 있는지. 고친 뒤 `up -d caddy` |
 
