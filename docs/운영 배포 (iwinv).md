@@ -62,6 +62,10 @@ Let's Encrypt가 2026-01-15부터 IP 주소 인증서를 정식 발급한다. Ca
 2. 공인 IP를 고정으로 받는다.
 3. **iwinv 방화벽**: 인바운드 `22`(관리자 IP만), `80`·`443`(TCP, 전체), `443`(UDP, HTTP/3),
    `8443`(TCP·UDP, 전체 — ERP 모바일 사용)만 연다. 5432·8000 등은 열지 않는다.
+   **아웃바운드도 열어야 한다** — iwinv 방화벽은 기본이 인·아웃바운드 모두 차단이라, 안 열면 DNS부터 안 된다
+   (`curl: (6) Could not resolve host`). 목적지는 전체, 포트만:
+   `53`(UDP·TCP, DNS), `80`·`443`(TCP, Docker·apt·git·인증서 발급·바로채널), `123`(UDP, 시간 동기화),
+   `22`(TCP, 저장소를 SSH 주소로 받을 때만). 추가 후 **적용**. 확인: `getent hosts get.docker.com`
 4. 서버에서:
 
 ```bash
