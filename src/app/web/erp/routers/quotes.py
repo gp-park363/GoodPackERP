@@ -277,9 +277,13 @@ def _detail(
             # 디자인 검토 (변경 검토 3.5): 견적 제출을 막지 않는다
             # 견적 연동 (v1.4 3.12): 산출 기준, 다시 산출 경고, 견적 차수
             "basis_label": svc.BASIS_LABEL,
+            # 제출한 견적도 기준이 바뀌면 보여 준다 (12/16): 다시 작성 → 새 차수
             "stale": {
-                ln.id: svc.stale_reasons(ln) if q.status == "draft" else [] for ln in q.lines
+                ln.id: svc.stale_reasons(ln) if q.status in ("draft", "sent") else []
+                for ln in q.lines
             },
+            # 견적·디자인 함께 진행 (12/16): 머리에 디자인 상태
+            "design_status": svc.quote_design_status(db, q),
             "versions": svc.quote_versions(db, q.id),
             "quote_layouts": svc.quote_layouts(db, q),
             # 원지·원단 표준 단가 (12/14): 줄마다 공급사별 시트 단가 후보
@@ -534,7 +538,14 @@ def document(
     return templates.TemplateResponse(
         request,
         "sales/quotes/document.html",
-        {"q": q, "tier_price": svc.tier_price, "rules": rules, "company": setting.company(db)},
+        {
+            "q": q,
+            "tier_price": svc.tier_price,
+            "rules": rules,
+            "company": setting.company(db),
+            # 디자인 확정 전 품목이 있으면 단서 문구 (12/16)
+            "print_unsettled": svc.print_unsettled(db, q),
+        },
     )
 
 

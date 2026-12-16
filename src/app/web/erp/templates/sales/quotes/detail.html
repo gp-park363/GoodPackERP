@@ -19,6 +19,9 @@
   {% if q.valid_until %}<span>유효 {{ q.valid_until }}까지</span>{% endif %}
   <span>목표 마진율 {{ (q.margin_rate * 100) | round(1) }}%</span>
   {% if q.lost_reason %}<span>실주 사유: {{ q.lost_reason }}</span>{% endif %}
+  {# 견적·디자인 함께 진행 (12/16): 디자인 상태를 견적 머리에 #}
+  {% if design_status %}<span>디자인 {% for d, label in design_status %}<a class="chip {{ 'chip-green' if d.status == 'fixed' else ('chip-blue' if d.status == 'confirmed' else 'chip-grey') }}" href="/sales/designs/{{ d.id }}" data-ui-panel title="{{ d.item.name }} ({{ d.code }})">{{ d.item.name }} · {{ label }}</a>{% if not loop.last %} {% endif %}{% endfor %}</span>
+  {% elif open_request %}<span>디자인 <a class="chip chip-grey" href="/sales/requests/{{ open_request.id }}" data-ui-panel>의뢰 {{ rules.REQUEST_STATUS[open_request.status] }}</a></span>{% endif %}
 </p>
 {% endblock %}
 {% block content %}
@@ -180,7 +183,7 @@
     {% if ln.layout_basis %}<span>합판 {{ basis_label[ln.layout_basis] }}</span>{% endif %}
   </p>
   {% if stale[ln.id] %}
-  <div class="notice notice-warn row gap-8 between">다시 산출해 주세요: {{ stale[ln.id] | join(", ") }}
+  <div class="notice notice-warn row gap-8 between">{% if q.status == "sent" %}제출 뒤 기준이 바뀌었어요: {{ stale[ln.id] | join(", ") }}. '다시 작성' → 다시 산출 → 제출하면 새 차수로 나가요.{% else %}다시 산출해 주세요: {{ stale[ln.id] | join(", ") }}{% endif %}
     {% if editable %}<button class="btn btn-primary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/refresh" hx-target="#quote-body">다시 산출</button>{% endif %}
   </div>
   {% endif %}

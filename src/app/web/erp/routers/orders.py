@@ -30,6 +30,7 @@ from app.domain.sales import buy, release, review, rules, sheet_change
 from app.domain.sales import permissions as perm
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
+from app.domain.shipping import service as shipping
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -342,6 +343,8 @@ def _detail(
             for ln in lines
         }
         ctx["options"] = field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS)
+        # 별도 청구 디자인비 (12/16): 출하 거래명세표에서 개발비로 넣는다
+        ctx["unbilled_fees"] = shipping.unbilled_design_fees(db, o.id)
     elif ctx["tab"] == "jobs":
         ctx["real_jobs"] = prod.order_jobs(db, o.id)
         ctx["jobs"] = {j.layout_id: j for j in ctx["real_jobs"] if j.status != "cancelled"}

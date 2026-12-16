@@ -217,12 +217,16 @@ def _detail(
     open_ = d.status not in ("fixed", "stopped")
     editable = open_ and auth.can(perm.DESIGN_EDIT)
     file_ids = _file_ids(d)
+    quote = svc.quote_of_design(db, d)
     return render(
         templates,
         request,
         "sales/designs/detail.html",
         {
             "request_": _request_of(db, d),
+            # 견적이 실주되면 중지할지 묻는다 (12/16)
+            "quote": quote,
+            "quote_lost": quote is not None and quote.status == "lost" and open_,
             "designer": db.get(AppUser, d.designer_id) if d.designer_id else None,
             "page_title": d.code,
             "d": d,

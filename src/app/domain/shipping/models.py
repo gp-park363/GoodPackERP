@@ -99,7 +99,8 @@ class ShipmentLine(IdMixin, AuditMixin, Base):
 class ShipmentCharge(IdMixin, AuditMixin, Base):
     """거래명세표의 품목 없는 줄 (변경 검토 3.8): 개발비, 3.6 고객 청구 비용. 영업이 추가한다.
     개발비는 세부 항목(디자인비·목형비·금형비 등)을 적는다 (12/14).
-    change_cost_id가 있으면 그 변경 비용을 청구한 줄 (한 번만)."""
+    change_cost_id가 있으면 그 변경 비용을 청구한 줄 (한 번만).
+    design_id가 있으면 그 디자인 작업의 디자인비(별도 청구)를 청구한 줄 (한 번만, 12/16)."""
 
     __tablename__ = "shipment_charge"
 
@@ -111,6 +112,7 @@ class ShipmentCharge(IdMixin, AuditMixin, Base):
     change_cost_id: Mapped[int | None] = mapped_column(
         ForeignKey("change_cost.id"), unique=True, index=True
     )
+    design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"), unique=True, index=True)
 
 
 class ShipmentPick(IdMixin, Base):

@@ -358,3 +358,5 @@ a.step:hover { background: var(--grey-200); }
 .combo-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .combo-chips .chip { cursor: default; }
 .combo-chips button { border: 0; background: none; cursor: pointer; padding: 0 0 0 4px; color: inherit; }
+/* 열릴 때 JS가 화면 안 자리를 잡는다 (app.js placeMenuPop, 12/16) */
+.menu-pop.menu-pop-fixed { position: fixed; right: auto; z-index: 60; overflow: auto; }

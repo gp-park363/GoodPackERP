@@ -45,8 +45,11 @@ ITEM_FIELDS = (
 
 
 def designer_choices(db: Session) -> list[tuple[int, str]]:
-    """디자인 담당자로 요청할 수 있는 사람: 디자인 작업 권한이 있는 내부 사용자."""
-    ids = users_with_permission(db, perm.DESIGN_EDIT)
+    """디자인 담당자로 요청할 수 있는 사람: 디자인 작업 권한이 있는 내부 사용자.
+
+    시스템 관리자('*')는 권한만으로는 담당자가 아니라서 뺀다 (12/16).
+    """
+    ids = users_with_permission(db, perm.DESIGN_EDIT, explicit=True)
     if not ids:
         return []
     rows = db.execute(select(AppUser.id, AppUser.name).where(AppUser.id.in_(ids))).all()

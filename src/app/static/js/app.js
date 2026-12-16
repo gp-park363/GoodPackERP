@@ -234,3 +234,29 @@ document.addEventListener('alpine:init', () => {
     },
   }));
 });
+
+// 버튼 팝업(details > .menu-pop)은 화면 안에 띄운다: 아래가 모자라면 위로, 좌우는 화면 안으로 (12/16).
+// 오른쪽 패널은 버튼이 맨 아래(panel-foot)에 있어 아래로 열면 보이지 않았다.
+function placeMenuPop(d) {
+  const pop = d.querySelector(":scope > .menu-pop");
+  if (!pop) return;
+  if (!d.open) { pop.classList.remove("menu-pop-fixed"); pop.style.top = pop.style.left = pop.style.maxHeight = ""; return; }
+  const btn = d.querySelector(":scope > summary").getBoundingClientRect();
+  const gap = 6, pad = 8, vw = window.innerWidth, vh = window.innerHeight;
+  pop.classList.add("menu-pop-fixed");
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  const below = vh - btn.bottom - gap - pad, above = btn.top - gap - pad;
+  let top;
+  if (h <= below || below >= above) { top = btn.bottom + gap; pop.style.maxHeight = below + "px"; }
+  else { top = Math.max(pad, btn.top - gap - h); pop.style.maxHeight = above + "px"; }
+  let left = btn.right - w;  // 버튼 오른쪽 끝에 맞춘다
+  left = Math.min(Math.max(pad, left), vw - w - pad);
+  pop.style.top = top + "px";
+  pop.style.left = left + "px";
+}
+document.addEventListener("toggle", (e) => {
+  if (e.target instanceof HTMLDetailsElement) placeMenuPop(e.target);
+}, true);
+const replaceOpenPops = () => document.querySelectorAll("details[open]").forEach(placeMenuPop);
+window.addEventListener("resize", replaceOpenPops);
+document.addEventListener("scroll", replaceOpenPops, true);

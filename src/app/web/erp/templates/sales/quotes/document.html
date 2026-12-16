@@ -47,5 +47,6 @@
     </tbody>
   </table>
   <p class="text-sub mt-16">부가세 별도. 수량 구간 중 하나를 골라 주문해 주세요.{% if q.note %} {{ q.note }}{% endif %}</p>
+  {% if print_unsettled %}<p class="text-sub mt-8">인쇄 사양(도수 등)은 디자인 확정 때 바뀔 수 있어요. 바뀌면 다시 견적을 드려요.</p>{% endif %}
 </body>
 </html>

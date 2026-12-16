@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.calc import job as job_calc
@@ -41,6 +41,7 @@ from app.domain.masterdata.models import (
     ProductComponent,
     RoutingLine,
 )
+from app.domain.sales import permissions as perm
 from app.domain.sales import rules
 from app.domain.sales.models import (
     CipData,
@@ -908,6 +909,11 @@ def quote_warnings(db: Session, q: Quote) -> list[str]:
             )
         if q.status == "draft" and (why := stale_reasons(ln)):
             out.append(f"{ln.item.code}: 다시 산출해 주세요 ({', '.join(why)})")
+        elif q.status == "sent" and (why := stale_reasons(ln)):  # 함께 진행 (12/16, 2)
+            out.append(
+                f"{ln.item.code}: 제출 뒤 기준이 바뀌었어요 ({', '.join(why)}). "
+                "'다시 작성' → 다시 산출 → 제출하면 새 차수로 나가요."
+            )
         rc = routing_cost(db, ln.item_id)
         if rc.missing_rates:
             out.append(
@@ -958,6 +964,7 @@ def transition_quote(db: Session, q: Quote, action: str, reason: str | None = No
                 raise BusinessError("작성·제출 상태 견적만 실주로 바꿀 수 있어요.")
             q.status, q.lost_reason = "lost", reason
             _set_quote_items_active(db, q, False)  # 견적품은 사용 안 함 (3.9 R6, 지우지 않음)
+            _tell_lost_designs(db, q, reason)
         case "reopen":
             if q.status not in ("sent", "lost"):
                 raise BusinessError("제출·실주 상태 견적만 다시 작성할 수 있어요.")
@@ -967,6 +974,126 @@ def transition_quote(db: Session, q: Quote, action: str, reason: str | None = No
         case _:
             raise NotFoundError("없는 동작이에요.")
     audit.record(db, action, "quote", q.id, summary=f"{q.code} {reason or ''}".strip())
+
+
+# ------------------------------------------- 견적·디자인 함께 진행 (12/16): 서로 알리기
+
+
+def designs_of_quote(db: Session, q: Quote) -> list[Design]:
+    """이 견적에서 나온 디자인 작업 (의뢰 → 디자인 작업, 또는 견적 줄에 연결)."""
+    line_ids = [ln.id for ln in q.lines]
+    return list(
+        db.scalars(
+            select(Design)
+            .outerjoin(DesignRequestItem, DesignRequestItem.id == Design.request_item_id)
+            .outerjoin(DesignRequest, DesignRequest.id == DesignRequestItem.request_id)
+            .where(
+                or_(
+                    DesignRequest.quote_id == q.id,
+                    Design.quote_line_id.in_(line_ids) if line_ids else false(),
+                )
+            )
+            .order_by(Design.id)
+        ).unique()
+    )
+
+
+def quote_of_design(db: Session, d: Design) -> Quote | None:
+    """디자인 작업이 나온 견적 (의뢰를 거쳤거나 견적 줄에 연결)."""
+    if d.request_item_id:
+        ri = db.get(DesignRequestItem, d.request_item_id)
+        req = db.get(DesignRequest, ri.request_id) if ri else None
+        if req is not None and req.quote_id:
+            return db.get(Quote, req.quote_id)
+    if d.quote_line_id:
+        ln = db.get(QuoteLine, d.quote_line_id)
+        return db.get(Quote, ln.quote_id) if ln else None
+    return None
+
+
+def quote_design_status(db: Session, q: Quote) -> list[tuple[Design, str]]:
+    """견적 머리에 보일 디자인 상태 (1): 중지 빼고 디자인 작업마다 상태."""
+    return [
+        (d, rules.DESIGN_STATUS[d.status]) for d in designs_of_quote(db, q) if d.status != "stopped"
+    ]
+
+
+def print_unsettled(db: Session, q: Quote) -> bool:
+    """견적서 단서 (3): 인쇄 품목 중 디자인 확정(인쇄 사양 확정) 전인 것이 있으면 True."""
+    open_items = {
+        d.item_id for d in designs_of_quote(db, q) if d.status not in ("fixed", "stopped")
+    }
+    return any(
+        is_printed(ln.item) and (ln.item.print_confirmed_at is None or ln.item_id in open_items)
+        for ln in q.lines
+    )
+
+
+def _tell_quotes_print_changed(db: Session, d: Design, before: dict[str, Any]) -> None:
+    """디자인 확정으로 인쇄 사양이 바뀌면 (2): 그 품목이 든 작성·제출 견적의 영업에게 알린다.
+    견적 줄은 stale_reasons로 '다시 산출'이 뜬다. 제출한 견적은 다시 작성해 새 차수로 낸다."""
+    changed = [
+        f"{md.spec_label(f)} {before[f] if before[f] is not None else '-'} → "
+        f"{getattr(d, f) if getattr(d, f) is not None else '-'}"
+        for f in md_rules.PRINT_FIELDS
+        if before[f] != getattr(d, f)
+    ]
+    quotes = db.scalars(
+        select(Quote)
+        .join(QuoteLine, QuoteLine.quote_id == Quote.id)
+        .where(QuoteLine.item_id == d.item_id, Quote.status.in_(("draft", "sent")))
+        .order_by(Quote.id)
+    ).unique()
+    for q in quotes:
+        how = (
+            "'다시 작성' → 다시 산출 → 제출하면 새 차수로 나가요."
+            if q.status == "sent"
+            else "다시 산출해 주세요."
+        )
+        text = (
+            f"디자인 {d.code} 확정으로 {d.item.code} 인쇄 사양이 바뀌었어요 ({', '.join(changed)})"
+        )
+        activity.add(db, q, f"{text}. {how}", kind="status")
+        users = [u for u in (q.created_by,) if u]
+        if users:
+            notify.notify(
+                db,
+                "quote.spec_changed",
+                f"견적 {q.code}: {d.item.code} 인쇄 사양 바뀜",
+                body=f"{', '.join(changed)}. {how}",
+                link=f"/sales/quotes/{q.id}?step=3",
+                entity="quote",
+                entity_id=q.id,
+                user_ids=users,
+            )
+
+
+def _tell_lost_designs(db: Session, q: Quote, reason: str | None) -> None:
+    """견적 실주 (4): 진행 중 디자인 작업 담당에게 알리고 중지할지 정하게 한다.
+    아직 접수 전 의뢰는 의뢰 화면의 '실주' 표시로 디자인부가 중지한다."""
+    why = f" ({reason})" if reason else ""
+    for d in designs_of_quote(db, q):
+        if d.status in ("fixed", "stopped"):
+            continue
+        add_design_log(
+            db, d, f"견적 {q.code} 실주{why}: 작업을 중지할지 정해 주세요", kind="status"
+        )
+        users = (
+            [d.designer_id]
+            if d.designer_id
+            else users_with_permission(db, perm.DESIGN_EDIT, explicit=True)
+        )
+        if users:
+            notify.notify(
+                db,
+                "design.quote_lost",
+                f"견적 {q.code} 실주: 디자인 {d.code}",
+                body="진행 중인 디자인 작업을 중지할지 정해 주세요.",
+                link=f"/sales/designs/{d.id}",
+                entity="design",
+                entity_id=d.id,
+                user_ids=users,
+            )
 
 
 # ---------------------------------------------------------------- 견적 차수 (v1.4 3.12)
@@ -1285,8 +1412,11 @@ def fix_design(db: Session, d: Design, fee: Decimal | None = None) -> None:
         values = {f: getattr(d, f) for f in md_rules.PRINT_FIELDS}
         same = all(values[f] == getattr(item, f) for f in md_rules.PRINT_FIELDS)
         if not (same and item.print_confirmed_at):
+            before = {f: getattr(item, f) for f in md_rules.PRINT_FIELDS}
             md.confirm_print(db, item, values, reason=f"디자인 {d.code} 확정")
             add_design_log(db, d, "품목 인쇄 사양 확정 (디자인 작업 값으로)", kind="status")
+            if not same:
+                _tell_quotes_print_changed(db, d, before)
     add_design_log(db, d, f"디자인비 {d.design_fee:,.0f}원 기록 (청구는 영업)", kind="status")
     users = _design_sales_users(db, d)
     if users and d.design_fee:

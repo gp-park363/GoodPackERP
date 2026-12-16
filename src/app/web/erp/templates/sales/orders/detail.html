@@ -131,6 +131,9 @@
 {% endif %}
 
 {% if tab == "lines" %}
+{% if unbilled_fees %}
+<div class="notice">아직 청구하지 않은 디자인비(별도 청구): {% for d in unbilled_fees %}<a href="/sales/designs/{{ d.id }}">{{ d.item.name }}</a> <strong>{{ d.design_fee | int | num }}원</strong>{% if not loop.last %}, {% endif %}{% endfor %}. 출하의 거래명세표에서 '개발비로 넣기'를 눌러요.</div>
+{% endif %}
 {% if customer_stock %}
 <div class="notice">이 고객의 사용 가능한 재고: {% for it, q in customer_stock %}<strong>{{ it.code }}</strong> {{ q | num }}{{ it.base_unit }}{% if not loop.last %}, {% endif %}{% endfor %} (선발주 남은 원지·원단)</div>
 {% endif %}

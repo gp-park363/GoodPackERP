@@ -22,7 +22,7 @@ from app.domain.masterdata import service as md
 from app.domain.material.models import StockLot
 from app.domain.mes.models import PieceLot
 from app.domain.sales import permissions as sales_perm
-from app.domain.sales.models import ChangeCost, SalesOrder
+from app.domain.sales.models import ChangeCost, Design, SalesOrder
 from app.domain.shipping import permissions as perm
 from app.domain.shipping import service as shipping
 from app.domain.shipping.models import CHARGE_DETAILS, CHARGE_NAMES, Shipment
@@ -162,6 +162,10 @@ def detail(
             "can_price": auth.can(DATA_PRICE),
             "can_bill": auth.can(sales_perm.INVOICE_EDIT) and sh.status == "draft",
             "unbilled": shipping.unbilled_costs(db, sh.order_id) if sh.status == "draft" else [],
+            # 별도 청구 디자인비 → 개발비 (12/16)
+            "unbilled_fees": shipping.unbilled_design_fees(db, sh.order_id)
+            if sh.status == "draft"
+            else [],
             "charge_names": CHARGE_NAMES,
             "charge_details": CHARGE_DETAILS,
         },
@@ -197,6 +201,11 @@ def add_charge(
         cost = db.get(ChangeCost, int(str(data["change_cost_id"])))
         if cost is None:
             raise NotFoundError("변경 비용을 찾을 수 없어요.")
+    design = None
+    if data.get("design_id"):
+        design = db.get(Design, int(str(data["design_id"])))
+        if design is None:
+            raise NotFoundError("디자인 작업을 찾을 수 없어요.")
     raw = str(data.get("amount") or "").replace(",", "").strip()
     try:
         amount = Decimal(raw) if raw else Decimal(0)
@@ -209,6 +218,7 @@ def add_charge(
         amount,
         detail=str(data.get("detail") or ""),
         change_cost=cost,
+        design=design,
     )
     return flash_redirect(f"/shipping/shipments/{shipment_id}", "saved")
 

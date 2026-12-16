@@ -38,6 +38,7 @@
   <span>디자인 담당 {{ designer.name if designer else "—" }}</span>
   <span>{{ rules.DESIGN_SOURCE[d.source] }}</span>
   {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
+  {% if quote %}<span>견적 <a class="text-code" href="/sales/quotes/{{ quote.id }}">{{ quote.code }}</a> {{ rules.QUOTE_STATUS[quote.status] }}</span>{% endif %}
   <span>사양 <a href="/masterdata/items/{{ d.item.id }}?tab=spec">{{ d.item.spec_rev }}차</a></span>
   {% if deadline %}<span>컨펌 기한 {{ deadline }}</span>{% endif %}
   {% if versions | length > 1 %}<span>버전:
@@ -49,6 +50,12 @@
 {% block design_body %}
 {% from "masters/_macros.html" import field_input, errors_notice %}
 {% from "_activity.html" import activity_card with context %}
+{% if quote_lost %}
+<div class="notice notice-error row gap-8 between" role="alert" style="margin:0 0 var(--sp-16)">
+  <span>견적 {{ quote.code }}이 실주됐어요{% if quote.lost_reason %} ({{ quote.lost_reason }}){% endif %}. 디자인 작업을 중지할지 정해 주세요.</span>
+  {% if can_edit %}<form method="post" action="/sales/designs/{{ d.id }}/stop" hx-confirm="이 디자인 작업을 중지할까요?"><button class="btn btn-secondary btn-s" type="submit">중지</button></form>{% endif %}
+</div>
+{% endif %}
 <section class="card" id="confirm">
   <div class="between">
     <h2 class="card-title">고객 컨펌</h2>

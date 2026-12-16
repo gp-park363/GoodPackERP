@@ -1,0 +1,101 @@
+"""견적과 디자인 의뢰를 함께 진행할 때 서로 알리기 (12/16).
+
+1 견적 머리에 디자인 상태, 2 디자인 확정으로 인쇄 사양이 바뀌면 영업에게 → 제출 견적은 새 차수,
+3 디자인 확정 전 견적서 단서 문구, 4 실주하면 디자인 담당에게 중지 여부, 시스템 관리자는 담당 목록에서 빠짐.
+"""
+
+from collections.abc import Callable
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import app.core.models  # noqa: F401
+from app.core.auth.models import AppUser
+from app.core.notify import Notification
+from app.domain.masterdata.demo import seed_demo
+from app.domain.masterdata.models import Item
+from app.domain.sales import request as rq
+from app.domain.sales import service as svc
+from app.domain.sales.demo import seed_sales_demo
+from app.domain.sales.models import Design, Quote
+from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+
+pytestmark = pytest.mark.db
+BOX = "F001050002300"
+
+
+def _quote_with_design(db: Session, designer: AppUser) -> tuple[Quote, Design]:
+    seed_demo(db)
+    seed_sales_demo(db)
+    for d in db.scalars(select(Design)):
+        d.status = "stopped"
+    box = db.scalar(select(Item).where(Item.code == BOX))
+    assert box is not None
+    q = svc.create_quote(db, {"customer_id": box.customer_id})
+    svc.add_quote_line(db, q, box.id, tiers="1000")
+    req = rq.create_from_quote(db, q, [q.lines[0].id], {"due_date": q.valid_until})
+    (d,) = rq.accept_and_start(db, req, designer.id)
+    return q, d
+
+
+def test_sysadmin_is_not_a_designer(db: Session, make_user: Callable[..., AppUser]) -> None:
+    admin = make_user(roles=("sysadmin",))
+    designer = make_user(roles=("design",))
+    both = make_user(roles=("sysadmin", "design"))
+    ids = {i for i, _ in rq.designer_choices(db)}
+    assert admin.id not in ids and designer.id in ids and both.id in ids
+
+
+def test_quote_shows_design_status_and_caveat(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    q, d = _quote_with_design(db, make_user(roles=("design",)))
+    assert svc.designs_of_quote(db, q) == [d]
+    assert svc.quote_of_design(db, d) == q
+    page = ok(client, f"/sales/quotes/{q.id}")
+    assert f'href="/sales/designs/{d.id}"' in page and "접수" in page
+    doc = ok(client, f"/sales/quotes/{q.id}/document")
+    assert "디자인 확정 때 바뀔 수 있어요" in doc
+    assert q.code in ok(client, f"/sales/designs/{d.id}")
+
+
+def test_fix_changes_print_spec_tells_sales(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    q, d = _quote_with_design(db, make_user(roles=("design",)))
+    svc.transition_quote(db, q, "send")
+    q.created_by = make_user(roles=("sales",)).id
+    d.front_colors = (d.item.front_colors or 0) + 1  # 디자인에서 도수가 바뀜
+    d.status = "confirmed"
+    svc.fix_design(db, d, Decimal(100000))
+    db.refresh(d.item)
+    assert any("인쇄 사양이 바뀌었어요" in lg.content for lg in q.logs)
+    n = db.scalar(select(Notification).where(Notification.kind == "quote.spec_changed"))
+    assert n is not None and n.recipient_user_id == q.created_by and "새 차수" in (n.body or "")
+    assert any("제출 뒤 기준이 바뀌었어요" in w for w in svc.quote_warnings(db, q))
+    page = ok(client, f"/sales/quotes/{q.id}?step=3")
+    assert "제출 뒤 기준이 바뀌었어요" in page
+    # 확정됐으니 견적서 단서는 없다
+    assert "디자인 확정 때 바뀔 수 있어요" not in ok(client, f"/sales/quotes/{q.id}/document")
+
+
+def test_lost_quote_asks_designer_to_stop(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    designer = make_user(roles=("design",))
+    q, d = _quote_with_design(db, designer)
+    svc.transition_quote(db, q, "lost", "단가")
+    assert any("실주" in lg.content for lg in d.logs)
+    n = db.scalar(select(Notification).where(Notification.kind == "design.quote_lost"))
+    assert n is not None and n.recipient_user_id == designer.id
+    page = ok(client, f"/sales/designs/{d.id}")
+    assert "디자인 작업을 중지할지 정해 주세요" in page

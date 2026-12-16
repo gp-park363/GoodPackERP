@@ -131,8 +131,11 @@ def user_permissions(db: Session, user_id: int) -> frozenset[str]:
     return frozenset(rows)
 
 
-def users_with_permission(db: Session, code: str) -> list[int]:
-    """권한(패턴 포함)을 가진 활성 내부 사용자 ID. 알림 받을 담당자 찾기용 (예: 생산관리)."""
+def users_with_permission(db: Session, code: str, *, explicit: bool = False) -> list[int]:
+    """권한(패턴 포함)을 가진 활성 내부 사용자 ID. 알림 받을 담당자 찾기용 (예: 생산관리).
+
+    explicit=True면 모든 권한('*', 시스템 관리자)만으로 갖게 된 사람은 뺀다 (담당자 목록용).
+    """
     rows = db.execute(
         select(UserRole.user_id, RolePermission.permission)
         .join(RolePermission, RolePermission.role_code == UserRole.role_code)
@@ -142,6 +145,8 @@ def users_with_permission(db: Session, code: str) -> list[int]:
     ).all()
     perms: dict[int, set[str]] = {}
     for uid, perm in rows:
+        if explicit and perm == "*":
+            continue
         perms.setdefault(uid, set()).add(perm)
     return sorted(uid for uid, ps in perms.items() if permissions.has(frozenset(ps), code))
 

@@ -614,3 +614,34 @@ def test_customer_trade_terms(
     assert md.vat_of(cust, D(1000)) == (0, D(0))
     cust.tax_type = "taxable"
     assert md.vat_of(cust, D(1005)) == (10, D(100))
+
+
+def test_invoice_design_fee(
+    shippable: tuple[SalesOrderLine, D], db: Session, as_role: Callable[..., TestClient]
+) -> None:
+    """별도 청구 디자인비 → 거래명세표 개발비 (12/16): 한 번만, 확정·별도 청구만."""
+    from app.domain.sales.models import Design
+    from app.domain.shipping import service as shipping
+
+    line, qty = shippable
+    order = db.get(SalesOrder, line.order_id)
+    assert order is not None
+    for d in db.scalars(select(Design)):  # 데모 디자인은 빼고 본다
+        d.fee_billing = "included"
+    d = sales.create_design(db, {"item_id": line.item_id, "design_fee": D(200000)})
+    d.fee_billing = "separate"
+    line.design_id = d.id
+    db.flush()
+    assert shipping.unbilled_design_fees(db, order.id) == []  # 확정 전
+    d.status = "fixed"
+    assert shipping.unbilled_design_fees(db, order.id) == [d]
+    assert "아직 청구하지 않은 디자인비" in as_role("sales").get(f"/sales/orders/{order.id}").text
+    sh = shipping.create_shipment(db, order, {line.id: qty})
+    page = as_role("sales").get(f"/shipping/shipments/{sh.id}").text
+    assert "개발비로 넣기" in page and f'name="design_id" value="{d.id}"' in page
+    c = shipping.add_charge(db, sh, "", D(0), design=d)
+    assert (c.description, c.amount, c.design_id) == ("개발비", D(200000), d.id)
+    assert c.detail is not None and d.code in c.detail
+    assert shipping.unbilled_design_fees(db, order.id) == []
+    with pytest.raises(BusinessError, match="이미 넣은"):
+        shipping.add_charge(db, sh, "", D(0), design=d)
