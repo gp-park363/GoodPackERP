@@ -14,7 +14,9 @@ DEV_SECRET_KEY = "dev-only-change-me"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GP_", env_file=".env", extra="ignore")
 
-    env: Literal["dev", "test", "demo", "prod"] = "dev"
+    # staging: 운영 서버 옆의 테스트 서버 (입력·기능 연습, 새 버전 먼저 확인).
+    # 데이터·로그인은 운영과 따로
+    env: Literal["dev", "test", "demo", "staging", "prod"] = "dev"
     debug: bool = False
 
     database_url: str = "postgresql+psycopg://goodpack:goodpack@localhost:5435/goodpack"
@@ -34,6 +36,9 @@ class Settings(BaseSettings):
     # 알림 링크에 쓰는 내부 ERP 주소 (사내망)
     erp_base_url: str = "http://127.0.0.1:8100"
 
+    # 로그인 화면의 "운영 서버로 / 테스트 서버로" 링크 (같은 앱의 다른 서버 주소). 비우면 링크 없음
+    other_server_url: str | None = None
+
     # 바로채널 연동 (리스크 D4: 연동 방식 2주차 확인)
     barochannel_url: str | None = None
     barochannel_token: SecretStr | None = None
@@ -41,6 +46,10 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check_prod(self) -> Settings:
         """운영(prod)에서 개발용 값으로 뜨지 않게 막는다."""
+        if self.env == "staging" and self.barochannel_url:
+            # 테스트 서버는 운영 데이터 복사본을 쓸 수 있다
+            # → 실제 협력사·직원에게 알림이 나가면 안 된다
+            raise ValueError("테스트 서버(staging)에서는 GP_BAROCHANNEL_URL을 비워 두세요.")
         if self.env != "prod":
             return self
         problems = []

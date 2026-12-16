@@ -31,11 +31,32 @@
 	import common
 	@outside not remote_ip {$ERP_ALLOW_IPS}
 	respond @outside "허용되지 않은 위치에서의 접속입니다." 403
-	reverse_proxy erp-web:8000
+	reverse_proxy prod-erp:8000
 }
 
 # 협력사 포털: 인터넷 공개. 로그인 실패 잠금은 앱이 한다.
 {$PORTAL_SITE} {
 	import common
-	reverse_proxy portal-web:8000
+	reverse_proxy prod-portal:8000
+}
+
+# 테스트 서버 (/srv/goodpack-test, STACK=test). 띄우지 않았으면 502
+(test_down) {
+	handle_errors 502 {
+		respond "테스트 서버가 꺼져 있어요." 502
+	}
+}
+
+{$TEST_ERP_SITE} {
+	import common
+	import test_down
+	@outside not remote_ip {$ERP_ALLOW_IPS}
+	respond @outside "허용되지 않은 위치에서의 접속입니다." 403
+	reverse_proxy test-erp:8000
+}
+
+{$TEST_PORTAL_SITE} {
+	import common
+	import test_down
+	reverse_proxy test-portal:8000
 }

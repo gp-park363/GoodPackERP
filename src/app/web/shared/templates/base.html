@@ -17,9 +17,14 @@
   <script src="{{ url_for('static', path='js/alpine.min.js') }}?v={{ asset_v('js/alpine.min.js') }}" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}" hx-boost="true"
+<body class="{% block body_class %}{% endblock %}{{ ' env-staging' if server_env == 'staging' }}" hx-boost="true"
   {%- if auth %} hx-headers='{{ {"X-CSRF-Token": auth.csrf_token} | tojson }}'{% endif %}>
   {% block body %}{% endblock %}
+  {% if server_env == "staging" %}
+  {# 테스트 서버: 화면 테두리 + 표시. 레이아웃을 밀지 않도록 고정 위치, 클릭은 통과 #}
+  <div class="env-frame" aria-hidden="true"></div>
+  <div class="env-badge" role="note">테스트 서버 · 실제 업무 데이터가 아니에요</div>
+  {% endif %}
   {% set flash_message = flash(request) %}
   {% if flash_message %}<template id="flash" data-message="{{ flash_message }}"></template>{% endif %}
   <div id="toast-region" class="toast-region" aria-live="polite"></div>

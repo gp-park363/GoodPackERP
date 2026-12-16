@@ -32,3 +32,21 @@ def test_prod_rejects_dev_values(kw: dict[str, object], msg: str) -> None:
 
 def test_dev_allows_defaults() -> None:
     Settings(_env_file=None, env="dev")  # type: ignore[call-arg]
+
+
+def test_staging_rejects_barochannel() -> None:
+    """테스트 서버는 운영 데이터 복사본을 쓸 수 있어 실제 알림이 나가면 안 된다."""
+    with pytest.raises(ValidationError, match="GP_BAROCHANNEL_URL"):
+        Settings(_env_file=None, env="staging", barochannel_url="https://x")  # type: ignore[call-arg]
+    Settings(_env_file=None, env="staging")  # type: ignore[call-arg]
+
+
+def test_staging_session_cookie_is_separate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """운영과 같은 IP(포트만 다름)에서 쿠키가 섞이지 않게 테스트 서버는 이름이 다르다."""
+    from app.web.shared import auth
+
+    assert auth.cookie_name("erp") == "gp_erp_session"
+    staging = Settings(_env_file=None, env="staging")  # type: ignore[call-arg]
+    monkeypatch.setattr(auth, "get_settings", lambda: staging)
+    assert auth.cookie_name("erp") == "gp_erp_session_staging"
+    assert auth.cookie_name("portal") == "gp_portal_session_staging"

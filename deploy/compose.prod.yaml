@@ -2,7 +2,12 @@
 #   cd deploy && cp .env.prod.example .env   # 값 채우기
 #   ./deploy.sh                              # 빌드 → 마이그레이션 → 기동
 #
-# 밖으로 열리는 포트는 caddy의 80·443뿐이다. DB·앱 포트는 서버 밖에서 보이지 않는다.
+# 같은 파일로 테스트 서버도 띄운다 (다른 checkout + .env.test.example, 문서 "테스트 서버").
+#   운영:   /srv/goodpack       STACK=prod  (caddy 포함)
+#   테스트: /srv/goodpack-test  STACK=test  (caddy 없음, 운영 caddy가 9443·9444로 넘겨 준다)
+# 프로젝트(COMPOSE_PROJECT_NAME)가 다르므로 DB·파일 볼륨이 따로다.
+#
+# 밖으로 열리는 포트는 caddy의 80·443·8443·9443·9444뿐이다. DB·앱 포트는 서버 밖에서 보이지 않는다.
 name: goodpack-prod
 
 x-logging: &logging
@@ -10,10 +15,10 @@ x-logging: &logging
   options: { max-size: "20m", max-file: "5" }
 
 x-app: &app
-  image: goodpack-app:prod
+  image: goodpack-app:${STACK:-prod}
   build: ..
   environment:
-    GP_ENV: prod
+    GP_ENV: ${GP_ENV:-prod}
     GP_DEBUG: "false"
     GP_COOKIE_SECURE: "true"
     GP_SECRET_KEY: ${GP_SECRET_KEY:?deploy/.env에 GP_SECRET_KEY를 넣어 주세요}
@@ -22,6 +27,7 @@ x-app: &app
     GP_FILE_BACKEND: local
     GP_FILE_ROOT: /app/var/files
     GP_ERP_BASE_URL: ${ERP_SITE:-https://${SERVER_HOST}:8443}
+    GP_OTHER_SERVER_URL: ${GP_OTHER_SERVER_URL:-}
     GP_BAROCHANNEL_URL: ${GP_BAROCHANNEL_URL:-}
     GP_BAROCHANNEL_TOKEN: ${GP_BAROCHANNEL_TOKEN:-}
     TZ: Asia/Seoul
@@ -63,19 +69,26 @@ services:
     restart: "no"
 
   # 앱은 caddy 뒤에만 있으므로 전달 헤더(X-Forwarded-For)를 믿는다 (로그인 잠금·감사 기록 IP)
+  # edge 망의 이름(prod-erp, test-erp …)으로 운영 caddy가 운영·테스트 앱을 찾는다
   erp-web:
     <<: *app
-    command: [uvicorn, app.web.erp.main:app, --host, 0.0.0.0, --port, "8000", --workers, "2",
+    command: [uvicorn, app.web.erp.main:app, --host, 0.0.0.0, --port, "8000", --workers, "${WEB_WORKERS:-2}",
               --proxy-headers, --forwarded-allow-ips, "*"]
     healthcheck: *web-health
+    networks:
+      default:
+      edge: { aliases: ["${STACK:-prod}-erp"] }
     depends_on:
       migrate: { condition: service_completed_successfully }
 
   portal-web:
     <<: *app
-    command: [uvicorn, app.web.portal.main:app, --host, 0.0.0.0, --port, "8000", --workers, "2",
+    command: [uvicorn, app.web.portal.main:app, --host, 0.0.0.0, --port, "8000", --workers, "${WEB_WORKERS:-2}",
               --proxy-headers, --forwarded-allow-ips, "*"]
     healthcheck: *web-health
+    networks:
+      default:
+      edge: { aliases: ["${STACK:-prod}-portal"] }
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -85,28 +98,41 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # 운영(STACK=prod)에서만 띄운다 (deploy.sh). 테스트 서버 주소도 여기서 받는다
   caddy:
     image: caddy:2
     environment:
       SERVER_HOST: ${SERVER_HOST:?deploy/.env에 SERVER_HOST(서버 공인 IP)를 넣어 주세요}
       ERP_SITE: ${ERP_SITE:-https://${SERVER_HOST}:8443}
       PORTAL_SITE: ${PORTAL_SITE:-https://${SERVER_HOST}}
+      TEST_ERP_SITE: ${TEST_ERP_SITE:-https://${SERVER_HOST}:9443}
+      TEST_PORTAL_SITE: ${TEST_PORTAL_SITE:-https://${SERVER_HOST}:9444}
       # 비우면 어디서나 (ERP 모바일 사용). 회사 IP만 허용하려면 .env에 값을 넣는다
       ERP_ALLOW_IPS: ${ERP_ALLOW_IPS:-0.0.0.0/0 ::/0}
     # 80: 인증서 발급 확인·https로 넘김, 443: 포털, 8443: ERP (도메인 없이 IP 하나라 포트로 나눈다)
+    # 9443: 테스트 ERP, 9444: 테스트 포털
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
       - "8443:8443"
       - "8443:8443/udp"
+      - "9443:9443"
+      - "9444:9444"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks: [edge]
     depends_on: [erp-web, portal-web]
     restart: unless-stopped
     logging: *logging
+
+networks:
+  # 운영·테스트가 같이 쓰는 망 (deploy.sh가 없으면 만든다)
+  edge:
+    external: true
+    name: goodpack-edge
 
 volumes:
   pgdata:

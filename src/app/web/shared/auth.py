@@ -29,7 +29,10 @@ CSRF_EXEMPT = ("/login",)  # 로그인 전에는 세션 토큰이 없다 → Ori
 
 
 def cookie_name(app: AppName) -> str:
-    return f"gp_{app}_session"
+    # 테스트 서버는 운영과 같은 IP(포트만 다름)라 쿠키가 공유된다
+    # → 이름을 나눠 서로 로그인을 덮지 않게
+    suffix = "_staging" if get_settings().env == "staging" else ""
+    return f"gp_{app}_session{suffix}"
 
 
 def set_session_cookie(response, app: AppName, token: str) -> None:

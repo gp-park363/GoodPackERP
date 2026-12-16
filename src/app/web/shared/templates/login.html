@@ -21,5 +21,14 @@
     <button type="submit" class="btn btn-primary btn-l btn-block">로그인</button>
   </form>
   {% endblock %}
+  {% if other_server_url %}
+  <p class="text-sub mt-24 login-switch">
+    {% if server_env == "staging" %}
+    지금은 <strong>테스트 서버</strong>예요. 실제 업무는 <a href="{{ other_server_url }}">운영 서버로 →</a>
+    {% else %}
+    입력·기능 연습은 <a href="{{ other_server_url }}">테스트 서버로 →</a>
+    {% endif %}
+  </p>
+  {% endif %}
 </main>
 {% endblock %}

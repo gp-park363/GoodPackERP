@@ -87,8 +87,8 @@ def _seed_demo(master: bool) -> None:
     from app.core.config import get_settings
     from app.core.db import SessionLocal
 
-    if get_settings().env not in ("dev", "demo"):
-        sys.exit("개발·시연 환경에서만 쓸 수 있어요 (GP_ENV).")
+    if get_settings().env not in ("dev", "demo", "staging"):
+        sys.exit("개발·시연·테스트 서버에서만 쓸 수 있어요 (GP_ENV).")
     with SessionLocal.begin() as db:  # 작업자 = system
         log = _seed(db, master)
     print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 00105, 견적, Job).")
@@ -123,8 +123,8 @@ def _reset_demo(master: bool, yes: bool) -> None:
     from app.core.config import get_settings
     from app.core.db import SessionLocal
 
-    if get_settings().env not in ("dev", "demo"):
-        sys.exit("개발·시연 환경에서만 쓸 수 있어요 (GP_ENV).")
+    if get_settings().env not in ("dev", "demo", "staging"):
+        sys.exit("개발·시연·테스트 서버에서만 쓸 수 있어요 (GP_ENV).")
     if not yes:
         sys.exit("데이터를 모두 지워요. 맞으면 --yes 를 붙여 주세요.")
     with SessionLocal.begin() as db:

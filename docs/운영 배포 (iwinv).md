@@ -16,7 +16,9 @@ iwinv 서버 1대에 전체를 Docker Compose로 올린다 (개발 계획 3.1, 9
 | `deploy/Caddyfile` | HTTPS 자동 발급·갱신, (선택) ERP 접근 IP 제한, 보안 헤더, 업로드 200MB |
 | `deploy/.env.prod.example` | 서버의 `deploy/.env` 틀 (접속 주소, 허용 IP, 비밀값, 백업) |
 | `deploy/deploy.sh` | `git pull` → 빌드 → 마이그레이션 → 기동 |
-| `deploy/backup.sh` | DB 덤프 + 업로드 파일 묶음, 오래된 백업 정리 |
+| `deploy/backup.sh` | DB 덤프 + 업로드 파일 묶음, 오래된 백업 정리 (운영만) |
+| `deploy/.env.test.example` | 테스트 서버의 `deploy/.env` 틀 (9장) |
+| `deploy/test-refresh.sh` | 테스트 서버 데이터를 운영 최신 백업으로 바꾸기 (9장) |
 
 앱은 `GP_ENV=prod`에서 개발용 값(기본 비밀키, 32자 미만 비밀키, http 쿠키, debug)이면 **뜨지 않는다**.
 
@@ -39,7 +41,7 @@ ERP는 단가·원가·고객 정보가 있어 포털보다 민감하다. 외부
 - 세션: 8시간 쓰지 않으면, 또는 12시간이 지나면 다시 로그인 (`auth.erp_idle_minutes`·`auth.session_max_hours`).
 - 계정마다 추측하기 어려운 비밀번호, 퇴사자 계정은 바로 사용 중지.
 - 다시 좁히고 싶으면 `.env`의 `ERP_ALLOW_IPS`에 회사 IP를 넣고 `up -d caddy` (모바일은 막힌다).
-- 더 필요하면 (9장): 2단계 인증(OTP), 요청 수 제한, 접속 기록 감시.
+- 더 필요하면 (10장): 2단계 인증(OTP), 요청 수 제한, 접속 기록 감시.
 
 ### 도메인 없이 IP로 (HTTPS)
 
@@ -61,7 +63,7 @@ Let's Encrypt가 2026-01-15부터 IP 주소 인증서를 정식 발급한다. Ca
 1. iwinv 콘솔에서 서버 생성 (Ubuntu 24.04), SSH 키 등록.
 2. 공인 IP를 고정으로 받는다.
 3. **iwinv 방화벽**: 인바운드 `22`(관리자 IP만), `80`·`443`(TCP, 전체), `443`(UDP, HTTP/3),
-   `8443`(TCP·UDP, 전체 — ERP 모바일 사용)만 연다. 5432·8000 등은 열지 않는다.
+   `8443`(TCP·UDP, 전체 — ERP 모바일 사용), `9443`·`9444`(TCP, 테스트 서버를 쓸 때)만 연다. 5432·8000 등은 열지 않는다.
    **아웃바운드도 열어야 한다** — iwinv 방화벽은 기본이 인·아웃바운드 모두 차단이라, 안 열면 DNS부터 안 된다
    (`curl: (6) Could not resolve host`). 목적지는 전체, 포트만:
    `53`(UDP·TCP, DNS), `80`·`443`(TCP, Docker·apt·git·인증서 발급·바로채널), `123`(UDP, 시간 동기화),
@@ -99,6 +101,8 @@ docker compose -f compose.prod.yaml exec erp-web goodpackerp create-user admin �
 - 운영 설정 `company.*`(회사 정보)를 관리 화면에서 확인.
 
 ## 4. 업데이트
+
+서버에서 `deploy/Caddyfile` 등을 직접 고쳤다면 먼저 `git -C .. checkout deploy/` 로 되돌린다 (안 그러면 pull이 멈춘다).
 
 ```bash
 cd /srv/goodpack/deploy && ./deploy.sh
@@ -165,7 +169,56 @@ dc up -d --wait
 나눌 때는 `postgres` 서비스만 다른 서버(또는 관리형 DB)로 옮기고 `GP_DATABASE_URL`만 바꾸면 된다.
 앱 코드는 바꿀 것이 없다.
 
-## 9. 아직 남은 것
+## 9. 테스트 서버
+
+운영 서버 옆에 **데이터·로그인이 따로인 테스트 서버**를 둔다. 직원 입력 연습, 새 기능을 운영 전에 먼저 확인하는 데 쓴다.
+
+```
+https://IP:8443 운영 ERP     https://IP     운영 포털     /srv/goodpack       (STACK=prod, caddy 포함)
+https://IP:9443 테스트 ERP   https://IP:9444 테스트 포털   /srv/goodpack-test  (STACK=test, 앱만)
+```
+
+- 같은 서버, 같은 `compose.prod.yaml`. 폴더(checkout)와 `.env`가 다르고, DB·업로드 파일 볼륨이 따로다.
+  운영 caddy가 9443·9444를 테스트 앱으로 넘겨 준다 (공용 망 `goodpack-edge`).
+- 테스트 서버 화면은 **주황 테두리 + "테스트 서버" 표시**가 나온다. 로그인 쿠키 이름도 달라서 운영·테스트를 같은 브라우저에서 함께 써도 서로 로그아웃되지 않는다.
+- 운영 ERP 로그인 화면에 "테스트 서버로 →", 테스트 ERP에는 "운영 서버로 →" 링크 (`GP_OTHER_SERVER_URL`).
+  협력사 포털에는 링크를 두지 않는다 (협력사에게 테스트 주소를 알리지 않으려고).
+- 테스트 서버는 **바로채널 알림을 보내지 않는다** (`GP_BAROCHANNEL_URL`에 값이 있으면 앱이 뜨지 않는다).
+- 서버 자원: 테스트 서버는 웹 프로세스 1개씩이라 메모리 약 1GB를 더 쓴다. 4GB 서버에서 함께 돌릴 수 있지만
+  느려지면 테스트 서버를 꺼 둔다 (`docker compose -f compose.prod.yaml stop`, 테스트 폴더에서).
+
+### 처음 만들기
+
+```bash
+# 1) iwinv 방화벽 인바운드 9443·9444(TCP) 열기 → 적용
+# 2) 운영: 새 코드 받기 + 링크 주소
+cd /srv/goodpack/deploy
+echo 'GP_OTHER_SERVER_URL=https://49.247.210.186:9443' >> .env
+./deploy.sh                       # 공용 망을 만들고 caddy가 9443·9444도 받는다
+# 3) 테스트 서버 폴더
+git clone <저장소 주소> /srv/goodpack-test
+cd /srv/goodpack-test/deploy
+cp .env.test.example .env && chmod 600 .env
+vi .env                           # IP 세 곳, GP_SECRET_KEY·POSTGRES_PASSWORD (운영과 다른 값)
+./deploy.sh --no-pull
+# 4) 데이터: 둘 중 하나
+./test-refresh.sh                 # 운영 최신 백업으로 (계정·비밀번호도 운영과 같음)
+docker compose -f compose.prod.yaml exec erp-web goodpackerp reset-demo --yes   # 데모 데이터
+```
+
+### 쓰는 법
+
+| 하고 싶은 것 | 명령 (테스트 폴더 `deploy/`에서) |
+| --- | --- |
+| 운영 데이터로 다시 맞추기 | `./backup.sh`(운영 폴더) 후 `./test-refresh.sh` — 테스트에서 입력한 것은 지워진다 |
+| 데모 데이터로 | `docker compose -f compose.prod.yaml exec erp-web goodpackerp reset-demo --yes` |
+| 새 버전을 운영 전에 확인 | `./deploy.sh` (main 받기) → 확인 → 운영 폴더에서 `./deploy.sh` |
+| 특정 버전으로 | `git -C .. checkout <커밋>` 후 `./deploy.sh --no-pull` |
+| 끄기 / 켜기 | `docker compose -f compose.prod.yaml stop` / `./deploy.sh --no-pull` (꺼져 있으면 9443은 "꺼져 있어요") |
+
+`backup.sh`는 테스트 폴더에서는 돌지 않는다 (테스트 데이터는 백업하지 않는다). `test-refresh.sh`는 운영 폴더에서는 돌지 않는다.
+
+## 10. 아직 남은 것
 
 - 요청 수 제한 (포털·ERP): Caddy 기본판에는 없다. 지금은 앱의 로그인 실패 잠금만. 필요하면 rate-limit 모듈을 넣은 Caddy 이미지로 (T3).
 - ERP 2단계 인증(OTP 앱): ERP를 외부에 열었으므로 관리자·원가 권한 계정부터 검토.

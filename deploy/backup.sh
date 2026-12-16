@@ -4,13 +4,15 @@
 # 복구: docs/운영 배포 (iwinv).md "복구"
 set -euo pipefail
 cd "$(dirname "$0")"
-set -a; . ./.env; set +a
-dir=${BACKUP_DIR:-/srv/goodpack-backup}
-keep=${BACKUP_KEEP_DAYS:-14}
+. ./lib.sh
+if [ "$STACK" != prod ]; then
+  echo "테스트 서버는 백업하지 않아요. 데이터는 ./test-refresh.sh 로 운영 백업에서 다시 채워요."; exit 1
+fi
+dir=$(env_get BACKUP_DIR); dir=${dir:-/srv/goodpack-backup}
+keep=$(env_get BACKUP_KEEP_DAYS); keep=${keep:-14}
 stamp=$(date +%Y%m%d_%H%M)
 mkdir -p "$dir"
 
-dc() { docker compose -f compose.prod.yaml "$@"; }
 dc exec -T postgres pg_dump -U goodpack -d goodpack -Fc > "$dir/db_$stamp.dump.part"
 mv "$dir/db_$stamp.dump.part" "$dir/db_$stamp.dump"
 dc run --rm --no-deps -T --entrypoint tar worker -C /app/var -czf - files > "$dir/files_$stamp.tar.gz.part"
