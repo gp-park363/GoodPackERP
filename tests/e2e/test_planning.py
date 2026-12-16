@@ -17,8 +17,8 @@ def test_plan_board_and_plates(logged_in: Page) -> None:
     expect(page.locator("[data-plan-cell][data-eq]").first).to_be_visible()
     page.get_by_role("link", name="작업지시", exact=True).click()
     expect(page.locator("main")).to_contain_text("착수 조건")
-    plates = page.locator("nav a[href='/production/plates']")  # 소부 작업 = 생산현장 (12/16)
+    plates = page.locator("nav a[href='/production/plates']")  # 소부 작업 = 디자인 › 출력 (12/16)
     if not plates.is_visible():
-        page.get_by_role("button", name="생산현장").click()
+        page.get_by_role("button", name="디자인").click()
     plates.click()
     expect(page.locator("main")).to_contain_text("필요 시각")

@@ -19,6 +19,7 @@ from app.domain.material import rules as mat_rules
 from app.domain.production import permissions as perm
 from app.domain.production import planning, rules
 from app.domain.production.models import Job, PrintPlan, WorkOrder
+from app.domain.sales import permissions as sales_perm
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -144,7 +145,8 @@ def confirm(
 def plates(
     request: Request, db: DB, preview: bool = False, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.FLOOR_VIEW)  # 소부 작업 = 생산현장
+    # 소부 작업 = 디자인 › 출력 (12/16, 출력실). 소부 처리 권한으로도 연다
+    require_perm(auth, sales_perm.DESIGN_VIEW, perm.PLATE_EDIT)
     return render(
         templates,
         request,

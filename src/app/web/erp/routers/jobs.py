@@ -100,7 +100,7 @@ def list_jobs(
 def job_detail(
     request: Request, job_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.JOB_VIEW)
+    require_perm(auth, perm.JOB_VIEW, perm.PLATE_EDIT)  # 소부 작업 목록에서 연다 (출력실)
     job = _job(db, job_id)
     reqs = mat.requirements(db, job_id=job.id)
     po_lines = {r.id: db.get(PurchaseOrderLine, r.po_line_id) for r in reqs if r.po_line_id}

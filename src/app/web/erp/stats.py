@@ -306,6 +306,21 @@ def _die_menu(db: Session) -> list[Stat]:
     return cached("menu.die", build)
 
 
+def _output_menu(db: Session) -> list[Stat]:
+    """디자인 메뉴의 출력(출력실) (12/16): 오늘까지 해야 할 소부 (지난 것 포함)."""
+
+    def build() -> list[Stat]:
+        today = clock.today()
+        plates = [
+            r
+            for r in planning.plate_list(db)
+            if r.wo.status != "done" and r.need_at.date() <= today
+        ]
+        return [Stat("오늘 소부", len(plates), "/production/plates", (), "info")]
+
+    return cached("menu.output", build)
+
+
 def _items_tab(db: Session) -> list[Stat]:
     def build() -> list[Stat]:
         active = Item.is_active.is_(True)
@@ -498,20 +513,13 @@ def _plan_menu(db: Session) -> list[Stat]:
 
 
 def _mes_menu(db: Session) -> list[Stat]:
-    """생산현장 (12/16): 실적 입력·소부·사내 반입."""
+    """생산현장 (12/16): 실적 입력·사내 반입."""
     from app.web.erp.routers.mes import ready_work
 
     def build() -> list[Stat]:
-        today = clock.today()
-        plates = [
-            r
-            for r in planning.plate_list(db)
-            if r.wo.status != "done" and r.need_at.date() <= today
-        ]
         floor = prod_perm.FLOOR_VIEW
         return [
             Stat("지금 할 작업", len(ready_work(db)), "/mes", (), "info", perm=floor),
-            Stat("오늘 소부", len(plates), "/production/plates", (), "info", perm=floor),
             Stat("반입 대기", len(mes.moves(db, inhouse=True)), "/mes/moves", (), "warn",
                  perm=(floor, mes_perm.MOVE_RECEIVE)),
         ]  # fmt: skip
@@ -648,7 +656,10 @@ class TabSpec:
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "기준정보": (md_perm.VIEW, _md_menu),
     "영업": (sales_perm.VIEW, _sales_menu),
-    "디자인": (sales_perm.DESIGN_VIEW, lambda db: _design_menu(db) + _die_menu(db)),
+    "디자인": (
+        sales_perm.DESIGN_VIEW,
+        lambda db: _design_menu(db) + _die_menu(db) + _output_menu(db),
+    ),
     "생산관리": (None, _plan_menu),
     "생산현장": (None, _mes_menu),
     "출하": (ship_perm.VIEW, _ship_menu),

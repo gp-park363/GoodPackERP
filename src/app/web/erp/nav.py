@@ -98,6 +98,8 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("목형 발주", "/design/dies", part="목형"),
                     NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
                     NavItem("출력 데이터", "/design/output", part="출력"),
+                    # 소부는 출력실이 한다 (12/16): 확정된 인쇄 계획 순서대로 판 필요 시각순
+                    NavItem("소부 작업", "/production/plates", part="출력"),
                     NavItem("디자인 전체", "/design", exact=True),
                 ),
             ),
@@ -118,7 +120,6 @@ NAV: tuple[NavSection, ...] = (
                 "factory",
                 items=(
                     NavItem("실적 입력", "/mes", perm=FLOOR),
-                    NavItem("소부 작업", "/production/plates", perm=FLOOR),
                     NavItem("재공 현황", "/mes/wip", perm=FLOOR),
                     NavItem("사내 반입", "/mes/moves", perm=(FLOOR, "mes.move.receive")),
                 ),

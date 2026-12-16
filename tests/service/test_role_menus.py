@@ -11,9 +11,14 @@ pytestmark = pytest.mark.db
 CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     # 디자인부: 디자인 메뉴, 영업 목록은 아님. 디자인실·목형실은 Job 화면(준비 작업)
     "design": (("/sales/requests", "/design/print", "/production/jobs"), ("/sales/orders", "/mes")),
-    "design_output": (("/design/output",), ("/sales/quotes", "/production/jobs", "/mes")),
+    # 출력실: 소부 작업 (디자인 › 출력, 12/16), Job 목록은 아님
+    "design_output": (
+        ("/design/output", "/production/plates"),
+        ("/sales/quotes", "/production/jobs", "/mes"),
+    ),
+    "floor": (("/mes", "/production/plates"), ("/sales/requests",)),
     # 출하는 반입 알림을 받으니 사내 반입은 연다 (생산현장의 다른 화면은 아님)
-    "shipping": (("/mes/moves", "/shipping"), ("/mes", "/production/plates")),
+    "shipping": (("/mes/moves", "/shipping"), ("/mes", "/mes/wip")),
     # 영업: 원가 조회 = Job 원가·손익, 정산·마감은 재무
     "sales": (
         ("/costing/jobs", "/costing/pnl", "/mes/wip"),
@@ -38,6 +43,7 @@ def test_role_menu_access(client: TestClient, make_user, role: str) -> None:  # 
 def test_design_role_menus(client: TestClient, make_user) -> None:  # noqa: F811
     page = login_as(("design_output",), make_user).get("/design/output").text
     assert 'href="/sales/requests"' in page and 'href="/sales/quotes"' not in page
+    assert 'href="/production/plates"' in page  # 출력 파트의 소부 작업
     assert 'href="/production/jobs"' not in page
 
 

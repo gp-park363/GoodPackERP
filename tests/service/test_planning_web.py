@@ -55,7 +55,7 @@ def test_m4_screens_open(m4: TestClient, db: Session) -> None:
     assert "작업지시서 출력" in detail
     printed = ok(m4, f"/production/jobs/{job.id}/print")
     assert "작업지시서" in printed and f"{job.code}-080" in printed
-    assert 'href="/mes/moves"' in ok(m4, "/production/plates")  # 생산현장 메뉴 (12/16)
+    assert 'href="/design/output"' in ok(m4, "/production/plates")  # 디자인 › 출력 (12/16)
 
 
 def test_drag_place_move_unplace(m4: TestClient, db: Session) -> None:
