@@ -18,10 +18,11 @@ from app.core.auth.models import AppUser
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Location, Partner
 from app.domain.masterdata.rules import COMPONENT_CATEGORIES
+from app.domain.material import manual, rules
 from app.domain.material import permissions as perm
-from app.domain.material import rules
 from app.domain.material import service as mat
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine
 from app.domain.production import rules as job_rules
@@ -179,9 +180,126 @@ def _list(
             "can_price": auth.can(DATA_PRICE),
             "base": base,
             "sheet_only": sheet_only,
+            "can_create": not sheet_only and auth.can(perm.ORDER_EDIT),
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
+
+
+# ---------------------------------------------------------------- 부자재·부속품 직접 발주 (12/16)
+
+MAX_ROWS = 30
+
+
+def _rows(data: dict[str, Any], can_price: bool) -> list[manual.LineInput]:
+    """item-N · qty-N · price-N · date-N · note-N (품목을 비운 줄은 건너뛴다)."""
+    rows = []
+    for i in range(1, MAX_ROWS + 1):
+        item = str(data.get(f"item-{i}") or "")
+        if not item.isdigit():
+            continue
+        qty = _dec(data.get(f"qty-{i}"), "수량")
+        if qty is None:
+            raise BusinessError(f"{i}번째 줄 수량을 넣어 주세요.")
+        rows.append(
+            manual.LineInput(
+                item_id=int(item),
+                qty=qty,
+                unit_price=_dec(data.get(f"price-{i}"), "단가") if can_price else None,
+                required_date=_date(data.get(f"date-{i}"), "요청 입고일"),
+                note=str(data.get(f"note-{i}") or "").strip() or None,
+            )
+        )
+    return rows
+
+
+def _new_page(
+    request: Request,
+    db: Session,
+    auth: AuthInfo,
+    values: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> Response:
+    values = values or {}
+    filled = [i for i in range(1, MAX_ROWS + 1) if values.get(f"item-{i}")]
+    items = manual.items(db)
+    return render(
+        templates,
+        request,
+        "purchase/new.html",
+        {
+            "page_title": "부자재·부속품 발주",
+            "suppliers": manual.suppliers(db),
+            "items": items,
+            "stock": {it.id: mat.available(db, it.id) for it in items},
+            "categories": {c: md_rules.CATEGORIES[c] for c in manual.CATEGORIES},
+            "values": values,
+            "row_count": max([5, *filled]),
+            "max_rows": MAX_ROWS,
+            "error": error,
+            "can_price": auth.can(DATA_PRICE),
+        },
+        status_code=422 if error else 200,
+    )
+
+
+@router.get("/orders/new")
+def new_po(
+    request: Request, db: DB, item: int | None = None, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.ORDER_EDIT)
+    return _new_page(request, db, auth, {"item-1": str(item)} if item else None)
+
+
+@router.post("/orders/new")
+def create_po(
+    request: Request,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.ORDER_EDIT)
+    sp = db.begin_nested()
+    try:
+        partner = str(data.get("partner_id") or "")
+        po = manual.create(
+            db,
+            int(partner) if partner.isdigit() else None,
+            _rows(data, auth.can(DATA_PRICE)),
+            str(data.get("note") or "").strip() or None,
+        )
+        sp.commit()
+    except BusinessError as e:
+        sp.rollback()
+        return _new_page(request, db, auth, data, e.display())
+    return flash_redirect(f"/purchase/orders/{po.id}", "created")
+
+
+@router.post("/orders/{po_id}/add-line")
+def add_line(
+    request: Request,
+    po_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """작성 중인 발주서에 부자재·부속품 줄 추가."""
+    po = _edit_po(auth, db, po_id)
+    rows = _rows(data, auth.can(DATA_PRICE))
+    if not rows:
+        raise BusinessError("더할 품목을 골라 주세요.")
+    for row in rows:
+        manual.add_line(db, po, row)
+    return flash_redirect(_back(request, po_id), "saved")
+
+
+@router.post("/orders/{po_id}/lines/{line_id}/delete")
+def remove_line(
+    request: Request, po_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    po = _edit_po(auth, db, po_id)
+    manual.remove_line(db, po, mat.get_line(po, line_id))
+    return flash_redirect(_back(request, po_id), "saved")
 
 
 @router.get("/orders")
@@ -260,6 +378,9 @@ def _detail(
             "today": clock.today(),
             "can_edit": can_edit_po(auth, po),
             "can_proxy": can_proxy_po(auth, po),
+            # 작성 중: 부자재·부속품 줄 더하기·직접 넣은 줄 빼기 (12/16)
+            "add_items": manual.items(db) if po.status == "draft" else [],
+            "removable": {ln.id for ln in po.lines if manual.is_manual(db, ln)},
             "can_price": auth.can(DATA_PRICE),
             "base": base,
             "logs": list(

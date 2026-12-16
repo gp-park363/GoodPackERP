@@ -1,0 +1,11 @@
+{# 부자재·부속품 고르기 (이름 (코드) · 가용 재고) #}
+{% macro item_select(name, items, categories, stock, selected="", label="품목") -%}
+<select class="input" name="{{ name }}" aria-label="{{ label }}">
+  <option value="">고르기</option>
+  {% for cat, cat_name in categories.items() %}
+  <optgroup label="{{ cat_name }}">
+    {% for it in items if it.category == cat %}<option value="{{ it.id }}"{% if selected == it.id | string %} selected{% endif %}>{{ it.name }} ({{ it.code }}){% if stock %} · 가용 {{ stock[it.id] | int | num }}{{ it.base_unit }}{% endif %}</option>{% endfor %}
+  </optgroup>
+  {% endfor %}
+</select>
+{%- endmacro %}

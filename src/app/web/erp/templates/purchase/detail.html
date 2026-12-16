@@ -77,6 +77,9 @@
   </table>
   {% endif %}
 
+  {% if can_edit and po.status == "draft" and ln.id in removable and po.lines | length > 1 %}
+  <form class="mt-16" method="post" action="/purchase/orders/{{ po.id }}/lines/{{ ln.id }}/delete" hx-confirm="{{ ln.item.name }} 줄을 뺄까요?"><button class="btn btn-secondary btn-s" type="submit">이 품목 빼기</button></form>
+  {% endif %}
   {% if can_edit and po.status == "draft" %}
   <details class="inline-edit mt-16"><summary>수량·날짜 고치기</summary>
     <form class="form mt-16" method="post" action="/purchase/orders/{{ po.id }}/lines/{{ ln.id }}">
@@ -134,6 +137,22 @@
   {% endif %}
 </section>
 {% endfor %}
+{% if can_edit and po.status == "draft" and add_items %}
+{% from "purchase/_item_select.html" import item_select %}
+<section class="card">
+  <details class="inline-edit"><summary>부자재·부속품 더하기</summary>
+    <form class="form mt-16" method="post" action="/purchase/orders/{{ po.id }}/add-line">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">품목</span>{{ item_select("item-1", add_items, {"R": "부자재", "A": "부속품"}, None) }}</label>
+        <label class="field"><span class="field-label">수량</span><input class="input" name="qty-1" inputmode="decimal" required></label>
+        {% if can_price %}<label class="field"><span class="field-label">단가(원)</span><input class="input" name="price-1" inputmode="decimal" placeholder="비우면 기준 단가"></label>{% endif %}
+        <label class="field"><span class="field-label">요청 입고일</span><input class="input" type="date" name="date-1"></label>
+      </div>
+      <div><button class="btn btn-primary btn-s" type="submit">더하기</button></div>
+    </form>
+  </details>
+</section>
+{% endif %}
 
 {% if logs %}
 <section class="card">

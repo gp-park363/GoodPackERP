@@ -127,12 +127,18 @@ def customer_stock(db: Session, customer_id: int) -> list[tuple[Item, Decimal]]:
     return sorted(out, key=lambda r: r[0].code)
 
 
-def supplier_price(db: Session, item: Item) -> tuple[int, Decimal] | None:
-    """기본 공급사와 기준 단위당 단가 (현재 단가, J42). 원지 연 단가는 ÷ 500."""
+def supplier_price(
+    db: Session, item: Item, partner_id: int | None = None
+) -> tuple[int, Decimal] | None:
+    """기본 공급사와 기준 단위당 단가 (현재 단가, J42). 원지 연 단가는 ÷ 500.
+    partner_id를 주면 그 공급사 단가만."""
+    stmt = select(MaterialPrice).where(
+        MaterialPrice.item_id == item.id, MaterialPrice.is_active.is_(True)
+    )
+    if partner_id is not None:
+        stmt = stmt.where(MaterialPrice.partner_id == partner_id)
     p = db.scalars(
-        select(MaterialPrice)
-        .where(MaterialPrice.item_id == item.id, MaterialPrice.is_active.is_(True))
-        .order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
+        stmt.order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
     ).first()
     if p is None:
         return None

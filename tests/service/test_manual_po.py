@@ -1,0 +1,118 @@
+"""부자재·부속품 직접 발주 (12/16): 공급사·품목·수량 → 작성 발주서 → 줄 더하기·빼기 → 입고."""
+
+from collections.abc import Callable
+from decimal import Decimal as D
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import clock
+from app.core.auth.models import AppUser
+from app.core.errors import BusinessError
+from app.domain.masterdata.models import Item, MaterialPrice, Partner
+from app.domain.material import manual
+from app.domain.material.models import PurchaseOrder, StockLot
+from tests.service.test_masterdata_web import client, login_as, ok  # noqa: F401  같은 픽스처
+
+pytestmark = pytest.mark.db
+
+
+def _item(db: Session, code: str) -> Item:
+    it = db.scalar(select(Item).where(Item.code == code))
+    assert it is not None
+    return it
+
+
+def _supplier(db: Session, code: str = "V0004") -> Partner:
+    p = db.scalar(select(Partner).where(Partner.code == code))
+    assert p is not None
+    return p
+
+
+def test_create_manual_po_screen(client: TestClient, db: Session) -> None:  # noqa: F811
+    plate, sticker, sup = _item(db, "RPL0001"), _item(db, "AST0001"), _supplier(db)
+    db.add(
+        MaterialPrice(item_id=plate.id, partner_id=sup.id, price_unit="PLATE", unit_price=D(9000))
+    )
+    db.flush()
+    assert 'href="/purchase/orders/new"' in ok(client, "/purchase/orders")
+    page = ok(client, "/purchase/orders/new")
+    assert "CTP 판재 (RPL0001)" in page and "봉인 스티커 (AST0001)" in page
+    assert "부자재" in page and "부속품" in page and "원지" not in page.split("<tbody>")[1]
+    day = clock.today().isoformat()
+    r = client.post(
+        "/purchase/orders/new",
+        data={
+            "partner_id": sup.id,
+            "note": "재고 보충",
+            "item-1": plate.id,
+            "qty-1": "50",
+            "date-1": day,
+            "item-2": sticker.id,
+            "qty-2": "2000",
+            "price-2": "12.5",
+            "item-3": "",
+            "qty-3": "",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text[:400]
+    po = db.scalar(select(PurchaseOrder).where(PurchaseOrder.note == "재고 보충"))
+    assert po is not None and po.status == "draft" and po.partner_id == sup.id
+    a, b = po.lines
+    assert (a.item_id, a.qty, a.unit_price, a.unit_code) == (plate.id, 50, 9000, "PLATE")
+    assert (b.qty, b.unit_price, b.job_id) == (2000, D("12.5"), None)
+    detail = ok(client, f"/purchase/orders/{po.id}")
+    assert "부자재·부속품 더하기" in detail and "이 품목 빼기" in detail
+    # 줄 더하기·빼기
+    r = client.post(
+        f"/purchase/orders/{po.id}/add-line",
+        data={"item-1": plate.id, "qty-1": "10"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and len(po.lines) == 3 and po.lines[-1].seq == 30
+    r = client.post(f"/purchase/orders/{po.id}/lines/{b.id}/delete", follow_redirects=False)
+    assert r.status_code == 303 and [ln.item_id for ln in po.lines] == [plate.id, plate.id]
+    # 발주 → 회신 대리 → 입고 = 일반 재고
+    assert client.post(f"/purchase/orders/{po.id}/send", follow_redirects=False).status_code == 303
+    assert po.status == "sent"
+    assert client.post(f"/purchase/orders/{po.id}/lines/{a.id}/delete").status_code == 422
+
+
+def test_manual_po_errors(client: TestClient, db: Session) -> None:  # noqa: F811
+    sup = _supplier(db)
+    r = client.post("/purchase/orders/new", data={"partner_id": sup.id})
+    assert r.status_code == 422 and "한 줄 이상" in r.text
+    r = client.post("/purchase/orders/new", data={"item-1": _item(db, "RPL0001").id, "qty-1": "5"})
+    assert r.status_code == 422 and "공급사를 골라" in r.text and "selected" in r.text  # 입력 유지
+    paper = db.scalar(select(Item).where(Item.category == "P"))
+    assert paper is not None
+    with pytest.raises(BusinessError, match="부자재·부속품만"):
+        manual.create(db, sup.id, [manual.LineInput(paper.id, D(10))])
+    with pytest.raises(BusinessError, match="0보다"):
+        manual.create(db, sup.id, [manual.LineInput(_item(db, "AST0001").id, D(0))])
+
+
+def test_received_manual_po_is_stock(client: TestClient, db: Session) -> None:  # noqa: F811
+    from app.domain.material import service as mat
+
+    sticker, sup = _item(db, "AST0001"), _supplier(db)
+    po = manual.create(db, sup.id, [manual.LineInput(sticker.id, D(500), D(10))])
+    mat.send_po(db, po)
+    ln = po.lines[0]
+    mat.accept(db, po, ln, [(D(500), clock.today())], mat.Actor(user_id=None, partner_id=sup.id))
+    before = mat.available(db, sticker.id)
+    mat.receive(db, ln.deliveries[0], D(500), None)
+    lot = db.scalar(select(StockLot).where(StockLot.item_id == sticker.id))
+    assert lot is not None and lot.customer_id is None  # 고객 전용 아닌 일반 재고
+    assert mat.available(db, sticker.id) == before + 500
+
+
+def test_only_purchasing_creates(client: TestClient, make_user: Callable[..., AppUser]) -> None:  # noqa: F811
+    planner = login_as(("planning",), make_user)
+    assert planner.get("/purchase/orders/new").status_code == 403
+    assert 'href="/purchase/orders/new"' not in ok(planner, "/purchase/orders")
+    buyer = login_as(("purchasing",), make_user)
+    assert "발주서 만들기" in ok(buyer, "/purchase/orders/new")
