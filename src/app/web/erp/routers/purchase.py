@@ -50,8 +50,41 @@ def is_sheet_po(po: PurchaseOrder) -> bool:
     return bool(po.lines) and all(ln.item.category in SHEET_CATEGORIES for ln in po.lines)
 
 
+# 구분 권한 (12/16): 전체 권한(purchase.view·order.edit·receive) 또는 그 구분 권한
+
+
+def can_view_group(auth: AuthInfo, group: str | None) -> bool:
+    return auth.can(perm.VIEW) or (group is not None and auth.can(perm.GROUP_PERMS[group][0]))
+
+
+def can_order_group(auth: AuthInfo, group: str | None) -> bool:
+    return auth.can(perm.ORDER_EDIT) or (group is not None and auth.can(perm.GROUP_PERMS[group][1]))
+
+
+def can_receive_line(auth: AuthInfo, line: PurchaseOrderLine) -> bool:
+    group = manual.group_of(line.item)
+    return auth.can(perm.RECEIVE) or (group is not None and auth.can(perm.GROUP_PERMS[group][2]))
+
+
+def can_view_po(auth: AuthInfo, po: PurchaseOrder) -> bool:
+    return auth.can(perm.VIEW) or any(
+        g is not None and can_view_group(auth, g) for g in manual.groups_of(po)
+    )
+
+
 def can_edit_po(auth: AuthInfo, po: PurchaseOrder) -> bool:
-    return auth.can(perm.ORDER_EDIT) or (auth.can(perm.SHEET_ORDER) and is_sheet_po(po))
+    """발주서의 모든 줄 구분에 발주 권한이 있어야 (섞인 발주서는 양쪽 또는 전체 권한)."""
+    if auth.can(perm.ORDER_EDIT):
+        return True
+    groups = manual.groups_of(po)
+    return bool(groups) and all(can_order_group(auth, g) for g in groups)
+
+
+def _view_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
+    po = _po(db, po_id)
+    if not can_view_po(auth, po):
+        require_perm(auth, perm.VIEW)  # 권한 없음 응답
+    return po
 
 
 def _edit_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
@@ -63,7 +96,7 @@ def _edit_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
 
 def can_proxy_po(auth: AuthInfo, po: PurchaseOrder) -> bool:
     """공급사 회신·일정 변경 대리 입력: 발주 담당 또는 대리 입력 권한 (12/16)."""
-    return can_edit_po(auth, po) or auth.can(perm.REPLY_PROXY)
+    return can_edit_po(auth, po) or (auth.can(perm.REPLY_PROXY) and can_view_po(auth, po))
 
 
 def _proxy_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
@@ -188,7 +221,7 @@ def _list(
             "can_price": auth.can(DATA_PRICE),
             "base": base,
             "sheet_only": sheet_only,
-            "can_create": group != "sheet" and not sheet_only and auth.can(perm.ORDER_EDIT),
+            "can_create": group != "sheet" and not sheet_only and can_order_group(auth, "sub"),
             "group": group,
             "group_label": manual.GROUPS[group][0] if group else "",
         },
@@ -269,7 +302,7 @@ def new_po(
     qty: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ORDER_EDIT)
+    require_perm(auth, perm.ORDER_EDIT, perm.SUB_ORDER)
     values = {"item-1": str(item)} if item else {}
     if item and qty:
         values["qty-1"] = str(qty)
@@ -284,7 +317,7 @@ def create_po(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ORDER_EDIT)
+    require_perm(auth, perm.ORDER_EDIT, perm.SUB_ORDER)
     sp = db.begin_nested()
     try:
         partner = str(data.get("partner_id") or "")
@@ -311,6 +344,7 @@ def add_line(
 ) -> Response:
     """작성 중인 발주서에 부자재·부속품 줄 추가."""
     po = _edit_po(auth, db, po_id)
+    require_perm(auth, perm.ORDER_EDIT, perm.SUB_ORDER)  # 더하는 줄은 부자재·부속품
     rows = _rows(data, auth.can(DATA_PRICE))
     if not rows:
         raise BusinessError("더할 품목을 골라 주세요.")
@@ -339,8 +373,8 @@ def group_pos(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     """원지·원단 / 부자재·부속품 발주 (12/16): 그 구분 품목이 든 발주서만."""
-    require_perm(auth, perm.VIEW)
     group = "sheet" if request.url.path.endswith("/sheets") else "sub"
+    require_perm(auth, perm.VIEW, perm.GROUP_PERMS[group][0])
     return _list(
         request,
         db,
@@ -359,7 +393,7 @@ def sub_stock(
     request: Request, db: DB, short: bool = False, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     """부자재·부속품 재고·발주 잔량·미발주 소요 (12/16). 부족하면 바로 발주."""
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.VIEW, perm.SUB_VIEW)
     rows = manual.stock_rows(db)
     n_short = sum(1 for r in rows if r.short > 0)
     return render(
@@ -372,7 +406,7 @@ def sub_stock(
             "short": short,
             "n_short": n_short,
             "n_all": len(rows),
-            "can_create": auth.can(perm.ORDER_EDIT),
+            "can_create": can_order_group(auth, "sub"),
         },
     )
 
@@ -382,9 +416,8 @@ def sub_stock(
 def group_po_detail(
     request: Request, po_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
     group = "sheet" if "/sheets/" in request.url.path else "sub"
-    return _detail(request, db, _po(db, po_id), auth, base=GROUP_BASE[group])
+    return _detail(request, db, _view_po(auth, db, po_id), auth, base=GROUP_BASE[group])
 
 
 @router.get("/orders")
@@ -442,7 +475,7 @@ def _detail(
 ) -> Response:
     add_items: list = []
     add_prices: dict[int, tuple] = {}
-    if po.status == "draft":  # 줄 더하기: 이 공급사 단가가 있는 품목 먼저 (12/16)
+    if po.status == "draft" and can_order_group(auth, "sub"):  # 줄 더하기: 공급사 단가 품목 먼저
         items = manual.items(db)
         by_partner, std = manual.price_table(db, items)
         mine = by_partner.get(po.partner_id, {})
@@ -495,8 +528,7 @@ def _detail(
 def po_detail(
     request: Request, po_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
-    return _detail(request, db, _po(db, po_id), auth)
+    return _detail(request, db, _view_po(auth, db, po_id), auth)
 
 
 @router.post("/orders/{po_id}/send")
@@ -633,9 +665,9 @@ def receiving(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     """입고 예정. 공급사 납품 라벨 바코드를 스캔하면(scan) 그 납품만 보여 준다. late: 지연만.
-    /sheets·/subs 아래면 그 구분 품목만 (12/16)."""
-    require_perm(auth, perm.VIEW)
+    /sheets·/subs 아래면 그 구분 품목만 (12/16). 부자재·부속품은 일정 없이도 입고한다."""
     group = _group_of_path(request.url.path)
+    require_perm(auth, perm.VIEW, *([perm.GROUP_PERMS[group][0]] if group else []))
     rows = []
     found: Delivery | None = None
     expected = mat.expected_receipts(db)
@@ -669,7 +701,14 @@ def receiving(
             "rules": rules,
             "locations": locations,
             "today": clock.today(),
-            "can_receive": auth.can(perm.RECEIVE),
+            "can_recv": lambda ln: can_receive_line(auth, ln),
+            "any_recv": any(can_receive_line(auth, ln) for _, ln, _ in rows),
+            # 일정 없이 입고할 부자재·부속품 (12/16): 부자재·부속품·전체 입고 화면, 스캔 아닐 때
+            "unscheduled": [
+                row for row in manual.unscheduled_lines(db) if can_receive_line(auth, row[1])
+            ]
+            if group != "sheet" and not scan.strip()
+            else [],
             "lots": [
                 lot
                 for lot in mat.recent_lots(db)
@@ -683,6 +722,43 @@ def receiving(
     )
 
 
+@router.post("/receiving/line/{line_id}")
+def receive_unscheduled(
+    request: Request,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """부자재·부속품: 회신·납품 일정 없이 들어온 물건 입고 (12/16)."""
+    line = db.get(PurchaseOrderLine, line_id)
+    if line is None:
+        raise NotFoundError("발주 줄을 찾을 수 없어요.")
+    if not can_receive_line(auth, line):
+        require_perm(auth, perm.RECEIVE, perm.SUB_RECEIVE)  # 권한 없음 응답
+    qty = _dec(data.get("qty"), "입고 수량")
+    if qty is None:
+        raise BusinessError("입고 수량을 넣어 주세요.")
+    loc = str(data.get("location_id") or "")
+    manual.receive_unscheduled(
+        db,
+        _po(db, line.po_id),
+        line,
+        qty,
+        int(loc) if loc.isdigit() else None,
+        _date(data.get("received_on"), "입고일"),
+    )
+    return flash_redirect(_receiving_back(request), "received")
+
+
+def _receiving_back(request: Request) -> str:
+    ref = request.headers.get("referer") or ""
+    return next(
+        (b + "/receiving" for b in GROUP_BASE.values() if b + "/receiving" in ref),
+        "/purchase/receiving",
+    )
+
+
 @router.post("/receiving/{delivery_id}")
 def receive(
     request: Request,
@@ -691,10 +767,12 @@ def receive(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.RECEIVE)
     d = db.get(Delivery, delivery_id)
     if d is None:
         raise NotFoundError("납품 일정을 찾을 수 없어요.")
+    rline = db.get(PurchaseOrderLine, d.line_id)
+    if rline is None or not can_receive_line(auth, rline):  # 전체 또는 그 구분 입고 권한
+        require_perm(auth, perm.RECEIVE)
     qty = _dec(data.get("qty"), "입고 수량")
     if qty is None:
         raise BusinessError("입고 수량을 넣어 주세요.")
@@ -714,9 +792,4 @@ def receive(
         reject_qty=_dec(data.get("reject_qty"), "불합격 수량"),
         reject_reason=str(data.get("reject_reason") or "") or None,
     )
-    ref = request.headers.get("referer") or ""
-    back = next(
-        (b + "/receiving" for b in GROUP_BASE.values() if b + "/receiving" in ref),
-        "/purchase/receiving",
-    )
-    return flash_redirect(back, "received")
+    return flash_redirect(_receiving_back(request), "received")

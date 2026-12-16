@@ -188,3 +188,104 @@ def test_purchase_split_screens(client: TestClient, db: Session) -> None:  # noq
     assert "CTP 판재" in short and f"/purchase/subs/new?item={plate.item.id}&qty=" in short
     new = ok(client, f"/purchase/subs/new?item={plate.item.id}&qty=4")
     assert 'action="/purchase/subs/new"' in new and 'value="4"' in new
+
+
+def _sent_sub_po(db: Session, qty: int = 100) -> PurchaseOrder:
+    from app.domain.material import service as mat
+
+    po = manual.create(
+        db, _supplier(db).id, [manual.LineInput(_item(db, "AST0001").id, D(qty), D(10))]
+    )
+    mat.send_po(db, po)
+    return po
+
+
+def test_receive_sub_without_schedule(client: TestClient, db: Session) -> None:  # noqa: F811
+    """부자재·부속품은 회신·납품 일정 없이도 들어온 만큼 입고 (12/16)."""
+    from datetime import timedelta
+
+    from app.domain.material import service as mat
+
+    po = _sent_sub_po(db)
+    ln = po.lines[0]
+    assert ln.status == "ordered" and not ln.deliveries
+    page = ok(client, "/purchase/subs/receiving")
+    assert "일정 없이 입고" in page and f'action="/purchase/receiving/line/{ln.id}"' in page
+    assert "일정 없이 입고" not in ok(client, "/purchase/sheets/receiving")
+    r = client.post(
+        f"/purchase/receiving/line/{ln.id}",
+        data={"qty": "40", "received_on": clock.today().isoformat()},
+        headers={"referer": "http://testserver/purchase/subs/receiving"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"].startswith("/purchase/subs/receiving")
+    assert ln.status == "partial" and ln.deliveries[0].received_qty == 40
+    assert manual.unscheduled_lines(db)[-1][2] == 60  # 남은 수량
+    manual.receive_unscheduled(db, po, ln, D(60), None)
+    assert ln.status == "done" and po.status == "closed"
+    with pytest.raises(BusinessError, match="다 들어오기 전"):
+        manual.receive_unscheduled(db, po, ln, D(1), None)
+    # 확약된 일정이 있어도 먼저 들어오면 바로 받고, 다 받으면 남은 일정은 취소
+    po2 = _sent_sub_po(db, 50)
+    ln2 = po2.lines[0]
+    later = clock.today() + timedelta(days=5)
+    mat.accept(db, po2, ln2, [(D(50), later)], mat.Actor(user_id=None, partner_id=po2.partner_id))
+    manual.receive_unscheduled(db, po2, ln2, D(50), None)
+    assert ln2.status == "done"
+    assert [d.status for d in ln2.deliveries] == ["cancelled", "received"]
+    assert all(d.line_id != ln2.id for d in mat.expected_receipts(db))
+
+
+def test_sheet_needs_schedule(client: TestClient, db: Session) -> None:  # noqa: F811
+    from app.domain.production.demo import seed_production_demo
+    from app.domain.sales.demo import seed_sales_demo
+
+    assert seed_sales_demo(db) and seed_production_demo(db)
+    po = db.scalar(select(PurchaseOrder))
+    assert po is not None
+    with pytest.raises(BusinessError, match="부자재·부속품만"):
+        manual.receive_unscheduled(db, po, po.lines[0], D(1), None)
+
+
+def test_group_roles(client: TestClient, db: Session, make_user: Callable[..., AppUser]) -> None:  # noqa: F811
+    """원지·원단 구매 / 부자재·부속품 구매 역할은 자기 구분만 (12/16)."""
+    from app.domain.production.demo import seed_production_demo
+    from app.domain.sales.demo import seed_sales_demo
+
+    assert seed_sales_demo(db) and seed_production_demo(db)
+    sheet_po = db.scalar(select(PurchaseOrder))
+    assert sheet_po is not None
+    sub_po = _sent_sub_po(db)
+    ln = sub_po.lines[0]
+    subs = login_as(("purchase_sub",), make_user)
+    sheets = login_as(("purchase_sheet",), make_user)
+    # 메뉴: 자기 구분만, 전체 없음
+    page = ok(subs, "/purchase/subs")
+    assert 'href="/purchase/subs/stock"' in page and 'href="/purchase/sheets"' not in page
+    assert 'href="/purchase/orders"' not in page and 'href="/purchase/subs/new"' in page
+    assert subs.get("/purchase/sheets").status_code == 403
+    assert subs.get("/purchase/orders").status_code == 403
+    assert subs.get(f"/purchase/orders/{sheet_po.id}").status_code == 403
+    assert subs.get(f"/purchase/subs/{sheet_po.id}").status_code == 403
+    assert ok(subs, f"/purchase/subs/{sub_po.id}")
+    assert "발주서 만들기" in ok(subs, "/purchase/subs/new")
+    r = subs.post(f"/purchase/receiving/line/{ln.id}", data={"qty": "10"}, follow_redirects=False)
+    assert r.status_code == 303 and ln.status == "partial"
+    page = ok(sheets, "/purchase/sheets")
+    assert 'href="/purchase/subs"' not in page and sheet_po.code in ok(
+        sheets, "/purchase/sheets?view=all"
+    )
+    assert sheets.get("/purchase/subs/stock").status_code == 403
+    assert sheets.get("/purchase/subs/new").status_code == 403
+    assert sheets.post(f"/purchase/receiving/line/{ln.id}", data={"qty": "1"}).status_code == 403
+    assert ok(sheets, f"/purchase/sheets/{sheet_po.id}")
+    assert sheets.post(f"/purchase/orders/{sub_po.id}/cancel").status_code == 403
+    # 원지·원단 발주서는 원지·원단 구매가 고친다
+    sheet_ln = sheet_po.lines[0]
+    if sheet_po.status == "draft":
+        r = sheets.post(
+            f"/purchase/orders/{sheet_po.id}/lines/{sheet_ln.id}",
+            data={"qty": str(int(sheet_ln.qty)), "required_date": ""},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303

@@ -40,6 +40,7 @@ class NavSection:
 
 MASTER = "masterdata.view"
 FLOOR = "production.floor.view"
+SHEET, SUB = "purchase.sheet.view", "purchase.sub.view"  # 자재구매 구분 조회 (12/16)
 
 NAV: tuple[NavSection, ...] = (
     NavSection(
@@ -145,16 +146,35 @@ NAV: tuple[NavSection, ...] = (
             NavGroup(
                 "자재구매",
                 "cart",
-                perm="purchase.view",
-                # 원지·원단 / 부자재·부속품 구분 관리 (12/16). 전체는 두 구분을 함께
+                perm=("purchase.view", SHEET, SUB),
+                # 원지·원단 / 부자재·부속품 구분 관리 (12/16). 전체는 전체 조회 권한만
                 items=(
-                    NavItem("발주", "/purchase/sheets", part="원지·원단"),
-                    NavItem("입고", "/purchase/sheets/receiving", part="원지·원단"),
-                    NavItem("발주", "/purchase/subs", part="부자재·부속품"),
-                    NavItem("입고", "/purchase/subs/receiving", part="부자재·부속품"),
-                    NavItem("재고·소요", "/purchase/subs/stock", part="부자재·부속품"),
-                    NavItem("발주", "/purchase/orders", part="전체"),
-                    NavItem("입고", "/purchase/receiving", part="전체"),
+                    NavItem(
+                        "발주", "/purchase/sheets", perm=("purchase.view", SHEET), part="원지·원단"
+                    ),
+                    NavItem(
+                        "입고",
+                        "/purchase/sheets/receiving",
+                        perm=("purchase.view", SHEET),
+                        part="원지·원단",
+                    ),
+                    NavItem(
+                        "발주", "/purchase/subs", perm=("purchase.view", SUB), part="부자재·부속품"
+                    ),
+                    NavItem(
+                        "입고",
+                        "/purchase/subs/receiving",
+                        perm=("purchase.view", SUB),
+                        part="부자재·부속품",
+                    ),
+                    NavItem(
+                        "재고·소요",
+                        "/purchase/subs/stock",
+                        perm=("purchase.view", SUB),
+                        part="부자재·부속품",
+                    ),
+                    NavItem("발주", "/purchase/orders", perm="purchase.view", part="전체"),
+                    NavItem("입고", "/purchase/receiving", perm="purchase.view", part="전체"),
                 ),
             ),
             # 재무 (12/16): 원가 조회 = Job 원가·손익, 매입 정산·월 마감은 따로 조회

@@ -416,10 +416,11 @@ def _purchase_menu(db: Session) -> list[Stat]:
     over = _po_flags(db).get("overdue", [])
     return [
         Stat("회신 기한 지남", len(over), "/purchase/orders", (("flag", "overdue"),), "crit",
-             only=_one("/purchase/orders", over)),
-        Stat("입고 지연", _late_receipts(db), "/purchase/receiving", (("late", "true"),), "warn"),
+             only=_one("/purchase/orders", over), perm=mat_perm.VIEW),
+        Stat("입고 지연", _late_receipts(db), "/purchase/receiving", (("late", "true"),), "warn",
+             perm=mat_perm.VIEW),
         Stat("부자재·부속품 부족", _sub_short(db), "/purchase/subs/stock", (("short", "true"),),
-             "warn"),
+             "warn", perm=(mat_perm.VIEW, mat_perm.SUB_VIEW)),
     ]  # fmt: skip
 
 
@@ -704,7 +705,7 @@ def _cost_menu(db: Session) -> list[Stat]:
 
 @dataclass(frozen=True)
 class TabSpec:
-    perm: str | None
+    perm: str | tuple[str, ...] | None  # 여러 개면 하나라도
     defaults: dict[str, str]  # 목록 필터의 기본값 (지금 고른 지표 표시용)
     build: Callable[..., list[Stat]]
     # 담당 필터(who=mine/all)가 있는 목록: 이 권한이 있으면 기본 '내 것' (build(db, user_id))
@@ -721,7 +722,7 @@ MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "생산관리": (None, _plan_menu),
     "생산현장": (None, _mes_menu),
     "출하": (ship_perm.VIEW, _ship_menu),
-    "자재구매": (mat_perm.VIEW, _purchase_menu),
+    "자재구매": (None, _purchase_menu),  # 지표마다 권한 (전체 / 부자재·부속품, 12/16)
     "재무": (None, _cost_menu),
 }
 TAB_STATS: dict[str, TabSpec] = {
@@ -738,18 +739,24 @@ TAB_STATS: dict[str, TabSpec] = {
     "/purchase/receiving": TabSpec(mat_perm.VIEW, {"late": ""}, _receiving_tab),
     # 자재구매 구분 (12/16)
     "/purchase/sheets": TabSpec(
-        mat_perm.VIEW, {"view": "attention", "flag": ""}, lambda db: _pos_tab(db, "sheet")
+        (mat_perm.VIEW, mat_perm.SHEET_VIEW),
+        {"view": "attention", "flag": ""},
+        lambda db: _pos_tab(db, "sheet"),
     ),
     "/purchase/subs": TabSpec(
-        mat_perm.VIEW, {"view": "attention", "flag": ""}, lambda db: _pos_tab(db, "sub")
+        (mat_perm.VIEW, mat_perm.SUB_VIEW),
+        {"view": "attention", "flag": ""},
+        lambda db: _pos_tab(db, "sub"),
     ),
     "/purchase/sheets/receiving": TabSpec(
-        mat_perm.VIEW, {"late": ""}, lambda db: _receiving_tab(db, "sheet")
+        (mat_perm.VIEW, mat_perm.SHEET_VIEW), {"late": ""}, lambda db: _receiving_tab(db, "sheet")
     ),
     "/purchase/subs/receiving": TabSpec(
-        mat_perm.VIEW, {"late": ""}, lambda db: _receiving_tab(db, "sub")
+        (mat_perm.VIEW, mat_perm.SUB_VIEW), {"late": ""}, lambda db: _receiving_tab(db, "sub")
     ),
-    "/purchase/subs/stock": TabSpec(mat_perm.VIEW, {"short": ""}, _sub_stock_tab),
+    "/purchase/subs/stock": TabSpec(
+        (mat_perm.VIEW, mat_perm.SUB_VIEW), {"short": ""}, _sub_stock_tab
+    ),
     "/outsource/orders": TabSpec(
         mes_perm.OS_VIEW, {"view": "open", "status": "", "flag": ""}, _os_tab
     ),
@@ -793,7 +800,10 @@ def tab_stats(
 ) -> list[Stat]:
     """지금 목록 필터(query)와 같은 지표에 active 표시."""
     spec = TAB_STATS.get(href)
-    if spec is None or (spec.perm and not can(spec.perm)):
+    if spec is None:
+        return []
+    perms = (spec.perm,) if isinstance(spec.perm, str) else (spec.perm or ())
+    if perms and not any(can(p) for p in perms):
         return []
     current = {k: query.get(k, d) for k, d in spec.defaults.items()}
     if spec.who_perm:  # 담당 필터: 건수도 그 범위, 지표 링크도 같은 범위로

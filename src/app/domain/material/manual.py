@@ -17,7 +17,7 @@ from app.core.errors import BusinessError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Item, MaterialPrice, Partner
 from app.domain.material import service as mat
-from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement
+from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine, Requirement
 
 CATEGORIES = ("R", "A")  # 부자재 · 부속품
 ZERO = Decimal(0)
@@ -180,6 +180,15 @@ OPEN_LINE = ("ordered", "received", "confirmed", "adjust", "shipped", "partial")
 SUB_REQ_KINDS = ("plate", "accessory")
 
 
+def group_of(item: Item) -> str | None:
+    """품목의 구분: sheet(원지·원단) / sub(부자재·부속품) / None(구매 완제품·구성품 등)."""
+    return next((g for g, (_, cats) in GROUPS.items() if item.category in cats), None)
+
+
+def groups_of(po: PurchaseOrder) -> set[str | None]:
+    return {group_of(ln.item) for ln in po.lines}
+
+
 def in_group(po: PurchaseOrder, group: str | None) -> bool:
     if not group:
         return True
@@ -260,3 +269,76 @@ def stock_rows(db: Session) -> list[StockRow]:
     ]
     rows.sort(key=lambda r: (r.short <= 0, r.item.category != "R", r.item.name))
     return rows
+
+
+# ================================================================ 일정 없이 입고 (12/16)
+#
+# 부자재·부속품은 공급사 회신·납품 일정(확약)이 없어도 발주한 물건이 들어오면 바로 입고한다.
+# 받은 날로 납품 일정 한 줄을 만들고 그 줄을 입고 처리한다 (입고 이력·Lot은 일반 입고와 같다).
+
+
+def unscheduled_lines(db: Session) -> list[tuple[PurchaseOrder, PurchaseOrderLine, Decimal]]:
+    """일정 없이 입고할 수 있는 줄: 발주한 부자재·부속품 중 덜 들어온 것 (본사 입고만)."""
+    out = []
+    for ln in db.scalars(
+        select(PurchaseOrderLine)
+        .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.po_id)
+        .join(Item, Item.id == PurchaseOrderLine.item_id)
+        .where(
+            PurchaseOrder.status == "sent",
+            PurchaseOrder.deliver_partner_id.is_(None),
+            Item.category.in_(CATEGORIES),
+            PurchaseOrderLine.status.in_(OPEN_LINE),
+        )
+        .order_by(PurchaseOrder.id, PurchaseOrderLine.seq)
+    ).unique():
+        left = open_qty(ln)
+        if left > 0:
+            po = db.get(PurchaseOrder, ln.po_id)
+            assert po is not None
+            out.append((po, ln, left))
+    return out
+
+
+def receive_unscheduled(
+    db: Session,
+    po: PurchaseOrder,
+    line: PurchaseOrderLine,
+    qty: Decimal,
+    location_id: int | None,
+    received_on: date | None = None,
+):
+    """회신·확약 없이 들어온 부자재·부속품 입고. 다 들어오면 남은 납품 일정은 취소한다."""
+    from app.core import clock
+
+    if line.po_id != po.id or line.item.category not in CATEGORIES:
+        raise BusinessError("부자재·부속품만 일정 없이 입고할 수 있어요.")
+    if po.status != "sent" or line.status not in OPEN_LINE:
+        raise BusinessError("발주한 뒤, 다 들어오기 전에만 입고할 수 있어요.")
+    if po.deliver_partner_id is not None:
+        raise BusinessError("외주처 직납은 외주처가 수령 확인해요.")
+    if qty <= 0:
+        raise BusinessError("입고 수량은 0보다 커야 해요.")
+    on = received_on or clock.today()
+    d = Delivery(
+        seq=max((x.seq for x in line.deliveries), default=0) + 1,
+        qty=qty,
+        confirmed_date=on,
+        first_confirmed_date=on,
+        status="confirmed",
+    )
+    line.deliveries.append(d)
+    db.flush()
+    lot = mat.receive(db, d, qty, location_id, on)
+    if line.status == "done":
+        for x in line.deliveries:
+            if x.status in ("confirmed", "shipped"):
+                x.status = "cancelled"
+    audit.record(
+        db,
+        "receive_unscheduled",
+        "purchase_order",
+        po.id,
+        summary=f"{po.code} {line.item.code} 일정 없이 입고 {qty:,f}",
+    )
+    return lot

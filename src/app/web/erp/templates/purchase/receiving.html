@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">입고 예정 {{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">확약·출하 통지된 납품 일정이에요. 입고하면 자재 Lot이 생기고 (구매 구성품은 검사 불합격 수량을 빼고) Job 편성 가능일이 다시 계산돼요. 외주처 직납은 외주처가 포털에서 수령 확인해요 (전화로 받았으면 대리 입력).</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">확약·출하 통지된 납품 일정이에요. 부자재·부속품은 일정 없이도 아래에서 바로 입고해요. 입고하면 자재 Lot이 생기고 (구매 구성품은 검사 불합격 수량을 빼고) Job 편성 가능일이 다시 계산돼요. 외주처 직납은 외주처가 포털에서 수령 확인해요 (전화로 받았으면 대리 입력).</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form class="row gap-8" method="get" action="{{ here }}">
@@ -13,7 +13,7 @@
 <section class="card">
   {% if rows %}
   <table class="table">
-    <thead><tr><th>입고일</th><th>발주</th><th>공급사</th><th>품목</th><th class="num">수량</th><th>출하 통지</th>{% if can_receive %}<th>입고</th>{% endif %}</tr></thead>
+    <thead><tr><th>입고일</th><th>발주</th><th>공급사</th><th>품목</th><th class="num">수량</th><th>출하 통지</th>{% if any_recv %}<th>입고</th>{% endif %}</tr></thead>
     <tbody>
     {% for d, ln, po in rows %}
       <tr>
@@ -23,7 +23,7 @@
         <td><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</td>
         <td class="num">{{ d.qty | int | num }}{{ ln.unit_code }}</td>
         <td class="text-sub">{% if d.status == "shipped" %}{{ d.shipped_on }} {{ d.ship_qty | int | num }}{% if d.vehicle %} · {{ d.vehicle }}{% endif %}{% if d.supplier_lot %} · Lot {{ d.supplier_lot }}{% endif %}{% endif %}</td>
-        {% if can_receive and po.deliver_partner_id %}<td>
+        {% if any_recv and not can_recv(ln) %}<td></td>{% elif can_recv(ln) and po.deliver_partner_id %}<td>
           <details class="inline-edit"><summary>외주처 수령 대기 · 대리 입력</summary>
           <form class="row gap-8 mt-8" method="post" action="/purchase/receiving/{{ d.id }}">
             <input class="input" name="qty" value="{{ (d.ship_qty or d.qty) | int }}" inputmode="decimal" aria-label="받은 수량" style="width:7rem">
@@ -32,7 +32,7 @@
             <button class="btn btn-secondary btn-s" type="submit">대리 수령 확인</button>
           </form>
           </details>
-        </td>{% elif can_receive %}<td>
+        </td>{% elif can_recv(ln) %}<td>
           <form class="row gap-8" method="post" action="/purchase/receiving/{{ d.id }}">
             <input class="input" name="qty" value="{{ (d.ship_qty or d.qty) | int }}" inputmode="decimal" aria-label="입고 수량" style="width:7rem">
             <select class="input" name="location_id" aria-label="보관 위치" style="min-width:0">
@@ -55,6 +55,35 @@
   <div class="empty-state"><p class="empty-title">입고 예정이 없어요</p><p class="text-sub">공급사가 납품 일정을 확약하면 여기에 보여요.</p></div>
   {% endif %}
 </section>
+{% if unscheduled %}
+<section class="card">
+  <h2 class="card-title">일정 없이 입고 <span class="chip chip-grey">부자재·부속품 {{ unscheduled | length }}줄</span></h2>
+  <p class="text-sub">발주한 부자재·부속품은 공급사 회신·납품 일정이 없어도 들어온 만큼 바로 입고해요. 다 들어오면 남은 납품 일정은 취소돼요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>발주 · 공급사</th><th>품목</th><th class="num">남은 / 발주</th><th>입고</th></tr></thead>
+    <tbody>
+    {% for po, ln, left in unscheduled %}
+      <tr>
+        <td class="nowrap"><a class="text-code" href="/purchase/subs/{{ po.id }}">{{ po.code }}</a><br><span class="text-sub">{{ po.partner.name }} · {{ rules.LINE_STATUS[ln.status] }}</span></td>
+        <td>{{ ln.item.name }}<br><span class="text-code text-sub">({{ ln.item.code }})</span></td>
+        <td class="num nowrap"><strong>{{ left | int | num }}</strong> / {{ ln.qty | int | num }}{{ ln.unit_code }}</td>
+        <td>
+          <form class="row gap-8" style="flex-wrap:nowrap" method="post" action="/purchase/receiving/line/{{ ln.id }}">
+            <input class="input" name="qty" value="{{ left | int }}" inputmode="decimal" aria-label="{{ ln.item.name }} 입고 수량" style="width:6rem">
+            <select class="input" name="location_id" aria-label="보관 위치" style="min-width:0;width:9rem">
+              <option value="">위치 없음</option>
+              {% for loc in locations %}<option value="{{ loc.id }}">{{ loc.label }}</option>{% endfor %}
+            </select>
+            <input class="input" type="date" name="received_on" value="{{ today }}" aria-label="입고일">
+            <button class="btn btn-primary btn-s" type="submit">입고</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 {% if lots %}
 <section class="card">
   <h2 class="card-title">최근 입고 Lot</h2>

@@ -994,8 +994,13 @@ def _after_direct_receipt(
 
 
 def _notify_receivers(db: Session, po: PurchaseOrder, kind: str, title: str, body: str) -> None:
-    """구매 담당(입고 권한자 + 발주 작성자)에게 알림."""
+    """구매 담당(입고 권한자 + 발주 작성자)에게 알림. 구분 입고 권한자도 (12/16)."""
     ids = set(users_with_permission(db, "purchase.receive"))
+    cats = {ln.item.category for ln in po.lines}
+    if cats & {"P", "S"}:
+        ids |= set(users_with_permission(db, "purchase.sheet.receive", explicit=True))
+    if cats & {"R", "A"}:
+        ids |= set(users_with_permission(db, "purchase.sub.receive", explicit=True))
     if po.created_by:
         ids.add(po.created_by)
     if ids:

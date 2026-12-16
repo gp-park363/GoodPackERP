@@ -4,13 +4,26 @@ from app.core.auth.permissions import define
 
 G = "구매"
 
-VIEW = define("purchase.view", "발주·입고 조회", G)
-ORDER_EDIT = define("purchase.order.edit", "발주서 작성·발주·조정 승인 (대리 입력 포함)", G)
+VIEW = define("purchase.view", "발주·입고 조회 (전체)", G)
+ORDER_EDIT = define("purchase.order.edit", "발주서 작성·발주·조정 승인 (전체, 대리 입력 포함)", G)
 # 전화·메일로 받은 공급사 회신·일정 변경만 대신 넣는다 (12/16, 생산관리). 작성·조정 승인은 안 됨
 REPLY_PROXY = define("purchase.reply.proxy", "공급사 회신·일정 변경 대리 입력 (전화·메일)", G)
-RECEIVE = define("purchase.receive", "입고 처리", G)
+RECEIVE = define("purchase.receive", "입고 처리 (전체)", G)
 PREORDER = define("purchase.preorder", "원지·원단 선발주 (가수주, 합판 미확정 가능, 영업)", G)
-SHEET_ORDER = define("purchase.sheet.order", "원지·원단 발주 관리 (영업)", G)
+# 원지·원단 / 부자재·부속품 구분 권한 (12/16). 위의 전체 권한은 두 구분 모두
+SHEET_VIEW = define("purchase.sheet.view", "원지·원단 발주·입고 조회", G)
+SHEET_ORDER = define(
+    "purchase.sheet.order", "원지·원단 발주 작성·발주·조정 승인 (영업 원지·원단 발주 포함)", G
+)
+SHEET_RECEIVE = define("purchase.sheet.receive", "원지·원단 입고 처리", G)
+SUB_VIEW = define("purchase.sub.view", "부자재·부속품 발주·입고·재고 조회", G)
+SUB_ORDER = define("purchase.sub.order", "부자재·부속품 발주 작성·발주·조정 승인", G)
+SUB_RECEIVE = define("purchase.sub.receive", "부자재·부속품 입고 처리 (일정 없이 입고 포함)", G)
+# 구분 → (조회, 발주, 입고)
+GROUP_PERMS = {
+    "sheet": (SHEET_VIEW, SHEET_ORDER, SHEET_RECEIVE),
+    "sub": (SUB_VIEW, SUB_ORDER, SUB_RECEIVE),
+}
 
 P = "포털"
 PORTAL_PO_VIEW = define("portal.po.view", "포털: 발주 조회", P)
