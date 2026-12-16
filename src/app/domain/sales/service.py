@@ -1432,6 +1432,20 @@ def fix_design(db: Session, d: Design, fee: Decimal | None = None) -> None:
         )
 
 
+def set_design_fee(db: Session, d: Design, fee: Decimal) -> None:
+    """디자인비 금액 (디자인, 12/16): 작업 중에도 남긴다. 확정 때 이 값이 기본값."""
+    if d.status in ("fixed", "stopped"):
+        raise BusinessError("확정·중지된 디자인은 디자인비를 고칠 수 없어요.")
+    if fee < 0:
+        raise BusinessError("디자인비는 0 이상이어야 해요.")
+    if fee == d.design_fee:
+        return
+    before = d.design_fee
+    d.design_fee = fee
+    audit.record(db, "fee", "design", d.id, summary=f"{d.code} 디자인비 {before:,.0f} → {fee:,.0f}")
+    add_design_log(db, d, f"디자인비 {fee:,.0f}원 저장", kind="status")
+
+
 def set_fee_billing(db: Session, d: Design, billing: str) -> None:
     """디자인비 청구 방식 (영업, 12/15). 디자인 확정 뒤에도 정한다."""
     if billing not in rules.BILLING:

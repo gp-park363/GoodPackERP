@@ -1,7 +1,8 @@
 """견적과 디자인 의뢰를 함께 진행할 때 서로 알리기 (12/16).
 
 1 견적 머리에 디자인 상태, 2 디자인 확정으로 인쇄 사양이 바뀌면 영업에게 → 제출 견적은 새 차수,
-3 디자인 확정 전 견적서 단서 문구, 4 실주하면 디자인 담당에게 중지 여부, 시스템 관리자는 담당 목록에서 빠짐.
+3 디자인 확정 전 견적서 단서 문구, 4 실주하면 디자인 담당에게 중지 여부,
+시스템 관리자는 담당 목록에서 빠짐.
 """
 
 from collections.abc import Callable
@@ -99,3 +100,31 @@ def test_lost_quote_asks_designer_to_stop(
     assert n is not None and n.recipient_user_id == designer.id
     page = ok(client, f"/sales/designs/{d.id}")
     assert "디자인 작업을 중지할지 정해 주세요" in page
+
+
+def test_designer_saves_fee_while_working(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    """작업 시작 뒤 디자인이 사양·컨펌·디자인비를 남긴다 (12/16). 청구 방식은 영업."""
+    from tests.service.test_masterdata_web import login_as
+
+    designer = make_user(roles=("design",))
+    _q, d = _quote_with_design(db, designer)
+    svc.transition_design(db, d, "start")
+    c = login_as(("design",), make_user)
+    page = c.get(f"/sales/designs/{d.id}").text
+    assert 'name="design_fee"' in page and "컨펌 기록" in page
+    r = c.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "150000", "fee_billing": "free"})
+    assert r.status_code == 200, r.text[:300]
+    db.refresh(d)
+    assert d.design_fee == Decimal(150000) and d.fee_billing != "free"  # 청구 방식은 그대로
+    r = c.post(f"/sales/designs/{d.id}", data={"source": "inhouse", "front_colors": "4"})
+    assert r.status_code == 200
+    db.refresh(d)
+    assert d.front_colors == 4
+    sales = login_as(("sales",), make_user)
+    sales.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1", "fee_billing": "free"})
+    db.refresh(d)
+    assert d.design_fee == Decimal(150000) and d.fee_billing == "free"

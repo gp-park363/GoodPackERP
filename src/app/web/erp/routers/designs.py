@@ -239,7 +239,9 @@ def _detail(
             "options": field_options(db, SPEC_FIELDS + FEE_FIELDS),
             "editable": editable,
             "fee_fields": FEE_FIELDS,
-            "fee_editable": d.status != "stopped" and auth.can(perm.QUOTE_EDIT),
+            # 디자인비는 디자인이 작업 중에, 청구 방식은 영업이 (12/16)
+            "fee_amount_editable": _fee_rights(d, auth)[0],
+            "fee_editable": _fee_rights(d, auth)[1],
             # 진행 기록은 지정된 담당자가 남긴다 (12/15)
             "can_log": open_ and svc.is_design_owner(d, auth.user_id, auth.can(perm.DESIGN_EDIT)),
             "can_customer_confirm": auth.can(perm.DESIGN_CONFIRM)
@@ -299,15 +301,30 @@ def update_fee(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """청구 방식은 영업이 정한다 (12/15). 디자인비 금액은 디자인 확정 때 디자인이 남긴다."""
-    require_perm(auth, perm.QUOTE_EDIT)
+    """디자인비 금액은 디자인이 작업 중에 남기고, 청구 방식은 영업이 정한다 (12/16)."""
     d = _design(db, design_id)
+    can_fee, can_billing = _fee_rights(d, auth)
+    if not (can_fee or can_billing):
+        require_perm(auth, perm.QUOTE_EDIT)  # 권한 없음 → 403
+    allowed = {"design_fee": can_fee, "fee_billing": can_billing}
+    fields = [f for f in FEE_FIELDS if allowed[f.name]]
     try:
-        values = parse_row(db, None, data, FEE_FIELDS[1:], partial=False)  # 청구 방식만
+        values = parse_row(db, None, data, fields, partial=False)
     except FieldErrors as e:
         return _detail(request, db, d, auth, errors=e.errors, status_code=422)
-    svc.set_fee_billing(db, d, values["fee_billing"])
-    return _detail(request, db, d, auth, toast="청구 방식을 저장했어요")
+    if can_fee:
+        svc.set_design_fee(db, d, values.get("design_fee") or Decimal(0))
+    if can_billing and values.get("fee_billing"):
+        svc.set_fee_billing(db, d, values["fee_billing"])
+    return _detail(request, db, d, auth, toast="디자인비를 저장했어요")
+
+
+def _fee_rights(d: Design, auth: AuthInfo) -> tuple[bool, bool]:
+    """(디자인비 금액: 디자인 작업 권한·확정 전, 청구 방식: 영업·중지 전)."""
+    return (
+        d.status not in ("fixed", "stopped") and auth.can(perm.DESIGN_EDIT),
+        d.status != "stopped" and auth.can(perm.QUOTE_EDIT),
+    )
 
 
 def _upload(db: Session, file: UploadFile | None) -> files.FileObject | None:

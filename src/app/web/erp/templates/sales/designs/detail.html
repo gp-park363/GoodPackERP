@@ -96,12 +96,13 @@
 
 <section class="card" id="fee">
   <h2 class="card-title">디자인비·청구</h2>
-  <p class="text-sub">디자인비 금액은 디자인 확정 때 디자인이 남겨요. 청구 방식은 영업이 정해요.</p>
+  <p class="text-sub">디자인비 금액은 디자인이 작업 중에 남겨요 (확정 때 다시 확인). 청구 방식은 영업이 정해요.</p>
   <form class="form mt-16" hx-post="/sales/designs/{{ d.id }}/fee" hx-target="#design-body">
     <div class="form-grid">
-      {% for f in fee_fields %}{{ field_input(f, values, errors, options, readonly=(f.name == "design_fee" or not fee_editable), prefix="fee-") }}{% endfor %}
+      {% for f in fee_fields %}{{ field_input(f, values, errors, options, readonly=not (fee_amount_editable if f.name == "design_fee" else fee_editable), prefix="fee-") }}{% endfor %}
     </div>
-    {% if fee_editable %}<div><button class="btn btn-primary" type="submit">청구 방식 저장</button></div>{% else %}<p class="text-sub">청구 방식은 영업이 정해요.</p>{% endif %}
+    {% if fee_amount_editable or fee_editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
+    {% if not fee_editable %}<p class="text-sub">청구 방식은 영업이 정해요.</p>{% endif %}
   </form>
 </section>
 
