@@ -163,7 +163,7 @@ def test_generate_routing_from_spec(demo: Session) -> None:
     codes = [ln.process_code + (f"·{ln.detail.code}" if ln.detail else "") for ln in lines]
     # 원지+원단 템플릿 + 무광 코팅 + 실크·은박 + 구성품 조립(OP10)
     assert codes == [
-        "OP00", "OP01", "OP02·MATTE", "OP03·SILK", "OP03·SILVER",
+        "OP00·CTP", "OP01", "OP02·MATTE", "OP03·SILK", "OP03·SILVER",
         "OP04", "OP05", "OP06", "OP07", "OP10", "OP08",
     ]  # fmt: skip
     ins = md.generate_routing(demo, insert, replace=True)
@@ -189,6 +189,29 @@ def test_generate_routing_from_spec(demo: Session) -> None:
     assert first.is_outsourced and first.partner_id is None
     assert "공정 외주처" in (box.missing_fields or "")
     assert box.resin_plate_supply == "company"
+
+
+@pytest.mark.db
+def test_plate_line_defaults_to_plate_type(demo: Session) -> None:
+    """공정을 만들 때 소부 세부 공정 기본 = 판 종류 기본값 CTP (12/16, 운영 설정으로 바꾼다)."""
+    from app.core import setting
+    from app.domain.masterdata.models import RoutingTemplate
+
+    box = _item(demo, BOX)
+    md.clear_routing(demo, box)
+    tpl = next(t for t in demo.scalars(select(RoutingTemplate)) if "OP00" in t.steps)
+    assert tpl is not None
+    lines = md.apply_routing_template(demo, box, tpl.code)
+    plate = next(ln for ln in lines if ln.process_code == "OP00")
+    demo.refresh(plate)
+    assert plate.detail is not None and plate.detail.code == "CTP"
+    assert all(ln.process_detail_id is None for ln in lines if ln.process_code != "OP00")
+
+    md.clear_routing(demo, box)
+    setting.set_value(demo, setting.PLATE_TYPE_DEFAULT, "PS")
+    ln = md.add_routing_line(demo, box, {"process_code": "OP00", "is_outsourced": False})
+    demo.refresh(ln)
+    assert ln.detail is not None and ln.detail.code == "PS"
 
 
 @pytest.mark.db
@@ -293,18 +316,18 @@ def test_default_routing_on_save(demo: Session) -> None:
 
     printed = {"print_method": "offset", "front_colors": 4}
     # 원지만: 소부·인쇄·톰슨·탈지·접착, 원단만은 인쇄부터 (포장은 끝)
-    base = ["OP00", "OP01", "OP05", "OP06", "OP07", "OP08"]
+    base = ["OP00·CTP", "OP01", "OP05", "OP06", "OP07", "OP08"]  # 소부 기본 CTP (12/16)
     assert make("원지만", paper_item_id=paper, **printed) == base
     assert make("원단만", board_item_id=board, **printed) == base[1:]  # 원단은 인쇄부터
     # 원지+원단: 합지 포함
     assert make("합지", paper_item_id=paper, board_item_id=board, **printed) == [
-        "OP00", "OP01", "OP04", "OP05", "OP06", "OP07", "OP08",
+        "OP00·CTP", "OP01", "OP04", "OP05", "OP06", "OP07", "OP08",
     ]  # fmt: skip
     # 무지: 소부·인쇄 빼기
     assert make("무지", paper_item_id=paper, print_method="none") == base[2:]
     # 싸바리: 접착 대신 싸바리
     assert make("싸바리", paper_item_id=paper, sabari=True, **printed) == [
-        "OP00", "OP01", "OP05", "OP06", "OP09", "OP08",
+        "OP00·CTP", "OP01", "OP05", "OP06", "OP09", "OP08",
     ]  # fmt: skip
     # 가공 정보는 고른 순서대로 코팅 → 후가공
     got = make(
@@ -316,4 +339,6 @@ def test_default_routing_on_save(demo: Session) -> None:
     it = demo.scalars(select(Item).where(Item.name == "원지만")).one()
     md.delete_routing_line(demo, md.routing_lines(demo, it.id)[-1])
     md.update_item(demo, it, {"coating": "MATTE"}, allow_duplicate=True)
-    assert [ln.process_code for ln in md.routing_lines(demo, it.id)] == base[:-1]
+    assert [ln.process_code for ln in md.routing_lines(demo, it.id)] == [
+        c.split("·")[0] for c in base[:-1]
+    ]

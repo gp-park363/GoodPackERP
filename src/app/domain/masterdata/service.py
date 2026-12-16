@@ -1128,6 +1128,8 @@ def add_routing_line(db: Session, item: Item, values: dict[str, Any]) -> Routing
     if values.get("seq") in (None, ""):
         last = db.scalar(select(func.max(RoutingLine.seq)).where(RoutingLine.item_id == item.id))
         values["seq"] = (last or 0) + 10
+    if not values.get("process_detail_id"):  # 소부는 기본 판 종류 (12/16)
+        values["process_detail_id"] = default_detail_id(db, values["process_code"])
     _check_routing(db, item, values, None)
     line = RoutingLine(item_id=item.id, **values)
     db.add(line)
@@ -1219,7 +1221,13 @@ def apply_routing_template(db: Session, item: Item, template_code: str) -> list[
     for i, code in enumerate(steps, start=1):
         if db.get(Process, code) is None:
             raise BusinessError(f"표준 공정 순서에 없는 공정이 있어요: {code}")
-        ln = RoutingLine(item_id=item.id, seq=i * 10, process_code=code, is_outsourced=False)
+        ln = RoutingLine(
+            item_id=item.id,
+            seq=i * 10,
+            process_code=code,
+            process_detail_id=default_detail_id(db, code),
+            is_outsourced=False,
+        )
         db.add(ln)
         lines.append(ln)
     db.flush()
@@ -1287,6 +1295,14 @@ def check_process_material(
             None if dup.is_active else "사용 안 함으로 꺼 둔 행이 있어요. 그 행을 다시 켜 주세요.",
         )
     return values
+
+
+def default_detail_id(db: Session, process_code: str) -> int | None:
+    """공정을 만들 때 세부 공정 기본값 (12/16): 소부는 판 종류 기본값(운영 설정, CTP)."""
+    if process_code != rules.PLATE_PROCESS:
+        return None
+    d = plate_detail(db, setting.get(db, setting.PLATE_TYPE_DEFAULT))
+    return d.id if d else None
 
 
 def plate_materials(db: Session, detail_id: int | None) -> list[ProcessMaterial]:
@@ -1380,6 +1396,8 @@ def generate_routing(db: Session, item: Item, *, replace: bool = False) -> list[
     lines = []
     for i, st in enumerate(steps, start=1):
         detail_id = details.get((st.process_code, st.detail)) if st.detail else None
+        if detail_id is None:  # 소부는 기본 판 종류 (12/16)
+            detail_id = default_detail_id(db, st.process_code)
         partner_id = None
         if st.outsourced:  # 템플릿 외주처 → 공정단가표에 외주 단가가 있는 곳. 없으면 미완 표시
             partner_id = (partners.get(st.partner) if st.partner else None) or _rate_partner(
