@@ -152,3 +152,14 @@ def test_login_updates_audit_and_created_by(make_user: Callable[..., AppUser]) -
     with SessionLocal() as s:
         u = s.scalar(select(AppUser).where(AppUser.id == user.id))
         assert u is not None and u.last_login_at is not None
+
+
+def test_login_server_switch_link_is_plain(monkeypatch: pytest.MonkeyPatch) -> None:
+    """운영↔테스트 서버 링크는 다른 출처라 hx-boost를 끈다 (켜 두면 클릭해도 안 넘어감)."""
+    from app.web.erp.templating import templates
+
+    monkeypatch.setitem(templates.env.globals, "other_server_url", "https://203.0.113.5:9443")
+    html = TestClient(erp_app).get("/login").text
+    link = re.search(r"<p[^>]*login-switch[^>]*>.*?</p>", html, re.S)
+    assert link and 'hx-boost="false"' in link.group(0)
+    assert 'href="https://203.0.113.5:9443"' in link.group(0)

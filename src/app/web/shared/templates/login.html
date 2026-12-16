@@ -22,7 +22,8 @@
   </form>
   {% endblock %}
   {% if other_server_url %}
-  <p class="text-sub mt-24 login-switch">
+  {# hx-boost="false": 다른 포트(다른 출처)라 HTMX가 요청을 막는다 (selfRequestsOnly) → 일반 이동으로 #}
+  <p class="text-sub mt-24 login-switch" hx-boost="false">
     {% if server_env == "staging" %}
     지금은 <strong>테스트 서버</strong>예요. 실제 업무는 <a href="{{ other_server_url }}">운영 서버로 →</a>
     {% else %}
