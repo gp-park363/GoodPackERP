@@ -43,6 +43,21 @@ def test_registry_loads_every_module() -> None:
 # ================================================================ 역할
 
 
+def test_masterdata_admin_role(db: Session) -> None:
+    """기준정보 관리자 (12/16): 기준정보 권한 전체, 시스템 관리 권한은 없다."""
+    from app.core.auth.permissions import has
+
+    u = create_user(db, "md-admin", "기준정보 관리자", PASSWORD, roles=("masterdata_admin",))
+    perms = user_permissions(db, u.id)
+    reg = svc.load_registry()
+    md = [c for c in reg if c.startswith("masterdata.")]
+    assert md and all(has(perms, c) for c in md)
+    assert not has(perms, ADMIN_USERS) and not has(perms, "admin.settings")
+    assert not has(perms, "sales.order.confirm")
+
+
+
+
 def test_create_role_copies_permissions(db: Session, admin_user: AppUser) -> None:
     role = svc.create_role(db, "design_lead", "디자인 팀장", "erp", copy_from="sales")
     assert role.scope == "erp"
