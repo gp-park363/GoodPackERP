@@ -407,16 +407,18 @@ def draft_purchase_orders(
 
     외주 인쇄처럼 자재를 쓰는 공정이 외주면 입고지 = 그 외주처 (직납, 14.3).
     chosen = {소요량 id: (공급사, 단가)}: 영업이 확정한 공급사·단가 (선발주, 12/16)."""
-    by_partner: dict[tuple[int, int | None], list[tuple[Requirement, Decimal]]] = {}
+    # 원지·원단 / 부자재·부속품은 발주서를 나눈다 (12/16): 원지·원단은 영업, 그 밖은 구매가 발주
+    by_partner: dict[tuple[int, int | None, bool], list[tuple[Requirement, Decimal]]] = {}
     for r in reqs:
         if r.action != "purchase" or r.net_qty <= 0:
             continue
         sp = (chosen or {}).get(r.id) or supplier_price(db, r.item)
         if sp is None:
             continue
-        by_partner.setdefault((sp[0], direct_partner(db, r)), []).append((r, sp[1]))
+        sheet = r.item.category in ("P", "S")
+        by_partner.setdefault((sp[0], direct_partner(db, r), sheet), []).append((r, sp[1]))
     pos: list[PurchaseOrder] = []
-    for (partner_id, to_partner), rows in by_partner.items():
+    for (partner_id, to_partner, _sheet), rows in by_partner.items():
         po = PurchaseOrder(
             code=numbering.next_number(db, "purchase_order"),
             partner_id=partner_id,

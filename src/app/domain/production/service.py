@@ -115,7 +115,11 @@ def create_jobs(
 
 
 def _notify_buyers(db: Session, order: SalesOrder, msgs: list[str]) -> None:
-    ids = users_with_permission(db, "purchase.order.edit")
+    # 선발주 = 원지·원단: 원지·원단 발주 담당(영업)과 전체 발주 권한자 (12/16)
+    ids = sorted(
+        set(users_with_permission(db, "purchase.sheet.order", explicit=True))
+        | set(users_with_permission(db, "purchase.order.edit"))
+    )
     if ids:
         notify.notify(
             db,

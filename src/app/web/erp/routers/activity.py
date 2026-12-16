@@ -48,7 +48,9 @@ TARGETS: dict[str, Target] = {
     ),
     "job": Target(Job, (job_perm.JOB_VIEW,), "/production/jobs/{id}"),
     "purchase_order": Target(
-        PurchaseOrder, (po_perm.VIEW, po_perm.SHEET_ORDER), "/purchase/orders/{id}"
+        PurchaseOrder,
+        (po_perm.VIEW, po_perm.SHEET_ORDER, po_perm.SHEET_VIEW, po_perm.SUB_VIEW),
+        "/purchase/orders/{id}",
     ),
     "outsource_order": Target(OutsourceOrder, (os_perm.OS_VIEW,), "/outsource/orders/{id}"),
     "shipment": Target(Shipment, (ship_perm.VIEW,), "/shipping/shipments/{id}"),

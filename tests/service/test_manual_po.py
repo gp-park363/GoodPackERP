@@ -289,3 +289,90 @@ def test_group_roles(client: TestClient, db: Session, make_user: Callable[..., A
             follow_redirects=False,
         )
         assert r.status_code == 303
+
+
+def test_department_roles(
+    client: TestClient, db: Session, make_user: Callable[..., AppUser]
+) -> None:  # noqa: F811
+    """부자재·부속품 = 구매, 원지·원단 입고 = 생산관리, 원지·원단 발주 = 영업 (12/16)."""
+    from app.domain.material import service as mat
+    from app.domain.production.demo import seed_production_demo
+    from app.domain.sales.demo import seed_sales_demo
+
+    assert seed_sales_demo(db) and seed_production_demo(db)
+    sheet_po = db.scalar(select(PurchaseOrder))
+    assert sheet_po is not None and sheet_po.status == "sent"
+    sub_po = _sent_sub_po(db)
+    buyer = login_as(("purchasing",), make_user)
+    planner = login_as(("planning",), make_user)
+    sales = login_as(("sales",), make_user)
+    # 구매: 부자재·부속품만
+    assert buyer.get("/purchase/sheets").status_code == 403
+    assert buyer.get(f"/purchase/orders/{sheet_po.id}").status_code == 403
+    assert sub_po.code in ok(buyer, "/purchase/subs?view=all")
+    assert "발주서 만들기" in ok(buyer, "/purchase/subs/new")
+    # 영업: 원지·원단 발주서 조회·처리, 부자재·부속품은 못 봄
+    assert sheet_po.code in ok(sales, "/purchase/sheets?view=all")
+    assert sales.get("/purchase/subs").status_code == 403
+    assert sales.get("/purchase/sheets/receiving").status_code == 200
+    # 원지·원단 입고 = 생산관리 (영업은 입고 버튼 없음)
+    ln = sheet_po.lines[0]
+    mat.accept(
+        db,
+        sheet_po,
+        ln,
+        [(ln.qty, clock.today())],
+        mat.Actor(user_id=None, partner_id=sheet_po.partner_id),
+    )
+    d = ln.deliveries[0]
+    assert f'action="/purchase/receiving/{d.id}"' not in ok(sales, "/purchase/sheets/receiving")
+    assert sales.post(f"/purchase/receiving/{d.id}", data={"qty": "1"}).status_code == 403
+    assert buyer.post(f"/purchase/receiving/{d.id}", data={"qty": "1"}).status_code == 403
+    assert f'action="/purchase/receiving/{d.id}"' in ok(planner, "/purchase/sheets/receiving")
+    r = planner.post(
+        f"/purchase/receiving/{d.id}",
+        data={"qty": str(int(d.qty)), "received_on": clock.today().isoformat()},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and d.status == "received"
+
+
+def test_mrp_splits_sheet_and_sub_orders(client: TestClient, db: Session) -> None:  # noqa: F811
+    """같은 공급사라도 원지·원단과 판재·부속품은 발주서를 나눈다 (발주 부서가 달라서)."""
+    from app.domain.material import service as mat
+    from app.domain.material.models import Requirement
+    from app.domain.sales.demo import seed_sales_demo
+    from app.domain.sales.models import SalesOrder
+
+    assert seed_sales_demo(db)
+    order = db.scalar(select(SalesOrder))
+    assert order is not None
+    plate, sup = _item(db, "RPL0001"), _supplier(db)  # V0004 = 원지 공급사
+    paper = db.scalar(
+        select(Item)
+        .join(MaterialPrice, MaterialPrice.item_id == Item.id)
+        .where(MaterialPrice.partner_id == sup.id, Item.category == "P")
+    )
+    assert paper is not None
+    db.add(
+        MaterialPrice(item_id=plate.id, partner_id=sup.id, price_unit="PLATE", unit_price=D(9000))
+    )
+    db.flush()
+    reqs = []
+    for it, kind in ((paper, "sheet"), (plate, "plate")):
+        r = Requirement(
+            order_id=order.id,
+            item_id=it.id,
+            kind=kind,
+            gross_qty=D(10),
+            allocated_qty=D(0),
+            net_qty=D(10),
+            unit_code=it.base_unit,
+            action="purchase",
+        )
+        db.add(r)
+        reqs.append(r)
+    db.flush()
+    pos = mat.draft_purchase_orders(db, reqs)
+    assert len(pos) == 2 and all(po.partner_id == sup.id for po in pos)
+    assert sorted({ln.item.category for ln in po.lines}.pop() for po in pos) == ["P", "R"]
