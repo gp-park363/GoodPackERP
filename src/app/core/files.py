@@ -20,7 +20,7 @@ from app.core import clock
 from app.core.config import get_settings
 from app.core.context import current_actor
 from app.core.db import AuditMixin, Base, IdMixin
-from app.core.errors import NotFoundError
+from app.core.errors import BusinessError, NotFoundError
 
 # ---------------------------------------------------------------- 저장 방식
 
@@ -120,6 +120,12 @@ def store(
     db: Session, data: BinaryIO, original_name: str, category: str, content_type: str | None = None
 ) -> FileObject:
     """파일을 저장하고 file_object 행을 만든다. 키는 원본 이름과 무관하게 만든다."""
+    if get_settings().env == "staging":
+        # 테스트 서버는 파일을 받지 않는다 (12/16): 디자인·판배열·사진·첨부·엑셀 일괄 등록 모두.
+        # 운영과 같은 서버 디스크라 테스트 파일이 쌓이지 않게. 운영에서 복사해 온 파일은 볼 수 있다
+        raise BusinessError(
+            "테스트 서버에서는 파일을 올릴 수 없어요.", "파일 올리기는 운영 서버에서 해 주세요."
+        )
     suffix = PurePosixPath(original_name).suffix.lower()[:16]
     key = f"{category}/{clock.today():%Y/%m}/{uuid.uuid4().hex}{suffix}"
     reader = _HashingReader(data)

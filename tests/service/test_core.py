@@ -139,6 +139,20 @@ def test_file_store_and_download_log(db: Session, storage: files.LocalFileStorag
     assert [x.partner_id for x in log] == [9]
 
 
+def test_file_store_blocked_on_staging(
+    db: Session, storage: files.LocalFileStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """테스트 서버(staging)는 파일 업로드를 막는다. 저장소에도 아무것도 남지 않는다."""
+    from app.core.config import Settings
+    from app.core.errors import BusinessError
+
+    staging = Settings(_env_file=None, env="staging")  # type: ignore[call-arg]
+    monkeypatch.setattr(files, "get_settings", lambda: staging)
+    with pytest.raises(BusinessError, match="테스트 서버"):
+        files.store(db, io.BytesIO(b"x"), "디자인.ai", "design")
+    assert not any(storage.root.rglob("*.ai"))
+
+
 def test_storage_rejects_path_escape(storage: files.LocalFileStorage) -> None:
     with pytest.raises(ValueError):
         storage.save("../x", io.BytesIO(b""))
