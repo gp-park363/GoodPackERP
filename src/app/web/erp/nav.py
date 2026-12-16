@@ -7,12 +7,16 @@ from dataclasses import dataclass, field
 
 from fastapi import Request
 
+from app.core.auth.service import AuthInfo
+
+Perm = str | tuple[str, ...] | None  # 여러 개면 하나라도 있으면 보인다
+
 
 @dataclass(frozen=True)
 class NavItem:
     label: str
     href: str
-    perm: str | None = None
+    perm: Perm = None
     exact: bool = False
     part: str | None = None  # 하위 메뉴 묶음 (예: 디자인 메뉴의 디자인·목형·출력)
 
@@ -22,7 +26,7 @@ class NavGroup:
     label: str
     icon: str
     items: tuple[NavItem, ...] = ()
-    perm: str | None = None
+    perm: Perm = None
     ready: bool = True
     milestone: str | None = None  # 준비 중 메뉴에 보일 일정 (진행 계획 M2~M6)
     href: str | None = None  # 하위 메뉴 없이 바로 가는 메뉴
@@ -35,6 +39,7 @@ class NavSection:
 
 
 MASTER = "masterdata.view"
+FLOOR = "production.floor.view"
 
 NAV: tuple[NavSection, ...] = (
     NavSection(
@@ -82,7 +87,7 @@ NAV: tuple[NavSection, ...] = (
             NavGroup(
                 "디자인",
                 "pen",
-                perm="sales.view",
+                perm="design.view",
                 items=(
                     NavItem("디자인 의뢰", "/sales/requests", part="디자인"),
                     NavItem("디자인 작업", "/sales/designs", part="디자인"),
@@ -111,12 +116,11 @@ NAV: tuple[NavSection, ...] = (
             NavGroup(
                 "생산현장",
                 "factory",
-                perm="production.job.view",
                 items=(
-                    NavItem("실적 입력", "/mes"),
-                    NavItem("소부 작업", "/production/plates"),
-                    NavItem("재공 현황", "/mes/wip"),
-                    NavItem("사내 반입", "/mes/moves"),
+                    NavItem("실적 입력", "/mes", perm=FLOOR),
+                    NavItem("소부 작업", "/production/plates", perm=FLOOR),
+                    NavItem("재공 현황", "/mes/wip", perm=FLOOR),
+                    NavItem("사내 반입", "/mes/moves", perm=(FLOOR, "mes.move.receive")),
                 ),
             ),
             NavGroup(
@@ -139,15 +143,21 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("입고", "/purchase/receiving"),
                 ),
             ),
+            # 재무 (12/16): 원가 조회 = Job 원가·손익, 매입 정산·월 마감은 따로 조회
             NavGroup(
                 "재무",
                 "chart",
-                perm="costing.view",
                 items=(
-                    NavItem("Job 원가", "/costing/jobs"),
-                    NavItem("매입·외주 정산", "/costing/settlements"),
-                    NavItem("월 마감", "/costing/close"),
-                    NavItem("손익 리포트", "/costing/pnl"),
+                    NavItem("Job 원가", "/costing/jobs", perm="costing.view"),
+                    NavItem(
+                        "매입·외주 정산",
+                        "/costing/settlements",
+                        perm=("costing.settle.view", "costing.settle"),
+                    ),
+                    NavItem(
+                        "월 마감", "/costing/close", perm=("costing.close.view", "costing.close")
+                    ),
+                    NavItem("손익 리포트", "/costing/pnl", perm="costing.view"),
                 ),
             ),
         ),
@@ -170,9 +180,14 @@ NAV: tuple[NavSection, ...] = (
 )
 
 
-def _can(request: Request, perm: str | None) -> bool:
-    auth = getattr(request.state, "auth", None)
-    return perm is None or bool(auth and auth.can(perm))
+def allowed(auth: AuthInfo | None, perm: Perm) -> bool:
+    if perm is None:
+        return True
+    return bool(auth and auth.can_any(*((perm,) if isinstance(perm, str) else perm)))
+
+
+def _can(request: Request, perm: Perm) -> bool:
+    return allowed(getattr(request.state, "auth", None), perm)
 
 
 def _score(item: NavItem, path: str) -> int:

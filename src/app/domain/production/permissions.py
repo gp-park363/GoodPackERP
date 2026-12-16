@@ -4,7 +4,11 @@ from app.core.auth.permissions import define
 
 G = "생산"
 
-JOB_VIEW = define("production.job.view", "Job 조회", G)
+JOB_VIEW = define("production.job.view", "Job·인쇄 계획·작업지시 조회 (생산관리 메뉴)", G)
+# 메뉴별 조회 (12/16): 생산현장 메뉴
+FLOOR_VIEW = define(
+    "production.floor.view", "실적 입력·소부 작업·재공 현황·사내 반입 조회 (생산현장 메뉴)", G
+)
 PREP_EDIT = define("production.prep.edit", "준비 작업 처리 (판배열·목형·판 제작)", G)
 DIE_ORDER = define("production.die.order", "목형 발주 (디자인 의뢰 합판 구성 기준)", G)
 COST_DECIDE = define(

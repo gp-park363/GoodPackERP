@@ -4,7 +4,11 @@ from app.core.auth.permissions import define
 
 G = "영업"
 
-VIEW = define("sales.view", "견적·디자인·수주 조회", G)
+VIEW = define("sales.view", "견적·수주 조회 (영업 메뉴)", G)
+# 메뉴별 조회 (12/16): 디자인 메뉴. 견적·수주 상세는 링크로 볼 수 있다 (목록은 영업 조회)
+DESIGN_VIEW = define(
+    "design.view", "디자인 의뢰·작업·검토, 디자인부 화면 조회 (디자인 메뉴)", "디자인"
+)
 QUOTE_EDIT = define("sales.quote.edit", "견적 작성·제출", G)
 DESIGN_EDIT = define("sales.design.edit", "디자인 작업·시안 발송", G)
 DESIGN_CONFIRM = define("sales.design.confirm", "디자인 컨펌 기록·확정", G)

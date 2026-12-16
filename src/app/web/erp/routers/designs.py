@@ -94,7 +94,7 @@ def list_designs(
 
     status를 주면 그 상태만 (화면 v2 탭 지표에서 누를 때).
     who: mine = 나에게 할당된 작업만(디자인 작업 권한이 있으면 기본), all = 전체 (12/15)."""
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     who = stats.who_of({"who": who or ""}, auth.can, perm.DESIGN_EDIT)
     stmt = select(Design).join(Item).outerjoin(Customer, Item.customer_id == Customer.id)
     if who == "mine":
@@ -271,7 +271,7 @@ def _detail(
 def design_detail(
     request: Request, design_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     return _detail(request, db, _design(db, design_id), auth)
 
 
@@ -384,7 +384,7 @@ def new_version(
 def download(
     design_id: int, file_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     d = _design(db, design_id)
     if file_id not in _file_ids(d):
         raise NotFoundError("이 디자인의 시안 파일이 아니에요.")

@@ -1,0 +1,71 @@
+"""부서별 대메뉴에 맞춘 역할 권한 (12/16): 메뉴별 조회 권한과 역할 기본값."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.service.test_masterdata_web import client, login_as  # noqa: F401  같은 픽스처
+
+pytestmark = pytest.mark.db
+
+# 역할 → (열리는 화면, 막힌 화면)
+CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    # 디자인부: 디자인 메뉴, 영업 목록은 아님. 디자인실·목형실은 Job 화면(준비 작업)
+    "design": (("/sales/requests", "/design/print", "/production/jobs"), ("/sales/orders", "/mes")),
+    "design_output": (("/design/output",), ("/sales/quotes", "/production/jobs", "/mes")),
+    # 출하는 반입 알림을 받으니 사내 반입은 연다 (생산현장의 다른 화면은 아님)
+    "shipping": (("/mes/moves", "/shipping"), ("/mes", "/production/plates")),
+    # 영업: 원가 조회 = Job 원가·손익, 정산·마감은 재무
+    "sales": (
+        ("/costing/jobs", "/costing/pnl", "/mes/wip"),
+        ("/costing/settlements", "/costing/close"),
+    ),
+    "purchasing": (("/costing/settlements", "/outsource/orders"), ("/costing/close",)),
+    "finance": (("/purchase/orders", "/outsource/orders", "/costing/close"), ("/production/jobs",)),
+    "masterdata_admin": (("/masterdata/material-prices", "/masterdata/process-rates"), ()),
+}
+
+
+@pytest.mark.parametrize("role", CASES)
+def test_role_menu_access(client: TestClient, make_user, role: str) -> None:  # noqa: F811
+    c = login_as((role,), make_user)
+    opens, blocked = CASES[role]
+    for path in opens:
+        assert c.get(path).status_code == 200, (role, path)
+    for path in blocked:
+        assert c.get(path).status_code == 403, (role, path)
+
+
+def test_design_role_menus(client: TestClient, make_user) -> None:  # noqa: F811
+    page = login_as(("design_output",), make_user).get("/design/output").text
+    assert 'href="/sales/requests"' in page and 'href="/sales/quotes"' not in page
+    assert 'href="/production/jobs"' not in page
+
+
+def test_outsource_edit_moved_to_planning(db) -> None:
+    from sqlalchemy import select
+
+    from app.core.auth.models import RolePermission
+
+    holders = set(
+        db.scalars(
+            select(RolePermission.role_code).where(RolePermission.permission == "outsource.edit")
+        )
+    )
+    assert "planning" in holders and "purchasing" not in holders
+
+
+def test_design_role_opens_linked_order_and_quote(client: TestClient, make_user, db) -> None:  # noqa: F811
+    """디자인부는 영업 목록은 못 보지만 의뢰·디자인에서 링크한 견적·수주 상세는 본다."""
+    from sqlalchemy import select
+
+    from app.domain.sales.demo import seed_sales_demo
+    from app.domain.sales.models import Quote, SalesOrder
+
+    assert seed_sales_demo(db)
+    o = db.scalars(select(SalesOrder).limit(1)).first()
+    q = db.scalars(select(Quote).limit(1)).first()
+    assert o and q
+    c = login_as(("design_output",), make_user)
+    assert c.get(f"/sales/orders/{o.id}").status_code == 200
+    assert c.get(f"/sales/quotes/{q.id}").status_code == 200
+    assert c.get("/sales/orders").status_code == 403

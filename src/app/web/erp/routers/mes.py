@@ -93,7 +93,7 @@ def ready_work(db: Session) -> list[WorkOrder]:
 def mes_home(
     request: Request, db: DB, code: str | None = None, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, prod_perm.JOB_VIEW)
+    require_perm(auth, prod_perm.FLOOR_VIEW)
     if code:
         wo = mes.wo_by_code(db, code)
         if mes.is_split(wo):
@@ -161,7 +161,7 @@ def _wo_page(
 def wo_page(
     request: Request, wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, prod_perm.JOB_VIEW)
+    require_perm(auth, prod_perm.FLOOR_VIEW, prod_perm.JOB_VIEW)
     return _wo_page(request, db, _wo(db, wo_id), auth)
 
 
@@ -207,7 +207,7 @@ def split_page(
     done: str | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, prod_perm.JOB_VIEW)
+    require_perm(auth, prod_perm.FLOOR_VIEW, prod_perm.JOB_VIEW)
     job = db.get(Job, job_id)
     if job is None:
         raise NotFoundError("Job을 찾을 수 없어요.")
@@ -273,7 +273,7 @@ def split(
 
 @router.get("/mes/moves")
 def moves_page(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    require_perm(auth, prod_perm.JOB_VIEW)
+    require_perm(auth, prod_perm.FLOOR_VIEW, perm.MOVE_RECEIVE)  # 출하도 반입 수령
     recent = list(db.scalars(select(LotMove).order_by(LotMove.id.desc()).limit(30)).unique())
     return render(
         templates,
@@ -348,7 +348,7 @@ def settle(
 @router.get("/mes/wip")
 def wip(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
     """Job × 공정별 재공 (7.6): 어느 공정까지 몇 매/EA, 지금 어디(사내/외주처)에 있는지."""
-    require_perm(auth, prod_perm.JOB_VIEW)
+    require_perm(auth, prod_perm.FLOOR_VIEW)
     jobs = list(
         db.scalars(
             select(Job).where(Job.status.in_(("running", "split"))).order_by(Job.due_date)
@@ -518,7 +518,7 @@ def _inline(db: Session, file_id: int | None, purpose: str) -> Response:
 @router.get("/mes/moves/{move_id}/photo")
 def move_photo(move_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
     """수령 차이 사진 (외주사가 포털에서 올린 것)."""
-    require_perm(auth, prod_perm.JOB_VIEW)
+    require_perm(auth, prod_perm.FLOOR_VIEW, perm.MOVE_RECEIVE)
     move = db.get(LotMove, move_id)
     if move is None:
         raise NotFoundError("출고를 찾을 수 없어요.")
@@ -528,7 +528,7 @@ def move_photo(move_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> 
 @router.get("/mes/wo/{wo_id}/photo")
 def result_photo(wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
     """실적 불량 사진."""
-    require_perm(auth, prod_perm.JOB_VIEW)
+    require_perm(auth, prod_perm.FLOOR_VIEW, prod_perm.JOB_VIEW)
     wo = _wo(db, wo_id)
     res = mes.result_of(db, wo)
     return _inline(db, res.photo_file_id if res else None, f"불량 사진 {wo.code}")

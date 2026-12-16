@@ -126,7 +126,13 @@ def todo(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
         {
             "page_title": "확인할 일",
             "lists": md_svc.todo_lists(db),
-            "sales": sales_svc.todo(db) if auth.can(sales_perm.VIEW) else None,
+            "sales": (
+                sales_svc.todo(db)
+                if auth.can_any(sales_perm.VIEW, sales_perm.DESIGN_VIEW)
+                else None
+            ),
+            "can_sales": auth.can(sales_perm.VIEW),
+            "can_design": auth.can(sales_perm.DESIGN_VIEW),
             "design_alert": lambda d: sales_svc.design_alert(db, d),
             "purchase": mat_svc.todo(db) if auth.can(mat_perm.VIEW) else None,
             "late_jobs": prod_svc.late_jobs(db) if auth.can(prod_perm.JOB_VIEW) else [],
@@ -138,9 +144,9 @@ def todo(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
 
 
 def _sales_search(
-    db: Session, like: str, qq: str
+    db: Session, like: str, qq: str, auth: AuthInfo
 ) -> list[tuple[str, str, list[tuple[str, str, str]]]]:
-    """통합 검색: 수주(번호·고객 발주 번호)·견적·디자인 번호."""
+    """통합 검색: 수주(번호·고객 발주 번호)·견적 (영업 조회)·디자인 번호 (디자인 조회)."""
     orders = db.scalars(
         select(SalesOrder)
         .where(or_(SalesOrder.code.ilike(like), SalesOrder.customer_po.ilike(like)))
@@ -153,7 +159,7 @@ def _sales_search(
     designs = db.scalars(
         select(Design).where(Design.code.ilike(like)).order_by(Design.code).limit(20)
     ).unique()
-    return [
+    out = [
         (
             "수주",
             f"/sales/orders?q={qq}&status=all",
@@ -170,6 +176,8 @@ def _sales_search(
             [(f"/sales/designs/{d.id}", d.code, d.item.name) for d in designs],
         ),
     ]
+    sales, design = auth.can(sales_perm.VIEW), auth.can(sales_perm.DESIGN_VIEW)
+    return [g for g in out if (design if g[0] == "디자인" else sales)]
 
 
 @router.get("/search", response_class=HTMLResponse)
@@ -220,8 +228,7 @@ def search(
                 [(f"/masterdata/layouts/{x.id}", x.code, x.name) for x in lays],
             )
         )
-        if auth.can(sales_perm.VIEW):
-            groups += _sales_search(db, like, qq)
+        groups += _sales_search(db, like, qq, auth)
         for label, model, key in (("고객", Customer, "customers"), ("협력사", Partner, "partners")):
             rows = db.scalars(
                 select(model)

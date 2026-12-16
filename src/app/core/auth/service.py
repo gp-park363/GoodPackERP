@@ -68,6 +68,10 @@ class AuthInfo:
     def can(self, code: str) -> bool:
         return permissions.has(self.permissions, code)
 
+    def can_any(self, *codes: str) -> bool:
+        """하나라도 있으면 (조회 권한 또는 처리 권한 등)."""
+        return any(self.can(c) for c in codes)
+
 
 # ------------------------------------------------------------ 비밀번호
 

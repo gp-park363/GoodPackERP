@@ -40,10 +40,12 @@ class Target:
 
 
 TARGETS: dict[str, Target] = {
-    "quote": Target(Quote, (sales_perm.VIEW,), "/sales/quotes/{id}"),
-    "design_request": Target(DesignRequest, (sales_perm.VIEW,), "/sales/requests/{id}"),
-    "design": Target(Design, (sales_perm.VIEW,), "/sales/designs/{id}"),
-    "sales_order": Target(SalesOrder, (sales_perm.VIEW,), "/sales/orders/{id}?tab=activity"),
+    "quote": Target(Quote, (sales_perm.VIEW, sales_perm.DESIGN_VIEW), "/sales/quotes/{id}"),
+    "design_request": Target(DesignRequest, (sales_perm.DESIGN_VIEW,), "/sales/requests/{id}"),
+    "design": Target(Design, (sales_perm.DESIGN_VIEW,), "/sales/designs/{id}"),
+    "sales_order": Target(
+        SalesOrder, (sales_perm.VIEW, sales_perm.DESIGN_VIEW), "/sales/orders/{id}?tab=activity"
+    ),
     "job": Target(Job, (job_perm.JOB_VIEW,), "/production/jobs/{id}"),
     "purchase_order": Target(
         PurchaseOrder, (po_perm.VIEW, po_perm.SHEET_ORDER), "/purchase/orders/{id}"

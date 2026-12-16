@@ -31,7 +31,7 @@ def _review(db: DB, review_id: int) -> DesignReview:
 def review_list(
     request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     ctx: dict[str, Any] = {
         "page_title": "디자인 검토",
         "reviews": review.queue(db, include_done=view == "all"),

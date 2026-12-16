@@ -20,6 +20,7 @@
   {% else %}<div class="empty-state"><p class="empty-title">{{ empty }}</p></div>{% endif %}
 {% endmacro %}
 {% if sales %}
+{% if can_design %}
 <section class="card">
   <div class="row gap-8"><h2 class="card-title">디자인 컨펌 대기</h2><span class="chip chip-yellow">{{ sales.designs_waiting | length }}건</span></div>
   <p class="text-sub">컨펌이 늦어지면 수주 확정도 늦어져요. 희망 납기가 빠른 순이에요.</p>
@@ -38,6 +39,8 @@
   </table>
   {% else %}<div class="empty-state"><p class="empty-title">컨펌을 기다리는 디자인이 없어요</p></div>{% endif %}
 </section>
+{% endif %}
+{% if can_sales %}
 <section class="card">
   <div class="row gap-8"><h2 class="card-title">확정 대기 수주</h2><span class="chip chip-blue">{{ sales.orders_to_confirm | length }}건</span>
     {% if sales.held_lines %}<span class="chip chip-orange">보류 라인 {{ sales.held_lines | length }}</span>{% endif %}</div>
@@ -52,6 +55,7 @@
   </table>
   {% else %}<div class="empty-state"><p class="empty-title">확정을 기다리는 수주가 없어요</p></div>{% endif %}
 </section>
+{% endif %}
 {% endif %}
 {% if late_jobs %}
 <section class="card">

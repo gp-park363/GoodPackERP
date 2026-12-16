@@ -58,7 +58,8 @@ class Stat:
     group: str = "state"  # 탭 지표: state(상태 분포) / flag(주의)
     only: str | None = None  # 1건일 때 그 건 상세 주소 (대메뉴 지표 → 패널로)
     active: bool = False
-    perm: str | None = None  # 대메뉴 지표: 이 지표만 따로 필요한 권한 (탭마다 권한이 다른 대메뉴)
+    # 대메뉴 지표: 이 지표만 따로 필요한 권한 (탭마다 권한이 다른 대메뉴). 여럿이면 하나라도
+    perm: str | tuple[str, ...] | None = None
     text: str | None = None  # 건수 대신 보일 글 (예: 마감 2/5 단계)
 
     @property
@@ -507,11 +508,13 @@ def _mes_menu(db: Session) -> list[Stat]:
             for r in planning.plate_list(db)
             if r.wo.status != "done" and r.need_at.date() <= today
         ]
+        floor = prod_perm.FLOOR_VIEW
         return [
-            Stat("지금 할 작업", len(ready_work(db)), "/mes", (), "info"),
-            Stat("오늘 소부", len(plates), "/production/plates", (), "info"),
-            Stat("반입 대기", len(mes.moves(db, inhouse=True)), "/mes/moves", (), "warn"),
-        ]
+            Stat("지금 할 작업", len(ready_work(db)), "/mes", (), "info", perm=floor),
+            Stat("오늘 소부", len(plates), "/production/plates", (), "info", perm=floor),
+            Stat("반입 대기", len(mes.moves(db, inhouse=True)), "/mes/moves", (), "warn",
+                 perm=(floor, mes_perm.MOVE_RECEIVE)),
+        ]  # fmt: skip
 
     return cached("menu.mes", build)
 
@@ -604,7 +607,8 @@ def _cost_menu(db: Session) -> list[Stat]:
         first = min((m for _i, m in drafts), default=None)
         out = [
             Stat("미확정 정산", len(drafts), "/costing/settlements",
-                 (("month", first),) if first else (), "warn"),
+                 (("month", first),) if first else (), "warn",
+                 perm=(cost_perm.SETTLE_VIEW, cost_perm.SETTLE)),
         ]  # fmt: skip
         # 지난달 마감이 안 끝났으면 지난달, 끝났으면 이번 달
         this = period.month_of(clock.today())
@@ -620,6 +624,7 @@ def _cost_menu(db: Session) -> list[Stat]:
                         (("month", m),),
                         "info" if m == this else "warn",  # 지난달 마감이 남았으면 주의
                         text=f"{done}/{len(CLOSE_STEPS)}",
+                        perm=(cost_perm.CLOSE_VIEW, cost_perm.CLOSE),
                     )
                 )
                 break
@@ -643,18 +648,18 @@ class TabSpec:
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "기준정보": (md_perm.VIEW, _md_menu),
     "영업": (sales_perm.VIEW, _sales_menu),
-    "디자인": (sales_perm.VIEW, lambda db: _design_menu(db) + _die_menu(db)),
+    "디자인": (sales_perm.DESIGN_VIEW, lambda db: _design_menu(db) + _die_menu(db)),
     "생산관리": (None, _plan_menu),
-    "생산현장": (prod_perm.JOB_VIEW, _mes_menu),
+    "생산현장": (None, _mes_menu),
     "출하": (ship_perm.VIEW, _ship_menu),
     "자재구매": (mat_perm.VIEW, _purchase_menu),
-    "재무": (cost_perm.VIEW, _cost_menu),
+    "재무": (None, _cost_menu),
 }
 TAB_STATS: dict[str, TabSpec] = {
     "/sales/quotes": TabSpec(sales_perm.VIEW, {"status": ""}, _quotes_tab),
-    "/sales/requests": TabSpec(sales_perm.VIEW, {"status": "active"}, _requests_tab),
+    "/sales/requests": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _requests_tab),
     "/sales/designs": TabSpec(
-        sales_perm.VIEW, {"view": "open", "status": ""}, _designs_tab, sales_perm.DESIGN_EDIT
+        sales_perm.DESIGN_VIEW, {"view": "open", "status": ""}, _designs_tab, sales_perm.DESIGN_EDIT
     ),
     "/sales/orders": TabSpec(sales_perm.VIEW, {"status": "", "flag": ""}, _orders_tab),
     "/masterdata/items": TabSpec(md_perm.VIEW, {"status": "", "incomplete": ""}, _items_tab),
@@ -683,7 +688,11 @@ def menu_stats(db: Session, label: str, can: Callable[[str], bool]) -> list[Stat
     spec = MENU_STATS.get(label)
     if spec is None or (spec[0] and not can(spec[0])):
         return []
-    return [st for st in spec[1](db) if not st.perm or can(st.perm)]
+    return [
+        st
+        for st in spec[1](db)
+        if not st.perm or any(can(p) for p in ((st.perm,) if isinstance(st.perm, str) else st.perm))
+    ]
 
 
 def who_of(query: dict[str, str], can: Callable[[str], bool], who_perm: str) -> str:

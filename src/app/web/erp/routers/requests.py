@@ -121,7 +121,7 @@ def list_requests(
     status: str = "active",
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     reqs = svc.list_requests(db, q, status)
     return render(
         templates,
@@ -288,7 +288,7 @@ def _detail(
 def request_detail(
     request: Request, request_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     return _detail(request, db, _request(db, request_id), auth)
 
 

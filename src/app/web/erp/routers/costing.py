@@ -105,7 +105,7 @@ def job_detail(
 def settlements(
     request: Request, db: DB, month: str | None = None, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.SETTLE_VIEW, perm.SETTLE)
     m = _month(month)
     rows = costing.settlements(db, m)
     return render(
@@ -154,7 +154,7 @@ def confirm_settlement(
 def close(
     request: Request, db: DB, month: str | None = None, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.CLOSE_VIEW, perm.CLOSE)
     m = _month(month)
     mc = costing.month_close(db, m)
     return render(
@@ -215,7 +215,7 @@ def charge_invoice(
     request: Request, task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     """준비 비용(목형비) 청구서: 거래명세서 형식, 브라우저 인쇄."""
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.CLOSE_VIEW, perm.CLOSE)  # 월 마감 화면에서 연다
     task = db.get(PrepTask, task_id)
     if task is None or task.billed_on is None:
         raise NotFoundError("청구한 목형비가 아니에요.")

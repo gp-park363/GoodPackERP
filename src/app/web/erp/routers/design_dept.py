@@ -47,11 +47,11 @@ def _product(db: DB, item_id: int) -> Item:
 @router.get("")
 def index(request: Request, auth: AuthInfo = Depends(current_auth)) -> Response:
     """디자인 메뉴 한눈에: 디자인(디자인실)·목형(목형실)·출력(출력실) 업무 (12/14)."""
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     item = next(g for s in nav.NAV for g in s.groups if g.label == "디자인")
     parts: dict[str, list[nav.NavItem]] = {}
     for i in item.items:
-        if i.part and (i.perm is None or auth.can(i.perm)):
+        if i.part and nav.allowed(auth, i.perm):
             parts.setdefault(i.part, []).append(i)
     return render(
         templates,
@@ -84,7 +84,7 @@ INDEX_NOTES = {
 def print_list(
     request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     rows = dept.print_queue(db, show_all=view == "all")
     return render(
         templates,
@@ -98,7 +98,7 @@ def print_list(
 def print_detail(
     request: Request, item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     item = _product(db, item_id)
     return render(
         templates,
@@ -145,7 +145,7 @@ def print_confirm(
 def blank_list(
     request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     rows = dept.blank_queue(db, show_all=view == "all")
     return render(
         templates,
@@ -159,7 +159,7 @@ def blank_list(
 def blank_detail(
     request: Request, item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     item = _product(db, item_id)
     return render(
         templates,
@@ -199,7 +199,7 @@ def blank_confirm(
 def die_list(
     request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     board = dept.die_board(db, show_done=view == "all")
     return render(
         templates,
@@ -271,7 +271,7 @@ def die_done(task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
 def output_list(
     request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     rows = dept.output_queue(db, show_all=view == "all")
     return render(
         templates,
@@ -293,7 +293,7 @@ def output_detail(
     request: Request, design_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     """디자인 작업 하나의 교정지 번호·별색과 판배열마다 CIP (12/14: 출력 메뉴로 분리)."""
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.DESIGN_VIEW)
     d = _design(db, design_id)
     return render(
         templates,

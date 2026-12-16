@@ -402,7 +402,7 @@ def order_detail(
     step: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
     return _detail(request, db, _order(db, order_id), auth, tab, step=step)
 
 

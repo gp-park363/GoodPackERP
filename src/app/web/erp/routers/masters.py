@@ -46,8 +46,9 @@ def get_spec(key: str) -> MasterSpec:
     return spec
 
 
-def require_perm(auth: AuthInfo, code: str) -> None:
-    if not auth.can(code):
+def require_perm(auth: AuthInfo, *codes: str) -> None:
+    """codes 중 하나라도 있으면 통과 (예: 조회 권한 또는 처리 권한)."""
+    if not auth.can_any(*codes):
         raise ForbiddenError()
 
 

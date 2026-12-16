@@ -313,7 +313,7 @@ def quote_detail(
     step: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
     return _detail(request, db, _quote(db, quote_id), auth, step=step)
 
 
@@ -510,7 +510,7 @@ def version_compare(
     db: DB,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
     q = _quote(db, quote_id)
     v = next((x for x in svc.quote_versions(db, q.id) if x.ver_no == ver_no), None)
     if v is None:
@@ -533,7 +533,7 @@ def document(
     request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     """고객용 견적서 (v1.4 3.12): 제품 단가 하나 (인서트·패드·판비 포함). 내역은 사내 화면만."""
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
     q = _quote(db, quote_id)
     return templates.TemplateResponse(
         request,

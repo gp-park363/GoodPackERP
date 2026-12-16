@@ -144,7 +144,7 @@ def confirm(
 def plates(
     request: Request, db: DB, preview: bool = False, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.JOB_VIEW)
+    require_perm(auth, perm.FLOOR_VIEW)  # 소부 작업 = 생산현장
     return render(
         templates,
         request,
