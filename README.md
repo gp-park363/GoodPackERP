@@ -34,7 +34,9 @@ PostgreSQL은 `localhost:5435`(사용자·비밀번호·DB 모두 `goodpack`, �
 ## 검사·테스트
 
 ```bash
-make check        # ruff, pyright, pytest (CI와 같음)
+make check        # ruff, pyright, 빈 DB에서 pytest (CI와 같음, 푸시 전)
+make test         # pytest만, 기존 테스트 DB로 (빠름, 개발 중)
+make test-clean   # pytest만, 빈 DB를 새로 만들어서
 make e2e          # Playwright E2E (make erp 실행 중일 때)
 make revision m="품목 테이블 추가"   # 모델 변경 → 마이그레이션 생성
 make migrate      # 개발 DB와 테스트 DB에 적용

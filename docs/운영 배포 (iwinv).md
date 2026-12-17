@@ -110,7 +110,7 @@ docker compose -f compose.prod.yaml exec erp-web goodpackerp create-user admin �
 
 ```bash
 # 1) 로컬
-make check && git commit ... && git push
+make check && git commit ... && git push   # check는 CI처럼 빈 DB에서 테스트한다
 # 2) 테스트 서버에서 먼저 확인 → https://IP:9443
 cd /srv/goodpack-test/deploy && ./deploy.sh
 # 3) 운영
