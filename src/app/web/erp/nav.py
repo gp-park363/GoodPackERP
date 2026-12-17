@@ -197,12 +197,16 @@ NAV: tuple[NavSection, ...] = (
                         perm=("purchase.view", SUB),
                         part="부자재·부속품",
                     ),
-                    # 12/17 전체 메뉴 숨김: 탭에는 없고, 지표·알림·발주서 링크로 열면 자재구매 안에서
+                    # 12/17 전체 메뉴 숨김: 탭에는 없고, 지표·알림·발주서 링크로 열면 자재구매
                     NavItem(
                         "발주", "/purchase/orders", perm="purchase.view", part="전체", hidden=True
                     ),
                     NavItem(
-                        "입고", "/purchase/receiving", perm="purchase.view", part="전체", hidden=True
+                        "입고",
+                        "/purchase/receiving",
+                        perm="purchase.view",
+                        part="전체",
+                        hidden=True,
                     ),
                     # 설비 (12/17, 생산관리에서 옮김): 관리는 관리부 역할. 설비 대장은 기준정보에도
                     NavItem("설비 대장", "/masterdata/equipment", perm=MASTER, part="설비"),
