@@ -11,14 +11,8 @@
 <section class="card">
   <form id="search" class="toolbar" hx-get="/masterdata/items" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
-    {# 고른 분류로 새 품목 화면을 연다 (전체면 완제품, 12/14) #}
-    <div class="seg seg-keep" role="radiogroup" aria-label="분류"
-      onchange="const n = document.getElementById('new-item'); if (n) n.href = '/masterdata/items/new?category=' + (this.querySelector('input:checked').value || 'F');">
-      <label><input type="radio" name="category" value=""{% if not category %} checked{% endif %}><span>전체</span></label>
-      {% for c, label in categories.items() %}
-      <label><input type="radio" name="category" value="{{ c }}"{% if category == c %} checked{% endif %}><span>{{ label }}</span></label>
-      {% endfor %}
-    </div>
+    {# 분류는 하위 메뉴(품목 › 완제품 등)로 고른다 (12/17). 검색해도 분류는 그대로 #}
+    {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·품목명·고객" aria-label="검색">
     <select class="input" name="status" aria-label="상태" style="min-width:0">
       <option value="">상태 전체</option>

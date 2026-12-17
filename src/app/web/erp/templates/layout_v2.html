@@ -13,10 +13,12 @@
 {% set cur = ui_current(request) %}
 {% set menu = cur[0] if cur else none %}
 {% set tab = cur[1] if cur else none %}
-{% set on_tab = tab is not none and request.url.path == tab.href %}
+{# 탭 주소에 ?가 있으면(품목 › 완제품 = /masterdata/items?category=F) 목록 주소는 ? 앞 (12/17) #}
+{% set tab_path = tab.href.split("?")[0] if tab else "" %}
+{% set on_tab = tab is not none and request.url.path == tab_path %}
 {# 탭 목록 바로 아래 상세를 전체 화면으로 볼 때: 목록으로 · 패널로 보기 버튼 #}
 {# 패널로 상세를 여는 목록 주소: 탭, 탭이 아닌 기준정보 목록(코드표 등)은 그 목록 (panel_base) #}
-{% set list_base = tab.href if tab and (tab in menu.tabs or tab in menu.hidden) else (panel_base or "") %}
+{% set list_base = tab_path if tab and (tab in menu.tabs or tab in menu.hidden) else (panel_base or "") %}
 {% set list_label = tab.label if tab and (tab in menu.tabs or tab in menu.hidden) else (panel_label or "") %}
 {% set rest = request.url.path[list_base | length + 1:] if list_base and request.url.path.startswith(list_base ~ "/") else "" %}
 {% set full_detail = list_base and rest and "/" not in rest and rest != "new" %}

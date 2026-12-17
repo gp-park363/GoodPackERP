@@ -280,7 +280,9 @@ def test_component_same_form(client: TestClient, db: Session) -> None:  # noqa: 
 def test_new_item_button_follows_category(client: TestClient) -> None:  # noqa: F811
     page = ok(client, "/masterdata/items?category=P")
     assert 'id="new-item" class="btn btn-primary" href="/masterdata/items/new?category=P"' in page
-    assert "n.href = '/masterdata/items/new?category='" in page  # 분류를 바꾸면 따라 바뀐다
+    # 분류는 하위 메뉴로 고른다 (12/17): 화면 안 분류 버튼 없음, 검색해도 분류 유지
+    assert 'type="radio" name="category"' not in page
+    assert '<input type="hidden" name="category" value="P">' in page
     for c, title in (("S", "원단 등록"), ("R", "부자재 등록"), ("A", "부속품 등록")):
         assert title in ok(client, f"/masterdata/items/new?category={c}")
 

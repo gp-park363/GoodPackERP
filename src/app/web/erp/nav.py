@@ -3,12 +3,14 @@
 ready=False 메뉴는 '준비 중'으로 보이고 누를 수 없다 (설명회 일정 표시용).
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from urllib.parse import unquote
+from urllib.parse import parse_qsl, unquote
 
 from fastapi import Request
 
 from app.core.auth.service import AuthInfo
+from app.domain.masterdata import rules as md_rules
 
 Perm = str | tuple[str, ...] | None  # 여러 개면 하나라도 있으면 보인다
 
@@ -64,7 +66,12 @@ NAV: tuple[NavSection, ...] = (
                     # 묶음 (12/17): 거래처·공정·금형·자재 단가 관리. 묶음 없는 메뉴는 단독 탭
                     # 단가: 사내 공정 = 생산관리, 외주·박·수지판 = 영업, 목형 = 목형실
                     # 설비 대장(자재구매)·목형 대장(디자인 › 목형)도 여기에. 같은 화면
-                    NavItem("품목", "/masterdata/items"),
+                    # 품목 (12/17): 분류별 하위 메뉴 (같은 목록 화면, 주소의 category로 구분)
+                    NavItem("전체", "/masterdata/items", part="품목"),
+                    *(
+                        NavItem(label, f"/masterdata/items?category={c}", part="품목")
+                        for c, label in md_rules.CATEGORIES.items()
+                    ),
                     NavItem("고객", "/masterdata/customers", part="거래처 관리"),
                     NavItem("협력사", "/masterdata/partners", part="거래처 관리"),
                     NavItem("공정", "/masterdata/processes", part="공정 관리"),
@@ -81,7 +88,8 @@ NAV: tuple[NavSection, ...] = (
                         perm="data.price",
                         part="공정 관리",
                     ),
-                    NavItem("설비 대장", "/masterdata/equipment"),
+                    NavItem("설비", "/masterdata/equipment", part="설비 대장"),
+                    NavItem("수리 내역", "/equipment/logs", part="설비 대장"),
                     NavItem("목형 대장", "/masterdata/assets", part="금형 관리"),
                     NavItem(
                         "목형 단가", "/masterdata/die-rates", perm="data.price", part="금형 관리"
@@ -104,9 +112,8 @@ NAV: tuple[NavSection, ...] = (
                         perm="data.price",
                         part="자재 단가 관리",
                     ),
-                    NavItem("창고", "/masterdata/warehouses"),
-                    # 창고 위치는 기준정보 전체에서 확인
-                    # NavItem("창고 위치", "/masterdata/locations"),
+                    NavItem("창고", "/masterdata/warehouses", part="창고 관리"),
+                    NavItem("위치", "/masterdata/locations", part="창고 관리"),
                     NavItem("엑셀 일괄 등록", "/masterdata/import"),
                     NavItem("기준정보 전체", "/masterdata", exact=True),
                 ),
@@ -288,9 +295,21 @@ def _can(request: Request, perm: Perm) -> bool:
     return allowed(getattr(request.state, "auth", None), perm)
 
 
-def _score(item: NavItem, path: str) -> int:
+def _score(item: NavItem, path: str, query: Mapping[str, str] | None = None) -> int:
     """맞으면 주소 길이(길수록 우선), 안 맞으면 -1. exact 메뉴는 하위 주소에 가장 낮은 순위로 맞는다
-    (메뉴에 없는 기준정보 화면 → '기준정보 전체')."""
+    (메뉴에 없는 기준정보 화면 → '기준정보 전체').
+
+    주소에 ?가 있는 메뉴(품목 › 완제품 = /masterdata/items?category=F, 12/17)는 그 값이
+    지금 주소에도 있을 때만 맞고, ? 없는 같은 주소 메뉴보다 앞선다
+    (새 품목 /masterdata/items/new?category=F 도)."""
+    if "?" in item.href:
+        base, qs = item.href.split("?", 1)
+        want = dict(parse_qsl(qs))
+        if (path == base or path.startswith(base + "/")) and all(
+            (query or {}).get(k) == v for k, v in want.items()
+        ):
+            return len(item.href)
+        return -1
     if path == item.href:
         return len(item.href)
     if path.startswith(item.href + "/"):
@@ -334,7 +353,7 @@ def active_item(request: Request) -> tuple[NavGroup, NavItem | None] | None:
             if g.href and (path == g.href):
                 return g, None
             for i in g.items:
-                score = _score(i, path)
+                score = _score(i, path, request.query_params)
                 if score >= 0:
                     found.append((score, g, i))
     if not found:
