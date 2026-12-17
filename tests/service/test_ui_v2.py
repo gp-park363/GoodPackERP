@@ -3,6 +3,8 @@
 v2: 왼쪽 대메뉴 → 제목 → 하위 탭, 신규는 팝업 틀, 상세는 오른쪽 패널 틀 (같은 주소·같은 템플릿).
 """
 
+from urllib.parse import quote
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -283,3 +285,43 @@ def test_codes_detail_opens_in_panel(v2: TestClient, db: Session) -> None:
     assert 'href="/masterdata/codes" data-ui-back' in full and "data-ui-to-panel" in full
     # 탭인 목록은 그대로
     assert 'data-tab="/masterdata/items"' in ok(v2, "/masterdata/items")
+
+
+def test_shared_screens_follow_last_menu(v2: TestClient) -> None:
+    """설비·목형 대장은 기준정보에도 (12/17). 두 메뉴에 있으면 마지막으로 누른 대메뉴로 보인다."""
+    md = ok(v2, "/masterdata/customers")
+    for href in ("/masterdata/equipment", "/masterdata/assets"):
+        assert f'class="tab" href="{href}"' in md
+    page = ok(v2, "/masterdata/equipment")  # 기억 없음 → 앞 메뉴(기준정보)
+    assert 'data-menu="기준정보">' in page
+    v2.cookies.set("gp-menu", quote("생산관리"))
+    page = ok(v2, "/masterdata/equipment")
+    assert 'data-menu="생산관리">' in page
+    assert 'class="tab is-active" href="/masterdata/equipment"' in page
+    v2.cookies.set("gp-menu", quote("디자인"))
+    assert 'data-menu="디자인">' in ok(v2, "/masterdata/assets")
+    assert 'data-menu="기준정보">' in ok(v2, "/masterdata/equipment")  # 디자인엔 설비 없음
+    v2.cookies.delete("gp-menu")
+
+
+def test_design_register(v2: TestClient, db: Session) -> None:
+    """디자인 대장: 품목마다 사용 중(최신 컨펌) 버전, 지난 버전 포함이면 예전 버전까지 (12/17)."""
+    from app.domain.sales import design_dept as dept
+    from app.domain.sales import service as sales
+    from app.domain.sales.models import Design
+
+    rows = dept.design_register(db)
+    assert rows and all(r.current for r in rows)
+    old = rows[0].design
+    new = sales.new_design_version(db, old, "문구 수정")
+    sales.send_proof(db, new)
+    sales.reply_proof(db, new, "confirmed", replied_by="김담당")
+    cur = {r.design.id for r in dept.design_register(db)}
+    assert new.id in cur and old.id not in cur
+    every = dept.design_register(db, show_all=True)
+    assert {old.id, new.id} <= {r.design.id for r in every}
+    assert [r.design.id for r in dept.design_register(db, q=old.item.code)] == [new.id]
+    assert db.get(Design, old.id) is not None
+    page = ok(v2, "/design/register")
+    assert "디자인 대장" in page and new.code in page and old.code not in page
+    assert old.code in ok(v2, "/design/register?view=all")

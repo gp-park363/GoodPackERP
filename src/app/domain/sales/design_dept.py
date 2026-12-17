@@ -1,6 +1,6 @@
 """디자인부 업무 화면 (12/14): 디자인실·목형실·출력실이 품목 정보의 상태를 관리한다.
 
-- 디자인실: 디자인 의뢰·버전·검토와 함께 **인쇄 사양 확정**
+- 디자인실: 디자인 의뢰·버전·검토와 함께 **인쇄 사양 확정**, 디자인 대장
 - 목형실: 합판 구성과 함께 **칼사이즈 확정**, **목형 발주·입고**, 목형 대장
 - 출력실: 디자인 버전마다 교정지 번호·별색 데이터, 합판 구성 × 디자인 버전마다 CIP
 
@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domain.masterdata import rules as md_rules
-from app.domain.masterdata.models import Asset, Item, Layout, LayoutLine, Partner
+from app.domain.masterdata.models import Asset, Customer, Item, Layout, LayoutLine, Partner
 from app.domain.production import die
 from app.domain.production.models import PrepTask
 from app.domain.sales import rules
@@ -202,3 +202,45 @@ def output_queue(db: Session, *, show_all: bool = False) -> list[OutputRow]:
         if show_all or not row.done:
             rows.append(row)
     return sorted(rows, key=lambda r: (r.done, r.design.code))
+
+
+# ================================================================ 디자인 대장 (12/17)
+
+
+@dataclass
+class RegisterRow:
+    design: Design
+    current: bool  # 그 품목의 사용 중 버전 (최신 컨펌·확정)
+    versions: int  # 그 품목의 컨펌·확정 버전 수
+
+
+def design_register(
+    db: Session, *, q: str | None = None, show_all: bool = False
+) -> list[RegisterRow]:
+    """디자인 대장: 컨펌·확정된 디자인 버전 (목형 대장처럼 품목별 기록). 기본은 품목마다
+    사용 중 버전 하나, show_all이면 지난 버전까지. q: 디자인 코드·품목 코드·품목명·고객명."""
+    stmt = (
+        select(Design)
+        .join(Item, Design.item_id == Item.id)
+        .outerjoin(Customer, Item.customer_id == Customer.id)
+        .where(Design.status.in_(rules.DESIGN_USABLE))
+    )
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            Design.code.ilike(like)
+            | Item.code.ilike(like)
+            | Item.name.ilike(like)
+            | Customer.name.ilike(like)
+        )
+    designs = list(db.scalars(stmt.order_by(Item.code, Design.version.desc())).unique())
+    latest: dict[int, int] = {}
+    count: dict[int, int] = {}
+    for d in designs:
+        latest.setdefault(d.item_id, d.id)
+        count[d.item_id] = count.get(d.item_id, 0) + 1
+    return [
+        RegisterRow(d, latest[d.item_id] == d.id, count[d.item_id])
+        for d in designs
+        if show_all or latest[d.item_id] == d.id
+    ]

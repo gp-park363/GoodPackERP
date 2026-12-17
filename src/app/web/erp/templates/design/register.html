@@ -1,0 +1,39 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">고객이 컨펌한 디자인 버전 기록이에요 (목형 대장처럼 품목별). 기본은 품목마다 지금 쓰는 버전 하나, '지난 버전 포함'이면 예전 컨펌 버전까지 보여요. 디자인 번호를 누르면 디자인 작업(컨펌 기록·파일)으로 가요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/design/register" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <div class="seg" role="radiogroup" aria-label="보기">
+      <label><input type="radio" name="view" value="current"{% if view != "all" %} checked{% endif %}><span>사용 중 버전</span></label>
+      <label><input type="radio" name="view" value="all"{% if view == "all" %} checked{% endif %}><span>지난 버전 포함</span></label>
+    </div>
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="디자인 번호·품목·고객" aria-label="검색">
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "masters/_macros.html" import name_code %}
+  {% if rows %}
+  <table class="table">
+    <thead><tr style="white-space:nowrap"><th>품목</th><th>고객</th><th>디자인 번호</th><th>출처</th><th>인쇄 방식·도수</th><th>컨펌</th><th>컨펌 파일</th><th>교정지 번호</th><th>상태</th></tr></thead>
+    <tbody>{% for r in rows %}{% set d = r.design %}{% set it = d.item %}
+      <tr{% if not r.current %} class="is-off"{% endif %}>
+        <td>{{ name_code(it.name, it.code, "/masterdata/items/" ~ it.id) }}</td>
+        <td>{{ it.customer.name if it.customer else "" }}</td>
+        <td style="white-space:nowrap"><a class="text-code" href="/sales/designs/{{ d.id }}">{{ d.code }}</a>{% if r.versions > 1 and r.current %}<br><span class="text-sub">컨펌 버전 {{ r.versions }}개</span>{% endif %}</td>
+        <td style="white-space:nowrap">{{ sales_rules.DESIGN_SOURCE.get(d.source, "") }}</td>
+        <td style="white-space:nowrap">{% set pm = d.print_method or it.print_method %}{{ rules.PRINT_METHOD.get(pm, "—") if pm else "—" }}{% if pm and pm != "none" %} · 앞 {{ d.front_colors or 0 }}{% if d.front_spot %}+별{{ d.front_spot }}{% endif %} / 뒤 {{ d.back_colors or 0 }}{% if d.back_spot %}+별{{ d.back_spot }}{% endif %}{% endif %}</td>
+        <td style="white-space:nowrap">{{ d.confirmed_at | dt if d.confirmed_at else "—" }}{% if d.confirmed_by_name %}<br><span class="text-sub">{{ d.confirmed_by_name }}</span>{% endif %}</td>
+        <td style="white-space:nowrap">{% if d.confirmed_file_id %}<a href="/sales/designs/{{ d.id }}/files/{{ d.confirmed_file_id }}" hx-boost="false">받기</a>{% else %}<span class="text-sub">없음</span>{% endif %}</td>
+        <td>{{ d.proof_no or "—" }}</td>
+        <td style="white-space:nowrap">{% if r.current %}<span class="chip chip-green">사용 중</span>{% else %}<span class="chip chip-grey">지난 버전</span>{% endif %}{% if d.status == "fixed" %} <span class="chip chip-blue">확정</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">{{ "찾는 디자인이 없어요" if q else "컨펌된 디자인이 아직 없어요" }}</p></div>
+  {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

@@ -96,6 +96,15 @@
     else if (isOpen(panel())) closePanel();
   }
 
+  // 같은 화면이 두 대메뉴에 있으면(설비: 기준정보·생산관리) 마지막으로 누른 대메뉴로 보인다 (12/17).
+  // 왼쪽 메뉴는 그 메뉴, 탭·하위 메뉴는 지금 대메뉴를 기억한다 (nav.active_item이 읽는다)
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a");
+    if (!a) return;
+    const menu = a.dataset.menu || (a.closest(".v2-tabrow, .v2-subtabs") && shell()?.dataset.menu);
+    if (menu) document.cookie = `gp-menu=${encodeURIComponent(menu)}; path=/; SameSite=Lax`;
+  }, true);
+
   // 클릭: 신규 → 팝업, 목록의 상세 → 오른쪽 패널 (htmx boost보다 먼저 잡는다)
   document.addEventListener(
     "click",

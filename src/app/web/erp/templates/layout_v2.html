@@ -23,7 +23,7 @@
 {% set dark = request.cookies.get("gp-theme") == "dark" %}
 {# theme-v2는 body가 아니라 여기: hx-boost 이동은 body의 class를 바꾸지 않는다 #}
 <div class="v2-shell theme-v2{{ ' theme-dark' if dark }}" x-data="{ rail: localStorage.getItem('gp-rail') === 'on' }" :class="{ 'is-rail': rail }"
-  data-tab="{{ list_base }}">
+  data-tab="{{ list_base }}" data-menu="{{ menu.label if menu else '' }}">
   <header class="v2-topbar">
     <div class="topbar-left">
       <button class="icon-btn" type="button" aria-label="메뉴 접기·펴기"
@@ -65,7 +65,7 @@
       {% for section, ms in ui_menus(request) %}
       <p class="nav-section">{{ section }}</p>
       {% for m in ms %}
-      <a class="v2-nav-link{% if menu and menu.label == m.label %} is-active{% endif %}" href="{{ m.href }}" title="{{ m.label }}"
+      <a class="v2-nav-link{% if menu and menu.label == m.label %} is-active{% endif %}" href="{{ m.href }}" title="{{ m.label }}" data-menu="{{ m.label }}"
         {%- if menu and menu.label == m.label %} aria-current="true"{% endif %}>
         {{ icon(m.icon) }}<span class="v2-nav-label">{{ m.label }}</span>
         {% if m.href == "/todo" and todo %}<span class="nav-badge">{{ todo }}</span>{% endif %}

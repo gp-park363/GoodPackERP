@@ -21,6 +21,7 @@ from app.domain.production import permissions as prod_perm
 from app.domain.production.models import PrepTask
 from app.domain.sales import design_dept as dept
 from app.domain.sales import permissions as perm
+from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Design
 from app.web.erp import nav
@@ -67,6 +68,7 @@ INDEX_NOTES = {
     "출력": "출력실 업무",
     "/sales/requests": "영업 의뢰 접수, 의뢰 제품·합판 요청값",
     "/sales/designs": "디자인 작업(D01-00), 고객 컨펌",
+    "/design/register": "컨펌·확정된 디자인 버전, 컨펌 파일·교정지 번호",
     "/sales/design-reviews": "사양 변경 검토 요청과 답변",
     "/design/print": "인쇄 방식·도수 요청값 → 확정값",
     "/masterdata/layouts": "같은 고객·유형·원지·원단·공정끼리 합판, 사용률",
@@ -263,6 +265,36 @@ def die_done(task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
         raise NotFoundError("목형 작업을 찾을 수 없어요.")
     asset = die.complete_die(db, task)
     return flash_redirect(f"/masterdata/assets/{asset.id}", "die_done")
+
+
+# ================================================================ 디자인실: 디자인 대장 (12/17)
+
+
+@router.get("/register")
+def register(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    view: str = "current",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """디자인 대장: 품목마다 사용 중 디자인 버전 (전체 = 지난 컨펌 버전까지)."""
+    require_perm(auth, perm.DESIGN_VIEW)
+    rows = dept.design_register(db, q=q, show_all=view == "all")
+    return render(
+        templates,
+        request,
+        "design/register.html",
+        {
+            "page_title": "디자인 대장",
+            "rows": rows,
+            "q": q or "",
+            "view": view,
+            "rules": md_rules,
+            "sales_rules": sales_rules,
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
 
 
 # ================================================================ 출력실: 출력 데이터

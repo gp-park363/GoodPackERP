@@ -4,6 +4,7 @@ ready=False 메뉴는 '준비 중'으로 보이고 누를 수 없다 (설명회 
 """
 
 from dataclasses import dataclass, field
+from urllib.parse import unquote
 
 from fastapi import Request
 
@@ -64,6 +65,9 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("공정", "/masterdata/processes"),
                     NavItem("공정 단가표", "/masterdata/process-rates", perm="data.price"),
                     NavItem("공정 소모 자재", "/masterdata/process-materials"),
+                    # 설비(생산관리)·목형 대장(디자인 › 목형)도 기준정보에서 (12/17). 같은 화면
+                    NavItem("설비", "/masterdata/equipment"),
+                    NavItem("목형 대장", "/masterdata/assets"),
                     NavItem("자재 단가", "/masterdata/material-prices", perm="data.price"),
                     NavItem("원지·원단 표준 단가", "/masterdata/sheet-prices", perm="data.price"),
                     NavItem("창고", "/masterdata/warehouses"),
@@ -93,6 +97,7 @@ NAV: tuple[NavSection, ...] = (
                 items=(
                     NavItem("디자인 의뢰", "/sales/requests", part="디자인"),
                     NavItem("디자인 작업", "/sales/designs", part="디자인"),
+                    NavItem("디자인 대장", "/design/register", part="디자인"),
                     NavItem("디자인 검토", "/sales/design-reviews", part="디자인"),
                     NavItem("인쇄 사양 확정", "/design/print", part="디자인"),
                     NavItem("합판 구성", "/masterdata/layouts", perm=MASTER, part="목형"),
@@ -257,19 +262,31 @@ def visible_nav(request: Request) -> list[tuple[NavSection, list[NavGroup]]]:
     return out
 
 
+MENU_COOKIE = "gp-menu"  # 마지막으로 누른 대메뉴 (같은 화면이 두 메뉴에 있을 때, ui-v2.js가 둔다)
+
+
 def active_item(request: Request) -> tuple[NavGroup, NavItem | None] | None:
-    """현재 주소에 맞는 메뉴 (가장 긴 주소가 이긴다)."""
+    """현재 주소에 맞는 메뉴 (가장 긴 주소가 이긴다). 같은 화면이 여러 메뉴에 있으면
+    (설비: 기준정보·생산관리) 마지막으로 누른 대메뉴 → 볼 수 있는 메뉴 → 앞 메뉴 순 (12/17)."""
     path = request.url.path
-    best: tuple[int, NavGroup, NavItem | None] | None = None
+    found: list[tuple[int, NavGroup, NavItem]] = []
     for section in NAV:
         for g in section.groups:
             if g.href and (path == g.href):
                 return g, None
             for i in g.items:
                 score = _score(i, path)
-                if score >= 0 and (best is None or score > best[0]):
-                    best = (score, g, i)
-    return (best[1], best[2]) if best else None
+                if score >= 0:
+                    found.append((score, g, i))
+    if not found:
+        return None
+    top = max(s for s, _, _ in found)
+    ties = [(g, i) for s, g, i in found if s == top]
+    if len(ties) > 1:
+        last = unquote(request.cookies.get(MENU_COOKIE) or "")
+        seen = {g.label for _, groups in visible_nav(request) for g in groups}
+        ties.sort(key=lambda t: (t[0].label != last, t[0].label not in seen))
+    return ties[0]
 
 
 def breadcrumbs(request: Request, page_title: str | None) -> list[tuple[str, str | None]]:
