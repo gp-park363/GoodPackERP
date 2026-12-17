@@ -70,6 +70,7 @@ def tooling_list(
             kind = md_rules.TOOLING_OF_TASK[t.task_code]
             prices[t.id] = tooling.price_table(db, kind, ps, job.layout, tooling.colors_of(job))
     names = {p.id: p.name for p in db.scalars(select(Partner))}
+    delivers = {t.id: tooling.default_deliver(db, t) for t in tasks if t.status == "open"}
     return render(
         templates,
         request,
@@ -81,6 +82,7 @@ def tooling_list(
             "partners": ps,
             "partner_names": names,
             "prices": prices,
+            "delivers": delivers,
             "view": view,
             "task_names": sales_rules.PREP_TASKS,
             "can": {
@@ -115,13 +117,15 @@ def tooling_order(
         cost=money(data.get("cost")),
         due_date=date.fromisoformat(due) if due else None,
         note=str(data.get("note") or "").strip() or None,
+        deliver_partner_id=partner_id(db, data.get("deliver_partner_id")),
     )
     return flash_redirect("/sales/tooling", "saved")
 
 
 @router.post("/{task_id}/receive")
 def tooling_receive(task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """입고 → 박·수지판 대장에 등록, 그 화면에서 관리번호·보관 위치를 넣는다."""
+    """입고 → 박·수지판 대장에 등록, 그 화면에서 관리번호·보관 위치를 넣는다.
+    외주처 납품이면 외주처 수령 대리 입력 (보통은 외주처가 포털에서)."""
     task = tooling.receive(db, _task(db, task_id, auth))
     if task.asset_id:
         return flash_redirect(f"/masterdata/plate-assets/{task.asset_id}", "plate_done")

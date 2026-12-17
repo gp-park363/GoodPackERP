@@ -30,6 +30,30 @@
 </section>
 {% endif %}
 
+{% if assets or prep_unmet or resin_partner %}
+<section class="card">
+  <h2 class="card-title">금형·판</h2>
+  {% if prep_unmet %}<p class="text-sub mt-8">{{ prep_unmet | join(", ") }}: 판이 아직 준비 중이라 실적을 넣을 수 없어요.</p>{% endif %}
+  {% if resin_partner %}<p class="text-sub mt-8">수지판은 <strong>귀사가 직접 조달</strong>해요.</p>{% endif %}
+  {% if assets %}
+  <ul class="list">
+  {% for a, mv in assets %}
+    <li class="list-row"><div><p class="list-title">{{ a.name }} <span class="text-code">{{ a.code }}</span></p>
+      <p class="text-sub">{% if mv and mv.to_partner_id == os.partner_id %}{{ mv.from_partner.name if mv.from_partner else "좋은상자" }}에서 보냄 {{ mv.shipped_at | dt }}
+        {% elif mv %}좋은상자로 반납 중 ({{ mv.shipped_at | dt }})
+        {% elif a.holder_partner_id == os.partner_id %}귀사 보관 중
+        {% else %}좋은상자에서 보낼 예정{% endif %}</p>
+      {% if mv and mv.to_partner_id == os.partner_id and can_result %}
+      <form class="mt-8" method="post" action="/os/assets/moves/{{ mv.id }}/receive"><button class="btn btn-primary btn-s" type="submit">수령 확인</button></form>
+      {% elif not mv and a.holder_partner_id == os.partner_id and can_ship and stage in ("ship", "done") %}
+      <form class="mt-8" method="post" action="/os/{{ os.id }}/assets/{{ a.id }}/return"><button class="btn btn-secondary btn-s" type="submit">좋은상자로 반납</button></form>
+      {% endif %}</div></li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if stage == "reply" and can_reply %}
 <section class="card">
   <h2 class="card-title">회신</h2>

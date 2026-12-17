@@ -103,12 +103,6 @@ def design_gate(job: Job) -> str | None:
 def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
     """착수 조건 (11.4) 중 아직 안 된 것. 빈 목록이면 착수 가능."""
     job = _job(db, wo)
-    tasks = {t.task_code: t for t in job.prep_tasks}
-
-    def prep_open(code: str) -> bool:
-        t = tasks.get(code)
-        return t is not None and t.status not in ("done", "skipped")
-
     out: list[str] = []
     if job.status == "hold":
         out.append(f"Job 보류: {job.hold_reason or ''}".strip())
@@ -126,11 +120,22 @@ def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
             out.append("소부(OP00) 미완료")
         if material.sheet_status(db, job)[0] != "received":
             out.append("시트 자재 미입고")
-    elif wo.process_code == "OP03" and prep_open("PP04"):
-        out.append("박·형압판(PP04) 미준비")
-    elif wo.process_code == "OP05" and prep_open("PP03"):
-        out.append("목형(PP03) 미준비")
+    out += prep_unmet(job, wo)
     return out
+
+
+# 금형·판 준비 작업 → 그 판을 쓰는 공정 (12/17): 수지판 = 인쇄, 박·형압판 = 후가공, 목형 = 톰슨
+PREP_OF_PROCESS = {PRINT: "PP05", "OP03": "PP04", "OP05": "PP03"}
+PREP_LABEL = {"PP05": "수지판(PP05)", "PP04": "박·형압판(PP04)", "PP03": "목형(PP03)"}
+
+
+def prep_unmet(job: Job, wo: WorkOrder) -> list[str]:
+    """그 공정에 쓸 금형·판이 아직 준비 안 됨 (입고 전). 사내·외주 실적 모두 막는다."""
+    code = PREP_OF_PROCESS.get(wo.process_code)
+    t = next((t for t in job.prep_tasks if t.task_code == code), None) if code else None
+    if t is None or t.status in ("done", "skipped"):
+        return []
+    return [f"{PREP_LABEL[code]} 미준비"]
 
 
 # ================================================================ 작업계획 (12/16)

@@ -71,6 +71,42 @@
   {% endif %}
 </section>
 
+{% if assets or prep_unmet or resin_partner %}
+<section class="card">
+  <h2 class="card-title">금형·판 사급</h2>
+  {% if prep_unmet %}<div class="notice notice-warn mt-16">{{ prep_unmet | join(", ") }}: 입고 전이라 외주처가 실적을 넣을 수 없어요. 발주 화면에서 입고해 주세요.</div>{% endif %}
+  {% if resin_partner %}<p class="text-sub mt-8">수지판: <strong>외주사 직접 조달</strong> (품목 수지판 조달). 회사가 발주·사급하지 않아요.</p>{% endif %}
+  {% if assets %}
+  <table class="table mt-16">
+    <thead><tr><th>금형·판</th><th>지금 있는 곳</th><th></th></tr></thead>
+    <tbody>
+    {% for a, mv in assets %}
+      <tr><td><a class="text-code" href="{{ '/masterdata/assets/' if a.kind == 'MD' else '/masterdata/plate-assets/' }}{{ a.id }}">{{ a.code }}</a> {{ a.name }}{% if a.mgmt_no %} · {{ a.mgmt_no }}{% endif %}</td>
+        <td>{% if mv %}<span class="chip chip-yellow">이동 중</span> {{ mv.from_partner.name if mv.from_partner else "사내" }} → {{ mv.to_partner.name if mv.to_partner else "사내" }}
+          {% elif a.holder_partner_id == os.partner_id %}<span class="chip chip-green">이 외주사</span>
+          {% else %}{{ asset_where[a.id] }}{% endif %}</td>
+        <td>{% if can_edit %}
+          {% if mv %}
+          <form method="post" action="/assets/moves/{{ mv.id }}/receive" hx-confirm="{{ mv.to_partner.name if mv.to_partner else '사내' }} 수령을 확인할까요?">
+            <input type="hidden" name="back" value="/outsource/orders/{{ os.id }}">
+            <button class="btn btn-secondary btn-s" type="submit">{{ "사내 반납 수령 확인" if mv.to_partner is none else "수령 대리 확인" }}</button></form>
+          {% elif a.holder_partner_id != os.partner_id and os.status in ("sent", "accepted", "adjust") %}
+          <form method="post" action="/outsource/orders/{{ os.id }}/assets/{{ a.id }}/ship" hx-confirm="{{ a.code }}을(를) {{ os.partner.name }}(으)로 보낼까요?">
+            <button class="btn btn-primary btn-s" type="submit">사급 출고 ({{ asset_where[a.id] }} → {{ os.partner.name }})</button></form>
+          {% elif a.holder_partner_id == os.partner_id %}
+          <form method="post" action="/assets/{{ a.id }}/return" hx-confirm="{{ os.partner.name }}에서 사내로 반납 출고를 대리 입력할까요?">
+            <input type="hidden" name="back" value="/outsource/orders/{{ os.id }}">
+            <button class="btn btn-secondary btn-s" type="submit">반납 대리 입력</button></form>
+          {% endif %}
+        {% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="text-sub mt-8">외주처가 포털에서 수령 확인하면 있는 곳이 바뀌어요. 작업이 끝나면 외주처가 반납하고 사내에서 수령 확인해요.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if can_edit and os.status in ("sent", "adjust", "accepted") %}
 <section class="card">
   <details class="inline-edit"{% if os.status == "sent" %} open{% endif %}><summary>회신 대리 입력 (전화·문자로 받은 경우)</summary>

@@ -19,6 +19,8 @@ from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, StockLot
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot
+from app.domain.production import planning
+from app.domain.production import service as prod
 from app.domain.production.demo import seed_production_demo
 from app.domain.production.models import Job, WorkOrder
 from app.domain.production.plan_demo import seed_planning_demo
@@ -139,6 +141,10 @@ def test_full_flow_to_finished_lot(m5: Session) -> None:
         mes.record_result(m5, _wo(job, "OP04"), ME, input_qty=D(1), good_qty=D(1))
     # 코팅(A) → 실크(B) → 은박(C) 직송 → 사내 반입
     _outsource(m5, _wo(job, "OP02"), "V0001", 995, first=True)
+    # 박·형압판(PP04) 입고 전이면 외주 후가공도 실적을 못 넣는다 (12/17)
+    foil = next(t for t in job.prep_tasks if t.task_code == "PP04")
+    assert planning.prep_unmet(job, _wo(job, "OP03", 0)) == ["박·형압판(PP04) 미준비"]
+    prod.set_prep_status(m5, foil, "done", "테스트")
     _outsource(m5, _wo(job, "OP03", 0), "V0002", 990)
     _outsource(m5, _wo(job, "OP03", 1), "V0003", 985)
     back = m5.scalar(select(LotMove).where(LotMove.status == "shipped"))

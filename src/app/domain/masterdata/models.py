@@ -719,6 +719,8 @@ class Asset(IdMixin, AuditMixin, Base):
     made_on: Mapped[date | None] = mapped_column(Date)
     cost: Mapped[Decimal | None] = mapped_column(MONEY)
     location_id: Mapped[int | None] = mapped_column(ForeignKey("location.id"))
+    # 지금 있는 외주처 (12/17): 비면 사내. 사급 출고 → 외주처 수령 확인, 반납 → 사내 수령 확인
+    holder_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"), index=True)
     use_count: Mapped[int] = mapped_column(Integer, default=0)
     life_count: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(Text, default="active")

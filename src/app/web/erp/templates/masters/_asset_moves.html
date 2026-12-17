@@ -1,0 +1,36 @@
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">사급 출고·반납</h2>
+    <span class="chip chip-{{ 'grey' if obj.holder_partner_id is none else 'blue' }}">지금 {{ detail.where }}</span>
+  </div>
+  <p class="text-sub mt-8">외주 공정에 쓸 때 외주 발주 화면에서 사급 출고해요. 받는 쪽이 수령 확인해야 있는 곳이 바뀌어요.</p>
+  {% if can(request, "outsource.edit") %}
+  <div class="row gap-8 mt-16">
+    {% if detail.open %}
+      {% set mv = detail.open %}
+      <form method="post" action="/assets/moves/{{ mv.id }}/receive" hx-confirm="{{ mv.to_partner.name if mv.to_partner else '사내' }} 수령을 확인할까요?">
+        <input type="hidden" name="back" value="{{ request.url.path }}">
+        <button class="btn btn-primary btn-s" type="submit">{{ "사내 반납 수령 확인" if mv.to_partner is none else mv.to_partner.name ~ " 수령 대리 확인" }}</button></form>
+      <form method="post" action="/assets/moves/{{ mv.id }}/cancel" hx-confirm="이 출고를 취소할까요?">
+        <input type="hidden" name="back" value="{{ request.url.path }}">
+        <button class="btn btn-secondary btn-s" type="submit">출고 취소</button></form>
+    {% elif obj.holder_partner_id is not none and obj.status != "disposed" %}
+      <form method="post" action="/assets/{{ obj.id }}/return" hx-confirm="{{ detail.where }}에서 사내로 반납 출고를 대리 입력할까요?">
+        <input type="hidden" name="back" value="{{ request.url.path }}">
+        <button class="btn btn-secondary btn-s" type="submit">반납 출고 대리 입력 ({{ detail.where }} → 사내)</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+  <table class="table mt-16">
+    <thead><tr><th>출고</th><th>보낸 곳 → 받는 곳</th><th>상태</th><th>수령</th><th>비고</th></tr></thead>
+    <tbody>
+    {% for mv in detail.moves %}
+      <tr><td>{{ mv.shipped_at | dt }}</td>
+        <td>{{ mv.from_partner.name if mv.from_partner else "사내" }} → {{ mv.to_partner.name if mv.to_partner else "사내" }}</td>
+        <td><span class="chip chip-{{ {'shipped': 'yellow', 'received': 'green', 'cancelled': 'grey'}[mv.status] }}">{{ {"shipped": "수령 대기", "received": "수령", "cancelled": "취소"}[mv.status] }}</span>{% if mv.is_proxy %} <span class="text-sub">대리</span>{% endif %}</td>
+        <td>{{ mv.received_at | dt if mv.received_at else "-" }}</td>
+        <td>{% if mv.outsource_order_id %}<a href="/outsource/orders/{{ mv.outsource_order_id }}">외주 발주</a>{% endif %}{{ mv.note or "" }}</td></tr>
+    {% else %}<tr><td colspan="5" class="text-sub">아직 없어요.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>

@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ tasks | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">생산 확정 때 생긴 박·형압판·수지판 준비 작업을 영업이 발주하고 입고해요. 디자인부 인원은 '박·수지판 발주 (추가 권한)' 역할을 받으면 함께 할 수 있어요. 금액은 박·수지판 단가(그 업체 → 공통 단가)로 미리 채워지고 고칠 수 있어요. 입고하면 그 공정의 착수 조건이 풀리고 박·수지판 대장에 등록돼요 (같은 합판 구성은 다음에 다시 발주하지 않아요). 목형은 목형실이 디자인 › 목형 발주에서 해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">생산 확정 때 생긴 박·형압판·수지판 준비 작업을 영업이 발주하고 입고해요. 디자인부 인원은 '박·수지판 발주 (추가 권한)' 역할을 받으면 함께 할 수 있어요. 금액은 박·수지판 단가(그 업체 → 공통 단가)로 미리 채워지고 고칠 수 있어요. 입고하면 그 공정의 착수 조건이 풀리고 박·수지판 대장에 등록돼요 (같은 합판 구성은 다음에 다시 발주하지 않아요). 판을 쓰는 공정(수지판 = 인쇄, 박·형압판 = 후가공)이 외주면 납품처가 그 외주처로 미리 골라져요. 판 업체가 바로 보내고, 외주처가 포털에서 수령 확인해요. 목형은 목형실이 디자인 › 목형 발주에서 해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="보기">
@@ -26,16 +26,20 @@
             </select>
             <input class="input input-s" name="cost" x-model="cost" @input="typed = true" inputmode="numeric" placeholder="금액(원)" aria-label="금액" style="width:8rem">
             <input class="input input-s" name="due_date" type="date" aria-label="입고 예정일">
+            <select class="input input-s" name="deliver_partner_id" aria-label="납품처">
+              <option value="">납품: 사내</option>
+              {% for p in partners %}<option value="{{ p.code }}"{% if delivers.get(t.id) == p.id %} selected{% endif %}>납품: {{ p.name }}{% if delivers.get(t.id) == p.id %} (외주 공정){% endif %}</option>{% endfor %}
+            </select>
           </form>
         </td>
         <td><span class="chip chip-orange">발주 전</span></td>
         <td><button class="btn btn-primary btn-s" type="submit" form="order-{{ t.id }}">발주</button></td>
         {% else %}
-        <td>{{ partner_names.get(t.partner_id, "—") }}</td>
+        <td>{{ partner_names.get(t.partner_id, "—") }}{% if t.deliver_partner_id %}<br><span class="text-sub">→ {{ partner_names.get(t.deliver_partner_id) }} 납품</span>{% endif %}</td>
         <td class="num">{{ (t.cost or 0) | num if t.partner_id else "—" }}</td>
         <td style="white-space:nowrap">{{ t.due_date or "" }}</td>
         <td style="white-space:nowrap">{% if t.status == "done" %}<span class="chip chip-green">입고</span>{% elif t.status == "working" %}<span class="chip chip-blue">발주함</span>{% elif t.status == "skipped" %}<span class="chip chip-grey">생략</span>{% else %}<span class="chip chip-orange">발주 전</span>{% endif %}</td>
-        <td>{% if t.status == "done" and t.asset_id %}<a class="btn btn-secondary btn-s" href="/masterdata/plate-assets/{{ t.asset_id }}">대장</a>{% elif t.status == "working" and can[t.task_code] %}<form method="post" action="/sales/tooling/{{ t.id }}/receive" hx-confirm="{{ t.code }} 입고를 처리할까요?"><button class="btn btn-primary btn-s" type="submit">입고</button></form>{% endif %}</td>
+        <td>{% if t.status == "done" and t.asset_id %}<a class="btn btn-secondary btn-s" href="/masterdata/plate-assets/{{ t.asset_id }}">대장</a>{% elif t.status == "working" and can[t.task_code] %}{% if t.deliver_partner_id %}<form method="post" action="/sales/tooling/{{ t.id }}/receive" hx-confirm="{{ partner_names.get(t.deliver_partner_id) }} 수령을 대리 입력할까요? (보통은 외주처가 포털에서 확인해요)"><button class="btn btn-secondary btn-s" type="submit">외주처 수령 대리</button></form>{% else %}<form method="post" action="/sales/tooling/{{ t.id }}/receive" hx-confirm="{{ t.code }} 입고를 처리할까요?"><button class="btn btn-primary btn-s" type="submit">입고</button></form>{% endif %}{% endif %}</td>
         {% endif %}
       </tr>{% endfor %}</tbody>
   </table>

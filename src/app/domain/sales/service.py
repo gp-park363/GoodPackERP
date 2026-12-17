@@ -2200,9 +2200,11 @@ def check_order(
             jp.prep.append(("PP03", "이 합판 구성의 목형이 없어요"))
         if any(_uses_foil(db, ln.item_id) for ln in valid) and not _has_asset(db, "MT", lay.id):
             jp.prep.append(("PP04", "박·형압 후가공이 있고 박판이 없어요"))
-        if any(ln.item.print_method == "flexo" for ln in valid) and not _has_asset(
-            db, "MP", lay.id
-        ):
+        # 수지판 조달 = 외주사 직접(원단 외주 인쇄)이면 회사가 발주하지 않는다 (12/17)
+        if any(
+            ln.item.print_method == "flexo" and ln.item.resin_plate_supply != "partner"
+            for ln in valid
+        ) and not _has_asset(db, "MP", lay.id):
             jp.prep.append(("PP05", "플렉소 인쇄이고 수지판이 없어요"))
         chk.jobs.append(jp)
     return chk

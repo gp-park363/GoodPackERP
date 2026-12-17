@@ -634,6 +634,15 @@ def _asset_fields(id_label: str, kinds: dict[str, str] | None) -> list[Field]:
         Field("code", id_label, in_list=True, auto=True, readonly_on_edit=True),
         Field("mgmt_no", "관리번호", in_list=True, help="사용 중인 것끼리 유일"),
         Field("location_id", "보관 위치", "ref", ref=LOCATION, in_list=True),
+        Field(
+            "holder_partner_id",
+            "지금 있는 곳",
+            "ref",
+            ref=OUTSOURCER,
+            in_list=True,
+            readonly_on_edit=True,
+            help="비우면 사내. 옮길 때는 외주 발주 화면의 사급 출고·반납으로 (수령 확인)",
+        ),
         Field("outsource_no", "외주관리번호", help="외주처가 붙인 번호 (선택)"),
         *kind,
         Field("name", "자산명", required=True, in_list=True),
@@ -661,6 +670,16 @@ def _asset_fields(id_label: str, kinds: dict[str, str] | None) -> list[Field]:
     ]
 
 
+def _asset_detail(db: Session, asset: Asset) -> dict[str, Any]:
+    from app.domain.mes import assets as consign  # 순환 참조 피하기
+
+    return {
+        "where": consign.where(db, asset),
+        "moves": consign.history(db, asset),
+        "open": consign.open_move(db, asset),
+    }
+
+
 _ASSET_DESC = (
     "회계상 자산으로 관리하지 않고 번호·위치·합판 구성 연결만 둬요. "
     "ID는 구분 + 일련 6 (바뀌지 않음). 관리번호는 보관 위치를 옮기면 바꿔요 "
@@ -678,6 +697,8 @@ ASSETS = MasterSpec(
     update=_asset_update,
     scope=lambda m: m.kind == "MD",
     fixed={"kind": "MD"},
+    detail_template="masters/_asset_moves.html",
+    detail_context=_asset_detail,
     fields=_asset_fields("목형 ID", None),
 )
 PLATE_ASSETS = MasterSpec(
@@ -693,6 +714,8 @@ PLATE_ASSETS = MasterSpec(
     create=_asset_create,
     update=_asset_update,
     scope=lambda m: m.kind.in_(tuple(rules.PLATE_ASSET_KIND)),
+    detail_template="masters/_asset_moves.html",
+    detail_context=_asset_detail,
     fields=_asset_fields("판 ID", rules.PLATE_ASSET_KIND),
 )
 

@@ -18,11 +18,15 @@ from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from app.core import files, setting
 from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata.models import Asset
 from app.domain.material.models import StockLot
+from app.domain.mes import assets as consign
 from app.domain.mes import permissions as perm
 from app.domain.mes import rules
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, PieceLot
+from app.domain.production import planning, tooling
+from app.domain.production.models import PrepTask
 from app.domain.shipping import service as shipping
 from app.domain.shipping.models import Shipment
 from app.web.portal.templating import templates
@@ -162,8 +166,25 @@ def os_detail(
             "can_reply": auth.can(perm.PORTAL_OS_REPLY),
             "can_result": auth.can(perm.PORTAL_OS_RESULT),
             "can_ship": auth.can(perm.PORTAL_OS_SHIP),
+            # 금형·판 (12/17): 이 공정에 쓰는 것 + 이 Job 것 중 귀사에 있는 것 (반납)
+            "assets": _portal_assets(db, os, job, partner.partner_id),
+            "prep_unmet": planning.prep_unmet(job, wo),
+            "resin_partner": wo.process_code == planning.PRINT and consign.resin_by_partner(job),
         },
     )
+
+
+def _portal_assets(db: DB, os: Any, job: Any, partner_id: int) -> list[tuple[Any, Any]]:
+    rows = consign.os_assets(db, os)
+    seen = {a.id for a, _ in rows}
+    rows += [
+        (a, consign.open_move(db, a)) for a in consign.held(db, partner_id, job) if a.id not in seen
+    ]
+    # 다른 외주처로 가는 이동은 보이지 않게 (보낸 곳·받는 곳이 귀사인 것만)
+    return [
+        (a, mv if mv and partner_id in (mv.to_partner_id, mv.from_partner_id) else None)
+        for a, mv in rows
+    ]
 
 
 @router.get("/{os_id}/files/{file_id}")
@@ -206,6 +227,58 @@ def os_reply(
         reason=(data.get("reason") or "").strip() or None,
     )
     return _back(os_id, "replied")
+
+
+@router.post("/assets/moves/{move_id}/receive")
+def asset_receive(
+    move_id: int,
+    db: DB,
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """금형·판 수령 확인 (12/17): 받으면 귀사에 있는 것으로 바뀐다."""
+    _need(auth, perm.PORTAL_OS_RESULT)
+    mv = consign.get_move(db, move_id)
+    if mv.to_partner_id != partner.partner_id:
+        raise NotFoundError("출고를 찾을 수 없어요.")
+    consign.receive(db, mv, _actor(partner))
+    if mv.outsource_order_id:
+        return _back(mv.outsource_order_id, "asset_received")
+    return RedirectResponse("/?msg=asset_received", status_code=303)
+
+
+@router.post("/plates/{task_id}/receive")
+def plate_receive(
+    task_id: int,
+    db: DB,
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """판 업체가 바로 보낸 박·수지판 수령 확인 (12/17): 입고 처리, 귀사에 있는 판으로 등록."""
+    _need(auth, perm.PORTAL_OS_RESULT)
+    task = db.get(PrepTask, task_id)
+    if task is None or task.deliver_partner_id != partner.partner_id:
+        raise NotFoundError("입고할 판을 찾을 수 없어요.")
+    tooling.receive(db, task, partner_id=partner.partner_id)
+    return RedirectResponse("/?msg=asset_received", status_code=303)
+
+
+@router.post("/{os_id}/assets/{asset_id}/return")
+def asset_return(
+    os_id: int,
+    asset_id: int,
+    db: DB,
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """금형·판 반납 (귀사 → 좋은상자). 좋은상자가 받으면 수령 확인한다."""
+    _need(auth, perm.PORTAL_OS_SHIP)
+    os = mes.get_os(db, os_id, partner_id=partner.partner_id)
+    asset = db.get(Asset, asset_id)
+    if asset is None or asset.holder_partner_id != partner.partner_id:
+        raise NotFoundError("금형·판을 찾을 수 없어요.")
+    consign.ship(db, asset, _actor(partner), to_partner_id=None, os=None)
+    return _back(os.id, "asset_return_sent")
 
 
 @router.post("/{os_id}/receive/{move_id}")

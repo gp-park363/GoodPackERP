@@ -19,8 +19,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import audit, clock, numbering
-from app.core.errors import BusinessError
+from app.core import audit, clock, notify, numbering
+from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Asset, Layout, Partner, ToolingRate
@@ -132,8 +132,10 @@ def order(
     cost: Decimal | None,
     due_date: date | None = None,
     note: str | None = None,
+    deliver_partner_id: int | None = None,
 ) -> PrepTask:
-    """박·형압판·수지판 발주 (영업). 열린 준비 작업만, 업체·금액은 꼭."""
+    """박·형압판·수지판 발주 (영업). 열린 준비 작업만, 업체·금액은 꼭.
+    납품처(deliver_partner_id)가 있으면 판 업체가 그 외주처로 바로 보낸다 (12/17)."""
     from app.domain.production import service as prod  # 순환 참조 피하기
 
     if task.task_code not in SALES_TASKS:
@@ -144,27 +146,88 @@ def order(
     job = task_job(db, task)
     if task.task_code == prod.RESIN:
         prod.check_resin_duplicate(db, task, job)
+    dest = db.get(Partner, deliver_partner_id) if deliver_partner_id else None
     task.partner_id, task.cost, task.due_date = partner.id, cost, due_date
+    task.deliver_partner_id = dest.id if dest else None
     task.ordered_at, task.status = clock.now(), "working"
     task.note = note or task.note
     if job is not None:
         material.refresh_job_dates(db, job)
+    if dest is not None:
+        label = md_rules.PLATE_ASSET_KIND[ASSET_OF_TASK[task.task_code]]
+        notify.notify(
+            db,
+            "move.incoming",
+            f"{label} 입고 예정 {task.code}",
+            body=f"{partner.name}에서 바로 보내요"
+            + (f" ({due_date:%m/%d} 예정)" if due_date else "")
+            + ". 받으면 수령 확인해 주세요.",
+            link="/",
+            entity="prep_task",
+            entity_id=task.id,
+            partner_ids=[dest.id],
+        )
     audit.record(
-        db, "order", "prep_task", task.id, summary=f"{task.code} {partner.name} {cost:,.0f}원"
+        db,
+        "order",
+        "prep_task",
+        task.id,
+        summary=f"{task.code} {partner.name} {cost:,.0f}원"
+        + (f" → 납품 {dest.name}" if dest else ""),
     )
     return task
+
+
+def default_deliver(db: Session, task: PrepTask) -> int | None:
+    """납품처 기본값: 그 판을 쓰는 공정(수지판 = 인쇄, 박·형압판 = 후가공)이 외주면 그 외주처."""
+    from app.domain.production import planning  # 순환 참조 피하기
+
+    job = task_job(db, task)
+    if job is None:
+        return None
+    wo = next(
+        (
+            w
+            for w in job.work_orders
+            if planning.PREP_OF_PROCESS.get(w.process_code) == task.task_code
+            and w.status != "cancelled"
+        ),
+        None,
+    )
+    return wo.partner_id if wo is not None and wo.is_outsourced else None
+
+
+def deliveries(db: Session, partner_id: int) -> list[PrepTask]:
+    """외주처가 수령 확인할 박·수지판 (판 업체가 그 외주처로 바로 보낸 발주)."""
+    return list(
+        db.scalars(
+            select(PrepTask)
+            .where(
+                PrepTask.task_code.in_(SALES_TASKS),
+                PrepTask.deliver_partner_id == partner_id,
+                PrepTask.status == "working",
+            )
+            .order_by(PrepTask.due_date.nulls_last(), PrepTask.code)
+        )
+    )
 
 
 # 준비 작업 → 박·수지판 대장 구분 (12/17): 입고하면 그 합판 구성의 판으로 등록한다
 ASSET_OF_TASK = {"PP04": "MT", "PP05": "MP"}
 
 
-def receive(db: Session, task: PrepTask, note: str | None = None) -> PrepTask:
+def receive(
+    db: Session, task: PrepTask, note: str | None = None, *, partner_id: int | None = None
+) -> PrepTask:
     """금형 입고 → 준비 작업 완료 (그 공정 착수 조건이 풀린다), 박·수지판 대장에 등록.
     등록된 판은 같은 합판 구성의 다음 생산 확정 때 다시 준비 작업을 만들지 않는다.
-    관리번호·보관 위치는 박·수지판 대장에서 넣는다."""
+    관리번호·보관 위치는 박·수지판 대장에서 넣는다.
+    납품처가 외주처면 그 외주처가 포털에서 수령 확인하고(partner_id), 판은 그 외주처에 있다.
+    영업이 사내에서 누르면 대리 입력."""
     if task.task_code not in SALES_TASKS:
         raise BusinessError("영업이 발주하는 금형(박·형압판·수지판)이 아니에요.")
+    if partner_id is not None and partner_id != task.deliver_partner_id:
+        raise NotFoundError("입고할 판을 찾을 수 없어요.")
     if task.status != "working":
         raise BusinessError("발주한 금형만 입고할 수 있어요.")
     task.status, task.done_at = "done", clock.now()
@@ -184,12 +247,16 @@ def receive(db: Session, task: PrepTask, note: str | None = None) -> PrepTask:
             maker_partner_id=task.partner_id,
             made_on=clock.today(),
             cost=task.cost,
+            holder_partner_id=task.deliver_partner_id,  # 외주처 납품이면 그 외주처에 있다
             status="active",
         )
         db.add(asset)
         db.flush()
         task.asset_id = asset.id
         summary += f" → 자산 {asset.code}"
+    if task.deliver_partner_id is not None:
+        dest = db.get(Partner, task.deliver_partner_id)
+        summary += f" ({dest.name if dest else '외주처'} 수령" + (")" if partner_id else ", 대리)")
     if job is not None:
         material.refresh_job_dates(db, job)
     audit.record(db, "done", "prep_task", task.id, summary=summary)

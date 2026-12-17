@@ -3,6 +3,7 @@
 from app.web.erp.routers import (
     activity,
     admin,
+    asset_moves,
     change_costs,
     codes,
     costing,
@@ -53,6 +54,7 @@ app.include_router(release.router)
 app.include_router(reviews.router)
 app.include_router(change_costs.router)
 app.include_router(tooling.router)  # 영업 › 박·수지판 발주 (12/17)
+app.include_router(asset_moves.router)  # 금형·판 사급 출고·반납 (12/17)
 app.include_router(jobs.router)
 app.include_router(equipment.router)
 app.include_router(planning.router)

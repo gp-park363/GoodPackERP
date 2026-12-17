@@ -1,8 +1,28 @@
 {% extends "layout.html" %}
 {% block content %}
 {% set has_po = t and (t.to_reply or t.to_ship) %}
-{% set has_os = o and (o.to_reply or o.to_receive or o.to_work or o.to_ship or o.to_receive_material) %}
+{% set has_os = o and (o.to_reply or o.to_receive or o.to_work or o.to_ship or o.to_receive_material or asset_in or plate_in) %}
 {% if has_os %}
+  {% if asset_in or plate_in %}
+  <section class="card">
+    <h2 class="card-title">수령 확인할 금형·판 {{ (asset_in | length) + (plate_in | length) }}건</h2>
+    <p class="text-sub mt-8">좋은상자가 보낸 목형·박판·수지판이에요. 받으면 수령 확인해 주세요. 작업이 끝나면 외주 화면에서 반납해요.</p>
+    <ul class="list">
+    {% for mv in asset_in %}
+      <li class="list-row"><div><p class="list-title">{{ mv.asset.name }} <span class="text-code">{{ mv.asset.code }}</span></p>
+        <p class="text-sub">{{ mv.from_partner.name if mv.from_partner else "좋은상자" }}에서 출고 {{ mv.shipped_at | dt }}</p>
+        <form class="mt-8" method="post" action="/os/assets/moves/{{ mv.id }}/receive"><button class="btn btn-primary btn-s" type="submit">수령 확인</button></form></div>
+        <span class="chip chip-yellow">금형·판</span></li>
+    {% endfor %}
+    {% for t in plate_in %}
+      <li class="list-row"><div><p class="list-title">{{ plate_names[t.task_code] }} <span class="text-code">{{ t.code }}</span></p>
+        <p class="text-sub">{{ t.partner.name if t.partner else "판 업체" }}에서 바로 보내요{% if t.due_date %} · 입고 예정 {{ t.due_date }}{% endif %}</p>
+        <form class="mt-8" method="post" action="/os/plates/{{ t.id }}/receive"><button class="btn btn-primary btn-s" type="submit">수령 확인</button></form></div>
+        <span class="chip chip-yellow">판 직납</span></li>
+    {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
   {% if o.to_receive_material %}
   <section class="card">
     <h2 class="card-title">수령 확인할 직납 자재 {{ o.to_receive_material | length }}건</h2>

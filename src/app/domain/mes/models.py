@@ -15,7 +15,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
-from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Item, Partner
+from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Asset, Item, Partner
 
 PIECE_STATUSES = ("wip", "stocked", "done")
 
@@ -141,6 +141,36 @@ class LotMove(IdMixin, AuditMixin, Base):
     is_proxy: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str | None] = mapped_column(Text)
 
+    from_partner: Mapped[Partner | None] = relationship(
+        foreign_keys=[from_partner_id], lazy="joined"
+    )
+    to_partner: Mapped[Partner | None] = relationship(foreign_keys=[to_partner_id], lazy="joined")
+
+
+ASSET_MOVE_STATUSES = ("shipped", "received", "cancelled")
+
+
+class AssetMove(IdMixin, AuditMixin, Base):
+    """금형·판 사급 출고·반납 (12/17, 설계서 16장 사급 대상 '자산'). 받는 쪽이 수령 확인해야
+    자산의 지금 있는 곳(holder_partner_id)이 바뀐다. from/to partner가 비면 사내."""
+
+    __tablename__ = "asset_move"
+    __table_args__ = (CheckConstraint(f"status IN {ASSET_MOVE_STATUSES}", name="status"),)
+
+    asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id"), index=True)
+    outsource_order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("outsource_order.id"), index=True
+    )
+    from_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    to_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"), index=True)
+    shipped_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(Text, default="shipped")
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    is_proxy: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    asset: Mapped[Asset] = relationship(lazy="joined")
     from_partner: Mapped[Partner | None] = relationship(
         foreign_keys=[from_partner_id], lazy="joined"
     )

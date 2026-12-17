@@ -19,6 +19,7 @@ from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata.models import Equipment
 from app.domain.material import rules as mat_rules
+from app.domain.mes import assets as consign
 from app.domain.mes import permissions as perm
 from app.domain.mes import rules
 from app.domain.mes import service as mes
@@ -434,6 +435,11 @@ def os_detail(
             "piece": piece,
             "stage": mes.os_stage(db, os),
             "holder_id": mes.holder(db, wo),
+            # 금형·판 사급 (12/17): 이 공정에 쓰는 목형·박·수지판, 준비 상태, 수지판 외주사 조달
+            "assets": consign.os_assets(db, os),
+            "asset_where": {a.id: consign.where(db, a) for a, _ in consign.os_assets(db, os)},
+            "prep_unmet": planning.prep_unmet(job, wo),
+            "resin_partner": wo.process_code == planning.PRINT and consign.resin_by_partner(job),
             "move": mes.open_move(db, job, piece),
             "result": mes.result_of(db, wo),
             "default_input": mes.input_qty(db, wo),

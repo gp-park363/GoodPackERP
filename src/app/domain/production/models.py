@@ -150,6 +150,8 @@ class PrepTask(IdMixin, AuditMixin, Base):
     cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
     ordered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     asset_id: Mapped[int | None] = mapped_column(ForeignKey("asset.id"))
+    # 박·수지판 납품처 (12/17): 그 판을 쓰는 공정이 외주면 그 외주처로 바로. 비면 사내 입고
+    deliver_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"), index=True)
     # 수주 무산 시 비용 처리: 고객 청구 / 회사 부담 / 자산 보유 / 폐기 (3.11)
     cost_option: Mapped[str | None] = mapped_column(Text)
     cost_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -168,7 +170,9 @@ class PrepTask(IdMixin, AuditMixin, Base):
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
 
-    partner: Mapped[Partner | None] = relationship(lazy="joined")  # 목형·금형 업체
+    partner: Mapped[Partner | None] = relationship(
+        foreign_keys=[partner_id], lazy="joined"
+    )  # 목형·금형 업체
 
 
 WO_STATUSES = ("waiting", "working", "done", "remake", "cancelled")

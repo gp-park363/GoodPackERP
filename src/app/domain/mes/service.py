@@ -330,6 +330,10 @@ def _check_flow(db: Session, wo: WorkOrder, actor: Actor) -> None:
             )
         if where != wo.partner_id and wo.process_code != planning.PLATE:
             raise BusinessError("외주처가 아직 수령 확인을 하지 않았어요.")
+        # 외주 공정도 쓸 금형·판이 준비돼야 실적을 넣는다 (12/17)
+        unmet = planning.prep_unmet(job_of(db, wo), wo)
+        if unmet:
+            raise BusinessError("착수 조건이 안 됐어요: " + ", ".join(unmet))
     else:
         if actor.partner_id is not None:
             raise NotFoundError("작업지시를 찾을 수 없어요.")
@@ -491,6 +495,24 @@ def input_items(db: Session, wo: WorkOrder) -> list[Item]:
 ASSET_OF_PROCESS = {"OP01": ("MP", "수지판"), "OP03": ("MT", "박·형압판"), "OP05": ("MD", "목형")}
 
 
+def assets_for(db: Session, job: Job, wo: WorkOrder) -> list[Asset]:
+    """그 공정에서 쓰는 금형·판 (합판 구성·품목에 붙은 것). 박·형압판은 세부 공정도 맞아야."""
+    hit = ASSET_OF_PROCESS.get(wo.process_code)
+    if hit is None:
+        return []
+    item_ids = [ji.item_id for ji in job.items]
+    stmt = select(Asset).where(
+        Asset.kind == hit[0],
+        Asset.status != "disposed",
+        (Asset.layout_id == job.layout_id) | (Asset.item_id.in_(item_ids)),
+    )
+    if hit[0] == "MT" and wo.process_detail_id is not None:
+        stmt = stmt.where(
+            Asset.process_detail_id.is_(None) | (Asset.process_detail_id == wo.process_detail_id)
+        )
+    return list(db.scalars(stmt.order_by(Asset.code)))
+
+
 def _count_assets(
     db: Session, job: Job, wo: WorkOrder, res: WorkResult, warnings: list[str]
 ) -> None:
@@ -498,18 +520,8 @@ def _count_assets(
     hit = ASSET_OF_PROCESS.get(wo.process_code)
     if hit is None or not res.input_qty:
         return
-    kind, label = hit
-    item_ids = [ji.item_id for ji in job.items]
-    stmt = select(Asset).where(
-        Asset.kind == kind,
-        Asset.status != "disposed",
-        (Asset.layout_id == job.layout_id) | (Asset.item_id.in_(item_ids)),
-    )
-    if kind == "MT" and wo.process_detail_id is not None:
-        stmt = stmt.where(
-            Asset.process_detail_id.is_(None) | (Asset.process_detail_id == wo.process_detail_id)
-        )
-    for a in db.scalars(stmt):
+    label = hit[1]
+    for a in assets_for(db, job, wo):
         a.use_count = (a.use_count or 0) + int(res.input_qty)
         if a.life_count and a.use_count >= a.life_count:
             warnings.append(f"{label} {a.code} 사용 한도 도달 ({a.use_count:,}/{a.life_count:,})")

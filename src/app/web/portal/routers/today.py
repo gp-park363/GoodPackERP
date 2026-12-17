@@ -10,8 +10,10 @@ from app.domain.material import permissions as perm
 from app.domain.material import rules
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine
+from app.domain.mes import assets as consign
 from app.domain.mes import permissions as mes_perm
 from app.domain.mes import service as mes
+from app.domain.production import tooling
 from app.web.portal.templating import templates
 from app.web.shared.auth import PartnerContext, current_auth, partner_context
 from app.web.shared.deps import DB, form_dict
@@ -37,6 +39,9 @@ def today(
     if o:
         for mv in o.to_receive:
             os_of_move[mv.id] = mv.outsource_order_id
+    # 금형·판 (12/17): 사급 출고된 목형·판, 판 업체가 바로 보낸 박·수지판
+    asset_in = consign.incoming(db, partner.partner_id) if o is not None else []
+    plate_in = tooling.deliveries(db, partner.partner_id) if o is not None else []
     direct = {}  # 직납 자재: 납품 일정 → (발주 라인, 발주서)
     for d in o.to_receive_material if o else []:
         ln = db.get(PurchaseOrderLine, d.line_id)
@@ -51,6 +56,9 @@ def today(
             "t": t,
             "o": o,
             "os_of_move": os_of_move,
+            "asset_in": asset_in,
+            "plate_in": plate_in,
+            "plate_names": {"PP04": "박·형압판", "PP05": "수지판"},
             "direct": direct,
             "wo_of": lambda os: mes.os_wo(db, os),
             "rules": rules,
