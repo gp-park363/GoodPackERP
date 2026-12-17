@@ -149,7 +149,7 @@ def test_rate_screens_split_by_department(
     assert seed_sales_demo(db)
     inhouse = ok(client, "/masterdata/process-rates")
     outsource = ok(client, "/masterdata/outsource-rates")
-    assert "사내 공정 단가" in inhouse and "외주 단가" in outsource
+    assert "사내 공정 단가" in inhouse and "외주 공정 단가" in outsource
     ext = db.scalar(select(ProcessRate).where(ProcessRate.partner_id.is_not(None)))
     own = db.scalar(select(ProcessRate).where(ProcessRate.partner_id.is_(None)))
     assert ext is not None and own is not None

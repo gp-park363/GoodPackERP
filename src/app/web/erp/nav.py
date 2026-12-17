@@ -64,7 +64,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("협력사", "/masterdata/partners"),
                     NavItem("공정", "/masterdata/processes"),
                     NavItem("공정 소모 자재", "/masterdata/process-materials"),
-                    # 설비(생산관리)·목형 대장(디자인 › 목형)도 기준정보에서 (12/17). 같은 화면
+                    # 설비 대장(자재구매)·목형 대장(디자인 › 목형)도 기준정보에서 (12/17). 같은 화면
                     NavItem("설비 대장", "/masterdata/equipment"),
                     NavItem("목형 대장", "/masterdata/assets"),
                     # 단가 (12/17): 사내 공정 = 생산관리, 외주·박·수지판 = 영업, 목형 = 목형실
@@ -94,7 +94,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("생산 확정", "/sales/release"),
                     # 박·형압판·수지판 발주와 단가, 외주처 단가는 영업 (12/17)
                     NavItem("박·수지판 발주", "/sales/tooling", perm="production.plate.resin"),
-                    NavItem("외주 단가", "/masterdata/outsource-rates", perm="data.price"),
+                    NavItem("외주 공정 단가", "/masterdata/outsource-rates", perm="data.price"),
                     NavItem("박·수지판 단가", "/masterdata/plate-tool-rates", perm="data.price"),
                     NavItem("변경 비용", "/sales/change-costs"),
                 ),
@@ -136,7 +136,6 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("작업계획", "/production/plan", perm="production.job.view"),
                     NavItem("작업지시", "/production/work-orders", perm="production.job.view"),
                     NavItem("외주 발주", "/outsource/orders", perm="outsource.view"),
-                    NavItem("설비", "/masterdata/equipment", perm=MASTER),
                     NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
                 ),
             ),
@@ -198,6 +197,8 @@ NAV: tuple[NavSection, ...] = (
                     ),
                     NavItem("발주", "/purchase/orders", perm="purchase.view", part="전체"),
                     NavItem("입고", "/purchase/receiving", perm="purchase.view", part="전체"),
+                    # 설비 대장은 자재구매 업무 (12/17, 생산관리에서 옮김). 기준정보에도 같은 화면
+                    NavItem("설비 대장", "/masterdata/equipment", perm=MASTER, part="설비"),
                 ),
             ),
             # 재무 (12/16): 원가 조회 = Job 원가·손익, 매입 정산·월 마감은 따로 조회

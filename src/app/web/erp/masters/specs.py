@@ -441,7 +441,7 @@ PROCESS_RATES = MasterSpec(
 
 OUTSOURCE_RATES = MasterSpec(
     key="outsource-rates",
-    title="외주 단가",
+    title="외주 공정 단가",
     model=ProcessRate,
     edit_perm=perm.RATE_OUTSOURCE,
     view_perm="data.price",
@@ -679,12 +679,12 @@ def _equipment_detail(db: Session, eq: Equipment) -> dict[str, Any]:
 
 EQUIPMENTS = MasterSpec(
     key="equipment",
-    title="설비",
+    title="설비 대장",
     model=Equipment,
     edit_perm=perm.EQUIPMENT_EDIT,
     description="인쇄기 등 설비 대장: 규격·판 규격·속도, 설치 위치·담당자, 정기 점검 주기. "
     "가동 상태는 태그로 표시만 해요. 점검·수리·고장 이력을 넣으면 상태와 다음 점검일이 "
-    "바뀌어요. 수정은 관리부·생산관리.",
+    "바뀌어요. 자재구매 업무 (12/17): 수정은 관리부·구매/외주, 이력은 현장·생산관리도.",
     search=("code", "name", "model", "maker", "serial_no"),
     detail_template="masters/_equipment_logs.html",
     detail_context=_equipment_detail,

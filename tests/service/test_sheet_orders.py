@@ -24,7 +24,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
     assert labels == [
         "견적", "견적품", "수주", "원지·원단 발주", "생산 확정",
-        "박·수지판 발주", "외주 단가", "박·수지판 단가", "변경 비용",
+        "박·수지판 발주", "외주 공정 단가", "박·수지판 단가", "변경 비용",
     ]  # fmt: skip
     # 영업에서 고른 단가 화면은 영업 메뉴 안에서 (기준정보에도 같은 화면이 있다, 12/17)
     both = login_as(("sales", "masterdata_admin"), make_user)
