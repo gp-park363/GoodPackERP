@@ -91,7 +91,7 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
     "asset": NumberFormat("{kind:2}{seq:06d}", "{kind}", label="금형·판", decision="12/11 확정"),
     # 설비 ID (12/17): 목형과 같은 기준, 설비 구분 + 일련 6
     "equipment": NumberFormat(
-        "{kind:2}{seq:06d}", "{kind}", label="설비", decision="12/17 (목형 기준)"
+        "{kind:2}{seq:06d}", "{kind}", label="설비", decision="12/17 확정"
     ),
     "layout": NumberFormat(
         "L{customer}{seq:04d}{ver:02d}", "L{customer}", label="합판 구성", decision="12/11 확정"
