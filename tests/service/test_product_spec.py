@@ -292,7 +292,8 @@ def test_component_and_routing_screens(client: TestClient, db: Session) -> None:
     assert "사양 기준으로 다시 만들기" in routing and "OP02·MATTE" in routing
     r = client.post(f"{url}/routing/generate", data={"replace": "true"}, headers=hx)
     assert r.status_code == 200 and "HX-Trigger" in r.headers
-    assert "원지·원단" in ok(client, f"{url}?tab=basic")
+    basic = ok(client, f"{url}?tab=basic")  # 완제품 입력 묶음 (12/14): 원지·원단은 품목으로 고른다
+    assert 'name="paper_item_id"' in basic and 'name="board_item_id"' in basic
     rates = ok(client, "/masterdata/process-rates")
     assert "원료비 단가" in rates
 

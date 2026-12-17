@@ -61,21 +61,49 @@ NAV: tuple[NavSection, ...] = (
                 "database",
                 perm=MASTER,
                 items=(
+                    # 묶음 (12/17): 거래처·공정·금형·자재 단가 관리. 묶음 없는 메뉴는 단독 탭
+                    # 단가: 사내 공정 = 생산관리, 외주·박·수지판 = 영업, 목형 = 목형실
+                    # 설비 대장(자재구매)·목형 대장(디자인 › 목형)도 여기에. 같은 화면
                     NavItem("품목", "/masterdata/items"),
-                    NavItem("고객", "/masterdata/customers"),
-                    NavItem("협력사", "/masterdata/partners"),
-                    NavItem("공정", "/masterdata/processes"),
-                    NavItem("공정 소모 자재", "/masterdata/process-materials"),
-                    # 설비 대장(자재구매)·목형 대장(디자인 › 목형)도 기준정보에서 (12/17). 같은 화면
+                    NavItem("고객", "/masterdata/customers", part="거래처 관리"),
+                    NavItem("협력사", "/masterdata/partners", part="거래처 관리"),
+                    NavItem("공정", "/masterdata/processes", part="공정 관리"),
+                    NavItem("공정 소모 자재", "/masterdata/process-materials", part="공정 관리"),
+                    NavItem(
+                        "사내 공정 단가",
+                        "/masterdata/process-rates",
+                        perm="data.price",
+                        part="공정 관리",
+                    ),
+                    NavItem(
+                        "외주 공정 단가",
+                        "/masterdata/outsource-rates",
+                        perm="data.price",
+                        part="공정 관리",
+                    ),
                     NavItem("설비 대장", "/masterdata/equipment"),
-                    NavItem("목형 대장", "/masterdata/assets"),
-                    # 단가 (12/17): 사내 공정 = 생산관리, 외주·박·수지판 = 영업, 목형 = 목형실
-                    NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
-                    NavItem("외주 공정 단가", "/masterdata/outsource-rates", perm="data.price"),
-                    NavItem("원지·원단 표준 단가", "/masterdata/sheet-prices", perm="data.price"),
-                    NavItem("자재 단가", "/masterdata/material-prices", perm="data.price"),
-                    NavItem("목형 단가", "/masterdata/die-rates", perm="data.price"),
-                    NavItem("박·수지판 단가", "/masterdata/plate-tool-rates", perm="data.price"),
+                    NavItem("목형 대장", "/masterdata/assets", part="금형 관리"),
+                    NavItem(
+                        "목형 단가", "/masterdata/die-rates", perm="data.price", part="금형 관리"
+                    ),
+                    NavItem(
+                        "박·수지판 단가",
+                        "/masterdata/plate-tool-rates",
+                        perm="data.price",
+                        part="금형 관리",
+                    ),
+                    NavItem(
+                        "원지·원단 표준 단가",
+                        "/masterdata/sheet-prices",
+                        perm="data.price",
+                        part="자재 단가 관리",
+                    ),
+                    NavItem(
+                        "자재 구매 단가",
+                        "/masterdata/material-prices",
+                        perm="data.price",
+                        part="자재 단가 관리",
+                    ),
                     NavItem("창고", "/masterdata/warehouses"),
                     # 창고 위치는 기준정보 전체에서 확인
                     # NavItem("창고 위치", "/masterdata/locations"),

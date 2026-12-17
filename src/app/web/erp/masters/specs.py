@@ -550,7 +550,7 @@ PROCESS_MATERIALS = MasterSpec(
 
 MATERIAL_PRICES = MasterSpec(
     key="material-prices",
-    title="자재 단가",
+    title="자재 구매 단가",
     model=MaterialPrice,
     edit_perm=perm.PRICE_EDIT,
     view_perm="data.price",

@@ -120,11 +120,16 @@
       <div class="v2-tabrow">
       {% set parts = menu.tabs | map(attribute="part") | select | unique | list %}
       {% if parts %}
-      {# 3단 (기준정보 › 품목 › 분류처럼): 대메뉴 › 묶음 탭 › 하위 메뉴 (디자인 › 디자인·목형·출력 › …) #}
+      {# 3단 (기준정보 › 품목 › 분류처럼): 대메뉴 › 묶음 탭 › 하위 메뉴 (디자인 › 디자인·목형·출력 › …)
+         묶음 없는 메뉴는 순서대로 단독 탭 (12/17 기준정보: 품목 · 거래처 관리 · 공정 관리 · 설비 대장 …) #}
       {% set cur_part = tab.part if tab else none %}
       <nav class="tabs v2-tabs" aria-label="{{ menu.label }} 묶음">
-        {% for p in parts %}{% set first = menu.tabs | selectattr("part", "equalto", p) | first %}
-        <a class="tab{% if cur_part == p %} is-active{% endif %}" href="{{ first.href }}"{% if cur_part == p %} aria-current="true"{% endif %}>{{ p }}</a>
+        {% for t in menu.tabs %}
+        {% if not t.part %}
+        <a class="tab{% if tab == t %} is-active{% endif %}" href="{{ t.href }}"{% if tab == t %} aria-current="page"{% endif %}>{{ t.label }}</a>
+        {% elif loop.first or loop.previtem.part != t.part %}
+        <a class="tab{% if cur_part == t.part %} is-active{% endif %}" href="{{ t.href }}"{% if cur_part == t.part %} aria-current="true"{% endif %}>{{ t.part }}</a>
+        {% endif %}
         {% endfor %}
       </nav>
       {% else %}

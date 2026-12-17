@@ -54,9 +54,21 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     hub = ok(v2, "/design")
     for t in ("디자인실 업무", "목형실 업무", "출력실 업무", 'href="/design/dies"'):
         assert t in hub
-    # 묶음이 없는 대메뉴는 그대로 2단
+    # 기준정보 (12/17): 묶음과 단독 메뉴가 섞인다. 단독 메뉴는 하위 메뉴 없이 탭
     md = ok(v2, "/masterdata/customers")
-    assert "v2-subtabs" not in md and 'class="tab" href="/masterdata/items"' in md
+    tabs = md.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
+    labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
+    assert labels[:7] == [
+        "품목", "거래처 관리", "공정 관리", "설비 대장", "금형 관리", "자재 단가 관리", "창고",
+    ]  # fmt: skip
+    active = 'class="tab is-active" href="/masterdata/customers" aria-current="true">거래처 관리'
+    assert active in md
+    sub = md.split('aria-label="거래처 관리 하위 메뉴"')[1].split("</nav>")[0]
+    assert ">고객</a>" in sub and ">협력사</a>" in sub
+    prices = ok(v2, "/masterdata/material-prices")
+    assert ">자재 구매 단가</a>" in prices and 'aria-label="자재 단가 관리 하위 메뉴"' in prices
+    items = ok(v2, "/masterdata/items")
+    assert "v2-subtabs" not in items  # 단독 메뉴
     assert 'class="tab" href="/masterdata/layouts"' not in md  # 기준정보에서 빠졌다
 
 
