@@ -20,6 +20,8 @@ class NavItem:
     perm: Perm = None
     exact: bool = False
     part: str | None = None  # 하위 메뉴 묶음 (예: 디자인 메뉴의 디자인·목형·출력)
+    # 탭에는 안 보이지만 그 대메뉴 화면으로 남는다 (12/17): 링크·지표로 열어도 대메뉴 유지
+    hidden: bool = False
 
 
 @dataclass(frozen=True)
@@ -195,8 +197,13 @@ NAV: tuple[NavSection, ...] = (
                         perm=("purchase.view", SUB),
                         part="부자재·부속품",
                     ),
-                    NavItem("발주", "/purchase/orders", perm="purchase.view", part="전체"),
-                    NavItem("입고", "/purchase/receiving", perm="purchase.view", part="전체"),
+                    # 12/17 전체 메뉴 숨김: 탭에는 없고, 지표·알림·발주서 링크로 열면 자재구매 안에서
+                    NavItem(
+                        "발주", "/purchase/orders", perm="purchase.view", part="전체", hidden=True
+                    ),
+                    NavItem(
+                        "입고", "/purchase/receiving", perm="purchase.view", part="전체", hidden=True
+                    ),
                     # 설비 (12/17, 생산관리에서 옮김): 관리는 관리부 역할. 설비 대장은 기준정보에도
                     NavItem("설비 대장", "/masterdata/equipment", perm=MASTER, part="설비"),
                     NavItem("수리 내역", "/equipment/logs", perm=MASTER, part="설비"),

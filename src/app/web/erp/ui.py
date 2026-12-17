@@ -65,6 +65,7 @@ class Menu:
     href: str  # 대메뉴를 누르면 가는 곳 (첫 탭)
     tabs: tuple[nav.NavItem, ...] = ()
     actions: tuple[nav.NavItem, ...] = ()  # 탭 대신 제목 줄 오른쪽 버튼으로 보일 메뉴
+    hidden: tuple[nav.NavItem, ...] = ()  # 탭에 안 보이는 메뉴 (NavItem.hidden, 12/17)
 
 
 # 하위 메뉴가 많은 묶음 나누기: 원래 묶음 이름 → (새 이름, 아이콘, 넣을 메뉴 주소들).
@@ -81,10 +82,11 @@ def _menus_of(g: nav.NavGroup) -> list[Menu]:
     out = []
     for label, icon, hrefs in parts:
         items = [i for i in g.items if i.href in hrefs]
-        tabs = tuple(i for i in items if i.href not in AS_ACTION)
-        actions = tuple(i for i in items if i.href in AS_ACTION)
+        hidden = tuple(i for i in items if i.hidden)
+        tabs = tuple(i for i in items if i.href not in AS_ACTION and not i.hidden)
+        actions = tuple(i for i in items if i.href in AS_ACTION and not i.hidden)
         if tabs or actions:
-            out.append(Menu(label, icon, (tabs or actions)[0].href, tabs, actions))
+            out.append(Menu(label, icon, (tabs or actions)[0].href, tabs, actions, hidden))
     return out
 
 
@@ -110,6 +112,6 @@ def current_menu(request: Request) -> tuple[Menu, nav.NavItem | None] | None:
     for m in sorted(ms, key=lambda m: m.label != group.label):
         if item is None and m.href == group.href:
             return m, None
-        if item is not None and item in (*m.tabs, *m.actions):
+        if item is not None and item in (*m.tabs, *m.actions, *m.hidden):
             return m, item
     return None

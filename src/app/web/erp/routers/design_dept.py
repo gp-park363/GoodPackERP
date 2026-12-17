@@ -52,7 +52,7 @@ def index(request: Request, auth: AuthInfo = Depends(current_auth)) -> Response:
     item = next(g for s in nav.NAV for g in s.groups if g.label == "디자인")
     parts: dict[str, list[nav.NavItem]] = {}
     for i in item.items:
-        if i.part and nav.allowed(auth, i.perm):
+        if i.part and not i.hidden and nav.allowed(auth, i.perm):
             parts.setdefault(i.part, []).append(i)
     return render(
         templates,

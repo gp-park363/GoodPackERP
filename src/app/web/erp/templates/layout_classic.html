@@ -58,7 +58,7 @@
             {{ icon(g.icon) }}<span>{{ g.label }}</span>{{ icon("chevron", 16, "nav-chevron") }}
           </button>
           <div class="nav-sub" x-show="open">
-            {% for i in g.items %}
+            {% for i in g.items if not i.hidden %}
             {% if i.part and (loop.first or loop.previtem.part != i.part) %}<p class="nav-part">{{ i.part }}</p>{% endif %}
             <a href="{{ i.href }}"{% if current and current[1] and current[1].href == i.href %} class="is-active" aria-current="page"{% endif %}>{{ i.label }}</a>
             {% endfor %}

@@ -16,8 +16,8 @@
 {% set on_tab = tab is not none and request.url.path == tab.href %}
 {# 탭 목록 바로 아래 상세를 전체 화면으로 볼 때: 목록으로 · 패널로 보기 버튼 #}
 {# 패널로 상세를 여는 목록 주소: 탭, 탭이 아닌 기준정보 목록(코드표 등)은 그 목록 (panel_base) #}
-{% set list_base = tab.href if tab and tab in menu.tabs else (panel_base or "") %}
-{% set list_label = tab.label if tab and tab in menu.tabs else (panel_label or "") %}
+{% set list_base = tab.href if tab and (tab in menu.tabs or tab in menu.hidden) else (panel_base or "") %}
+{% set list_label = tab.label if tab and (tab in menu.tabs or tab in menu.hidden) else (panel_label or "") %}
 {% set rest = request.url.path[list_base | length + 1:] if list_base and request.url.path.startswith(list_base ~ "/") else "" %}
 {% set full_detail = list_base and rest and "/" not in rest and rest != "new" %}
 {% set dark = request.cookies.get("gp-theme") == "dark" %}
@@ -137,7 +137,7 @@
       <div class="tab-stats" aria-label="{{ tab.label }} 상태" hx-get="/ui/stats/tab?t={{ tab.href | urlencode }}{{ '&' ~ request.url.query if request.url.query }}" hx-trigger="load" hx-swap="innerHTML"></div>
       {% endif %}
       </div>
-      {% if parts and cur_part %}
+      {% if parts and cur_part in parts %}
       <nav class="v2-subtabs" aria-label="{{ cur_part }} 하위 메뉴"><div class="seg">
         {% for t in menu.tabs if t.part == cur_part %}
         <a class="{{ 'is-active' if tab == t }}" href="{{ t.href }}"{% if tab == t %} aria-current="page"{% endif %}>{{ t.label }}</a>
