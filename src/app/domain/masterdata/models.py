@@ -238,14 +238,27 @@ EQUIPMENT_LOG_KIND = {
 
 class Equipment(IdMixin, AuditMixin, Base):
     """인쇄기·설비 대장 (미팅 자료 옵션 B, 12/14 설비 정보·관리 추가).
-    상태는 점검·수리 이력을 넣을 때 바뀐다. 폐기·매각은 '사용 안 함'."""
+    상태는 점검·수리 이력을 넣을 때 바뀐다. 폐기·매각은 '사용 안 함'.
+
+    번호는 목형과 같은 기준 (12/17): code = 설비 ID (구분 2 + 일련 6, 자동, 바뀌지 않음).
+    mgmt_no = 관리번호 (설치 위치를 옮기면 바뀔 수 있음, 사용 중인 같은 구분끼리 유일).
+    바뀐 관리번호·설치 위치는 equipment_number_log에 남는다."""
 
     __tablename__ = "equipment"
     __table_args__ = (
         CheckConstraint("status IN ('running','maintenance','broken')", name="status"),
+        Index(
+            "uq_equipment_mgmt_no_in_use",
+            "kind",
+            "mgmt_no",
+            unique=True,
+            postgresql_where=text("is_active AND mgmt_no IS NOT NULL"),
+        ),
     )
 
     code: Mapped[str] = mapped_column(Text, unique=True)
+    kind: Mapped[str] = mapped_column(Text, default="ET", server_default="ET")  # 설비 구분
+    mgmt_no: Mapped[str | None] = mapped_column(Text, index=True)  # 관리번호
     name: Mapped[str] = mapped_column(Text)
     process_code: Mapped[str | None] = mapped_column(ForeignKey("process.code"))
     model: Mapped[str | None] = mapped_column(Text)
@@ -267,6 +280,19 @@ class Equipment(IdMixin, AuditMixin, Base):
     installed_on: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
+
+    location: Mapped[Location | None] = relationship(lazy="joined")
+
+
+class EquipmentNumberLog(IdMixin, AuditMixin, Base):
+    """설비 관리번호·설치 위치 변경 이력 (12/17, 목형과 같은 기준). 예전 관리번호로도 찾게."""
+
+    __tablename__ = "equipment_number_log"
+
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
+    mgmt_no: Mapped[str | None] = mapped_column(Text, index=True)  # 바뀌기 전 관리번호
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("location.id"))  # 바뀌기 전 위치
+    reason: Mapped[str | None] = mapped_column(Text)
 
     location: Mapped[Location | None] = relationship(lazy="joined")
 
@@ -765,3 +791,5 @@ class AssetNumberLog(IdMixin, AuditMixin, Base):
     mgmt_no: Mapped[str | None] = mapped_column(Text, index=True)  # 바뀌기 전 관리번호
     location_id: Mapped[int | None] = mapped_column(ForeignKey("location.id"))  # 바뀌기 전 위치
     reason: Mapped[str | None] = mapped_column(Text)
+
+    location: Mapped[Location | None] = relationship(lazy="joined")

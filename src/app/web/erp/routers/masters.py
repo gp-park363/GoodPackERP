@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 from app.core import files
 from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import NotFoundError
+from app.domain.masterdata import service as svc
+from app.domain.masterdata.models import Equipment
 from app.web.erp.masters import excel
 from app.web.erp.masters.engine import (
     Field,
@@ -407,5 +409,7 @@ def toggle_active(
     spec = get_spec(key)
     require_perm(auth, spec.edit_perm)
     obj = load(db, spec, id_)
+    if active and isinstance(obj, Equipment):  # 되돌릴 때 관리번호가 이미 쓰이면 막는다 (12/17)
+        svc.check_equipment_numbers(db, {"is_active": True}, obj)
     obj.is_active = active  # 삭제하지 않고 사용 여부로 끈다 (N4)
     return flash_redirect(f"/masterdata/{key}/{id_}", "activated" if active else "deactivated")

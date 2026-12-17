@@ -111,6 +111,7 @@ CODE_TYPES: dict[str, str] = {
     "r_category": "부자재 분류",
     "a_category": "부속품 분류",
     "asset_kind": "금형·판 구분",
+    "equipment_kind": "설비 구분",
 }
 
 # 품목 칸 → 코드표 종류

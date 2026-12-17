@@ -64,6 +64,7 @@ def world(db: Session) -> World:
     for code, name, colors, sph in PRINTERS:  # 인쇄기 P01·P02 (계획 데모의 나머지는 안 넣는다)
         db.add(
             Equipment(
+                kind="PR",
                 code=code, name=name, process_code="OP01", max_sheet_length=800,
                 max_sheet_width=1100, max_colors=colors, sheets_per_hour=sph,
             )

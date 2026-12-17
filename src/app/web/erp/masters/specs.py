@@ -685,6 +685,7 @@ def _asset_detail(db: Session, asset: Asset) -> dict[str, Any]:
         "moves": consign.history(db, asset),
         "open": consign.open_move(db, asset),
         "using": tools.layouts_using(db, asset),  # 이 목형·판을 쓰는 판배열 (n : 1)
+        "numbers": svc.asset_number_log(db, asset.id),  # 관리번호·보관 위치 이력
     }
 
 
@@ -738,7 +739,16 @@ def _equipment_detail(db: Session, eq: Equipment) -> dict[str, Any]:
         "partners": list(
             db.scalars(select(Partner).where(Partner.is_active.is_(True)).order_by(Partner.name))
         ),
+        "numbers": svc.equipment_number_log(db, eq.id),  # 관리번호·설치 위치 이력 (12/17)
     }
+
+
+def _equipment_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    return svc.create_equipment(db, values)
+
+
+def _equipment_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    return svc.update_equipment(db, obj, values)
 
 
 EQUIPMENTS = MasterSpec(
@@ -749,12 +759,27 @@ EQUIPMENTS = MasterSpec(
     description="인쇄기 등 설비 대장: 규격·판 규격·속도, 설치 위치·담당자, 정기 점검 주기. "
     "가동 상태는 태그로 표시만 해요. 점검·수리·고장 이력을 넣으면 상태와 다음 점검일이 "
     "바뀌어요. 설비 관리는 관리부 (12/17): 수정은 관리부, 이력은 관리부·생산관리·현장. "
-    "모든 설비의 이력은 자재구매 › 설비 › 수리 내역.",
-    search=("code", "name", "model", "maker", "serial_no"),
+    "모든 설비의 이력은 자재구매 › 설비 › 수리 내역. "
+    "번호는 목형과 같은 기준 (12/17): 설비 ID는 구분 + 일련 6 (자동, 바뀌지 않음), "
+    "관리번호는 설치 위치를 옮기면 바꿀 수 있어요 (사용 중인 같은 구분끼리 유일, 이력 남음).",
+    search=("code", "mgmt_no", "name", "model", "maker", "serial_no"),
+    create=_equipment_create,
+    update=_equipment_update,
     detail_template="masters/_equipment_logs.html",
     detail_context=_equipment_detail,
     fields=[
-        Field("code", "설비 코드", required=True, in_list=True, readonly_on_edit=True),
+        Field("code", "설비 ID", in_list=True, auto=True, readonly_on_edit=True),
+        Field("mgmt_no", "관리번호", in_list=True, help="사용 중인 같은 구분끼리 유일"),
+        Field(
+            "kind",
+            "구분",
+            "code",
+            required=True,
+            code_type="equipment_kind",
+            in_list=True,
+            readonly_on_edit=True,
+            help="설비 ID 앞 2자리. 구분 목록은 코드표(설비 구분)에서 고쳐요",
+        ),
         Field("name", "설비명", required=True, in_list=True),
         Field("process_code", "공정", "ref", ref=PROCESS, in_list=True),
         Field(  # 태그로 표시만: 점검·수리 이력을 넣을 때 바뀐다 (12/14)

@@ -155,3 +155,46 @@ def test_equipment_log_list(
         client("sales").post("/equipment/logs", data={"equipment_id": str(p01.id)}).status_code
         == 403
     )
+
+
+def test_equipment_id_and_mgmt_no_like_dies(
+    make_user: Callable[..., AppUser],  # 먼저: db 롤백 뒤에 사용자를 지운다
+    p01: Equipment,
+    db: Session,
+    client: Callable[..., TestClient],
+) -> None:
+    """12/17 설비도 목형과 같은 기준: 설비 ID = 구분 + 일련 6 (자동, 바뀌지 않음), 관리번호는
+    사용 중인 같은 구분끼리 유일, 관리번호·설치 위치가 바뀌면 이력."""
+    assert p01.kind == "PR"  # 지금 설비 코드는 그대로, 구분은 공정(인쇄)으로
+    mgr = client("management")
+    r = mgr.post(
+        "/masterdata/equipment/new",
+        data={"kind": "DC", "name": "3호기 톰슨", "mgmt_no": "T-01"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    eq = db.scalar(select(Equipment).where(Equipment.name == "3호기 톰슨"))
+    assert eq is not None and eq.code.startswith("DC") and len(eq.code) == 8
+    # 같은 구분 사용 중인 관리번호는 막고, 다른 구분이면 된다
+    with pytest.raises(BusinessError, match="쓰고 있어요"):
+        md.create_equipment(db, {"kind": "DC", "name": "중복", "mgmt_no": "T-01"})
+    other = md.create_equipment(db, {"kind": "PR", "name": "인쇄기", "mgmt_no": "T-01"})
+    assert other.code.startswith("PR")
+    with pytest.raises(BusinessError, match="구분과 맞지"):
+        md.create_equipment(db, {"kind": "DC", "name": "이관", "code": "PR000099"})
+    # 관리번호를 바꾸면 이력, ID·구분은 그대로
+    md.update_equipment(db, eq, {"mgmt_no": "T-09", "kind": "PR", "code": "X"}, reason="이설")
+    assert eq.kind == "DC" and eq.code.startswith("DC") and eq.mgmt_no == "T-09"
+    (log,) = md.equipment_number_log(db, eq.id)
+    assert log.mgmt_no == "T-01" and log.reason == "이설"
+    page = mgr.get(f"/masterdata/equipment/{eq.id}").text
+    assert "관리번호·위치 이력" in page and "T-01" in page
+    assert eq in db.scalars(select(Equipment).where(Equipment.mgmt_no == "T-09"))
+    # 사용 안 함은 번호를 놓아준다. 되돌릴 때 번호가 쓰이면 막는다
+    eq.is_active = False
+    db.flush()
+    md.create_equipment(db, {"kind": "DC", "name": "새 톰슨", "mgmt_no": "T-09"})
+    r = mgr.post(f"/masterdata/equipment/{eq.id}/active", data={"active": "true"})
+    assert r.status_code == 422 or "쓰고 있어요" in r.text
+    db.refresh(eq)
+    assert eq.is_active is False

@@ -1,0 +1,15 @@
+{# 관리번호·위치 이력 (목형·판, 설비 같은 기준, 12/17) #}
+{% if detail.numbers %}
+<section class="card">
+  <h2 class="card-title">관리번호·위치 이력</h2>
+  <p class="text-sub mt-8">바뀌기 전 값이에요. 예전 관리번호로도 찾을 수 있어요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>바뀐 때</th><th>예전 관리번호</th><th>예전 위치</th><th>사유</th></tr></thead>
+    <tbody>
+    {% for n in detail.numbers %}
+      <tr><td>{{ n.created_at | dt }}</td><td class="text-code">{{ n.mgmt_no or "-" }}</td><td>{{ n.location.name if n.location else "-" }}</td><td>{{ n.reason or "" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}

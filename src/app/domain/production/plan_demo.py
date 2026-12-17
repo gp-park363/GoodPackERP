@@ -29,6 +29,7 @@ def seed_equipment_demo(db: Session) -> list[str]:
         if not db.scalar(select(Equipment.id).where(Equipment.code == code)):
             db.add(
                 Equipment(
+                    kind="PR",
                     code=code,
                     name=name,
                     process_code="OP01",

@@ -32,6 +32,7 @@ from app.domain.masterdata.models import (
     Customer,
     Equipment,
     EquipmentLog,
+    EquipmentNumberLog,
     Item,
     Layout,
     LayoutLine,
@@ -2372,6 +2373,102 @@ def update_asset(
         db, "update", "asset", asset.id, before=before, after=snapshot(asset), summary=asset.code
     )
     return asset
+
+
+# ======================================================== 설비 ID·관리번호 (12/17, 목형 기준)
+
+
+def check_equipment_numbers(
+    db: Session, values: dict[str, Any], eq: Equipment | None = None
+) -> None:
+    """관리번호는 사용 중인 같은 구분 설비끼리 유일. 사용 안 함(폐기·매각)을 되돌릴 때 번호가
+    이미 쓰이면 새 번호를 받아야 한다."""
+    kind = values.get("kind") or (eq.kind if eq else None)
+    mgmt = values.get("mgmt_no", eq.mgmt_no if eq else None)
+    active = values.get("is_active", eq.is_active if eq else True)
+    if not kind or not mgmt or not active:
+        return
+    q = select(Equipment).where(
+        Equipment.kind == kind, Equipment.mgmt_no == mgmt, Equipment.is_active.is_(True)
+    )
+    if eq is not None:
+        q = q.where(Equipment.id != eq.id)
+    other = db.scalar(q.limit(1))
+    if other is not None:
+        hint = (
+            "사용 안 함이던 설비를 되돌리면 새 관리번호를 넣어 주세요."
+            if eq is not None and not eq.is_active
+            else "사용 중인 다른 번호를 넣어 주세요."
+        )
+        raise BusinessError(f"관리번호 {mgmt}은(는) {other.code}가 쓰고 있어요.", hint)
+
+
+def _clean_numbers(values: dict[str, Any]) -> dict[str, Any]:
+    values = {k: (None if v == "" else v) for k, v in values.items()}
+    if isinstance(values.get("mgmt_no"), str):
+        values["mgmt_no"] = values["mgmt_no"].strip() or None
+    return values
+
+
+def create_equipment(db: Session, values: dict[str, Any]) -> Equipment:
+    """설비 등록. 설비 ID는 구분 + 일련 6으로 자동 (바뀌지 않음). 엑셀 이관으로 ID를 주면
+    형식을 확인하고 다음 자동 일련이 겹치지 않게 올린다."""
+    values = _clean_numbers(values)
+    values["kind"] = values.get("kind") or "ET"
+    check_equipment_numbers(db, values)
+    code = values.pop("code", None)
+    if code:
+        try:
+            parts = numbering.parse(numbering.get_format(db, "equipment"), code)
+        except numbering.NumberingError as e:
+            raise BusinessError(str(e)) from e
+        if parts.get("kind") != values["kind"]:
+            raise BusinessError(f"설비 ID가 구분과 맞지 않아요: {code}")
+        numbering.ensure_at_least(db, "equipment", int(parts["seq"]), kind=values["kind"])
+    else:
+        code = numbering.next_number(db, "equipment", kind=values["kind"])
+    eq = Equipment(code=code, **values)
+    db.add(eq)
+    db.flush()
+    audit.record(db, "create", "equipment", eq.id, after=snapshot(eq), summary=code)
+    return eq
+
+
+def update_equipment(
+    db: Session, eq: Equipment, values: dict[str, Any], reason: str | None = None
+) -> Equipment:
+    """수정. 관리번호·설치 위치가 바뀌면 바뀌기 전 값을 이력에 남긴다 (예전 번호로도 찾기)."""
+    values = _clean_numbers(values)
+    values.pop("code", None)
+    values.pop("kind", None)  # 구분은 ID에 들어가 바꾸지 않는다
+    check_equipment_numbers(db, values, eq)
+    moved = ("mgmt_no" in values and values["mgmt_no"] != eq.mgmt_no) or (
+        "location_id" in values and values["location_id"] != eq.location_id
+    )
+    if moved and (eq.mgmt_no or eq.location_id):
+        db.add(
+            EquipmentNumberLog(
+                equipment_id=eq.id, mgmt_no=eq.mgmt_no, location_id=eq.location_id, reason=reason
+            )
+        )
+    before = snapshot(eq)
+    for k, v in values.items():
+        setattr(eq, k, v)
+    db.flush()
+    audit.record(
+        db, "update", "equipment", eq.id, before=before, after=snapshot(eq), summary=eq.code
+    )
+    return eq
+
+
+def equipment_number_log(db: Session, equipment_id: int) -> list[EquipmentNumberLog]:
+    return list(
+        db.scalars(
+            select(EquipmentNumberLog)
+            .where(EquipmentNumberLog.equipment_id == equipment_id)
+            .order_by(EquipmentNumberLog.id.desc())
+        )
+    )
 
 
 def find_assets(db: Session, q: str, *, include_disposed: bool = False) -> list[Asset]:
