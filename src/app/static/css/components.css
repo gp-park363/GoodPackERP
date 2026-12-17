@@ -113,7 +113,7 @@ textarea.input-note { display: block; width: 100%; min-height: 32px; padding: 6p
 .grid-edit .check, .grid-edit .btn { white-space: nowrap; }
 .grid-edit td > .input:not(.input-s) { width: 100%; min-width: 0; }
 .grid-edit td:has(> .btn:only-child), .grid-edit td:has(> .check) { width: 1%; }
-.check { display: inline-flex; align-items: center; gap: var(--sp-8); height: var(--control-h); }
+.check { display: inline-flex; align-items: center; gap: var(--sp-4); height: var(--control-h); }
 .between { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-16); flex-wrap: wrap; }
 .toolbar { display: flex; gap: var(--sp-8); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-16); }
 .toolbar .input { min-width: 240px; }
@@ -266,7 +266,10 @@ tr.is-muted-row td { color: var(--grey-600); }
 /* 품목 입력: 여러 개 선택(코팅·후가공), 코드 + 이름 (12/14) */
 .multi-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-20); min-height: var(--control-h); }
 .multi-pick .pick-no { display: inline-block; min-width: 1.4em; text-align: center; font-size: 12px; font-weight: 600; color: var(--blue-600); }
-.multi-pick .pick-no:empty { visibility: hidden; }
+/* 고르지 않은 항목은 순서 숫자 자리를 비워 두지 않는다: 글자를 체크 칸 바로 옆(왼쪽)에 붙인다 (12/17) */
+.multi-pick .pick-no:empty { display: none; }
+.multi-pick .check { justify-content: flex-start; gap: 6px; }
+.multi-pick .pick-no { min-width: 0; }
 .ref-pick { display: flex; flex-direction: column; gap: var(--sp-4); }
 .ref-name { color: var(--grey-600); font-size: var(--fs-13); line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
 .ref-name:empty { display: none; }
