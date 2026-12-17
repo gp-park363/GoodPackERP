@@ -1324,6 +1324,17 @@ def check_process_material(
     return values
 
 
+def check_process_rate(
+    db: Session, values: dict[str, Any], obj: ProcessRate | None = None
+) -> dict[str, Any]:
+    """공정 단가 저장 전 (12/17): 소부 세부 공정을 비우면 판 종류 기본값(CTP)."""
+    proc = values.get("process_code", obj.process_code if obj else None)
+    detail = values.get("process_detail_id", obj.process_detail_id if obj else None)
+    if proc == rules.PLATE_PROCESS and not detail:
+        values["process_detail_id"] = default_detail_id(db, proc)
+    return values
+
+
 def default_detail_id(db: Session, process_code: str) -> int | None:
     """공정을 만들 때 세부 공정 기본값 (12/16): 소부는 판 종류 기본값(운영 설정, CTP)."""
     if process_code != rules.PLATE_PROCESS:

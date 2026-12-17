@@ -137,6 +137,16 @@ def _pm_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
     return obj
 
 
+def _rate_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    return default_create(db, ProcessRate, svc.check_process_rate(db, values))
+
+
+def _rate_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    for k, v in svc.check_process_rate(db, values, obj).items():
+        setattr(obj, k, v)
+    return obj
+
+
 def _template_check(db: Session, values: dict[str, Any]) -> None:
     if "steps" in values:
         steps = svc.parse_steps(values["steps"])
@@ -439,6 +449,8 @@ PROCESS_RATES = MasterSpec(
     scope=lambda m: m.partner_id.is_(None),
     fixed={"partner_id": None},
     fields=_rate_fields(outsource=False),
+    create=_rate_create,  # 소부 세부 공정 비우면 CTP (12/17)
+    update=_rate_update,
 )
 
 OUTSOURCE_RATES = MasterSpec(
@@ -456,6 +468,8 @@ OUTSOURCE_RATES = MasterSpec(
     scope=lambda m: m.partner_id.is_not(None),
     fixed={"equipment_id": None},
     fields=_rate_fields(outsource=True),
+    create=_rate_create,  # 소부 세부 공정 비우면 CTP (12/17)
+    update=_rate_update,
 )
 
 

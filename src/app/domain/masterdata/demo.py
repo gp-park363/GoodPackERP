@@ -256,11 +256,13 @@ def seed_demo(db: Session) -> list[str]:
         ("OP10", "EA", None, 0, 10),
         ("OP08", "EA", None, 0, 5),
     ]:
-        if _inhouse_rate(db, proc, None):
+        detail = _detail(db, "OP00", "CTP") if proc == "OP00" else None  # 소부 = CTP판 (12/17)
+        if _inhouse_rate(db, proc, detail):
             continue
         db.add(
             ProcessRate(
                 process_code=proc,
+                process_detail_id=detail,
                 unit_code=unit,
                 base_fee=D(base),
                 unit_price=D(price),
@@ -268,7 +270,7 @@ def seed_demo(db: Session) -> list[str]:
                 std_loss_rate=D(loss) if loss else None,
             )
         )
-    # PS판 소부 단가 (필름 출력 포함). CTP는 위의 세부 공정 없는 행
+    # PS판 소부 단가 (필름 출력 포함). CTP는 위의 CTP 행
     if not _inhouse_rate(db, "OP00", _detail(db, "OP00", "PS")):
         db.add(
             ProcessRate(
