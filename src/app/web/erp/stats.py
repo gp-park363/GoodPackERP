@@ -275,7 +275,7 @@ def _orders_tab(db: Session) -> list[Stat]:
 
 def _md_menu(db: Session) -> list[Stat]:
     def build() -> list[Stat]:
-        active = Item.is_active.is_(True)
+        active = Item.is_active.is_(True) & (Item.status != "quote")  # 견적품 제외 (12/17)
         inc, iid = _count_one(db, Item, active, Item.is_incomplete.is_(True))
         dn, did = _count_one(db, Item, active, Item.status == "draft")
         items = "/masterdata/items"
@@ -323,13 +323,16 @@ def _output_menu(db: Session) -> list[Stat]:
 
 def _items_tab(db: Session) -> list[Stat]:
     def build() -> list[Stat]:
-        active = Item.is_active.is_(True)
+        # 견적품은 영업 › 견적품에서 본다: 기준정보 품목 목록·지표에서 뺀다 (12/17)
+        active = Item.is_active.is_(True) & (Item.status != "quote")
         n = _by_status(db, Item.status, active)
         p = "/masterdata/items"
         inc = db.scalar(select(func.count()).where(active, Item.is_incomplete.is_(True))) or 0
         out = [Stat("전체", sum(n.values()), p)]
         out += [
-            Stat(lb, n.get(s, 0), p, (("status", s),)) for s, lb in md_rules.ITEM_STATUS.items()
+            Stat(lb, n.get(s, 0), p, (("status", s),))
+            for s, lb in md_rules.ITEM_STATUS.items()
+            if s != "quote"
         ]
         out.append(Stat("미완", inc, p, (("incomplete", "true"),), "warn", "flag"))
         return out
