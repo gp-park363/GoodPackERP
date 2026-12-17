@@ -5,6 +5,7 @@
 <header class="portal-top">
   <div class="row gap-8">
     <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="96" height="30">
+    {% if server_env == "staging" %}<span class="env-badge" role="note">테스트 서버<span class="env-badge-more"> · 실제 업무 데이터가 아니에요</span></span>{% endif %}
     {% if auth %}<nav class="portal-nav" aria-label="포털 메뉴">
       <a href="/"{% if nav == "today" %} aria-current="page"{% endif %}>오늘 할 일</a>
       {% if auth.can("portal.po.view") %}<a href="/po"{% if nav == "po" %} aria-current="page"{% endif %}>발주</a>{% endif %}
@@ -21,3 +22,5 @@
   {% block content %}{% endblock %}
 </main>
 {% endblock %}
+
+{% block env_badge %}{% endblock %}

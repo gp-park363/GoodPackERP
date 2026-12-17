@@ -14,6 +14,7 @@
         <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="102" height="32">
         <span class="brand-tag">ERP</span>
       </a>
+      {% if server_env == "staging" %}<span class="env-badge" role="note">테스트 서버<span class="env-badge-more"> · 실제 업무 데이터가 아니에요</span></span>{% endif %}
     </div>
     <form class="global-search" action="/search" method="get" role="search">
       {{ icon("search", 18) }}
@@ -101,3 +102,5 @@
   </div>
 </div>
 {% endblock %}
+
+{% block env_badge %}{% endblock %}
