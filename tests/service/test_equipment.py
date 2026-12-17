@@ -58,7 +58,10 @@ def p01(db: Session) -> Equipment:
     return eq
 
 
-def test_logs_change_status_and_next_inspection(p01: Equipment, db: Session) -> None:
+def test_logs_change_status_and_next_inspection(
+    p01: Equipment, db: Session, make_user: Callable[..., AppUser]
+) -> None:
+    make_user(roles=("planning",))  # 고장 알림 받을 생산관리 (빈 DB에서도 받는 사람이 있게)
     p01.inspection_cycle_days = 30
     today = clock.today()
     md.add_equipment_log(db, p01, {"kind": "breakdown", "content": "급지부 걸림"})

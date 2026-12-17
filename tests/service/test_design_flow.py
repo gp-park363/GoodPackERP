@@ -53,7 +53,12 @@ def _designer(db: Session) -> int:
     return choices[0][0]
 
 
-def test_request_screen_accept_then_start_design(client: TestClient, db: Session) -> None:  # noqa: F811
+def test_request_screen_accept_then_start_design(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    make_user(roles=("design",))  # 담당자 후보 (빈 DB에서도 고를 사람이 있게)
     req = _submitted(db)
     page = ok(client, f"/sales/requests/{req.id}")
     # 의뢰에서는 담당자 지정·접수만 (12/15): 보완 요청·작업 없이 완료·변경 확인은 없다

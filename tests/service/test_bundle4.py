@@ -470,6 +470,7 @@ def test_design_team_portal(make_user: Callable[..., AppUser], demo: Session) ->
     from app.web.portal.main import app as portal_app
 
     user = make_user(roles=("partner_design",), partner=True)
+    make_user(roles=("design",))  # 알림 받을 디자인부 (빈 DB에서도 받는 사람이 있게)
     team = demo.get(Partner, user.partner_id)
     box = _item(demo, BOX)
     assert team is not None and box.customer_id
