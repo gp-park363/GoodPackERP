@@ -249,8 +249,8 @@
     }
   }, true);
 
-  // 저장 버튼을 패널·팝업 아래 닫기 옆으로 (12/17). 버튼은 form 속성으로 원래 양식에 붙어 있어
-  // 눌러도 양식 그대로 보낸다. 본문이 바뀌면(htmx 부분 교체) 다시 옮긴다. 전체 화면은 그대로.
+  // 저장 버튼을 아래 닫기 옆으로 (12/17): 패널·팝업·전체 화면 모두. 버튼은 form 속성으로 원래
+  // 양식에 붙어 있어 눌러도 양식 그대로 보낸다. 본문이 바뀌면(htmx 부분 교체) 다시 옮긴다.
   let formSeq = 0;
   function liftSave(frame) {
     const slot = frame && frame.querySelector("[data-foot-slot]");
@@ -269,11 +269,16 @@
       slot.appendChild(btn);
       if (wrap && wrap !== form && !wrap.children.length && !wrap.textContent.trim()) wrap.hidden = true;
     });
+    const bar = frame.querySelector("[data-page-foot]"); // 전체 화면: 저장이 있을 때만 보인다
+    if (bar) bar.hidden = !slot.children.length;
   }
+  const liftPage = () => liftSave($(".v2-main"));
+  document.addEventListener("DOMContentLoaded", liftPage);
   document.addEventListener("htmx:afterSettle", (e) => {
     const t = e.detail.target;
-    const frame = t && t.closest && t.closest("#gp-panel, #gp-modal");
+    const frame = t && t.closest && t.closest("#gp-panel, #gp-modal, .v2-main");
     if (frame) liftSave(frame);
+    else if (t === document.body) liftPage();
   });
 
   // 목록?panel=/상세주소 로 들어오면 그 상세를 패널로 연다 ('패널로 보기')

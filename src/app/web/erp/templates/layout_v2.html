@@ -153,6 +153,13 @@
       {% if menu and menu.tabs %}{% block page_tabs %}{% endblock %}{% endif %}
       {% block content %}{% endblock %}
     </main>
+    {# 전체 화면도 패널·팝업과 같게: 아래 고정 [닫기][저장] (12/17). 저장 버튼(data-foot-save)이 있을 때만 ui-v2.js가 보인다 #}
+    <div class="page-foot" data-page-foot hidden>
+      <div class="row gap-8 foot-main">
+        {% if list_base and rest %}<a class="btn btn-secondary" href="{{ list_base }}" data-ui-back>닫기</a>{% endif %}
+        <span class="row gap-8" data-foot-slot></span>
+      </div>
+    </div>
   </div>
 
   {# 오른쪽 패널 (상세·수정) · 팝업 (신규): ui-v2.js가 연다 #}

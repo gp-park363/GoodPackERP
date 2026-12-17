@@ -135,7 +135,8 @@
 .is-rail .v2-nav-link .nav-badge { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; }
 .is-rail .v2-nav nav { gap: var(--sp-4); }
 
-.v2-main { grid-area: main; min-width: 0; }
+.v2-main { grid-area: main; min-width: 0; display: flex; flex-direction: column; }
+.v2-main > .erp-content { flex: 1 0 auto; }
 .v2-head { background: var(--bg-card); border-bottom: 1px solid var(--line); padding: var(--sp-16) var(--sp-32) 0; }
 .v2-head > * { max-width: 1600px; }
 .v2-head .page-title-row { margin: var(--sp-8) 0 var(--sp-16); }
@@ -221,12 +222,18 @@
   padding: var(--sp-12) var(--sp-24); border-top: 1px solid var(--line); background: var(--bg-card);
 }
 .panel-foot .page-actions { flex-wrap: wrap; justify-content: flex-end; }
+/* 전체 화면 아래 고정: 닫기·저장 (패널·팝업과 같은 자리) */
+.page-foot {
+  position: sticky; bottom: 0; z-index: 5; margin-top: auto; display: flex; align-items: center; gap: var(--sp-12);
+  padding: var(--sp-12) var(--sp-32); border-top: 1px solid var(--line); background: var(--bg-card);
+}
+.page-foot[hidden] { display: none; }
 .panel-foot .page-actions:empty { display: none; }
 
 /* ------------------------------------------------------------ 신규 팝업 */
 .v2-modal { position: fixed; inset: 0; z-index: 42; display: grid; place-items: center; padding: var(--sp-24); pointer-events: none; }
 .modal-box {
-  pointer-events: auto; width: min(720px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column;
+  pointer-events: auto; width: min(800px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column;
   background: var(--bg-card); border-radius: var(--radius-card); box-shadow: var(--shadow-float); animation: v2-pop .15s ease-out;
 }
 .modal-head { display: flex; justify-content: space-between; align-items: center; padding: var(--sp-16) var(--sp-20); border-bottom: 1px solid var(--line); }
@@ -247,7 +254,7 @@
 body.v2-locked { overflow: hidden; }
 
 @media print {
-  .v2-nav, .v2-topbar, .v2-head .tabs, .page-actions, .v2-scrim, .v2-panel, .v2-modal { display: none !important; }
+  .v2-nav, .v2-topbar, .v2-head .tabs, .page-actions, .page-foot, .v2-scrim, .v2-panel, .v2-modal { display: none !important; }
   .v2-shell { display: block; }
 }
 @media (max-width: 960px) {
