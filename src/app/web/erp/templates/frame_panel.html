@@ -4,6 +4,7 @@
 {% set cur = ui_current(request) %}
 <div class="panel-head">
   <div class="panel-kicker">
+    <button class="btn btn-secondary btn-s" type="button" data-ui-panel-back hidden>{{ icon("back", 14) }}이전 화면</button>
     {% if cur %}<span class="chip chip-blue">{{ (cur[1] or cur[0]).label }}</span>{% endif %}
     {% block page_status %}{% endblock %}
   </div>

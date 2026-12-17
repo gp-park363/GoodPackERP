@@ -209,6 +209,7 @@
 .panel-title { margin-top: var(--sp-8); font-size: var(--fs-20); color: var(--text-primary); }
 .panel-meta { margin-top: var(--sp-4); font-size: var(--fs-13); color: var(--text-muted); display: flex; gap: var(--sp-8); flex-wrap: wrap; }
 .panel-meta:empty { display: none; }
+[data-ui-panel-back][hidden] { display: none; }
 .panel-tools { position: absolute; top: var(--sp-12); right: var(--sp-12); display: flex; gap: 2px; }
 .panel-body { flex: 1; overflow-y: auto; padding: var(--sp-20) var(--sp-24) var(--sp-32); }
 .panel-body > .page-desc { margin: 0 0 var(--sp-16); color: var(--text-secondary); font-size: var(--fs-13); display: flex; gap: var(--sp-12); flex-wrap: wrap; align-items: center; }

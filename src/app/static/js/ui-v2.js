@@ -11,6 +11,10 @@
   const scrim = () => $("[data-ui-scrim]");
   const shell = () => $(".v2-shell");
   let dirty = false; // 패널·팝업에서 저장·처리했으면 닫을 때 목록을 새로 읽는다
+  // 패널 안에서 다른 화면으로 옮겨 가면 앞 화면을 쌓아 두고 ← 로 돌아간다 (12/17)
+  let stack = [];
+  let current = null; // 지금 패널 화면 주소
+  let goingBack = false;
 
   const isOpen = (el) => el && !el.hidden;
   const sync = () => {
@@ -24,6 +28,11 @@
     return u.pathname + u.search;
   };
 
+  // 목록 화면에서 다른 메뉴의 상세(인쇄 사양 확정 → 최근 디자인 등)를 눌러도 오른쪽 패널로 (12/17)
+  const listLink = (url) => {
+    const tab = shell()?.dataset.tab;
+    return !!tab && location.pathname === tab && detailShape(url.pathname) && url.pathname !== location.pathname;
+  };
   // 목록(현재 탭) 바로 아래 한 단계 주소면 상세로 본다: /sales/orders → /sales/orders/123
   function isDetail(url) {
     const tab = shell()?.dataset.tab;
@@ -59,13 +68,42 @@
     if (!el) return;
     el.hidden = true;
     el.innerHTML = "";
+    if (el === panel()) {
+      stack = [];
+      current = null;
+    }
     sync();
+  }
+  const pathOf = (href) => new URL(href, location.href).pathname;
+  function remember(next) {
+    // 다른 화면으로 옮겨 갈 때만 앞 화면을 쌓는다 (같은 화면 저장·탭 이동은 그대로)
+    if (current && !goingBack && pathOf(next) !== pathOf(current)) stack.push(current);
+    current = next;
+  }
+  function panelBack() {
+    const prev = stack.pop();
+    if (!prev || !window.htmx) return;
+    goingBack = true;
+    current = prev;
+    htmx.ajax("GET", prev, { source: panel(), target: panel(), swap: "innerHTML", headers: { [FRAME]: "panel" } });
+  }
+  function showBack() {
+    const btn = panel() && panel().querySelector("[data-ui-panel-back]");
+    if (btn) {
+      btn.hidden = !stack.length;
+      btn.title = stack.length ? "이전 화면으로" : "";
+    }
   }
 
   function openPanel(href, push = true) {
     const el = panel();
     if (!el || !window.htmx) return false;
     el.classList.toggle("is-wide", localStorage.getItem("gp-panel-wide") === "on");
+    if (isOpen(el)) remember(cleanUrl(href)); // 패널 위에서 또 열면 앞 화면으로 돌아갈 수 있게
+    else {
+      stack = [];
+      current = cleanUrl(href);
+    }
     show(el);
     htmx.ajax("GET", href, { source: el, target: el, swap: "innerHTML", headers: { [FRAME]: "panel" } });
     if (push) {
@@ -109,6 +147,11 @@
   document.addEventListener(
     "click",
     (e) => {
+      if (e.target.closest("[data-ui-panel-back]")) {
+        e.preventDefault();
+        panelBack();
+        return;
+      }
       const close = e.target.closest("[data-ui-close]");
       if (close) {
         e.preventDefault();
@@ -167,7 +210,7 @@
       const inFrame = a.closest("#gp-panel, #gp-modal");
       let opened = false;
       if (isNew(url) && !a.closest("#gp-modal")) opened = openModal(url.pathname + url.search);
-      else if (!inFrame && (isDetail(url) || isLinkedDetail(a, url) || a.hasAttribute("data-ui-panel"))) opened = openPanel(url.pathname + url.search);
+      else if (!inFrame && (isDetail(url) || isLinkedDetail(a, url) || listLink(url) || a.hasAttribute("data-ui-panel"))) opened = openPanel(url.pathname + url.search);
       if (opened) {
         e.preventDefault();
         e.stopPropagation();
@@ -220,7 +263,10 @@
         e.detail.shouldSwap = false;
         hide(modal());
         // 지금 보고 있는 화면으로 돌아오면(견적에서 연 새 제품 등) 그 화면을 새로 읽는다 (12/15)
-        if (to.pathname === location.pathname) location.assign(to.href);
+        if (isOpen(panel()) && current && to.pathname === pathOf(current)) {
+          goingBack = true; // 패널 화면 그대로 새로 읽기 (쌓지 않음)
+          htmx.ajax("GET", current, { source: panel(), target: panel(), swap: "innerHTML", headers: { [FRAME]: "panel" } });
+        } else if (to.pathname === location.pathname) location.assign(to.href);
         else if (!openPanel(to.pathname + to.search)) location.assign(to.href);
       }
     }
@@ -231,8 +277,10 @@
     const t = e.detail.target;
     if (!t || t.id !== "gp-panel" || !e.detail.xhr.responseURL) return;
     const url = cleanUrl(e.detail.xhr.responseURL);
+    remember(url);
+    goingBack = false;
     if (history.state && history.state.gpPanel && url !== location.pathname + location.search)
-      history.replaceState({ gpPanel: url }, "", url);
+      history.replaceState({ ...history.state, gpPanel: url }, "", url);
     const first = t.querySelector(".panel-body");
     if (first) first.scrollTop = 0;
   });
@@ -287,6 +335,7 @@
     const t = e.detail.target;
     const frame = t && t.closest && t.closest("#gp-panel, #gp-modal, .v2-main");
     if (frame) liftSave(frame);
+    if (frame && frame.id === "gp-panel") showBack();
     else if (t === document.body) liftPage();
   });
 
