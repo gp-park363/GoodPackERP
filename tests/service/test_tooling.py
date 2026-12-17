@@ -1,5 +1,5 @@
-"""금형 발주·단가 (12/17): 목형 = 목형실, 박·형압판·수지판 발주 = 디자인부 박·수지판 발주 역할,
-박·수지판·외주처 단가 = 영업,
+"""금형 발주·단가 (12/17): 목형 = 목형실, 박·형압판·수지판 발주·단가 = 영업
+(디자인부 인원은 추가 역할 design_plate), 외주처 단가 = 영업,
 사내 공정 단가 = 생산관리."""
 
 from collections.abc import Callable
@@ -70,14 +70,14 @@ def test_default_price_from_tooling_rates(job: Job, db: Session) -> None:
 def test_design_plate_role_orders_and_receives(
     job: Job, db: Session, make_user: Callable[..., AppUser]
 ) -> None:
-    """12/17 박·수지판 발주는 영업에서 분리: 디자인부 담당자에게 design_plate 역할을 준다."""
+    """12/17 박·수지판 발주는 영업 업무, 디자인부 인원은 추가 역할(design_plate)로 함께 한다."""
     foil = _task(db, job, "PP04")
     v1 = _partner(db)
     plate = login_as(("design", "design_plate"), make_user)
-    page = ok(plate, "/design/tooling")
+    page = ok(plate, "/sales/tooling")
     assert foil.code in page and "박·수지판 발주" in page
     r = plate.post(
-        f"/design/tooling/{foil.id}/order",
+        f"/sales/tooling/{foil.id}/order",
         data={"partner_id": v1.code, "cost": "150,000", "due_date": "2026-12-24"},
         follow_redirects=False,
     )
@@ -85,13 +85,13 @@ def test_design_plate_role_orders_and_receives(
     db.refresh(foil)
     assert foil.status == "working" and foil.partner_id == v1.id and foil.cost == 150000
     assert (
-        plate.post(f"/design/tooling/{foil.id}/receive", follow_redirects=False).status_code == 303
+        plate.post(f"/sales/tooling/{foil.id}/receive", follow_redirects=False).status_code == 303
     )
     db.refresh(foil)
     assert foil.status == "done"
-    # 역할이 없는 디자인실·영업은 못 연다
-    for roles in (("design",), ("sales",)):
-        assert login_as(roles, make_user).get("/design/tooling").status_code == 403
+    # 영업은 그대로 발주한다, 추가 역할이 없는 디자인실은 못 연다
+    assert "박·수지판 발주" in ok(login_as(("sales",), make_user), "/sales/tooling")
+    assert login_as(("design",), make_user).get("/sales/tooling").status_code == 403
 
 
 def test_order_rules(job: Job, db: Session) -> None:

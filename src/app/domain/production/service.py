@@ -185,7 +185,7 @@ def check_resin_duplicate(db: Session, task: PrepTask, job: Job | None) -> None:
             "prep",
             f"수지판 발주: {task.code}",
             body="수지판을 발주했어요. 중복 발주하지 않게 확인해 주세요.",
-            link="/design/tooling",
+            link="/sales/tooling",
             entity="prep_task",
             entity_id=task.id,
             user_ids=users,

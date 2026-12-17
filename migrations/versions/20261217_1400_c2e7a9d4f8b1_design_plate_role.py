@@ -1,8 +1,9 @@
-"""박·형압판·수지판 발주 역할 분리 (12/17): 영업에서 빼고 디자인부 담당자에게 주는 역할
+"""박·형압판·수지판 발주 권한을 역할로 분리 (12/17)
 
-- 새 역할 design_plate '디자인부 박·수지판 발주': 박·형압판(PP04)·수지판(PP05) 발주·입고,
+박·수지판 발주는 영업 업무 (영업 역할은 그대로 가진다). 디자인부 인원 중 일부에게도
+이 권한을 줄 수 있게 따로 떼어 역할로 둔다.
+- 새 역할 design_plate '박·수지판 발주 (추가 권한)': 박·형압판(PP04)·수지판(PP05) 발주·입고,
   디자인 메뉴·Job·기준정보 조회. 디자인부 담당자에게 디자인실 역할과 함께 준다.
-- 영업 역할에서 박·형압판·수지판 발주·입고를 뺀다. 박·수지판 단가 관리는 영업에 남긴다.
 
 Revision ID: c2e7a9d4f8b1
 Revises: a4c8e2f6b1d3
@@ -37,9 +38,9 @@ def _exec(sql: str, **kw) -> None:
 def upgrade() -> None:
     _exec(
         "INSERT INTO role (code, name, scope, description, sort_order, is_active) VALUES "
-        "('design_plate', '디자인부 박·수지판 발주', 'erp', :d, 26, true) "
+        "('design_plate', '박·수지판 발주 (추가 권한)', 'erp', :d, 26, true) "
         "ON CONFLICT (code) DO NOTHING",
-        d="박·형압판·수지판 발주·입고 (생산 확정 Job의 준비 작업)",
+        d="영업 외 인원(디자인부 등)에게 박·형압판·수지판 발주·입고를 추가로 줄 때",
     )
     for p in PLATE_ROLE:
         _exec(
@@ -48,17 +49,9 @@ def upgrade() -> None:
             "ON CONFLICT DO NOTHING",
             p=p,
         )
-    for p in ORDER:
-        _exec("DELETE FROM role_permission WHERE role_code = 'sales' AND permission = :p", p=p)
 
 
 def downgrade() -> None:
-    for p in ORDER:
-        _exec(
-            "INSERT INTO role_permission (role_code, permission) "
-            "SELECT 'sales', :p WHERE 'sales' IN (SELECT code FROM role) ON CONFLICT DO NOTHING",
-            p=p,
-        )
     op.execute("DELETE FROM user_role WHERE role_code = 'design_plate'")
     op.execute("DELETE FROM role_permission WHERE role_code = 'design_plate'")
     op.execute("DELETE FROM role WHERE code = 'design_plate'")

@@ -118,10 +118,10 @@ def test_resin_plate_blocks_duplicate_and_notifies(demo: Session) -> None:
             Notification.entity == "prep_task", Notification.entity_id == t1.id
         )
     ).all()
-    # 수지판은 박·수지판 발주 역할 (12/17): 그 역할자에게 알리고, 디자인실·영업은 빠졌다
+    # 수지판은 영업 + 추가 역할 받은 디자인부 인원 (12/17): 둘 다 알리고, 디자인실만이면 빠진다
     got = {n.recipient_user_id for n in notes}
-    assert {plate_user.id, other_plate.id} <= got
-    assert designer.id not in got and sales_user.id not in got
+    assert {plate_user.id, other_plate.id, sales_user.id} <= got
+    assert designer.id not in got
     with pytest.raises(BusinessError, match="이미 발주"):
         prod.set_prep_status(demo, t2, "working")
 

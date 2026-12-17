@@ -91,7 +91,8 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("생산 확정", "/sales/release"),
                     NavItem("변경 비용", "/sales/change-costs"),
                     NavItem("견적품", "/sales/quote-items"),
-                    # 단가 (12/17): 외주처 단가·박·수지판 단가는 영업 (박·수지판 발주는 디자인부)
+                    # 박·형압판·수지판 발주와 단가, 외주처 단가는 영업 (12/17)
+                    NavItem("박·수지판 발주", "/sales/tooling", perm="production.plate.resin"),
                     NavItem("외주 단가", "/masterdata/outsource-rates", perm="data.price"),
                     NavItem("박·수지판 단가", "/masterdata/plate-tool-rates", perm="data.price"),
                 ),
@@ -112,10 +113,10 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("목형 발주", "/design/dies", part="목형"),
                     NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),
                     NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
-                    # 박·형압판·수지판 발주 (12/17): 영업에서 분리, 디자인부 담당자 역할
+                    # 같은 화면 (12/17): 추가 역할(design_plate)을 받은 디자인부 인원이 여는 곳
                     NavItem(
                         "박·수지판 발주",
-                        "/design/tooling",
+                        "/sales/tooling",
                         perm="production.plate.resin",
                         part="박·수지판",
                     ),
