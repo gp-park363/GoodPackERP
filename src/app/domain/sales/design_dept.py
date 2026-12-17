@@ -154,7 +154,12 @@ def die_board(db: Session, *, show_done: bool = False) -> DieBoard:
         )
         if lay.id not in with_die and lay.id not in with_asset
     ]
-    tasks = [t for t in die.die_tasks(db) if show_done or t.status not in ("done", "skipped")]
+    tasks = [
+        t
+        for t in die.die_tasks(db)
+        if (show_done or t.status not in ("done", "skipped"))
+        and not (t.status == "open" and t.layout_id is None)  # 발주 전 Job 목형은 따로 (12/17)
+    ]
     tasks.sort(key=lambda t: (t.status in ("done", "skipped"), t.due_date or t.created_at.date()))
     req_ids = {t.request_id for t in tasks if t.request_id} | {
         lay.request_id for lay in to_order if lay.request_id

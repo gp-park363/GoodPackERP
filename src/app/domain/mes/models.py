@@ -94,6 +94,8 @@ class OutsourceOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))
     unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))  # 최소 정산 적용
+    # 단가 출처 (12/17): partner 외주처 단가 / general 일반 공정단가 / none 단가 없음 / manual 직접
+    price_source: Mapped[str | None] = mapped_column(Text)
     required_date: Mapped[date | None] = mapped_column(Date)  # 요청 완료일 (포털 노출)
     status: Mapped[str] = mapped_column(Text, default="draft")
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

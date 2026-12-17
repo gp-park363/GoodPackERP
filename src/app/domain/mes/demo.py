@@ -26,7 +26,9 @@ def seed_mes_demo(db: Session) -> list[str]:
         .join(SalesOrder, SalesOrder.id == Job.order_id)
         .where(SalesOrder.customer_po == DEMO_PO)
     )
-    if db.scalar(demo.where(OutsourceOrder.status != "draft").limit(1)):
+    sent = db.scalars(demo.where(OutsourceOrder.status != "draft")).all()
+    if sent:  # 외주처 단가가 있으면 생산 확정 때 이미 보냈다 (12/17)
+        log.append(f"외주 발주 {len(sent)}건 발송됨 (생산 확정 때 자동)")
         return log
     first = db.scalar(demo.where(OutsourceOrder.status == "draft").order_by(OutsourceOrder.id))
     if first is not None:

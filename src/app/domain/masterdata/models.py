@@ -502,6 +502,27 @@ class RoutingLine(IdMixin, AuditMixin, Base):
 # ---------------------------------------------------------------- 단가
 
 
+class ToolingRate(IdMixin, AuditMixin, Base):
+    """금형 단가 (12/17): 목형은 목형실, 박·형압판·수지판은 영업이 관리한다.
+    발주 금액 기본값 = MAX(단가 × 기준 수량, 최소 금액). 협력사를 비우면 모든 업체 공통."""
+
+    __tablename__ = "tooling_rate"
+    __table_args__ = (
+        CheckConstraint("kind IN ('die','foil','resin')", name="kind"),
+        CheckConstraint("basis IN ('fixed','area','area_color')", name="basis"),
+    )
+
+    kind: Mapped[str] = mapped_column(Text, index=True)  # die 목형 / foil 박·형압판 / resin 수지판
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))  # 비우면 공통
+    basis: Mapped[str] = mapped_column(Text, default="fixed")  # 건당 / 시트 ㎡ / 시트 ㎡ × 도수
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=0)
+    min_charge: Mapped[Decimal] = mapped_column(MONEY, default=0)
+    lead_time_days: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
 class ProcessRate(IdMixin, AuditMixin, Base):
     """공정단가표: 공정 + 세부 공정 + 작업장(사내)·외주처 행 (설계서 4.4, 13.2, 16.2)."""
 

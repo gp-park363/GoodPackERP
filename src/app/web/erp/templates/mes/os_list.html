@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% from "mes/_os.html" import os_status %}
 {% block page_status %}<span class="chip chip-grey">{{ oss | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">Job을 만들 때 외주 공정마다 외주 발주 초안이 생겨요 (단가표: 기본 + 단위 × 수량, 최소 정산). 발주하면 외주사 포털로 알림이 가요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">생산 확정 때 외주 공정마다 외주 발주가 생겨요. 영업이 관리하는 외주처 단가가 있으면 바로 외주사 포털로 보내고, 없으면(일반 공정단가·단가 없음) 작성으로 남아요: 단가 확인 후 발주해 주세요. 금액 = MAX(기본비 + 단가 × 과금 수량, 최소 정산).</p>{% endblock %}
 {% block content %}
 {% set STAGE = {"reply": "회신 대기", "receive": "재공 수령 대기", "work": "외주 작업 중", "ship": "출고 대기", "done": "완료", "wait": "앞 공정 대기"} %}
 <section class="card">
@@ -22,7 +22,7 @@
         <td>{{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
         <td class="text-code">{{ w.code }}</td>
         <td class="num">{{ o.qty | int | num }}{{ o.unit_code }}</td>
-        {% if can_price %}<td class="num">{{ o.amount | int | num }}</td>{% endif %}
+        {% if can_price %}<td class="num">{{ o.amount | int | num }}{% if o.status == "draft" and o.price_source in ("general", "none") %}<br><span class="chip chip-orange">{{ "일반 단가" if o.price_source == "general" else "단가 없음" }}</span>{% endif %}</td>{% endif %}
         <td class="nowrap">{{ o.required_date or "" }}</td>
         <td class="nowrap text-sub">{% if o.start_plan %}{{ o.start_plan.strftime("%m/%d") }}~{{ o.finish_plan.strftime("%m/%d") if o.finish_plan else "" }}{% endif %}</td>
         <td>{{ os_status(o.status, rules) }}</td>

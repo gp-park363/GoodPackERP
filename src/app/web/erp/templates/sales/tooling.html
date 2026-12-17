@@ -1,0 +1,44 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ tasks | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">생산 확정 때 생긴 박·형압판·수지판 준비 작업을 영업이 발주하고 입고해요. 금액은 박·수지판 단가(그 업체 → 공통 단가)로 미리 채워지고 고칠 수 있어요. 입고하면 그 공정의 착수 조건이 풀려요. 목형은 목형실이 디자인 › 목형 발주에서 해요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="seg" role="radiogroup" aria-label="보기">
+    <a class="btn btn-s {{ 'btn-primary' if view != 'all' else 'btn-secondary' }}" href="/sales/tooling">진행 중</a>
+    <a class="btn btn-s {{ 'btn-primary' if view == 'all' else 'btn-secondary' }}" href="/sales/tooling?view=all">전체</a>
+  </div>
+  {% if tasks %}
+  <table class="table mt-16">
+    <thead><tr style="white-space:nowrap"><th>준비 작업</th><th>Job · 합판 구성</th><th>사유</th><th>업체</th><th class="num">금액</th><th>입고 예정</th><th>상태</th><th></th></tr></thead>
+    <tbody>{% for t in tasks %}{% set job = jobs.get(t.id) %}
+      <tr>
+        <td style="white-space:nowrap"><span class="text-code">{{ t.code }}</span><br><span class="text-sub">{{ task_names[t.task_code] }}</span></td>
+        <td>{% if job %}<a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a><br><span class="text-sub">{{ job.layout.code }} {{ job.layout.name }}</span>{% endif %}</td>
+        <td class="text-sub">{{ t.reason or "" }}</td>
+        {% if t.status == "open" and can[t.task_code] %}
+        <td colspan="3">
+          <form id="order-{{ t.id }}" class="row gap-8" method="post" action="/sales/tooling/{{ t.id }}/order"
+            x-data='{ p: "", prices: {{ prices.get(t.id, {}) | tojson }}, cost: "", typed: false }'
+            x-init="cost = String(prices[''] ?? '')">
+            <select class="input input-s" name="partner_id" aria-label="업체" required x-model="p" @change="if (!typed) cost = String(prices[p] ?? prices[''] ?? '')">
+              <option value="">업체</option>
+              {% for p in partners %}<option value="{{ p.code }}">{{ p.name }} ({{ p.code }})</option>{% endfor %}
+            </select>
+            <input class="input input-s" name="cost" x-model="cost" @input="typed = true" inputmode="numeric" placeholder="금액(원)" aria-label="금액" style="width:8rem">
+            <input class="input input-s" name="due_date" type="date" aria-label="입고 예정일">
+          </form>
+        </td>
+        <td><span class="chip chip-orange">발주 전</span></td>
+        <td><button class="btn btn-primary btn-s" type="submit" form="order-{{ t.id }}">발주</button></td>
+        {% else %}
+        <td>{{ partner_names.get(t.partner_id, "—") }}</td>
+        <td class="num">{{ (t.cost or 0) | num if t.partner_id else "—" }}</td>
+        <td style="white-space:nowrap">{{ t.due_date or "" }}</td>
+        <td style="white-space:nowrap">{% if t.status == "done" %}<span class="chip chip-green">입고</span>{% elif t.status == "working" %}<span class="chip chip-blue">발주함</span>{% elif t.status == "skipped" %}<span class="chip chip-grey">생략</span>{% else %}<span class="chip chip-orange">발주 전</span>{% endif %}</td>
+        <td>{% if t.status == "working" and can[t.task_code] %}<form method="post" action="/sales/tooling/{{ t.id }}/receive" hx-confirm="{{ t.code }} 입고를 처리할까요?"><button class="btn btn-primary btn-s" type="submit">입고</button></form>{% endif %}</td>
+        {% endif %}
+      </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">{{ "진행 중인 금형 발주가 없어요" if view != "all" else "금형 준비 작업이 없어요" }}</p></div>{% endif %}
+</section>
+{% endblock %}

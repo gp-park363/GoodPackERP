@@ -121,6 +121,12 @@ def job_detail(
             "po_lines": po_lines,
             "today": clock.today(),
             "can_prep": auth.can(perm.PREP_EDIT),
+            # 목형 = 목형실, 박·형압판·수지판 = 영업이 발주·입고 (12/17): 그 화면으로 보낸다
+            "prep_screens": {
+                "PP03": "/design/dies",
+                "PP04": "/sales/tooling",
+                "PP05": "/sales/tooling",
+            },
             "can_purchase": auth.can("purchase.view"),
             "can_remake": auth.can_any(perm.PLATE_REMAKE, perm.PLATE_EDIT),
             "unmet": {w.id: planning.start_conditions(db, w) for w in job.work_orders},

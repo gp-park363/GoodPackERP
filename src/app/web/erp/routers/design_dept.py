@@ -16,9 +16,9 @@ from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, Layout, Partner
-from app.domain.production import die
+from app.domain.production import die, tooling
 from app.domain.production import permissions as prod_perm
-from app.domain.production.models import PrepTask
+from app.domain.production.models import Job, PrepTask
 from app.domain.sales import design_dept as dept
 from app.domain.sales import permissions as perm
 from app.domain.sales import rules as sales_rules
@@ -204,6 +204,23 @@ def die_list(
 ) -> Response:
     require_perm(auth, perm.DESIGN_VIEW)
     board = dept.die_board(db, show_done=view == "all")
+    partners = list(
+        db.scalars(
+            select(Partner)
+            .where(Partner.kind.in_(("outsource", "both")), Partner.is_active.is_(True))
+            .order_by(Partner.code)
+        )
+    )
+    # 생산 확정 Job의 목형 (의뢰 없이, 12/17)과 금액 기본값 (목형 단가)
+    job_dies = tooling.job_die_tasks(db)
+    jobs = {t.id: db.get(Job, t.job_id) for t in job_dies}
+    prices = {
+        f"lay-{lay.id}": tooling.price_table(db, "die", partners, lay) for lay in board.to_order
+    }
+    for t in job_dies:
+        job = jobs[t.id]
+        if job is not None:
+            prices[f"task-{t.id}"] = tooling.price_table(db, "die", partners, job.layout)
     return render(
         templates,
         request,
@@ -212,13 +229,12 @@ def die_list(
             "page_title": "목형 발주",
             "board": board,
             "view": view,
-            "die_partners": db.scalars(
-                select(Partner)
-                .where(Partner.kind.in_(("outsource", "both")), Partner.is_active.is_(True))
-                .order_by(Partner.code)
-            ).all(),
+            "die_partners": partners,
+            "job_dies": job_dies,
+            "jobs": jobs,
+            "prices": prices,
             "can_order": auth.can(prod_perm.DIE_ORDER),
-            "can_done": auth.can(prod_perm.PREP_EDIT),
+            "can_done": auth.can(prod_perm.DIE_ORDER),
         },
     )
 
@@ -256,10 +272,43 @@ def die_order(
     return flash_redirect("/design/dies", "die_ordered")
 
 
+@router.post("/dies/tasks/{task_id}/order")
+def job_die_order(
+    task_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """생산 확정 Job의 목형 발주 (의뢰 없이 확정된 합판 구성, 12/17). 목형실."""
+    require_perm(auth, prod_perm.DIE_ORDER)
+    task = db.get(PrepTask, task_id)
+    if task is None or task.task_code != die.DIE:
+        raise NotFoundError("목형 준비 작업을 찾을 수 없어요.")
+    fields = [
+        Field("partner_id", "목형 업체", "ref", required=True, ref=Ref(Partner)),
+        Field("cost", "목형비", "decimal", required=True),
+        Field("due_date", "입고 예정일", "date"),
+        Field("note", "메모"),
+    ]
+    try:
+        v = parse_row(db, None, data, fields, partial=False)
+    except FieldErrors as e:
+        raise BusinessError(" / ".join(e.errors.values())) from e
+    tooling.order_job_die(
+        db,
+        task,
+        partner_id=v["partner_id"],
+        cost=v.get("cost"),
+        due_date=v.get("due_date"),
+        note=v.get("note"),
+    )
+    return flash_redirect("/design/dies", "die_ordered")
+
+
 @router.post("/dies/{task_id}/done")
 def die_done(task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """목형 입고 → 목형 대장(MD) 등록. 관리번호·보관 위치는 목형 대장에서 넣는다."""
-    require_perm(auth, prod_perm.PREP_EDIT)
+    """목형 입고 → 목형 대장(MD) 등록. 관리번호·보관 위치는 목형 대장에서 넣는다. 목형실."""
+    require_perm(auth, prod_perm.DIE_ORDER)
     task = db.get(PrepTask, task_id)
     if task is None or task.task_code != die.DIE:
         raise NotFoundError("목형 작업을 찾을 수 없어요.")

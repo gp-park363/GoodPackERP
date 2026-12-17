@@ -26,6 +26,7 @@ from app.domain.masterdata.models import (
     ProcessMaterial,
     ProcessRate,
     SheetPrice,
+    ToolingRate,
     Warehouse,
 )
 
@@ -296,6 +297,13 @@ def seed_demo(db: Session) -> list[str]:
                 std_loss_rate=loss,
             )
         )
+    # 금형 단가 (12/17, 예시값): 목형 = 목형실, 박·형압판·수지판 = 영업
+    for kind, basis, price, minimum in [
+        ("die", "area", 250000, 200000),  # 시트 ㎡당
+        ("foil", "fixed", 150000, 0),  # 건당
+        ("resin", "area_color", 90000, 80000),  # 시트 ㎡ × 도수
+    ]:
+        db.add(ToolingRate(kind=kind, basis=basis, unit_price=D(price), min_charge=D(minimum)))
     for mat_item, price in ((paper, 180), (board, 260)):  # 원지·합지 원단 (매당)
         db.add(
             MaterialPrice(

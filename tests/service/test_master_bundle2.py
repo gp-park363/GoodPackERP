@@ -105,6 +105,7 @@ def test_resin_plate_blocks_duplicate_and_notifies(demo: Session) -> None:
     lay = _layout(demo)
     sales_user = create_user(demo, "resin-sales", "영업", "pw-123456!", roles=("sales",))
     designer = create_user(demo, "resin-design", "디자인", "pw-123456!", roles=("design",))
+    other_sales = create_user(demo, "resin-sales2", "영업2", "pw-123456!", roles=("sales",))
     t1 = PrepTask(code="L-T-PP05-1", layout_id=lay.id, task_code="PP05", status="open")
     t2 = PrepTask(code="L-T-PP05-2", layout_id=lay.id, task_code="PP05", status="open")
     demo.add_all([t1, t2])
@@ -115,7 +116,9 @@ def test_resin_plate_blocks_duplicate_and_notifies(demo: Session) -> None:
             Notification.entity == "prep_task", Notification.entity_id == t1.id
         )
     ).all()
-    assert {n.recipient_user_id for n in notes} >= {sales_user.id, designer.id}
+    # 수지판은 영업이 발주 (12/17): 다른 영업 권한자에게 알리고, 디자인실은 빠졌다
+    got = {n.recipient_user_id for n in notes}
+    assert {sales_user.id, other_sales.id} <= got and designer.id not in got
     with pytest.raises(BusinessError, match="이미 발주"):
         prod.set_prep_status(demo, t2, "working")
 

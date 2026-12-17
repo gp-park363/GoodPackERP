@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -455,8 +455,38 @@ def os_detail(
             "rules": rules,
             "can_edit": auth.can(perm.OS_EDIT),
             "can_price": auth.can(DATA_PRICE),
+            "price_sources": mes.PRICE_SOURCE,
         },
     )
+
+
+@router.post("/outsource/orders/{os_id}/reprice")
+def os_reprice(os_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """작성 중 외주 발주에 지금 외주 단가(외주처 → 일반)를 다시 넣는다 (12/17)."""
+    require_perm(auth, perm.OS_EDIT)
+    require_perm(auth, DATA_PRICE)
+    mes.apply_price(db, mes.get_os(db, os_id))
+    return flash_redirect(f"/outsource/orders/{os_id}", "saved")
+
+
+@router.post("/outsource/orders/{os_id}/price")
+def os_set_price(
+    os_id: int,
+    db: DB,
+    unit_price: str = Form(""),
+    amount: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """외주 담당이 단가·금액을 직접 넣는다 (업체 견적 등, 12/17)."""
+    require_perm(auth, perm.OS_EDIT)
+    require_perm(auth, DATA_PRICE)
+    try:
+        amt = Decimal(amount.replace(",", "").strip())
+        up = Decimal(unit_price.replace(",", "").strip() or "0")
+    except InvalidOperation as e:
+        raise BusinessError("단가·금액은 숫자로 넣어 주세요.") from e
+    mes.set_price(db, mes.get_os(db, os_id), up, amt)
+    return flash_redirect(f"/outsource/orders/{os_id}", "saved")
 
 
 @router.post("/outsource/orders/{os_id}/send")

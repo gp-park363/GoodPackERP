@@ -160,6 +160,10 @@ MATERIAL_BASIS = {
     "m2": "㎡",
     "ea": "EA",
 }
+# 금형 단가 (12/17): 종류와 기준 수량. 목형 = 목형실, 박·형압판·수지판 = 영업
+TOOLING_KIND = {"die": "목형", "foil": "박·형압판", "resin": "수지판"}
+TOOLING_OF_TASK = {"PP03": "die", "PP04": "foil", "PP05": "resin"}
+TOOLING_BASIS = {"fixed": "건당", "area": "시트 ㎡", "area_color": "시트 ㎡ × 도수"}
 # 견적품 (12/15, 3.9): 견적에서 만든 품목. 임시 코드, 정식 코드는 수주 1차 확정 때
 ITEM_STATUS = {"quote": "견적품", "draft": "작성", "confirmed": "확인"}
 # 단독 = 제품 하나(구성품 포함), 혼재 = 제품 여럿 (12/14)

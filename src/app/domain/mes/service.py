@@ -731,44 +731,147 @@ def split(
 # ================================================================ 외주 발주 (16장)
 
 
-def os_price(db: Session, wo: WorkOrder, qty: Decimal) -> tuple[Decimal, Decimal]:
-    """외주 단가 = 공정단가표(외주처별), 금액 = MAX(기본비 + 단가 × 수량, 최소 정산) (16.2)."""
-    stmt = select(ProcessRate).where(
-        ProcessRate.process_code == wo.process_code,
-        ProcessRate.partner_id == wo.partner_id,
-        ProcessRate.is_active.is_(True),
-    )
-    rates = list(db.scalars(stmt.order_by(ProcessRate.valid_from.desc().nulls_last())))
-    rate = next((r for r in rates if r.process_detail_id == wo.process_detail_id), None) or (
-        rates[0] if rates else None
-    )
+PRICE_SOURCE = {
+    "partner": "외주처 단가",
+    "general": "일반 공정단가",
+    "none": "단가 없음",
+    "manual": "직접 입력",
+}
+
+
+@dataclass
+class OsPrice:
+    unit_price: Decimal
+    amount: Decimal
+    qty: Decimal  # 과금 수량 (공정단가표 과금 단위)
+    unit: str | None
+    source: str
+
+
+def billing_qty(wo: WorkOrder, unit: str, job: Job, qty: Decimal) -> Decimal:
+    """작업지시 수량(시트·판·EA)을 공정단가표 과금 단위로 (견적과 같은 기준, 12/17).
+    SHT 매 / PLATE 판 / SHTC 매×도수 / M2 시트 ㎡ / EA 개."""
+    lay = job.layout
+    if wo.unit_code == "SHT":
+        if unit == "SHTC":
+            return qty * max(job.plates or 0, 1)
+        if unit == "M2" and lay.sheet_length and lay.sheet_width:
+            return qty * Decimal(lay.sheet_length) * Decimal(lay.sheet_width) / Decimal(1_000_000)
+        if unit == "EA":
+            return qty * sum((ll.up for ll in lay.lines), 0)
+    return qty
+
+
+def os_price(
+    db: Session, wo: WorkOrder, qty: Decimal | None = None, *, on: date | None = None
+) -> OsPrice:
+    """외주 단가 (12/17): ① 그 외주처 공정단가(세부 공정 일치 우선, 적용일 지난 것 중 최신)
+    ② 없으면 일반 공정단가(외주처 비움, 견적과 같은 기준) ③ 없으면 0.
+    금액 = MAX(기본비 + 단가 × 과금 수량, 최소 정산). 외주처 단가는 영업이 관리한다."""
+    day = on or clock.today()
+    rows = [
+        r
+        for r in db.scalars(
+            select(ProcessRate)
+            .where(ProcessRate.process_code == wo.process_code, ProcessRate.is_active.is_(True))
+            .order_by(ProcessRate.valid_from.desc().nulls_last(), ProcessRate.id.desc())
+        )
+        if (r.valid_from is None or r.valid_from <= day)
+        and r.process_detail_id in (None, wo.process_detail_id)
+    ]
+
+    def pick(partner_id: int | None) -> ProcessRate | None:
+        same = [r for r in rows if r.partner_id == partner_id]
+        return next((r for r in same if r.process_detail_id is not None), None) or next(
+            iter(same), None
+        )
+
+    rate, source = pick(wo.partner_id), "partner"
     if rate is None:
-        return ZERO, ZERO
-    amount = max(rate.base_fee + rate.unit_price * qty, rate.min_charge)
-    return rate.unit_price, amount
+        rate, source = pick(None), "general"
+    if rate is None:
+        return OsPrice(ZERO, ZERO, qty if qty is not None else wo.planned_qty, None, "none")
+    bq = billing_qty(wo, rate.unit_code, job_of(db, wo), wo.planned_qty if qty is None else qty)
+    amount = max(rate.base_fee + rate.unit_price * bq, rate.min_charge)
+    return OsPrice(rate.unit_price, amount.quantize(Decimal(1)), bq, rate.unit_code, source)
+
+
+def apply_price(db: Session, os: OutsourceOrder) -> OsPrice:
+    """작성 중 외주 발주에 단가를 (다시) 넣는다."""
+    if os.status != "draft":
+        raise BusinessError("작성 상태 외주 발주만 단가를 바꿀 수 있어요.")
+    p = os_price(db, os_wo(db, os))
+    os.unit_price, os.amount, os.price_source = p.unit_price, p.amount, p.source
+    audit.record(
+        db, "price", "outsource_order", os.id,
+        summary=f"{os.code} {PRICE_SOURCE[p.source]} {p.amount:,.0f}원",
+    )  # fmt: skip
+    return p
+
+
+def set_price(db: Session, os: OutsourceOrder, unit_price: Decimal, amount: Decimal) -> None:
+    """외주 담당이 단가·금액을 직접 넣는다 (업체 견적 등)."""
+    if os.status != "draft":
+        raise BusinessError("작성 상태 외주 발주만 단가를 바꿀 수 있어요.")
+    if unit_price < 0 or amount < 0:
+        raise BusinessError("단가·금액은 0 이상이어야 해요.")
+    os.unit_price, os.amount, os.price_source = unit_price, amount, "manual"
+    audit.record(
+        db, "price", "outsource_order", os.id, summary=f"{os.code} 직접 입력 {amount:,.0f}원"
+    )
 
 
 def create_outsource_orders(db: Session, job: Job) -> list[OutsourceOrder]:
-    """외주 작업지시마다 외주 발주 초안 (작성). 외주 담당이 확인 후 발주."""
-    made = []
+    """외주 작업지시마다 외주 발주 (12/17): 영업이 관리하는 외주처 단가가 있으면 바로 외주처에
+    보낸다(자동 발주). 일반 단가·단가 없음이거나 보낼 수 없는 관문(디자인 컨펌 전 등)이면 작성으로
+    두고 외주 담당·외주 단가 담당(영업)에 알린다."""
+    made, held = [], []
     for wo in job.work_orders:
         if not wo.is_outsourced or not wo.partner_id or os_of(db, wo) is not None:
             continue
-        price, amount = os_price(db, wo, wo.planned_qty)
+        p = os_price(db, wo)
         os = OutsourceOrder(
             code=numbering.next_number(db, "outsource_order"),
             partner_id=wo.partner_id,
             work_order_id=wo.id,
             qty=wo.planned_qty,
             unit_code=wo.unit_code,
-            unit_price=price,
-            amount=amount,
+            unit_price=p.unit_price,
+            amount=p.amount,
+            price_source=p.source,
             required_date=job.due_date,
             status="draft",
         )
         db.add(os)
         db.flush()
         made.append(os)
+        why = None if p.source == "partner" else PRICE_SOURCE[p.source]
+        if why is None:
+            sp = db.begin_nested()
+            try:
+                send_os(db, os)
+                sp.commit()
+            except BusinessError as e:
+                sp.rollback()
+                why = e.message
+        if why:
+            held.append(f"{os.code} {wo.process.name}: {why}")
+    if held:
+        ids = sorted(
+            set(users_with_permission(db, "outsource.edit"))
+            | set(users_with_permission(db, "masterdata.rate.outsource", explicit=True))
+        )
+        if ids:
+            notify.notify(
+                db,
+                "os.draft",
+                f"외주 발주 확인 필요 {job.code}",
+                body="자동으로 보내지 못했어요. 단가 확인 후 보내 주세요.\n" + "\n".join(held),
+                link="/outsource/orders?status=draft",
+                entity="job",
+                entity_id=job.id,
+                user_ids=ids,
+            )
     return made
 
 

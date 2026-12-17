@@ -164,8 +164,9 @@ def os_settle(db: Session, os: OutsourceOrder) -> OsSettle | None:
         .order_by(LotMove.id.desc())
     )
     qty = mv.received_qty if mv is not None and mv.received_qty is not None else res.good_qty
-    price, amount = mes.os_price(db, wo, qty)
-    raw = price * qty
+    op = mes.os_price(db, wo, qty)
+    price, amount = op.unit_price, op.amount
+    raw = price * op.qty
     note = "최소 정산 적용" if amount > raw else None
     return OsSettle(
         os, qty, price, won(amount), mv is not None, mv.received_at if mv else None, note

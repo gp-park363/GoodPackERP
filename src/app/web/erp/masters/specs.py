@@ -34,6 +34,7 @@ from app.domain.masterdata.models import (
     RoutingLine,
     RoutingTemplate,
     SheetPrice,
+    ToolingRate,
     Warehouse,
 )
 from app.web.erp.masters.engine import (
@@ -377,24 +378,16 @@ ROUTING_TEMPLATES = MasterSpec(
     ],
 )
 
-PROCESS_RATES = MasterSpec(
-    key="process-rates",
-    title="공정단가표",
-    model=ProcessRate,
-    edit_perm=perm.PROCESS_EDIT,
-    view_perm="data.price",
-    description="공정 + 세부 공정 + 사내(설비)·외주처별 단가와 표준 로스율 (설계서 4.4·13.2). "
-    "공정비 = MAX(기본비 + 단위단가 × 수량, 최소 정산) "
-    "+ 원료비 단가 × 원료비 기준 수량 (v1.4 3.4). "
-    "과금 단위 SHTC = 매×도수, M2 = ㎡.",
-    search=("process_code", "note"),
-    order_by=("process_code", "id"),
-    key_fields=("process_code", "process_detail_id", "partner_id", "equipment_id", "valid_from"),
-    fields=[
+def _rate_fields(outsource: bool) -> list[Field]:
+    who = (
+        [Field("partner_id", "외주처", "ref", required=True, ref=OUTSOURCER, in_list=True)]
+        if outsource
+        else [Field("equipment_id", "설비", "ref", ref=EQUIPMENT)]
+    )
+    return [
         Field("process_code", "공정", "ref", required=True, ref=PROCESS, in_list=True),
         Field("process_detail_id", "세부 공정", "ref", ref=DETAIL, in_list=True),
-        Field("partner_id", "외주처", "ref", ref=OUTSOURCER, in_list=True, help="비우면 사내"),
-        Field("equipment_id", "설비", "ref", ref=EQUIPMENT),
+        *who,
         Field("unit_code", "과금 단위", "ref", required=True, ref=UNIT, in_list=True),
         Field("base_fee", "기본비(원)", "decimal", default=0, in_list=True),
         Field("unit_price", "단위단가(원)", "decimal", default=0, in_list=True),
@@ -416,11 +409,103 @@ PROCESS_RATES = MasterSpec(
         ),
         Field("std_loss_rate", "표준 로스율(%)", "percent", in_list=True),
         Field("lead_time_days", "리드타임(일)", "decimal"),
-        Field("valid_from", "적용 시작일", "date"),
+        Field("valid_from", "적용 시작일", "date", in_list=outsource),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
-    ],
+    ]
+
+
+_RATE_DESC = (
+    "공정비 = MAX(기본비 + 단위단가 × 수량, 최소 정산) "
+    "+ 원료비 단가 × 원료비 기준 수량 (v1.4 3.4). "
+    "과금 단위 SHTC = 매×도수, M2 = ㎡. 적용 시작일이 지난 것 중 가장 최근 것을 써요."
 )
+
+# 공정단가표를 부서별로 나눈다 (12/17): 사내 공정 단가 = 생산관리, 외주처 단가 = 영업
+PROCESS_RATES = MasterSpec(
+    key="process-rates",
+    title="사내 공정 단가",
+    model=ProcessRate,
+    edit_perm=perm.PROCESS_EDIT,
+    view_perm="data.price",
+    description="사내(설비) 공정 + 세부 공정 단가와 표준 로스율 (설계서 4.4·13.2), "
+    "생산관리가 관리. "
+    "외주처가 없을 때 외주 발주·견적의 일반 단가로도 써요. " + _RATE_DESC,
+    search=("process_code", "note"),
+    order_by=("process_code", "id"),
+    key_fields=("process_code", "process_detail_id", "equipment_id", "valid_from"),
+    scope=lambda m: m.partner_id.is_(None),
+    fixed={"partner_id": None},
+    fields=_rate_fields(outsource=False),
+)
+
+OUTSOURCE_RATES = MasterSpec(
+    key="outsource-rates",
+    title="외주 단가",
+    model=ProcessRate,
+    edit_perm=perm.RATE_OUTSOURCE,
+    view_perm="data.price",
+    description="공정별 외주처 단가, 영업이 관리 (12/17). 생산 확정 때 외주 발주를 이 단가로 "
+    "바로 외주처에 보내요. 외주처 단가가 없으면 사내 공정 단가(일반 단가)로 작성만 해 둬요. "
+    + _RATE_DESC,
+    search=("process_code", "note"),
+    order_by=("process_code", "partner_id", "id"),
+    key_fields=("process_code", "process_detail_id", "partner_id", "valid_from"),
+    scope=lambda m: m.partner_id.is_not(None),
+    fixed={"equipment_id": None},
+    fields=_rate_fields(outsource=True),
+)
+
+
+def _tooling_fields(kinds: dict[str, str]) -> list[Field]:
+    return [
+        Field("kind", "종류", "choice", required=True, choices=kinds, in_list=True,
+              default=next(iter(kinds))),
+        Field("partner_id", "업체", "ref", ref=OUTSOURCER, in_list=True,
+              help="비우면 모든 업체 공통 단가"),
+        Field("basis", "기준 수량", "choice", required=True, choices=rules.TOOLING_BASIS,
+              in_list=True, default="fixed", help="시트 ㎡ = 합판 구성 시트 장×폭"),
+        Field("unit_price", "단가(원)", "decimal", default=0, in_list=True),
+        Field("min_charge", "최소 금액(원)", "decimal", default=0, in_list=True),
+        Field("lead_time_days", "리드타임(일)", "decimal"),
+        Field("valid_from", "적용 시작일", "date", in_list=True),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ]  # fmt: skip
+
+
+_TOOLING_DESC = (
+    "발주 금액 기본값 = MAX(단가 × 기준 수량, 최소 금액), 그 업체 단가 → 공통 단가 순. "
+    "발주할 때 고칠 수 있어요."
+)
+DIE_RATES = MasterSpec(
+    key="die-rates",
+    title="목형 단가",
+    model=ToolingRate,
+    edit_perm=perm.TOOLING_DIE,
+    view_perm="data.price",
+    description="목형 발주 금액 기준, 목형실이 관리 (12/17). " + _TOOLING_DESC,
+    search=("note",),
+    order_by=("partner_id", "valid_from", "id"),
+    key_fields=(),
+    scope=lambda m: m.kind == "die",
+    fixed={"kind": "die"},
+    fields=_tooling_fields({"die": rules.TOOLING_KIND["die"]}),
+)
+PLATE_TOOL_RATES = MasterSpec(
+    key="plate-tool-rates",
+    title="박·수지판 단가",
+    model=ToolingRate,
+    edit_perm=perm.TOOLING_PLATE,
+    view_perm="data.price",
+    description="박·형압판·수지판 발주 금액 기준, 영업이 관리 (12/17). " + _TOOLING_DESC,
+    search=("note",),
+    order_by=("kind", "partner_id", "valid_from", "id"),
+    key_fields=(),
+    scope=lambda m: m.kind.in_(("foil", "resin")),
+    fields=_tooling_fields({k: v for k, v in rules.TOOLING_KIND.items() if k != "die"}),
+)
+
 
 PROCESS_MATERIALS = MasterSpec(
     key="process-materials",
@@ -993,6 +1078,9 @@ SPECS: dict[str, MasterSpec] = {
         PROCESS_DETAILS,
         ROUTING_TEMPLATES,
         PROCESS_RATES,
+        OUTSOURCE_RATES,
+        DIE_RATES,
+        PLATE_TOOL_RATES,
         PROCESS_MATERIALS,
         MATERIAL_PRICES,
         SHEET_PRICES,

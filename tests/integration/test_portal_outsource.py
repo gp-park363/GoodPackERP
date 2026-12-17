@@ -85,7 +85,8 @@ def test_portal_sabari_split_and_direct_delivery(
             break
         qty = mes.input_qty(db, wo)
         mes.record_result(db, wo, ME, input_qty=qty, good_qty=qty)
-    mes.send_os(db, os)
+    if os.status == "draft":  # 외주처 단가가 있으면 이미 자동 발송 (12/17)
+        mes.send_os(db, os)
     them = mes.Actor(user_id=None, partner_id=user.partner_id, method="portal")
     mes.os_reply(db, os, them, "accept", start=clock.today(), finish=clock.today())
     move = mes.ship(db, swo, ME)

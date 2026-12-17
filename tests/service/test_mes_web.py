@@ -66,7 +66,11 @@ def _print(db: Session, job: Job) -> None:
 
 def test_m5_screens_open(m5: TestClient, db: Session) -> None:
     job = _job(db)
-    coat = db.scalar(select(OutsourceOrder).where(OutsourceOrder.status == "sent"))
+    coat = db.scalar(
+        select(OutsourceOrder)
+        .where(OutsourceOrder.status == "sent", OutsourceOrder.amount == 50000)
+        .order_by(OutsourceOrder.id.desc())
+    )
     assert coat is not None
     assert 'href="/mes/wip"' in ok(m5, "/mes")  # 메뉴 열림 (M5)
     assert coat.code in ok(m5, "/outsource/orders")
@@ -202,7 +206,8 @@ def test_portal_isolation(portal: tuple[TestClient, OutsourceOrder], db: Session
     c, os = portal
     other = db.scalar(select(OutsourceOrder).where(OutsourceOrder.id != os.id))
     assert other is not None
-    mes.send_os(db, other)
+    if other.status == "draft":  # 외주처 단가가 있으면 이미 자동 발송 (12/17)
+        mes.send_os(db, other)
     assert c.get(f"/os/{other.id}").status_code == 404
     r = c.post(f"/os/{other.id}/reply", data={"kind": "reject", "reason": "x"})
     assert r.status_code == 404 and other.status == "sent"

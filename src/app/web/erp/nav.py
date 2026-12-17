@@ -63,7 +63,11 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("고객", "/masterdata/customers"),
                     NavItem("협력사", "/masterdata/partners"),
                     NavItem("공정", "/masterdata/processes"),
-                    NavItem("공정 단가표", "/masterdata/process-rates", perm="data.price"),
+                    # 단가 (12/17): 사내 공정 = 생산관리, 외주·박·수지판 = 영업, 목형 = 목형실
+                    NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
+                    NavItem("외주 단가", "/masterdata/outsource-rates", perm="data.price"),
+                    NavItem("목형 단가", "/masterdata/die-rates", perm="data.price"),
+                    NavItem("박·수지판 단가", "/masterdata/plate-tool-rates", perm="data.price"),
                     NavItem("공정 소모 자재", "/masterdata/process-materials"),
                     # 설비(생산관리)·목형 대장(디자인 › 목형)도 기준정보에서 (12/17). 같은 화면
                     NavItem("설비", "/masterdata/equipment"),
@@ -87,6 +91,10 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("생산 확정", "/sales/release"),
                     NavItem("변경 비용", "/sales/change-costs"),
                     NavItem("견적품", "/sales/quote-items"),
+                    # 금형·외주 (12/17): 박·형압판·수지판 발주와 단가, 외주처 단가는 영업
+                    NavItem("금형 발주", "/sales/tooling", perm="production.plate.resin"),
+                    NavItem("외주 단가", "/masterdata/outsource-rates", perm="data.price"),
+                    NavItem("박·수지판 단가", "/masterdata/plate-tool-rates", perm="data.price"),
                 ),
             ),
             # 디자인 (12/14): 디자인 = 디자인실, 목형 = 목형실, 출력 = 출력실 업무 (한 대메뉴)
@@ -103,6 +111,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("합판 구성", "/masterdata/layouts", perm=MASTER, part="목형"),
                     NavItem("칼사이즈 확정", "/design/blanks", part="목형"),
                     NavItem("목형 발주", "/design/dies", part="목형"),
+                    NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),
                     NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
                     NavItem("출력 데이터", "/design/output", part="출력"),
                     # 소부는 출력실이 한다 (12/16): 확정된 인쇄 작업계획 순서대로 판 필요 시각순
@@ -120,6 +129,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("작업지시", "/production/work-orders", perm="production.job.view"),
                     NavItem("외주 발주", "/outsource/orders", perm="outsource.view"),
                     NavItem("설비", "/masterdata/equipment", perm=MASTER),
+                    NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
                 ),
             ),
             NavGroup(

@@ -140,7 +140,7 @@ def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None =
         raise BusinessError("생략 사유를 넣어 주세요 (예: 기존 목형 재사용).")
     job = db.get(Job, task.job_id) if task.job_id else None
     if task.task_code == RESIN and status in ("working", "done") and task.status == "open":
-        _order_resin_plate(db, task, job)
+        check_resin_duplicate(db, task, job)
     if status == "done" and task.task_code == die.DIE and task.layout_id and not task.asset_id:
         die.complete_die(db, task)  # 의뢰에서 발주한 목형: 완료 = 목형 자산 등록
         task.note = note or task.note
@@ -156,9 +156,9 @@ def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None =
 RESIN = "PP05"
 
 
-def _order_resin_plate(db: Session, task: PrepTask, job: Job | None) -> None:
-    """수지판 발주 (변경 검토 2.9): 영업·디자인 어느 쪽이든 발주할 수 있으므로, 같은 합판 구성에
-    이미 발주한 수지판이 있으면 막고, 발주하면 상대 부서(권한자)에 알린다."""
+def check_resin_duplicate(db: Session, task: PrepTask, job: Job | None) -> None:
+    """수지판 발주 (변경 검토 2.9, 12/17 영업): 같은 합판 구성에 이미 발주한 수지판이 있으면 막고,
+    발주하면 다른 발주 권한자에게 알린다 (중복 발주 방지)."""
     layout_id = job.layout_id if job is not None else task.layout_id
     if layout_id is not None:
         other = db.scalar(
@@ -184,8 +184,8 @@ def _order_resin_plate(db: Session, task: PrepTask, job: Job | None) -> None:
             db,
             "prep",
             f"수지판 발주: {task.code}",
-            body="영업·디자인 중 한쪽이 수지판을 발주했어요. 중복 발주하지 않게 확인해 주세요.",
-            link=f"/production/jobs/{task.job_id}" if task.job_id else None,
+            body="수지판을 발주했어요. 중복 발주하지 않게 확인해 주세요.",
+            link="/sales/tooling",
             entity="prep_task",
             entity_id=task.id,
             user_ids=users,

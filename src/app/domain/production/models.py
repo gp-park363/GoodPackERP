@@ -168,6 +168,8 @@ class PrepTask(IdMixin, AuditMixin, Base):
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
 
+    partner: Mapped[Partner | None] = relationship(lazy="joined")  # 목형·금형 업체
+
 
 WO_STATUSES = ("waiting", "working", "done", "remake", "cancelled")
 

@@ -11,7 +11,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, String, cast, inspect, or_, select
+from sqlalchemy import ColumnElement, String, cast, func, inspect, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessError
@@ -98,6 +98,10 @@ class MasterSpec:
     # 수정 화면 아래에 붙일 부분 (예: 설비 점검 이력): 템플릿 경로와 그 템플릿에 줄 값
     detail_template: str | None = None
     detail_context: Callable[[Session, Any], dict[str, Any]] | None = None
+    # 한 표를 화면 여러 개로 나눌 때 (12/17: 공정단가 사내·외주, 금형 단가 목형·판):
+    # scope = 이 화면 행 조건 (모델 → SQL 조건), fixed = 등록·수정 때 넣는 값
+    scope: Callable[[Any], Any] | None = None
+    fixed: dict[str, Any] = field(default_factory=dict)
 
     def field(self, name: str) -> Field:
         return next(f for f in self.fields if f.name == name)
@@ -394,6 +398,8 @@ def load(db: Session, spec: MasterSpec, ident_str: str) -> Any:
         int(p) if col.type.python_type is int else p for p, col in zip(parts, pk_cols, strict=True)
     ]
     obj = db.get(spec.model, tuple(key) if len(key) > 1 else key[0])
+    if obj is not None and not in_scope(db, spec, obj):
+        obj = None
     if obj is None:
         from app.core.errors import NotFoundError
 
@@ -401,9 +407,23 @@ def load(db: Session, spec: MasterSpec, ident_str: str) -> Any:
     return obj
 
 
+def in_scope(db: Session, spec: MasterSpec, obj: Any) -> bool:
+    if spec.scope is None:
+        return True
+    m = spec.model
+    pk = inspect(m).primary_key
+    ids = [getattr(obj, c.key) for c in pk]
+    stmt = select(func.count()).select_from(m).where(
+        spec.scope(m), *(c == v for c, v in zip(pk, ids, strict=True))
+    )
+    return bool(db.scalar(stmt))
+
+
 def search_query(spec: MasterSpec, q: str | None, include_inactive: bool) -> Any:
     m = spec.model
     stmt = select(m)
+    if spec.scope is not None:
+        stmt = stmt.where(spec.scope(m))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(*(cast(getattr(m, f), String).ilike(like) for f in spec.search)))
@@ -417,7 +437,10 @@ def find_by_key(db: Session, spec: MasterSpec, values: Mapping[str, Any]) -> Any
     if not spec.key_fields or any(values.get(k) is None for k in spec.key_fields):
         return None
     m = spec.model
-    return db.scalar(select(m).where(*(getattr(m, k) == values[k] for k in spec.key_fields)))
+    stmt = select(m).where(*(getattr(m, k) == values[k] for k in spec.key_fields))
+    if spec.scope is not None:
+        stmt = stmt.where(spec.scope(m))
+    return db.scalar(stmt)
 
 
 def default_create(db: Session, model: type, values: dict[str, Any]) -> Any:
@@ -430,12 +453,14 @@ def default_create(db: Session, model: type, values: dict[str, Any]) -> Any:
 def create_obj(
     db: Session, spec: MasterSpec, values: dict[str, Any], options: dict[str, bool] | None = None
 ) -> Any:
+    values = values | spec.fixed
     if spec.create is not None:
         return spec.create(db, values, options or {})
     return default_create(db, spec.model, values)
 
 
 def update_obj(db: Session, spec: MasterSpec, obj: Any, values: dict[str, Any]) -> Any:
+    values = values | spec.fixed
     if spec.update is not None:
         return spec.update(db, obj, values)
     return default_update(db, obj, values)

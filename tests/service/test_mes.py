@@ -3,6 +3,7 @@
 통합 시나리오 2·5·6·15~18 (개발 계획 M5) 를 서비스 수준에서 확인한다.
 """
 
+from datetime import timedelta
 from decimal import Decimal as D
 
 import pytest
@@ -13,7 +14,7 @@ import app.core.models  # noqa: F401
 from app.core import clock
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import Asset, Item, Partner
+from app.domain.masterdata.models import Asset, Item, Partner, ProcessRate
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, StockLot
 from app.domain.mes import service as mes
@@ -78,15 +79,47 @@ def test_outsource_orders_created_with_rate(m5: Session) -> None:
     oss = list(m5.scalars(select(OutsourceOrder).order_by(OutsourceOrder.id)))
     assert [o.partner.code for o in oss] == ["V0001", "V0002", "V0003"]
     coat = oss[0]
-    assert coat.qty == job.input_sheets and coat.status == "draft"
+    # 외주처 단가가 있으면 생산 확정 때 바로 외주처로 보낸다 (12/17, 영업이 단가 관리)
+    assert coat.qty == job.input_sheets and coat.status == "sent"
+    assert {o.price_source for o in oss} == {"partner"}
     # 코팅 단가 40원/매, 최소 정산 50,000원 → MAX(0 + 40 × 1,011, 50,000)
     assert coat.unit_price == 40 and coat.amount == 50000
+
+
+def test_outsource_price_fallback_and_manual(m5: Session) -> None:
+    """외주처 단가 없음 → 일반(사내) 공정단가 → 없으면 0, 작성으로 두고 단가를 다시·직접 넣는다."""
+    job = _job(m5)
+    coat = _wo(job, "OP02")
+    os = mes.os_of(m5, coat)
+    assert os is not None
+    os.status, os.sent_at = "draft", None  # 작성 상태로 되돌려 확인
+    for r in m5.scalars(select(ProcessRate).where(ProcessRate.process_code == "OP02")):
+        r.is_active = r.partner_id is None  # 외주처 단가를 끈다
+    p = mes.apply_price(m5, os)
+    assert p.source in ("general", "none") and os.price_source == p.source
+    for r in m5.scalars(select(ProcessRate).where(ProcessRate.process_code == "OP02")):
+        r.is_active = False
+    assert mes.apply_price(m5, os).source == "none" and os.amount == 0
+    mes.set_price(m5, os, D(45), D(55000))
+    assert os.price_source == "manual" and os.amount == 55000
+    # 미래 적용일 단가는 아직 안 쓴다
+    later = ProcessRate(
+        process_code="OP02", partner_id=os.partner_id, unit_code="SHT", unit_price=D(99),
+        valid_from=clock.today() + timedelta(days=3),
+    )  # fmt: skip
+    m5.add(later)
+    m5.flush()
+    assert mes.apply_price(m5, os).source == "none"
+    later.valid_from = clock.today()
+    p = mes.apply_price(m5, os)
+    assert p.source == "partner" and os.unit_price == 99 and os.amount == 99 * job.input_sheets
 
 
 def test_full_flow_to_finished_lot(m5: Session) -> None:
     job = _job(m5)
     for os in m5.scalars(select(OutsourceOrder)):
-        mes.send_os(m5, os)
+        if os.status == "draft":  # 외주처 단가가 있으면 이미 자동 발송 (12/17)
+            mes.send_os(m5, os)
         them = mes.Actor(user_id=None, partner_id=os.partner_id)
         mes.os_reply(m5, os, them, "accept", start=clock.today(), finish=clock.today())
     # 소부 → 인쇄 (사내)
@@ -161,9 +194,11 @@ def test_outsource_isolation_and_rules(m5: Session) -> None:
     coat = _wo(job, "OP02")
     os = mes.os_of(m5, coat)
     assert os is not None
+    os.status, os.sent_at = "draft", None  # 작성 상태로 되돌려 확인 (단가 있으면 자동 발송)
     with pytest.raises(NotFoundError):
         mes.get_os(m5, os.id, partner_id=os.partner_id)  # 발주 전(작성)은 포털에 없다
-    mes.send_os(m5, os)
+    if os.status == "draft":  # 외주처 단가가 있으면 이미 자동 발송 (12/17)
+        mes.send_os(m5, os)
     other = _partner(m5, "V0002")
     with pytest.raises(NotFoundError):
         mes.os_reply(m5, os, other, "accept", start=clock.today(), finish=clock.today())
@@ -182,7 +217,8 @@ def test_portal_today_stages(m5: Session) -> None:
     coat = _wo(job, "OP02")
     os = mes.os_of(m5, coat)
     assert os is not None
-    mes.send_os(m5, os)
+    if os.status == "draft":  # 외주처 단가가 있으면 이미 자동 발송 (12/17)
+        mes.send_os(m5, os)
     a = _partner(m5, "V0001")
     assert assert_ids(mes.portal_os_today(m5, a.partner_id).to_reply) == [os.id]  # type: ignore[arg-type]
     mes.os_reply(m5, os, a, "accept", start=clock.today(), finish=clock.today())

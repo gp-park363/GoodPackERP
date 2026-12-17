@@ -1,0 +1,227 @@
+"""금형 발주 (12/17): 생산 확정 때 생긴 준비 작업을 부서별로 발주한다.
+
+- 목형(PP03) = 목형실. 디자인 의뢰에서 먼저 발주한 목형은 Job에 이어지고(die.link_to_job),
+  의뢰 없이 확정된 Job의 목형은 목형 발주 화면에서 발주한다.
+- 박·형압판(PP04)·수지판(PP05) = 영업. 영업 › 금형 발주 화면에서 발주·입고한다.
+
+발주 금액 기본값 = 금형 단가표 (그 업체 단가 → 공통 단가): MAX(단가 × 기준 수량, 최소 금액).
+기준 수량: 건당 1 / 시트 ㎡ / 시트 ㎡ × 도수. 발주자가 고칠 수 있다.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import audit, clock
+from app.core.errors import BusinessError
+from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Layout, Partner, ToolingRate
+from app.domain.material import service as material
+from app.domain.production.models import Job, PrepTask
+
+SALES_TASKS = ("PP04", "PP05")  # 영업이 발주하는 금형
+DIE = "PP03"
+
+
+@dataclass
+class Price:
+    amount: Decimal
+    unit_price: Decimal
+    qty: Decimal
+    source: str  # partner 그 업체 단가 / general 공통 단가 / none 없음
+    rate: ToolingRate | None = None
+
+    @property
+    def label(self) -> str:
+        if self.rate is None:
+            return "단가 없음"
+        basis = md_rules.TOOLING_BASIS.get(self.rate.basis, "")
+        who = "업체 단가" if self.source == "partner" else "공통 단가"
+        return f"{who} {self.unit_price:,.0f}원 × {basis} {self.qty:g}"
+
+
+def _rates(db: Session, kind: str, on: date) -> list[ToolingRate]:
+    return [
+        r
+        for r in db.scalars(
+            select(ToolingRate)
+            .where(ToolingRate.kind == kind, ToolingRate.is_active.is_(True))
+            .order_by(ToolingRate.valid_from.desc().nulls_last(), ToolingRate.id.desc())
+        )
+        if r.valid_from is None or r.valid_from <= on
+    ]
+
+
+def colors_of(job: Job) -> int:
+    """도수 (수지판 기준): 품목 중 가장 많은 앞+뒤 도수(별색 포함)."""
+    best = 0
+    for ji in job.items:
+        it = ji.item
+        n = sum(x or 0 for x in (it.front_colors, it.front_spot, it.back_colors, it.back_spot))
+        best = max(best, n)
+    return best or 1
+
+
+def basis_qty(basis: str, lay: Layout | None, colors: int) -> Decimal:
+    if basis == "fixed" or lay is None or not lay.sheet_length or not lay.sheet_width:
+        return Decimal(1)
+    area = (Decimal(lay.sheet_length) * Decimal(lay.sheet_width) / Decimal(1_000_000)).quantize(
+        Decimal("0.0001")
+    )
+    return area * colors if basis == "area_color" else area
+
+
+def default_price(
+    db: Session,
+    kind: str,
+    partner_id: int | None,
+    lay: Layout | None,
+    colors: int = 1,
+    on: date | None = None,
+) -> Price:
+    """금형 발주 금액 기본값: 그 업체 단가 → 공통 단가(협력사 비움) → 0."""
+    rates = _rates(db, kind, on or clock.today())
+    rate = next((r for r in rates if partner_id and r.partner_id == partner_id), None)
+    source = "partner"
+    if rate is None:
+        rate = next((r for r in rates if r.partner_id is None), None)
+        source = "general"
+    if rate is None:
+        return Price(Decimal(0), Decimal(0), Decimal(0), "none")
+    qty = basis_qty(rate.basis, lay, colors)
+    amount = max(rate.unit_price * qty, rate.min_charge).quantize(Decimal(1), ROUND_HALF_UP)
+    return Price(amount, rate.unit_price, qty, source, rate)
+
+
+def price_table(
+    db: Session, kind: str, partners: list[Partner], lay: Layout | None, colors: int = 1
+) -> dict[str, int]:
+    """화면 기본값: 업체 코드 → 금액 ('' = 업체를 고르기 전, 공통 단가)."""
+    out = {"": int(default_price(db, kind, None, lay, colors).amount)}
+    for p in partners:
+        out[p.code] = int(default_price(db, kind, p.id, lay, colors).amount)
+    return out
+
+
+def task_job(db: Session, task: PrepTask) -> Job | None:
+    return db.get(Job, task.job_id) if task.job_id else None
+
+
+def _check_order(db: Session, partner_id: int | None, cost: Decimal | None) -> Partner:
+    partner = db.get(Partner, partner_id) if partner_id else None
+    if partner is None:
+        raise BusinessError("업체를 골라 주세요.")
+    if cost is None or cost < 0:
+        raise BusinessError("발주 금액을 넣어 주세요 (0 이상).")
+    return partner
+
+
+def order(
+    db: Session,
+    task: PrepTask,
+    *,
+    partner_id: int | None,
+    cost: Decimal | None,
+    due_date: date | None = None,
+    note: str | None = None,
+) -> PrepTask:
+    """박·형압판·수지판 발주 (영업). 열린 준비 작업만, 업체·금액은 꼭."""
+    from app.domain.production import service as prod  # 순환 참조 피하기
+
+    if task.task_code not in SALES_TASKS:
+        raise BusinessError("영업이 발주하는 금형(박·형압판·수지판)이 아니에요.")
+    if task.status != "open":
+        raise BusinessError("발주 전 준비 작업만 발주할 수 있어요.")
+    partner = _check_order(db, partner_id, cost)
+    job = task_job(db, task)
+    if task.task_code == prod.RESIN:
+        prod.check_resin_duplicate(db, task, job)
+    task.partner_id, task.cost, task.due_date = partner.id, cost, due_date
+    task.ordered_at, task.status = clock.now(), "working"
+    task.note = note or task.note
+    if job is not None:
+        material.refresh_job_dates(db, job)
+    audit.record(
+        db, "order", "prep_task", task.id, summary=f"{task.code} {partner.name} {cost:,.0f}원"
+    )
+    return task
+
+
+def receive(db: Session, task: PrepTask, note: str | None = None) -> PrepTask:
+    """금형 입고 → 준비 작업 완료 (그 공정 착수 조건이 풀린다)."""
+    if task.task_code not in SALES_TASKS:
+        raise BusinessError("영업이 발주하는 금형(박·형압판·수지판)이 아니에요.")
+    if task.status != "working":
+        raise BusinessError("발주한 금형만 입고할 수 있어요.")
+    task.status, task.done_at = "done", clock.now()
+    task.note = note or task.note
+    job = task_job(db, task)
+    if job is not None:
+        material.refresh_job_dates(db, job)
+    audit.record(db, "done", "prep_task", task.id, summary=f"{task.code} 입고")
+    return task
+
+
+def order_job_die(
+    db: Session,
+    task: PrepTask,
+    *,
+    partner_id: int | None,
+    cost: Decimal | None,
+    due_date: date | None = None,
+    note: str | None = None,
+) -> PrepTask:
+    """의뢰 없이 생산 확정된 Job의 목형 발주 (목형실). 입고는 die.complete_die (목형 대장 등록)."""
+    if task.task_code != DIE or task.status != "open":
+        raise BusinessError("발주 전 목형 준비 작업만 발주할 수 있어요.")
+    job = task_job(db, task)
+    if job is None:
+        raise BusinessError("Job의 목형 준비 작업이 아니에요.")
+    partner = _check_order(db, partner_id, cost)
+    md.lock_layout(db, job.layout, "목형 발주")
+    task.layout_id = job.layout_id
+    task.partner_id, task.cost, task.due_date = partner.id, cost, due_date
+    task.ordered_at, task.status = clock.now(), "working"
+    task.note = note or task.note
+    material.refresh_job_dates(db, job)
+    audit.record(
+        db,
+        "order",
+        "prep_task",
+        task.id,
+        summary=f"{task.code} {partner.name} {cost:,.0f}원 (합판 구성 잠금)",
+    )
+    return task
+
+
+def sales_tasks(db: Session, *, show_done: bool = False) -> list[PrepTask]:
+    """영업 금형 발주 화면: Job의 박·형압판·수지판 준비 작업 (발주 전 → 발주함 → 입고)."""
+    stmt = select(PrepTask).where(
+        PrepTask.task_code.in_(SALES_TASKS), PrepTask.job_id.is_not(None)
+    )
+    if not show_done:
+        stmt = stmt.where(PrepTask.status.in_(("open", "working")))
+    order_ = {"open": 0, "working": 1, "done": 2, "skipped": 3}
+    return sorted(db.scalars(stmt), key=lambda t: (order_.get(t.status, 9), t.code))
+
+
+def job_die_tasks(db: Session) -> list[PrepTask]:
+    """목형실 발주 대기: 의뢰 없이 생산 확정된 Job의 목형 준비 작업."""
+    return list(
+        db.scalars(
+            select(PrepTask)
+            .where(
+                PrepTask.task_code == DIE,
+                PrepTask.job_id.is_not(None),
+                PrepTask.layout_id.is_(None),
+                PrepTask.status == "open",
+            )
+            .order_by(PrepTask.code)
+        )
+    )

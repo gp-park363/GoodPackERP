@@ -577,7 +577,8 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     os = mes.os_of(db, plate)
     assert os is not None and os.required_date == job.due_date  # 편성 전: 납기 기준
     printing = _plan_ready(db, job)  # 외주 소부 관문은 디자인 컨펌만 (판배열 = 합판 구성)
-    mes.send_os(db, os)
+    if os.status == "draft":  # 외주처 단가가 있으면 이미 자동 발송 (12/17)
+        mes.send_os(db, os)
     them = mes.Actor(user_id=None, partner_id=os.partner_id, method="portal")
     mes.os_reply(db, os, them, "accept", start=clock.today(), finish=clock.today())
 
@@ -823,7 +824,8 @@ def test_s16_supplier_to_outsourced_printer(db: Session) -> None:
     for wo in (p_wo, c_wo):
         os = mes.os_of(db, wo)
         assert os is not None
-        mes.send_os(db, os)
+        if os.status == "draft":  # 외주처 단가가 있으면 이미 자동 발송 (12/17)
+            mes.send_os(db, os)
         who = mes.Actor(user_id=None, partner_id=os.partner_id)
         mes.os_reply(db, os, who, "accept", start=clock.today(), finish=clock.today())
     pr = mes.Actor(user_id=None, partner_id=printer.id)
