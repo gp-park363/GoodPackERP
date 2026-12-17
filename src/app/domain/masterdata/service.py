@@ -2471,6 +2471,28 @@ def equipment_logs(db: Session, eq: Equipment) -> list[EquipmentLog]:
     )
 
 
+def equipment_log_list(
+    db: Session,
+    *,
+    equipment_id: int | None = None,
+    kind: str | None = None,
+    start: date | None = None,
+    end: date | None = None,
+) -> list[EquipmentLog]:
+    """모든 설비의 점검·수리·고장 이력 (자재구매 › 설비 › 수리 내역, 12/17). 최근 것부터."""
+    stmt = select(EquipmentLog).join(Equipment, Equipment.id == EquipmentLog.equipment_id)
+    if equipment_id:
+        stmt = stmt.where(EquipmentLog.equipment_id == equipment_id)
+    if kind:
+        stmt = stmt.where(EquipmentLog.kind == kind)
+    if start:
+        stmt = stmt.where(EquipmentLog.occurred_on >= start)
+    if end:
+        stmt = stmt.where(EquipmentLog.occurred_on <= end)
+    stmt = stmt.order_by(EquipmentLog.occurred_on.desc(), EquipmentLog.id.desc())
+    return list(db.scalars(stmt))
+
+
 # 이력 구분별 기록 후 상태 기본값 (화면에서 바꿀 수 있다)
 LOG_STATUS_DEFAULT = {
     "inspection": "running",

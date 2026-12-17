@@ -197,8 +197,9 @@ NAV: tuple[NavSection, ...] = (
                     ),
                     NavItem("발주", "/purchase/orders", perm="purchase.view", part="전체"),
                     NavItem("입고", "/purchase/receiving", perm="purchase.view", part="전체"),
-                    # 설비 대장은 자재구매 업무 (12/17, 생산관리에서 옮김). 기준정보에도 같은 화면
+                    # 설비 (12/17, 생산관리에서 옮김): 관리는 관리부 역할. 설비 대장은 기준정보에도
                     NavItem("설비 대장", "/masterdata/equipment", perm=MASTER, part="설비"),
+                    NavItem("수리 내역", "/equipment/logs", perm=MASTER, part="설비"),
                 ),
             ),
             # 재무 (12/16): 원가 조회 = Job 원가·손익, 매입 정산·월 마감은 따로 조회

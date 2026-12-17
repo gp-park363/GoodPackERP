@@ -1,0 +1,67 @@
+{% extends "layout.html" %}
+{# 자재구매 › 설비 › 수리 내역 (12/17): 모든 설비의 점검·수리·고장 이력. 설비 관리는 관리부 #}
+{% block page_status %}<span class="chip chip-grey">{{ logs | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">모든 설비의 점검·수리·부품 교체·고장 이력이에요. 이력을 넣으면 그 설비의 상태와 다음 점검일이 바뀌고, 고장이면 생산관리에 알려요. 설비 정보는 설비 대장에서 고쳐요 (관리부).</p>{% endblock %}
+{% block content %}
+{% if can_log %}
+<section class="card" x-data="{ open: false }">
+  <div class="between">
+    <h2 class="card-title">이력 넣기</h2>
+    <button class="btn btn-secondary btn-s" type="button" @click="open = !open" x-text="open ? '접기' : '펼치기'">펼치기</button>
+  </div>
+  <form class="form mt-16" method="post" action="/equipment/logs" x-show="open" x-cloak>
+    <div class="form-grid">
+      <label class="field"><span class="field-label">설비 <span class="req">*</span></span><select class="input" name="equipment_id" required>
+        <option value="">고르세요</option>{% for e in equipments if e.is_active %}<option value="{{ e.id }}">{{ e.name }} ({{ e.code }})</option>{% endfor %}</select></label>
+      <label class="field"><span class="field-label">날짜</span><input class="input" type="date" name="occurred_on" value="{{ today }}"></label>
+      <label class="field"><span class="field-label">구분</span><select class="input" name="kind" required onchange="const d = {{ status_default | tojson }}[this.value]; if (d) this.form.status_after.value = d">
+        {% for k, v in kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label class="field"><span class="field-label">기록 후 상태</span><select class="input" name="status_after">
+        {% for k, v in statuses.items() %}<option value="{{ k }}"{% if k == "running" %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <label class="field field-wide"><span class="field-label">내용 <span class="req">*</span></span><input class="input" name="content" required placeholder="예: 블랭킷 교체, 3번 롤러 소음"></label>
+      <label class="field"><span class="field-label">비용 (원)</span><input class="input" name="cost" inputmode="numeric"></label>
+      <label class="field"><span class="field-label">멈춘 시간 (시간)</span><input class="input" name="downtime_hours" inputmode="decimal"></label>
+      <label class="field"><span class="field-label">수리 업체</span><select class="input" name="partner_id"><option value="">사내</option>{% for p in partners %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+    </div>
+    <div class="row gap-8"><button class="btn btn-primary" type="submit">이력 넣기</button></div>
+  </form>
+</section>
+{% endif %}
+<section class="card{{ ' mt-24' if can_log }}">
+  <form id="search" class="toolbar" hx-get="/equipment/logs" hx-target="#results" hx-trigger="change, submit" hx-push-url="true">
+    <select class="input" name="equipment" aria-label="설비" style="min-width:0">
+      <option value="">설비 전체</option>{% for e in equipments %}<option value="{{ e.id }}"{% if f.equipment == e.id %} selected{% endif %}>{{ e.name }} ({{ e.code }})</option>{% endfor %}
+    </select>
+    <select class="input" name="kind" aria-label="구분" style="min-width:0">
+      <option value="">구분 전체</option>{% for k, v in kinds.items() %}<option value="{{ k }}"{% if f.kind == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+    <input class="input" type="date" name="start" value="{{ f.start }}" aria-label="시작일">
+    <span class="text-sub">~</span>
+    <input class="input" type="date" name="end" value="{{ f.end }}" aria-label="종료일">
+  </form>
+  <div id="results">
+  {% block results %}
+    {% if logs %}
+    <p class="text-sub mt-8">비용 합계 <strong>{{ total_cost | int | num }}원</strong> · 멈춘 시간 합계 <strong>{{ total_down }}시간</strong></p>
+    <table class="table mt-8">
+      <thead><tr><th>날짜</th><th>설비</th><th>구분</th><th>내용</th><th class="num">비용</th><th class="num">멈춘 시간</th><th>업체</th><th>기록 후 상태</th></tr></thead>
+      <tbody>
+      {% for lg in logs %}{% set e = names.get(lg.equipment_id) %}
+        <tr>
+          <td class="nowrap">{{ lg.occurred_on }}</td>
+          <td><a href="/masterdata/equipment/{{ lg.equipment_id }}">{{ e.name if e else "" }}</a><br><span class="text-sub text-code">({{ e.code if e else "" }})</span></td>
+          <td><span class="chip {{ 'chip-red' if lg.kind == 'breakdown' else 'chip-grey' }}">{{ kinds[lg.kind] }}</span></td>
+          <td>{{ lg.content }}</td>
+          <td class="num">{{ lg.cost | int | num }}</td>
+          <td class="num">{{ lg.downtime_hours if lg.downtime_hours is not none else "" }}</td>
+          <td>{{ lg.partner.name if lg.partner else "사내" }}</td>
+          <td>{{ statuses[lg.status_after] }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="empty-state"><p class="empty-title">이력이 없어요</p></div>{% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

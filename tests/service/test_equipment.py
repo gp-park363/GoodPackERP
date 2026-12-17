@@ -95,7 +95,7 @@ def test_equipment_screens(
     assert 'name="status"' not in page  # 상태는 고치지 않고 태그로 표시만
     loc = db.scalar(select(Location).where(Location.full_code == "WH04-F01"))
     assert loc is not None
-    r = client("purchasing").post(  # 설비 정보는 자재구매 (12/17)
+    r = client("management").post(  # 설비 관리는 관리부 (12/17)
         f"/masterdata/equipment/{p01.id}",
         data={"name": p01.name, "maker": "하이델베르크",
               "location_id": "WH04-F01", "inspection_cycle_days": "30"},
@@ -113,13 +113,12 @@ def test_equipment_screens(
     assert "모터 과열" in planner.get(f"/masterdata/equipment/{p01.id}").text
     assert "설비 확인" in planner.get("/todo").text
     assert '<span class="chip chip-red">고장</span>' in planner.get("/masterdata/equipment").text
-    # 설비 정보 수정은 관리부·구매/외주만 (12/17 자재구매 업무, 생산관리는 이력만)
-    for role in ("management", "purchasing"):
-        r = client(role).post(
-            f"/masterdata/equipment/{p01.id}", data={"name": "1호기"}, follow_redirects=False
-        )
-        assert r.status_code == 303 and p01.status == "broken"  # 정보를 고쳐도 상태는 그대로
-    for role in ("design", "floor", "sales", "planning"):
+    # 설비 정보 수정은 관리부만 (12/17, 생산관리·현장은 이력만)
+    r = client("management").post(
+        f"/masterdata/equipment/{p01.id}", data={"name": "1호기"}, follow_redirects=False
+    )
+    assert r.status_code == 303 and p01.status == "broken"  # 정보를 고쳐도 상태는 그대로
+    for role in ("design", "floor", "sales", "planning", "purchasing"):
         assert (
             client(role).post(f"/masterdata/equipment/{p01.id}", data={"name": "x"}).status_code
             == 403
@@ -127,5 +126,32 @@ def test_equipment_screens(
     sales = client("sales")
     assert (
         sales.post(f"/equipment/{p01.id}/logs", data={"kind": "other", "content": "x"}).status_code
+        == 403
+    )
+
+
+def test_equipment_log_list(
+    make_user: Callable[..., AppUser], p01: Equipment, db: Session,
+    client: Callable[..., TestClient],
+) -> None:  # fmt: skip
+    """자재구매 › 설비 › 수리 내역 (12/17): 모든 설비 이력, 설비를 골라 넣기, 거르기."""
+    boss = client("management")
+    r = boss.post(
+        "/equipment/logs",
+        data={"equipment_id": str(p01.id), "kind": "repair", "content": "급지부 롤러 교체",
+              "cost": "120,000", "status_after": "running"},
+        follow_redirects=False,
+    )  # fmt: skip
+    assert r.status_code == 303 and r.headers["location"].startswith("/equipment/logs")
+    page = boss.get("/equipment/logs").text
+    assert "급지부 롤러 교체" in page and "120,000" in page and p01.name in page
+    assert 'href="/equipment/logs"' in page  # 메뉴 (자재구매 › 설비)
+    other = boss.get("/equipment/logs?kind=breakdown").text
+    assert "급지부 롤러 교체" not in other
+    # 이력 권한이 없으면 보기만
+    view = client("purchasing").get("/equipment/logs").text
+    assert "급지부 롤러 교체" in view and 'action="/equipment/logs"' not in view
+    assert (
+        client("sales").post("/equipment/logs", data={"equipment_id": str(p01.id)}).status_code
         == 403
     )
