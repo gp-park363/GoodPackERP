@@ -56,7 +56,7 @@
         <td class="text-sub">{% if t.partner_id %}{{ t.partner.name if t.partner else "" }} {{ (t.cost or 0) | num }}원{% if t.due_date %} · 입고 예정 {{ t.due_date }}{% endif %}<br>{% endif %}{{ t.note or "" }}{% if t.done_at %} · {{ t.done_at | dt }}{% endif %}{% if t.file_id %}<br><a href="/production/jobs/{{ job.id }}/prep/{{ t.id }}/file">판배열 파일 (이전 방식)</a>{% endif %}</td>
         <td>
           {% if t.task_code in prep_screens %}
-          <a class="btn btn-secondary btn-s" href="{{ prep_screens[t.task_code] }}">{{ "목형 발주 (목형실)" if t.task_code == "PP03" else "금형 발주 (영업)" }}</a>
+          <a class="btn btn-secondary btn-s" href="{{ prep_screens[t.task_code] }}">{{ "목형 발주 (목형실)" if t.task_code == "PP03" else "박·수지판 발주" }}</a>
           {% elif can_prep %}
           <form class="row gap-8" method="post" action="/production/jobs/{{ job.id }}/prep/{{ t.id }}">
             <input class="input" name="note" placeholder="메모 (생략이면 사유)" aria-label="메모" style="width:12rem">

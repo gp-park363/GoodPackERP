@@ -1,6 +1,6 @@
-"""영업 › 금형 발주 (12/17): 생산 확정 때 생긴 박·형압판(PP04)·수지판(PP05) 준비 작업을
-영업이 업체·금액(금형 단가표 기본값)·입고 예정일로 발주하고 입고 처리한다.
-목형은 목형실 (디자인 › 목형 발주)."""
+"""디자인 › 박·수지판 발주 (12/17): 생산 확정 때 생긴 박·형압판(PP04)·수지판(PP05) 준비 작업을
+박·수지판 발주 담당(디자인부, 영업에서 분리)이 업체·금액(금형 단가표 기본값)·입고 예정일로
+발주하고 입고 처리한다. 목형은 목형실 (디자인 › 목형 발주)."""
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -24,7 +24,7 @@ from app.web.shared.auth import current_auth
 from app.web.shared.deps import DB, form_dict
 from app.web.shared.templating import render
 
-router = APIRouter(prefix="/sales/tooling")
+router = APIRouter(prefix="/design/tooling")
 
 VIEW = (perm.FOIL_ORDER, perm.RESIN_ORDER)
 
@@ -72,9 +72,9 @@ def tooling_list(
     return render(
         templates,
         request,
-        "sales/tooling.html",
+        "design/tooling.html",
         {
-            "page_title": "금형 발주",
+            "page_title": "박·수지판 발주",
             "tasks": tasks,
             "jobs": jobs,
             "partners": ps,
@@ -115,10 +115,10 @@ def tooling_order(
         due_date=date.fromisoformat(due) if due else None,
         note=str(data.get("note") or "").strip() or None,
     )
-    return flash_redirect("/sales/tooling", "saved")
+    return flash_redirect("/design/tooling", "saved")
 
 
 @router.post("/{task_id}/receive")
 def tooling_receive(task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
     tooling.receive(db, _task(db, task_id, auth))
-    return flash_redirect("/sales/tooling", "saved")
+    return flash_redirect("/design/tooling", "saved")

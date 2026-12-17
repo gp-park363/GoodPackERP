@@ -103,9 +103,11 @@ def test_asset_id_and_mgmt_no(demo: Session) -> None:
 
 def test_resin_plate_blocks_duplicate_and_notifies(demo: Session) -> None:
     lay = _layout(demo)
-    sales_user = create_user(demo, "resin-sales", "영업", "pw-123456!", roles=("sales",))
+    plate = ("design", "design_plate")
+    plate_user = create_user(demo, "resin-plate", "박수지", "pw-123456!", roles=plate)
     designer = create_user(demo, "resin-design", "디자인", "pw-123456!", roles=("design",))
-    other_sales = create_user(demo, "resin-sales2", "영업2", "pw-123456!", roles=("sales",))
+    sales_user = create_user(demo, "resin-sales", "영업", "pw-123456!", roles=("sales",))
+    other_plate = create_user(demo, "resin-plate2", "박수지2", "pw-123456!", roles=plate)
     t1 = PrepTask(code="L-T-PP05-1", layout_id=lay.id, task_code="PP05", status="open")
     t2 = PrepTask(code="L-T-PP05-2", layout_id=lay.id, task_code="PP05", status="open")
     demo.add_all([t1, t2])
@@ -116,9 +118,10 @@ def test_resin_plate_blocks_duplicate_and_notifies(demo: Session) -> None:
             Notification.entity == "prep_task", Notification.entity_id == t1.id
         )
     ).all()
-    # 수지판은 영업이 발주 (12/17): 다른 영업 권한자에게 알리고, 디자인실은 빠졌다
+    # 수지판은 박·수지판 발주 역할 (12/17): 그 역할자에게 알리고, 디자인실·영업은 빠졌다
     got = {n.recipient_user_id for n in notes}
-    assert {sales_user.id, other_sales.id} <= got and designer.id not in got
+    assert {plate_user.id, other_plate.id} <= got
+    assert designer.id not in got and sales_user.id not in got
     with pytest.raises(BusinessError, match="이미 발주"):
         prod.set_prep_status(demo, t2, "working")
 

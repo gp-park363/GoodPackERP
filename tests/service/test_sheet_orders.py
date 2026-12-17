@@ -22,7 +22,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
     assert labels == [
         "견적", "수주", "원지·원단 발주", "생산 확정", "변경 비용", "견적품",
-        "금형 발주", "외주 단가", "박·수지판 단가",
+        "외주 단가", "박·수지판 단가",
     ]  # fmt: skip
 
     page = ok(c, "/sales/sheet-orders?view=all")

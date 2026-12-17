@@ -124,8 +124,8 @@ def job_detail(
             # 목형 = 목형실, 박·형압판·수지판 = 영업이 발주·입고 (12/17): 그 화면으로 보낸다
             "prep_screens": {
                 "PP03": "/design/dies",
-                "PP04": "/sales/tooling",
-                "PP05": "/sales/tooling",
+                "PP04": "/design/tooling",
+                "PP05": "/design/tooling",
             },
             "can_purchase": auth.can("purchase.view"),
             "can_remake": auth.can_any(perm.PLATE_REMAKE, perm.PLATE_EDIT),
