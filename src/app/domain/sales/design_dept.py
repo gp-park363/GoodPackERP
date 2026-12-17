@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import Asset, Customer, Item, Layout, LayoutLine, Partner
 from app.domain.production import die
 from app.domain.production.models import PrepTask
@@ -85,14 +86,8 @@ class LayoutDie:
 
 
 def _layout_die(db: Session, lay: Layout, up: int) -> LayoutDie:
-    assets = list(
-        db.scalars(
-            select(Asset)
-            .where(Asset.kind == "MD", Asset.layout_id == lay.id, Asset.status != "disposed")
-            .order_by(Asset.code)
-        )
-    )
-    return LayoutDie(lay, up, die.active_die(db, lay.id), assets)
+    have = tools.tool(db, lay.id, "MD")  # 판배열 목형 칸 (12/17, 여러 판배열이 함께 쓴다)
+    return LayoutDie(lay, up, die.active_die(db, lay.id), [have] if have else [])
 
 
 def item_layout_dies(db: Session, item: Item) -> list[LayoutDie]:
@@ -138,9 +133,7 @@ class DieBoard:
 def die_board(db: Session, *, show_done: bool = False) -> DieBoard:
     """목형 발주 화면: 발주할 합판 구성과 목형 작업."""
     with_die = {t.layout_id for t in die.die_tasks(db) if t.status != "skipped"}
-    with_asset = set(
-        db.scalars(select(Asset.layout_id).where(Asset.kind == "MD", Asset.status != "disposed"))
-    )
+    with_asset = tools.layout_ids_using_kind(db, "MD")
     to_order = [
         lay
         for lay in db.scalars(

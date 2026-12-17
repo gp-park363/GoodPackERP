@@ -13,6 +13,7 @@ from app.core import numbering
 from app.core.auth.models import AppUser
 from app.core.db import get_db
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import Asset, Partner
 from app.domain.mes import assets as consign
 from app.domain.mes import service as mes
@@ -64,6 +65,7 @@ def foil(
     )
     db.add(plate)
     db.flush()
+    tools.link(db, job.layout, plate, wo.process_detail_id)  # 판배열 박판 칸 (12/17)
 
     def override() -> Iterator[Session]:
         sp = db.begin_nested()

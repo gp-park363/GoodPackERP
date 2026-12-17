@@ -728,6 +728,34 @@ class Asset(IdMixin, AuditMixin, Base):
     note: Mapped[str | None] = mapped_column(Text)
 
 
+class LayoutTool(IdMixin, AuditMixin, Base):
+    """판배열(합판 구성) ↔ 목형·판 (12/17). 판배열 하나에 칸마다 하나: 목형 1, 수지판 1,
+    박·형압판은 후가공 세부 공정(금박·형압 …)마다 1. 같은 목형·판을 여러 판배열이 함께 쓴다
+    (판배열 n : 목형·판 1, 같은 고객끼리). 새 버전은 연결을 이어받는다.
+    Asset.layout_id는 처음 만든 판배열(참고)이고, 쓰는 곳은 이 표로 찾는다."""
+
+    __tablename__ = "layout_tool"
+    __table_args__ = (
+        CheckConstraint("kind IN ('MD','MP','MT')", name="kind"),
+        Index(
+            "uq_layout_tool_slot",
+            "layout_id",
+            "kind",
+            "process_detail_id",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    layout_id: Mapped[int] = mapped_column(ForeignKey("layout.id"), index=True)
+    kind: Mapped[str] = mapped_column(Text)  # 칸: MD 목형 / MP 수지판 / MT 박·형압판
+    process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
+    asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id"), index=True)
+
+    asset: Mapped[Asset] = relationship(lazy="joined")
+    detail: Mapped[ProcessDetail | None] = relationship(lazy="joined")
+
+
 class AssetNumberLog(IdMixin, AuditMixin, Base):
     """관리번호·보관 위치 변경 이력 (변경 검토 2.8). 예전 관리번호로도 찾을 수 있게."""
 

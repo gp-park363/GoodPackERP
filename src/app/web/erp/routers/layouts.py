@@ -14,9 +14,10 @@ from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
 from app.domain.masterdata import permissions as perm
-from app.domain.masterdata import rules
+from app.domain.masterdata import rules, tools
 from app.domain.masterdata import service as svc
-from app.domain.masterdata.models import Customer, Item, Layout, LayoutLine
+from app.domain.masterdata.models import Asset, Customer, Item, Layout, LayoutLine, LayoutTool
+from app.domain.production import tooling
 from app.domain.sales import permissions as sales_perm
 from app.domain.sales import sheet_change
 from app.domain.sales.models import DesignRequest, SheetChange
@@ -239,6 +240,10 @@ def _detail(
             "change_orders": sheet_change.orders_on(db, lay),
             "cost_kinds": sheet_change.COST_KIND,
             "can_resolve": auth.can(sales_perm.ORDER_EDIT),
+            # 목형·판 (12/17): 칸마다 하나, 같은 고객 것을 여러 판배열이 함께 쓴다
+            "slots": tools.slots(db, lay),
+            "tool_candidates": {k: tools.candidates(db, lay, k) for k in tools.KIND_LABEL},
+            "can_tool": {k: _can_tool(auth, k) for k in tools.KIND_LABEL},
         },
         status_code=status_code,
         block="layout_body" if request.headers.get("HX-Target") == "layout-body" else "content",
@@ -383,6 +388,48 @@ def layout_file_download(
         media_type=obj.content_type or "application/octet-stream",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(obj.original_name)}"},
     )
+
+
+def _can_tool(auth: AuthInfo, kind: str) -> bool:
+    """목형 칸 = 목형실(합판 구성·목형 대장), 박·수지판 칸 = 영업·추가 역할."""
+    if kind == "MD":
+        return auth.can_any(perm.LAYOUT_EDIT, perm.ASSET_EDIT)
+    return auth.can(perm.ASSET_PLATE)
+
+
+@router.post("/{layout_id}/tools")
+def link_tool(
+    layout_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """판배열 칸에 기존 목형·판 연결 (12/17). 칸이 다 차면 발주 전 준비 작업은 생략된다."""
+    lay = _layout(db, layout_id)
+    asset = db.scalar(select(Asset).where(Asset.code == str(data.get("asset") or "").strip()))
+    if asset is None:
+        raise BusinessError("연결할 목형·판을 골라 주세요.")
+    if not _can_tool(auth, asset.kind):
+        require_perm(auth, perm.ASSET_PLATE if asset.kind != "MD" else perm.LAYOUT_EDIT)
+    detail = str(data.get("detail") or "").strip()
+    tools.link(db, lay, asset, int(detail) if detail.isdigit() else None)
+    closed = tooling.close_filled(db, lay)
+    return flash_redirect(
+        f"/masterdata/layouts/{layout_id}#tools", "tool_linked_skip" if closed else "tool_linked"
+    )
+
+
+@router.post("/{layout_id}/tools/{link_id}/remove")
+def unlink_tool(
+    layout_id: int, link_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    lt = db.get(LayoutTool, link_id)
+    if lt is None or lt.layout_id != layout_id:
+        raise NotFoundError("연결을 찾을 수 없어요.")
+    if not _can_tool(auth, lt.kind):
+        require_perm(auth, perm.ASSET_PLATE if lt.kind != "MD" else perm.LAYOUT_EDIT)
+    tools.unlink(db, lt)
+    return flash_redirect(f"/masterdata/layouts/{layout_id}#tools", "tool_unlinked")
 
 
 @router.post("/{layout_id}/{action}")

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core import numbering
 from app.core.auth.models import AppUser
 from app.core.errors import BusinessError
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import Asset, Partner, ProcessRate, ToolingRate
 from app.domain.production import die, tooling
 from app.domain.production.demo import seed_production_demo
@@ -216,3 +217,44 @@ def test_plate_receive_registers_plate_asset(
     )
     assert room.get("/masterdata/plate-assets/new").status_code == 403
     assert room.get("/masterdata/assets/new").status_code == 200
+
+
+def test_layout_screen_links_tools_by_department(
+    job: Job, db: Session, make_user: Callable[..., AppUser]
+) -> None:
+    """판배열 화면 목형·판 (12/17): 목형 칸 = 목형실, 박·수지판 칸 = 영업. 같은 고객 것만."""
+    lay = job.layout
+    plate = Asset(
+        code=numbering.next_number(db, "asset", kind="MP"),
+        kind="MP",
+        name="기존 수지판",
+        customer_id=lay.customer_id,
+        status="active",
+    )
+    die_ = Asset(
+        code=numbering.next_number(db, "asset", kind="MD"),
+        kind="MD",
+        name="기존 목형",
+        customer_id=lay.customer_id,
+        status="active",
+    )
+    db.add_all([plate, die_])
+    db.flush()
+    sales = login_as(("sales",), make_user)
+    page = ok(sales, f"/masterdata/layouts/{lay.id}")
+    assert 'id="tools"' in page and "목형·판" in page
+    r = sales.post(
+        f"/masterdata/layouts/{lay.id}/tools", data={"asset": plate.code}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    assert tools.tool(db, lay.id, "MP") == plate
+    assert (
+        sales.post(f"/masterdata/layouts/{lay.id}/tools", data={"asset": die_.code}).status_code
+        == 403
+    )
+    room = login_as(("design_die",), make_user)
+    r = room.post(
+        f"/masterdata/layouts/{lay.id}/tools", data={"asset": die_.code}, follow_redirects=False
+    )
+    assert r.status_code == 303 and tools.tool(db, lay.id, "MD") == die_
+    assert lay.code in ok(room, f"/masterdata/assets/{die_.id}")  # 쓰는 판배열

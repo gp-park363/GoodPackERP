@@ -105,6 +105,37 @@
   <p class="text-sub mt-16">목형실은 조·칼사이즈·시트 크기만 고쳐요. 품목 구성은 영업이 견적 ② 제품·합판에서 정해요. 칼사이즈를 고치면 품목 사양 차수가 오르고 목형 확정이 풀려요.</p>
 </section>
 
+<section class="card" id="tools">
+  <h2 class="card-title">목형·판</h2>
+  <p class="text-sub">판배열마다 목형 하나, 박·형압 후가공(세부 공정)마다 박·형압판 하나, 플렉소면 수지판 하나를 연결해요. 같은 고객의 목형·판은 여러 판배열이 함께 써요. 빈 칸은 생산 확정 때 발주가 생기고, 입고하면 여기에 연결돼요. 새 버전은 연결을 이어받아요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>칸</th><th>연결된 목형·판</th><th></th></tr></thead>
+    <tbody>
+    {% for s in slots %}
+      <tr>
+        <td>{{ s.label }}{% if not s.required %} <span class="text-sub">(지금 품목엔 없음)</span>{% endif %}</td>
+        <td>{% if s.asset %}<a class="text-code" href="{{ '/masterdata/assets/' if s.kind == 'MD' else '/masterdata/plate-assets/' }}{{ s.asset.id }}">{{ s.asset.code }}</a> {{ s.asset.name }}{% if s.asset.mgmt_no %} · {{ s.asset.mgmt_no }}{% endif %}
+          {% elif s.link %}<span class="chip chip-grey">폐기됨</span> {{ s.link.asset.code }}
+          {% else %}<span class="chip chip-orange">없음</span>{% endif %}</td>
+        <td>{% if can_tool[s.kind] and lay.status != "stopped" %}
+          <div class="row gap-8">
+          <form class="row gap-8" method="post" action="/masterdata/layouts/{{ lay.id }}/tools">
+            <input type="hidden" name="detail" value="{{ s.detail.id if s.detail else '' }}">
+            <select class="input input-s" name="asset" aria-label="{{ s.label }} 연결" required>
+              <option value="">{{ "바꾸기" if s.asset else "기존 것 연결" }}</option>
+              {% for a in tool_candidates[s.kind] if not s.asset or a.id != s.asset.id %}<option value="{{ a.code }}">{{ a.code }} {{ a.name }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-secondary btn-s" type="submit">연결</button>
+          </form>
+          {% if s.link %}<form method="post" action="/masterdata/layouts/{{ lay.id }}/tools/{{ s.link.id }}/remove" hx-confirm="{{ s.label }} 연결을 풀까요?"><button class="btn btn-secondary btn-s" type="submit">해제</button></form>{% endif %}
+          </div>
+        {% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
 <section class="card" id="layout-file">
   <h2 class="card-title">판배열 파일</h2>
   <p class="text-sub">판배열은 이 합판 구성 그대로예요. 목형실이 파일을 올리면 생산(Job)과 외주처 포털(작업 파일)에서 내려받아 써요.</p>

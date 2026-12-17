@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core import numbering
 from app.domain.masterdata import service as svc
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import (
     Asset,
     Customer,
@@ -379,21 +380,22 @@ def seed_demo(db: Session) -> list[str]:
     loc = locs["WH02-A01"]
     numbering.ensure_at_least(db, "asset", 12, kind="MD")
     if db.scalar(select(Asset.id).where(Asset.code == "MD000012")) is None:
-        db.add(
-            Asset(
-                code="MD000012",  # 목형 ID (구분 + 일련 6, 변경 검토 2.8)
-                kind="MD",
-                mgmt_no="A-01-012",  # 관리번호 (목형실, 보관 위치를 옮기면 바뀜)
-                name="칼라합지박스 목형",
-                customer_id=cust.id,
-                owner="customer",
-                layout_id=lay.id,
-                maker_partner_id=partners["V0005"].id,
-                location_id=loc.id,
-                use_count=0,
-                status="active",
-            )
+        die = Asset(
+            code="MD000012",  # 목형 ID (구분 + 일련 6, 변경 검토 2.8)
+            kind="MD",
+            mgmt_no="A-01-012",  # 관리번호 (목형실, 보관 위치를 옮기면 바뀜)
+            name="칼라합지박스 목형",
+            customer_id=cust.id,
+            owner="customer",
+            layout_id=lay.id,
+            maker_partner_id=partners["V0005"].id,
+            location_id=loc.id,
+            use_count=0,
+            status="active",
         )
+        db.add(die)
+        db.flush()
+        tools.link(db, lay, die)  # 판배열 목형 칸 (12/17)
     # 박·수지판 대장 (12/17, 영업): 고객 로고 박판. 합판 구성에 안 붙인 범용이라 확정에 영향 없음
     numbering.ensure_at_least(db, "asset", 3, kind="MT")
     if db.scalar(select(Asset.id).where(Asset.code == "MT000003")) is None:

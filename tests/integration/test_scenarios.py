@@ -19,6 +19,7 @@ from app.core.notify import Notification
 from app.domain.costing import service as costing
 from app.domain.costing.demo import _receive_materials, finish_job
 from app.domain.masterdata import service as md
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import Asset, Equipment, Item, Layout, MaterialPrice, ProcessRate
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
@@ -272,6 +273,7 @@ def _asset(w: b.World, code: str, kind: str, lay, detail: str | None = None) -> 
     )  # fmt: skip
     w.db.add(a)
     w.db.flush()
+    tools.link(w.db, lay, a, a.process_detail_id)  # 판배열 칸 (12/17, n : 1)
     return a
 
 

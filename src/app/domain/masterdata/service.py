@@ -22,7 +22,7 @@ from app.core.audit import snapshot
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
-from app.domain.masterdata import rules
+from app.domain.masterdata import rules, tools
 from app.domain.masterdata.models import (
     EQUIPMENT_LOG_KIND,
     EQUIPMENT_STATUS,
@@ -35,6 +35,7 @@ from app.domain.masterdata.models import (
     Item,
     Layout,
     LayoutLine,
+    LayoutTool,
     Location,
     MaterialPrice,
     Partner,
@@ -2183,6 +2184,7 @@ def new_layout_version(db: Session, lay: Layout) -> Layout:
     ]
     db.add(new)
     recalc_layout(db, new)
+    tools.copy_links(db, lay, new)  # 목형·판 연결을 이어받는다 (12/17, 목형실이 바꿀 수 있다)
     audit.record(db, "new_version", "layout", new.id, summary=f"{lay.code} → {code}")
     return new
 
@@ -2335,6 +2337,9 @@ def create_asset(db: Session, values: dict[str, Any]) -> Asset:
     db.add(asset)
     db.flush()
     audit.record(db, "create", "asset", asset.id, after=snapshot(asset), summary=code)
+    lay = db.get(Layout, asset.layout_id) if asset.layout_id else None
+    if lay is not None:  # 처음 만든 판배열이면 그 칸에 연결 (12/17)
+        tools.link(db, lay, asset, asset.process_detail_id)
     return asset
 
 
@@ -2396,10 +2401,13 @@ def asset_number_log(db: Session, asset_id: int) -> list[AssetNumberLog]:
 def item_dies(db: Session, item: Item) -> list[Asset]:
     """품목마스터에 보여줄 목형 (연결만, 변경 검토 2.4): 이 품목이 들어간 합판 구성의 목형."""
     lay_ids = select(LayoutLine.layout_id).where(LayoutLine.item_id == item.id)
+    asset_ids = select(LayoutTool.asset_id).where(
+        LayoutTool.kind == "MD", LayoutTool.layout_id.in_(lay_ids)
+    )
     return list(
         db.scalars(
             select(Asset)
-            .where(Asset.kind == "MD", Asset.layout_id.in_(lay_ids), Asset.status != "disposed")
+            .where(Asset.id.in_(asset_ids), Asset.status != "disposed")
             .order_by(Asset.code)
         )
     )

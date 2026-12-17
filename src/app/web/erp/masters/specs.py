@@ -12,7 +12,7 @@ from app.core import clock, numbering
 from app.core.errors import BusinessError
 from app.core.units import Unit
 from app.domain.masterdata import permissions as perm
-from app.domain.masterdata import rules
+from app.domain.masterdata import rules, tools
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
     EQUIPMENT_LOG_KIND,
@@ -379,6 +379,7 @@ ROUTING_TEMPLATES = MasterSpec(
     ],
 )
 
+
 def _rate_fields(outsource: bool) -> list[Field]:
     who = (
         [Field("partner_id", "외주처", "ref", required=True, ref=OUTSOURCER, in_list=True)]
@@ -654,8 +655,14 @@ def _asset_fields(id_label: str, kinds: dict[str, str] | None) -> list[Field]:
             choices=rules.ASSET_OWNER,
             help="선택. 고객 소유는 폐기·반환 때 동의",
         ),
-        Field("layout_id", "합판 구성", "ref", ref=LAYOUT, in_list=bool(kinds)),
-        Field("item_id", "품목", "ref", ref=PRODUCT),
+        Field(
+            "layout_id",
+            "처음 만든 판배열",
+            "ref",
+            ref=LAYOUT,
+            readonly_on_edit=True,
+            help="등록하면 그 판배열 칸에 연결돼요. 다른 판배열은 판배열 화면에서 연결해요",
+        ),
         *detail,
         Field("maker_partner_id", "제작처", "ref", ref=PARTNER),
         Field("made_on", "제작일", "date"),
@@ -677,6 +684,7 @@ def _asset_detail(db: Session, asset: Asset) -> dict[str, Any]:
         "where": consign.where(db, asset),
         "moves": consign.history(db, asset),
         "open": consign.open_move(db, asset),
+        "using": tools.layouts_using(db, asset),  # 이 목형·판을 쓰는 판배열 (n : 1)
     }
 
 

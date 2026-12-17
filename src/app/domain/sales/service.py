@@ -30,13 +30,14 @@ from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import (
-    Asset,
     Customer,
     Item,
     Layout,
     LayoutLine,
     MaterialPrice,
+    ProcessDetail,
     ProcessRate,
     ProductComponent,
     RoutingLine,
@@ -2041,26 +2042,6 @@ def _pre_split_steps(db: Session, item_id: int) -> tuple[str, ...]:
     )
 
 
-def _has_asset(db: Session, kind: str, layout_id: int) -> bool:
-    return bool(
-        db.scalar(
-            select(Asset.id).where(
-                Asset.kind == kind,
-                Asset.layout_id == layout_id,
-                Asset.status == "active",
-                Asset.is_active.is_(True),
-            )
-        )
-    )
-
-
-def _uses_foil(db: Session, item_id: int) -> bool:
-    return any(
-        ln.process_code == "OP03" and ln.detail and ln.detail.code in rules.FOIL_DETAILS
-        for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == item_id))
-    )
-
-
 def design_ready(ln: SalesOrderLine) -> bool:
     """인쇄 품목이면 컨펌된 디자인 버전이 있어야 한다. 인쇄 없는 품목은 늘 준비됨."""
     return not is_printed(ln.item) or (
@@ -2196,15 +2177,15 @@ def check_order(
                 chk.warnings.append(f"{lay.code}: {msg}")
         # 준비 작업 (7.3 끝 두 줄, 10.1)
         # 판배열은 목형실이 확정한 합판 구성(①)을 그대로 쓴다: 생산 준비 작업 아님 (12/17)
-        if not _has_asset(db, "MD", lay.id):
+        # 판배열에 칸마다 연결된 목형·판 (12/17, n:1): 빈 칸이 있으면 준비 작업.
+        # 수지판 조달 = 외주사 직접(원단 외주 인쇄)이면 수지판 칸이 없다
+        gaps = tools.missing(db, lay.id, tools.needed(db, [ln.item for ln in valid]))
+        if any(k == "MD" for k, _ in gaps):
             jp.prep.append(("PP03", "이 합판 구성의 목형이 없어요"))
-        if any(_uses_foil(db, ln.item_id) for ln in valid) and not _has_asset(db, "MT", lay.id):
-            jp.prep.append(("PP04", "박·형압 후가공이 있고 박판이 없어요"))
-        # 수지판 조달 = 외주사 직접(원단 외주 인쇄)이면 회사가 발주하지 않는다 (12/17)
-        if any(
-            ln.item.print_method == "flexo" and ln.item.resin_plate_supply != "partner"
-            for ln in valid
-        ) and not _has_asset(db, "MP", lay.id):
+        foil = [db.get(ProcessDetail, d).name for k, d in gaps if k == "MT" and d]
+        if foil:
+            jp.prep.append(("PP04", f"박·형압판이 없어요 ({', '.join(foil)})"))
+        if any(k == "MP" for k, _ in gaps):
             jp.prep.append(("PP05", "플렉소 인쇄이고 수지판이 없어요"))
         chk.jobs.append(jp)
     return chk

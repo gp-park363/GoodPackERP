@@ -23,7 +23,8 @@ from app.core import audit, clock, notify, numbering
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Asset, Layout, Partner, ToolingRate
+from app.domain.masterdata import tools
+from app.domain.masterdata.models import Asset, Layout, Partner, ProcessDetail, ToolingRate
 from app.domain.material import service as material
 from app.domain.production.models import Job, PrepTask
 
@@ -216,6 +217,39 @@ def deliveries(db: Session, partner_id: int) -> list[PrepTask]:
 ASSET_OF_TASK = {"PP04": "MT", "PP05": "MP"}
 
 
+def _register_plates(db: Session, task: PrepTask, lay: Layout, job: Job | None) -> list[Asset]:
+    """판배열의 빈 칸마다 판 하나를 대장에 등록하고 연결 (12/17). 박·형압판은 후가공 세부 공정
+    (금박·형압 …)마다 따로. 발주 금액은 나눠 넣는다."""
+    kind = ASSET_OF_TASK[task.task_code]
+    items = [ji.item for ji in job.items] if job is not None else tools.layout_items(lay)
+    gaps = [k for k in tools.missing(db, lay.id, tools.needed(db, items)) if k[0] == kind]
+    gaps = gaps or [(kind, None)]
+    total = task.cost or Decimal(0)
+    share = (total / len(gaps)).quantize(Decimal(1), ROUND_HALF_UP)
+    made = []
+    for i, (_, detail_id) in enumerate(gaps):
+        detail = db.get(ProcessDetail, detail_id) if detail_id else None
+        label = detail.name if detail else md_rules.PLATE_ASSET_KIND[kind]
+        asset = Asset(
+            code=numbering.next_number(db, "asset", kind=kind),
+            kind=kind,
+            name=f"{lay.name} {label}" + ("판" if detail else ""),
+            customer_id=lay.customer_id,
+            layout_id=lay.id,  # 처음 만든 판배열
+            process_detail_id=detail_id,
+            maker_partner_id=task.partner_id,
+            made_on=clock.today(),
+            cost=(total - share * (len(gaps) - 1)) if i == 0 else share,
+            holder_partner_id=task.deliver_partner_id,  # 외주처 납품이면 그 외주처에 있다
+            status="active",
+        )
+        db.add(asset)
+        db.flush()
+        tools.link(db, lay, asset, detail_id)
+        made.append(asset)
+    return made
+
+
 def receive(
     db: Session, task: PrepTask, note: str | None = None, *, partner_id: int | None = None
 ) -> PrepTask:
@@ -237,23 +271,9 @@ def receive(
     lay = db.get(Layout, layout_id) if layout_id else None
     summary = f"{task.code} 입고"
     if lay is not None and task.asset_id is None:
-        kind = ASSET_OF_TASK[task.task_code]
-        asset = Asset(
-            code=numbering.next_number(db, "asset", kind=kind),
-            kind=kind,
-            name=f"{lay.name} {md_rules.PLATE_ASSET_KIND[kind]}",
-            customer_id=lay.customer_id,
-            layout_id=lay.id,
-            maker_partner_id=task.partner_id,
-            made_on=clock.today(),
-            cost=task.cost,
-            holder_partner_id=task.deliver_partner_id,  # 외주처 납품이면 그 외주처에 있다
-            status="active",
-        )
-        db.add(asset)
-        db.flush()
-        task.asset_id = asset.id
-        summary += f" → 자산 {asset.code}"
+        made = _register_plates(db, task, lay, job)
+        task.asset_id = made[0].id
+        summary += " → 자산 " + ", ".join(a.code for a in made)
     if task.deliver_partner_id is not None:
         dest = db.get(Partner, task.deliver_partner_id)
         summary += f" ({dest.name if dest else '외주처'} 수령" + (")" if partner_id else ", 대리)")
@@ -318,3 +338,30 @@ def job_die_tasks(db: Session) -> list[PrepTask]:
             .order_by(PrepTask.code)
         )
     )
+
+
+# 준비 작업 ↔ 판배열 칸 구분 (12/17)
+KIND_OF_TASK = {DIE: "MD", "PP04": "MT", "PP05": "MP"}
+
+
+def close_filled(db: Session, lay: Layout) -> list[str]:
+    """기존 목형·판을 판배열에 연결해 칸이 다 차면, 그 판배열 Job의 발주 전 준비 작업을 생략
+    처리한다 (기존 판 사용). 이미 발주한 것은 그대로 둔다."""
+    out = []
+    jobs = db.scalars(
+        select(Job).where(Job.layout_id == lay.id, Job.status.notin_(("closed", "cancelled")))
+    ).unique()
+    for job in jobs:
+        keys = tools.needed(db, [ji.item for ji in job.items])
+        gaps = {k for k, _ in tools.missing(db, lay.id, keys)}
+        for t in job.prep_tasks:
+            kind = KIND_OF_TASK.get(t.task_code)
+            if kind is None or t.status != "open" or kind in gaps:
+                continue
+            t.status, t.done_at = "skipped", clock.now()
+            t.note = "; ".join(x for x in (t.note, "기존 판배열 연결 사용") if x)
+            audit.record(db, "skipped", "prep_task", t.id, summary=f"{t.code} 기존 판 사용")
+            out.append(t.code)
+        if out:
+            material.refresh_job_dates(db, job)
+    return out

@@ -22,6 +22,7 @@ from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import Asset, Layout, Partner
 from app.domain.material import service as material
 from app.domain.production import permissions as perm
@@ -79,12 +80,8 @@ def order_die(
         raise BusinessError("접수한 디자인 의뢰의 합판 구성에서만 목형을 발주할 수 있어요.")
     if active_die(db, lay.id) is not None:
         raise BusinessError(f"{lay.code}에는 이미 목형 작업이 있어요.")
-    if db.scalar(
-        select(Asset.id).where(
-            Asset.kind == "MD", Asset.layout_id == lay.id, Asset.status != "disposed"
-        )
-    ):
-        raise BusinessError(f"{lay.code}에는 이미 목형 자산이 있어요.")
+    if (have := tools.tool(db, lay.id, "MD")) is not None:
+        raise BusinessError(f"{lay.code}에는 이미 목형이 연결돼 있어요: {have.code}")
     partner = db.get(Partner, partner_id) if partner_id else None
     if partner is None:
         raise BusinessError("목형 업체를 골라 주세요.")
@@ -141,6 +138,7 @@ def complete_die(
     )
     db.add(asset)
     db.flush()
+    tools.link(db, lay, asset)  # 판배열 목형 칸 (12/17)
     task.asset_id = asset.id
     task.status = "done"
     task.done_at = clock.now()

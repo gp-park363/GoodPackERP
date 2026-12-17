@@ -1,4 +1,16 @@
 <section class="card">
+  <h2 class="card-title">쓰는 판배열 {{ detail.using | length }}개</h2>
+  {% if detail.using %}
+  <ul class="list">
+  {% for lay, lt in detail.using %}
+    <li class="list-row"><a href="/masterdata/layouts/{{ lay.id }}#tools"><p class="list-title"><span class="text-code">{{ lay.code }}</span> {{ lay.name }}</p></a>
+      {% if lt.detail %}<span class="text-sub">{{ lt.detail.name }} 칸</span>{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% if obj.status != "disposed" %}<p class="text-sub mt-8">폐기하면 이 판배열들의 칸이 비어서, 다음 생산 확정 때 새로 발주해요.</p>{% endif %}
+  {% else %}<p class="text-sub mt-8">아직 연결된 판배열이 없어요. 판배열(합판 구성) 화면의 목형·판에서 연결해요.</p>{% endif %}
+</section>
+<section class="card">
   <div class="between">
     <h2 class="card-title">사급 출고·반납</h2>
     <span class="chip chip-{{ 'grey' if obj.holder_partner_id is none else 'blue' }}">지금 {{ detail.where }}</span>

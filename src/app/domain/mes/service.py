@@ -24,6 +24,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
 from app.domain.costing import period
 from app.domain.masterdata import service as md
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import (
     Asset,
     Item,
@@ -496,21 +497,14 @@ ASSET_OF_PROCESS = {"OP01": ("MP", "수지판"), "OP03": ("MT", "박·형압판"
 
 
 def assets_for(db: Session, job: Job, wo: WorkOrder) -> list[Asset]:
-    """그 공정에서 쓰는 금형·판 (합판 구성·품목에 붙은 것). 박·형압판은 세부 공정도 맞아야."""
+    """그 공정에서 쓰는 금형·판 = Job 판배열의 그 칸에 연결된 것 (12/17, 판배열 n : 판 1).
+    박·형압판은 작업지시 세부 공정 칸 → 세부 공정 없는 칸 순."""
     hit = ASSET_OF_PROCESS.get(wo.process_code)
     if hit is None:
         return []
-    item_ids = [ji.item_id for ji in job.items]
-    stmt = select(Asset).where(
-        Asset.kind == hit[0],
-        Asset.status != "disposed",
-        (Asset.layout_id == job.layout_id) | (Asset.item_id.in_(item_ids)),
-    )
-    if hit[0] == "MT" and wo.process_detail_id is not None:
-        stmt = stmt.where(
-            Asset.process_detail_id.is_(None) | (Asset.process_detail_id == wo.process_detail_id)
-        )
-    return list(db.scalars(stmt.order_by(Asset.code)))
+    detail = wo.process_detail_id if hit[0] == "MT" else None
+    a = tools.tool(db, job.layout_id, hit[0], detail)
+    return [a] if a is not None else []
 
 
 def _count_assets(
