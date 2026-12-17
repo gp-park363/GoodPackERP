@@ -102,14 +102,47 @@ docker compose -f compose.prod.yaml exec erp-web goodpackerp create-user admin �
 
 ## 4. 업데이트
 
-서버에서 `deploy/Caddyfile` 등을 직접 고쳤다면 먼저 `git -C .. checkout deploy/` 로 되돌린다 (안 그러면 pull이 멈춘다).
+로컬에서 고친 코드는 GitHub를 거쳐 서버로 간다. 서버에서는 코드를 고치지 않는다.
 
-```bash
-cd /srv/goodpack/deploy && ./deploy.sh
+```
+로컬 커밋 → git push → (GitHub CI 통과 확인) → 테스트 서버 ./deploy.sh → 확인 → 운영 ./deploy.sh
 ```
 
-`main`을 받아 이미지를 다시 만들고, `migrate`가 성공해야 웹·워커가 새로 뜬다. 마이그레이션이 실패하면 이전 컨테이너가 계속 돈다 (`docker compose -f compose.prod.yaml logs migrate`로 확인).
-**큰 마이그레이션 전에는 `./backup.sh`를 먼저 돌린다.**
+```bash
+# 1) 로컬
+make check && git commit ... && git push
+# 2) 테스트 서버에서 먼저 확인 → https://IP:9443
+cd /srv/goodpack-test/deploy && ./deploy.sh
+# 3) 운영
+cd /srv/goodpack/deploy
+./backup.sh          # 마이그레이션(DB 구조 변경)이 있으면
+./deploy.sh
+```
+
+`deploy.sh`는 `main`을 받아 이미지를 다시 만들고, `migrate`가 성공해야 웹·워커가 새로 뜬다. 마이그레이션이 실패하면 이전 컨테이너가 계속 돈다 (`docker compose -f compose.prod.yaml logs migrate`로 확인). DB·업로드 파일은 그대로다.
+
+| 바뀐 것 | 추가로 할 일 |
+| --- | --- |
+| 화면·기능 코드만 | 위 순서 그대로 |
+| DB 구조 (`migrations/`) | 운영 배포 전에 **`./backup.sh`** |
+| `deploy/Caddyfile` | 운영 폴더에서 `./deploy.sh`를 해야 반영 (테스트 서버 주소 9443·9444도 운영 caddy가 받는다) |
+| 새 `.env` 값이 필요한 변경 | 두 폴더의 `.env`에 넣고 `./deploy.sh` |
+| `.env`만 바꿀 때 | `docker compose -f compose.prod.yaml up -d` (`restart`로는 새 값이 안 들어간다) |
+
+서버에서 `deploy/Caddyfile` 등을 직접 고쳤다면 먼저 `git -C .. checkout deploy/` 로 되돌린다 (안 그러면 pull이 멈춘다).
+테스트 폴더를 특정 커밋에 고정해 두었다면 `git -C .. checkout main` 후 `./deploy.sh`.
+
+### 되돌리기
+
+```bash
+cd /srv/goodpack
+git log --oneline -5                 # 되돌아갈 커밋
+git checkout <커밋>
+cd deploy && ./deploy.sh --no-pull
+git -C .. checkout main              # 고친 버전을 받을 때 다시 main으로
+```
+
+마이그레이션까지 적용된 뒤라면 코드만 되돌려서는 DB 구조와 안 맞을 수 있다. 배포 전에 만든 백업으로 복구한다 (6장).
 
 ## 5. 백업
 
