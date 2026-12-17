@@ -20,6 +20,7 @@ PRINTERS = (
     ("P01", "1호기 하이델베르크 4색", 4, 6000),
     ("P02", "2호기 고모리 5색", 5, 5000),
 )
+PRINTER_MGMT = {"P01": "PR-01", "P02": "PR-02"}  # 관리번호 (12/17, 설비 ID는 예전 코드 그대로)
 
 
 def seed_equipment_demo(db: Session) -> list[str]:
@@ -31,6 +32,7 @@ def seed_equipment_demo(db: Session) -> list[str]:
                 Equipment(
                     kind="PR",
                     code=code,
+                    mgmt_no=PRINTER_MGMT[code],
                     name=name,
                     process_code="OP01",
                     max_sheet_length=800,
