@@ -52,8 +52,8 @@ def test_v2_shell_menu_title_tabs(v2: TestClient) -> None:
     page = ok(v2, "/sales/orders")
     assert "v2-shell theme-v2" in page and "v2.css" in page and "ui-v2.js" in page
     assert '<h1 class="page-title">영업</h1>' in page  # 제목 = 대메뉴
-    for href in ("/sales/quotes", "/sales/release"):
-        assert f'class="tab" href="{href}"' in page  # 하위 메뉴 = 탭
+    assert 'class="tab" href="/sales/quotes"' in page  # 묶음 = 탭 (12/17 영업 묶음)
+    assert 'class="" href="/sales/release"' in page  # 묶음 안 하위 메뉴
     assert 'class="tab is-active" href="/sales/orders"' in page
     assert 'data-tab="/sales/orders"' in page  # 이 탭 아래 상세는 패널로
     assert "기존 화면으로 보기" in page

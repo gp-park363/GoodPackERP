@@ -22,10 +22,18 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     assert '<h1 class="page-title">영업</h1>' in nav
     tabs = nav.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
-    assert labels == [
-        "견적", "견적품", "수주", "원지·원단 발주", "생산 확정",
-        "박·수지판 발주", "외주 공정 단가", "박·수지판 단가", "변경 비용",
-    ]  # fmt: skip
+    assert labels == ["견적 관리", "수주 관리", "발주 관리", "단가 관리"]  # 묶음 (12/17)
+    subs = {
+        "/sales/quotes": ["견적", "견적품"],
+        "/sales/orders": ["수주", "생산 확정", "변경 비용"],
+        "/sales/sheet-orders": ["원지·원단 발주", "박·수지판 발주"],
+        "/masterdata/outsource-rates": ["외주 공정 단가", "박·수지판 단가"],
+    }
+    c.cookies.set("gp-menu", quote("영업"))  # 영업 메뉴에서 누른 것처럼 (단가는 기준정보에도)
+    for url, want in subs.items():
+        page = ok(c, url)
+        seg = page.split('class="v2-subtabs"')[1].split("</nav>")[0]
+        assert [t.split(">")[-1] for t in seg.split("</a>")[:-1]] == want, url
     # 영업에서 고른 단가 화면은 영업 메뉴 안에서 (기준정보에도 같은 화면이 있다, 12/17)
     both = login_as(("sales", "masterdata_admin"), make_user)
     for menu in ("영업", "기준정보"):

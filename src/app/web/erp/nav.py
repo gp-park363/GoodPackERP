@@ -123,17 +123,37 @@ NAV: tuple[NavSection, ...] = (
                 "file",
                 perm="sales.view",
                 items=(
-                    # 순서 (12/17): 견적·견적품·수주·원지·원단 발주·생산 확정·박·수지판 발주·단가
-                    NavItem("견적", "/sales/quotes"),
-                    NavItem("견적품", "/sales/quote-items"),
-                    NavItem("수주", "/sales/orders"),
-                    NavItem("원지·원단 발주", "/sales/sheet-orders", perm="purchase.sheet.order"),
-                    NavItem("생산 확정", "/sales/release"),
-                    # 박·형압판·수지판 발주와 단가, 외주처 단가는 영업 (12/17)
-                    NavItem("박·수지판 발주", "/sales/tooling", perm="production.plate.resin"),
-                    NavItem("외주 공정 단가", "/masterdata/outsource-rates", perm="data.price"),
-                    NavItem("박·수지판 단가", "/masterdata/plate-tool-rates", perm="data.price"),
-                    NavItem("변경 비용", "/sales/change-costs"),
+                    # 묶음 (12/17): 견적 관리 · 수주 관리 · 발주 관리 · 단가 관리
+                    # 박·형압판·수지판 발주와 단가, 외주처 단가는 영업
+                    NavItem("견적", "/sales/quotes", part="견적 관리"),
+                    NavItem("견적품", "/sales/quote-items", part="견적 관리"),
+                    NavItem("수주", "/sales/orders", part="수주 관리"),
+                    NavItem("생산 확정", "/sales/release", part="수주 관리"),
+                    NavItem("변경 비용", "/sales/change-costs", part="수주 관리"),
+                    NavItem(
+                        "원지·원단 발주",
+                        "/sales/sheet-orders",
+                        perm="purchase.sheet.order",
+                        part="발주 관리",
+                    ),
+                    NavItem(
+                        "박·수지판 발주",
+                        "/sales/tooling",
+                        perm="production.plate.resin",
+                        part="발주 관리",
+                    ),
+                    NavItem(
+                        "외주 공정 단가",
+                        "/masterdata/outsource-rates",
+                        perm="data.price",
+                        part="단가 관리",
+                    ),
+                    NavItem(
+                        "박·수지판 단가",
+                        "/masterdata/plate-tool-rates",
+                        perm="data.price",
+                        part="단가 관리",
+                    ),
                 ),
             ),
             # 디자인 (12/14): 디자인 = 디자인실, 목형 = 목형실, 출력 = 출력실 업무 (한 대메뉴)
