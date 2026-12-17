@@ -3,7 +3,7 @@
 {% set label, tone = rules.SIGNAL[key] %}<span class="chip chip-{{ tone }}">{{ label }}{% if d and key in ("confirmed", "late") %} {{ d.strftime("%m/%d") }}{% endif %}</span>
 {%- endmacro %}
 
-{# 12/17 주간 · P01 2번 · 확정 #}
+{# 12/17 주간 · PR000001 2번 · 확정 #}
 {% macro plan_text(p, rules) -%}
 {{ p.plan_date.strftime("%m/%d") }} {{ rules.SHIFT[p.shift] }}{% if p.equipment %} · {{ p.equipment.code }} {{ p.seq }}번{% endif %} · {{ rules.PLAN_STATUS[p.status] }}
 {%- endmacro %}

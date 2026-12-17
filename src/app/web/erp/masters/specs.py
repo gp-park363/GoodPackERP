@@ -776,7 +776,7 @@ EQUIPMENTS = MasterSpec(
     "모든 설비의 이력은 자재구매 › 설비 › 수리 내역. "
     "번호는 목형과 같은 기준 (12/17): 설비 ID는 구분 + 일련 6 (자동, 바뀌지 않음), "
     "관리번호는 설치 위치를 옮기면 바꿀 수 있어요 (사용 중인 같은 구분끼리 유일, 이력 남음).",
-    search=("code", "mgmt_no", "name", "model", "maker", "serial_no"),
+    search=("code", "mgmt_no", "name", "model", "maker", "serial_no", "note"),  # 비고 = 예전 ID
     create=_equipment_create,
     update=_equipment_update,
     detail_template="masters/_equipment_logs.html",

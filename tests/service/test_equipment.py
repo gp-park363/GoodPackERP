@@ -53,7 +53,7 @@ def client(make_user: Callable[..., AppUser], db: Session) -> Iterator[Callable[
 @pytest.fixture
 def p01(db: Session) -> Equipment:
     assert seed_demo(db) and seed_equipment_demo(db)
-    eq = db.scalar(select(Equipment).where(Equipment.code == "P01"))
+    eq = db.scalar(select(Equipment).where(Equipment.code == "PR000001"))
     assert eq is not None
     return eq
 
@@ -198,3 +198,8 @@ def test_equipment_id_and_mgmt_no_like_dies(
     assert r.status_code == 422 or "쓰고 있어요" in r.text
     db.refresh(eq)
     assert eq.is_active is False
+
+
+def test_demo_printer_ids_have_8_digits(p01: Equipment) -> None:
+    """설비 ID 8자리 통일 (12/17): 인쇄기도 구분 + 일련 6."""
+    assert p01.code == "PR000001" and p01.kind == "PR" and p01.mgmt_no == "PR-01"

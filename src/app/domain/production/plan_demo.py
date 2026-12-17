@@ -9,18 +9,19 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import clock
+from app.core import clock, numbering
 from app.domain.masterdata.models import Equipment
 from app.domain.production import planning
 from app.domain.production.models import Job, WorkOrder, WorkPlan
 from app.domain.sales.demo import DEMO_PO
 from app.domain.sales.models import SalesOrder
 
+# 설비 ID = 구분 + 일련 6 (12/17 8자리 통일)
 PRINTERS = (
-    ("P01", "1호기 하이델베르크 4색", 4, 6000),
-    ("P02", "2호기 고모리 5색", 5, 5000),
+    ("PR000001", "1호기 하이델베르크 4색", 4, 6000),
+    ("PR000002", "2호기 고모리 5색", 5, 5000),
 )
-PRINTER_MGMT = {"P01": "PR-01", "P02": "PR-02"}  # 관리번호 (12/17, 설비 ID는 예전 코드 그대로)
+PRINTER_MGMT = {"PR000001": "PR-01", "PR000002": "PR-02"}  # 관리번호
 
 
 def seed_equipment_demo(db: Session) -> list[str]:
@@ -42,6 +43,7 @@ def seed_equipment_demo(db: Session) -> list[str]:
                 )
             )
             log.append(f"인쇄기 {code} {name}")
+    numbering.ensure_at_least(db, "equipment", len(PRINTERS), kind="PR")  # 다음 자동 ID와 안 겹치게
     db.flush()
     return log
 
@@ -70,7 +72,7 @@ def seed_planning_demo(db: Session) -> list[str]:
     if planning.design_gate(job):  # 디자인 컨펌 전 Job은 확정 못 함
         return log
     printing = planning.wo_of(job, planning.PRINT)
-    p01 = db.scalar(select(Equipment).where(Equipment.code == "P01"))
+    p01 = db.scalar(select(Equipment).where(Equipment.code == PRINTERS[0][0]))
     if printing is None or p01 is None:
         return log
     tomorrow = clock.today() + timedelta(days=1)
@@ -79,7 +81,7 @@ def seed_planning_demo(db: Session) -> list[str]:
     if plan is not None and not planning.plan_blocked(db, printing):  # 이 Job 계획만 확정
         plan.status, plan.confirmed_at = "confirmed", clock.now()
     log.append(
-        f"인쇄 작업계획 {printing.code} → 내일 주간 P01 1번"
+        f"인쇄 작업계획 {printing.code} → 내일 주간 {PRINTERS[0][0]} 1번"
         + (", 확정" if plan is not None and plan.status == "confirmed" else "")
         + (f" (경고: {', '.join(warnings)})" if warnings else "")
     )

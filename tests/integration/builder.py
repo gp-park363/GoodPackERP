@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import clock
+from app.core import clock, numbering
 from app.core.auth.service import create_user
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
@@ -61,7 +61,7 @@ class World:
 
 def world(db: Session) -> World:
     seed_demo(db)
-    for code, name, colors, sph in PRINTERS:  # 인쇄기 P01·P02 (계획 데모의 나머지는 안 넣는다)
+    for code, name, colors, sph in PRINTERS:  # 인쇄기 PR000001·2 (계획 데모의 나머지는 안 넣는다)
         db.add(
             Equipment(
                 kind="PR",
@@ -69,6 +69,7 @@ def world(db: Session) -> World:
                 max_sheet_width=1100, max_colors=colors, sheets_per_hour=sph,
             )
         )  # fmt: skip
+    numbering.ensure_at_least(db, "equipment", len(PRINTERS), kind="PR")
     db.flush()
     cust = db.scalar(select(Customer).where(Customer.code == "00105"))
     paper = db.scalar(select(Item).where(Item.category == "P").order_by(Item.id))

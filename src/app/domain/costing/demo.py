@@ -59,7 +59,7 @@ def _plan(db: Session, job: Job) -> None:
         if t.status not in ("done", "skipped"):
             prod.set_prep_status(db, t, "done", "데모")
     printing = planning.wo_of(job, planning.PRINT)
-    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
+    p02 = db.scalar(select(Equipment).where(Equipment.code == "PR000002"))
     if printing is not None and p02 is not None:
         planning.set_plan(db, printing, (clock.today(), planning.NIGHT), p02.id)
         plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))

@@ -205,7 +205,7 @@ def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
     w = b.world(db)
     o1, j1 = _offset_job(w, "13-첫째")
     _, j2 = _offset_job(w, "13-둘째")
-    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
+    p02 = db.scalar(select(Equipment).where(Equipment.code == "PR000002"))
     assert p02 is not None
     day = clock.today() + timedelta(days=5)
     pr1, pr2 = _plan_ready(db, j1), _plan_ready(db, j2)
@@ -584,7 +584,7 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     them = mes.Actor(user_id=None, partner_id=os.partner_id, method="portal")
     mes.os_reply(db, os, them, "accept", start=clock.today(), finish=clock.today())
 
-    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
+    p02 = db.scalar(select(Equipment).where(Equipment.code == "PR000002"))
     assert p02 is not None
     day = clock.today() + timedelta(days=5)
     msgs = _put(db, printing, p02.id, day)
@@ -627,7 +627,7 @@ def _reconfirm(db: Session, item) -> None:
 def test_s21_design_change_before_plate(db: Session) -> None:
     w = b.world(db)
     o, job = _offset_job(w, "21-소부 전 변경")
-    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
+    p02 = db.scalar(select(Equipment).where(Equipment.code == "PR000002"))
     assert p02 is not None
     printing = _plan_ready(db, job)
     _put(db, printing, p02.id, clock.today() + timedelta(days=3))
@@ -654,7 +654,7 @@ def test_s21_design_change_before_plate(db: Session) -> None:
 def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
     w = b.world(db)
     _, job = _offset_job(w, "21-소부 후 변경")
-    p02 = db.scalar(select(Equipment).where(Equipment.code == "P02"))
+    p02 = db.scalar(select(Equipment).where(Equipment.code == "PR000002"))
     assert p02 is not None
     printing = _plan_ready(db, job)
     day = clock.today() + timedelta(days=3)

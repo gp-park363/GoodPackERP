@@ -119,7 +119,7 @@ def test_reorder_moves_plate_list(m4: Session) -> None:
     # 앞 Job 예상 시간(전환 30분 + 6000매 ÷ 6000매/시 = 90분) 뒤에 시작
     assert rows[1].print_start - rows[0].print_start == timedelta(minutes=90)
     # 다른 인쇄기로 옮기면 원래 칸 순번이 다시 매겨진다
-    planning.assign_equipment(m4, new, _eq(m4, "P02").id)
+    planning.assign_equipment(m4, new, _eq(m4, "PR000002").id)
     assert plan.seq == 1
 
 
@@ -132,7 +132,7 @@ def test_blocked_job_cannot_be_planned(m4: Session) -> None:
     assert printing is not None
     job.status, job.hold_reason = "hold", "고객 요청"
     with pytest.raises(BusinessError, match="Job 보류"):
-        planning.set_plan(m4, printing, (clock.today(), "night"), _eq(m4, "P01").id)
+        planning.set_plan(m4, printing, (clock.today(), "night"), _eq(m4, "PR000001").id)
     job.status, job.hold_reason = "preparing", None
     planning.set_plan(m4, printing, (clock.today(), "night"))
     job.status = "hold"
@@ -236,7 +236,7 @@ def test_lead_sees_confirmed_by_machine(m4: Session) -> None:
     views = planning.assign_view(m4, ["OP01"], today)
     assert [v.label for v in views] == ["오늘 야간", "내일 주간"]
     day = views[1]
-    p01 = next(g for g in day.groups if g.equipment and g.equipment.code == "P01")
+    p01 = next(g for g in day.groups if g.equipment and g.equipment.code == "PR000001")
     assert [p.work_order.job_id for p, _, _ in p01.rows] == [job.id]
     _, at, mins = p01.rows[0]
     assert at is not None and at.strftime("%H:%M") == "09:00" and mins
@@ -246,7 +246,7 @@ def test_lead_sees_confirmed_by_machine(m4: Session) -> None:
     other = planning.wo_of(job, "OP04")
     assert other is not None
     with pytest.raises(BusinessError, match="OP04 공정의 기계"):
-        planning.set_plan(m4, other, (today, "night"), _eq(m4, "P01").id)
+        planning.set_plan(m4, other, (today, "night"), _eq(m4, "PR000001").id)
 
 
 def test_sub_materials_do_not_block_plan(m4: Session) -> None:

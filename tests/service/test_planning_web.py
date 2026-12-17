@@ -54,15 +54,15 @@ def test_m4_screens_open(m4: TestClient, db: Session) -> None:
     page = ok(m4, "/production/plan")
     assert f"{job.code}-020" in page and "오늘 야간" in page and "내일 주간" in page
     assert 'href="/production/plan?process=OP00"' not in page  # 소부는 출력실
-    assert "P01" in page and "확정" in page
+    assert "PR000001" in page and "확정" in page
     plates = ok(m4, "/production/plates")
     # 내일 주간 09:00 시작 → 필요 시각 = 09:00 − 2시간
     assert f"{job.code}-010" in plates and "07:00" in plates and "주간" in plates
     assert "자재 지연" in plates  # 회신 대기 자재
     wos = ok(m4, "/production/work-orders")
-    assert f"{job.code}-020" in wos and "착수 가능" in wos and "주간 · P01 1번 · 확정" in wos
+    assert f"{job.code}-020" in wos and "착수 가능" in wos and "주간 · PR000001 1번 · 확정" in wos
     detail = ok(m4, f"/production/jobs/{job.id}")
-    assert "작업지시서 출력" in detail and "주간 · P01 1번" in detail
+    assert "작업지시서 출력" in detail and "주간 · PR000001 1번" in detail
     printed = ok(m4, f"/production/jobs/{job.id}/print")
     assert "작업지시서" in printed and f"{job.code}-080" in printed
     assert 'href="/design/output"' in ok(m4, "/production/plates")  # 디자인 › 출력 (12/16)
@@ -135,7 +135,7 @@ def test_lead_assigns_own_process_only(m4: TestClient, db: Session, make_user) -
     lead = make_user(roles=("floor_lead",))
     as_lead = login_as(("floor_lead",), lambda roles: lead)
     assert "담당 공정이 없어요" in ok(as_lead, "/production/assign")
-    p02 = _eq(db, "P02")
+    p02 = _eq(db, "PR000002")
     url = f"/production/assign/{plan.id}"
     assert as_lead.post(url, data={"equipment_id": p02.id}).status_code == 403
     # 작업계획은 조회만 (작성·확정은 생산관리)

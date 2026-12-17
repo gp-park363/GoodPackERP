@@ -75,7 +75,8 @@ def _released(db: Session) -> tuple[SalesOrder, Job]:
 
 def _printer(db: Session) -> Equipment:
     eq = Equipment(
-        code="P01",
+        kind="PR",
+        code="PR000009",
         name="1호기",
         process_code="OP01",
         max_sheet_length=800,
