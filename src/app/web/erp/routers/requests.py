@@ -25,6 +25,7 @@ from app.domain.sales.models import DesignRequest, Quote, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
+from app.web.erp.routers.reviews import review_context
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
 from app.web.shared.deps import DB
@@ -119,6 +120,7 @@ def list_requests(
     db: DB,
     q: str | None = None,
     status: str = "active",
+    reviews: str = "open",
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.DESIGN_VIEW)
@@ -136,6 +138,8 @@ def list_requests(
             "unacked": {r.id: svc.unacked(r) for r in reqs},
             "lost": {r.id: svc.lost_quote(r) for r in reqs},
             "can_edit": auth.can(perm.REQUEST_EDIT),
+            # 디자인 검토 (12/17): 따로 있던 메뉴를 여기 합쳤다
+            **review_context(db, auth, reviews),
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )

@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/requests/new">제품에서 의뢰</a>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">견적에서 요청하거나 제품에서 바로 만든 디자인 의뢰예요. 사양이 바뀌면 "변경 확인"이 붙어요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">견적에서 요청하거나 제품에서 바로 만든 디자인 의뢰예요. 사양이 바뀌면 "변경 확인"이 붙어요. 아래 디자인 검토에서 영업의 검토 요청에 회신해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/sales/requests" hx-target="#results"
@@ -42,4 +42,5 @@
   {% endblock %}
   </div>
 </section>
+{% include "sales/reviews/_section.html" %}
 {% endblock %}

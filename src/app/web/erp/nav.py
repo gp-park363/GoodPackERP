@@ -107,20 +107,19 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("디자인 의뢰", "/sales/requests", part="디자인"),
                     NavItem("디자인 작업", "/sales/designs", part="디자인"),
                     NavItem("디자인 대장", "/design/register", part="디자인"),
-                    NavItem("디자인 검토", "/sales/design-reviews", part="디자인"),
                     NavItem("인쇄 사양 확정", "/design/print", part="디자인"),
+                    # 박·수지판 발주 (12/17): 영업 화면, 추가 역할 받은 디자인부 인원용
+                    NavItem(
+                        "박·수지판 발주",
+                        "/sales/tooling",
+                        perm="production.plate.resin",
+                        part="디자인",
+                    ),
                     NavItem("합판 구성", "/masterdata/layouts", perm=MASTER, part="목형"),
                     NavItem("칼사이즈 확정", "/design/blanks", part="목형"),
                     NavItem("목형 발주", "/design/dies", part="목형"),
                     NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),
                     NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
-                    # 같은 화면 (12/17): 추가 역할(design_plate)을 받은 디자인부 인원이 여는 곳
-                    NavItem(
-                        "박·수지판 발주",
-                        "/sales/tooling",
-                        perm="production.plate.resin",
-                        part="박·수지판",
-                    ),
                     NavItem("출력 데이터", "/design/output", part="출력"),
                     # 소부는 출력실이 한다 (12/16): 확정된 인쇄 작업계획 순서대로 판 필요 시각순
                     NavItem("소부 작업", "/production/plates", part="출력"),

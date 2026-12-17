@@ -1,0 +1,31 @@
+{# 디자인 의뢰 화면의 디자인 검토 칸 (12/17: 따로 있던 '디자인 검토' 메뉴를 합쳤다) #}
+<section class="card mt-24" id="reviews">
+  <div class="row gap-8" style="justify-content:space-between;align-items:center">
+    <div>
+      <h2 class="card-title">디자인 검토 <span class="chip chip-grey">{{ reviews | length | num }}건</span></h2>
+      <p class="text-sub">영업이 수주 라인에서 요청한 사내 제작 가능 확인이에요 (고객 컨펌과 달라요). 검토 중이어도 견적 제출·수주 1차 확정은 돼요. "불가"면 사양을 바꿔 다시 요청해요.</p>
+    </div>
+    <div class="seg" role="radiogroup" aria-label="디자인 검토 보기">
+      <a class="btn btn-s {{ 'btn-primary' if review_view != 'all' else 'btn-secondary' }}" href="/sales/requests#reviews">검토 중</a>
+      <a class="btn btn-s {{ 'btn-primary' if review_view == 'all' else 'btn-secondary' }}" href="/sales/requests?reviews=all#reviews">전체</a>
+    </div>
+  </div>
+  {% if reviews %}
+  <table class="table mt-16">
+    <thead><tr><th>품목</th><th>요청 내용</th><th>회신 희망</th><th>상태</th><th>결과·의견</th></tr></thead>
+    <tbody>{% for rv in reviews %}<tr>
+      <td><a class="text-code" href="{{ review_links.get(rv.id, '#') }}">{{ rv.item.code }}</a> {{ rv.item.name }}<br><span class="text-sub">{{ "수주" if rv.order_line_id else "견적" }} · {{ rv.created_at | dt }}</span></td>
+      <td>{{ rv.request }}</td>
+      <td class="nowrap">{{ rv.reply_by or "" }}</td>
+      <td>{{ review_statuses[rv.status] }}</td>
+      <td>{% if rv.result %}<span class="chip {{ 'chip-green' if rv.result == 'ok' else ('chip-orange' if rv.result == 'conditional' else 'chip-red') }}">{{ review_results[rv.result] }}</span> {{ rv.opinion or "" }}
+        {% elif can_answer and rv.status == "requested" %}
+        <form class="row gap-8" method="post" action="/sales/design-reviews/{{ rv.id }}/answer">
+          <select class="input" name="result" aria-label="검토 결과" required>{% for k, v in review_results.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+          <input class="input" name="opinion" placeholder="의견 (조건부·불가는 필수)" aria-label="의견">
+          <button class="btn btn-primary btn-s" type="submit">회신</button>
+        </form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-16">{{ "검토할 요청이 없어요" if review_view != "all" else "디자인 검토 요청이 없어요" }}</p>{% endif %}
+</section>

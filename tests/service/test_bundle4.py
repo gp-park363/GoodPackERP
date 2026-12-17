@@ -246,12 +246,16 @@ def test_design_review_screens(
         == 403
     )
     designer = as_role("design")
-    page = designer.get("/sales/design-reviews").text
-    assert "박 후가공 되는지" in page and "회신</button>" in page
+    # 12/17 디자인 검토는 디자인 의뢰 화면에 합쳤다 (예전 주소는 그리로)
+    old = designer.get("/sales/design-reviews", follow_redirects=False)
+    assert old.status_code == 303 and old.headers["location"] == "/sales/requests#reviews"
+    page = designer.get("/sales/requests").text
+    assert 'id="reviews"' in page and "박 후가공 되는지" in page and "회신</button>" in page
     r = designer.post(
         f"/sales/design-reviews/{rv.id}/answer", data={"result": "ok"}, follow_redirects=False
     )
     assert r.status_code == 303 and rv.result == "ok"
+    assert r.headers["location"].startswith("/sales/requests")
 
     # 견적에서는 디자인 검토를 따로 요청하지 않는다: 디자인 의뢰에서 함께 본다 (12/15)
     ql = demo.scalars(select(QuoteLine)).first()

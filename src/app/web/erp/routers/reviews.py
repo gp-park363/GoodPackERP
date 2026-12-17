@@ -1,10 +1,12 @@
-"""디자인 검토 화면 (변경 검토 3.5): 목록·회신(디자인부), 견적·수주 라인에서 요청(영업)."""
+"""디자인 검토 (변경 검토 3.5): 회신(디자인부), 수주 라인에서 요청(영업).
+
+12/17 목록은 디자인 의뢰 화면에 합쳤다 (review_context). 예전 주소는 그리로 보낸다."""
 
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, Form
+from fastapi.responses import RedirectResponse, Response
 
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
@@ -12,10 +14,8 @@ from app.domain.sales import permissions as perm
 from app.domain.sales import review
 from app.domain.sales.models import DesignReview, QuoteLine, SalesOrderLine
 from app.web.erp.routers.masters import flash_redirect, require_perm
-from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
 from app.web.shared.deps import DB
-from app.web.shared.templating import render
 
 router = APIRouter(prefix="/sales/design-reviews")
 
@@ -27,21 +27,24 @@ def _review(db: DB, review_id: int) -> DesignReview:
     return rv
 
 
-@router.get("")
-def review_list(
-    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
-) -> Response:
-    require_perm(auth, perm.DESIGN_VIEW)
-    ctx: dict[str, Any] = {
-        "page_title": "디자인 검토",
-        "reviews": review.queue(db, include_done=view == "all"),
-        "view": view,
-        "results": review.RESULT,
-        "statuses": review.STATUS,
-        "links": {rv.id: review._link(db, rv) for rv in review.queue(db, include_done=True)},
+def review_context(db: DB, auth: AuthInfo, view: str) -> dict[str, Any]:
+    """디자인 의뢰 화면의 '디자인 검토' 칸 (12/17 합침)."""
+    reviews = review.queue(db, include_done=view == "all")
+    return {
+        "reviews": reviews,
+        "review_view": view,
+        "review_results": review.RESULT,
+        "review_statuses": review.STATUS,
+        "review_links": {rv.id: review._link(db, rv) for rv in reviews},
         "can_answer": auth.can(perm.DESIGN_REVIEW),
     }
-    return render(templates, request, "sales/reviews/list.html", ctx)
+
+
+@router.get("")
+def review_list(view: str = "open", auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.DESIGN_VIEW)
+    q = "?reviews=all" if view == "all" else ""
+    return RedirectResponse(f"/sales/requests{q}#reviews", status_code=303)
 
 
 @router.post("/request")
@@ -78,7 +81,7 @@ def answer_review(
 ) -> Response:
     require_perm(auth, perm.DESIGN_REVIEW)
     review.answer(db, _review(db, review_id), result, opinion)
-    return flash_redirect("/sales/design-reviews", "review_answered")
+    return flash_redirect("/sales/requests", "review_answered")
 
 
 @router.post("/{review_id}/cancel")

@@ -67,7 +67,7 @@ def request(
             "design.review",
             f"디자인 검토 요청: {rv.item.code} {rv.item.name}",
             body=text + (f" (회신 희망 {reply_by:%m/%d})" if reply_by else ""),
-            link="/sales/design-reviews",
+            link="/sales/requests#reviews",
             entity="design_review",
             entity_id=rv.id,
             user_ids=ids,
@@ -131,7 +131,7 @@ def _link(db: Session, rv: DesignReview) -> str:
         ql = db.get(QuoteLine, rv.quote_line_id)
         if ql is not None:
             return f"/sales/quotes/{ql.quote_id}"
-    return "/sales/design-reviews"
+    return "/sales/requests"
 
 
 def latest(
