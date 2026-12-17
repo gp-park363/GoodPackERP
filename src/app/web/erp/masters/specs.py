@@ -58,6 +58,7 @@ ITEM = Ref(Item)
 MATERIAL = Ref(Item, where=lambda m: m.category.in_(("P", "S", "R", "A")))
 PRODUCT = Ref(Item, where=lambda m: m.category.in_(("F", "I")))
 DETAIL = Ref(ProcessDetail, scope_field="process_code")
+FOIL_DETAIL = Ref(ProcessDetail, where=lambda m: m.process_code == "OP03")  # 박·형압 세부 공정
 WAREHOUSE = Ref(Warehouse)
 EQUIPMENT = Ref(Equipment)
 LAYOUT = Ref(Layout)
@@ -614,31 +615,27 @@ SHEET_PRICES = MasterSpec(
     ],
 )
 
-ASSETS = MasterSpec(
-    key="assets",
-    title="금형·판 자산",
-    model=Asset,
-    edit_perm=perm.ASSET_EDIT,
-    description="목형 MD·플렉소 수지판 MP·박·형압판 MT. 회계상 자산으로 관리하지 않고 "
-    "번호·위치·합판 구성 연결만 둬요. 목형 ID는 구분 + 일련 6 (바뀌지 않음). "
-    "관리번호는 목형실이 매기고 보관 위치를 옮기면 바꿔요 (폐기 안 된 것끼리 유일, 이력 남음).",
-    search=("code", "name", "mgmt_no", "outsource_no"),
-    create=_asset_create,
-    update=_asset_update,
-    fields=[
-        Field("code", "목형 ID", in_list=True, auto=True, readonly_on_edit=True),
-        Field("mgmt_no", "관리번호", in_list=True, help="목형실. 사용 중인 것끼리 유일"),
+
+def _asset_fields(id_label: str, kinds: dict[str, str] | None) -> list[Field]:
+    """금형·판 자산 칸. kinds가 있으면 구분을 고르고, 없으면 화면이 정한 구분 (fixed)."""
+    kind = (
+        [Field("kind", "구분", "choice", required=True, choices=kinds, in_list=True,
+               default=next(iter(kinds)), readonly_on_edit=True)]
+        if kinds
+        else []
+    )  # fmt: skip
+    detail = (  # 박·형압판: 금박·형압 등 세부 공정. 비우면 모든 박·형압 공정에 사용횟수가 쌓임
+        [Field("process_detail_id", "세부 공정", "ref", ref=FOIL_DETAIL,
+               help="박·형압판만. 비우면 모든 박·형압 공정에 써요")]
+        if kinds
+        else []
+    )  # fmt: skip
+    return [
+        Field("code", id_label, in_list=True, auto=True, readonly_on_edit=True),
+        Field("mgmt_no", "관리번호", in_list=True, help="사용 중인 것끼리 유일"),
         Field("location_id", "보관 위치", "ref", ref=LOCATION, in_list=True),
         Field("outsource_no", "외주관리번호", help="외주처가 붙인 번호 (선택)"),
-        Field(
-            "kind",
-            "구분",
-            "code",
-            required=True,
-            code_type="asset_kind",
-            in_list=True,
-            readonly_on_edit=True,
-        ),
+        *kind,
         Field("name", "자산명", required=True, in_list=True),
         Field("customer_id", "고객", "ref", ref=CUSTOMER, in_list=True, readonly_on_edit=True),
         Field(
@@ -648,8 +645,9 @@ ASSETS = MasterSpec(
             choices=rules.ASSET_OWNER,
             help="선택. 고객 소유는 폐기·반환 때 동의",
         ),
-        Field("layout_id", "합판 구성", "ref", ref=LAYOUT),
+        Field("layout_id", "합판 구성", "ref", ref=LAYOUT, in_list=bool(kinds)),
         Field("item_id", "품목", "ref", ref=PRODUCT),
+        *detail,
         Field("maker_partner_id", "제작처", "ref", ref=PARTNER),
         Field("made_on", "제작일", "date"),
         Field("cost", "제작비(원)", "decimal"),
@@ -660,7 +658,42 @@ ASSETS = MasterSpec(
         ),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
-    ],
+    ]
+
+
+_ASSET_DESC = (
+    "회계상 자산으로 관리하지 않고 번호·위치·합판 구성 연결만 둬요. "
+    "ID는 구분 + 일련 6 (바뀌지 않음). 관리번호는 보관 위치를 옮기면 바꿔요 "
+    "(폐기 안 된 것끼리 유일, 이력 남음). 공정 실적의 투입 시트 수만큼 사용횟수가 쌓여요."
+)
+# 목형 대장 = 목형실, 박·수지판 대장 = 영업 (12/17, 발주·입고하는 부서가 관리)
+ASSETS = MasterSpec(
+    key="assets",
+    title="목형 대장",
+    model=Asset,
+    edit_perm=perm.ASSET_EDIT,
+    description="목형(MD), 목형실이 관리해요. 목형 입고 때 자동 등록돼요. " + _ASSET_DESC,
+    search=("code", "name", "mgmt_no", "outsource_no"),
+    create=_asset_create,
+    update=_asset_update,
+    scope=lambda m: m.kind == "MD",
+    fixed={"kind": "MD"},
+    fields=_asset_fields("목형 ID", None),
+)
+PLATE_ASSETS = MasterSpec(
+    key="plate-assets",
+    title="박·수지판 대장",
+    model=Asset,
+    edit_perm=perm.ASSET_PLATE,
+    description="박·형압판(MT)·플렉소 수지판(MP), 영업이 관리해요 (디자인부는 추가 역할). "
+    "박·수지판 발주 화면에서 입고하면 자동 등록되고, 등록된 합판 구성은 다음 생산 확정 때 "
+    "다시 발주하지 않아요. " + _ASSET_DESC,
+    search=("code", "name", "mgmt_no", "outsource_no"),
+    order_by=("kind", "code"),
+    create=_asset_create,
+    update=_asset_update,
+    scope=lambda m: m.kind.in_(tuple(rules.PLATE_ASSET_KIND)),
+    fields=_asset_fields("판 ID", rules.PLATE_ASSET_KIND),
 )
 
 
@@ -1090,6 +1123,7 @@ SPECS: dict[str, MasterSpec] = {
         MATERIAL_PRICES,
         SHEET_PRICES,
         ASSETS,
+        PLATE_ASSETS,
         EQUIPMENTS,
         WAREHOUSES,
         LOCATIONS,

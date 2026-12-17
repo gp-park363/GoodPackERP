@@ -185,6 +185,8 @@ SUPPLIER_KINDS = ("supply", "both")
 # 고객 세금형태 (12/14): 거래명세서 부가세율
 TAX_TYPE = {"taxable": "과세", "zero": "영세", "exempt": "면세"}
 TAX_RATE = {"taxable": 10, "zero": 0, "exempt": 0}  # %
+# 박·수지판 대장 (12/17, 영업): 박·형압판·플렉소 수지판. 목형(MD)은 목형 대장
+PLATE_ASSET_KIND = {"MT": "박·형압판", "MP": "플렉소 수지판"}
 ASSET_OWNER = {"company": "회사", "customer": "고객"}
 ASSET_STATUS = {"active": "사용", "repair": "수리", "disposed": "폐기"}
 

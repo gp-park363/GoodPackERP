@@ -394,6 +394,26 @@ def seed_demo(db: Session) -> list[str]:
                 status="active",
             )
         )
-    log.append("창고 4곳(자재·목형·금형·완제품)과 위치, 목형 MD000012 (목형창고 A01)")
+    # 박·수지판 대장 (12/17, 영업): 고객 로고 박판. 합판 구성에 안 붙인 범용이라 확정에 영향 없음
+    numbering.ensure_at_least(db, "asset", 3, kind="MT")
+    if db.scalar(select(Asset.id).where(Asset.code == "MT000003")) is None:
+        db.add(
+            Asset(
+                code="MT000003",
+                kind="MT",
+                mgmt_no="B-01-003",
+                name="칼라합지 로고 금박판",
+                customer_id=cust.id,
+                owner="company",
+                maker_partner_id=partners["V0005"].id,
+                location_id=locs["WH03-B01"].id,
+                use_count=0,
+                status="active",
+            )
+        )
+    log.append(
+        "창고 4곳(자재·목형·금형·완제품)과 위치, 목형 MD000012 (목형창고 A01), "
+        "박판 MT000003 (금형창고 B01)"
+    )
     db.flush()
     return log

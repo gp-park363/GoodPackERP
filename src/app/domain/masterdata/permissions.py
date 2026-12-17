@@ -32,6 +32,9 @@ PRINT_CONFIRM = define("masterdata.print.confirm", "인쇄 사양(방식·도수
 BLANK_CONFIRM = define("masterdata.blank.confirm", "칼사이즈 확정 (목형실)", G)
 LAYOUT_EDIT = define("masterdata.layout.edit", "합판 구성 작성·확정 (디자인부)", G)
 ASSET_EDIT = define("masterdata.asset.edit", "금형·판 자산, 인쇄기·설비 등록·수정", G)
+ASSET_PLATE = define(
+    "masterdata.asset.plate", "박·수지판 대장 등록·수정 (영업·박·수지판 발주 추가 역할)", G
+)
 WAREHOUSE_EDIT = define("masterdata.warehouse.edit", "창고·위치 등록·수정", G)
 VIEW = define("masterdata.view", "기준정보 조회", G)
 EQUIPMENT_EDIT = define("masterdata.equipment.edit", "설비 대장 등록·수정 (설비 정보, 관리부)", G)

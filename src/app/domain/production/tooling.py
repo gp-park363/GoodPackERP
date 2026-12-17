@@ -3,6 +3,7 @@
 - 목형(PP03) = 목형실. 디자인 의뢰에서 먼저 발주한 목형은 Job에 이어지고(die.link_to_job),
   의뢰 없이 확정된 Job의 목형은 목형 발주 화면에서 발주한다.
 - 박·형압판(PP04)·수지판(PP05) = 영업. 영업 › 박·수지판 발주 화면에서 발주·입고한다.
+  입고하면 박·수지판 대장(MT·MP)에 등록된다.
   디자인부 인원은 추가 역할(design_plate)을 받으면 같은 일을 한다.
 
 발주 금액 기본값 = 금형 단가표 (그 업체 단가 → 공통 단가): MAX(단가 × 기준 수량, 최소 금액).
@@ -18,11 +19,11 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import audit, clock
+from app.core import audit, clock, numbering
 from app.core.errors import BusinessError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Layout, Partner, ToolingRate
+from app.domain.masterdata.models import Asset, Layout, Partner, ToolingRate
 from app.domain.material import service as material
 from app.domain.production.models import Job, PrepTask
 
@@ -154,8 +155,14 @@ def order(
     return task
 
 
+# 준비 작업 → 박·수지판 대장 구분 (12/17): 입고하면 그 합판 구성의 판으로 등록한다
+ASSET_OF_TASK = {"PP04": "MT", "PP05": "MP"}
+
+
 def receive(db: Session, task: PrepTask, note: str | None = None) -> PrepTask:
-    """금형 입고 → 준비 작업 완료 (그 공정 착수 조건이 풀린다)."""
+    """금형 입고 → 준비 작업 완료 (그 공정 착수 조건이 풀린다), 박·수지판 대장에 등록.
+    등록된 판은 같은 합판 구성의 다음 생산 확정 때 다시 준비 작업을 만들지 않는다.
+    관리번호·보관 위치는 박·수지판 대장에서 넣는다."""
     if task.task_code not in SALES_TASKS:
         raise BusinessError("영업이 발주하는 금형(박·형압판·수지판)이 아니에요.")
     if task.status != "working":
@@ -163,9 +170,29 @@ def receive(db: Session, task: PrepTask, note: str | None = None) -> PrepTask:
     task.status, task.done_at = "done", clock.now()
     task.note = note or task.note
     job = task_job(db, task)
+    layout_id = job.layout_id if job is not None else task.layout_id
+    lay = db.get(Layout, layout_id) if layout_id else None
+    summary = f"{task.code} 입고"
+    if lay is not None and task.asset_id is None:
+        kind = ASSET_OF_TASK[task.task_code]
+        asset = Asset(
+            code=numbering.next_number(db, "asset", kind=kind),
+            kind=kind,
+            name=f"{lay.name} {md_rules.PLATE_ASSET_KIND[kind]}",
+            customer_id=lay.customer_id,
+            layout_id=lay.id,
+            maker_partner_id=task.partner_id,
+            made_on=clock.today(),
+            cost=task.cost,
+            status="active",
+        )
+        db.add(asset)
+        db.flush()
+        task.asset_id = asset.id
+        summary += f" → 자산 {asset.code}"
     if job is not None:
         material.refresh_job_dates(db, job)
-    audit.record(db, "done", "prep_task", task.id, summary=f"{task.code} 입고")
+    audit.record(db, "done", "prep_task", task.id, summary=summary)
     return task
 
 
@@ -203,9 +230,7 @@ def order_job_die(
 
 def sales_tasks(db: Session, *, show_done: bool = False) -> list[PrepTask]:
     """박·수지판 발주 화면: Job의 박·형압판·수지판 준비 작업 (발주 전 → 발주함 → 입고)."""
-    stmt = select(PrepTask).where(
-        PrepTask.task_code.in_(SALES_TASKS), PrepTask.job_id.is_not(None)
-    )
+    stmt = select(PrepTask).where(PrepTask.task_code.in_(SALES_TASKS), PrepTask.job_id.is_not(None))
     if not show_done:
         stmt = stmt.where(PrepTask.status.in_(("open", "working")))
     order_ = {"open": 0, "working": 1, "done": 2, "skipped": 3}

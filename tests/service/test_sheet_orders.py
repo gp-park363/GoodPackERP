@@ -26,7 +26,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     subs = {
         "/sales/quotes": ["견적", "견적품"],
         "/sales/orders": ["수주", "생산 확정", "변경 비용"],
-        "/sales/sheet-orders": ["원지·원단 발주", "박·수지판 발주"],
+        "/sales/sheet-orders": ["원지·원단 발주", "박·수지판 발주", "박·수지판 대장"],
         "/masterdata/outsource-rates": ["외주 공정 단가", "박·수지판 단가"],
     }
     c.cookies.set("gp-menu", quote("영업"))  # 영업 메뉴에서 누른 것처럼 (단가는 기준정보에도)

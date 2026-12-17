@@ -175,3 +175,44 @@ def test_rate_screens_split_by_department(
     assert r.status_code == 303
     row = db.scalar(select(ProcessRate).where(ProcessRate.unit_price == 11))
     assert row is not None and row.partner_id is None
+
+
+def test_plate_receive_registers_plate_asset(
+    job: Job, db: Session, make_user: Callable[..., AppUser]
+) -> None:
+    """12/17 박·수지판 대장: 입고하면 그 합판 구성의 판(MT·MP)으로 등록 → 다음 확정 때 발주 안 함.
+    목형 대장(MD)은 목형실, 박·수지판 대장은 영업·추가 역할이 고친다."""
+    for a in db.scalars(select(Asset).where(Asset.layout_id == job.layout_id)):
+        a.status = "disposed"
+    resin = _task(db, job, "PP05")
+    resin.status = "open"
+    db.flush()
+    sales = login_as(("sales",), make_user)
+    sales.post(
+        f"/sales/tooling/{resin.id}/order",
+        data={"partner_id": _partner(db).code, "cost": "90000"},
+        follow_redirects=False,
+    )
+    r = sales.post(f"/sales/tooling/{resin.id}/receive", follow_redirects=False)
+    db.refresh(resin)
+    assert resin.status == "done" and resin.asset_id is not None
+    assert r.headers["location"].startswith(f"/masterdata/plate-assets/{resin.asset_id}")
+    asset = db.get(Asset, resin.asset_id)
+    assert asset is not None
+    assert asset.kind == "MP" and asset.layout_id == job.layout_id and asset.cost == 90000
+    # 대장 화면: 박·수지판 대장에만, 목형 대장엔 안 보인다
+    assert asset.code in ok(sales, "/masterdata/plate-assets")
+    room = login_as(("design_die",), make_user)
+    assert asset.code not in ok(room, "/masterdata/assets")
+    assert room.get(f"/masterdata/assets/{asset.id}").status_code == 404
+    # 고치는 부서: 영업·추가 역할 = 박·수지판, 목형실 = 목형
+    assert sales.get("/masterdata/plate-assets/new").status_code == 200
+    assert sales.get("/masterdata/assets/new").status_code == 403
+    assert (
+        login_as(("design", "design_plate"), make_user)
+        .get("/masterdata/plate-assets/new")
+        .status_code
+        == 200
+    )
+    assert room.get("/masterdata/plate-assets/new").status_code == 403
+    assert room.get("/masterdata/assets/new").status_code == 200

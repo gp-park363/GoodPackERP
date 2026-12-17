@@ -121,5 +121,8 @@ def tooling_order(
 
 @router.post("/{task_id}/receive")
 def tooling_receive(task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    tooling.receive(db, _task(db, task_id, auth))
+    """입고 → 박·수지판 대장에 등록, 그 화면에서 관리번호·보관 위치를 넣는다."""
+    task = tooling.receive(db, _task(db, task_id, auth))
+    if task.asset_id:
+        return flash_redirect(f"/masterdata/plate-assets/{task.asset_id}", "plate_done")
     return flash_redirect("/sales/tooling", "saved")

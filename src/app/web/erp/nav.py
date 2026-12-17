@@ -91,6 +91,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("설비", "/masterdata/equipment", part="설비 대장"),
                     NavItem("수리 내역", "/equipment/logs", part="설비 대장"),
                     NavItem("목형 대장", "/masterdata/assets", part="금형 대장"),
+                    NavItem("박·수지판 대장", "/masterdata/plate-assets", part="금형 대장"),
                     NavItem(
                         "목형 단가", "/masterdata/die-rates", perm="data.price", part="금형 대장"
                     ),
@@ -143,6 +144,12 @@ NAV: tuple[NavSection, ...] = (
                         part="발주 관리",
                     ),
                     NavItem(
+                        "박·수지판 대장",
+                        "/masterdata/plate-assets",
+                        perm=MASTER,
+                        part="발주 관리",
+                    ),
+                    NavItem(
                         "외주 공정 단가",
                         "/masterdata/outsource-rates",
                         perm="data.price",
@@ -171,6 +178,12 @@ NAV: tuple[NavSection, ...] = (
                         "박·수지판 발주",
                         "/sales/tooling",
                         perm="production.plate.resin",
+                        part="디자인",
+                    ),
+                    NavItem(
+                        "박·수지판 대장",
+                        "/masterdata/plate-assets",
+                        perm="masterdata.asset.plate",
                         part="디자인",
                     ),
                     NavItem("합판 구성", "/masterdata/layouts", perm=MASTER, part="목형"),

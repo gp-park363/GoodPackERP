@@ -75,6 +75,7 @@ INDEX_NOTES = {
     "/design/blanks": "칼사이즈 확정, 합판 구성별 목형 상태",
     "/design/dies": "합판 구성마다 목형 발주·입고",
     "/masterdata/assets": "목형 ID·관리번호·보관 위치",
+    "/masterdata/plate-assets": "박·형압판·수지판 ID·관리번호·보관 위치 (영업 업무, 추가 역할)",
     "/production/plates": "인쇄 계획 순서대로 판 필요 시각(인쇄 시작 − 소부 리드타임)순",
     "/design/output": "교정지 번호·별색 데이터·CIP",
 }
