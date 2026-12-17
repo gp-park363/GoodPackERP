@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import ProcessDetail, ProcessRate
+from app.domain.masterdata.models import Item, ProcessDetail, ProcessRate
 from app.web.erp.masters.engine import create_obj, update_obj
 from app.web.erp.masters.specs import PROCESS_RATES
 
@@ -29,8 +29,8 @@ def test_plate_rate_without_detail_is_ctp(db: Session) -> None:
     assert rate.process_detail_id == _ctp(db)
     update_obj(db, PROCESS_RATES, rate, {"process_detail_id": None})
     assert rate.process_detail_id == _ctp(db)
-    other = md.check_process_rate(db, {"process_code": "OP01", "process_detail_id": None})
-    assert other["process_detail_id"] is None  # 소부만
+    other = md.check_process_rate(db, {"process_code": "OP05", "process_detail_id": None})
+    assert other["process_detail_id"] is None  # 소부·인쇄만
 
 
 def test_demo_plate_rates_have_plate_type(db: Session) -> None:
@@ -41,3 +41,24 @@ def test_demo_plate_rates_have_plate_type(db: Session) -> None:
         )
     ).all()
     assert rows and all(r.process_detail_id is not None for r in rows)
+
+
+def _detail_code(db: Session, detail_id: int | None) -> str | None:
+    d = db.get(ProcessDetail, detail_id) if detail_id else None
+    return d.code if d else None
+
+
+def test_print_detail_follows_print_method(db: Session) -> None:
+    """인쇄 세부 공정 = 인쇄 방식 (12/17): 사내 단가는 오프셋, 라우팅은 품목 인쇄 방식을 따른다."""
+    assert seed_demo(db)
+    inhouse = md.check_process_rate(db, {"process_code": "OP01", "partner_id": None})
+    assert _detail_code(db, inhouse["process_detail_id"]) == "OFFSET"
+    outsourced = md.check_process_rate(db, {"process_code": "OP01", "partner_id": 1})
+    assert outsourced.get("process_detail_id") is None  # 외주는 공통 단가로 둘 수 있다
+
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    assert box is not None
+    printing = [ln for ln in md.routing_lines(db, box.id) if ln.process_code == "OP01"]
+    assert [_detail_code(db, ln.process_detail_id) for ln in printing] == ["OFFSET"]
+    md.update_item(db, box, {"print_method": "flexo"}, allow_duplicate=True)
+    assert _detail_code(db, printing[0].process_detail_id) == "FLEXO"

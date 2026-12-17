@@ -194,7 +194,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         ("OP02", "UV", v0001, "SHT", 45, 50000),
         ("OP03", "GOLD", v0003, "SHT", 55, 60000),
         ("OP03", "PRESS", v0003, "SHT", 40, 50000),
-        ("OP01", None, flexo, "SHT", 80, 100000),  # 플렉소 인쇄 (원단만)
+        ("OP01", "FLEXO", flexo, "SHT", 80, 100000),  # 플렉소 인쇄 (원단만)
         ("OP09", None, sabari, "EA", 350, 100000),  # 싸바리 (보드 외주사 조달)
     ):
         db.add(

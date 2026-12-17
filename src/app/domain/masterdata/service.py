@@ -586,6 +586,8 @@ def update_item(
         spec_before.get(f) != spec_snapshot(item).get(f) for f in rules.BLANK_FIELDS
     ):
         item.blank_confirmed_at = item.blank_confirmed_by = None  # 다시 확정 전
+    if before.get("print_method") != item.print_method:
+        sync_print_detail(db, item)
     refresh_completeness(db, item)
     audit.record(
         db, "update", "item", item.id, before=before, after=snapshot(item), summary=item.code
@@ -1130,8 +1132,10 @@ def add_routing_line(db: Session, item: Item, values: dict[str, Any]) -> Routing
     if values.get("seq") in (None, ""):
         last = db.scalar(select(func.max(RoutingLine.seq)).where(RoutingLine.item_id == item.id))
         values["seq"] = (last or 0) + 10
-    if not values.get("process_detail_id"):  # 소부는 기본 판 종류 (12/16)
-        values["process_detail_id"] = default_detail_id(db, values["process_code"])
+    if not values.get("process_detail_id"):  # 소부 = 기본 판 종류, 인쇄 = 인쇄 방식
+        values["process_detail_id"] = default_detail_id(
+            db, values["process_code"], item.print_method
+        )
     _check_routing(db, item, values, None)
     line = RoutingLine(item_id=item.id, **values)
     db.add(line)
@@ -1227,7 +1231,7 @@ def apply_routing_template(db: Session, item: Item, template_code: str) -> list[
             item_id=item.id,
             seq=i * 10,
             process_code=code,
-            process_detail_id=default_detail_id(db, code),
+            process_detail_id=default_detail_id(db, code, item.print_method),
             is_outsourced=False,
         )
         db.add(ln)
@@ -1327,20 +1331,48 @@ def check_process_material(
 def check_process_rate(
     db: Session, values: dict[str, Any], obj: ProcessRate | None = None
 ) -> dict[str, Any]:
-    """공정 단가 저장 전 (12/17): 소부 세부 공정을 비우면 판 종류 기본값(CTP)."""
+    """공정 단가 저장 전 (12/17): 세부 공정을 비우면 소부는 판 종류 기본값(CTP),
+    사내 인쇄는 오프셋 (사내 인쇄기). 외주 인쇄는 비우면 오프셋·플렉소 공통 단가."""
     proc = values.get("process_code", obj.process_code if obj else None)
     detail = values.get("process_detail_id", obj.process_detail_id if obj else None)
+    partner = values.get("partner_id", obj.partner_id if obj else None)
     if proc == rules.PLATE_PROCESS and not detail:
         values["process_detail_id"] = default_detail_id(db, proc)
+    elif proc == routing_calc.PRINT and not detail and partner is None:
+        values["process_detail_id"] = default_detail_id(db, proc, "offset")
     return values
 
 
-def default_detail_id(db: Session, process_code: str) -> int | None:
-    """공정을 만들 때 세부 공정 기본값 (12/16): 소부는 판 종류 기본값(운영 설정, CTP)."""
+def default_detail_id(
+    db: Session, process_code: str, print_method: str | None = None
+) -> int | None:
+    """공정을 만들 때 세부 공정 기본값: 소부는 판 종류 기본값(운영 설정, CTP, 12/16),
+    인쇄는 품목의 인쇄 방식 (오프셋·플렉소, 12/17)."""
+    if process_code == routing_calc.PRINT:
+        code = routing_calc.PRINT_DETAIL.get(print_method or "")
+        return _detail_id(db, process_code, code) if code else None
     if process_code != rules.PLATE_PROCESS:
         return None
     d = plate_detail(db, setting.get(db, setting.PLATE_TYPE_DEFAULT))
     return d.id if d else None
+
+
+def _detail_id(db: Session, process_code: str, code: str) -> int | None:
+    return db.scalar(
+        select(ProcessDetail.id).where(
+            ProcessDetail.process_code == process_code, ProcessDetail.code == code
+        )
+    )
+
+
+def sync_print_detail(db: Session, item: Item) -> None:
+    """인쇄 방식이 바뀌면 라우팅 인쇄 줄의 세부 공정도 바꾼다 (12/17). 무지면 그대로 둔다."""
+    detail_id = default_detail_id(db, routing_calc.PRINT, item.print_method)
+    if detail_id is None:
+        return
+    for ln in routing_lines(db, item.id):
+        if ln.process_code == routing_calc.PRINT and ln.process_detail_id != detail_id:
+            ln.process_detail_id = detail_id
 
 
 def plate_materials(db: Session, detail_id: int | None) -> list[ProcessMaterial]:
@@ -1434,8 +1466,8 @@ def generate_routing(db: Session, item: Item, *, replace: bool = False) -> list[
     lines = []
     for i, st in enumerate(steps, start=1):
         detail_id = details.get((st.process_code, st.detail)) if st.detail else None
-        if detail_id is None:  # 소부는 기본 판 종류 (12/16)
-            detail_id = default_detail_id(db, st.process_code)
+        if detail_id is None:  # 소부는 기본 판 종류 (12/16), 인쇄는 인쇄 방식 (12/17)
+            detail_id = default_detail_id(db, st.process_code, item.print_method)
         partner_id = None
         if st.outsourced:  # 템플릿 외주처 → 공정단가표에 외주 단가가 있는 곳. 없으면 미완 표시
             partner_id = (partners.get(st.partner) if st.partner else None) or _rate_partner(

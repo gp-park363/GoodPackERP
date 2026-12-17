@@ -4,6 +4,7 @@
 
 - 인쇄가 없으면(무지) 소부·인쇄를 뺀다. 플렉소는 수지판(자산)이라 소부를 뺀다.
 - 인쇄가 외주면(원단 타입) 사내 소부를 뺀다. 외주처가 판을 준비한다.
+- 인쇄 세부 공정은 인쇄 방식: 오프셋 OFFSET / 플렉소 FLEXO (12/17).
 - 코팅을 고르면 코팅(OP02)에 그 세부 공정, 없으면 뺀다.
 - 후가공은 고른 세부 공정마다 OP03 한 줄, 없으면 뺀다.
 - 조립에 들어가는 구성품이 있으면 조립(OP10)을 포장 앞에 넣는다.
@@ -14,6 +15,8 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 PLATE, PRINT, COATING, FINISH, ASSEMBLY, PACKING = "OP00", "OP01", "OP02", "OP03", "OP10", "OP08"
+# 인쇄 방식 → 인쇄(OP01) 세부 공정 (12/17). 무지는 인쇄가 없다
+PRINT_DETAIL = {"offset": "OFFSET", "flexo": "FLEXO"}
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,9 @@ def suggest(
             continue
         if code == FINISH:
             out.extend(Step(code, d, ext, partner) for d in finishes)
+            continue
+        if code == PRINT:
+            out.append(Step(code, PRINT_DETAIL.get(print_method or ""), ext, partner))
             continue
         if code == ASSEMBLY and not assembly:
             continue

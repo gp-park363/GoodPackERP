@@ -256,7 +256,9 @@ def seed_demo(db: Session) -> list[str]:
         ("OP10", "EA", None, 0, 10),
         ("OP08", "EA", None, 0, 5),
     ]:
-        detail = _detail(db, "OP00", "CTP") if proc == "OP00" else None  # 소부 = CTP판 (12/17)
+        # 소부 = CTP판, 인쇄 = 오프셋 (사내 인쇄기, 12/17)
+        detail = {"OP00": "CTP", "OP01": "OFFSET"}.get(proc)
+        detail = _detail(db, proc, detail) if detail else None
         if _inhouse_rate(db, proc, detail):
             continue
         db.add(
