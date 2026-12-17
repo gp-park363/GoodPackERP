@@ -59,14 +59,14 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     tabs = md.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
     assert labels == [
-        "품목", "거래처 관리", "공정 관리", "설비 대장", "금형 관리", "자재 단가 관리", "창고 관리",
+        "품목", "거래처 대장", "공정 대장", "설비 대장", "금형 대장", "자재 단가 대장", "창고 대장",
     ]  # fmt: skip
-    active = 'class="tab is-active" href="/masterdata/customers" aria-current="true">거래처 관리'
+    active = 'class="tab is-active" href="/masterdata/customers" aria-current="true">거래처 대장'
     assert active in md
-    sub = md.split('aria-label="거래처 관리 하위 메뉴"')[1].split("</nav>")[0]
+    sub = md.split('aria-label="거래처 대장 하위 메뉴"')[1].split("</nav>")[0]
     assert ">고객</a>" in sub and ">협력사</a>" in sub
     prices = ok(v2, "/masterdata/material-prices")
-    assert ">자재 구매 단가</a>" in prices and 'aria-label="자재 단가 관리 하위 메뉴"' in prices
+    assert ">자재 구매 단가</a>" in prices and 'aria-label="자재 단가 대장 하위 메뉴"' in prices
     # 품목 › 분류 하위 메뉴 (12/17): 같은 목록, 주소의 category로 하위 메뉴가 정해진다
     items = ok(v2, "/masterdata/items?category=P")
     sub = items.split('aria-label="품목 하위 메뉴"')[1].split("</nav>")[0]
@@ -78,7 +78,7 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     eq = ok(v2, "/equipment/logs")
     assert 'aria-label="설비 대장 하위 메뉴"' in eq or 'aria-label="설비 하위 메뉴"' in eq
     loc = ok(v2, "/masterdata/locations")
-    assert 'aria-label="창고 관리 하위 메뉴"' in loc and 'aria-current="page">위치</a>' in loc
+    assert 'aria-label="창고 대장 하위 메뉴"' in loc and 'aria-current="page">위치</a>' in loc
     assert 'class="tab" href="/masterdata/layouts"' not in md  # 기준정보에서 빠졌다
 
 

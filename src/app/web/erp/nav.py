@@ -72,48 +72,48 @@ NAV: tuple[NavSection, ...] = (
                         NavItem(label, f"/masterdata/items?category={c}", part="품목")
                         for c, label in md_rules.CATEGORIES.items()
                     ),
-                    NavItem("고객", "/masterdata/customers", part="거래처 관리"),
-                    NavItem("협력사", "/masterdata/partners", part="거래처 관리"),
-                    NavItem("공정", "/masterdata/processes", part="공정 관리"),
-                    NavItem("공정 소모 자재", "/masterdata/process-materials", part="공정 관리"),
+                    NavItem("고객", "/masterdata/customers", part="거래처 대장"),
+                    NavItem("협력사", "/masterdata/partners", part="거래처 대장"),
+                    NavItem("공정", "/masterdata/processes", part="공정 대장"),
+                    NavItem("공정 소모 자재", "/masterdata/process-materials", part="공정 대장"),
                     NavItem(
                         "사내 공정 단가",
                         "/masterdata/process-rates",
                         perm="data.price",
-                        part="공정 관리",
+                        part="공정 대장",
                     ),
                     NavItem(
                         "외주 공정 단가",
                         "/masterdata/outsource-rates",
                         perm="data.price",
-                        part="공정 관리",
+                        part="공정 대장",
                     ),
                     NavItem("설비", "/masterdata/equipment", part="설비 대장"),
                     NavItem("수리 내역", "/equipment/logs", part="설비 대장"),
-                    NavItem("목형 대장", "/masterdata/assets", part="금형 관리"),
+                    NavItem("목형 대장", "/masterdata/assets", part="금형 대장"),
                     NavItem(
-                        "목형 단가", "/masterdata/die-rates", perm="data.price", part="금형 관리"
+                        "목형 단가", "/masterdata/die-rates", perm="data.price", part="금형 대장"
                     ),
                     NavItem(
                         "박·수지판 단가",
                         "/masterdata/plate-tool-rates",
                         perm="data.price",
-                        part="금형 관리",
+                        part="금형 대장",
                     ),
                     NavItem(
                         "원지·원단 표준 단가",
                         "/masterdata/sheet-prices",
                         perm="data.price",
-                        part="자재 단가 관리",
+                        part="자재 단가 대장",
                     ),
                     NavItem(
                         "자재 구매 단가",
                         "/masterdata/material-prices",
                         perm="data.price",
-                        part="자재 단가 관리",
+                        part="자재 단가 대장",
                     ),
-                    NavItem("창고", "/masterdata/warehouses", part="창고 관리"),
-                    NavItem("위치", "/masterdata/locations", part="창고 관리"),
+                    NavItem("창고", "/masterdata/warehouses", part="창고 대장"),
+                    NavItem("위치", "/masterdata/locations", part="창고 대장"),
                     NavItem("엑셀 일괄 등록", "/masterdata/import"),
                     NavItem("기준정보 전체", "/masterdata", exact=True),
                 ),
@@ -216,10 +216,11 @@ NAV: tuple[NavSection, ...] = (
                 "truck",
                 perm="shipping.view",
                 items=(
-                    NavItem("출하 대기", "/shipping"),
-                    NavItem("출하", "/shipping/shipments"),
-                    NavItem("재고 조회", "/inventory"),
-                    NavItem("재고 이동", "/stock"),
+                    # 묶음 (12/17): 출하 관리 · 재고 관리
+                    NavItem("출하 대기", "/shipping", part="출하 관리"),
+                    NavItem("출하", "/shipping/shipments", part="출하 관리"),
+                    NavItem("재고 조회", "/inventory", part="재고 관리"),
+                    NavItem("재고 이동", "/stock", part="재고 관리"),
                 ),
             ),
             NavGroup(

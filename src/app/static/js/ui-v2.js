@@ -205,6 +205,9 @@
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       if (a.target === "_blank" || a.hasAttribute("download")) return;
       if (a.closest("[data-no-panel]") || a.matches("[hx-get],[hx-post],[data-hx-get]")) return;
+      // 메뉴(왼쪽 메뉴·탭·하위 메뉴)는 늘 화면 이동: /shipping → /shipping/shipments 처럼 목록 아래 주소인
+      // 다른 메뉴를 상세로 보고 패널로 열지 않는다 (12/17)
+      if (a.closest(".v2-tabrow, .v2-subtabs") || a.classList.contains("v2-nav-link")) return;
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin) return;
       const inFrame = a.closest("#gp-panel, #gp-modal");
