@@ -834,10 +834,10 @@ _PRODUCT_FIELDS = [
         "자재 칸과 기본 공정이 정해져요",
     ),
     Field("sabari", "싸바리", "bool", help="예면 싸바리 태그, 탈지 후 싸바리 외주"),
-    Field("length", "장(박스 규격 mm)", "decimal", help="소수 2자리까지"),
+    Field("length", "장(박스 규격 mm)", "decimal"),
     Field("width", "폭(박스 규격 mm)", "decimal"),
     Field("height", "고(박스 규격 mm)", "decimal"),
-    Field("blank_length", "칼사이즈 장(mm)", "decimal", help="목형실. 소수 2자리까지"),
+    Field("blank_length", "칼사이즈 장(mm)", "decimal"),
     Field("blank_width", "칼사이즈 폭(mm)", "decimal"),
     Field(
         "base_sheet_item_id",
@@ -858,8 +858,8 @@ _PRODUCT_FIELDS = [
     Field("front_spot", "앞면 별색", "int"),
     Field("back_colors", "뒷면 도수", "int"),
     Field("back_spot", "뒷면 별색", "int"),
-    Field("coating", "코팅", "multi", detail_of="OP02", help="여러 개 고를 수 있어요. 없으면 비움"),
-    Field("finishes", "후가공", "multi", detail_of="OP03", help="여러 개 고를 수 있어요"),
+    Field("coating", "코팅", "multi", detail_of="OP02"),
+    Field("finishes", "후가공", "multi", detail_of="OP03"),
     Field("board_spec", "싸바리 보드 사양", help="두께·재질·규격 (싸바리)"),
     Field("board_supply", "보드 조달", "choice", choices=rules.BOARD_SUPPLY),
     Field(
@@ -915,6 +915,10 @@ F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
 F_GROUP_NOTES = {
     "품목": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지)",
     "싸바리": "원지만 고를 때 쓸 수 있어요. 보드 사양·조달은 싸바리일 때만 (보드 사양은 선택)",
+    "박스 규격": "소수 2자리까지",
+    "칼사이즈": "소수 2자리까지, 목형실 최종 확정",
+    "인쇄 정보": "디자인실 최종 확정",
+    "가공 정보": "여러 개 고를 수 있어요. 선택한 순서대로 공정에 반영돼요.",
 }
 # 구성품도 같은 형태 (12/14). 조달은 구매·제조·혼용, 기본 묶음에 판매 가능
 _I_PICKS = [

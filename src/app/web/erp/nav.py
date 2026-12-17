@@ -63,19 +63,20 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("고객", "/masterdata/customers"),
                     NavItem("협력사", "/masterdata/partners"),
                     NavItem("공정", "/masterdata/processes"),
-                    # 단가 (12/17): 사내 공정 = 생산관리, 외주·박·수지판 = 영업, 목형 = 목형실
-                    NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
-                    NavItem("외주 단가", "/masterdata/outsource-rates", perm="data.price"),
-                    NavItem("목형 단가", "/masterdata/die-rates", perm="data.price"),
-                    NavItem("박·수지판 단가", "/masterdata/plate-tool-rates", perm="data.price"),
                     NavItem("공정 소모 자재", "/masterdata/process-materials"),
                     # 설비(생산관리)·목형 대장(디자인 › 목형)도 기준정보에서 (12/17). 같은 화면
-                    NavItem("설비", "/masterdata/equipment"),
+                    NavItem("설비 대장", "/masterdata/equipment"),
                     NavItem("목형 대장", "/masterdata/assets"),
-                    NavItem("자재 단가", "/masterdata/material-prices", perm="data.price"),
+                    # 단가 (12/17): 사내 공정 = 생산관리, 외주·박·수지판 = 영업, 목형 = 목형실
+                    NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
+                    NavItem("외주 공정 단가", "/masterdata/outsource-rates", perm="data.price"),
                     NavItem("원지·원단 표준 단가", "/masterdata/sheet-prices", perm="data.price"),
+                    NavItem("자재 단가", "/masterdata/material-prices", perm="data.price"),
+                    NavItem("목형 단가", "/masterdata/die-rates", perm="data.price"),
+                    NavItem("박·수지판 단가", "/masterdata/plate-tool-rates", perm="data.price"),
                     NavItem("창고", "/masterdata/warehouses"),
-                    NavItem("창고 위치", "/masterdata/locations"),
+                    # 창고 위치는 기준정보 전체에서 확인
+                    # NavItem("창고 위치", "/masterdata/locations"),
                     NavItem("엑셀 일괄 등록", "/masterdata/import"),
                     NavItem("기준정보 전체", "/masterdata", exact=True),
                 ),
