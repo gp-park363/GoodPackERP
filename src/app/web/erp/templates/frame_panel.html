@@ -1,5 +1,5 @@
 {# 화면 구성 v2: 오른쪽 패널 틀 (plan/선택화면구성*.png). 상세 템플릿을 그대로 감싼다.
-   위: 구분·상태·제목 / 가운데: 설명·탭·본문 / 아래 고정: 닫기 + 화면의 처리 버튼 #}
+   위: 구분·상태·제목 / 가운데: 설명·탭·본문 / 아래 고정: 닫기·저장 + 화면의 처리 버튼 #}
 {% from "components/icon.html" import icon %}
 {% set cur = ui_current(request) %}
 <div class="panel-head">
@@ -22,7 +22,10 @@
   {% block content %}{% endblock %}
 </div>
 <div class="panel-foot">
-  <button class="btn btn-secondary" type="button" data-ui-close>닫기</button>
+  <div class="row gap-8 foot-main">
+    <button class="btn btn-secondary" type="button" data-ui-close>닫기</button>
+    <span class="row gap-8" data-foot-slot></span>{# 화면의 저장 버튼 (data-foot-save)을 ui-v2.js가 옮겨 온다 #}
+  </div>
   <div class="row gap-8 page-actions">{% block page_actions %}{% endblock %}</div>
 </div>
 {% set flash_message = flash(request) %}

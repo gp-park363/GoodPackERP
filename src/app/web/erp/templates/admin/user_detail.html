@@ -25,7 +25,7 @@
         <a href="/admin/roles/{{ r.code }}">{{ r.name }}</a>{% if not r.is_active %} <span class="chip chip-grey">사용 안 함</span>{% endif %}</label>
       {% endfor %}
     </div>
-    <div class="mt-16"><button class="btn btn-primary" type="submit">역할 저장</button></div>
+    <div class="mt-16"><button class="btn btn-primary" type="submit" data-foot-save>역할 저장</button></div>
   </form>
 </section>
 
@@ -57,7 +57,7 @@
       <input id="u-procs" class="input" name="process_codes" value="{{ user.process_codes or '' }}" placeholder="OP01, OP05">
       <p class="text-sub">공정 팀장이 기계 배정을 할 공정 코드 (쉼표로 여러 개)</p></div>
     {% endif %}
-    <div class="field-wide"><button class="btn btn-primary" type="submit">저장</button></div>
+    <div class="field-wide"><button class="btn btn-primary" type="submit" data-foot-save>기본 정보 저장</button></div>
   </form>
 </section>
 

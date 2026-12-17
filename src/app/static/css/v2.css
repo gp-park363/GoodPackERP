@@ -235,7 +235,11 @@
 .modal-body .card { border: 0; box-shadow: none; padding: 0; }
 .modal-body .card + .card { margin-top: var(--sp-20); }
 .modal-body > .tabs { margin-top: 0; }
-.modal-foot { padding: var(--sp-12) var(--sp-20); border-top: 1px solid var(--line); display: flex; justify-content: flex-end; }
+.modal-foot {
+  padding: var(--sp-12) var(--sp-20); border-top: 1px solid var(--line);
+  display: flex; justify-content: space-between; align-items: center; gap: var(--sp-12); flex-wrap: wrap;
+}
+.modal-foot .page-actions:empty, [data-foot-slot]:empty { display: none; }
 
 @keyframes v2-fade { from { opacity: 0; } }
 @keyframes v2-slide { from { transform: translateX(24px); opacity: 0; } }

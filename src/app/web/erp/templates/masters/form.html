@@ -12,7 +12,7 @@
     {% endfor %}
     </div>
     {% if editable %}
-    <div class="row gap-8"><button class="btn btn-primary" type="submit">{{ "저장" if obj is not none else "등록" }}</button></div>
+    <div class="row gap-8"><button class="btn btn-primary" type="submit" data-foot-save>{{ "저장" if obj is not none else "등록" }}</button></div>
     {% endif %}
   </form>
 {% endblock %}

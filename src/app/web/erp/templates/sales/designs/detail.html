@@ -63,7 +63,7 @@
     <div class="form-grid">
       {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="sp-") }}{% endfor %}
     </div>
-    {% if editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>
+    {% if editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
     {% elif d.status in ("fixed", "stopped") %}<p class="text-sub">확정·중지된 디자인은 고칠 수 없어요. 인쇄 내용을 바꾸려면 새 버전을 만들어요.</p>{% endif %}
     {% if d.status == "confirmed" and editable %}<p class="text-sub">컨펌 뒤에는 인쇄 사양(방식·도수)을 바꿀 수 없어요.</p>{% endif %}
   </form>

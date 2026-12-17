@@ -11,5 +11,11 @@
     {% block page_tabs %}{% endblock %}
     {% block content %}{% endblock %}
   </div>
-  {% if self.page_actions() | trim %}<div class="modal-foot"><div class="row gap-8 page-actions">{% block page_actions %}{% endblock %}</div></div>{% endif %}
+  <div class="modal-foot">
+    <div class="row gap-8 foot-main">
+      <button class="btn btn-secondary" type="button" data-ui-close>닫기</button>
+      <span class="row gap-8" data-foot-slot></span>{# 화면의 저장 버튼 (data-foot-save)을 ui-v2.js가 옮겨 온다 #}
+    </div>
+    <div class="row gap-8 page-actions">{% block page_actions %}{% endblock %}</div>
+  </div>
 </div>

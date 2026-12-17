@@ -36,7 +36,7 @@
     {% include "items/_duplicates.html" %}
     {# 견적품은 고객을 견적 고객으로 고정 (12/15) #}
     {% with readonly=false, labels={"customer_id": quote.customer.code ~ " " ~ quote.customer.name} if quote else {}, locked_fields=["customer_id"] if quote else [] %}{# 품목 등록: 항목(아래 설명) | 입력칸 (12/15) #}<div class="form-rows">{% include "items/_fields.html" %}</div>{% endwith %}
-    <div><button class="btn btn-primary" type="submit">{{ "견적에 넣기" if quote else "등록" }}</button></div>
+    <div><button class="btn btn-primary" type="submit" data-foot-save>{{ "견적에 넣기" if quote else "등록" }}</button></div>
   </form>
 {% endblock %}
 </section>

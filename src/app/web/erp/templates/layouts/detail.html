@@ -181,7 +181,7 @@
     <div class="form-grid">
       {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable or f.name in locked_fields, prefix="hd-") }}{% endfor %}
     </div>
-    {% if editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>
+    {% if editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
     {% elif lay.status != "draft" %}<p class="text-sub">작성 상태에서만 고칠 수 있어요. 확정 뒤에는 새 버전을 만들어요.</p>{% endif %}
   </form>
 </section>

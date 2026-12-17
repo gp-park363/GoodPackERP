@@ -57,7 +57,7 @@
     </div>
     <p class="text-sub">수량 구간을 비우면 {{ tiers_default }}로 계산해요. 고객은 바꿀 수 없어요 (다른 고객이면 새 견적).</p>
     <div class="step-next">
-    {% if editable %}<button class="btn btn-primary" type="submit">저장하고 다음 →</button>
+    {% if editable %}<button class="btn btn-primary" type="submit" data-foot-save>저장하고 다음 →</button>
     {% else %}<span class="text-sub">작성 상태에서만 고칠 수 있어요. 제출·실주한 견적은 '다시 작성'으로 되돌려요.</span>{{ go(2, "다음 →") }}{% endif %}
     </div>
   </form>

@@ -233,7 +233,7 @@
     <div class="form-grid">
       {% for f in fields %}{{ field_input(f, values, {}, options, readonly=not can_edit or o.status == "cancelled", prefix="hd-") }}{% endfor %}
     </div>
-    {% if can_edit and o.status != "cancelled" %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
+    {% if can_edit and o.status != "cancelled" %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
   </form>
 </section>
 

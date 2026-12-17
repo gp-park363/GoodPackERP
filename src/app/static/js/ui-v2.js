@@ -249,6 +249,33 @@
     }
   }, true);
 
+  // 저장 버튼을 패널·팝업 아래 닫기 옆으로 (12/17). 버튼은 form 속성으로 원래 양식에 붙어 있어
+  // 눌러도 양식 그대로 보낸다. 본문이 바뀌면(htmx 부분 교체) 다시 옮긴다. 전체 화면은 그대로.
+  let formSeq = 0;
+  function liftSave(frame) {
+    const slot = frame && frame.querySelector("[data-foot-slot]");
+    if (!slot) return;
+    // 양식이 바뀌어 사라진 버튼은 뺀다
+    slot.querySelectorAll("[data-foot-save]").forEach((btn) => {
+      if (!btn.form || !frame.contains(btn.form)) btn.remove();
+    });
+    frame.querySelectorAll("[data-foot-save]").forEach((btn) => {
+      if (slot.contains(btn)) return;
+      const form = btn.form || btn.closest("form");
+      if (!form || btn.closest("[hidden]")) return;
+      if (!form.id) form.id = `gp-foot-form-${++formSeq}`;
+      const wrap = btn.parentElement;
+      btn.setAttribute("form", form.id);
+      slot.appendChild(btn);
+      if (wrap && wrap !== form && !wrap.children.length && !wrap.textContent.trim()) wrap.hidden = true;
+    });
+  }
+  document.addEventListener("htmx:afterSettle", (e) => {
+    const t = e.detail.target;
+    const frame = t && t.closest && t.closest("#gp-panel, #gp-modal");
+    if (frame) liftSave(frame);
+  });
+
   // 목록?panel=/상세주소 로 들어오면 그 상세를 패널로 연다 ('패널로 보기')
   function openFromQuery() {
     if (!shell()) return;

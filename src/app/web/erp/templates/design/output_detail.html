@@ -11,7 +11,7 @@
       <div class="field"><label class="field-label" for="od-proof">교정지 번호</label><input id="od-proof" class="input" name="proof_no" value="{{ d.proof_no or '' }}"></div>
       <div class="field field-wide"><label class="field-label" for="od-spot">별색 데이터 (별색 번호·배합)</label><textarea id="od-spot" class="input" name="spot_data" rows="2">{{ d.spot_data or '' }}</textarea></div>
     </div>
-    <div><button class="btn btn-primary" type="submit">저장</button></div>
+    <div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
   </form>
   {% else %}
   <dl class="dl mt-16"><dt>교정지 번호</dt><dd>{{ d.proof_no or "—" }}</dd><dt>별색 데이터</dt><dd>{{ d.spot_data or "—" }}</dd></dl>

@@ -32,7 +32,7 @@
     <button class="btn btn-secondary btn-s" type="button" @click="rows = Math.min(rows + 1, {{ max_rows }})" x-show="rows < {{ max_rows }}">줄 추가</button>
     <span class="text-sub">품목을 비운 줄은 넣지 않아요.{% if can_price %} 단가는 그 공급사 단가를 먼저 넣고, 없으면 기준 단가를 넣어요 (고쳐도 돼요).{% endif %}</span>
   </div>
-  <div class="mt-16"><button class="btn btn-primary" type="submit">발주서 만들기</button></div>
+  <div class="mt-16"><button class="btn btn-primary" type="submit" data-foot-save>발주서 만들기</button></div>
   {% else %}
   <div class="empty-state"><p class="empty-title">발주할 부자재·부속품이 없어요</p><p class="text-sub">기준정보 품목에서 부자재(R)·부속품(A)을 먼저 등록해 주세요.</p></div>
   {% endif %}
