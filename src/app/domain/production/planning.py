@@ -503,7 +503,7 @@ def set_plan(
         action,
         "work_plan",
         plan.id,
-        summary=f"{wo.code} → {label}" + (f" {eq.code}" if eq else ""),
+        summary=f"{wo.code} → {label}" + (f" {eq.label}" if eq else ""),
     )
     return [*_card(db, wo, plan, today).warnings, *notes]
 
@@ -597,7 +597,7 @@ def assign_equipment(db: Session, plan: WorkPlan, equipment_id: int | None) -> N
     _append(db, plan)
     _renumber(db, group_plans(db, plan.plan_date, plan.shift, wo.process_code, old))
     audit.record(
-        db, "assign", "work_plan", plan.id, summary=f"{wo.code} → {eq.code if eq else '미배정'}"
+        db, "assign", "work_plan", plan.id, summary=f"{wo.code} → {eq.label if eq else '미배정'}"
     )
 
 

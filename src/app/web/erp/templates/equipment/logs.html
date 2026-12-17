@@ -12,7 +12,7 @@
   <form class="form mt-16" method="post" action="/equipment/logs" x-show="open" x-cloak>
     <div class="form-grid">
       <label class="field"><span class="field-label">설비 <span class="req">*</span></span><select class="input" name="equipment_id" required>
-        <option value="">고르세요</option>{% for e in equipments if e.is_active %}<option value="{{ e.id }}">{{ e.name }} ({{ e.code }})</option>{% endfor %}</select></label>
+        <option value="">고르세요</option>{% for e in equipments if e.is_active %}<option value="{{ e.id }}">{{ e.label }}</option>{% endfor %}</select></label>
       <label class="field"><span class="field-label">날짜</span><input class="input" type="date" name="occurred_on" value="{{ today }}"></label>
       <label class="field"><span class="field-label">구분</span><select class="input" name="kind" required onchange="const d = {{ status_default | tojson }}[this.value]; if (d) this.form.status_after.value = d">
         {% for k, v in kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
@@ -30,7 +30,7 @@
 <section class="card{{ ' mt-24' if can_log }}">
   <form id="search" class="toolbar" hx-get="/equipment/logs" hx-target="#results" hx-trigger="change, submit" hx-push-url="true">
     <select class="input" name="equipment" aria-label="설비" style="min-width:0">
-      <option value="">설비 전체</option>{% for e in equipments %}<option value="{{ e.id }}"{% if f.equipment == e.id %} selected{% endif %}>{{ e.name }} ({{ e.code }})</option>{% endfor %}
+      <option value="">설비 전체</option>{% for e in equipments %}<option value="{{ e.id }}"{% if f.equipment == e.id %} selected{% endif %}>{{ e.label }}</option>{% endfor %}
     </select>
     <select class="input" name="kind" aria-label="구분" style="min-width:0">
       <option value="">구분 전체</option>{% for k, v in kinds.items() %}<option value="{{ k }}"{% if f.kind == k %} selected{% endif %}>{{ v }}</option>{% endfor %}

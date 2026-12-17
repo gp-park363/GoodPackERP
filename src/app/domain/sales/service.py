@@ -2149,6 +2149,10 @@ def check_order(
         plates = max((plate_count(ln.item) for ln in valid), default=0)
         jp = JobPlan(no, lay, rc.yield_, plan.input_sheets, spare, plates, items)
         jp.plate_type = valid[0].plate_type
+        if plates and md_rules.PLATE_PROCESS in steps[valid[0].item_id]:  # 사내 소부 (12/18)
+            pd = md.plate_detail(db, jp.plate_type)
+            if gap := md.plate_material_gap(db, pd.id if pd else None):
+                chk.warnings.append(f"{lay.code}: {gap}")
         for ln in valid:
             if ln.id in chk.stock_cover:
                 jp.notes.append(

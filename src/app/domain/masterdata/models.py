@@ -283,6 +283,11 @@ class Equipment(IdMixin, AuditMixin, Base):
 
     location: Mapped[Location | None] = relationship(lazy="joined")
 
+    @property
+    def label(self) -> str:
+        """화면 표시 (12/18): 관리번호 + 설비 이름 (PR-01 1호기). 설비 ID는 상세에서."""
+        return f"{self.mgmt_no} {self.name}" if self.mgmt_no else self.name
+
 
 class EquipmentNumberLog(IdMixin, AuditMixin, Base):
     """설비 관리번호·설치 위치 변경 이력 (12/17, 목형과 같은 기준). 예전 관리번호로도 찾게."""

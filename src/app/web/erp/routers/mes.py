@@ -17,6 +17,7 @@ from app.core import audit, clock, files
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Equipment
 from app.domain.material import rules as mat_rules
 from app.domain.mes import assets as consign
@@ -135,6 +136,9 @@ def _wo_page(
             "startable": mes.startable_qty(db, wo),
             "input_items": mes.input_items(db, wo),
             "unmet": planning.start_conditions(db, wo) if wo.piece_lot_id is None else [],
+            "plate_gap": md.plate_material_gap(db, wo.process_detail_id)
+            if wo.process_code == planning.PLATE
+            else None,
             "holder_id": mes.holder(db, wo),
             "os": mes.os_of(db, wo),
             "equipments": list(

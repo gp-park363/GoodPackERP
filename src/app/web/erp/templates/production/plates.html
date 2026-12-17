@@ -13,7 +13,7 @@
     <div class="plate-time">
       <p class="stat-label">필요 시각</p>
       <p class="stat{% if r.need_at < now and r.wo.status == 'waiting' %} text-danger{% endif %}">{{ r.need_at.strftime("%m/%d %H:%M") }}</p>
-      <p class="text-sub">인쇄 {{ r.plan.plan_date.strftime("%m/%d") }} {{ rules.SHIFT[r.plan.shift] }} {{ r.print_start.strftime("%H:%M") }}{% if r.plan.equipment %} · {{ r.plan.equipment.code }} {{ r.plan.seq }}번{% else %} · 기계 미정{% endif %}</p>
+      <p class="text-sub">인쇄 {{ r.plan.plan_date.strftime("%m/%d") }} {{ rules.SHIFT[r.plan.shift] }} {{ r.print_start.strftime("%H:%M") }}{% if r.plan.equipment %} · {{ r.plan.equipment.label }} {{ r.plan.seq }}번{% else %} · 기계 미정{% endif %}</p>
     </div>
     <div class="plate-body">
       <p class="list-title"><a class="text-code" href="/production/jobs/{{ r.job.id }}">{{ r.wo.code }}</a>{% if r.wo.urgent %} <span class="chip chip-red">긴급 재소부</span>{% endif %}{% if r.preview %} <span class="chip chip-grey">계획(미확정)</span>{% endif %}</p>

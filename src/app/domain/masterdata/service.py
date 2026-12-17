@@ -1386,6 +1386,18 @@ def plate_materials(db: Session, detail_id: int | None) -> list[ProcessMaterial]
     return list(db.scalars(q.where(cond).order_by(ProcessMaterial.id)))
 
 
+def plate_material_gap(db: Session, detail_id: int | None) -> str | None:
+    """소부 판재가 하나도 없으면 경고 (12/18): 판재 소요·실적 차감이 0으로 넘어가지 않게."""
+    if plate_materials(db, detail_id):
+        return None
+    d = db.get(ProcessDetail, detail_id) if detail_id else None
+    kind = d.name if d else "판 종류 없는 소부"
+    return (
+        f"{kind}의 판재가 공정 자재에 없어 판재 소요·투입이 잡히지 않아요 "
+        "(기준정보 → 공정 자재에서 소부 판재를 지정해 주세요)."
+    )
+
+
 def template_for(
     db: Session, production_type: str | None, sabari: bool = False
 ) -> RoutingTemplate | None:
@@ -2686,7 +2698,7 @@ def add_equipment_log(db: Session, eq: Equipment, values: dict[str, Any]) -> Equ
         f"equipment_{kind}",
         "equipment",
         eq.id,
-        summary=f"{eq.code} {EQUIPMENT_LOG_KIND[kind]}: {content}"
+        summary=f"{eq.label} {EQUIPMENT_LOG_KIND[kind]}: {content}"
         + (
             f" (상태 {EQUIPMENT_STATUS[before]} → {EQUIPMENT_STATUS[status]})"
             if before != status
@@ -2699,7 +2711,7 @@ def add_equipment_log(db: Session, eq: Equipment, values: dict[str, Any]) -> Equ
             notify.notify(
                 db,
                 "equipment.broken",
-                f"설비 고장 {eq.code} {eq.name}",
+                f"설비 고장 {eq.label}",
                 body=f"{content}. 인쇄 계획에서 이 설비 편성을 확인해 주세요.",
                 link=f"/masterdata/equipment/{eq.id}",
                 entity="equipment",

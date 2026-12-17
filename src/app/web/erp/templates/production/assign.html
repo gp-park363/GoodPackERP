@@ -19,7 +19,7 @@
   {% for g in v.groups %}{% if g.rows or g.equipment %}
   <div class="assign-group">
     <p class="between">
-      <span>{% if g.equipment %}<strong>{{ g.equipment.code }}</strong> {{ g.equipment.name }}{% if g.equipment.status != "running" %} <span class="chip chip-{{ 'red' if g.equipment.status == 'broken' else 'yellow' }}">{{ {"broken": "고장", "maintenance": "점검·수리 중"}[g.equipment.status] }}</span>{% endif %}{% else %}<strong>기계 미정</strong>{% endif %}</span>
+      <span>{% if g.equipment %}<strong>{{ g.equipment.label }}</strong>{% if g.equipment.status != "running" %} <span class="chip chip-{{ 'red' if g.equipment.status == 'broken' else 'yellow' }}">{{ {"broken": "고장", "maintenance": "점검·수리 중"}[g.equipment.status] }}</span>{% endif %}{% else %}<strong>기계 미정</strong>{% endif %}</span>
       {% if g.equipment %}<span class="text-sub">{{ g.rows | length }}건 · {{ g.minutes | num }}분 / {{ g.limit | num }}분{% if g.unknown %} · 시간 모름 {{ g.unknown }}건{% endif %}{% if g.overtime %} <span class="chip chip-red">추가근무 {{ g.overtime | num }}분</span>{% endif %}</span>{% endif %}
     </p>
     {% if g.rows %}
@@ -39,7 +39,7 @@
           <td>{% if p.status == "confirmed" %}
             <select class="input input-s" name="equipment_id" aria-label="{{ wo.code }} 기계" hx-post="/production/assign/{{ p.id }}" hx-trigger="change" hx-target="#assign-list">
               <option value="">미정</option>
-              {% for eq in equipments %}<option value="{{ eq.id }}"{% if p.equipment_id == eq.id %} selected{% endif %}>{{ eq.code }} {{ eq.name }}</option>{% endfor %}
+              {% for eq in equipments %}<option value="{{ eq.id }}"{% if p.equipment_id == eq.id %} selected{% endif %}>{{ eq.label }}</option>{% endfor %}
             </select>{% endif %}</td>
           <td class="nowrap">{% if g.equipment and g.rows | length > 1 %}
             <button class="btn btn-secondary btn-s" type="button" hx-post="/production/assign/{{ p.id }}" hx-vals='{"move": "up"}' hx-target="#assign-list" aria-label="앞으로"{% if loop.first %} disabled{% endif %}>▲</button>

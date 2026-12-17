@@ -57,7 +57,7 @@
           {% if equipments %}
           <select class="input input-s" name="equipment_id" aria-label="{{ c.wo.code }} 기계"{% if locked or not p %} disabled{% endif %}>
             <option value="">현장이 정함</option>
-            {% for eq in equipments %}<option value="{{ eq.id }}"{% if p and p.equipment_id == eq.id %} selected{% endif %}>{{ eq.code }} {{ eq.name }}</option>{% endfor %}
+            {% for eq in equipments %}<option value="{{ eq.id }}"{% if p and p.equipment_id == eq.id %} selected{% endif %}>{{ eq.label }}</option>{% endfor %}
           </select>
           {% else %}<span class="text-sub">기계 없음</span>{% endif %}
         </td>

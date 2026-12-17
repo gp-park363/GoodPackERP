@@ -81,7 +81,7 @@ def seed_planning_demo(db: Session) -> list[str]:
     if plan is not None and not planning.plan_blocked(db, printing):  # 이 Job 계획만 확정
         plan.status, plan.confirmed_at = "confirmed", clock.now()
     log.append(
-        f"인쇄 작업계획 {printing.code} → 내일 주간 {PRINTERS[0][0]} 1번"
+        f"인쇄 작업계획 {printing.code} → 내일 주간 {p01.label} 1번"
         + (", 확정" if plan is not None and plan.status == "confirmed" else "")
         + (f" (경고: {', '.join(warnings)})" if warnings else "")
     )

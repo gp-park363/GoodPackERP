@@ -155,3 +155,18 @@ def test_qty_change_after_confirm_warns(demo: Session) -> None:
         svc.update_order_line(demo, o, box_line, {"unit_price": D(1)})  # 생산 확정 뒤엔 수량만
     assert svc.cancel_order_line(demo, o, box_line)
     assert {ln.status for ln in o.lines} == {"cancelled"}
+
+
+def test_plate_material_gap_warns(demo: Session) -> None:
+    """소부 판재가 공정 자재에 없으면 확정 검증 경고 (12/18): 판재 소요가 0으로 넘어가지 않게."""
+    from app.domain.masterdata import service as md
+    from app.domain.masterdata.models import ProcessMaterial
+
+    o = _order(demo)
+    assert not any("판재" in w for w in svc.check_order(demo, o).warnings)
+    for pm in demo.scalars(select(ProcessMaterial).where(ProcessMaterial.process_code == "OP00")):
+        pm.is_active = False  # 판재 지정을 모두 끔
+    demo.flush()
+    warns = svc.check_order(demo, o).warnings
+    assert any("CTP판의 판재가 공정 자재에 없어" in w for w in warns)
+    assert md.plate_material_gap(demo, None) is not None

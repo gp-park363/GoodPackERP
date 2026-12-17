@@ -54,15 +54,16 @@ def test_m4_screens_open(m4: TestClient, db: Session) -> None:
     page = ok(m4, "/production/plan")
     assert f"{job.code}-020" in page and "오늘 야간" in page and "내일 주간" in page
     assert 'href="/production/plan?process=OP00"' not in page  # 소부는 출력실
-    assert "PR000001" in page and "확정" in page
+    assert "PR-01 1호기 하이델베르크 4색" in page and "확정" in page  # 관리번호 + 이름 (12/18)
     plates = ok(m4, "/production/plates")
     # 내일 주간 09:00 시작 → 필요 시각 = 09:00 − 2시간
     assert f"{job.code}-010" in plates and "07:00" in plates and "주간" in plates
     assert "자재 지연" in plates  # 회신 대기 자재
     wos = ok(m4, "/production/work-orders")
-    assert f"{job.code}-020" in wos and "착수 가능" in wos and "주간 · PR000001 1번 · 확정" in wos
+    assert f"{job.code}-020" in wos and "착수 가능" in wos
+    assert "주간 · PR-01 1호기 하이델베르크 4색 1번 · 확정" in wos
     detail = ok(m4, f"/production/jobs/{job.id}")
-    assert "작업지시서 출력" in detail and "주간 · PR000001 1번" in detail
+    assert "작업지시서 출력" in detail and "주간 · PR-01 1호기 하이델베르크 4색 1번" in detail
     printed = ok(m4, f"/production/jobs/{job.id}/print")
     assert "작업지시서" in printed and f"{job.code}-080" in printed
     assert 'href="/design/output"' in ok(m4, "/production/plates")  # 디자인 › 출력 (12/16)

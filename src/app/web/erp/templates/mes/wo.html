@@ -25,6 +25,7 @@
   {% elif can_edit or (wo.is_outsourced and can_proxy) %}
   <h2 class="card-title">실적 입력</h2>
   {% if unmet %}<div class="notice notice-warn mt-16">착수 조건: {{ unmet | join(", ") }}</div>{% endif %}
+  {% if plate_gap %}<div class="notice notice-warn mt-16">{{ plate_gap }}</div>{% endif %}
   {% if startable is not none %}<p class="text-sub mt-16">착수 가능 수량 <strong>{{ startable | int | num }}EA</strong> (본체·구성품 가용 재고 기준)</p>{% endif %}
   <form class="form mt-16" method="post" action="/mes/wo/{{ wo.id }}">
     <div class="form-grid mes-inputs">
@@ -34,7 +35,7 @@
       <label class="field"><span class="field-label">불량 사유</span>
         <select class="input input-xl" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
       {% if equipments %}<label class="field"><span class="field-label">설비</span>
-        <select class="input input-xl" name="equipment_id">{% for e in equipments %}<option value="{{ e.id }}">{{ e.name }} ({{ e.code }})</option>{% endfor %}</select></label>{% endif %}
+        <select class="input input-xl" name="equipment_id">{% for e in equipments %}<option value="{{ e.id }}">{{ e.label }}</option>{% endfor %}</select></label>{% endif %}
     </div>
     {% if input_items %}<label class="field mt-16"><span class="field-label">투입 Lot 스캔 (선택): {% for i in input_items %}{{ i.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
       <textarea class="input" name="lot_nos" rows="2" placeholder="자재 Lot 바코드를 스캔하세요 (여러 개면 줄마다)" aria-label="투입 Lot 스캔"></textarea>
