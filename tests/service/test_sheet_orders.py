@@ -1,5 +1,7 @@
 """영업 › 원지·원단 발주 (12/14): 원지·원단만 든 발주는 영업이 관리한다."""
 
+from urllib.parse import quote
+
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,9 +23,15 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     tabs = nav.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
     assert labels == [
-        "견적", "수주", "원지·원단 발주", "생산 확정", "변경 비용", "견적품",
-        "박·수지판 발주", "외주 단가", "박·수지판 단가",
+        "견적", "견적품", "수주", "원지·원단 발주", "생산 확정",
+        "박·수지판 발주", "외주 단가", "박·수지판 단가", "변경 비용",
     ]  # fmt: skip
+    # 영업에서 고른 단가 화면은 영업 메뉴 안에서 (기준정보에도 같은 화면이 있다, 12/17)
+    both = login_as(("sales", "masterdata_admin"), make_user)
+    for menu in ("영업", "기준정보"):
+        both.cookies.set("gp-menu", quote(menu))
+        for url in ("/masterdata/outsource-rates", "/masterdata/plate-tool-rates"):
+            assert f'<h1 class="page-title">{menu}</h1>' in ok(both, url)
 
     page = ok(c, "/sales/sheet-orders?view=all")
     assert f'href="/sales/sheet-orders/{sheet.id}"' in page

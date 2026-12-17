@@ -104,10 +104,12 @@ def current_menu(request: Request) -> tuple[Menu, nav.NavItem | None] | None:
     if found is None:
         return None
     group, item = found
-    for _, ms in menus(request):
-        for m in ms:
-            if item is None and m.href == group.href:
-                return m, None
-            if item is not None and item in (*m.tabs, *m.actions):
-                return m, item
+    # 같은 화면이 두 대메뉴에 같은 모양으로 있으면(외주 단가: 기준정보·영업) 메뉴 항목만으로는
+    # 구별이 안 된다: active_item이 고른 대메뉴 이름부터 찾는다 (12/17)
+    ms = [m for _, row in menus(request) for m in row]
+    for m in sorted(ms, key=lambda m: m.label != group.label):
+        if item is None and m.href == group.href:
+            return m, None
+        if item is not None and item in (*m.tabs, *m.actions):
+            return m, item
     return None
