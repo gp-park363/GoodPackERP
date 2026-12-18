@@ -511,9 +511,13 @@ def _quote_row(db: Session, q: Quote) -> Row:
     _design_cell(cells["design"], requests, designs)
     if requests and cells["design"].url is None:
         cells["design"].url = f"/sales/requests/{requests[0].id}"
-    layouts = _layouts_of(db, [r.id for r in requests])
+    # 합판: 의뢰에 붙은 것 + 견적 줄에 지정한 것 (확정된 기존 합판을 쓰는 견적)
+    layouts = {lay.id: lay for lay in _layouts_of(db, [r.id for r in requests])}
+    for ln in q.lines:
+        if ln.layout_id and ln.layout_id not in layouts and (lay := db.get(Layout, ln.layout_id)):
+            layouts[lay.id] = lay
     if layouts:
-        _layout_cell(cells["die"], layouts)
+        _layout_cell(cells["die"], list(layouts.values()))
     cells["order"].text = "수주 전"
     due = min((r.due_date for r in requests if r.due_date), default=None)
     return Row(

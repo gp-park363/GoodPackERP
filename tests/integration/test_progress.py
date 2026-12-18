@@ -222,3 +222,32 @@ def test_sales_rep_filter(
     assert o.code not in ok(client, f"/progress?owner={planner.id}")
     mine = login_as(("sales",), make_user)
     assert "내가 작성한 건" in ok(mine, "/progress")
+
+
+def test_demo_has_two_or_more_rows_per_customer(db: Session) -> None:
+    """데모 (12/18): 고객 3곳 모두 진행 현황에 2건 이상, 단계가 고루 보인다."""
+    from collections import Counter
+
+    from app.cli import _seed
+    from app.domain.progress.demo import seed_progress_demo
+
+    log = _seed(db, master=False)
+    assert any("[진행 현황]" in x for x in log)
+    assert seed_progress_demo(db) == []  # 두 번 넣지 않는다
+    rows = pg.board(db, pg.Filter(show="all"))
+    per = Counter(r.customer.name for r in rows)
+    assert all(per[c] >= 2 for c in ("데모 화장품", "데모 식품", "데모 전자")), per
+    texts = {
+        (r.customer.name, c.stage, c.state, c.text.split(" ")[0]) for r in rows for c in r.cells
+    }
+    assert ("데모 식품", "quote", "doing", "제출") in texts
+    assert ("데모 식품", "die", "done", "합판") in texts  # 견적 줄에 확정 합판
+    assert ("데모 식품", "design", "doing", "의뢰") in texts  # 접수 대기
+    assert ("데모 식품", "order", "doing", "1차") in texts
+    assert ("데모 전자", "design", "doing", "시안") in texts  # 시안 컨펌 대기
+    assert ("데모 전자", "quote", "doing", "작성") in texts
+    assert any(
+        r.customer.name == "데모 전자"
+        and dict((c.stage, c.state) for c in r.cells)["ship"] == "doing"
+        for r in rows
+    )
