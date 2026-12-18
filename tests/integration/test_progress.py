@@ -255,3 +255,20 @@ def test_demo_has_two_or_more_rows_per_customer(db: Session) -> None:
         and dict((c.stage, c.state) for c in r.cells)["ship"] == "doing"
         for r in rows
     )
+
+
+def test_board_more_products_tooltip(client: TestClient, db: Session) -> None:  # noqa: F811
+    """제품 3개 이상: 앞 2개만 보이고 「외 n」에 마우스를 올리면 전체 제품·수량"""
+    w = b.world(db)
+    bd = b.sheet(w, "S", "B골 양면 원단", 900, flute="BD")
+    boxes = [
+        b.product(
+            w, f"여러 제품 {i}", steps=CORR, sheet_item=bd, print_method="none", blank=(700, 1000)
+        )
+        for i in range(3)
+    ]
+    o = b.order(w, [(bx, 1000 * (i + 1), 900) for i, bx in enumerate(boxes)], confirm_now=False)
+    html = ok(client, "/progress")
+    assert o.code in html
+    assert 'class="pg-more"' in html and ">외 1</span>" in html
+    assert "여러 제품 0 1,000EA&#10;여러 제품 1 2,000EA&#10;여러 제품 2 3,000EA" in html

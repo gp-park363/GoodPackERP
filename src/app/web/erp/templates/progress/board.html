@@ -46,7 +46,7 @@
         {% for r in g.rows %}
         <tr class="pg-row{{ ' is-off' if r.closed }}{{ ' is-done' if r.done }}">
           <td class="nowrap"><a class="text-code" href="{{ r.url }}" data-ui-panel>{{ r.code }}</a><br><span class="text-sub">{{ kind_label[r.kind] }}{% if r.owner %} · 영업 {{ r.owner.name }}{% endif %}</span></td>
-          <td>{% for it, q in r.lines[:2] %}{{ it.name }}{% if q is not none %} <span class="pg-qty">{{ q | num }}{{ it.base_unit }}</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if r.products | length > 2 %} 외 {{ r.products | length - 2 }}{% endif %}
+          <td>{% for it, q in r.lines[:2] %}{{ it.name }}{% if q is not none %} <span class="pg-qty">{{ q | num }}{{ it.base_unit }}</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if r.products | length > 2 %} <span class="pg-more" tabindex="0" title="{% for it, q in r.lines %}{{ it.name }}{% if q is not none %} {{ q | num }}{{ it.base_unit }}{% endif %}{{ '&#10;' | safe if not loop.last }}{% endfor %}">외 {{ r.products | length - 2 }}</span>{% endif %}
             {% if r.products | length == 1 %}<br><span class="text-code text-sub">({{ r.products[0].code }})</span>{% endif %}</td>
           <td><a class="pg-link" href="{{ r.url }}" data-ui-panel>{{ band(r, state_label) }}</a></td>
           <td class="nowrap">{% if r.due %}{{ r.due.strftime("%m/%d") }}{% set d = r.d_day %}{% if not r.done %}<br><span class="{{ 'text-danger' if d < 0 else ('text-warn' if d <= 3 else 'text-sub') }}">{{ "D-" ~ d if d > 0 else ("D-day" if d == 0 else "D+" ~ (-d)) }}</span>{% endif %}{% else %}<span class="text-sub">—</span>{% endif %}</td>
