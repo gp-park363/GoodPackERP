@@ -156,7 +156,7 @@
           {% if ln.on_hold %}<span class="chip chip-orange" title="{{ ln.hold_reason }}">보류</span>{% endif %}</td>
         <td>{{ rules.DEMAND_KIND[ln.demand_kind] }}{% if ln.supply %} · {{ rules.SUPPLY[ln.supply] }}{% endif %}</td>
         <td class="num">{{ ln.qty | num }}{% if overrun.get(ln.id) %}<br><span class="text-sub">{{ overrun[ln.id] }}</span>{% endif %}
-          {% if pending_lines.get(ln.id) %}<br><span class="chip chip-orange" title="{{ pending_lines[ln.id].summary }}">{{ change_kind[pending_lines[ln.id].kind] }} 승인 대기</span>{% endif %}</td>
+          {% for c in pending_lines.get(ln.id, []) %}<br><span class="chip chip-orange" title="{{ c.summary }}">{{ change_kind[c.kind] }} 승인 대기</span>{% endfor %}</td>
         {% if can_price %}<td class="num">{{ ln.unit_price | round(0) | int | num if ln.demand_kind == "order" else "" }}</td><td class="num">{{ ln.amount | num if ln.demand_kind == "order" else "" }}</td>{% endif %}
         <td class="nowrap">{{ ln.due_date or "" }}</td>
         <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
@@ -190,18 +190,18 @@
             <summary>고치기</summary>
             <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}" hx-target="#tab">
               <div class="form-grid">
-                {% for f in line_fields if (o.status == "draft" or not ln.released_at or f.name in ("qty", "plate_type")) and (f.name != "plate_type" or ln.item.print_method == "offset") and (f.name != "supply" or ln.demand_kind == "bom") and (f.name not in ("unit_price",) or ln.demand_kind == "order") %}{{ field_input(f, line_values[ln.id], {}, options, prefix="ln" ~ ln.id ~ "-") }}{% endfor %}
+                {% for f in line_fields if (o.status == "draft" or not ln.released_at or f.name in ("qty", "due_date", "plate_type")) and (f.name != "due_date" or ln.demand_kind == "order" or not ln.released_at) and (f.name != "plate_type" or ln.item.print_method == "offset") and (f.name != "supply" or ln.demand_kind == "bom") and (f.name not in ("unit_price",) or ln.demand_kind == "order") %}{{ field_input(f, line_values[ln.id], {}, options, prefix="ln" ~ ln.id ~ "-") }}{% endfor %}
               </div>
               {% if o.status == "confirmed" and ln.released_at %}
-              <div class="field field-wide"><label class="field-label" for="ln{{ ln.id }}-change_reason">수량 변경 사유</label>
+              <div class="field field-wide"><label class="field-label" for="ln{{ ln.id }}-change_reason">수량·납기 변경 사유</label>
                 <input id="ln{{ ln.id }}-change_reason" class="input" name="change_reason" placeholder="예: 고객 추가 주문 200개"></div>
-              <p class="text-sub">생산 확정한 라인이라 수량을 바꾸거나 취소하면 <strong>생산관리 승인</strong> 뒤에 반영돼요 (Job 투입 시트·발주를 보고 승인). 판 종류는 소부 시작 전까지 바로 바뀌고, 같은 합판 구성 라인이 같이 바뀌어요.</p>{% elif o.status == "confirmed" %}<p class="text-sub">생산 확정 전이라 합판 구성·디자인·납기를 고칠 수 있어요. 납기 확정 뒤 고치면 납기 확정이 풀려요.</p>{% endif %}
+              <p class="text-sub">생산 확정한 라인이라 수량·납기를 바꾸거나 취소하면 <strong>생산관리 승인</strong> 뒤에 반영돼요 (Job 투입 시트·발주를 보고 승인). 판 종류는 소부 시작 전까지 바로 바뀌고, 같은 합판 구성 라인이 같이 바뀌어요.</p>{% elif o.status == "confirmed" %}<p class="text-sub">생산 확정 전이라 합판 구성·디자인·납기를 고칠 수 있어요. 납기 확정 뒤 고치면 납기 확정이 풀려요.</p>{% endif %}
               <div class="row gap-8">
                 <button class="btn btn-primary btn-s" type="submit">저장</button>
                 {% if o.status == "draft" and ln.demand_kind == "order" %}
                 <button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 품목을 뺄까요? (속지도 같이 빠져요)">빼기</button>
                 {% elif o.status == "confirmed" and ln.demand_kind == "order" and can_confirm %}
-                {% if ln.released_at %}<button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/cancel" hx-include="#ln{{ ln.id }}-change_reason" hx-target="#tab" hx-confirm="생산 확정한 라인이에요. 부분 취소를 생산관리에 요청할까요? (사유는 수량 변경 사유 칸)">취소 요청</button>{% else %}<button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/cancel" hx-target="#tab" hx-confirm="이 라인을 부분 취소할까요?">부분 취소</button>{% endif %}
+                {% if ln.released_at %}<button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/cancel" hx-include="#ln{{ ln.id }}-change_reason" hx-target="#tab" hx-confirm="생산 확정한 라인이에요. 부분 취소를 생산관리에 요청할까요? (사유는 변경 사유 칸)">취소 요청</button>{% else %}<button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/cancel" hx-target="#tab" hx-confirm="이 라인을 부분 취소할까요?">부분 취소</button>{% endif %}
                 {% endif %}
               </div>
             </form>
@@ -221,7 +221,7 @@
 
   {% if changes %}
   <div class="mt-24" id="order-changes">
-    <h3>생산 변경 요청 <span class="text-sub">생산 확정 뒤 수량 변경·취소는 생산관리 승인 뒤 반영돼요{% if can_approve %} · <a href="/production/changes">변경 승인</a>{% endif %}</span></h3>
+    <h3>생산 변경 요청 <span class="text-sub">생산 확정 뒤 수량·납기 변경과 취소는 생산관리 승인 뒤 반영돼요{% if can_approve %} · <a href="/production/changes">변경 승인</a>{% endif %}</span></h3>
     <table class="table mt-8">
       <thead><tr><th>요청</th><th>내용</th><th>사유</th><th>상태</th><th>요청일</th><th></th></tr></thead>
       <tbody>{% for c in changes %}<tr>

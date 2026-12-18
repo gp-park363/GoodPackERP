@@ -135,3 +135,36 @@ def test_qty_request_rules(demo: Session) -> None:  # noqa: F811
     with pytest.raises(BusinessError, match="0보다"):
         changes.request_qty(demo, o, box, D(0))
     assert demo.scalar(select(ChangeRequest.id)) is None
+
+
+def test_due_change_after_release(client: TestClient, db: Session) -> None:  # noqa: F811
+    """생산 확정 뒤 납기 변경 (12/18): 요청 → 생산관리 승인 때 라인·구성품·Job 납기 반영."""
+    from datetime import timedelta
+
+    from app.domain.production.models import Job
+
+    assert seed_sales_demo(db)
+    demo = db  # noqa: F811
+    o, job = _released(demo)
+    box = _line(o, BOX)
+    old = box.due_date
+    assert old is not None
+    new = old + timedelta(days=7)
+    with pytest.raises(BusinessError, match="납기 변경은 생산관리 승인"):
+        sales.update_order_line(demo, o, box, {"due_date": new})
+    r = client.post(
+        f"/sales/orders/{o.id}/lines/{box.id}",
+        data={"qty": str(box.qty), "due_date": new.isoformat(), "change_reason": "고객 요청"},
+    )
+    assert "납기 변경을 생산관리에 요청" in _toast(r) and box.due_date == old
+    (cr,) = changes.pending(demo, order_id=o.id)
+    assert cr.kind == "due" and f"→ {new}" in cr.summary
+    # 같은 라인이어도 종류가 다르면 같이 요청할 수 있다
+    changes.request_qty(demo, o, box, box.qty + 1)
+    changes.approve(demo, cr)
+    assert box.due_date == new
+    assert all(c.due_date == new for c in o.lines if c.parent_line_id == box.id)
+    demo.refresh(job)
+    dues = [ji.order_line.due_date for ji in job.items if ji.order_line.due_date]
+    assert job.due_date == min(dues)
+    assert isinstance(job, Job)

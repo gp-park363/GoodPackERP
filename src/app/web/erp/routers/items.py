@@ -382,6 +382,7 @@ def _detail(
         # 생산 중인 품목 (12/18): 영업의 공정 추가·변경·삭제는 생산관리 승인 뒤 반영
         ctx["routing_locked"] = changes.routing_locked(db, item.id)
         ctx["routing_changes"] = changes.for_item(db, item.id)
+        ctx["me_id"] = auth.user_id
         ctx["change_kind"] = changes.KIND
         ctx["change_status"] = changes.STATUS
         ctx["change_chip"] = changes.STATUS_CHIP
@@ -594,6 +595,7 @@ def delete_component(
 
 
 ROUTING_REQUESTED = "생산 중인 품목이라 생산관리에 승인을 요청했어요. 승인되면 반영돼요"
+ADJUST_REQUESTED = "영업에 공정 조정 승인을 요청했어요. 승인되면 반영돼요"
 
 
 def _change_reason(data: dict[str, Any]) -> str:
@@ -703,8 +705,10 @@ def update_routing(
         fields = [ROUTING.field(n) for n in ("process_code", *svc.ROUTING_ADJUSTABLE)]
         values = parse_row(db, ROUTING, {"seq": line.seq, **data}, fields, partial=False)
         values.pop("process_code")
-        sales_svc.adjust_routing(db, line, values)
-        return _detail(request, db, item, auth, "routing", toast="고쳤어요. 영업에 알렸어요")
+        # 생산의 공정 조정도 영업 승인 뒤 반영 (12/18)
+        if changes.request_routing_adjust(db, line, values, _change_reason(data)) is None:
+            return _detail(request, db, item, auth, "routing", toast="바뀐 칸이 없어요")
+        return _detail(request, db, item, auth, "routing", toast=ADJUST_REQUESTED)
     values = parse_row(db, ROUTING, {"seq": line.seq, **data}, fields, partial=False)
     values.pop("process_code")
     if changes.routing_locked(db, item.id):  # 생산 중 (12/18): 생산관리 승인 뒤 변경
@@ -712,6 +716,20 @@ def update_routing(
         return _detail(request, db, item, auth, "routing", toast=ROUTING_REQUESTED)
     svc.update_routing_line(db, line, values)
     return _detail(request, db, item, auth, "routing", toast="공정 줄을 고쳤어요")
+
+
+@router.post("/{item_id}/routing/changes/{req_id}/withdraw")
+def withdraw_routing_change(
+    request: Request, item_id: int, req_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    if not auth.can(perm.ROUTING_EDIT):
+        require_perm(auth, perm.ROUTING_ADJUST)
+    item = _item(db, item_id)
+    cr = changes.get(db, req_id)
+    if cr.item_id != item.id:
+        raise NotFoundError("변경 요청을 찾을 수 없어요.")
+    changes.withdraw(db, cr)
+    return _detail(request, db, item, auth, "routing", toast="변경 요청을 철회했어요")
 
 
 @router.post("/{item_id}/routing/{line_id}/delete")

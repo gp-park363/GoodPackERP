@@ -328,9 +328,10 @@ def _detail(
         "change_chip": changes.STATUS_CHIP,
         "can_approve": auth.can(prod_perm.CHANGE_APPROVE),
     }
-    ctx["pending_lines"] = {
-        c.order_line_id: c for c in ctx["changes"] if c.status == "pending" and c.order_line_id
-    }
+    ctx["pending_lines"] = {}
+    for c in ctx["changes"]:
+        if c.status == "pending" and c.order_line_id:
+            ctx["pending_lines"].setdefault(c.order_line_id, []).append(c)
     if ctx["tab"] == "lines":
         bought = [ln for ln in o.lines if ln.id in ctx["bought"]]
         ctx["buy"] = {ln.id: buy.status(db, ln) for ln in bought}
@@ -546,6 +547,11 @@ def update_line(
         values.pop("qty")
         changes.request_qty(db, o, line, qty, str(data.get("change_reason") or ""))
         warnings.insert(0, "수량 변경을 생산관리에 요청했어요. 승인되면 바뀌어요")
+    due = values.get("due_date")
+    if svc.released(o, line) and due is not None and due != line.due_date:
+        values.pop("due_date")
+        changes.request_due(db, o, line, due, str(data.get("change_reason") or ""))
+        warnings.insert(0, "납기 변경을 생산관리에 요청했어요. 승인되면 바뀌어요")
     if values:
         warnings += svc.update_order_line(db, o, line, values)
     return _detail(request, db, o, auth, toast=warnings[0] if warnings else "저장했어요")

@@ -244,13 +244,22 @@ class WorkPlan(IdMixin, AuditMixin, VersionMixin, Base):
     equipment: Mapped[Equipment | None] = relationship(lazy="joined")
 
 
-CHANGE_KINDS = ("qty", "cancel_line", "routing_add", "routing_update", "routing_delete")
+CHANGE_KINDS = (
+    "qty",
+    "due",
+    "cancel_line",
+    "routing_add",
+    "routing_update",
+    "routing_delete",
+    "routing_adjust",
+)
 CHANGE_STATUSES = ("pending", "approved", "rejected", "withdrawn")
 
 
 class ChangeRequest(IdMixin, AuditMixin, Base):
-    """생산 확정 뒤 변경 요청 (12/18 프로세스 잠금): 영업이 요청 → 생산관리 중 권한자가 승인하면
-    그때 반영한다. 수량 변경·라인 취소 (생산 확정한 라인), 공정 추가·변경·삭제 (생산 중인 품목).
+    """변경 요청 (12/18 프로세스 잠금): 요청 → 승인하면 그때 반영한다.
+    영업 → 생산관리 중 권한자: 수량·납기 변경·라인 취소 (생산 확정한 라인), 공정 추가·변경·삭제
+    (생산 중인 품목). 생산관리 → 영업: 공정 조정 (사내/외주·외주처·세부 공정·순서).
     payload = 바꿀 값 (수량, 공정 줄 값). created_by/at = 요청한 사람·때."""
 
     __tablename__ = "change_request"

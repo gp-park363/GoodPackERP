@@ -1,11 +1,11 @@
 {% extends "layout.html" %}
 {% block page_status %}{% if pending_count %}<span class="chip chip-orange">승인 대기 {{ pending_count | num }}건</span>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">생산 확정 뒤 영업의 수량 변경·라인 취소·공정 추가/변경/삭제 요청이에요. Job 투입 시트·발주를 보고 승인하면 바로 반영되고, 반려하면 사유가 영업에 가요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">{{ desc }}</p>{% endblock %}
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="상태">
-    {% for k, v in statuses.items() %}<a class="btn btn-s {{ 'btn-primary' if status == k else 'btn-secondary' }}" href="/production/changes?status={{ k }}">{{ v }}</a>{% endfor %}
-    <a class="btn btn-s {{ 'btn-primary' if status == 'all' else 'btn-secondary' }}" href="/production/changes?status=all">전체</a>
+    {% for k, v in statuses.items() %}<a class="btn btn-s {{ 'btn-primary' if status == k else 'btn-secondary' }}" href="{{ base }}?status={{ k }}">{{ v }}</a>{% endfor %}
+    <a class="btn btn-s {{ 'btn-primary' if status == 'all' else 'btn-secondary' }}" href="{{ base }}?status=all">전체</a>
   </div>
   {% if rows %}
   <table class="table mt-16" id="change-list">
@@ -24,10 +24,10 @@
           {% if c.decision_note %}<br><span class="text-sub">{{ c.decision_note }}</span>{% endif %}</td>
         {% if can_approve and status in ("pending", "all") %}<td>
           {% if c.status == "pending" %}
-          <form class="row gap-8" method="post" action="/production/changes/{{ c.id }}/approve" hx-confirm="승인하면 바로 반영돼요. 승인할까요?">
+          <form class="row gap-8" method="post" action="{{ base }}/{{ c.id }}/approve" hx-confirm="승인하면 바로 반영돼요. 승인할까요?">
             <input class="input input-s" name="note" placeholder="메모 (반려는 사유 필수)" aria-label="메모" style="min-width:10rem">
             <button class="btn btn-primary btn-s" type="submit">승인</button>
-            <button class="btn btn-secondary btn-s" type="submit" formaction="/production/changes/{{ c.id }}/reject">반려</button>
+            <button class="btn btn-secondary btn-s" type="submit" formaction="{{ base }}/{{ c.id }}/reject">반려</button>
           </form>
           {% endif %}
         </td>{% endif %}

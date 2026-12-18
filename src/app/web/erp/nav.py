@@ -140,6 +140,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("수주", "/sales/orders", part="수주 관리"),
                     NavItem("생산 확정", "/sales/release", part="수주 관리"),
                     NavItem("변경 비용", "/sales/change-costs", part="수주 관리"),
+                    NavItem("공정 조정 승인", "/sales/changes", part="수주 관리"),
                     NavItem(
                         "원지·원단 발주",
                         "/sales/sheet-orders",

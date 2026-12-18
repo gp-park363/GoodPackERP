@@ -94,24 +94,30 @@ def _outsourcer(db: Session) -> Partner:
 
 
 def test_production_adjusts_routing_and_sales_is_told(demo: Session) -> None:
+    """생산의 공정 조정 → 영업 승인 (12/18): 요청 때 개당 원가 전후, 승인 때 반영."""
+    from app.domain.production import changes
+
     rep = create_user(demo, "rt-sales", "영업", "test-password-1", roles=("sales",))
     box = _item(demo, BOX)
     ln = _outsourcable_line(demo, box)
     was_out = ln.is_outsourced
     partner = _outsourcer(demo)
     values = {"is_outsourced": not was_out, "partner_id": partner.id if not was_out else None}
-    body = sales.adjust_routing(demo, ln, values)
-    assert ln.is_outsourced is (not was_out)
-    assert "→" in body and "다음 오더부터" in body
+    cr = changes.request_routing_adjust(demo, ln, values, "외주처 일정")
+    assert cr is not None and ln.is_outsourced is was_out  # 승인 전에는 그대로
+    assert "→" in cr.summary and changes.side_of(cr) == "sales"
     note = demo.scalar(
         select(Notification).where(
-            Notification.kind == "routing.adjusted", Notification.recipient_user_id == rep.id
+            Notification.kind == "production.change_request",
+            Notification.recipient_user_id == rep.id,
         )
     )
-    assert note is not None and box.code in note.title
+    assert note is not None and box.code in note.title and note.link == "/sales/changes"
+    changes.approve(demo, cr)
+    assert ln.is_outsourced is (not was_out)
     with pytest.raises(BusinessError, match="사내/외주·외주처·세부 공정·순서만"):
-        sales.adjust_routing(demo, ln, {"loss_rate": 0})
-    assert sales.adjust_routing(demo, ln, {"seq": ln.seq}) == ""  # 바뀐 것 없으면 알리지 않는다
+        changes.request_routing_adjust(demo, ln, {"loss_rate": 0})
+    assert changes.request_routing_adjust(demo, ln, {"seq": ln.seq}) is None  # 바뀐 것 없음
 
 
 def test_routing_screen_by_role(
@@ -122,14 +128,25 @@ def test_routing_screen_by_role(
     ln = _outsourcable_line(demo, box)
     planner = as_role("planning")
     page = planner.get(f"/masterdata/items/{box.id}?tab=routing").text
-    assert "바로 저장되고 영업에 알려요" in page and "이 공정을 뺄까요?" not in page
+    assert "영업 승인 요청" in page and "이 공정을 뺄까요?" not in page
     assert planner.post(f"/masterdata/items/{box.id}/routing/{ln.id}/delete").status_code == 403
     old = ln.seq
     r = planner.post(f"/masterdata/items/{box.id}/routing/{ln.id}", data={"seq": str(old + 1)})
     demo.refresh(ln)
-    assert r.status_code == 200 and ln.seq == old + 1  # 순서는 생산이 바꿀 수 있다
+    # 순서는 생산이 바꿀 수 있지만 영업 승인 뒤 (12/18)
+    assert r.status_code == 200 and ln.seq == old
+    assert "공정 조정" in planner.get(f"/masterdata/items/{box.id}?tab=routing").text
     seller = as_role("sales")
     assert "이 공정을 뺄까요?" in seller.get(f"/masterdata/items/{box.id}?tab=routing").text
+    page = seller.get("/sales/changes").text
+    assert "공정 조정" in page and "/approve" in page
+    from app.domain.production import changes
+
+    (cr,) = changes.pending(demo, side="sales")
+    assert planner.post(f"/sales/changes/{cr.id}/approve").status_code == 403
+    r = seller.post(f"/sales/changes/{cr.id}/approve", follow_redirects=False)
+    demo.refresh(ln)
+    assert r.status_code == 303 and ln.seq == old + 1 and cr.status == "approved"
 
 
 def test_routing_grid_edit(

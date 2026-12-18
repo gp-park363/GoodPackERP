@@ -3,13 +3,14 @@
 생산으로 넘어간 뒤에는 영업이 바로 바꾸지 않고 요청한다. 생산관리 중 권한자(추가 역할
 production_change)가 Job·발주를 보고 승인하면 그때 반영하고, 반려하면 사유를 남긴다.
 
-- 수량 변경·라인 취소: 생산 확정한 수주 라인 (sales.released)
+- 수량·납기 변경·라인 취소: 생산 확정한 수주 라인 (sales.released)
 - 공정 추가·변경·삭제: 생산 확정했고 아직 생산이 끝나지 않은 라인이 있는 품목
-  (생산의 공정 조정 = 사내/외주·외주처·세부 공정·순서는 그대로 바로, 영업 알림)
+- 거꾸로 생산관리의 공정 조정 (사내/외주·외주처·세부 공정·순서)은 영업이 승인한다 (12/18)
 """
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -20,20 +21,38 @@ from app.core import audit, clock, notify
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, Partner, Process, ProcessDetail, RoutingLine
 from app.domain.production import permissions as perm
-from app.domain.production.models import ChangeRequest
+from app.domain.production.models import ChangeRequest, Job, JobItem
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder, SalesOrderLine
 
 KIND = {
     "qty": "수량 변경",
+    "due": "납기 변경",
     "cancel_line": "라인 취소",
     "routing_add": "공정 추가",
     "routing_update": "공정 변경",
     "routing_delete": "공정 삭제",
+    "routing_adjust": "공정 조정",
 }
+# 승인하는 쪽: 생산관리 중 권한자 (추가 역할) / 영업 (공정 등록·수정 권한)
+SIDE_PERM = {"production": perm.CHANGE_APPROVE, "sales": md_perm.ROUTING_EDIT}
+SIDE_KINDS = {
+    "production": ("qty", "due", "cancel_line", "routing_add", "routing_update", "routing_delete"),
+    "sales": ("routing_adjust",),
+}
+SIDE_LABEL = {"production": "생산관리", "sales": "영업"}
+
+
+def side_of(cr: ChangeRequest) -> str:
+    return "sales" if cr.kind in SIDE_KINDS["sales"] else "production"
+
+
+def approver_perm(cr: ChangeRequest) -> str:
+    return SIDE_PERM[side_of(cr)]
 STATUS = {"pending": "승인 대기", "approved": "승인", "rejected": "반려", "withdrawn": "철회"}
 STATUS_CHIP = {
     "pending": "chip-orange",
@@ -82,9 +101,15 @@ def routing_locked(db: Session, item_id: int) -> bool:
 
 
 def pending(
-    db: Session, *, order_id: int | None = None, item_id: int | None = None
+    db: Session,
+    *,
+    order_id: int | None = None,
+    item_id: int | None = None,
+    side: str | None = None,
 ) -> list[ChangeRequest]:
     q = select(ChangeRequest).where(ChangeRequest.status == "pending")
+    if side is not None:
+        q = q.where(ChangeRequest.kind.in_(SIDE_KINDS[side]))
     if order_id is not None:
         q = q.where(ChangeRequest.order_id == order_id)
     if item_id is not None:
@@ -113,8 +138,10 @@ def for_item(db: Session, item_id: int, limit: int = 20) -> list[ChangeRequest]:
     return sorted(rows, key=lambda r: r.status != "pending")
 
 
-def listing(db: Session, status: str | None = "pending", limit: int = 200) -> list[ChangeRequest]:
-    q = select(ChangeRequest)
+def listing(
+    db: Session, side: str, status: str | None = "pending", limit: int = 200
+) -> list[ChangeRequest]:
+    q = select(ChangeRequest).where(ChangeRequest.kind.in_(SIDE_KINDS[side]))
     if status:
         q = q.where(ChangeRequest.status == status)
     return list(db.scalars(q.order_by(ChangeRequest.id.desc()).limit(limit)))
@@ -141,18 +168,33 @@ def _no_dup(db: Session, **where: int | None) -> None:
         )
 
 
+def _no_dup_line(db: Session, line_id: int, kind: str) -> None:
+    """수주 라인: 같은 종류가 대기 중이면 막는다. 취소는 다른 요청과 같이 둘 수 없다."""
+    q = select(ChangeRequest.id).where(
+        ChangeRequest.status == "pending", ChangeRequest.order_line_id == line_id
+    )
+    if kind != "cancel_line":
+        q = q.where(ChangeRequest.kind.in_((kind, "cancel_line")))
+    if db.scalar(q.limit(1)):
+        raise BusinessError(
+            "이미 승인 대기 중인 변경 요청이 있어요.",
+            "기다리거나, 요청을 철회하고 다시 요청해 주세요.",
+        )
+
+
 def _create(db: Session, cr: ChangeRequest) -> ChangeRequest:
     db.add(cr)
     db.flush()
     me = current_actor().user_id
-    ids = [u for u in users_with_permission(db, perm.CHANGE_APPROVE, explicit=True) if u != me]
+    side = side_of(cr)
+    ids = [u for u in users_with_permission(db, SIDE_PERM[side], explicit=True) if u != me]
     if ids:
         notify.notify(
             db,
             "production.change_request",
             f"변경 승인 요청 ({KIND[cr.kind]}): {cr.summary}",
             body=cr.reason,
-            link="/production/changes",
+            link="/production/changes" if side == "production" else "/sales/changes",
             entity="change_request",
             entity_id=cr.id,
             user_ids=ids,
@@ -176,7 +218,7 @@ def request_qty(
         raise BusinessError("수량은 0보다 커야 해요.")
     if qty == line.qty:
         raise BusinessError("지금 수량과 같아요.")
-    _no_dup(db, order_line_id=line.id)
+    _no_dup_line(db, line.id, "qty")
     return _create(
         db,
         ChangeRequest(
@@ -191,6 +233,30 @@ def request_qty(
     )
 
 
+def request_due(
+    db: Session, o: SalesOrder, line: SalesOrderLine, due: date, reason: str | None = None
+) -> ChangeRequest:
+    if line.demand_kind == "bom":
+        raise BusinessError("구성품 라인의 납기는 상위 라인을 따라가요.")
+    if not sales.released(o, line) or line.status == "cancelled":
+        raise BusinessError("생산 확정한 라인만 납기 변경을 요청해요. 그 전이면 바로 고쳐요.")
+    if due == line.due_date:
+        raise BusinessError("지금 납기와 같아요.")
+    _no_dup_line(db, line.id, "due")
+    return _create(
+        db,
+        ChangeRequest(
+            kind="due",
+            order_id=o.id,
+            order_line_id=line.id,
+            item_id=line.item_id,
+            payload={"due_date": due.isoformat(), "old": str(line.due_date or "")},
+            summary=f"{o.code} {line.item.code} 납기 {line.due_date or '없음'} → {due}",
+            reason=_reason(reason),
+        ),
+    )
+
+
 def request_cancel(
     db: Session, o: SalesOrder, line: SalesOrderLine, reason: str | None = None
 ) -> ChangeRequest:
@@ -198,7 +264,7 @@ def request_cancel(
         raise BusinessError("구성품 라인은 상위 라인을 취소하면 같이 취소돼요.")
     if not sales.released(o, line) or line.status == "cancelled":
         raise BusinessError("생산 확정한 라인만 취소를 요청해요. 그 전이면 바로 취소해요.")
-    _no_dup(db, order_line_id=line.id)
+    _no_dup_line(db, line.id, "cancel_line")
     return _create(
         db,
         ChangeRequest(
@@ -273,6 +339,59 @@ def request_routing_update(
     )
 
 
+def request_routing_adjust(
+    db: Session, line: RoutingLine, values: dict[str, Any], reason: str | None = None
+) -> ChangeRequest | None:
+    """생산관리의 공정 조정 → 영업 승인 (12/18). 바뀌는 게 없으면 요청하지 않는다."""
+    extra = sorted(k for k in values if k not in md.ROUTING_ADJUSTABLE)
+    if extra:
+        raise BusinessError(
+            "생산은 사내/외주·외주처·세부 공정·순서만 고칠 수 있어요.",
+            "공정을 더하거나 빼려면 영업에 요청해 주세요.",
+        )
+    if all(getattr(line, k) == v for k, v in values.items()):
+        return None
+    md.check_routing_update(db, line, dict(values))
+    _no_dup(db, routing_line_id=line.id)
+    item = db.get(Item, line.item_id)
+    assert item is not None
+    after = {k: getattr(line, k) for k in ("seq", "process_code", "process_detail_id")}
+    after |= {"is_outsourced": line.is_outsourced, "partner_id": line.partner_id} | values
+    summary = f"{item.code} {item.name} 공정 조정: {md.routing_label(line)}"
+    summary += f" → {_routing_desc(db, after)}{_cost_preview(db, item, line, values)}"
+    return _create(
+        db,
+        ChangeRequest(
+            kind="routing_adjust",
+            item_id=item.id,
+            routing_line_id=line.id,
+            payload=_dump(values),
+            summary=summary,
+            reason=_reason(reason),
+        ),
+    )
+
+
+def _cost_preview(db: Session, item: Item, line: RoutingLine, values: dict[str, Any]) -> str:
+    """영업이 판단하게 개당 원가 전후를 붙인다: 잠깐 바꿔 계산하고 되돌린다."""
+    before = sales.item_unit_cost(db, item)
+    if before is None:
+        return ""
+    sp = db.begin_nested()
+    try:
+        md.adjust_routing_line(db, line, dict(values))
+        after = sales.item_unit_cost(db, item)
+    finally:
+        sp.rollback()
+    if after is None or after == before:
+        return ""
+    diff = after - before
+    return (
+        f" · 기준 {sales.REF_QTY:,}EA 개당 원가 {before:,.2f} → {after:,.2f}원"
+        f" ({'+' if diff >= 0 else ''}{diff:,.2f})"
+    )
+
+
 def request_routing_delete(
     db: Session, line: RoutingLine, reason: str | None = None
 ) -> ChangeRequest:
@@ -329,13 +448,17 @@ def _tell_requester(db: Session, cr: ChangeRequest, title: str) -> None:
 
 def _apply(db: Session, cr: ChangeRequest) -> list[str]:
     v = _load(cr.payload or {})
-    if cr.kind in ("qty", "cancel_line"):
+    if cr.kind in ("qty", "due", "cancel_line"):
         o = db.get(SalesOrder, cr.order_id)
         line = db.get(SalesOrderLine, cr.order_line_id)
         if o is None or line is None:
             raise BusinessError("수주 라인을 찾을 수 없어요.")
         if cr.kind == "qty":
             return sales.update_order_line(db, o, line, {"qty": v["qty"]}, approved=True)
+        if cr.kind == "due":
+            due = date.fromisoformat(v["due_date"])
+            out = sales.update_order_line(db, o, line, {"due_date": due}, approved=True)
+            return out + _job_due(db, line)
         return sales.cancel_order_line(db, o, line, approved=True)
     if cr.kind == "routing_add":
         item = db.get(Item, cr.item_id)
@@ -346,9 +469,27 @@ def _apply(db: Session, cr: ChangeRequest) -> list[str]:
     line = _routing_line(db, cr.routing_line_id)
     if cr.kind == "routing_update":
         md.update_routing_line(db, line, v)
+    elif cr.kind == "routing_adjust":
+        md.adjust_routing_line(db, line, v)
     else:
         md.delete_routing_line(db, line)
     return []
+
+
+def _job_due(db: Session, line: SalesOrderLine) -> list[str]:
+    """납기를 바꾼 라인이 든 Job의 납기 = 그 Job 라인 납기 중 가장 빠른 날."""
+    out: list[str] = []
+    jobs = db.scalars(
+        select(Job).join(JobItem, JobItem.job_id == Job.id).where(JobItem.order_line_id == line.id)
+    ).unique()
+    for job in jobs:
+        dues = [ji.order_line.due_date for ji in job.items if ji.order_line.due_date]
+        new = min(dues) if dues else job.due_date
+        if new != job.due_date:
+            out.append(f"{job.code} 납기 {job.due_date} → {new}")
+            job.due_date = new
+    db.flush()
+    return out
 
 
 def approve(db: Session, cr: ChangeRequest, note: str | None = None) -> list[str]:

@@ -258,42 +258,6 @@ def item_unit_cost(db: Session, item: Item, qty: int = REF_QTY) -> Decimal | Non
     return r.unit_cost
 
 
-def adjust_routing(db: Session, line: RoutingLine, values: dict[str, Any]) -> str:
-    """생산의 제품 공정 정보 조정 (변경 검토 3.4): 고치고 영업에 항상 알린다.
-    알림 = 바꾼 공정(전 → 후), 바꾼 사람, 기준 수량 개당 원가 차이. 알림 본문을 돌려준다."""
-    item = _get(db, Item, line.item_id, "품목")
-    cost_before = item_unit_cost(db, item)
-    before, after = md.adjust_routing_line(db, line, values)
-    if before == after:
-        return ""
-    cost_after = item_unit_cost(db, item)
-    actor = current_actor()
-    who = actor.label if actor.label != "system" else "생산"
-    body = f"{before} → {after} (변경: {who}). 다음 오더부터 적용돼요."
-    if cost_before is not None and cost_after is not None:
-        diff = cost_after - cost_before
-        body += (
-            f" 기준 {REF_QTY:,}EA 개당 원가 {cost_before:,.2f} → {cost_after:,.2f}원 "
-            f"({'+' if diff >= 0 else ''}{diff:,.2f})"
-        )
-    ids = set(users_with_permission(db, "masterdata.routing.edit"))
-    if item.created_by:
-        ids.add(item.created_by)
-    ids.discard(current_actor().user_id or -1)
-    if ids:
-        notify.notify(
-            db,
-            "routing.adjusted",
-            f"제품 공정 정보 변경: {item.code} {item.name}",
-            body=body,
-            link=f"/masterdata/items/{item.id}?tab=routing",
-            entity="item",
-            entity_id=item.id,
-            user_ids=sorted(ids),
-        )
-    return body
-
-
 def _material_basis(rate: ProcessRate) -> quote_calc.Basis | None:
     b = rate.material_basis
     return b if b in ("plate", "sheet", "sheet_color", "m2", "ea") else None  # type: ignore[return-value]
@@ -1894,8 +1858,8 @@ def update_order_line(
     approved: bool = False,
 ) -> list[str]:
     """라인 수정. 1차 확정 뒤에도 생산 확정 전이면 합판 구성·디자인·납기를 고친다 (3.1).
-    납기 확정 뒤 이 칸이 바뀌면 납기 확정을 되돌린다. 생산 확정 뒤에는 수량만, 생산관리 승인을
-    받아서 (12/18, approved = 승인한 변경 요청을 반영할 때). 7.8: Job 투입 시트 재계산."""
+    납기 확정 뒤 이 칸이 바뀌면 납기 확정을 되돌린다. 생산 확정 뒤에는 수량·납기만, 생산관리
+    승인을 받아서 (12/18, approved = 승인한 변경 요청을 반영할 때). 7.8: Job 투입 시트 재계산."""
     if o.status == "cancelled" or line.status == "cancelled":
         raise BusinessError("취소된 수주·라인은 고칠 수 없어요.")
     qty = values.get("qty")
@@ -1908,11 +1872,17 @@ def update_order_line(
     changed = {
         k for k in values if values[k] is not None and k != "qty" and values[k] != getattr(line, k)
     }
-    if o.status == "confirmed" and line.released_at is not None and changed:
-        raise BusinessError(
-            "생산 확정한 라인은 수량만 바꿀 수 있어요.",
-            "다른 변경은 라인을 취소하고 다시 넣어 주세요.",
-        )
+    if released(o, line) and changed:
+        if changed - {"due_date"}:
+            raise BusinessError(
+                "생산 확정한 라인은 수량·납기만 바꿀 수 있어요.",
+                "다른 변경은 라인을 취소하고 다시 넣어 주세요.",
+            )
+        if not approved:
+            raise BusinessError(
+                "생산 확정한 라인이라 납기 변경은 생산관리 승인을 거쳐요.",
+                "라인의 [고치기]에서 납기를 넣으면 변경 요청이 생산관리로 가요.",
+            )
     if values.get("design_id"):
         d = _get(db, Design, values["design_id"], "디자인")
         if d.item_id != line.item_id:
@@ -1931,6 +1901,9 @@ def update_order_line(
         db.refresh(line)  # 바뀐 layout·design 관계를 다시 읽는다
         if reset_due(db, [line], "라인 변경"):
             warnings.append(f"{line.item.code} 납기 확정을 되돌렸어요. 다시 확정해 주세요.")
+    if "due_date" in changed and released(o, line):  # 승인한 납기 변경: 구성품 라인도 같이
+        for ch in _children(o, line):
+            ch.due_date = line.due_date
     if line.qty != old_qty:
         for ch in _children(o, line):
             bom_qty = ch.qty / old_qty if old_qty else Decimal(0)
