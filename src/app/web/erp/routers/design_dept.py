@@ -117,7 +117,7 @@ def print_detail(
             "rules": md_rules,
             "print_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.PRINT_FIELDS},
             "can_confirm": auth.can(md_perm.PRINT_CONFIRM),
-            "can_unconfirm": auth.can(md_perm.DESIGN_UNCONFIRM),
+            "can_unconfirm": can_unconfirm(auth, item, "print"),
             "finish_fields": finish,
             "finish_values": {f.name: display_value(db, f, getattr(item, f.name)) for f in finish},
             "finish_options": field_options(db, finish),
@@ -153,13 +153,27 @@ def print_confirm(
     return flash_redirect(f"/design/print/{item_id}", "print_confirmed")
 
 
+def can_unconfirm(auth: AuthInfo, item: Item, group: str) -> bool:
+    """확정 해제 (12/18): 디자인리더는 전부, 디자인·목형은 자기가 확정한 것만."""
+    if auth.can(md_perm.DESIGN_UNCONFIRM):
+        return True
+    perm_code, by = (
+        (md_perm.PRINT_CONFIRM, item.print_confirmed_by)
+        if group == "print"
+        else (md_perm.BLANK_CONFIRM, item.blank_confirmed_by)
+    )
+    return auth.can(perm_code) and by == auth.user_id
+
+
 @router.post("/print/{item_id}/unconfirm")
 def print_unconfirm(
     item_id: int, db: DB, reason: str = Form(""), auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     """인쇄 사양 확정 해제 (사유): 다시 영업이 고칠 수 있다 (12/18)."""
-    require_perm(auth, md_perm.DESIGN_UNCONFIRM)  # 확정 해제 = 디자인리더 (12/18)
-    md.unconfirm(db, _product(db, item_id), "print", reason)
+    item = _product(db, item_id)
+    if not can_unconfirm(auth, item, "print"):
+        require_perm(auth, md_perm.DESIGN_UNCONFIRM)  # 권한 없음 응답
+    md.unconfirm(db, item, "print", reason)
     return flash_redirect(f"/design/print/{item_id}", "unconfirmed")
 
 
@@ -196,7 +210,7 @@ def blank_detail(
             "layout_dies": dept.item_layout_dies(db, item),
             "blank_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.BLANK_FIELDS},
             "can_confirm": auth.can(md_perm.BLANK_CONFIRM),
-            "can_unconfirm": auth.can(md_perm.DESIGN_UNCONFIRM),
+            "can_unconfirm": can_unconfirm(auth, item, "blank"),
             "requests": md.change_requests(db, item, "blank"),
         },
     )
@@ -228,8 +242,10 @@ def blank_unconfirm(
     item_id: int, db: DB, reason: str = Form(""), auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     """칼사이즈 확정 해제 (사유): 구조·규격·원지·원단을 영업이 다시 고칠 수 있다 (12/18)."""
-    require_perm(auth, md_perm.DESIGN_UNCONFIRM)  # 확정 해제 = 디자인리더 (12/18)
-    md.unconfirm(db, _product(db, item_id), "blank", reason)
+    item = _product(db, item_id)
+    if not can_unconfirm(auth, item, "blank"):
+        require_perm(auth, md_perm.DESIGN_UNCONFIRM)  # 권한 없음 응답
+    md.unconfirm(db, item, "blank", reason)
     return flash_redirect(f"/design/blanks/{item_id}", "unconfirmed")
 
 

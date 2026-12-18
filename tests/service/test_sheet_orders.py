@@ -47,7 +47,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     for po in others:
         assert po.code not in page
     detail = ok(c, f"/sales/sheet-orders/{sheet.id}")
-    assert "발주 취소" in detail and "회신 대리 입력" in detail  # 영업이 처리한다
+    assert "발주 취소" in detail and "회신 대리 입력" not in detail  # 대리 입력은 생산관리 (12/18)
     r = c.post(
         f"/purchase/orders/{sheet.id}/cancel",
         data={"reason": "수주 취소"},

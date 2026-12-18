@@ -9,6 +9,7 @@ from decimal import Decimal as D
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy import text as sa_text
 from sqlalchemy.orm import Session
 
 import app.core.models  # noqa: F401
@@ -43,7 +44,7 @@ def test_settlement_by_order_side(
     make_user: Callable[..., AppUser],
     db: Session,
 ) -> None:
-    """정산은 발주한 쪽: 원지·원단 = 영업, 부자재·부속품 = 관리, 외주 = 생산관리."""
+    """정산은 발주한 쪽: 원지·원단 = 영업, 부자재·부속품 = 관리, 외주 = 영업 (12/18 2차)."""
     partner = db.scalar(select(Partner).limit(1))
     assert partner is not None
     month = f"{clock.today():%Y-%m}"
@@ -53,12 +54,12 @@ def test_settlement_by_order_side(
     }
     db.add_all(rows.values())
     db.flush()
-    who = {"sheet": "sales", "sub": "management", "outsource": "planning"}
-    for kind, role in who.items():
+    who = {"sheet": "sales", "sub": "management", "outsource": "sales"}
+    for role in dict.fromkeys(who.values()):
         c = login_as((role,), make_user)
         for other, s in rows.items():
             r = c.post(f"/costing/settlements/{s.id}/confirm", follow_redirects=False)
-            if other == kind:
+            if who[other] == role:
                 assert r.status_code == 303 and s.status == "confirmed", (role, other)
             elif s.status == "draft":
                 assert r.status_code == 403, (role, other)
@@ -113,3 +114,162 @@ def test_user_screen_groups_roles(client: TestClient) -> None:  # noqa: F811
         assert f'<p class="field-label">{g}' in page
     assert 'data-views="view_design view_production"' in page  # 영업 → 조회 미리 체크
     assert "구매/외주" not in page and "생산 변경 승인 (추가 권한)" not in page
+
+
+class _Users:
+    """login_as가 만든 사용자를 기억한다 (id가 필요할 때)."""
+
+    def __init__(self, make_user: Callable[..., AppUser]) -> None:
+        self.make_user, self.last = make_user, None
+
+    def __call__(self, roles: tuple[str, ...] = (), **kw: object) -> AppUser:
+        self.last = self.make_user(roles, **kw)
+        return self.last
+
+    def login(self, roles: tuple[str, ...]) -> tuple[TestClient, int]:
+        c = login_as(roles, self)
+        assert self.last is not None
+        return c, self.last.id
+
+
+def test_unconfirm_own_confirm(
+    client: TestClient,  # noqa: F811
+    make_user: Callable[..., AppUser],
+    db: Session,
+) -> None:
+    """디자인·목형은 자기가 확정한 것만 해제, 디자인리더는 전부 (12/18 2차)."""
+    from app.domain.masterdata import service as md
+
+    users = _Users(make_user)
+    me, my_id = users.login(("design",))
+    other, _ = users.login(("design",))
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    assert box is not None
+    md.confirm_print(db, box, md.print_values(box))
+    box.print_confirmed_by = my_id
+    db.flush()
+    assert "/unconfirm" not in ok(other, f"/design/print/{box.id}")
+    assert other.post(f"/design/print/{box.id}/unconfirm", data={"reason": "x"}).status_code == 403
+    assert "/unconfirm" in ok(me, f"/design/print/{box.id}")
+    r = me.post(
+        f"/design/print/{box.id}/unconfirm", data={"reason": "도수 변경"}, follow_redirects=False
+    )
+    assert r.status_code == 303 and box.print_confirmed_at is None
+
+
+def test_release_own_order(
+    client: TestClient,  # noqa: F811
+    make_user: Callable[..., AppUser],
+    db: Session,
+) -> None:
+    """생산 확정 수동 실행: 영업은 자기 수주만, 영업리더는 전부, 생산관리는 못 한다."""
+    from app.domain.sales.demo import seed_sales_demo
+    from app.domain.sales.models import SalesOrder
+
+    assert seed_sales_demo(db)
+    o = db.scalar(select(SalesOrder))
+    assert o is not None
+    r = client.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
+    assert r.status_code == 303
+    users = _Users(make_user)
+    mine, my_id = users.login(("sales",))
+    other, _ = users.login(("sales",))
+    lead, _ = users.login(("sales", "sales_lead"))
+    planner, _ = users.login(("planning",))
+    o.created_by = my_id
+    db.flush()
+    assert "지금 생산 확정" in ok(mine, f"/sales/orders/{o.id}")
+    assert "지금 생산 확정" in ok(lead, f"/sales/orders/{o.id}")
+    assert "지금 생산 확정" not in ok(other, f"/sales/orders/{o.id}")
+    assert other.post(f"/sales/orders/{o.id}/release").status_code == 403
+    assert planner.post(f"/sales/orders/{o.id}/release").status_code == 403
+    assert mine.post(f"/sales/orders/{o.id}/release").status_code == 200
+
+
+def _auth(db: Session, *roles: str) -> object:
+    from app.core.auth.service import AuthInfo
+
+    perms = db.scalars(
+        sa_text("SELECT permission FROM role_permission WHERE role_code = ANY(:r)").bindparams(
+            r=list(roles)
+        )
+    ).all()
+    return AuthInfo(1, 1, "t", "t", "internal", None, frozenset(perms), "")
+
+
+def test_sheet_proxy_and_receive_are_planning(db: Session) -> None:
+    """원지·원단: 회신 대리 입력·입고 = 생산관리만 (영업·생산출하는 못 한다)."""
+    from types import SimpleNamespace
+
+    from app.web.erp.routers import purchase as pr
+
+    sheet = SimpleNamespace(lines=[SimpleNamespace(item=SimpleNamespace(category="S"))])
+    sub = SimpleNamespace(lines=[SimpleNamespace(item=SimpleNamespace(category="R"))])
+    sales, planning, shipping, mgmt = (
+        _auth(db, r) for r in ("sales", "planning", "shipping", "management")
+    )
+    assert not pr.can_proxy_po(sales, sheet)  # type: ignore[arg-type]
+    assert pr.can_proxy_po(planning, sheet)  # type: ignore[arg-type]
+    assert not pr.can_proxy_po(mgmt, sheet)  # type: ignore[arg-type]
+    assert pr.can_proxy_po(mgmt, sub)  # type: ignore[arg-type]
+    sheet_ln, sub_ln = sheet.lines[0], sub.lines[0]
+    assert pr.can_receive_line(planning, sheet_ln)  # type: ignore[arg-type]
+    assert not pr.can_receive_line(shipping, sheet_ln)  # type: ignore[arg-type]
+    assert pr.can_receive_line(shipping, sub_ln)  # type: ignore[arg-type]
+
+
+def test_view_finance_sees_price_and_cost(db: Session) -> None:
+    a = _auth(db, "view_finance")
+    assert a.can("data.price") and a.can("data.cost")  # type: ignore[attr-defined]
+    assert not _auth(db, "view_sales").can("data.price")  # type: ignore[attr-defined]
+
+
+def test_portal_two_roles_and_settlement(
+    make_user: Callable[..., AppUser],
+    db: Session,
+) -> None:
+    """협력사 역할 두 가지: 회신·실적·출고(partner_work) / 정산(partner_settlement)."""
+    from app.core.db import get_db
+    from app.domain.costing.models import SettlementLine
+    from app.web.portal.main import app as portal_app
+    from tests.service.test_auth import login
+
+    work = make_user(roles=("partner_work",), partner=True)
+    payer = make_user(roles=("partner_settlement",), partner=True)
+    month = f"{clock.today():%Y-%m}"
+    mine = Settlement(
+        month=month, partner_id=payer.partner_id, kind="outsource", status="confirmed",
+        amount=D(123000), confirmed_at=clock.now(),
+    )  # fmt: skip
+    draft = Settlement(month="2026-01", partner_id=payer.partner_id, kind="sheet", amount=D(1))
+    theirs = Settlement(
+        month=month, partner_id=work.partner_id, kind="sheet", status="confirmed", amount=D(9)
+    )
+    db.add_all([mine, draft, theirs])
+    db.flush()
+    db.add(SettlementLine(
+        settlement_id=mine.id, ref="OS-TEST-1", description="싸바리", qty=D(1000),
+        unit_code="EA", unit_price=D(123), amount=D(123000),
+    ))  # fmt: skip
+    db.flush()
+
+    def override():
+        yield db
+
+    c, w = TestClient(portal_app), TestClient(portal_app)
+    login(c, payer)  # 로그인은 앱 자기 세션으로
+    login(w, work)
+    portal_app.dependency_overrides[get_db] = override
+    try:
+        home = c.get("/").text
+        assert 'href="/settlements"' in home and 'href="/po"' not in home
+        page = c.get("/settlements").text
+        assert f"/settlements/{mine.id}" in page and f"/settlements/{draft.id}" not in page
+        assert "OS-TEST-1" in c.get(f"/settlements/{mine.id}").text
+        assert c.get(f"/settlements/{theirs.id}").status_code == 404
+        assert c.get(f"/settlements/{draft.id}").status_code == 404
+        home = w.get("/").text
+        assert 'href="/po"' in home and 'href="/os"' in home and "/settlements" not in home
+        assert w.get("/settlements").status_code == 403
+    finally:
+        portal_app.dependency_overrides.pop(get_db, None)

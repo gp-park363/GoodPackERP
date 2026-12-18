@@ -106,6 +106,11 @@ def _edit_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
 
 def can_proxy_po(auth: AuthInfo, po: PurchaseOrder) -> bool:
     """공급사 회신·일정 변경 대리 입력: 발주 담당 또는 대리 입력 권한 (12/16)."""
+    if auth.can(perm.ORDER_EDIT):
+        return True
+    groups = manual.groups_of(po)
+    if "sheet" in groups:  # 원지·원단 = 생산관리만 (12/18: 발주한 영업이 아니라 입고하는 쪽)
+        return auth.can(perm.REPLY_PROXY) and can_view_po(auth, po)
     return can_edit_po(auth, po) or (auth.can(perm.REPLY_PROXY) and can_view_po(auth, po))
 
 

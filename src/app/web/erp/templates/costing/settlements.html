@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% from "costing/_month.html" import month_picker %}
-{% block page_desc %}<p class="page-desc">정산은 발주한 쪽이 만들고 확정해요: 원지·원단·구매품 = 영업, 부자재·부속품 = 관리, 외주 = 생산관리. 매입 = 그 달 입고 수량 × 발주 단가. 외주 = 받는 쪽이 확인한 수량 × 단가, 최소 정산 금액 적용 (16.2). 받는 쪽 확인 전인 외주는 다음 정산으로 넘어가요. 확정한 정산서는 다시 만들어도 그대로예요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">정산은 발주한 쪽이 만들고 확정해요: 원지·원단·구매품 = 영업, 부자재·부속품 = 관리, 외주 = 영업. 매입 = 그 달 입고 수량 × 발주 단가. 외주 = 받는 쪽이 확인한 수량 × 단가, 최소 정산 금액 적용 (16.2). 받는 쪽 확인 전인 외주는 다음 정산으로 넘어가요. 확정한 정산서는 다시 만들어도 그대로예요.</p>{% endblock %}
 {% block page_actions %}
   {% if can_edit and not locked %}<form method="post" action="/costing/settlements/build"><input type="hidden" name="month" value="{{ month }}"><button class="btn btn-primary" type="submit">{{ "정산서 다시 만들기" if rows else "정산서 만들기" }}</button></form>{% endif %}
 {% endblock %}

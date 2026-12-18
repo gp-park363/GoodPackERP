@@ -131,6 +131,13 @@ def _overrun(db: Session, o: SalesOrder, chk: svc.OrderCheck) -> dict[int, str]:
     return out
 
 
+def can_release(auth: AuthInfo, o: SalesOrder) -> bool:
+    """이 수주 생산 확정 수동 실행: 영업리더(전부) 또는 작성한 영업 담당자 (12/18)."""
+    return auth.can(perm.ORDER_RELEASE) or (
+        auth.can(perm.RELEASE_OWN) and o.created_by == auth.user_id
+    )
+
+
 def _order(db: Session, order_id: int) -> SalesOrder:
     o = db.get(SalesOrder, order_id)
     if o is None:
@@ -291,7 +298,7 @@ def _detail(
         "errors": errors or {},
         "can_edit": auth.can(perm.ORDER_EDIT),
         "can_confirm": auth.can(perm.ORDER_CONFIRM),
-        "can_release": auth.can(perm.ORDER_RELEASE),
+        "can_release": can_release(auth, o),
         "tags": {ln.id: svc.line_tags(o, ln) + _review_tag(db, ln) for ln in o.lines},
         "reviews": {ln.id: review.latest(db, order_line=ln) for ln in o.lines},
         "can_review_request": auth.can(perm.ORDER_EDIT) and o.status != "cancelled",
@@ -688,8 +695,9 @@ def release_now(
     request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     """이 수주만 지금 생산 확정 (급한 건). 스케줄잡과 같은 검사를 한다."""
-    require_perm(auth, perm.ORDER_RELEASE)
     o = _order(db, order_id)
+    if not can_release(auth, o):
+        require_perm(auth, perm.ORDER_RELEASE)  # 권한 없음 응답
     r = release.run(db, order=o)
     if r.released:
         msg = f"생산 확정 {r.released}건"

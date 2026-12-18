@@ -1,0 +1,23 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+  <p class="text-sub">좋은상자가 확정한 매입·외주 정산서예요. 금액이 다르면 발주 담당자에게 알려 주세요.</p>
+  {% if rows %}
+  <table class="table mt-16">
+    <thead><tr><th>정산 월</th><th>구분</th><th class="num">금액</th><th>확정일</th></tr></thead>
+    <tbody>
+    {% for s in rows %}
+      <tr>
+        <td class="nowrap"><a href="/settlements/{{ s.id }}">{{ s.month }}</a></td>
+        <td>{{ kinds[s.kind] }}</td>
+        <td class="num">{{ s.amount | int | num }}원</td>
+        <td class="nowrap">{{ s.confirmed_at | dt("%Y-%m-%d") }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">확정된 정산서가 없어요</p></div>
+  {% endif %}
+</section>
+{% endblock %}

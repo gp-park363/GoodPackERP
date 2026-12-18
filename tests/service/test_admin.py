@@ -155,7 +155,7 @@ def test_add_user_and_roles(db: Session, admin_user: AppUser) -> None:
     [
         ({"login": "adm-base"}, "이미 있는 아이디"),
         ({"password": "short"}, "8자 이상"),
-        ({"roles": ["partner_reply"]}, "줄 수 없어요"),
+        ({"roles": ["partner_work"]}, "줄 수 없어요"),
         ({"kind": "partner"}, "소속 협력사"),
         ({"name": " "}, "이름"),
         ({"employee_no": "DUP1"}, "사원번호"),

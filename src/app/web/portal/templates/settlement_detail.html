@@ -1,0 +1,15 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+  <p><span class="chip chip-grey">{{ kinds[s.kind] }}</span> {{ s.month }} · <strong>{{ s.amount | int | num }}원</strong> · 확정 {{ s.confirmed_at | dt("%Y-%m-%d") }}</p>
+  <table class="table mt-16">
+    <thead><tr><th>근거</th><th>내용</th><th class="num">수량</th><th class="num">단가</th><th class="num">금액</th><th></th></tr></thead>
+    <tbody>
+    {% for ln in s.lines %}
+      <tr><td class="text-code">{{ ln.ref }}</td><td>{{ ln.description }}</td><td class="num">{{ ln.qty | num }} {{ ln.unit_code }}</td><td class="num">{{ ln.unit_price | round(1) }}</td><td class="num">{{ ln.amount | int | num }}</td><td>{% if ln.note %}<span class="chip chip-orange">{{ ln.note }}</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="mt-16"><a href="/settlements">정산 목록</a></p>
+</section>
+{% endblock %}

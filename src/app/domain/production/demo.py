@@ -4,7 +4,7 @@ M2 데모(sales.demo) 다음에 넣는다. 데모 수주에 Job이 있으면 아
 데모 고객(00105)의 수주·발주만 다룬다 (직접 넣은 수주는 건드리지 않는다, 12/16).
 포털에서 회신을 시험하려면 한국제지(V0004) 소속 사용자를 만든다:
     uv run goodpackerp create-user <로그인> <이름> --partner V0004 \
-        --role partner_reply --role partner_ship
+        --role partner_work
 """
 
 from decimal import Decimal

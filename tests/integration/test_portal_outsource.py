@@ -58,7 +58,7 @@ def test_portal_sabari_split_and_direct_delivery(
     storage: LocalFileStorage,
     db: Session,
 ) -> None:
-    user = make_user(roles=("partner_reply", "partner_result", "partner_ship"), partner=True)
+    user = make_user(roles=("partner_work",), partner=True)
     assert user.partner_id
     c = TestClient(portal_app)
     login(c, user)  # 로그인은 앱 자기 세션으로 (테스트 트랜잭션이 사용자 행을 잡지 않게)
@@ -211,7 +211,7 @@ def test_portal_direct_material_receipt(
     make_user: Callable[..., AppUser],  # db보다 먼저 (위와 같은 이유)
     db: Session,
 ) -> None:
-    user = make_user(roles=("partner_reply", "partner_result", "partner_ship"), partner=True)
+    user = make_user(roles=("partner_work",), partner=True)
     assert user.partner_id
     c = TestClient(portal_app)
     login(c, user)

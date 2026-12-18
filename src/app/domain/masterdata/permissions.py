@@ -42,9 +42,9 @@ SHEET_PRICE_EDIT = define(
 )
 PRINT_CONFIRM = define("masterdata.print.confirm", "인쇄 사양(방식·도수) 확정 (디자인실)", G)
 BLANK_CONFIRM = define("masterdata.blank.confirm", "칼사이즈 확정 (목형실)", G)
-# 확정 해제 (12/18 역할 체계): 디자인리더만
+# 확정 해제 (12/18): 디자인리더는 전부, 디자인·목형은 자기가 확정한 것만 (확정 권한으로)
 DESIGN_UNCONFIRM = define(
-    "masterdata.design.unconfirm", "인쇄 사양·칼사이즈 확정 해제 (디자인리더)", G
+    "masterdata.design.unconfirm", "인쇄 사양·칼사이즈 확정 해제 전체 (디자인리더)", G
 )
 LAYOUT_EDIT = define("masterdata.layout.edit", "합판 구성 작성·확정 (디자인부)", G)
 ASSET_EDIT = define("masterdata.asset.edit", "금형·판 자산, 인쇄기·설비 등록·수정", G)

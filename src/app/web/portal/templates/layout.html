@@ -11,6 +11,7 @@
       {% if auth.can("portal.po.view") %}<a href="/po"{% if nav == "po" %} aria-current="page"{% endif %}>발주</a>{% endif %}
       {% if auth.can("portal.os.view") %}<a href="/os"{% if nav == "os" %} aria-current="page"{% endif %}>외주</a>{% endif %}
       {% if auth.can("portal.design") %}<a href="/design"{% if nav == "design" %} aria-current="page"{% endif %}>디자인</a>{% endif %}
+      {% if auth.can("portal.settlement") %}<a href="/settlements"{% if nav == "settle" %} aria-current="page"{% endif %}>정산</a>{% endif %}
     </nav>{% endif %}
   </div>
   {% if auth %}

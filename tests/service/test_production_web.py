@@ -36,7 +36,7 @@ def portal(
     m3: TestClient, db: Session, make_user: Callable[..., AppUser]
 ) -> Iterator[tuple[TestClient, PurchaseOrder]]:
     """발주를 테스트 협력사(커밋된) 것으로 바꾸고, 그 소속 사용자로 포털에 로그인한다."""
-    user = make_user(roles=("partner_reply", "partner_ship"), partner=True)
+    user = make_user(roles=("partner_work",), partner=True)
     po = db.scalar(select(PurchaseOrder))
     assert po is not None and user.partner_id
     po.partner_id = user.partner_id

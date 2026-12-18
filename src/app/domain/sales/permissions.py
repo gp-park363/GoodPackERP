@@ -16,6 +16,8 @@ DESIGN_OUTPUT = define(
     "sales.design.output", "교정지 번호·별색·CIP 데이터 (디자인부 출력실, 변경 검토 2.4)", G
 )
 ORDER_EDIT = define("sales.order.edit", "수주 등록·수정", G)
+# 생산 확정 수동 실행 (12/18): 영업 담당자는 자기가 작성한 수주만, 영업리더는 전부(ORDER_RELEASE)
+RELEASE_OWN = define("sales.order.release.own", "자기 수주 생산 확정 수동 실행 (영업 담당자)", G)
 ORDER_CONFIRM = define("sales.order.confirm", "수주 1차 확정·납기 최종 확정·취소", G)
 ORDER_RELEASE = define(
     "sales.order.release", "생산 확정 수동 실행 (급한 건, 스케줄잡과 같은 검사)", G
