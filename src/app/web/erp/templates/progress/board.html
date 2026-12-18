@@ -30,6 +30,7 @@
   </form>
   <div id="results">
   {% block results %}
+  {% from "progress/_band.html" import band %}{# 필터를 바꾸면 이 부분만 다시 그린다 #}
     {% if groups %}
     <table class="table pg-table">
       <thead>
