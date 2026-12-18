@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo
-from app.core.errors import NotFoundError
+from app.core.errors import BusinessError, NotFoundError
 from app.domain.production import changes
 from app.domain.production import permissions as perm
 from app.domain.sales import permissions as sales_perm
@@ -31,7 +31,8 @@ DESC = {
     "production": "생산 확정 뒤 영업의 수량·납기 변경, 라인 취소, 공정 추가·변경·삭제 요청이에요. "
     "Job 투입 시트·발주를 보고 승인하면 바로 반영되고, 반려하면 사유가 영업에 가요.",
     "sales": "생산관리의 공정 조정(사내/외주·외주처·세부 공정·순서) 요청이에요. "
-    "승인하면 품목 공정에 반영되고 다음 오더부터 적용돼요. 반려하면 사유가 생산관리에 가요.",
+    "품목을 등록한 영업이 승인해요. 승인하면 품목 공정에 반영되고 다음 오더부터 적용돼요. "
+    "반려하면 사유가 생산관리에 가요.",
 }
 
 
@@ -53,7 +54,18 @@ def _list(request: Request, db: DB, side: str, status: str, auth: AuthInfo) -> R
         "users": users,
         "pending_count": len(changes.pending(db, side=side)),
         "can_approve": auth.can(changes.SIDE_PERM[side]),
+        # 줄마다 승인할 수 있는지 (공정 조정 = 품목을 등록한 영업만)
+        "mine": {
+            r.id
+            for r in rows
+            if r.status == "pending" and changes.may_decide(db, r, auth.user_id, auth.permissions)
+        },
+        "owners": {r.id: changes.deciders(db, r) for r in rows if r.status == "pending"},
     }
+    ids |= {u for v in ctx["owners"].values() for u in v}
+    ctx["users"] = dict(
+        db.execute(select(AppUser.id, AppUser.name).where(AppUser.id.in_(ids))).all()
+    )
     return render(templates, request, "production/changes.html", ctx)
 
 
@@ -76,6 +88,10 @@ def _get(db: DB, side: str, req_id: int, auth: AuthInfo) -> Any:
     if changes.side_of(cr) != side:
         raise NotFoundError("변경 요청을 찾을 수 없어요.")
     require_perm(auth, changes.approver_perm(cr))
+    if not changes.may_decide(db, cr, auth.user_id, auth.permissions):
+        raise BusinessError(
+            "이 요청은 다른 담당자가 승인해요.", "공정 조정은 품목을 등록한 영업이 승인해요."
+        )
     return cr
 
 

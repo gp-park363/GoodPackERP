@@ -53,6 +53,23 @@ def side_of(cr: ChangeRequest) -> str:
 
 def approver_perm(cr: ChangeRequest) -> str:
     return SIDE_PERM[side_of(cr)]
+
+
+def deciders(db: Session, cr: ChangeRequest) -> list[int]:
+    """승인할 사람. 공정 조정은 영업 중 그 품목을 등록한 사람만 (12/18 "자신의 건만").
+    등록한 사람이 영업 권한이 없으면(퇴사·이동) 영업 누구나."""
+    ids = users_with_permission(db, approver_perm(cr), explicit=True)
+    if cr.kind == "routing_adjust":
+        item = db.get(Item, cr.item_id) if cr.item_id else None
+        if item is not None and item.created_by in ids:
+            return [item.created_by]
+    return ids
+
+
+def may_decide(db: Session, cr: ChangeRequest, user_id: int, perms: frozenset[str]) -> bool:
+    if "*" in perms:  # 시스템 관리자
+        return True
+    return user_id in deciders(db, cr)
 STATUS = {"pending": "승인 대기", "approved": "승인", "rejected": "반려", "withdrawn": "철회"}
 STATUS_CHIP = {
     "pending": "chip-orange",
@@ -187,7 +204,7 @@ def _create(db: Session, cr: ChangeRequest) -> ChangeRequest:
     db.flush()
     me = current_actor().user_id
     side = side_of(cr)
-    ids = [u for u in users_with_permission(db, SIDE_PERM[side], explicit=True) if u != me]
+    ids = [u for u in deciders(db, cr) if u != me]
     if ids:
         notify.notify(
             db,

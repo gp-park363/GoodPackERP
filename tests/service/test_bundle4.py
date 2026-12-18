@@ -144,6 +144,21 @@ def test_routing_screen_by_role(
 
     (cr,) = changes.pending(demo, side="sales")
     assert planner.post(f"/sales/changes/{cr.id}/approve").status_code == 403
+    # 자신의 건만 (12/18): 품목을 등록한 영업이 있으면 그 사람만 승인
+    other = create_user(demo, "rt-other", "다른 영업", "test-password-1", roles=("sales",))
+    owner = create_user(demo, "rt-owner", "등록 영업", "test-password-1", roles=("sales",))
+    assert changes.deciders(demo, cr) == sorted(
+        u for u in changes.users_with_permission(demo, "masterdata.routing.edit", explicit=True)
+    )  # 등록자(데모)가 영업이 아니면 영업 누구나
+    box.created_by = owner.id
+    demo.flush()
+    assert changes.deciders(demo, cr) == [owner.id]
+    assert not changes.may_decide(demo, cr, other.id, frozenset({"masterdata.routing.edit"}))
+    r = seller.post(f"/sales/changes/{cr.id}/approve")
+    assert r.status_code >= 400 and "다른 담당자" in r.text
+    assert "승인: 등록 영업" in seller.get("/sales/changes").text
+    box.created_by = None
+    demo.flush()
     r = seller.post(f"/sales/changes/{cr.id}/approve", follow_redirects=False)
     demo.refresh(ln)
     assert r.status_code == 303 and ln.seq == old + 1 and cr.status == "approved"
