@@ -774,6 +774,7 @@ def confirm_print(
         summary=f"{item.code} 인쇄 사양 확정"
         + (f" (요청값과 다름: {', '.join(changed)} · {reason})" if changed else ""),
     )
+    _spec_confirmed(db, item)
     return item
 
 
@@ -819,7 +820,18 @@ def confirm_blank(
         f"{_mm_text(item.blank_length)}×{_mm_text(item.blank_width)}"
         + (f" (변경: {reason})" if changed else ""),
     )
+    _spec_confirmed(db, item)
     return item
+
+
+# 인쇄 사양·칼사이즈 확정 뒤 (12/18): 생산 확정 조건이 채워졌을 수 있다 → 영업 쪽 알림
+SPEC_CONFIRMED_HOOKS: list[Callable[[Session, Item], None]] = []
+
+
+def _spec_confirmed(db: Session, item: Item) -> None:
+    db.flush()
+    for hook in SPEC_CONFIRMED_HOOKS:
+        hook(db, item)
 
 
 # ================================================================ 사양 차수 (설계 v1.4 3.2)

@@ -15,6 +15,7 @@ from app.domain.sales import release
 from app.domain.sales import service as svc
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import Design, Quote, SalesOrder
+from tests.service.test_release import ready_specs
 
 pytestmark = pytest.mark.db
 
@@ -24,6 +25,7 @@ def demo(db: Session) -> Session:
     assert seed_demo(db)
     assert seed_sales_demo(db)
     assert seed_sales_demo(db) == []  # 두 번 넣지 않는다
+    ready_specs(db)  # 생산 확정 조건: 인쇄 사양·칼사이즈 확정 (12/18)
     return db
 
 

@@ -2236,13 +2236,28 @@ def _needs_design(ln: SalesOrderLine) -> bool:
     return is_printed(ln.item) and not (ln.demand_kind == "bom" and ln.supply == "buy")
 
 
+def design_done(ln: SalesOrderLine) -> bool:
+    """디자인 확정 단계 끝: 컨펌된 디자인 버전 + 디자인실 인쇄 사양 확정 (12/18)."""
+    return design_ready(ln) and ln.item.print_confirmed_at is not None
+
+
+def die_done(ln: SalesOrderLine) -> bool:
+    """목형 확정 단계 끝: 합판 구성 확정 + 목형실 칼사이즈 확정 (12/18)."""
+    return (
+        ln.layout is not None
+        and ln.layout.status == "confirmed"
+        and ln.item.blank_confirmed_at is not None
+    )
+
+
 def line_waiting(ln: SalesOrderLine) -> list[str]:
-    """납기 최종 확정을 막는 것: 'design'(디자인 미확정) / 'die'(목형 미확정) (변경 검토 3.1).
-    목형 미확정 = 합판 구성이 없거나 목형실(디자인부) 확정 전."""
+    """납기 최종 확정·생산 확정을 막는 것: 'design'(디자인 미확정) / 'die'(목형 미확정) (3.1).
+    디자인 미확정 = 인쇄 품목인데 컨펌된 디자인이 없거나 인쇄 사양 확정 전.
+    목형 미확정 = 합판 구성이 없거나 확정 전, 또는 칼사이즈 확정 전 (12/18)."""
     out: list[str] = []
-    if _needs_design(ln) and not design_ready(ln):
+    if _needs_design(ln) and not design_done(ln):
         out.append("design")
-    if _needs_die(ln) and (ln.layout is None or ln.layout.status != "confirmed"):
+    if _needs_die(ln) and not die_done(ln):
         out.append("die")
     return out
 
@@ -2287,12 +2302,8 @@ def order_steps(o: SalesOrder) -> list[OrderStep]:
     confirmed = o.status == "confirmed"
     made = [ln for ln in act if not bought_product(ln)]
     groups = [
-        (2, [ln for ln in act if _needs_design(ln)], lambda ln: design_ready(ln)),
-        (
-            3,
-            [ln for ln in act if _needs_die(ln)],
-            lambda ln: ln.layout is not None and ln.layout.status == "confirmed",
-        ),
+        (2, [ln for ln in act if _needs_design(ln)], design_done),
+        (3, [ln for ln in act if _needs_die(ln)], die_done),
         (
             4,
             [ln for ln in made if ln.parent_line_id is None],
@@ -2717,6 +2728,14 @@ def _layout_confirmed(db: Session, lay: Layout) -> None:
 
 if _layout_confirmed not in md.LAYOUT_CONFIRMED_HOOKS:
     md.LAYOUT_CONFIRMED_HOOKS.append(_layout_confirmed)
+
+
+def _spec_confirmed(db: Session, item: Item) -> None:
+    notify_due_ready(db, item_id=item.id)  # 인쇄 사양·칼사이즈 확정으로 준비됐으면 (12/18)
+
+
+if _spec_confirmed not in md.SPEC_CONFIRMED_HOOKS:
+    md.SPEC_CONFIRMED_HOOKS.append(_spec_confirmed)
 
 
 def layout_sales_users(db: Session, lay: Layout) -> list[int]:

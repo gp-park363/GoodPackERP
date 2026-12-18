@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.core import clock, numbering
 from app.core.auth.service import create_user
 from app.domain.masterdata import service as md
-from app.domain.masterdata.demo import seed_demo
+from app.domain.masterdata.demo import confirm_specs, seed_demo
 from app.domain.masterdata.models import (
     Customer,
     Equipment,
@@ -234,6 +234,8 @@ def order(
     o = sales.create_order(
         w.db, {"customer_id": w.cust.id, "due_date": clock.today() + timedelta(days=20)}
     )
+    # 시나리오 제품은 디자인부가 인쇄 사양·칼사이즈를 확정해 둔 제품 (생산 확정 조건, 12/18)
+    confirm_specs(w.db, [it for it, _, _ in lines])
     for it, qty, price in lines:
         values: dict[str, Any] = {"item_id": it.id, "qty": D(qty), "unit_price": D(price)}
         if layout_of and it.id in layout_of:

@@ -17,8 +17,9 @@ from app.core import clock, setting
 from app.core.auth.service import create_user
 from app.core.errors import BusinessError
 from app.core.notify import Notification
-from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import Equipment
+from app.domain.masterdata import service as md
+from app.domain.masterdata.demo import confirm_specs, seed_demo
+from app.domain.masterdata.models import Equipment, Item
 from app.domain.material import preorder
 from app.domain.production import planning
 from app.domain.production import service as prod
@@ -34,10 +35,21 @@ pytestmark = pytest.mark.db
 BOX, INSERT = "F001050002300", "I001050005100"
 
 
+def ready_specs(db: Session) -> None:
+    """데모 세트 박스를 생산 확정할 수 있게: 박스 인쇄 사양·칼사이즈, 속지 칼사이즈 확정 (12/18).
+    속지 인쇄 사양은 디자인 확정(_confirm_insert) 때."""
+    box = db.scalar(select(Item).where(Item.code == BOX))
+    insert = db.scalar(select(Item).where(Item.code == INSERT))
+    assert box and insert
+    confirm_specs(db, [box])
+    md.confirm_blank(db, insert)
+
+
 @pytest.fixture
 def demo(db: Session) -> Session:
     assert seed_demo(db)
     assert seed_sales_demo(db)
+    ready_specs(db)
     return db
 
 
@@ -58,7 +70,10 @@ def _design(db: Session, code: str) -> Design:
 
 
 def _confirm_insert(db: Session) -> None:
-    sales.reply_proof(db, _design(db, f"{INSERT}-D01-00"), "confirmed", replied_by="김담당")
+    """속지 시안 컨펌 → 디자인실 디자인 확정 (인쇄 사양 확정, 12/18)."""
+    d = _design(db, f"{INSERT}-D01-00")
+    sales.reply_proof(db, d, "confirmed", replied_by="김담당")
+    sales.fix_design(db, d)
 
 
 def _jobs(db: Session, o: SalesOrder) -> list[Job]:
@@ -232,6 +247,7 @@ def test_design_due_alert_after_release_change(demo: Session) -> None:
 
 def test_web_release_flow(client: TestClient, db: Session) -> None:  # noqa: F811
     assert seed_sales_demo(db)
+    ready_specs(db)
     o = _order(db)
     assert "1차 확정</button>" in ok(client, f"/sales/orders/{o.id}")
     r = client.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
@@ -250,3 +266,29 @@ def test_web_release_flow(client: TestClient, db: Session) -> None:  # noqa: F81
     assert o.code in ok(client, "/sales/release")
     r = client.post("/sales/release/run", follow_redirects=False)
     assert r.status_code == 303
+
+
+def test_item_spec_confirms_gate_release(demo: Session) -> None:
+    """합판 구성이 확정돼도 품목 칼사이즈(목형실)·인쇄 사양(디자인실) 확정 전이면 생산 확정 안 함
+    (12/18: 무지 소스 단상자가 목형·디자인 확정 전인데 내려간 일)."""
+    o = _order(demo)
+    _confirm_insert(demo)
+    box = _line(o, BOX)
+    box.item.blank_confirmed_at = None
+    box.item.print_confirmed_at = None
+    demo.flush()
+    sales.confirm_order(demo, o)
+    assert box.due_confirmed_at is None  # 기다릴 것이 있어 납기도 확정 안 됨
+    assert sales.line_tags(o, box) == ["due", "design", "die"]
+    with pytest.raises(BusinessError):
+        sales.confirm_due(demo, o, box)
+    r = release.run(demo, order=o)
+    assert r.released == 0 and box.released_at is None
+    reasons = r.results[0]["reasons"]
+    assert f"{BOX} 디자인 미확정 (인쇄 사양 확정 전)" in reasons
+    assert f"{BOX} 목형 미확정 (칼사이즈 확정 전)" in reasons
+    # 목형실·디자인실이 확정하면 납기 확정 → 생산 확정
+    md.confirm_blank(demo, box.item)
+    md.confirm_print(demo, box.item, md.print_values(box.item))
+    sales.confirm_due(demo, o, box)
+    assert release.run(demo, order=o).released == 1 and box.released_at is not None

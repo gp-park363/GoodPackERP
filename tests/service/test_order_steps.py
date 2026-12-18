@@ -11,6 +11,7 @@ from app.domain.sales import service as svc
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import Design, SalesOrder
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+from tests.service.test_release import ready_specs
 
 pytestmark = pytest.mark.db
 
@@ -28,6 +29,7 @@ def _current(page: str) -> str:
 
 def test_order_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F811
     assert seed_sales_demo(db)
+    ready_specs(db)  # 박스 인쇄 사양·칼사이즈, 속지 칼사이즈 확정 (12/18)
     o = db.scalar(select(SalesOrder))
     assert o is not None and o.status == "draft"
     steps = svc.order_steps(o)
@@ -56,6 +58,9 @@ def test_order_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
         follow_redirects=False,
     )
     db.refresh(o)
+    # 고객 컨펌만으로는 디자인 확정 전: 디자인실 디자인 확정(인쇄 사양 확정)까지 (12/18)
+    assert not svc.order_steps(o)[1].complete
+    svc.fix_design(db, d)
     steps = svc.order_steps(o)
     assert steps[1].complete and steps[2].complete and svc.order_step_now(steps) == 4
     page = ok(client, f"/sales/orders/{o.id}")

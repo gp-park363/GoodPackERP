@@ -65,11 +65,21 @@ def units(o: SalesOrder) -> list[list[SalesOrderLine]]:
     return list(groups.values())
 
 
+def _wait_label(ln: SalesOrderLine, tag: str) -> str:
+    """대기 이유에 빠진 확정을 붙인다 (12/18): 인쇄 사양·칼사이즈 확정 전."""
+    label = WAIT_LABELS[tag]
+    if tag == "design" and svc.design_ready(ln) and ln.item.print_confirmed_at is None:
+        return f"{label} (인쇄 사양 확정 전)"
+    if tag == "die" and ln.item.blank_confirmed_at is None:
+        return f"{label} (칼사이즈 확정 전)"
+    return label
+
+
 def waiting_reasons(o: SalesOrder, unit: list[SalesOrderLine]) -> list[str]:
     out: list[str] = []
     for ln in unit:
         tags = svc.line_tags(o, ln)
-        out += [f"{ln.item.code} {WAIT_LABELS[t]}" for t in tags if t in WAIT_LABELS]
+        out += [f"{ln.item.code} {_wait_label(ln, t)}" for t in tags if t in WAIT_LABELS]
         if ln.on_hold:
             out.append(f"{ln.item.code} 보류: {ln.hold_reason}")
     return out
@@ -257,7 +267,11 @@ def order_results(
 
 def confirm_and_release(db: Session, o: SalesOrder) -> ReleaseRun:
     """1차 확정 → (기다릴 것이 없으면 납기까지 확정) → 이 수주 생산 확정을 한 번에.
-    재주문처럼 디자인·목형이 이미 확정된 수주, 데모·시험용. 다 내려가지 않으면 오류."""
+    재주문처럼 디자인·목형이 이미 확정된 수주, 데모·시험용 (화면·스케줄은 쓰지 않는다).
+    품목 인쇄 사양·칼사이즈는 기존 제품으로 보고 확정해 둔다. 다 내려가지 않으면 오류."""
+    from app.domain.masterdata.demo import confirm_specs
+
+    confirm_specs(db, [ln.item for ln in o.lines])
     if o.status == "draft":
         svc.confirm_order(db, o)
     r = run(db, order=o)

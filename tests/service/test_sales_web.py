@@ -59,6 +59,9 @@ def test_sales_screens_open(sales: TestClient, db: Session) -> None:
 
 def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
     """시나리오 9를 화면으로: 디자인 컨펌 전에도 1차 확정 → 속지 디자인 컨펌 → 납기 확정."""
+    from tests.service.test_release import ready_specs
+
+    ready_specs(db)  # 박스 인쇄 사양·칼사이즈, 속지 칼사이즈 확정 (12/18)
     o = _one(db, SalesOrder)
     r = sales.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
     assert r.status_code == 303 and o.status == "confirmed"
@@ -74,6 +77,11 @@ def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
     assert r.status_code == 303 and d.status == "confirmed"
 
     box = next(ln for ln in o.lines if ln.parent_line_id is None)
+    # 고객 컨펌만으로는 납기 확정 안 됨: 디자인실 디자인 확정(인쇄 사양 확정)까지 (12/18)
+    assert sales.post(f"/sales/orders/{o.id}/lines/{box.id}/due-confirm").status_code == 422
+    from app.domain.sales import service as svc
+
+    svc.fix_design(db, d)
     r = sales.post(f"/sales/orders/{o.id}/lines/{box.id}/due-confirm")
     assert r.status_code == 200 and box.due_confirmed_at is not None
 

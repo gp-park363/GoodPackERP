@@ -12,6 +12,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domain.masterdata import demo as md_demo
 from app.domain.masterdata.models import Layout, MaterialPrice, Partner
 from app.domain.material import service as material
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine
@@ -32,6 +33,8 @@ def seed_production_demo(db: Session) -> list[str]:
         return []
     log: list[str] = []
     log += _ensure_sheet_prices(db)
+    # 데모 제품은 기존 제품: 인쇄 사양·칼사이즈 확정 (생산 확정 조건, 12/18)
+    md_demo.confirm_specs(db, [ln.item for ln in order.lines])
     if order.status == "draft":
         if insert.status == "sent":
             sales.reply_proof(db, insert, "confirmed", replied_by="김담당")

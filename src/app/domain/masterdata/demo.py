@@ -7,6 +7,7 @@
 단가는 있는 것을 쓰고, 같은 코드에 다른 협력사가 있으면 데모 협력사는 새 코드로 만든다.
 """
 
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import Any
 
@@ -14,8 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import numbering
+from app.domain.masterdata import rules, tools
 from app.domain.masterdata import service as svc
-from app.domain.masterdata import tools
 from app.domain.masterdata.models import (
     Asset,
     Customer,
@@ -423,3 +424,21 @@ def seed_demo(db: Session) -> list[str]:
     )
     db.flush()
     return log
+
+
+def confirm_specs(db: Session, items: Iterable[Item]) -> int:
+    """데모·시험: 생산 확정할 제품은 이미 만들어 온 제품(재주문)이라 보고 인쇄 사양·칼사이즈를
+    디자인부가 확정해 둔다. 생산 확정은 두 확정이 끝나야 내려간다 (12/18)."""
+    n = 0
+    for it in {i.id: i for i in items}.values():
+        if it.category not in rules.SPEC_CATEGORIES:
+            continue
+        if rules.is_bought(it.category, {"procurement": it.procurement}):
+            continue
+        if it.print_confirmed_at is None:
+            svc.confirm_print(db, it, svc.print_values(it), reason="데모: 기존 제품")
+            n += 1
+        if it.blank_confirmed_at is None and all(getattr(it, f) for f in rules.BLANK_FIELDS):
+            svc.confirm_blank(db, it, None, reason="데모: 기존 제품")
+            n += 1
+    return n
