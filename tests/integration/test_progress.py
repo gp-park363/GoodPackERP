@@ -125,7 +125,7 @@ def test_board_screen_and_log(
     panel = ok(client, f"/progress/order-{o.id}")
     assert "인쇄기 점검으로 반나절 밀림" in panel  # Job 기록이 수주 줄에 모인다
     assert job.code in panel
-    assert f"수주 {ln.qty:,.0f}{ln.item.base_unit}" in panel
+    assert f'<span class="pg-qty">{ln.qty:,.0f}{ln.item.base_unit}</span>' in panel
 
     sales_user = make_user(roles=("sales",))
     r = client.post(
@@ -271,4 +271,9 @@ def test_board_more_products_tooltip(client: TestClient, db: Session) -> None:  
     html = ok(client, "/progress")
     assert o.code in html
     assert 'class="pg-more"' in html and ">외 1</span>" in html
-    assert "여러 제품 0 1,000EA&#10;여러 제품 1 2,000EA&#10;여러 제품 2 3,000EA" in html
+    tip = "&#10;".join(f"{bx.name}({bx.code}) {1000 * (i + 1):,}EA" for i, bx in enumerate(boxes))
+    assert tip in html  # 제품명(코드) 수량
+    # 목록은 두 줄, 둘째 줄 끝에 「외 1」
+    second = f'{boxes[1].name}</span><span class="text-code text-sub">({boxes[1].code})</span>'
+    assert second in html
+    assert f">{boxes[2].name}</span>" not in html

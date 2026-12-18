@@ -32,7 +32,7 @@
   {% block results %}
   {% from "progress/_band.html" import band %}{# 필터를 바꾸면 이 부분만 다시 그린다 #}
     {% if groups %}
-    <table class="table pg-table">
+    <div class="pg-scroll"><table class="table pg-table">
       <thead>
         <tr>
           <th>건</th><th>제품</th>
@@ -46,18 +46,17 @@
         {% for r in g.rows %}
         <tr class="pg-row{{ ' is-off' if r.closed }}{{ ' is-done' if r.done }}">
           <td class="nowrap"><a class="text-code" href="{{ r.url }}" data-ui-panel>{{ r.code }}</a><br><span class="text-sub">{{ kind_label[r.kind] }}{% if r.owner %} · 영업 {{ r.owner.name }}{% endif %}</span></td>
-          <td>{% for it, q in r.lines[:2] %}{{ it.name }}{% if q is not none %} <span class="pg-qty">{{ q | num }}{{ it.base_unit }}</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if r.products | length > 2 %} <span class="pg-more" tabindex="0" title="{% for it, q in r.lines %}{{ it.name }}{% if q is not none %} {{ q | num }}{{ it.base_unit }}{% endif %}{{ '&#10;' | safe if not loop.last }}{% endfor %}">외 {{ r.products | length - 2 }}</span>{% endif %}
-            {% if r.products | length == 1 %}<br><span class="text-code text-sub">({{ r.products[0].code }})</span>{% endif %}</td>
+          <td>{% for it, q in r.lines[:2] %}<div class="pg-prod"><span class="pg-name" title="{{ it.name }}">{{ it.name }}</span><span class="text-code text-sub">({{ it.code }})</span>{% if q is not none %} <span class="pg-qty">{{ q | num }}{{ it.base_unit }}</span>{% endif %}{% if loop.last and r.products | length > 2 %} <span class="pg-more" tabindex="0" title="{% for it2, q2 in r.lines %}{{ it2.name }}({{ it2.code }}){% if q2 is not none %} {{ q2 | num }}{{ it2.base_unit }}{% endif %}{{ '&#10;' | safe if not loop.last }}{% endfor %}">외 {{ r.products | length - 2 }}</span>{% endif %}</div>{% endfor %}</td>
           <td><a class="pg-link" href="{{ r.url }}" data-ui-panel>{{ band(r, state_label) }}</a></td>
           <td class="nowrap">{% if r.due %}{{ r.due.strftime("%m/%d") }}{% set d = r.d_day %}{% if not r.done %}<br><span class="{{ 'text-danger' if d < 0 else ('text-warn' if d <= 3 else 'text-sub') }}">{{ "D-" ~ d if d > 0 else ("D-day" if d == 0 else "D+" ~ (-d)) }}</span>{% endif %}{% else %}<span class="text-sub">—</span>{% endif %}</td>
-          <td class="nowrap">{% if r.closed %}<span class="chip chip-grey">{{ "취소" if r.kind == "order" else ("실주" if r.kind == "quote" else "중지") }}</span>
+          <td class="pg-turn">{% if r.closed %}<span class="chip chip-grey">{{ "취소" if r.kind == "order" else ("실주" if r.kind == "quote" else "중지") }}</span>
             {% elif r.done %}<span class="chip chip-green">완료</span>{% if r.finished_on %}<br><span class="text-sub">{{ r.finished_on.strftime("%m/%d") }} 출하{{ " · 마감" if r.locked }}</span>{% endif %}
             {% else %}{% for k in r.now_depts %}<span class="chip {{ 'chip-red' if r.blocked else 'chip-blue' }}">{{ depts[k].label }}</span> {% endfor %}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
       {% endfor %}
-    </table>
+    </table></div>
     {% else %}
     <div class="empty-state"><p class="empty-title">{{ "조건에 맞는 진행 건이 없어요" if f.q or f.customer_id or f.owner_id or f.dept or f.blocked else "진행 중인 건이 없어요" }}</p></div>
     {% endif %}
