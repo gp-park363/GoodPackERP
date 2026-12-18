@@ -6,6 +6,7 @@ Job은 수주 확정 시 생긴다. 여기서는 준비 작업(목형·판 제�
 """
 
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
 
@@ -22,12 +23,12 @@ from app.domain.material import rules as mat_rules
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrderLine
 from app.domain.mes import permissions as mes_perm
-from app.domain.production import changes, lots, planning, rules
+from app.domain.production import changes, lots, planning, rules, supplement
 from app.domain.production import permissions as perm
 from app.domain.production import service as prod
 from app.domain.production.models import JOB_ENDED, Job, PrepTask, WorkOrder, WorkPlan
 from app.domain.sales import rules as sales_rules
-from app.domain.sales.models import DeliveryCall, SalesOrder
+from app.domain.sales.models import DeliveryCall, SalesOrder, SalesOrderLine
 from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -139,6 +140,7 @@ def job_detail(
             "os_partners": _os_partners(db),
             # 분할 납품 (12/18)
             **_split_ctx(db, job, auth),
+            **_supplement_ctx(db, job, auth),
             "unmet": {w.id: planning.start_conditions(db, w) for w in job.work_orders},
             "plans": {
                 p.work_order_id: p
@@ -185,6 +187,49 @@ def _split_ctx(db: Session, job: Job, auth: AuthInfo) -> dict[str, Any]:
         "suggest": {c.id: lots.sheets_for(job, c.order_line_id, c.qty) for c in calls},
         "can_split": auth.can(perm.PLAN_EDIT) and job.status not in (*JOB_ENDED, "hold"),
     }
+
+
+def _supplement_ctx(db: Session, job: Job, auth: AuthInfo) -> dict[str, Any]:
+    """부족분 추가 생산 (12/18): 원 Job에서 라인별 부족 수량·보충 Job."""
+    src = supplement.root_of(db, job)
+    root = src.id == job.id
+    lines = [
+        supplement.line_supply(db, ji.order_line)
+        for ji in job.items
+        if ji.demand_kind == "order" and ji.order_line.status not in ("shipped", "cancelled")
+    ] if root else []  # fmt: skip
+    return {
+        "sup_src": db.get(Job, job.supplement_of_id) if job.supplement_of_id else None,
+        "sup_jobs": supplement.supplements_of(db, job) if root else [],
+        "sup_lines": lines,
+        "can_supplement": root
+        and auth.can(perm.PLAN_EDIT)
+        and job.status not in ("review", "cancelled")
+        and job.order.status == "confirmed"
+        and bool(lines),
+    }
+
+
+@router.post("/{job_id}/supplement")
+def add_supplement(
+    job_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """부족분 추가 생산 (12/18): 생산관리가 보충 Job을 바로 만든다 (영업·생산리더 알림)."""
+    require_perm(auth, perm.PLAN_EDIT)
+    job = _job(db, job_id)
+    line = db.get(SalesOrderLine, int(data.get("line_id") or 0))
+    if line is None:
+        raise BusinessError("수주 라인을 골라 주세요.")
+    try:
+        qty = Decimal(str(data.get("qty") or "").replace(",", ""))
+    except InvalidOperation:
+        raise BusinessError("수량을 숫자로 넣어 주세요.") from None
+    due = date.fromisoformat(str(data["due_date"])) if data.get("due_date") else None
+    sup = supplement.create_supplement(db, job, line, qty, str(data.get("reason") or ""), due)
+    return flash_redirect(f"/production/jobs/{sup.id}", "supplement_created")
 
 
 @router.post("/{job_id}/split/start")

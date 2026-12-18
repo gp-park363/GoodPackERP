@@ -11,6 +11,9 @@
 {% block content %}
 {% from "purchase/_macros.html" import line_status, job_status %}
 {% from "production/_plan_macros.html" import plan_text %}
+{% if sup_src %}
+<div class="notice">부족분 추가 생산(보충) Job이에요. 원 Job <a href="/production/jobs/{{ sup_src.id }}">{{ sup_src.code }}</a>과 같은 합판으로 다시 만들어요. {{ job.note or "" }}</div>
+{% endif %}
 {% if parent %}
 <div class="notice">분할 납품 후공정 Lot이에요. 모 Job <a href="/production/jobs/{{ parent.id }}">{{ parent.code }}</a>에서 인쇄한 시트로 인쇄 뒤 공정을 진행해요. 모 Job 인쇄가 끝나야 첫 공정을 시작해요.</div>
 {% endif %}
@@ -70,6 +73,38 @@
       <button class="btn btn-primary btn-s" type="submit">Lot 만들기</button>
     </form>
   </details>
+  {% endif %}
+</section>
+{% endif %}
+{% if sup_lines or sup_jobs %}
+<section class="card" id="supplement">
+  <h2 class="card-title">부족분 추가 생산 <span class="text-sub">불량으로 수주 수량이 모자라면 같은 합판으로 보충 Job을 만들어요</span></h2>
+  {% if sup_lines %}
+  <table class="table table-compact mt-8">
+    <thead><tr><th>품목</th><th class="num">수주</th><th class="num">완성</th><th class="num">진행 중 예상</th><th class="num">부족</th><th></th></tr></thead>
+    <tbody>{% for s in sup_lines %}<tr>
+      <td>{{ s.line.item.name }}<br><span class="text-sub">({{ s.line.item.code }})</span></td>
+      <td class="num">{{ s.line.qty | int | num }}</td><td class="num">{{ s.made | int | num }}</td><td class="num">{{ s.coming | int | num }}</td>
+      <td class="num">{% if s.shortage %}<strong class="text-red">{{ s.shortage | int | num }}</strong>{% else %}0{% endif %}</td>
+      <td>{% if can_supplement %}
+        <details class="inline-edit"><summary>추가 생산</summary>
+          <form class="row gap-8 mt-8" method="post" action="/production/jobs/{{ job.id }}/supplement" hx-confirm="{{ s.line.item.name }} 부족분 보충 Job을 만들어요. 소부·인쇄부터 다시 하고 수주 담당 영업과 생산리더에게 알려요. 진행할까요?">
+            <input type="hidden" name="line_id" value="{{ s.line.id }}">
+            <input class="input input-s" name="qty" value="{{ (s.shortage | int) or '' }}" inputmode="numeric" required aria-label="추가 수량" placeholder="수량">
+            <input class="input input-s" type="date" name="due_date" value="{{ s.line.due_date or '' }}" aria-label="납기">
+            <input class="input" name="reason" required placeholder="사유 (예: 인쇄 불량 300개)" aria-label="사유">
+            <button class="btn btn-primary btn-s" type="submit">보충 Job 만들기</button>
+          </form>
+        </details>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  <p class="text-sub mt-8">진행 중 예상 = Split 뒤 포장 전 수량 + Split 전 Job 예상 양품. 보충분 재고 단가는 원 Job 개당 원가로, 그것을 넘는 보충 원가는 원가 확정 때 불량 손실로 잡혀요.</p>
+  {% endif %}
+  {% if sup_jobs %}
+  <table class="table table-compact mt-8">
+    <thead><tr><th>보충 Job</th><th class="num">투입 시트</th><th>사유</th><th>납기</th><th>상태</th></tr></thead>
+    <tbody>{% for sj in sup_jobs %}<tr><td class="text-code"><a href="/production/jobs/{{ sj.id }}">{{ sj.code }}</a></td><td class="num">{{ sj.input_sheets | num }}</td><td>{{ (sj.note or "").replace("부족분 추가 생산: ", "") }}</td><td class="nowrap">{{ sj.due_date or "" }}</td><td>{{ job_status(sj.status, rules) }}</td></tr>{% endfor %}</tbody>
+  </table>
   {% endif %}
 </section>
 {% endif %}

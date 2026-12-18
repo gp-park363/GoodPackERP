@@ -162,7 +162,7 @@
         <td class="nowrap">{{ ln.due_date or "" }}</td>
         <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
         <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") or ln.item.coating or ln.item.finishes %}{{ no_design(ln) }}{% endif %}</td>
-        <td>{{ line_status(ln.status, rules) }}</td>
+        <td>{{ line_status(ln.status, rules) }}{% if ln.short_closed_at %}<br><span class="chip chip-orange" title="{{ ln.short_close_reason or '' }}">부족 마감 {{ shipped_all.get(ln.id, 0) | int | num }}/{{ ln.qty | int | num }}</span>{% endif %}</td>
         <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>
           {% set bs = buy[ln.id] %}{% if bs.lines %}<br><span class="text-sub">발주 {{ bs.ordered | num }} · 입고 {{ bs.received | num }}{{ ln.item.base_unit }}</span>
           {% for po, pl in bs.lines %} <a class="text-code" href="/purchase/orders/{{ po.id }}">{{ po.code }}</a>{% endfor %}{% endif %}
@@ -206,6 +206,15 @@
                 {% endif %}
               </div>
             </form>
+          </details>
+          {% endif %}
+          {% if can_edit and o.status == "confirmed" and ln.status not in ("shipped", "cancelled") and shipped_all.get(ln.id, 0) > 0 %}
+          <details class="inline-edit"><summary>부족 마감</summary>
+            <form class="row gap-8 mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/short-close" hx-target="#tab" hx-confirm="출하한 {{ shipped_all[ln.id] | int | num }}개로 이 라인을 끝내요 ({{ (ln.qty - shipped_all[ln.id]) | int | num }}개 덜 출하). 진행할까요?">
+              <input class="input" name="reason" required placeholder="사유 (예: 고객 {{ shipped_all[ln.id] | int | num }}개로 마감 합의)" aria-label="부족 마감 사유">
+              <button class="btn btn-secondary btn-s" type="submit">마감</button>
+            </form>
+            <p class="text-sub">출하 {{ shipped_all[ln.id] | int | num }} / 수주 {{ ln.qty | int | num }}. 진행 중인 Job(보충 Job 포함)이 있으면 마감할 수 없어요.</p>
           </details>
           {% endif %}
           {% if ln.demand_kind == "order" and ln.status != "cancelled" and (can_review_request or reviews[ln.id]) %}

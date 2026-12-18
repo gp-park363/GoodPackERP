@@ -65,7 +65,7 @@ class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
             "order_id",
             "layout_id",
             unique=True,
-            postgresql_where=text("parent_job_id IS NULL"),
+            postgresql_where=text("parent_job_id IS NULL AND supplement_of_id IS NULL"),
         ),
     )
 
@@ -89,6 +89,8 @@ class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     # 분할 납품 후공정 Lot (12/18): 인쇄까지 한 모 Job의 하위 Job. 인쇄 뒤 공정만 이 수량으로
     parent_job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)
     lot_no: Mapped[int | None] = mapped_column(Integer)
+    # 부족분 추가 생산 (12/18): 불량으로 모자란 수량을 같은 합판으로 다시 만드는 보충 Job
+    supplement_of_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)
 
     order: Mapped[SalesOrder] = relationship(lazy="joined")
     layout: Mapped[Layout] = relationship(lazy="joined")

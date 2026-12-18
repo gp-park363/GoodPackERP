@@ -803,11 +803,32 @@ def fix_costs(db: Session, month: str) -> int:
             )
             lot = db.scalar(select(StockLot).where(StockLot.lot_no == ic.piece.code))
             if lot is not None:
-                lot.unit_cost = ic.unit_cost if ic.piece.status == "done" else ic.split_unit
+                unit = ic.unit_cost if ic.piece.status == "done" else ic.split_unit
+                if job.supplement_of_id is not None:  # 보충분 = 원 Job 개당 원가, 넘는 것은 손실
+                    base = orig_unit(db, job, ic.ji.item_id, done=ic.piece.status == "done")
+                    if base is not None:
+                        unit = min(base, unit)
+                lot.unit_cost = unit
                 _recost_picks(db, lot)
             n += 1
     db.flush()
     return n
+
+
+def orig_unit(db: Session, sup: Job, item_id: int, *, done: bool = True) -> Decimal | None:
+    """보충 Job 품목의 원 Job 개당 원가 (분할 납품이면 Lot들 평균). 완성 양품이 없으면 None."""
+    from app.domain.production import supplement
+
+    src = supplement.root_of(db, sup)
+    cost = job_cost(db, src)
+    ics = [i for c in [cost, *cost.lots] for i in c.items if i.ji.item_id == item_id]
+    if done:
+        qty = sum((i.final_qty for i in ics), ZERO)
+        total = sum((i.total for i in ics if i.final_qty), ZERO)
+    else:  # 같은 판 구성품(속지): Split 배부 단가
+        qty = sum((i.split_qty for i in ics), ZERO)
+        total = sum((i.allocated for i in ics if i.split_qty), ZERO)
+    return (total / qty).quantize(UNIT_PRICE_PLACES) if qty else None
 
 
 def _recost_picks(db: Session, lot: StockLot) -> None:
@@ -828,6 +849,7 @@ LOSS_KIND = {
     "die": "목형비 (수주 무산)",
     "preorder": "선발주 남는 수량",
     "job": "취소된 Job (판비·가공비)",
+    "supplement": "불량 보충 생산 (원 Job 원가를 넘는 부분)",
 }
 # 목형비 처리 중 손실이 되는 것 (12.4). 고객 청구는 청구하면 매출, 자산 보유는 다음 수주에서 상각
 DIE_LOSS_OPTIONS = ("company", "dispose")
@@ -879,6 +901,7 @@ def losses(db: Session, month: str | None) -> list[LossRow]:
             )
         )
     rows += cancelled_job_losses(db, month)
+    rows += supplement_losses(db, month)
     return sorted(rows, key=lambda r: (r.on, r.ref))
 
 
@@ -911,6 +934,46 @@ def cancelled_job_losses(db: Session, month: str | None) -> list[LossRow]:
                 label=f"판비 {plate:,.0f}원 포함",
                 amount=won(amount),
                 note=job.hold_reason,
+            )
+        )
+    return out
+
+
+def supplement_losses(db: Session, month: str | None) -> list[LossRow]:
+    """부족분 보충 Job (12/18): 원가 확정한 달에, 보충 원가 − 원 Job 개당 원가 × 수량.
+
+    보충분 재고는 원 Job 개당 원가로 잡혀 매출 원가로 가고, 넘는 부분만 여기서 손실."""
+    stmt = select(CostSnapshot, Job).join(Job, CostSnapshot.job_id == Job.id).where(
+        Job.supplement_of_id.is_not(None)
+    )
+    if month:
+        stmt = stmt.where(CostSnapshot.month == month)
+    by_job: dict[int, tuple[Job, Decimal, list[CostSnapshot]]] = {}
+    for snap, job in db.execute(stmt).all():
+        lot_no = db.scalar(
+            select(PieceLot.code).where(
+                PieceLot.job_id == job.id, PieceLot.item_id == snap.item_id
+            )
+        )
+        unit = db.scalar(select(StockLot.unit_cost).where(StockLot.lot_no == lot_no))
+        extra = snap.total - (unit if unit is not None else snap.unit_cost) * snap.qty
+        j, amt, snaps = by_job.get(job.id, (job, ZERO, []))
+        by_job[job.id] = (j, amt + extra, [*snaps, snap])
+    out = []
+    for job, amount, snaps in by_job.values():
+        if won(amount) <= 0:
+            continue
+        src = db.get(Job, job.supplement_of_id) if job.supplement_of_id else None
+        y, m = snaps[0].month.split("-")
+        out.append(
+            LossRow(
+                kind="supplement",
+                on=date(int(y), int(m), 1),
+                ref=job.code,
+                customer=job.order.customer.name,
+                label=f"원 Job {src.code if src else '-'} 부족분 보충",
+                amount=won(amount),
+                note=job.note,
             )
         )
     return out

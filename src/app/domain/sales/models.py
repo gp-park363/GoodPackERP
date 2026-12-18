@@ -405,6 +405,9 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     # 분할 납품 (12/18): 영업은 체크하고 최종 납기 하나만. 생산 확정 때 작업지시를 바로 만들지 않고
     # 생산관리가 확인해 인쇄는 한 번, 후공정은 납품 요청(DeliveryCall)에 맞춰 Lot별로 진행한다
     split_delivery: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # 부족 마감 (12/18): 고객이 덜 받기로 해 출하한 수량으로 라인을 끝냄
+    short_closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    short_close_reason: Mapped[str | None] = mapped_column(Text)
 
     item: Mapped[Item] = relationship(lazy="joined")
     layout: Mapped[Layout | None] = relationship(lazy="joined")

@@ -382,6 +382,12 @@ def _detail(
         ctx["split_lines"] = split
         ctx["calls"] = {ln.id: svc.delivery_calls(db, ln.id) for ln in split}
         ctx["shipped"] = {ln.id: shipping.shipped_qty(db, ln.id) for ln in split}
+        # 부족 마감 (12/18): 일부 출하한 라인
+        ctx["shipped_all"] = {
+            ln.id: shipping.shipped_qty(db, ln.id)
+            for ln in ctx["roots"]
+            if ln.released_at and ln.demand_kind == "order"
+        }
         lot_ids = {c.job_id for cs in ctx["calls"].values() for c in cs if c.job_id}
         ctx["lot_codes"] = (
             dict(db.execute(select(Job.id, Job.code).where(Job.id.in_(lot_ids))).all())
@@ -770,6 +776,23 @@ def add_delivery_call(
     due = date.fromisoformat(str(data["due_date"])) if data.get("due_date") else None
     svc.request_delivery(db, o, line, qty, due, data.get("note"))
     return _detail(request, db, o, auth, toast="납품 요청을 생산관리에 보냈어요")
+
+
+@router.post("/{order_id}/lines/{line_id}/short-close")
+def short_close(
+    request: Request,
+    order_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """부족 마감 (12/18): 고객이 덜 받기로 해 출하한 수량으로 라인을 끝낸다."""
+    require_perm(auth, perm.ORDER_EDIT)
+    o = _order(db, order_id)
+    line = _line(o, line_id)
+    short = svc.short_close_line(db, o, line, str(data.get("reason") or ""))
+    return _detail(request, db, o, auth, toast=f"부족 마감했어요 ({short:,.0f}개 덜 출하)")
 
 
 @router.post("/{order_id}/delivery-calls/{call_id}/cancel")

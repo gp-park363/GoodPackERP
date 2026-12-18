@@ -36,6 +36,9 @@ PRE_PROCESSES = (planning.PLATE, planning.PRINT)
 
 
 def is_split_delivery(job: Job) -> bool:
+    """분할 납품 Job. 부족분 보충 Job은 라인이 분할 납품이어도 일반 Job으로 (12/18)."""
+    if job.supplement_of_id is not None:
+        return False
     return any(ji.order_line.split_delivery for ji in job.items)
 
 

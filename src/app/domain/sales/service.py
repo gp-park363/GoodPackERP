@@ -2880,3 +2880,57 @@ def cancel_delivery_call(db: Session, call: DeliveryCall) -> None:
         )
     call.status = "cancelled"
     db.flush()
+
+
+# ================================================================ 부족 마감 (12/18)
+
+
+def short_close_line(db: Session, o: SalesOrder, line: SalesOrderLine, reason: str) -> Decimal:
+    """[부족 마감]: 고객이 덜 받기로 해 출하한 수량으로 라인을 '출하 완료'로 끝낸다.
+    진행 중인 Job(보충 Job 포함)이 있으면 막는다. 모자란 수량을 돌려준다."""
+    from app.domain.mes.models import PieceLot
+    from app.domain.production.models import JOB_ENDED, Job, JobItem
+    from app.domain.shipping import service as shipping
+
+    reason = (reason or "").strip()
+    if not reason:
+        raise BusinessError("사유를 적어 주세요 (예: 고객 9,700개로 마감 합의).")
+    if line.demand_kind != "order" or line.status in ("shipped", "cancelled"):
+        raise BusinessError("출하가 남은 수주 라인만 부족 마감해요.")
+    shipped = shipping.shipped_qty(db, line.id)
+    if shipped <= 0:
+        raise BusinessError("출하한 수량이 없어요. 수주 라인 취소를 이용해 주세요.")
+    if shipping.shipped_qty(db, line.id, with_draft=True) > shipped:
+        raise BusinessError("확정 전 출하 지시가 있어요. 먼저 확정하거나 취소해 주세요.")
+    busy = [
+        j.code
+        for j in db.scalars(
+            select(Job)
+            .join(JobItem, JobItem.job_id == Job.id)
+            .where(JobItem.order_line_id == line.id, Job.status.notin_(JOB_ENDED))
+        ).unique()
+    ]
+    busy += [  # Split 뒤 아직 포장 전인 개체 Lot
+        p.code
+        for p in db.scalars(
+            select(PieceLot).where(PieceLot.order_line_id == line.id, PieceLot.status == "wip")
+        )
+    ]
+    if busy:
+        raise BusinessError(
+            f"진행 중인 Job이 있어요: {', '.join(busy[:3])}",
+            "생산을 끝내거나 멈춘 뒤 마감해 주세요.",
+        )
+    short = line.qty - shipped
+    line.status = "shipped"
+    line.short_closed_at = clock.now()
+    line.short_close_reason = reason
+    audit.record(
+        db, "short_close", "sales_order_line", line.id,
+        summary=f"{o.code} {line.item.name} 부족 마감: {shipped:,.0f}/{line.qty:,.0f} ({reason})",
+    )  # fmt: skip
+    for child in o.lines:  # 같은 라인의 구성품 라인도 함께
+        if child.parent_line_id == line.id and child.status not in ("shipped", "cancelled"):
+            child.status = "shipped"
+    db.flush()
+    return short

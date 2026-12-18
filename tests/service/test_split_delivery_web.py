@@ -106,3 +106,28 @@ def test_split_close_screen(client: TestClient, db: Session) -> None:  # noqa: F
     r = client.post(f"/production/jobs/{job.id}/split/close", follow_redirects=False)
     assert r.status_code == 303 and job.status == "closed"
     assert "모 Job은 종료됐어요" in ok(client, f"/production/jobs/{job.id}")
+
+
+def test_supplement_screen(client: TestClient, db: Session) -> None:  # noqa: F811
+    """부족분 추가 생산: 원 Job 화면에서 보충 Job을 만들고, 보충 Job 화면에 원 Job 안내."""
+    assert seed_sales_demo(db)
+    ready_specs(db)
+    o = _order(db)
+    box = _line(o, BOX)
+    _confirm_insert(db)
+    release.confirm_and_release(db, o)
+    job = db.scalar(select(Job).where(Job.order_id == o.id))
+    assert job is not None
+    page = ok(client, f"/production/jobs/{job.id}")
+    assert "부족분 추가 생산" in page and "/supplement" in page
+    r = client.post(
+        f"/production/jobs/{job.id}/supplement",
+        data={"line_id": str(box.id), "qty": "300", "reason": "인쇄 불량"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    sup = db.scalar(select(Job).where(Job.supplement_of_id == job.id))
+    assert sup is not None and sup.code == f"{job.code}-R1"
+    assert "보충) Job이에요" in ok(client, f"/production/jobs/{sup.id}")
+    assert sup.code in ok(client, f"/production/jobs/{job.id}")
+    assert "부족 마감" not in ok(client, f"/sales/orders/{o.id}?tab=lines")  # 출하 전
