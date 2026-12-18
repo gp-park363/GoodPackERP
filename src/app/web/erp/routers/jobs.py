@@ -181,8 +181,12 @@ def _split_ctx(db: Session, job: Job, auth: AuthInfo) -> dict[str, Any]:
         "lots": lots.lots_of(db, job) if split else [],
         "assigned": lots.assigned_sheets(db, job) if split else 0,
         "sheets": lots.sheet_status(db, job) if split else None,
-        "lot_sheets": {lot.id: (lots.lot_sheets(db, lot), lots.lot_input(db, lot) is not None)
-                       for lot in lots.lots_of(db, job)} if split else {},
+        "lot_sheets": {
+            lot.id: (lots.lot_sheets(db, lot), lots.lot_input(db, lot) is not None)
+            for lot in lots.lots_of(db, job)
+        }
+        if split
+        else {},
         "calls": calls,
         "suggest": {c.id: lots.sheets_for(job, c.order_line_id, c.qty) for c in calls},
         "can_split": auth.can(perm.PLAN_EDIT) and job.status not in (*JOB_ENDED, "hold"),

@@ -17,6 +17,4 @@ SETTLE_KIND = {"sheet": SETTLE_SHEET, "sub": SETTLE_SUB, "outsource": SETTLE_OUT
 CLOSE = define("costing.close", "월 마감 단계 진행·잠금·잠금 해제", G)
 
 # 협력사 포털 (12/18): 회신·실적·출고 역할과 정산 역할로 나눈다
-PORTAL_SETTLEMENT = define(
-    "portal.settlement", "포털: 정산서 조회 (확정된 매입·외주 정산)", "포털"
-)
+PORTAL_SETTLEMENT = define("portal.settlement", "포털: 정산서 조회 (확정된 매입·외주 정산)", "포털")

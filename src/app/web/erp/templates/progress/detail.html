@@ -10,6 +10,11 @@
 <section class="card">
   <h2 class="card-title">진행</h2>
   {{ band(row, state_label, compact=true) }}
+  <ul class="pg-products mt-8">
+  {% for it, q in row.lines %}
+    <li>{{ it.name }} <span class="text-code text-sub">({{ it.code }})</span>{% if q is not none %} <span class="pg-qty">수주 {{ q | num }}{{ it.base_unit }}</span>{% endif %}</li>
+  {% endfor %}
+  </ul>
   <table class="table mt-16 pg-steps">
     <tbody>
     {% for c in row.cells %}

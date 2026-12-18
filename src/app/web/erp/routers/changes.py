@@ -114,5 +114,3 @@ def reject(
         raise NotFoundError("페이지를 찾을 수 없어요.")
     changes.reject(db, _get(db, side, req_id, auth), note)
     return flash_redirect(BASE[side], "change_rejected")
-
-

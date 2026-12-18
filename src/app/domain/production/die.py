@@ -174,10 +174,7 @@ def needs_cost_decision(
         task.task_code == DIE
         and task.ordered_at is not None
         and task.cost_option is None
-        and (
-            job_cancelled
-            or (task.job_id is None and req is not None and req.status == "stopped")
-        )
+        and (job_cancelled or (task.job_id is None and req is not None and req.status == "stopped"))
     )
 
 

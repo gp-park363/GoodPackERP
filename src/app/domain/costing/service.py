@@ -961,17 +961,17 @@ def supplement_losses(db: Session, month: str | None) -> list[LossRow]:
     """부족분 보충 Job (12/18): 원가 확정한 달에, 보충 원가 − 원 Job 개당 원가 × 수량.
 
     보충분 재고는 원 Job 개당 원가로 잡혀 매출 원가로 가고, 넘는 부분만 여기서 손실."""
-    stmt = select(CostSnapshot, Job).join(Job, CostSnapshot.job_id == Job.id).where(
-        Job.supplement_of_id.is_not(None)
+    stmt = (
+        select(CostSnapshot, Job)
+        .join(Job, CostSnapshot.job_id == Job.id)
+        .where(Job.supplement_of_id.is_not(None))
     )
     if month:
         stmt = stmt.where(CostSnapshot.month == month)
     by_job: dict[int, tuple[Job, Decimal, list[CostSnapshot]]] = {}
     for snap, job in db.execute(stmt).all():
         lot_no = db.scalar(
-            select(PieceLot.code).where(
-                PieceLot.job_id == job.id, PieceLot.item_id == snap.item_id
-            )
+            select(PieceLot.code).where(PieceLot.job_id == job.id, PieceLot.item_id == snap.item_id)
         )
         unit = db.scalar(select(StockLot.unit_cost).where(StockLot.lot_no == lot_no))
         extra = snap.total - (unit if unit is not None else snap.unit_cost) * snap.qty

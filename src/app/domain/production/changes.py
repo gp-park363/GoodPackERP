@@ -50,8 +50,14 @@ SIDE_KINDS = {
     # 지난 요청 표시·처리를 위해 종류는 남긴다
     # 부족분 추가 생산(보충 Job)은 생산관리 요청 → 생산리더 승인 (12/18)
     "production": (
-        "qty", "due", "cancel_line", "routing_add", "routing_update", "routing_delete",
-        "supplement", "cancel_order",
+        "qty",
+        "due",
+        "cancel_line",
+        "routing_add",
+        "routing_update",
+        "routing_delete",
+        "supplement",
+        "cancel_order",
     ),
     "sales": ("routing_adjust", "wo_outsource"),
 }
@@ -86,6 +92,8 @@ def may_decide(db: Session, cr: ChangeRequest, user_id: int, perms: frozenset[st
     if "*" in perms:  # 시스템 관리자
         return True
     return user_id in deciders(db, cr)
+
+
 STATUS = {"pending": "승인 대기", "approved": "승인", "rejected": "반려", "withdrawn": "철회"}
 STATUS_CHIP = {
     "pending": "chip-orange",

@@ -156,6 +156,7 @@ class Row:
     closed: bool = False  # 실주·취소
     finished_on: date | None = None  # 출하 완료일 (마지막 출하)
     locked: bool = False  # 출하 완료 달이 마감 잠금됨
+    qtys: list[Decimal] = field(default_factory=list)  # 수주 수량 (products와 같은 순서, 수주 건만)
 
     @property
     def key(self) -> str:
@@ -172,6 +173,13 @@ class Row:
             "quote": "/sales/quotes/{}",
             "request": "/sales/requests/{}",
         }[self.kind].format(self.obj.id)
+
+    @property
+    def lines(self) -> list[tuple[Any, Decimal | None]]:
+        """(제품, 수주 수량) — 수량은 수주 건만 있다"""
+        return [
+            (it, self.qtys[i] if i < len(self.qtys) else None) for i, it in enumerate(self.products)
+        ]
 
     @property
     def done(self) -> bool:
@@ -490,6 +498,7 @@ def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
         customer=o.customer,
         code=o.code,
         products=[ln.item for ln in roots],
+        qtys=[ln.qty for ln in roots],
         due=due,
         owner=_user(db, o.created_by),
         cells=list(cells.values()),

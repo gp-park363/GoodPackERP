@@ -563,7 +563,7 @@ def _same(a: Any, b: Any) -> bool:
         return a.replace(" ", "") == b.replace(" ", "")
     try:
         return Decimal(str(a)) == Decimal(str(b))
-    except (InvalidOperation, ValueError):
+    except InvalidOperation, ValueError:
         return a == b
 
 
@@ -603,9 +603,7 @@ def request_change(db: Session, item: Item, group: str, text: str) -> None:
             entity_id=item.id,
             user_ids=ids,
         )
-    audit.record(
-        db, "change_request", "item", item.id, summary=f"{item.code} {dept}: {text}"[:500]
-    )
+    audit.record(db, "change_request", "item", item.id, summary=f"{item.code} {dept}: {text}"[:500])
 
 
 def change_requests(db: Session, item: Item, group: str, limit: int = 10) -> list[audit.AuditLog]:
@@ -745,9 +743,7 @@ def confirm_print(
     requested = print_values(item)
     group = rules.LOCK_GROUPS["print"][2]  # 인쇄 칸 + 코팅·후가공 (12/18)
     changed = {
-        f: v
-        for f, v in (values or {}).items()
-        if f in group and not _same(v, getattr(item, f))
+        f: v for f, v in (values or {}).items() if f in group and not _same(v, getattr(item, f))
     }
     reason = (reason or "").strip() or None
     if changed and not reason:
@@ -790,9 +786,7 @@ def confirm_blank(
     # 칼사이즈 + 박스 규격(장·폭·고)도 목형실이 고쳐서 확정한다 (담당 잠금, 12/18)
     box = {f: getattr(item, f) for f in ("length", "width", "height")}
     given = {f: mm(v) if v is not None else None for f, v in (values or {}).items()}
-    changed = {
-        f: v for f, v in given.items() if f in current | box and v != (current | box)[f]
-    }
+    changed = {f: v for f, v in given.items() if f in current | box and v != (current | box)[f]}
     merged = current | changed
     if not all(merged.values()):
         raise BusinessError("칼사이즈 장·폭을 넣은 뒤 확정해 주세요.")

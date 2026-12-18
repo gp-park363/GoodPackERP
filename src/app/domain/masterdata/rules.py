@@ -311,7 +311,10 @@ BLANK_FIELDS = ("blank_length", "blank_width")
 # 그룹 → (담당, 확정 이름, 잠그는 칸, 고치는 화면)
 LOCK_GROUPS: dict[str, tuple[str, str, tuple[str, ...], str]] = {
     "print": (
-        "디자인실", "인쇄 사양 확정", (*PRINT_FIELDS, "coating", "finishes"), "/design/print/",
+        "디자인실",
+        "인쇄 사양 확정",
+        (*PRINT_FIELDS, "coating", "finishes"),
+        "/design/print/",
     ),
     "blank": (
         "목형실",

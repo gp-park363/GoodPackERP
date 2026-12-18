@@ -57,7 +57,6 @@ def grouped_roles(roles: list[Any]) -> list[tuple[str, list[Any]]]:
     return [(g, rs) for g, rs in out if rs]
 
 
-
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(
     request: Request,
@@ -325,9 +324,7 @@ def user_detail(
             "partner": db.get(Partner, user.partner_id) if user.partner_id else None,
             "kinds": svc.USER_KINDS,
             "roles": [r for r, _, _ in svc.list_roles(db) if r.scope == scope],
-            "role_groups": grouped_roles(
-                [r for r, _, _ in svc.list_roles(db) if r.scope == scope]
-            ),
+            "role_groups": grouped_roles([r for r, _, _ in svc.list_roles(db) if r.scope == scope]),
             "default_views": DEFAULT_VIEWS,
             "user_roles": svc.user_role_codes(user),
             "effective": svc.effective_permissions(db, user),

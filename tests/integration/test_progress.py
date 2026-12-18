@@ -111,6 +111,9 @@ def test_board_screen_and_log(
     activity.add(db, job, "인쇄기 점검으로 반나절 밀림")
     html = ok(client, "/progress")
     assert o.code in html and "진행 현황" in html
+    ln = o.lines[0]
+    qty = f'<span class="pg-qty">{ln.qty:,.0f}{ln.item.base_unit}</span>'
+    assert qty in html  # 수주 수량
     assert "무지 골판지 진행" in ok(client, "/progress?dept=production")
     assert o.code not in ok(client, "/progress?dept=design")
     # 필터를 바꾸면 목록 부분만 다시 그린다 (막힘·지연만 해제 → 500이던 것)
@@ -122,6 +125,7 @@ def test_board_screen_and_log(
     panel = ok(client, f"/progress/order-{o.id}")
     assert "인쇄기 점검으로 반나절 밀림" in panel  # Job 기록이 수주 줄에 모인다
     assert job.code in panel
+    assert f"수주 {ln.qty:,.0f}{ln.item.base_unit}" in panel
 
     sales_user = make_user(roles=("sales",))
     r = client.post(

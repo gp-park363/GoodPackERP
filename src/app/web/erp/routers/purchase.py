@@ -85,9 +85,7 @@ def can_approve_adjust(auth: AuthInfo, po: PurchaseOrder) -> bool:
     if auth.can(perm.ORDER_EDIT):
         return True
     groups = manual.groups_of(po)
-    return bool(groups) and all(
-        g is not None and auth.can(perm.ADJUST_PERMS[g]) for g in groups
-    )
+    return bool(groups) and all(g is not None and auth.can(perm.ADJUST_PERMS[g]) for g in groups)
 
 
 def _view_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:

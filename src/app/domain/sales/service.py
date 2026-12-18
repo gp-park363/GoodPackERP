@@ -2889,9 +2889,7 @@ def request_delivery(
         raise BusinessError("1차 확정한 수주 라인만 납품 요청을 해요.")
     if qty <= 0:
         raise BusinessError("수량은 0보다 커야 해요.")
-    asked = sum(
-        (c.qty for c in delivery_calls(db, line.id) if c.status != "cancelled"), Decimal(0)
-    )
+    asked = sum((c.qty for c in delivery_calls(db, line.id) if c.status != "cancelled"), Decimal(0))
     if asked + qty > line.qty:
         raise BusinessError(
             f"요청 합계가 수주 수량을 넘어요 (요청 {asked + qty:,.0f} / 수주 {line.qty:,.0f}).",
