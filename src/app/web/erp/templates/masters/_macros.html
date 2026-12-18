@@ -101,8 +101,8 @@
 <{{ tag }} class="chip {{ 'chip-green' if at else 'chip-orange' }}"{% if href %} href="{{ href }}"{% endif %}{% if at %} title="{{ at | dt }}"{% endif %}>{{ who }} 확정{% if not at %} 전{% elif with_date %} {{ at | dt }}{% endif %}</{{ tag }}>
 {%- endmacro %}
 {% macro blank_chip(item, href=none, with_date=false) -%}{{ confirm_chip("목형", item.blank_confirmed_at, href, with_date) }}{%- endmacro %}
-{# 무지(인쇄 방식 없음)이고 코팅·후가공도 없으면 디자인 확정이 필요 없다 (12/18) #}
-{% macro print_chip(item, href=none, with_date=false) -%}{% if item.print_method == "none" and not item.coating and not item.finishes and not item.print_confirmed_at %}<span class="chip chip-grey" title="인쇄·후공정 없는 품목은 디자인 확정 없이 생산 확정돼요">인쇄 없음</span>{% else %}{{ confirm_chip("디자인", item.print_confirmed_at, href, with_date) }}{% endif %}{%- endmacro %}
+{# 무지(인쇄 방식 없음)이고 후가공도 없으면 디자인 확정이 필요 없다 (코팅만은 필요 없음, 12/18) #}
+{% macro print_chip(item, href=none, with_date=false) -%}{% if item.print_method == "none" and not item.finishes and not item.print_confirmed_at %}<span class="chip chip-grey" title="인쇄·후가공 없는 품목은 (코팅만 있어도) 디자인 확정 없이 생산 확정돼요">인쇄 없음</span>{% else %}{{ confirm_chip("디자인", item.print_confirmed_at, href, with_date) }}{% endif %}{%- endmacro %}
 
 {# 이름 먼저, 코드는 (코드) (12/15). br=true면 다음 줄, false면 같은 줄 #}
 {% macro name_code(name, code, href=none, br=true) -%}

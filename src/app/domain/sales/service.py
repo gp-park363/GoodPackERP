@@ -93,9 +93,9 @@ def is_printed(item: Item) -> bool:
 
 
 def needs_design(item: Item) -> bool:
-    """디자인(시안 컨펌·디자인실 확정)이 필요한 품목: 인쇄하거나, 무지라도 코팅·후가공(박·형압 등)
-    후공정이 있으면 (12/18). 디자인실이 인쇄 사양·코팅·후가공을 확정한다."""
-    return is_printed(item) or bool(item.coating) or bool(item.finishes)
+    """디자인(시안 컨펌·디자인실 확정)이 필요한 품목: 인쇄하거나, 무지라도 후가공(박·형압 등)이
+    있으면. 코팅만 있는 무지는 필요 없다 (12/18). 디자인실이 인쇄 사양·코팅·후가공을 확정한다."""
+    return is_printed(item) or bool(item.finishes)
 
 
 # ================================================================ 산출 입력 (13.2)
