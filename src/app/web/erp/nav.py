@@ -53,7 +53,7 @@ NAV: tuple[NavSection, ...] = (
         (
             # 12/18: 진행 현황을 첫 탭으로 (로그인 첫 화면), 샘플 대시보드는 통합 현황
             NavGroup(
-                "통합 경영 대시보드",
+                "대시보드",
                 "home",
                 items=(
                     NavItem("진행 현황", "/progress"),

@@ -76,7 +76,7 @@ def ui_preview(
 
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request) -> Response:
-    """통합 경영 대시보드 (샘플). 지표가 결정되면 home_sample의 값을 실제 집계로 바꾼다."""
+    """대시보드 › 통합 현황 (샘플). 지표가 결정되면 home_sample의 값을 실제 집계로 바꾼다."""
     months = sample.SAMPLE["months"]
     return render(
         templates,
