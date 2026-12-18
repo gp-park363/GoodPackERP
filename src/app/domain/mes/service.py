@@ -795,6 +795,8 @@ def os_price(
     ② 없으면 일반 공정단가(외주처 비움, 견적과 같은 기준) ③ 없으면 0.
     금액 = MAX(기본비 + 단가 × 과금 수량, 최소 정산). 외주처 단가는 영업이 관리한다."""
     day = on or clock.today()
+    # 세부 공정이 빈 작업지시는 기본 세부 공정 (12/18: 접착 → 단면접착)
+    detail_id = wo.process_detail_id or md.marked_default_detail_id(db, wo.process_code)
     rows = [
         r
         for r in db.scalars(
@@ -803,7 +805,7 @@ def os_price(
             .order_by(ProcessRate.valid_from.desc().nulls_last(), ProcessRate.id.desc())
         )
         if (r.valid_from is None or r.valid_from <= day)
-        and r.process_detail_id in (None, wo.process_detail_id)
+        and r.process_detail_id in (None, detail_id)
     ]
 
     def pick(partner_id: int | None) -> ProcessRate | None:

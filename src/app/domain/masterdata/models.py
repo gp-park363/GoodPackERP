@@ -137,7 +137,8 @@ class Process(AuditMixin, Base):
 
 
 class ProcessDetail(IdMixin, AuditMixin, Base):
-    """세부 공정 (코팅·후가공 종류, 미결 29)."""
+    """세부 공정 (코팅·후가공 종류, 미결 29).
+    기본 (12/18): 공정마다 하나. 세부 공정을 비운 줄은 이것으로 본다 (예: 접착 → 단면접착)."""
 
     __tablename__ = "process_detail"
     __table_args__ = (UniqueConstraint("process_code", "code"),)
@@ -145,6 +146,7 @@ class ProcessDetail(IdMixin, AuditMixin, Base):
     process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
     code: Mapped[str] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 

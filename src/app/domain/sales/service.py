@@ -127,8 +127,11 @@ def _rate(db: Session, line: RoutingLine) -> ProcessRate | None:
         )
     ).all()
 
+    # 세부 공정이 빈 줄은 기본 세부 공정 (12/18: 접착 → 단면접착)
+    detail_id = line.process_detail_id or md.marked_default_detail_id(db, line.process_code)
+
     def score(r: ProcessRate) -> int:
-        if r.process_detail_id not in (None, line.process_detail_id):
+        if r.process_detail_id not in (None, detail_id):
             return -1
         want_partner = line.partner_id if line.is_outsourced else None
         if r.partner_id not in (None, want_partner):

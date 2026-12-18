@@ -137,6 +137,16 @@ def _pm_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
     return obj
 
 
+def _detail_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    return default_create(db, ProcessDetail, svc.check_process_detail(db, values))
+
+
+def _detail_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    for k, v in svc.check_process_detail(db, values, obj).items():
+        setattr(obj, k, v)
+    return obj
+
+
 def _rate_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
     return default_create(db, ProcessRate, svc.check_process_rate(db, values))
 
@@ -333,7 +343,10 @@ PROCESS_DETAILS = MasterSpec(
     title="세부 공정",
     model=ProcessDetail,
     edit_perm=perm.PROCESS_EDIT,
-    description="코팅·후가공 종류 (설계서 2.2 세부 공정 코드표, 미결 29).",
+    description=(
+        "코팅·후가공·접착 종류 (설계서 2.2 세부 공정 코드표, 미결 29). "
+        "「기본」은 세부 공정을 비운 줄에 써요."
+    ),
     search=("code", "name", "process_code"),
     order_by=("process_code", "sort_order"),
     key_fields=("process_code", "code"),
@@ -349,9 +362,18 @@ PROCESS_DETAILS = MasterSpec(
         ),
         Field("code", "코드", required=True, in_list=True, readonly_on_edit=True),
         Field("name", "이름", required=True, in_list=True),
+        Field(
+            "is_default",
+            "기본",
+            "bool",
+            in_list=True,
+            help="공정마다 하나. 세부 공정을 비운 줄은 이것으로 봐요 (예: 접착 → 단면접착)",
+        ),
         Field("sort_order", "정렬", "int", default=0),
         Field("is_active", "사용", "bool", default=True, form=False),
     ],
+    create=_detail_create,
+    update=_detail_update,
 )
 
 ROUTING_TEMPLATES = MasterSpec(

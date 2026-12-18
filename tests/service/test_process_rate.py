@@ -62,3 +62,52 @@ def test_print_detail_follows_print_method(db: Session) -> None:
     assert [_detail_code(db, ln.process_detail_id) for ln in printing] == ["OFFSET"]
     md.update_item(db, box, {"print_method": "flexo"}, allow_duplicate=True)
     assert _detail_code(db, printing[0].process_detail_id) == "FLEXO"
+
+
+def _op07(db: Session, code: str) -> ProcessDetail:
+    d = db.scalar(
+        select(ProcessDetail).where(
+            ProcessDetail.process_code == "OP07", ProcessDetail.code == code
+        )
+    )
+    assert d is not None
+    return d
+
+
+def test_marked_default_detail(db: Session) -> None:
+    """세부 공정 「기본」 (12/18): 접착 빈 줄 = 단면접착, 단가도 단면접착 줄.
+    기본은 공정마다 하나."""
+    from types import SimpleNamespace
+
+    from app.domain.costing.service import _inhouse_rate
+    from app.domain.masterdata.models import RoutingLine
+    from app.domain.sales.service import _rate
+    from app.web.erp.masters.specs import PROCESS_DETAILS
+
+    assert seed_demo(db)
+    m1, m3 = _op07(db, "M1"), _op07(db, "M3")
+    assert m1.is_default and not m3.is_default
+    assert md.marked_default_detail_id(db, "OP07") == m1.id
+
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    assert box is not None
+    glue = [ln for ln in md.routing_lines(db, box.id) if ln.process_code == "OP07"]
+    assert [ln.process_detail_id for ln in glue] == [m1.id]
+    md.update_routing_line(db, glue[0], {"process_detail_id": None})  # 비우면 다시 기본
+    assert glue[0].process_detail_id == m1.id
+
+    for detail, price in ((m1, 20), (m3, 30)):
+        db.add(ProcessRate(process_code="OP07", process_detail_id=detail.id, unit_code="EA",
+                           base_fee=D(0), unit_price=D(price), min_charge=D(0)))  # fmt: skip
+    db.flush()
+    blank = RoutingLine(process_code="OP07", process_detail_id=None, is_outsourced=False)
+    rate = _rate(db, blank)
+    assert rate is not None and rate.process_detail_id == m1.id
+    wo = SimpleNamespace(process_code="OP07", process_detail_id=None)
+    rate = _inhouse_rate(db, wo)  # type: ignore[arg-type]
+    assert rate is not None and rate.process_detail_id == m1.id
+
+    update_obj(db, PROCESS_DETAILS, m3, {"is_default": True})
+    db.flush()
+    db.refresh(m1)
+    assert m3.is_default and not m1.is_default

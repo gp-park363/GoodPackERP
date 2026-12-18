@@ -36,7 +36,7 @@ from app.domain.costing.models import (
     SettlementLine,
 )
 from app.domain.masterdata.models import Item, LayoutLine, ProcessRate
-from app.domain.masterdata.service import item_tags
+from app.domain.masterdata.service import item_tags, marked_default_detail_id
 from app.domain.material import manual, preorder
 from app.domain.material import service as material
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine, StockLot
@@ -90,8 +90,10 @@ def _inhouse_rate(db: Session, wo: WorkOrder) -> ProcessRate | None:
         )
     )
     # 세부 공정이 같은 줄 → 세부 공정 없는 줄 → 아무 줄 (다른 세부 공정 단가를 먼저 쓰지 않게)
+    # 세부 공정이 빈 작업지시는 기본 세부 공정 (12/18: 접착 → 단면접착)
+    detail_id = wo.process_detail_id or marked_default_detail_id(db, wo.process_code)
     return (
-        next((r for r in rates if r.process_detail_id == wo.process_detail_id), None)
+        next((r for r in rates if r.process_detail_id == detail_id), None)
         or next((r for r in rates if r.process_detail_id is None), None)
         or (rates[0] if rates else None)
     )

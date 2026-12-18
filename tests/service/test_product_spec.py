@@ -166,7 +166,7 @@ def test_generate_routing_from_spec(demo: Session) -> None:
     # 원지+원단 템플릿 + 무광 코팅 + 실크·은박 + 구성품 조립(OP10)
     assert codes == [
         "OP00·CTP", "OP01·OFFSET", "OP02·MATTE", "OP03·SILK", "OP03·SILVER",
-        "OP04", "OP05", "OP06", "OP07", "OP10", "OP08",
+        "OP04", "OP05", "OP06", "OP07·M1", "OP10", "OP08",  # 접착 = 기본 단면 (12/18)
     ]  # fmt: skip
     ins = md.generate_routing(demo, insert, replace=True)
     # 박스와 같은 판: 탈지까지 같은 공정 (코팅·후가공·합지)
@@ -210,7 +210,10 @@ def test_plate_line_defaults_to_plate_type(demo: Session) -> None:
     printing = next(ln for ln in lines if ln.process_code == "OP01")
     demo.refresh(printing)  # 인쇄 = 품목 인쇄 방식 (12/17)
     assert printing.detail is not None and printing.detail.code == "OFFSET"
-    assert all(ln.process_detail_id is None for ln in lines if ln.process_code not in PRE)
+    # 그 밖은 비움. 접착은 세부 공정 「기본」 단면접착 (12/18)
+    rest = [ln for ln in lines if ln.process_code not in PRE]
+    assert all(ln.process_detail_id is None for ln in rest if ln.process_code != "OP07")
+    assert all(ln.detail and ln.detail.code == "M1" for ln in rest if ln.process_code == "OP07")
 
     md.clear_routing(demo, box)
     setting.set_value(demo, setting.PLATE_TYPE_DEFAULT, "PS")
@@ -322,12 +325,13 @@ def test_default_routing_on_save(demo: Session) -> None:
 
     printed = {"print_method": "offset", "front_colors": 4}
     # 원지만: 소부·인쇄·톰슨·탈지·접착, 원단만은 인쇄부터 (포장은 끝)
-    base = ["OP00·CTP", "OP01·OFFSET", "OP05", "OP06", "OP07", "OP08"]  # 소부 기본 CTP (12/16)
+    # 소부 기본 CTP (12/16), 접착 기본 단면 M1 (12/18)
+    base = ["OP00·CTP", "OP01·OFFSET", "OP05", "OP06", "OP07·M1", "OP08"]
     assert make("원지만", paper_item_id=paper, **printed) == base
     assert make("원단만", board_item_id=board, **printed) == base[1:]  # 원단은 인쇄부터
     # 원지+원단: 합지 포함
     assert make("합지", paper_item_id=paper, board_item_id=board, **printed) == [
-        "OP00·CTP", "OP01·OFFSET", "OP04", "OP05", "OP06", "OP07", "OP08",
+        "OP00·CTP", "OP01·OFFSET", "OP04", "OP05", "OP06", "OP07·M1", "OP08",
     ]  # fmt: skip
     # 무지: 소부·인쇄 빼기
     assert make("무지", paper_item_id=paper, print_method="none") == base[2:]

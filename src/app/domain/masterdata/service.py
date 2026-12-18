@@ -1271,6 +1271,8 @@ def _check_routing(db: Session, item: Item, values: dict[str, Any], line_id: int
         detail = _get(db, ProcessDetail, detail_id, "세부 공정")
         if detail.process_code != proc.code:
             raise BusinessError(f"{detail.name}은(는) {proc.name} 공정의 세부 공정이 아니에요.")
+    elif (default_id := marked_default_detail_id(db, proc.code)) is not None:
+        values["process_detail_id"] = default_id  # 비우면 기본 세부 공정 (12/18)
     elif proc.requires_detail:
         raise BusinessError(f"{proc.name} 공정은 세부 공정을 골라야 해요.")
     if values.get("is_outsourced"):
@@ -1525,14 +1527,43 @@ def default_detail_id(
     db: Session, process_code: str, print_method: str | None = None
 ) -> int | None:
     """공정을 만들 때 세부 공정 기본값: 소부는 판 종류 기본값(운영 설정, CTP, 12/16),
-    인쇄는 품목의 인쇄 방식 (오프셋·플렉소, 12/17)."""
+    인쇄는 품목의 인쇄 방식 (오프셋·플렉소, 12/17), 그 밖은 세부 공정 화면의 「기본」 (12/18)."""
     if process_code == routing_calc.PRINT:
         code = routing_calc.PRINT_DETAIL.get(print_method or "")
         return _detail_id(db, process_code, code) if code else None
     if process_code != rules.PLATE_PROCESS:
-        return None
+        return marked_default_detail_id(db, process_code)
     d = plate_detail(db, setting.get(db, setting.PLATE_TYPE_DEFAULT))
     return d.id if d else None
+
+
+def marked_default_detail_id(db: Session, process_code: str) -> int | None:
+    """세부 공정 화면에서 「기본」으로 표시한 세부 공정 (12/18, 예: 접착 → 단면접착)."""
+    return db.scalar(
+        select(ProcessDetail.id).where(
+            ProcessDetail.process_code == process_code,
+            ProcessDetail.is_default.is_(True),
+            ProcessDetail.is_active.is_(True),
+        )
+    )
+
+
+def check_process_detail(
+    db: Session, values: dict[str, Any], obj: ProcessDetail | None = None
+) -> dict[str, Any]:
+    """세부 공정 저장 전 (12/18): 「기본」은 공정마다 하나.
+    새로 켜면 같은 공정의 다른 기본은 끈다."""
+    if values.get("is_default"):
+        proc = values.get("process_code", obj.process_code if obj else None)
+        for d in db.scalars(
+            select(ProcessDetail).where(
+                ProcessDetail.process_code == proc,
+                ProcessDetail.is_default.is_(True),
+                ProcessDetail.id != (obj.id if obj else -1),
+            )
+        ):
+            d.is_default = False
+    return values
 
 
 def _detail_id(db: Session, process_code: str, code: str) -> int | None:
