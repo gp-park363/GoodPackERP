@@ -768,15 +768,21 @@ def unlock(db: Session, mc: MonthClose, reason: str) -> None:
 
 
 def fix_costs(db: Session, month: str) -> int:
-    """원가 확정: 끝난 Job의 품목 원가를 남기고 완제품·구성품 Lot 단가로 고정한다."""
+    """원가 확정: 끝난 Job의 품목 원가를 남기고 완제품·구성품 Lot 단가로 고정한다.
+
+    보충 Job(12/18)은 원 Job 원가가 확정된 뒤에만: 같은 실행이면 원 Job 다음에 확정한다."""
     n = 0
     now = clock.now()
-    for job in db.scalars(
-        select(Job).where(Job.status.in_(("split", "running", "closed")))
-    ).unique():
+    jobs = list(
+        db.scalars(select(Job).where(Job.status.in_(("split", "running", "closed")))).unique()
+    )
+    jobs.sort(key=lambda j: (j.supplement_of_id is not None, j.id))  # 보충 Job은 맨 뒤
+    for job in jobs:
         cost = job_cost(db, job)
         if not cost.done:
             continue
+        if job.supplement_of_id is not None and not orig_fixed(db, job):
+            continue  # 원 Job이 아직: 원 Job 확정 때 함께
         for ic in cost.items:
             if ic.piece is None or not ic.final_qty:
                 continue
@@ -813,6 +819,18 @@ def fix_costs(db: Session, month: str) -> int:
             n += 1
     db.flush()
     return n
+
+
+def orig_fixed(db: Session, sup: Job) -> bool:
+    """보충 Job의 원 Job 원가가 확정됐나 (분할 납품이면 모든 Lot)."""
+    from app.domain.production import supplement
+
+    src = supplement.root_of(db, sup)
+    targets = [lot for lot in lots.lots_of(db, src) if lot.status != "cancelled"] or [src]
+    return all(
+        db.scalar(select(CostSnapshot.id).where(CostSnapshot.job_id == t.id).limit(1))
+        for t in targets
+    )
 
 
 def orig_unit(db: Session, sup: Job, item_id: int, *, done: bool = True) -> Decimal | None:

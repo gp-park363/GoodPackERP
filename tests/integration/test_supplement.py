@@ -91,3 +91,29 @@ def test_supplement_of_split_delivery_is_plain_job(db: Session) -> None:
     assert supplement.root_of(db, lot) is parent
     sup2 = supplement.create_supplement(db, lot, line, D(50), "Lot 불량")
     assert sup2.supplement_of_id == parent.id and sup2.code == f"{parent.code}-R2"
+
+
+def test_supplement_waits_for_original_fix(db: Session) -> None:
+    """원 Job이 안 끝났으면 보충 Job이 먼저 끝나도 확정하지 않고, 원 Job 확정 때 함께 (12/18)."""
+    w = b.world(db)
+    box = b.product(w, "보충 대기 박스", steps=STEPS, sheet_item=w.paper)
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 4)], sheet_item=w.paper, name="보충 대기")
+    b.design(w, box)
+    o = b.order(w, [(box, 1000, 500)], layout_of={box.id: lay})
+    (job,) = b.jobs_of(w, o)
+    (line,) = [ln for ln in o.lines if ln.demand_kind == "order"]
+    sup = supplement.create_supplement(db, job, line, D(300), "인쇄 불량")
+    finish_job(db, sup)  # 보충 Job이 먼저 끝났다
+    month = f"{clock.today():%Y-%m}"
+    assert costing.fix_costs(db, month) == 0
+    assert not costing.orig_fixed(db, sup)
+
+    finish_job(db, job)
+    assert costing.fix_costs(db, month) == 2  # 원 Job → 보충 Job 순서로 함께
+    assert costing.orig_fixed(db, sup)
+    piece = db.scalar(select(PieceLot).where(PieceLot.job_id == sup.id))
+    assert piece is not None
+    stock = db.scalar(select(StockLot).where(StockLot.lot_no == piece.code))
+    assert stock is not None and stock.unit_cost == costing.orig_unit(db, sup, box.id)
+    assert [r.ref for r in costing.supplement_losses(db, month)] == [sup.code]
