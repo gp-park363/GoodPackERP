@@ -39,6 +39,17 @@ from app.web.shared.templating import render
 
 router = APIRouter(prefix="/masterdata")
 PAGE_SIZE = 50
+# 보기 줄 수 (12/18): 목록 검색줄에서 고른다. 고른 값은 쿠키로 기억해 기준정보 목록에 같이 쓴다
+ROW_CHOICES = (20, 50, 100, 200)
+ROWS_COOKIE = "gp-rows"
+
+
+def page_size(request: Request, size: int | None = None) -> int:
+    """이번 목록의 줄 수: 주소의 size → 쿠키 → 기본 50. 정한 값(20·50·100·200)만 받는다."""
+    if size is None:
+        raw = request.cookies.get(ROWS_COOKIE, "")
+        size = int(raw) if raw.isdigit() else None
+    return size if size in ROW_CHOICES else PAGE_SIZE
 
 
 def get_spec(key: str) -> MasterSpec:
@@ -108,6 +119,7 @@ def list_page(
     q: str | None = None,
     inactive: bool = False,
     page: int = 1,
+    size: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     spec = get_spec(key)
@@ -116,8 +128,8 @@ def list_page(
     require_perm(auth, spec.view_perm)
     stmt = search_query(spec, q, inactive)
     total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
-    page = max(page, 1)
-    objs = db.scalars(stmt.limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)).all()
+    page, size = max(page, 1), page_size(request, size)
+    objs = db.scalars(stmt.limit(size).offset((page - 1) * size)).all()
     rows = [
         {
             "ident": ident(o),
@@ -138,7 +150,8 @@ def list_page(
             "q": q or "",
             "inactive": inactive,
             "page": page,
-            "pages": max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1),
+            "pages": max((total + size - 1) // size, 1),
+            "size": size,
             "total": total,
             "can_edit": auth.can(spec.edit_perm),
             # v2: 탭이 아닌 목록(코드표 등)도 상세를 오른쪽 패널로 연다

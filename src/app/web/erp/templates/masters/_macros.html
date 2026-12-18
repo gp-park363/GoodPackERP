@@ -90,6 +90,14 @@
 {% endif %}
 {%- endmacro %}
 
+{# 보기 줄 수 (12/18): 검색 폼 안에 두면 바꿀 때 첫 페이지부터 다시 찾는다. 고른 값은 쿠키로 기억 #}
+{% macro rows_select(size, choices=(20, 50, 100, 200)) -%}
+<select class="input" name="size" aria-label="보기 줄 수" title="한 페이지에 보일 줄 수" style="min-width:0"
+  onchange="document.cookie = 'gp-rows=' + this.value + '; path=/; max-age=31536000; samesite=lax'">
+  {%- for n in choices %}<option value="{{ n }}"{% if n == size %} selected{% endif %}>{{ n }}줄씩</option>{% endfor %}
+</select>
+{%- endmacro %}
+
 {% macro errors_notice(errors) -%}
 {% if errors %}<div class="notice notice-error" role="alert">입력한 값을 확인해 주세요.
   <ul>{% for msg in errors.values() %}<li>{{ msg }}</li>{% endfor %}</ul></div>{% endif %}

@@ -39,6 +39,7 @@ from app.web.erp.routers.masters import (
     field_options,
     flash_redirect,
     form_dict,
+    page_size,
     require_perm,
 )
 from app.web.erp.templating import templates
@@ -47,7 +48,6 @@ from app.web.shared.deps import DB
 from app.web.shared.templating import render
 
 router = APIRouter(prefix="/masterdata/items")
-PAGE_SIZE = 50
 
 COMP_FORM = [f for f in COMPONENTS.fields if f.name != "parent_item_id"]
 ROUTING_FORM = [f for f in ROUTING.fields if f.name != "item_id"]
@@ -81,6 +81,7 @@ def list_items(
     incomplete: bool = False,
     inactive: bool = False,
     page: int = 1,
+    size: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
@@ -104,10 +105,8 @@ def list_items(
     if not inactive:
         stmt = stmt.where(Item.is_active.is_(True))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    page = max(page, 1)
-    items = db.scalars(
-        stmt.order_by(Item.code).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
-    ).all()
+    page, size = max(page, 1), page_size(request, size)
+    items = db.scalars(stmt.order_by(Item.code).limit(size).offset((page - 1) * size)).all()
     return render(
         templates,
         request,
@@ -122,7 +121,8 @@ def list_items(
             "incomplete": incomplete,
             "inactive": inactive,
             "page": page,
-            "pages": max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1),
+            "pages": max((total + size - 1) // size, 1),
+            "size": size,
             "total": total,
             "can_edit": auth.can_any(*perm.ITEM_ANY),
             "edit_categories": [c for c in rules.CATEGORIES if auth.can(perm.ITEM_PERM[c])],

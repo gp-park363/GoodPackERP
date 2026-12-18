@@ -244,3 +244,28 @@ def test_view_only_user_cannot_edit(client: TestClient, make_user: Callable[...,
     assert page.status_code == 200 and "새로 등록" not in page.text
     assert viewer.get("/masterdata/customers/new").status_code == 403
     assert viewer.get("/masterdata/process-rates").status_code == 403  # 단가는 data.price
+
+
+def test_list_rows_per_page(client: TestClient, db: Session) -> None:
+    """보기 줄 수 (12/18): 주소의 size → 쿠키(gp-rows) → 기본 50. 정한 값만 받는다."""
+
+    def shown(url: str) -> tuple[int, str]:
+        page = ok(client, url)
+        body = page.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+        selected = re.search(r'<option value="(\d+)" selected>\d+줄씩', page)
+        return body.count("<tr"), selected.group(1) if selected else ""
+
+    from app.web.erp.masters.engine import create_obj
+
+    url = "/masterdata/process-details"
+    for i in range(25):  # 세부 공정을 더해 20줄을 넘게
+        values = {"process_code": "OP03", "code": f"T{i:02d}", "name": f"테스트 {i}"}
+        create_obj(db, SPECS["process-details"], values | {"sort_order": 900 + i})
+    db.flush()
+    assert shown(f"{url}?size=20") == (20, "20")
+    assert shown(f"{url}?size=20&page=2")[0] > 0
+    assert shown(f"{url}?size=7")[1] == "50"  # 정한 값이 아니면 기본
+    client.cookies.set("gp-rows", "20")
+    assert shown(url) == (20, "20")  # 쿠키로 기억
+    assert shown("/masterdata/items")[1] == "20"  # 품목 목록도 같은 값
+    client.cookies.delete("gp-rows")

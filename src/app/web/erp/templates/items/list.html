@@ -21,6 +21,7 @@
     </select>
     <label class="check"><input type="checkbox" name="incomplete" value="true"{% if incomplete %} checked{% endif %}> 미완만</label>
     <label class="check"><input type="checkbox" name="inactive" value="true"{% if inactive %} checked{% endif %}> 사용 안 함 포함</label>
+    {% from "masters/_macros.html" import rows_select %}{{ rows_select(size) }}
   </form>
   <div id="results">
   {% block results %}

@@ -13,6 +13,7 @@
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
     <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·이름 검색" aria-label="검색">
     {% if spec.has_active %}<label class="check"><input type="checkbox" name="inactive" value="true"{% if inactive %} checked{% endif %}> 사용 안 함 포함</label>{% endif %}
+    {% from "masters/_macros.html" import rows_select %}{{ rows_select(size) }}
   </form>
   <div id="results">
   {% block results %}
