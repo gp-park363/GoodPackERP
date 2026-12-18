@@ -19,7 +19,7 @@ from app.domain.masterdata.models import RoutingLine
 from app.domain.material import preorder
 from app.domain.material import service as material
 from app.domain.mes import service as mes
-from app.domain.production import die, planning
+from app.domain.production import die, lots, planning
 from app.domain.production import permissions as perm
 from app.domain.production.models import JOB_ENDED, Job, JobItem, JobRouting, PrepTask
 from app.domain.sales import service as sales
@@ -82,8 +82,11 @@ def create_jobs(
                 )
             )
         db.flush()
-        planning.create_work_orders(db, job)  # 작업지시 (M4, 일정 없음)
-        mes.create_outsource_orders(db, job)  # 외주 줄마다 외주 발주 초안 (M5)
+        if lots.is_split_delivery(job):  # 분할 납품 (12/18): 생산관리 확인 뒤 인쇄·후공정 Lot
+            lots.to_review(db, job)
+        else:
+            planning.create_work_orders(db, job)  # 작업지시 (M4, 일정 없음)
+            mes.create_outsource_orders(db, job)  # 외주 줄마다 외주 발주 초안 (M5)
         for code, why in jp.prep:
             if code == die.DIE and die.link_to_job(db, job, why):
                 continue  # 의뢰에서 발주한 목형 작업을 이어서 쓴다 (v1.4 3.8)

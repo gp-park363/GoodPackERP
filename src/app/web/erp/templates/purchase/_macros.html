@@ -14,7 +14,7 @@
 {% macro qty(v) -%}{{ (v | round(0) | int) | num if v == (v | round(0)) else v | float }}{%- endmacro %}
 
 {% macro job_status(s, rules) -%}
-{% set tone = {"created": "grey", "preparing": "yellow", "ready": "green", "running": "blue", "hold": "orange", "split": "blue", "closed": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.JOB_STATUS[s] }}</span>
+{% set tone = {"created": "grey", "review": "orange", "preparing": "yellow", "ready": "green", "running": "blue", "hold": "orange", "split": "blue", "closed": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.JOB_STATUS[s] }}</span>
 {%- endmacro %}
 
 {% macro schedule_inputs(n=3, prefix="") -%}

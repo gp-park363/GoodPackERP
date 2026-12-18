@@ -70,6 +70,8 @@ FLASH_MESSAGES = {
     "confirmed": "확인했어요",
     "print_confirmed": "인쇄 사양을 확정했어요",
     "change_requested": "변경 요청을 보냈어요",
+    "split_started": "소부·인쇄 작업지시를 만들었어요. 후공정은 Lot으로 나눠 주세요",
+    "lot_created": "후공정 Lot을 만들었어요",
     "os_change_requested": "외주 변경을 영업에 승인 요청했어요. 승인되면 반영돼요",
     "unconfirmed": "확정을 풀었어요",
     "change_approved": "승인했어요. 변경을 반영했어요",

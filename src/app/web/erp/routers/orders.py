@@ -27,11 +27,12 @@ from app.domain.production import changes
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
+from app.domain.production.models import Job
 from app.domain.sales import buy, release, review, rules, sheet_change
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
 from app.domain.sales import service as svc
-from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
+from app.domain.sales.models import DeliveryCall, Design, SalesOrder, SalesOrderLine
 from app.domain.shipping import service as shipping
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
@@ -61,6 +62,12 @@ ADD_LINE_FIELDS = [
     Field("layout_id", "합판 구성", "ref", ref=LAYOUT, help="비우면 품목의 기준 합판 구성"),
     Field("design_id", "디자인 작업", "ref", ref=DESIGN, help="비우면 최신 컨펌 버전"),
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="비우면 기본값"),
+    Field(
+        "split_delivery",
+        "분할 납품",
+        "bool",
+        help="최종 납기만 넣어요. 납품할 때마다 [납품 요청]으로 생산에 알려요",
+    ),
 ]
 LINE_FIELDS = [
     Field("qty", "수량(EA)", "decimal", required=True),
@@ -70,6 +77,12 @@ LINE_FIELDS = [
     Field("design_id", "디자인 작업", "ref", ref=DESIGN),
     Field("supply", "구성품 조달", "choice", choices=rules.SUPPLY, help="구성품 라인만"),
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="소부 시작 전까지"),
+    Field(
+        "split_delivery",
+        "분할 납품",
+        "bool",
+        help="최종 납기만 넣어요. 납품할 때마다 [납품 요청]으로 생산에 알려요",
+    ),
 ]
 TABS = [
     ("lines", "품목"),
@@ -364,6 +377,17 @@ def _detail(
         ctx["add_fields"] = ADD_LINE_FIELDS
         ctx["add_values"] = add_values or {}
         ctx["line_fields"] = LINE_FIELDS
+        # 분할 납품 (12/18): 납품 요청·출하 수량
+        split = [ln for ln in ctx["roots"] if ln.split_delivery and ln.status != "cancelled"]
+        ctx["split_lines"] = split
+        ctx["calls"] = {ln.id: svc.delivery_calls(db, ln.id) for ln in split}
+        ctx["shipped"] = {ln.id: shipping.shipped_qty(db, ln.id) for ln in split}
+        lot_ids = {c.job_id for cs in ctx["calls"].values() for c in cs if c.job_id}
+        ctx["lot_codes"] = (
+            dict(db.execute(select(Job.id, Job.code).where(Job.id.in_(lot_ids))).all())
+            if lot_ids
+            else {}
+        )
         ctx["line_values"] = {
             ln.id: {f.name: display_value(db, f, getattr(ln, f.name)) for f in LINE_FIELDS}
             for ln in lines
@@ -546,6 +570,9 @@ def update_line(
         values = parse_row(db, None, data, LINE_FIELDS, partial=True)
     except FieldErrors as e:
         return _detail(request, db, o, auth, errors=e.errors, status_code=422)
+    # 분할 납품 체크 칸 (생산 확정 전 상위 라인 폼): 체크를 풀면 칸이 안 온다
+    if line.demand_kind == "order" and not line.released_at:
+        values["split_delivery"] = bool(data.get("split_delivery"))
     # 판 종류는 확정 뒤에도 소부 시작 전까지 바꿀 수 있다 (같은 Job 라인 같이, v1.4 3.6)
     plate_type = values.pop("plate_type", None)
     warnings: list[str] = []
@@ -721,3 +748,38 @@ def cancel(
     require_perm(auth, perm.ORDER_CONFIRM)
     out = svc.cancel_order(db, _order(db, order_id), reason)
     return flash_redirect(f"/sales/orders/{order_id}", "order_cancelled" if out else "cancelled")
+
+
+@router.post("/{order_id}/lines/{line_id}/delivery-calls")
+def add_delivery_call(
+    request: Request,
+    order_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """분할 납품 요청 (12/18): 이번 납품 수량·납기를 생산관리에 알린다."""
+    require_perm(auth, perm.ORDER_EDIT)
+    o = _order(db, order_id)
+    line = _line(o, line_id)
+    try:
+        qty = Decimal(str(data.get("qty") or "").replace(",", ""))
+    except InvalidOperation:
+        raise BusinessError("수량을 숫자로 넣어 주세요.") from None
+    due = date.fromisoformat(str(data["due_date"])) if data.get("due_date") else None
+    svc.request_delivery(db, o, line, qty, due, data.get("note"))
+    return _detail(request, db, o, auth, toast="납품 요청을 생산관리에 보냈어요")
+
+
+@router.post("/{order_id}/delivery-calls/{call_id}/cancel")
+def cancel_delivery_call(
+    request: Request, order_id: int, call_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.ORDER_EDIT)
+    o = _order(db, order_id)
+    call = db.get(DeliveryCall, call_id)
+    if call is None or call.order_line_id not in {ln.id for ln in o.lines}:
+        raise NotFoundError("납품 요청을 찾을 수 없어요.")
+    svc.cancel_delivery_call(db, call)
+    return _detail(request, db, o, auth, toast="납품 요청을 취소했어요")

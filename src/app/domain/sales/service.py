@@ -46,6 +46,7 @@ from app.domain.sales import permissions as perm
 from app.domain.sales import rules
 from app.domain.sales.models import (
     CipData,
+    DeliveryCall,
     Design,
     DesignProof,
     DesignRequest,
@@ -1802,6 +1803,7 @@ def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesO
         plate_type=check_plate_type(values.get("plate_type") or plate_type_default(db)),
         quote_tier_id=values.get("quote_tier_id"),
         note=values.get("note"),
+        split_delivery=bool(values.get("split_delivery")),
         status="registered",
     )
     line.amount = (line.unit_price * qty).quantize(Decimal(1))
@@ -1837,6 +1839,7 @@ def _add_bom_children(db: Session, o: SalesOrder, parent: SalesOrderLine) -> Non
                 plate_type=parent.plate_type,
                 design_id=latest_design_id(db, child.id),
                 supply=supply,
+                split_delivery=parent.split_delivery,
                 status="registered",
             )
         )
@@ -1847,7 +1850,16 @@ def _children(o: SalesOrder, line: SalesOrderLine) -> list[SalesOrderLine]:
     return [ln for ln in o.lines if ln.parent_line_id == line.id]
 
 
-ORDER_LINE_EDITABLE = ("qty", "unit_price", "due_date", "layout_id", "design_id", "supply", "note")
+ORDER_LINE_EDITABLE = (
+    "qty",
+    "unit_price",
+    "due_date",
+    "layout_id",
+    "design_id",
+    "supply",
+    "note",
+    "split_delivery",
+)
 
 
 def released(o: SalesOrder, line: SalesOrderLine) -> bool:
@@ -1907,6 +1919,9 @@ def update_order_line(
         db.refresh(line)  # 바뀐 layout·design 관계를 다시 읽는다
         if reset_due(db, [line], "라인 변경"):
             warnings.append(f"{line.item.code} 납기 확정을 되돌렸어요. 다시 확정해 주세요.")
+    if "split_delivery" in changed:  # 분할 납품은 구성품 라인도 같이 (생산 확정 전까지만)
+        for ch in _children(o, line):
+            ch.split_delivery = line.split_delivery
     if "due_date" in changed and released(o, line):  # 승인한 납기 변경: 구성품 라인도 같이
         for ch in _children(o, line):
             ch.due_date = line.due_date
@@ -2794,3 +2809,74 @@ def unacked_layout_changes(db: Session, q: Quote) -> list[Layout]:
 
 if _layout_changed not in md.LAYOUT_CHANGED_HOOKS:
     md.LAYOUT_CHANGED_HOOKS.append(_layout_changed)
+
+
+# ---------------------------------------------------------------- 분할 납품 요청 (12/18)
+
+
+def delivery_calls(db: Session, line_id: int) -> list[DeliveryCall]:
+    return list(
+        db.scalars(
+            select(DeliveryCall)
+            .where(DeliveryCall.order_line_id == line_id)
+            .order_by(DeliveryCall.id)
+        )
+    )
+
+
+def request_delivery(
+    db: Session,
+    o: SalesOrder,
+    line: SalesOrderLine,
+    qty: Decimal,
+    due_date: date | None,
+    note: str | None = None,
+) -> DeliveryCall:
+    """영업: 분할 납품 라인의 이번 납품을 생산에 알린다 (예: 이번에 1,000개 말일까지).
+    생산관리가 그 수량으로 후공정 Lot을 만든다."""
+    if not line.split_delivery or line.demand_kind != "order":
+        raise BusinessError("분할 납품으로 표시한 라인만 납품 요청을 해요.")
+    if o.status != "confirmed" or line.status == "cancelled":
+        raise BusinessError("1차 확정한 수주 라인만 납품 요청을 해요.")
+    if qty <= 0:
+        raise BusinessError("수량은 0보다 커야 해요.")
+    asked = sum(
+        (c.qty for c in delivery_calls(db, line.id) if c.status != "cancelled"), Decimal(0)
+    )
+    if asked + qty > line.qty:
+        raise BusinessError(
+            f"요청 합계가 수주 수량을 넘어요 (요청 {asked + qty:,.0f} / 수주 {line.qty:,.0f}).",
+            "수량을 줄이거나 수주 수량 변경을 먼저 요청해 주세요.",
+        )
+    call = DeliveryCall(
+        order_line_id=line.id, qty=qty, due_date=due_date, note=(note or "").strip() or None
+    )
+    db.add(call)
+    db.flush()
+    when = f" {due_date:%m/%d}까지" if due_date else ""
+    ids = users_with_permission(db, "production.plan.edit", explicit=True)
+    if ids:
+        notify.notify(
+            db,
+            "order.delivery_call",
+            f"분할 납품 요청: {o.code} {line.item.name} {qty:,.0f}개{when}",
+            body=call.note,
+            link=f"/sales/orders/{o.id}?tab=jobs",
+            entity="sales_order",
+            entity_id=o.id,
+            user_ids=ids,
+        )
+    audit.record(
+        db, "delivery_call", "sales_order", o.id,
+        summary=f"{o.code} {line.item.code} 분할 납품 요청 {qty:,.0f}{when}",
+    )  # fmt: skip
+    return call
+
+
+def cancel_delivery_call(db: Session, call: DeliveryCall) -> None:
+    if call.status != "open":
+        raise BusinessError(
+            "생산이 이미 Lot을 만든 요청은 취소할 수 없어요.", "생산관리에 알려 주세요."
+        )
+    call.status = "cancelled"
+    db.flush()

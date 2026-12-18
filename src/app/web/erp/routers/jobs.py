@@ -5,6 +5,7 @@ Job은 수주 확정 시 생긴다. 여기서는 준비 작업(목형·판 제�
 자재 확약으로 계산된 편성 가능일·예상 완료일과 납기 위험을 본다.
 """
 
+from datetime import date
 from typing import Any
 from urllib.parse import quote
 
@@ -15,18 +16,18 @@ from sqlalchemy.orm import Session
 
 from app.core import clock, files
 from app.core.auth.service import AuthInfo
-from app.core.errors import NotFoundError
+from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata.models import Partner
 from app.domain.material import rules as mat_rules
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrderLine
 from app.domain.mes import permissions as mes_perm
-from app.domain.production import changes, planning, rules
+from app.domain.production import changes, lots, planning, rules
 from app.domain.production import permissions as perm
 from app.domain.production import service as prod
 from app.domain.production.models import Job, PrepTask, WorkOrder, WorkPlan
 from app.domain.sales import rules as sales_rules
-from app.domain.sales.models import SalesOrder
+from app.domain.sales.models import DeliveryCall, SalesOrder
 from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -136,6 +137,8 @@ def job_detail(
             and job.status not in ("closed", "cancelled"),
             "os_pending": changes.pending_wo(db, job),
             "os_partners": _os_partners(db),
+            # 분할 납품 (12/18)
+            **_split_ctx(db, job, auth),
             "unmet": {w.id: planning.start_conditions(db, w) for w in job.work_orders},
             "plans": {
                 p.work_order_id: p
@@ -165,6 +168,48 @@ def prep_status(
         db, task, str(data.get("status") or ""), (data.get("note") or "").strip() or None
     )
     return flash_redirect(f"/production/jobs/{job_id}", "saved")
+
+
+def _split_ctx(db: Session, job: Job, auth: AuthInfo) -> dict[str, Any]:
+    split = job.parent_job_id is None and lots.is_split_delivery(job)
+    calls = lots.open_calls(db, job) if split else []
+    return {
+        "split": split,
+        "parent": lots.parent_of(db, job),
+        "lots": lots.lots_of(db, job) if split else [],
+        "assigned": lots.assigned_sheets(db, job) if split else 0,
+        "calls": calls,
+        "suggest": {c.id: lots.sheets_for(job, c.order_line_id, c.qty) for c in calls},
+        "can_split": auth.can(perm.PLAN_EDIT),
+    }
+
+
+@router.post("/{job_id}/split/start")
+def split_start(job_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """분할 납품: 소부·인쇄 작업지시를 전체 수량으로 (12/18)."""
+    require_perm(auth, perm.PLAN_EDIT)
+    lots.start_print(db, _job(db, job_id))
+    return flash_redirect(f"/production/jobs/{job_id}", "split_started")
+
+
+@router.post("/{job_id}/split/lots")
+def split_lot(
+    job_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """분할 납품: 인쇄 뒤 공정을 하위 Job(Lot)으로 (12/18)."""
+    require_perm(auth, perm.PLAN_EDIT)
+    job = _job(db, job_id)
+    try:
+        sheets = int(str(data.get("sheets") or "").replace(",", ""))
+    except ValueError:
+        raise BusinessError("시트 수를 숫자로 넣어 주세요.") from None
+    call = db.get(DeliveryCall, int(data["call_id"])) if data.get("call_id") else None
+    due = date.fromisoformat(str(data["due_date"])) if data.get("due_date") else None
+    lot = lots.create_lot(db, job, sheets, due, call, data.get("note"))
+    return flash_redirect(f"/production/jobs/{lot.id}", "lot_created")
 
 
 def _os_partners(db: Session) -> list[Partner]:

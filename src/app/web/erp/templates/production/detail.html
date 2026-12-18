@@ -9,8 +9,62 @@
 </p>
 {% endblock %}
 {% block content %}
-{% from "purchase/_macros.html" import line_status %}
+{% from "purchase/_macros.html" import line_status, job_status %}
 {% from "production/_plan_macros.html" import plan_text %}
+{% if parent %}
+<div class="notice">분할 납품 후공정 Lot이에요. 모 Job <a href="/production/jobs/{{ parent.id }}">{{ parent.code }}</a>에서 인쇄한 시트로 인쇄 뒤 공정을 진행해요. 모 Job 인쇄가 끝나야 첫 공정을 시작해요.</div>
+{% endif %}
+{% if split %}
+<section class="card" id="split-delivery">
+  <div class="between">
+    <h2 class="card-title">분할 납품 <span class="text-sub">인쇄는 전체 수량으로 한 번, 후공정은 납품 요청에 맞춰 Lot으로</span></h2>
+    {% if job.status == "review" and can_split %}
+    <form method="post" action="/production/jobs/{{ job.id }}/split/start" hx-confirm="소부·인쇄 작업지시를 전체 {{ job.input_sheets | num }}매로 만들어요. 진행할까요?"><button class="btn btn-primary btn-s" type="submit">인쇄 진행</button></form>
+    {% endif %}
+  </div>
+  {% if job.status == "review" %}<div class="notice notice-warn mt-8">영업이 분할 납품으로 표시한 Job이에요. 확인하고 [인쇄 진행]을 누르면 소부·인쇄 작업지시가 생겨요. 후공정은 그 뒤 Lot으로 만들어요.</div>{% endif %}
+  <p class="mt-8">Lot 배정 {{ assigned | num }} / {{ job.input_sheets | num }}매 · 남은 시트 {{ (job.input_sheets - assigned) | num }}매</p>
+  {% if lots %}
+  <table class="table table-compact mt-8">
+    <thead><tr><th>Lot</th><th class="num">시트</th>{% for ji in job.items %}<th class="num">{{ ji.item.name }}</th>{% endfor %}<th>납기</th><th>상태</th></tr></thead>
+    <tbody>{% for lot in lots %}<tr>
+      <td class="text-code"><a href="/production/jobs/{{ lot.id }}">{{ lot.code }}</a></td>
+      <td class="num">{{ lot.input_sheets | num }}</td>
+      {% for ji in lot.items %}<td class="num">{{ ji.required_qty | int | num }}</td>{% endfor %}
+      <td class="nowrap">{{ lot.due_date or "" }}</td>
+      <td>{{ job_status(lot.status, rules) }}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  {% if calls %}
+  <h3 class="mt-16">영업 납품 요청</h3>
+  <table class="table table-compact mt-8">
+    <thead><tr><th>품목</th><th class="num">수량</th><th>납기</th><th>메모</th><th>상태</th><th></th></tr></thead>
+    <tbody>{% for c in calls %}<tr{% if c.status == "cancelled" %} class="is-off"{% endif %}>
+      <td>{{ c.order_line.item.name }}</td><td class="num">{{ c.qty | num }}</td><td class="nowrap">{{ c.due_date or "" }}</td><td>{{ c.note or "" }}</td>
+      <td>{% if c.status == "planned" %}<span class="chip chip-green">Lot 만듦</span>{% elif c.status == "open" %}<span class="chip chip-orange">대기</span>{% else %}<span class="chip chip-grey">취소</span>{% endif %}</td>
+      <td>{% if c.status == "open" and can_split and job.status != "review" %}
+        <form class="row gap-8" method="post" action="/production/jobs/{{ job.id }}/split/lots">
+          <input type="hidden" name="call_id" value="{{ c.id }}">
+          <input class="input input-s" name="sheets" value="{{ suggest.get(c.id) or '' }}" inputmode="numeric" required aria-label="시트 수" title="요청 수량에 필요한 시트 (조·수율 기준)">
+          <span class="text-sub">매</span>
+          <button class="btn btn-primary btn-s" type="submit">Lot 만들기</button>
+        </form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  {% if can_split and job.status != "review" and job.input_sheets > assigned %}
+  <details class="inline-edit mt-16"><summary>요청 없이 Lot 만들기</summary>
+    <form class="row gap-8 mt-8" method="post" action="/production/jobs/{{ job.id }}/split/lots">
+      <input class="input input-s" name="sheets" inputmode="numeric" placeholder="시트 수" required aria-label="시트 수">
+      <input class="input input-s" type="date" name="due_date" aria-label="Lot 납기">
+      <input class="input" name="note" placeholder="메모" aria-label="메모">
+      <button class="btn btn-primary btn-s" type="submit">Lot 만들기</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
 <section class="card">
   <div class="stats">
     <div><p class="stat-label">투입 시트</p><p class="stat">{{ job.input_sheets | num }}<span class="stat-unit">매 (여분 {{ job.spare_sheets }})</span></p></div>

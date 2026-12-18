@@ -106,6 +106,12 @@ def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
     out: list[str] = []
     if job.status == "hold":
         out.append(f"Job 보류: {job.hold_reason or ''}".strip())
+    if job.parent_job_id is not None and _is_first(job, wo):  # 후공정 Lot: 모 Job 인쇄 뒤
+        from app.domain.production import lots
+
+        why = lots.print_unmet(db, job)
+        if why:
+            out.append(why)
     if wo.process_code == PLATE:
         gate = design_gate(job)
         if gate:
@@ -122,6 +128,11 @@ def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
             out.append("시트 자재 미입고")
     out += prep_unmet(job, wo)
     return out
+
+
+def _is_first(job: Job, wo: WorkOrder) -> bool:
+    first = next((w for w in job.work_orders if w.status != "cancelled"), None)
+    return first is not None and first.id == wo.id
 
 
 # 금형·판 준비 작업 → 그 판을 쓰는 공정 (12/17): 수지판 = 인쇄, 박·형압판 = 후가공, 목형 = 톰슨
@@ -330,7 +341,12 @@ def _card(db: Session, wo: WorkOrder, plan: WorkPlan | None, today: date) -> Car
     job = _job(db, wo)
     sig, sig_date = _signal(db, wo, job, today)
     eq = plan.equipment if plan else None
-    c = Card(wo, job, plan, est_minutes(db, wo, eq), sig, sig_date, prev=_prev(job, wo))
+    prev = _prev(job, wo)
+    if prev is None and job.parent_job_id is not None and _is_first(job, wo):
+        from app.domain.production import lots  # 분할 납품 후공정 Lot: 모 Job 인쇄 (12/18)
+
+        prev = lots.print_unmet(db, job)
+    c = Card(wo, job, plan, est_minutes(db, wo, eq), sig, sig_date, prev=prev)
     c.warnings = _warnings(db, c, today)
     return c
 

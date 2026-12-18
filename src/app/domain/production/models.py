@@ -16,10 +16,12 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -38,7 +40,17 @@ from app.domain.masterdata.models import (
 )
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
 
-JOB_STATUSES = ("created", "preparing", "ready", "running", "hold", "split", "closed", "cancelled")
+JOB_STATUSES = (
+    "created",
+    "review",  # 분할 납품: 생산관리 확인 대기 (작업지시 없음, 12/18)
+    "preparing",
+    "ready",
+    "running",
+    "hold",
+    "split",
+    "closed",
+    "cancelled",
+)
 # 더 이상 계획·자재·외주 대상이 아닌 Job (Split 뒤는 개체 Lot이 이어 간다)
 JOB_ENDED = ("split", "closed", "cancelled")
 
@@ -47,7 +59,14 @@ class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     __tablename__ = "job"
     __table_args__ = (
         CheckConstraint(f"status IN {JOB_STATUSES}", name="status"),
-        UniqueConstraint("order_id", "layout_id"),
+        # 수주·합판 구성마다 Job 하나. 분할 납품 후공정 Lot(하위 Job)은 같은 수주·합판을 쓴다
+        Index(
+            "uq_job_order_layout",
+            "order_id",
+            "layout_id",
+            unique=True,
+            postgresql_where=text("parent_job_id IS NULL"),
+        ),
     )
 
     code: Mapped[str] = mapped_column(Text, unique=True)  # SO-20261126-001-J01 (미결 28)
@@ -67,6 +86,9 @@ class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     # Job Lot 재공 (7.6): Split 전 시트가 어디(사내/외주처)에 몇 매 있는지. 수령 확인으로만 바뀐다.
     wip_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
     wip_qty: Mapped[Decimal | None] = mapped_column(QTY)
+    # 분할 납품 후공정 Lot (12/18): 인쇄까지 한 모 Job의 하위 Job. 인쇄 뒤 공정만 이 수량으로
+    parent_job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)
+    lot_no: Mapped[int | None] = mapped_column(Integer)
 
     order: Mapped[SalesOrder] = relationship(lazy="joined")
     layout: Mapped[Layout] = relationship(lazy="joined")

@@ -153,7 +153,8 @@
     {% for root in roots %}{% for ln in [root] + children[root.id] %}
       <tr{% if ln.status == "cancelled" %} class="is-off"{% endif %}>
         <td class="{{ 'indent-1' if ln.parent_line_id else '' }}"><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}
-          {% if ln.on_hold %}<span class="chip chip-orange" title="{{ ln.hold_reason }}">보류</span>{% endif %}</td>
+          {% if ln.on_hold %}<span class="chip chip-orange" title="{{ ln.hold_reason }}">보류</span>{% endif %}
+          {% if ln.split_delivery and ln.demand_kind == "order" %}<span class="chip chip-blue">분할 납품</span>{% endif %}</td>
         <td>{{ rules.DEMAND_KIND[ln.demand_kind] }}{% if ln.supply %} · {{ rules.SUPPLY[ln.supply] }}{% endif %}</td>
         <td class="num">{{ ln.qty | num }}{% if overrun.get(ln.id) %}<br><span class="text-sub">{{ overrun[ln.id] }}</span>{% endif %}
           {% for c in pending_lines.get(ln.id, []) %}<br><span class="chip chip-orange" title="{{ c.summary }}">{{ change_kind[c.kind] }} 승인 대기</span>{% endfor %}</td>
@@ -190,7 +191,7 @@
             <summary>고치기</summary>
             <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}" hx-target="#tab">
               <div class="form-grid">
-                {% for f in line_fields if (o.status == "draft" or not ln.released_at or f.name in ("qty", "due_date", "plate_type")) and (f.name != "due_date" or ln.demand_kind == "order" or not ln.released_at) and (f.name != "plate_type" or ln.item.print_method == "offset") and (f.name != "supply" or ln.demand_kind == "bom") and (f.name not in ("unit_price",) or ln.demand_kind == "order") %}{{ field_input(f, line_values[ln.id], {}, options, prefix="ln" ~ ln.id ~ "-") }}{% endfor %}
+                {% for f in line_fields if (o.status == "draft" or not ln.released_at or f.name in ("qty", "due_date", "plate_type")) and (f.name != "due_date" or ln.demand_kind == "order" or not ln.released_at) and (f.name != "plate_type" or ln.item.print_method == "offset") and (f.name != "supply" or ln.demand_kind == "bom") and (f.name != "split_delivery" or (ln.demand_kind == "order" and not ln.released_at)) and (f.name not in ("unit_price",) or ln.demand_kind == "order") %}{{ field_input(f, line_values[ln.id], {}, options, prefix="ln" ~ ln.id ~ "-") }}{% endfor %}
               </div>
               {% if o.status == "confirmed" and ln.released_at %}
               <div class="field field-wide"><label class="field-label" for="ln{{ ln.id }}-change_reason">수량·납기 변경 사유</label>
@@ -217,6 +218,35 @@
   </table>
   {% else %}
   <div class="empty-state"><p class="empty-title">아직 품목이 없어요</p></div>
+  {% endif %}
+
+  {% if split_lines %}
+  <div class="mt-24" id="split-delivery">
+    <h3>분할 납품 <span class="text-sub">납품할 때마다 수량·납기를 생산에 알려요. 생산관리가 인쇄는 한 번, 후공정은 요청에 맞춰 Lot으로 진행해요</span></h3>
+    {% for ln in split_lines %}
+    <div class="card mt-8">
+      <p><strong>{{ ln.item.name }}</strong> <span class="text-code">({{ ln.item.code }})</span> · 수주 {{ ln.qty | num }} · 출하 {{ shipped[ln.id] | num }} · 요청 {{ calls[ln.id] | rejectattr("status", "equalto", "cancelled") | sum(attribute="qty") | num }} · 최종 납기 {{ ln.due_date or o.due_date or "" }}</p>
+      {% if calls[ln.id] %}
+      <table class="table table-compact mt-8">
+        <thead><tr><th>요청일</th><th class="num">수량</th><th>납기</th><th>메모</th><th>상태</th><th></th></tr></thead>
+        <tbody>{% for c in calls[ln.id] %}<tr{% if c.status == "cancelled" %} class="is-off"{% endif %}>
+          <td class="nowrap">{{ c.created_at | dt("%m/%d") }}</td><td class="num">{{ c.qty | num }}</td><td class="nowrap">{{ c.due_date or "" }}</td><td>{{ c.note or "" }}</td>
+          <td>{% if c.status == "planned" %}<span class="chip chip-green">Lot {{ lot_codes.get(c.job_id, "") }}</span>{% elif c.status == "open" %}<span class="chip chip-orange">생산 확인 대기</span>{% else %}<span class="chip chip-grey">취소</span>{% endif %}</td>
+          <td>{% if c.status == "open" and can_edit %}<button class="btn btn-weak btn-s" hx-post="/sales/orders/{{ o.id }}/delivery-calls/{{ c.id }}/cancel" hx-target="#tab" hx-confirm="이 납품 요청을 취소할까요?">취소</button>{% endif %}</td>
+        </tr>{% endfor %}</tbody>
+      </table>
+      {% endif %}
+      {% if can_edit and o.status == "confirmed" and ln.status not in ("shipped", "cancelled") %}
+      <form class="row gap-8 mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/delivery-calls" hx-target="#tab">
+        <input class="input input-s" name="qty" inputmode="numeric" placeholder="이번 수량" required aria-label="이번 납품 수량">
+        <input class="input input-s" type="date" name="due_date" aria-label="이번 납기">
+        <input class="input" name="note" placeholder="메모 (예: 말일까지 1차)" aria-label="메모">
+        <button class="btn btn-primary btn-s" type="submit">납품 요청</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
   {% endif %}
 
   {% if changes %}

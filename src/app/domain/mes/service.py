@@ -326,6 +326,12 @@ def _check_flow(db: Session, wo: WorkOrder, actor: Actor) -> None:
     ]
     if before:
         raise BusinessError(f"앞 공정 {before[0].code} {before[0].process.name} 실적이 먼저예요.")
+    if job.parent_job_id is not None and wo.piece_lot_id is None:  # 분할 납품 후공정 Lot
+        from app.domain.production import lots
+
+        why = lots.print_unmet(db, job)
+        if why:
+            raise BusinessError(f"{why}: 인쇄가 끝나야 후공정을 시작해요.")
     where = holder(db, wo)
     if wo.is_outsourced:
         if actor.partner_id is not None and actor.partner_id != wo.partner_id:
@@ -484,7 +490,10 @@ def material_needs(
         ),
         None,
     )
-    if lay.sheet_item_id and first is not None and first.id == wo.id:
+    # 분할 납품 후공정 Lot은 모 Job이 인쇄한 시트를 쓴다 (원지는 모 Job 인쇄 때 뺐다, 12/18)
+    parent = db.get(Job, job.parent_job_id) if job.parent_job_id else None
+    printed = parent is not None and any(w.status != "cancelled" for w in parent.work_orders)
+    if lay.sheet_item_id and first is not None and first.id == wo.id and not printed:
         needs[lay.sheet_item_id] = input_qty
     if wo.process_code == "OP04" and lay.liner_item_id:
         needs[lay.liner_item_id] = input_qty

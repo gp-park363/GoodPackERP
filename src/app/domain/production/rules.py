@@ -2,6 +2,7 @@
 
 JOB_STATUS = {
     "created": "생성",
+    "review": "분할 확인 대기",
     "preparing": "준비 중",
     "ready": "생산 가능",
     "running": "진행",

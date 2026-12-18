@@ -402,10 +402,33 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     release_run_id: Mapped[int | None] = mapped_column(ForeignKey("release_run.id"))
     # 생산 확정 미통과로 마지막에 알린 이유 (같은 이유면 다시 알리지 않는다, 6장 Q8)
     release_block: Mapped[str | None] = mapped_column(Text)
+    # 분할 납품 (12/18): 영업은 체크하고 최종 납기 하나만. 생산 확정 때 작업지시를 바로 만들지 않고
+    # 생산관리가 확인해 인쇄는 한 번, 후공정은 납품 요청(DeliveryCall)에 맞춰 Lot별로 진행한다
+    split_delivery: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     item: Mapped[Item] = relationship(lazy="joined")
     layout: Mapped[Layout | None] = relationship(lazy="joined")
     design: Mapped[Design | None] = relationship(lazy="joined")
+
+
+DELIVERY_CALL_STATUSES = ("open", "planned", "cancelled")
+
+
+class DeliveryCall(IdMixin, AuditMixin, Base):
+    """분할 납품 요청 (12/18): 영업이 필요할 때 생산에 알린다 (예: 10,000개 중 2,000개 납품했고
+    이번에 1,000개 말일까지). 생산관리가 후공정 Lot(하위 Job)을 만들면 planned."""
+
+    __tablename__ = "delivery_call"
+    __table_args__ = (CheckConstraint(f"status IN {DELIVERY_CALL_STATUSES}", name="status"),)
+
+    order_line_id: Mapped[int] = mapped_column(ForeignKey("sales_order_line.id"), index=True)
+    qty: Mapped[Decimal] = mapped_column(QTY)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default="open")
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"))  # 만든 후공정 Lot
+
+    order_line: Mapped[SalesOrderLine] = relationship(lazy="joined")
 
 
 class DesignReview(IdMixin, AuditMixin, Base):
@@ -487,6 +510,7 @@ class ReleaseRun(IdMixin, AuditMixin, Base):
 __all__ = [
     "ChangeCost",
     "CipData",
+    "DeliveryCall",
     "Design",
     "DesignProof",
     "DesignRequest",
