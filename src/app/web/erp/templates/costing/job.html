@@ -9,18 +9,18 @@
 {% if cost.lots %}
 <section class="card">
   <h2 class="card-title">분할 납품 최종 원가 <span class="text-sub">{{ cost.grand_total | int | num }}원</span></h2>
-  <p class="text-muted">모 Job은 인쇄·자재 원가를 들고, 후공정 원가는 Lot마다 따로 잡혀요. 최종 원가 = 모 Job 인쇄 원가 + Lot 후공정 원가 합계.</p>
+  <p class="text-muted">모 Job은 인쇄·자재 원가를 들고, 후공정 원가는 Lot마다 따로 잡혀요. 최종 원가 = 모 Job 인쇄 원가 + Lot 후공정 원가 합계. 인쇄 원가는 Lot이 실제 투입한 시트 비율로 나눠요 (인쇄 불량·남은 시트 손실도 함께).</p>
   <div class="stats mt-16">
     <div><p class="stat-label">모 Job 인쇄·자재</p><p class="stat">{{ cost.common_total | int | num }}<span class="stat-unit">원</span></p></div>
     <div><p class="stat-label">Lot 후공정 합계</p><p class="stat">{{ (cost.grand_total - cost.common_total) | int | num }}<span class="stat-unit">원</span></p></div>
-    <div><p class="stat-label">Lot 시트</p><p class="stat">{{ cost.lot_sheets | num }}<span class="stat-unit">/ {{ job.input_sheets | num }}매</span></p></div>
+    <div><p class="stat-label">Lot 시트 (투입·계획)</p><p class="stat">{{ cost.lot_sheets | num }}<span class="stat-unit">/ {{ (printed if printed is not none else job.input_sheets) | num }}매</span></p></div>
     <div><p class="stat-label">완성 양품 · 개당</p><p class="stat">{{ cost.lot_final_qty | int | num }}<span class="stat-unit">EA{% if cost.lot_final_qty %} · {{ (cost.grand_total / cost.lot_final_qty) | round(1) }}원{% endif %}</span></p></div>
   </div>
   <table class="table mt-16">
     <thead><tr><th>Lot</th><th>상태</th><th class="num">시트</th><th class="num">인쇄 배부</th><th class="num">후공정</th><th class="num">Lot 원가</th><th>품목별 개당 원가</th></tr></thead>
     <tbody>
     {% for c in cost.lots %}
-      <tr{% if c.job.status == "cancelled" %} class="text-sub"{% endif %}><td class="text-code"><a href="/costing/jobs/{{ c.job.id }}">{{ c.job.code }}</a></td><td>{{ prod_rules.JOB_STATUS.get(c.job.status, c.job.status) }}</td><td class="num">{{ c.job.input_sheets | num }}</td>
+      <tr{% if c.job.status == "cancelled" %} class="text-sub"{% endif %}><td class="text-code"><a href="/costing/jobs/{{ c.job.id }}">{{ c.job.code }}</a></td><td>{{ prod_rules.JOB_STATUS.get(c.job.status, c.job.status) }}</td><td class="num">{{ c.sheets | num }}</td>
         <td class="num">{{ c.parent_share | int | num }}</td><td class="num">{{ c.own_total | int | num }}</td><td class="num"><strong>{{ c.total | int | num }}</strong></td>
         <td>{% for i in c.items %}{{ i.ji.item.name }} {% if i.final_qty %}<strong>{{ i.unit_cost | round(1) }}</strong>원{% else %}-{% endif %}{{ " · " if not loop.last }}{% endfor %}</td></tr>
     {% endfor %}

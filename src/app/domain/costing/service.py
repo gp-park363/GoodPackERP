@@ -42,7 +42,7 @@ from app.domain.material import service as material
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine, StockLot
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
-from app.domain.production import die
+from app.domain.production import die, lots
 from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, JobItem, PrepTask, WorkOrder
 from app.domain.sales import service as sales
@@ -242,6 +242,7 @@ class JobCost:
     # 분할 납품 (12/18): Lot(하위 Job)은 모 Job 인쇄 원가를 시트 비율로 받고,
     # 모 Job은 Lot들의 원가를 모아 최종 원가를 본다
     parent_share: Decimal = ZERO  # Lot: common 중 모 Job에서 받은 인쇄 배부액
+    sheets: int = 0  # Lot: 가져간 시트 (실제 투입, 시작 전이면 계획)
     lots: list[JobCost] = field(default_factory=list)  # 모 Job: Lot별 원가
 
     @property
@@ -268,7 +269,7 @@ class JobCost:
 
     @property
     def lot_sheets(self) -> int:
-        return sum(c.job.input_sheets for c in self.lots if c.job.status != "cancelled")
+        return sum(c.sheets for c in self.lots if c.job.status != "cancelled")
 
     @property
     def unassigned_share(self) -> Decimal:
@@ -449,6 +450,8 @@ def job_cost(db: Session, job: Job) -> JobCost:
     done = bool(pieces) and all(p.status in ("stocked", "done") for p in pieces.values())
     out = JobCost(job, basis, common, items, done)
     out.parent_share = sum((c.amount for c in parent_lines), ZERO)
+    if job.parent_job_id is not None:
+        out.sheets = lots.lot_sheets(db, job)
     if job.parent_job_id is None:
         out.lots = [
             job_cost(db, lot)
@@ -462,19 +465,28 @@ def job_cost(db: Session, job: Job) -> JobCost:
 def _parent_share(db: Session, job: Job) -> list[CostLine]:
     """분할 납품 Lot (12/18): 모 Job 인쇄 원가(판·자재·인쇄·손실)를 시트 비율로 받는다.
 
+    비율 = Lot이 가져간 시트(실제 투입, 시작 전이면 계획) ÷ 인쇄 양품(인쇄 전이면 계획 투입).
+    인쇄 불량은 양품으로 나누니 Lot들이 함께 진다. 모 Job이 남은 시트를 두고 종료되면
+    Lot 시트 합계로 나눠 남은 시트 손실도 Lot들이 진다.
     모 Job 자신의 작업지시만 본다 (모 Job 원가를 다시 부르지 않는다)."""
     if job.parent_job_id is None:
         return []
     parent = db.get(Job, job.parent_job_id)
-    if parent is None or not parent.input_sheets:
+    if parent is None:
+        return []
+    mine = lots.lot_sheets(db, job)
+    assigned = lots.assigned_sheets(db, parent)
+    avail = lots.available_sheets(db, parent)
+    base = assigned if parent.status == "closed" else max(avail, assigned)
+    if not base or not mine:
         return []
     own: dict[str, Decimal] = {}
     for wo in parent.work_orders:
         if wo.piece_lot_id is None:
             for c in _wo_lines(db, wo, {}, post=False):
                 own[c.element] = own.get(c.element, ZERO) + c.amount
-    ratio = Decimal(job.input_sheets) / Decimal(parent.input_sheets)
-    label = f"모 Job {parent.code} 인쇄 배부 ({job.input_sheets:,}/{parent.input_sheets:,}매)"
+    ratio = Decimal(mine) / Decimal(base)
+    label = f"모 Job {parent.code} 인쇄 배부 ({mine:,}/{base:,}매)"
     return [
         CostLine(el, f"{label}: {ELEMENTS[el]}", won(amount * ratio))
         for el, amount in own.items()

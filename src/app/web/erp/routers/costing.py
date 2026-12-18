@@ -26,6 +26,7 @@ from app.domain.costing.models import (
 )
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
+from app.domain.production import lots
 from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, PrepTask
 from app.web.erp.routers.masters import flash_redirect, require_perm
@@ -100,6 +101,7 @@ def job_detail(
             "BASIS": {"area": "단 면적 × 조", "sheet": "조 수", "quantity": "개체 수"},
             "snaps": list(db.scalars(select(CostSnapshot).where(CostSnapshot.job_id == job.id))),
             "prod_rules": prod_rules,
+            "printed": lots.printed_sheets(db, job) if cost.lots else None,
         },
     )
 

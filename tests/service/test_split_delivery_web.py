@@ -79,3 +79,30 @@ def test_split_delivery_screens(client: TestClient, db: Session) -> None:  # noq
     page = ok(client, f"/costing/jobs/{job.id}")
     assert "분할 납품 최종 원가" in page and lot.code in page
     assert "분할 납품 Lot" in ok(client, f"/costing/jobs/{lot.id}")
+
+
+def test_split_close_screen(client: TestClient, db: Session) -> None:  # noqa: F811
+    """[모 Job 종료]: 인쇄가 끝나고 Lot이 있을 때만, 남은 시트는 손실."""
+    assert seed_sales_demo(db)
+    ready_specs(db)
+    o = _order(db)
+    box = _line(o, BOX)
+    client.post(
+        f"/sales/orders/{o.id}/lines/{box.id}",
+        data={"qty": str(box.qty), "split_delivery": "on"},
+    )
+    _confirm_insert(db)
+    release.confirm_and_release(db, o)
+    job = db.scalar(select(Job).where(Job.order_id == o.id))
+    assert job is not None
+    lots.start_print(db, job)
+    lots.create_lot(db, job, 10)
+    assert "/split/close" not in ok(client, f"/production/jobs/{job.id}")  # 인쇄 전
+    for w in job.work_orders:
+        w.status = "done"
+    db.flush()
+    page = ok(client, f"/production/jobs/{job.id}")
+    assert "/split/close" in page and "인쇄 양품" in page
+    r = client.post(f"/production/jobs/{job.id}/split/close", follow_redirects=False)
+    assert r.status_code == 303 and job.status == "closed"
+    assert "모 Job은 종료됐어요" in ok(client, f"/production/jobs/{job.id}")

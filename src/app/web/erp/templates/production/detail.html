@@ -23,14 +23,21 @@
     {% endif %}
   </div>
   {% if job.status == "review" %}<div class="notice notice-warn mt-8">영업이 분할 납품으로 표시한 Job이에요. 확인하고 [인쇄 진행]을 누르면 소부·인쇄 작업지시가 생겨요. 후공정은 그 뒤 Lot으로 만들어요.</div>{% endif %}
-  {% if job.status == "closed" %}<div class="notice mt-8">Lot이 시트를 모두 가져가 모 Job은 종료됐어요. 인쇄·자재 원가는 모 Job에, 후공정 원가는 Lot마다 잡혀 <a href="/costing/jobs/{{ job.id }}">모 Job 원가</a>에서 합쳐 봐요.</div>{% endif %}
-  <p class="mt-8">Lot 배정 {{ assigned | num }} / {{ job.input_sheets | num }}매 · 남은 시트 {{ (job.input_sheets - assigned) | num }}매</p>
+  {% if job.status == "closed" %}<div class="notice mt-8">모 Job은 종료됐어요. 인쇄·자재 원가는 모 Job에, 후공정 원가는 Lot마다 잡혀 <a href="/costing/jobs/{{ job.id }}">모 Job 원가</a>에서 합쳐 봐요.{% if sheets.left > 0 %} 남은 시트 {{ sheets.left | num }}매는 손실로 Lot들이 나눠 져요.{% endif %}</div>{% endif %}
+  <div class="between mt-8">
+    <p>{% if sheets.printed is none %}계획 {{ sheets.planned | num }}매 (인쇄 전){% else %}인쇄 양품 <strong>{{ sheets.printed | num }}</strong>매{% if sheets.printed < sheets.planned %} <span class="text-sub">(계획 {{ sheets.planned | num }}매)</span>{% endif %}{% endif %}
+      · 후공정 투입 {{ sheets.used | num }}매 · 시작 전 Lot {{ sheets.waiting | num }}매 · 남은 시트 <strong{% if sheets.left < 0 %} class="text-red"{% endif %}>{{ sheets.left | num }}</strong>매</p>
+    {% if can_split and sheets.printed is not none and lots %}
+    <form method="post" action="/production/jobs/{{ job.id }}/split/close" hx-confirm="모 Job을 종료해요. 남은 시트 {{ [sheets.left, 0] | max | num }}매는 손실로 처리하고 더 이상 Lot을 만들 수 없어요. 진행할까요?"><button class="btn btn-s" type="submit">모 Job 종료</button></form>
+    {% endif %}
+  </div>
+  {% if job.status not in ("review", "closed") %}<p class="text-sub mt-4">인쇄 양품이 모두 후공정에 투입되면 모 Job은 자동으로 종료돼요. 인쇄가 끝나면 시작 전 Lot을 만든 순서로 양품에 맞추고, 모자라면 줄여 알려요.</p>{% endif %}
   {% if lots %}
   <table class="table table-compact mt-8">
     <thead><tr><th>Lot</th><th class="num">시트</th>{% for ji in job.items %}<th class="num">{{ ji.item.name }}</th>{% endfor %}<th>납기</th><th>상태</th></tr></thead>
     <tbody>{% for lot in lots %}<tr>
       <td class="text-code"><a href="/production/jobs/{{ lot.id }}">{{ lot.code }}</a></td>
-      <td class="num">{{ lot.input_sheets | num }}</td>
+      {% set ls = lot_sheets.get(lot.id) %}<td class="num">{{ ls[0] | num }} <span class="text-sub">{{ "투입" if ls[1] else "계획" }}</span></td>
       {% for ji in lot.items %}<td class="num">{{ ji.required_qty | int | num }}</td>{% endfor %}
       <td class="nowrap">{{ lot.due_date or "" }}</td>
       <td>{{ job_status(lot.status, rules) }}</td>
@@ -54,7 +61,7 @@
     </tr>{% endfor %}</tbody>
   </table>
   {% endif %}
-  {% if can_split and job.status != "review" and job.input_sheets > assigned %}
+  {% if can_split and job.status != "review" and sheets.left > 0 %}
   <details class="inline-edit mt-16"><summary>요청 없이 Lot 만들기</summary>
     <form class="row gap-8 mt-8" method="post" action="/production/jobs/{{ job.id }}/split/lots">
       <input class="input input-s" name="sheets" inputmode="numeric" placeholder="시트 수" required aria-label="시트 수">

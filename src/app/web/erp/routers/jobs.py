@@ -178,6 +178,9 @@ def _split_ctx(db: Session, job: Job, auth: AuthInfo) -> dict[str, Any]:
         "parent": lots.parent_of(db, job),
         "lots": lots.lots_of(db, job) if split else [],
         "assigned": lots.assigned_sheets(db, job) if split else 0,
+        "sheets": lots.sheet_status(db, job) if split else None,
+        "lot_sheets": {lot.id: (lots.lot_sheets(db, lot), lots.lot_input(db, lot) is not None)
+                       for lot in lots.lots_of(db, job)} if split else {},
         "calls": calls,
         "suggest": {c.id: lots.sheets_for(job, c.order_line_id, c.qty) for c in calls},
         "can_split": auth.can(perm.PLAN_EDIT) and job.status not in (*JOB_ENDED, "hold"),
@@ -190,6 +193,14 @@ def split_start(job_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> 
     require_perm(auth, perm.PLAN_EDIT)
     lots.start_print(db, _job(db, job_id))
     return flash_redirect(f"/production/jobs/{job_id}", "split_started")
+
+
+@router.post("/{job_id}/split/close")
+def split_close(job_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """분할 납품: 인쇄 양품이 남아도 모 Job 종료 (남은 시트 = 손실, 12/18)."""
+    require_perm(auth, perm.PLAN_EDIT)
+    lots.close_parent(db, _job(db, job_id))
+    return flash_redirect(f"/production/jobs/{job_id}", "split_closed")
 
 
 @router.post("/{job_id}/split/lots")

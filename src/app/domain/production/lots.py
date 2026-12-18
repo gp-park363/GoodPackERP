@@ -8,19 +8,26 @@
 2) [후공정 Lot 만들기]: 인쇄 뒤 공정을 하위 Job(모 Job 번호-L1, L2 …)으로, 그 Lot 시트 수만큼.
    하위 Job은 자기 작업지시·외주 발주·재공·Split·출하를 가진다 (지금 Job 흐름 그대로).
    하위 Job의 첫 공정은 모 Job 인쇄가 끝나야 착수한다. 인쇄한 시트를 쓰므로 원지를 다시 빼지 않는다.
+   Lot은 영업 요청이 오면 인쇄 전에도 만든다 (계획 시트).
+3) 인쇄가 끝나면 인쇄 양품 시트가 정해진다. 시작 안 한 Lot은 만든 순서로 양품을 채우고
+   모자라면 마지막 Lot을 줄여 알린다. Lot 시트 = 첫 후공정 실제 투입 (시작 전이면 계획).
+4) 인쇄 양품이 모두 후공정에 투입되면 모 Job 종료. 시트가 남으면 생산관리가 [모 Job 종료]
+   (남은 시트는 손실, 원가는 Lot들이 투입 비율로 나눠 진다).
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import audit, notify, numbering
 from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError
+from app.domain.mes.models import WorkResult
 from app.domain.production import planning
 from app.domain.production.models import JOB_ENDED, Job, JobItem, JobRouting, WorkOrder
 from app.domain.sales.models import DeliveryCall, SalesOrderLine
@@ -112,8 +119,75 @@ def start_print(db: Session, job: Job) -> list[WorkOrder]:
     return made
 
 
+def printed_sheets(db: Session, job: Job) -> int | None:
+    """인쇄 양품 시트 (모 Job). 인쇄가 안 끝났으면 None. 인쇄 없는 Job(무지)은 투입 시트."""
+    if job.status == "review":
+        return None
+    wos = [w for w in job.work_orders if w.piece_lot_id is None and w.status != "cancelled"]
+    if any(w.status != "done" for w in wos):
+        return None
+    prints = [w for w in wos if w.process_code == planning.PRINT]
+    if not prints:
+        return job.input_sheets
+    last = max(prints, key=lambda w: w.routing_seq)
+    good = db.scalar(
+        select(func.sum(WorkResult.good_qty)).where(WorkResult.work_order_id == last.id)
+    )
+    return job.input_sheets if good is None else int(good)  # 실적 없이 완료 처리한 경우 계획
+
+
+def first_wo(lot: Job) -> WorkOrder | None:
+    wos = [w for w in lot.work_orders if w.piece_lot_id is None and w.status != "cancelled"]
+    return min(wos, key=lambda w: w.routing_seq) if wos else None
+
+
+def lot_input(db: Session, lot: Job) -> int | None:
+    """Lot 첫 후공정의 실제 투입 시트. 아직 실적이 없으면 None."""
+    wo = first_wo(lot)
+    if wo is None:
+        return None
+    got = db.scalar(select(func.sum(WorkResult.input_qty)).where(WorkResult.work_order_id == wo.id))
+    return None if got is None else int(got)
+
+
+def lot_sheets(db: Session, lot: Job) -> int:
+    """Lot이 가져간 시트 = 실제 투입 (시작 전이면 계획 시트)."""
+    got = lot_input(db, lot)
+    return lot.input_sheets if got is None else got
+
+
 def assigned_sheets(db: Session, job: Job) -> int:
-    return sum(lot.input_sheets for lot in lots_of(db, job) if lot.status != "cancelled")
+    return sum(lot_sheets(db, lot) for lot in lots_of(db, job) if lot.status != "cancelled")
+
+
+def available_sheets(db: Session, job: Job) -> int:
+    """Lot에 나눌 수 있는 시트: 인쇄가 끝났으면 인쇄 양품, 전이면 계획 투입 시트."""
+    printed = printed_sheets(db, job)
+    return job.input_sheets if printed is None else printed
+
+
+@dataclass
+class SheetStatus:
+    planned: int  # 계획 투입 (여분 포함)
+    printed: int | None  # 인쇄 양품 (인쇄 전 None)
+    used: int  # 후공정 실제 투입
+    waiting: int  # 시작 안 한 Lot 계획
+    left: int  # 남은 시트 (인쇄 전이면 계획 기준)
+
+
+def sheet_status(db: Session, job: Job) -> SheetStatus:
+    used = waiting = 0
+    for lot in lots_of(db, job):
+        if lot.status == "cancelled":
+            continue
+        got = lot_input(db, lot)
+        if got is None:
+            waiting += lot.input_sheets
+        else:
+            used += got
+    printed = printed_sheets(db, job)
+    base = job.input_sheets if printed is None else printed
+    return SheetStatus(job.input_sheets, printed, used, waiting, base - used - waiting)
 
 
 def _scale(q: Decimal, sheets: int, total: int) -> Decimal:
@@ -156,9 +230,13 @@ def create_lot(
         raise BusinessError("진행 중인 Job만 Lot을 만들어요.")
     if sheets <= 0:
         raise BusinessError("시트 수는 0보다 커야 해요.")
-    left = parent.input_sheets - assigned_sheets(db, parent)
+    printed = printed_sheets(db, parent)
+    left = available_sheets(db, parent) - assigned_sheets(db, parent)
     if sheets > left:
-        raise BusinessError(f"남은 시트가 {left:,}매예요 (투입 {parent.input_sheets:,}매).")
+        base = (
+            f"인쇄 양품 {printed:,}매" if printed is not None else f"계획 {parent.input_sheets:,}매"
+        )
+        raise BusinessError(f"남은 시트가 {max(left, 0):,}매예요 ({base}).")
     rows = post_routing(parent)
     if not rows:
         raise BusinessError("인쇄 뒤 공정이 없어요.")
@@ -228,7 +306,6 @@ def create_lot(
         summary=f"{lot.code} 후공정 Lot {sheets:,}매"
         + (f" (납품 요청 {call.qty:,.0f})" if call else ""),
     )  # fmt: skip
-    close_parent_if_done(db, parent)
     return lot
 
 
@@ -247,33 +324,123 @@ def _tell_sales(db: Session, call: DeliveryCall, lot: Job) -> None:
 
 
 def after_parent_result(db: Session, job: Job) -> None:
-    """모 Job 실적 뒤: 아직 시작 안 한 Lot의 재공 위치를 인쇄한 곳으로 맞추고, 끝났으면 종료."""
+    """모 Job 실적 뒤: 시작 전 Lot의 재공 위치를 인쇄한 곳으로, 인쇄가 끝났으면 양품에 맞춘다."""
     if job.parent_job_id is not None or not is_split_delivery(job):
         return
     for lot in lots_of(db, job):
         if lot.status in ("created", "preparing", "ready"):
             lot.wip_partner_id = job.wip_partner_id
+    fit_to_print(db, job)
     close_parent_if_done(db, job)
 
 
+def after_lot_result(db: Session, lot: Job) -> None:
+    """Lot 실적 뒤: 모 Job 인쇄 양품이 모두 후공정에 들어갔으면 모 Job 종료."""
+    parent = parent_of(db, lot)
+    if parent is not None:
+        close_parent_if_done(db, parent)
+
+
+def _set_lot_sheets(db: Session, lot: Job, sheets: int) -> None:
+    from app.domain.mes import service as mes
+
+    lot.input_sheets, lot.wip_qty = sheets, Decimal(sheets)
+    for w in lot.work_orders:
+        if w.piece_lot_id is not None or w.status != "waiting":
+            continue
+        w.planned_qty = Decimal(sheets)
+        os = mes.os_of(db, w)
+        if os is not None and os.status in ("draft", "sent", "accepted"):
+            os.qty = Decimal(sheets)
+            os.amount = mes.os_price(db, w, Decimal(sheets)).amount
+    for ji in lot.items:
+        ji.expected_qty = _expected(lot, ji, sheets)
+        ji.overrun_qty = max(ji.expected_qty - ji.required_qty, Decimal(0))
+
+
+def fit_to_print(db: Session, job: Job) -> list[tuple[Job, int, int]]:
+    """인쇄가 끝나면: 시작 안 한 Lot을 만든 순서로 인쇄 양품에 맞추고, 모자라면 줄여 알린다."""
+    printed = printed_sheets(db, job)
+    if printed is None:
+        return []
+    live = [lot for lot in lots_of(db, job) if lot.status != "cancelled"]
+    left = printed - sum(lot_input(db, lot) or 0 for lot in live)
+    cut: list[tuple[Job, int, int]] = []
+    for lot in live:
+        if lot_input(db, lot) is not None:
+            continue
+        take = max(min(lot.input_sheets, left), 0)
+        if take < lot.input_sheets:
+            cut.append((lot, lot.input_sheets, take))
+            _set_lot_sheets(db, lot, take)
+        left -= take
+    if cut:
+        short = sum(a - b for _, a, b in cut)
+        what = ", ".join(f"{lot.code} {a:,}→{b:,}매" for lot, a, b in cut)
+        audit.record(db, "split_fit", "job", job.id, summary=f"인쇄 양품 {printed:,}매: {what}")
+        ids = set(users_with_permission(db, "production.plan.edit", explicit=True))
+        if job.order.created_by:
+            ids.add(job.order.created_by)
+        if ids:
+            notify.notify(
+                db,
+                "job.split_short",
+                f"인쇄 양품 부족 {short:,}매: {job.code}",
+                body=f"인쇄 양품 {printed:,}매에 맞춰 Lot 시트를 줄였어요 ({what}). "
+                "납품 수량이 모자라면 추가 생산을 검토해 주세요.",
+                link=f"/production/jobs/{job.id}",
+                entity="job",
+                entity_id=job.id,
+                user_ids=sorted(ids),
+            )
+    return cut
+
+
 def close_parent_if_done(db: Session, job: Job) -> bool:
-    """모 Job 종료 (12/18): Lot이 시트를 모두 가져가고 인쇄 작업지시가 끝났으면 '종료'.
+    """모 Job 종료 (12/18): 인쇄 양품 시트가 모두 후공정에 투입됐으면 '종료'.
 
     모 Job은 인쇄·자재 원가를 들고 있고, 후공정 원가는 Lot(하위 Job)에 따로 잡힌다."""
     if job.parent_job_id is not None or not is_split_delivery(job):
         return False
     if job.status in JOB_ENDED or job.status in ("review", "hold"):
         return False
-    if assigned_sheets(db, job) < job.input_sheets:
+    printed = printed_sheets(db, job)
+    if printed is None:
         return False
-    if any(w.status not in ("done", "cancelled") for w in job.work_orders):
+    live = [lot for lot in lots_of(db, job) if lot.status != "cancelled"]
+    inputs = [lot_input(db, lot) for lot in live]
+    if not live or any(x is None for x in inputs):
+        return False
+    used = sum(x or 0 for x in inputs)
+    if used < printed:
         return False
     job.status = "closed"
     audit.record(
         db, "split_close", "job", job.id,
-        summary=f"{job.code} 모 Job 종료: Lot {len(lots_of(db, job))}개, {job.input_sheets:,}매",
+        summary=f"{job.code} 모 Job 종료: 인쇄 양품 {printed:,}매 후공정 투입 (Lot {len(live)}개)",
     )  # fmt: skip
     return True
+
+
+def close_parent(db: Session, job: Job) -> int:
+    """[모 Job 종료] (생산관리): 인쇄는 끝났는데 남는 시트가 있을 때. 남은 시트 = 손실.
+    시작 안 한 Lot은 그대로 진행한다. 남은 시트 수를 돌려준다."""
+    if job.parent_job_id is not None or not is_split_delivery(job):
+        raise BusinessError("분할 납품 모 Job만 종료해요.")
+    if job.status in JOB_ENDED:
+        raise BusinessError("이미 끝난 Job이에요.")
+    printed = printed_sheets(db, job)
+    if printed is None:
+        raise BusinessError("인쇄가 끝난 뒤에 종료해요.")
+    if not [lot for lot in lots_of(db, job) if lot.status != "cancelled"]:
+        raise BusinessError("Lot이 하나도 없어요. 먼저 후공정 Lot을 만들어 주세요.")
+    left = max(printed - assigned_sheets(db, job), 0)
+    job.status = "closed"
+    audit.record(
+        db, "split_close", "job", job.id,
+        summary=f"{job.code} 모 Job 종료 (수동): 인쇄 양품 {printed:,}, 남은 {left:,}매 손실",
+    )  # fmt: skip
+    return left
 
 
 def print_unmet(db: Session, job: Job) -> str | None:
