@@ -12,7 +12,7 @@ from app.core import numbering
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
 from app.domain.masterdata import tools
-from app.domain.masterdata.models import Asset, Customer
+from app.domain.masterdata.models import Asset, Customer, Item
 from app.domain.production import tooling
 from app.domain.production.models import Job
 from tests.integration import builder as b
@@ -40,7 +40,7 @@ def _preps(job: Job) -> dict[str, str]:
     return {t.task_code: t.reason or "" for t in job.prep_tasks}
 
 
-def _setup(db: Session) -> tuple[b.World, object]:
+def _setup(db: Session) -> tuple[b.World, Item]:
     w = b.world(db)
     box = b.product(w, "금박·형압 상자", steps=TWO_FOILS, sheet_item=w.paper)
     b.confirm(w, box)
@@ -64,7 +64,7 @@ def test_slots_per_layout_and_foil_detail(db: Session) -> None:
     slots = {s.key: s for s in tools.slots(db, lay)}
     plates = [s.asset for k, s in slots.items() if k[0] == "MT"]
     assert all(plates) and len({p.id for p in plates if p}) == 2
-    assert sum(p.cost for p in plates if p) == 100001
+    assert sum(p.cost or 0 for p in plates if p) == 100001
     assert tools.missing(db, lay.id, keys) == [("MD", None)]
 
 

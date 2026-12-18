@@ -53,6 +53,7 @@ def foil(
     mes.create_outsource_orders(db, job)
     os = mes.os_of(db, wo)
     assert os is not None
+    assert user.partner_id is not None
     os.partner_id = user.partner_id
     if os.status == "draft":
         mes.send_os(db, os)

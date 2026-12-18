@@ -2186,7 +2186,7 @@ def check_order(
         gaps = tools.missing(db, lay.id, tools.needed(db, [ln.item for ln in valid]))
         if any(k == "MD" for k, _ in gaps):
             jp.prep.append(("PP03", "이 합판 구성의 목형이 없어요"))
-        foil = [db.get(ProcessDetail, d).name for k, d in gaps if k == "MT" and d]
+        foil = [pd.name for k, d in gaps if k == "MT" and d and (pd := db.get(ProcessDetail, d))]
         if foil:
             jp.prep.append(("PP04", f"박·형압판이 없어요 ({', '.join(foil)})"))
         if any(k == "MP" for k, _ in gaps):

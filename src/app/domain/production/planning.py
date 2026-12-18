@@ -133,7 +133,7 @@ def prep_unmet(job: Job, wo: WorkOrder) -> list[str]:
     """그 공정에 쓸 금형·판이 아직 준비 안 됨 (입고 전). 사내·외주 실적 모두 막는다."""
     code = PREP_OF_PROCESS.get(wo.process_code)
     t = next((t for t in job.prep_tasks if t.task_code == code), None) if code else None
-    if t is None or t.status in ("done", "skipped"):
+    if code is None or t is None or t.status in ("done", "skipped"):
         return []
     return [f"{PREP_LABEL[code]} 미준비"]
 

@@ -117,9 +117,7 @@ def slots(db: Session, lay: Layout) -> list[Slot]:
     """판배열 화면: 필요한 칸 + 연결은 있지만 지금 품목에 필요 없는 칸."""
     by = {(lt.kind, lt.process_detail_id): lt for lt in links(db, lay.id)}
     keys = needed(db, layout_items(lay))
-    out = [
-        Slot(k[0], db.get(ProcessDetail, k[1]) if k[1] else None, by.pop(k, None)) for k in keys
-    ]
+    out = [Slot(k[0], db.get(ProcessDetail, k[1]) if k[1] else None, by.pop(k, None)) for k in keys]
     out += [
         Slot(k[0], db.get(ProcessDetail, k[1]) if k[1] else None, lt, required=False)
         for k, lt in by.items()
@@ -143,9 +141,7 @@ def candidates(db: Session, lay: Layout, kind: str) -> list[Asset]:
     )
 
 
-def link(
-    db: Session, lay: Layout, asset: Asset, detail_id: int | None = None
-) -> LayoutTool:
+def link(db: Session, lay: Layout, asset: Asset, detail_id: int | None = None) -> LayoutTool:
     """판배열 칸에 목형·판 연결. 칸에 이미 있으면 바꾼다 (이력 남음)."""
     if asset.status == "disposed":
         raise BusinessError(f"{asset.code}은(는) 폐기한 것이에요.")

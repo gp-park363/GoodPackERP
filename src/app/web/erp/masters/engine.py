@@ -413,8 +413,10 @@ def in_scope(db: Session, spec: MasterSpec, obj: Any) -> bool:
     m = spec.model
     pk = inspect(m).primary_key
     ids = [getattr(obj, c.key) for c in pk]
-    stmt = select(func.count()).select_from(m).where(
-        spec.scope(m), *(c == v for c, v in zip(pk, ids, strict=True))
+    stmt = (
+        select(func.count())
+        .select_from(m)
+        .where(spec.scope(m), *(c == v for c, v in zip(pk, ids, strict=True)))
     )
     return bool(db.scalar(stmt))
 
