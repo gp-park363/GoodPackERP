@@ -42,6 +42,10 @@ def has(granted: frozenset[str] | set[str], code: str) -> bool:
 # 예: MASTERDATA_ITEM_VIEW = define("masterdata.item.view", "품목 조회", "기준정보")
 
 ADMIN_USERS = define("admin.users", "사용자·역할 관리", "시스템")
+# 포털관리자 (12/18): 포털(협력사) 계정만 생성·변경. 내부 계정·역할 정의는 admin.users
+ADMIN_PORTAL_USERS = define(
+    "admin.portal_users", "포털 계정 관리 (협력사 계정 생성·변경)", "시스템"
+)
 ADMIN_SETTINGS = define("admin.settings", "운영 설정·번호 형식 관리", "시스템")
 DATA_PRICE = define("data.price", "단가 보기", "데이터 열")  # 미팅 자료 F: 단가·원가 보기 제한
 DATA_COST = define("data.cost", "원가 보기", "데이터 열")

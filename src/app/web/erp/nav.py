@@ -321,7 +321,7 @@ NAV: tuple[NavSection, ...] = (
                 "관리",
                 "settings",
                 items=(
-                    NavItem("사용자", "/admin/users", perm="admin.users"),
+                    NavItem("사용자", "/admin/users", perm=("admin.users", "admin.portal_users")),
                     NavItem("역할·권한", "/admin/roles", perm="admin.users"),
                     NavItem("운영 설정", "/admin/settings", perm="admin.settings"),
                     NavItem("화면 견본", "/demo", perm="admin.settings"),

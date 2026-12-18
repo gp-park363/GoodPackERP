@@ -286,3 +286,36 @@ def test_portal_two_roles_and_settlement(
         assert w.get("/settlements").status_code == 403
     finally:
         portal_app.dependency_overrides.pop(get_db, None)
+
+
+def test_portal_admin_manages_portal_accounts_only(
+    client: TestClient,  # noqa: F811
+    make_user: Callable[..., AppUser],
+) -> None:
+    """포털관리자 (12/18): 포털(협력사) 계정 전체 생성·변경. 내부 계정·역할 정의는 못 한다."""
+    pa = login_as(("portal_admin",), make_user)
+    inner = make_user(roles=("sales",))
+    outer = make_user(roles=("partner_work",), partner=True)
+
+    page = ok(pa, "/admin/users")
+    assert f"/admin/users/{outer.id}" in page and f"/admin/users/{inner.id}" not in page
+    assert 'href="/admin/users"' in ok(pa, "/")  # 메뉴
+    new = ok(pa, "/admin/users/new")
+    assert 'value="partner"' in new and 'value="internal"' not in new
+    assert 'value="sales"' not in new and 'value="partner_work"' in new
+    r = pa.post("/admin/users/new", data={"kind": "internal", "login": "x", "name": "x"})
+    assert r.status_code == 403
+
+    assert ok(pa, f"/admin/users/{outer.id}")
+    r = pa.post(
+        f"/admin/users/{outer.id}/roles", data={"role": ["partner_work", "partner_settlement"]}
+    )
+    assert r.status_code in (200, 303)
+    r = pa.post(f"/admin/users/{outer.id}/password", data={"password": "new-password-1"})
+    assert r.status_code in (200, 303)
+    r = pa.post(f"/admin/users/{outer.id}/deactivate")
+    assert r.status_code in (200, 303)
+
+    assert pa.get(f"/admin/users/{inner.id}").status_code == 403
+    assert pa.post(f"/admin/users/{inner.id}/password", data={"password": "x"}).status_code == 403
+    assert pa.get("/admin/roles").status_code == 403

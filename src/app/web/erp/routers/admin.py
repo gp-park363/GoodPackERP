@@ -8,8 +8,8 @@ from sqlalchemy import select
 
 from app.core import numbering, setting
 from app.core.auth import admin as svc
-from app.core.auth.permissions import ADMIN_SETTINGS, ADMIN_USERS
-from app.core.auth.service import AuthInfo
+from app.core.auth.permissions import ADMIN_PORTAL_USERS, ADMIN_SETTINGS, ADMIN_USERS
+from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata.models import Partner
 from app.web.erp import ui
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/admin")
 
 # 역할 묶음 (12/18 역할 체계): 업무 · 리더 · 조회 · 시스템 · 포털
 ROLE_GROUPS = ("업무", "리더", "조회", "시스템", "포털")
-SYSTEM_ROLES = ("sysadmin", "masterdata_admin")
+SYSTEM_ROLES = ("sysadmin", "masterdata_admin", "portal_admin")
 # 업무 역할을 고르면 미리 체크하는 조회 역할 (저장 전에 뺄 수 있다)
 DEFAULT_VIEWS: dict[str, tuple[str, ...]] = {
     "sales": ("view_design", "view_production"),
@@ -209,6 +209,24 @@ def permission_holders(
 
 
 # ================================================================ 사용자
+# 포털관리자 (admin.portal_users, 12/18): 포털(협력사) 계정만 보고 만들고 고친다.
+
+USER_ADMIN_DEP = Depends(require(ADMIN_USERS, ADMIN_PORTAL_USERS))
+
+
+def portal_only(auth: AuthInfo) -> bool:
+    return not auth.can(ADMIN_USERS)
+
+
+def _check_kind(auth: AuthInfo, kind: str) -> None:
+    if portal_only(auth) and kind != "partner":
+        raise ForbiddenError("포털관리자는 포털(협력사) 계정만 관리해요.")
+
+
+def _user(db: Any, auth: AuthInfo, user_id: int) -> Any:
+    user = svc.get_user(db, user_id)
+    _check_kind(auth, user.kind)
+    return user
 
 
 def _partners(db: Any) -> list[Partner]:
@@ -224,8 +242,11 @@ def users_page(
     q: str | None = None,
     kind: str | None = None,
     active: str | None = None,
-    _auth: AuthInfo = Depends(require(ADMIN_USERS)),
+    auth: AuthInfo = USER_ADMIN_DEP,
 ) -> Response:
+    kinds = _kinds(auth)
+    if kind not in kinds:
+        kind = next(iter(kinds)) if len(kinds) == 1 else None
     users = svc.list_users(db, q, kind, active)
     return render(
         templates,
@@ -237,34 +258,44 @@ def users_page(
             "q": q or "",
             "kind": kind or "",
             "active": active or "",
-            "kinds": svc.USER_KINDS,
+            "kinds": kinds,
             "role_names": {r.code: r.name for r, _, _ in svc.list_roles(db)},
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
 
 
+def _kinds(auth: AuthInfo) -> dict[str, str]:
+    if portal_only(auth):
+        return {"partner": svc.USER_KINDS["partner"]}
+    return svc.USER_KINDS
+
+
 def _new_user_page(
     request: Request,
     db: Any,
+    auth: AuthInfo,
     values: dict[str, Any] | None = None,
     roles_checked: list[str] | None = None,
     error: str | None = None,
     status_code: int = 200,
 ) -> Response:
+    roles = [r for r, _, _ in svc.list_roles(db) if r.is_active]
+    if portal_only(auth):
+        roles = [r for r in roles if r.scope == "portal"]
     return render(
         templates,
         request,
         "admin/user_new.html",
         {
             "page_title": "사용자 등록",
-            "values": values or {"kind": "internal"},
+            "values": values or {"kind": "partner" if portal_only(auth) else "internal"},
             "roles_checked": roles_checked or [],
-            "roles": [r for r, _, _ in svc.list_roles(db) if r.is_active],
-            "role_groups": grouped_roles([r for r, _, _ in svc.list_roles(db) if r.is_active]),
+            "roles": roles,
+            "role_groups": grouped_roles(roles),
             "default_views": DEFAULT_VIEWS,
             "partners": _partners(db),
-            "kinds": svc.USER_KINDS,
+            "kinds": _kinds(auth),
             "error": error,
         },
         status_code=status_code,
@@ -272,17 +303,16 @@ def _new_user_page(
 
 
 @router.get("/users/new", response_class=HTMLResponse)
-def new_user(request: Request, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))) -> Response:
-    return _new_user_page(request, db)
+def new_user(request: Request, db: DB, auth: AuthInfo = USER_ADMIN_DEP) -> Response:
+    return _new_user_page(request, db, auth)
 
 
 @router.post("/users/new")
-async def create_user(
-    request: Request, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
-) -> Response:
+async def create_user(request: Request, db: DB, auth: AuthInfo = USER_ADMIN_DEP) -> Response:
     form = await request.form()
     values = {k: str(v) for k, v in form.items() if k != "role"}
     roles = [str(v) for v in form.getlist("role")]
+    _check_kind(auth, values.get("kind") or "internal")
     partner_id = None
     if values.get("kind") == "partner" and values.get("partner_id"):
         try:
@@ -304,15 +334,15 @@ async def create_user(
         )
     except BusinessError as e:
         values.pop("password", None)
-        return _new_user_page(request, db, values, roles, e.display(), status_code=422)
+        return _new_user_page(request, db, auth, values, roles, e.display(), status_code=422)
     return flash_redirect(f"/admin/users/{user.id}", "created")
 
 
 @router.get("/users/{user_id}", response_class=HTMLResponse)
 def user_detail(
-    request: Request, user_id: int, db: DB, auth: AuthInfo = Depends(require(ADMIN_USERS))
+    request: Request, user_id: int, db: DB, auth: AuthInfo = USER_ADMIN_DEP
 ) -> Response:
-    user = svc.get_user(db, user_id)
+    user = _user(db, auth, user_id)
     scope = svc.KIND_SCOPE[user.kind]
     return render(
         templates,
@@ -339,18 +369,18 @@ def update_user(
     user_id: int,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
-    _auth: AuthInfo = Depends(require(ADMIN_USERS)),
+    auth: AuthInfo = USER_ADMIN_DEP,
 ) -> Response:
-    svc.update_user(db, svc.get_user(db, user_id), data)
+    svc.update_user(db, _user(db, auth, user_id), data)
     return flash_redirect(f"/admin/users/{user_id}", "saved")
 
 
 @router.post("/users/{user_id}/roles")
 async def set_user_roles(
-    request: Request, user_id: int, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
+    request: Request, user_id: int, db: DB, auth: AuthInfo = USER_ADMIN_DEP
 ) -> Response:
     form = await request.form()
-    svc.set_user_roles(db, svc.get_user(db, user_id), [str(v) for v in form.getlist("role")])
+    svc.set_user_roles(db, _user(db, auth, user_id), [str(v) for v in form.getlist("role")])
     return flash_redirect(f"/admin/users/{user_id}", "saved")
 
 
@@ -359,17 +389,15 @@ def reset_password(
     user_id: int,
     db: DB,
     password: str = Form(""),
-    _auth: AuthInfo = Depends(require(ADMIN_USERS)),
+    auth: AuthInfo = USER_ADMIN_DEP,
 ) -> Response:
-    svc.reset_password(db, svc.get_user(db, user_id), password)
+    svc.reset_password(db, _user(db, auth, user_id), password)
     return flash_redirect(f"/admin/users/{user_id}", "password_reset")
 
 
 @router.post("/users/{user_id}/{action}")
-def user_action(
-    user_id: int, action: str, db: DB, _auth: AuthInfo = Depends(require(ADMIN_USERS))
-) -> Response:
+def user_action(user_id: int, action: str, db: DB, auth: AuthInfo = USER_ADMIN_DEP) -> Response:
     if action not in ("activate", "deactivate"):
         raise NotFoundError("없는 동작이에요.")
-    svc.set_user_active(db, svc.get_user(db, user_id), action == "activate")
+    svc.set_user_active(db, _user(db, auth, user_id), action == "activate")
     return flash_redirect(f"/admin/users/{user_id}", f"{action}d")

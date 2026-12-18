@@ -140,11 +140,11 @@ def current_auth(request: Request) -> AuthInfo:
     return auth
 
 
-def require(code: str) -> Callable[..., AuthInfo]:
-    """권한 검사 의존성. 예: `auth: AuthInfo = Depends(require(ADMIN_SETTINGS))`."""
+def require(*codes: str) -> Callable[..., AuthInfo]:
+    """권한 검사 의존성 (여러 개면 하나라도). 예: `Depends(require(ADMIN_SETTINGS))`."""
 
     def dep(auth: AuthInfo = Depends(current_auth)) -> AuthInfo:
-        if not auth.can(code):
+        if not auth.can_any(*codes):
             raise ForbiddenError()
         return auth
 
