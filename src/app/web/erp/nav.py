@@ -84,6 +84,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("고객", "/masterdata/customers", part="거래처 대장"),
                     NavItem("협력사", "/masterdata/partners", part="거래처 대장"),
                     NavItem("공정", "/masterdata/processes", part="공정 대장"),
+                    NavItem("세부 공정", "/masterdata/process-details", part="공정 대장"),
                     NavItem("공정 소모 자재", "/masterdata/process-materials", part="공정 대장"),
                     NavItem(
                         "사내 공정 단가",
