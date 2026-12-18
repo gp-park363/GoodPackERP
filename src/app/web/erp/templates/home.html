@@ -11,14 +11,15 @@
 <button class="btn btn-secondary" type="button" onclick="sampleToast()">{{ icon("download", 16) }}Excel 내보내기</button>
 <button class="btn btn-weak btn-ai" type="button" onclick="sampleToast()">{{ icon("check", 16) }}리스크 진단</button>
 {% endblock %}
-{% block page_tabs %}
+{% block page_tabs %}{% if ui_shell(request) != "v2" %}{# v2는 대메뉴 탭 (12/18) #}
 <nav class="tabs">
-  <a class="tab is-active" href="/" aria-current="page">통합 운영 개요 (Overview)</a>
+  <a class="tab" href="/progress">진행 현황</a>
+  <a class="tab is-active" href="/" aria-current="page">통합 현황</a>
   <a class="tab" href="/status">기준정보 현황</a>
   <a class="tab is-disabled" aria-disabled="true">수주·발주 및 회계 전표 ({{ s.ledger | length }})</a>
   <a class="tab is-disabled" aria-disabled="true">자금 수지 및 손익 분석</a>
 </nav>
-{% endblock %}
+{% endif %}{% endblock %}
 
 {% block content %}
 <script>
