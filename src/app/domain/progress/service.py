@@ -925,6 +925,12 @@ def internal_users(db: Session) -> list[AppUser]:
     )
 
 
+def sales_reps(db: Session) -> list[AppUser]:
+    """영업 담당 목록: 영업 권한(견적·수주 작성·확정)이 있는 사내 사용자 (시스템 관리자 빼고)."""
+    ids = set(recipients(db, ["dept:sales"]))
+    return [u for u in internal_users(db) if u.id in ids]
+
+
 def my_depts(can: Any) -> list[str]:
     """이 사용자가 맡는 부서 (권한 기준)."""
     return [k for k, d in DEPTS.items() if any(can(p) for p in d.perms)]

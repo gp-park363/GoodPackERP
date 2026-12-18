@@ -202,3 +202,23 @@ def test_handoff_notifications(db: Session, make_user: Callable[..., AppUser]) -
 
     setting.set_value(db, pg.HANDOFF_NOTIFY, False)
     assert pg.notify_handoffs(db) == 0
+
+
+def test_sales_rep_filter(
+    client: TestClient,  # noqa: F811
+    db: Session,
+    make_user: Callable[..., AppUser],
+) -> None:
+    """영업 담당 필터 (12/18): 목록은 영업 권한자만, 고르면 그 사람이 작성한 건."""
+    rep = make_user(roles=("sales",))
+    planner = make_user(roles=("planning",))
+    o, _job, _box = _order(db)
+    o.created_by = rep.id
+    db.flush()
+    html = ok(client, "/progress")
+    assert f'<option value="{rep.id}"' in html and f'<option value="{planner.id}"' not in html
+    assert "내가 작성한 건" not in html  # 시스템 관리자는 영업 담당이 아니다
+    assert o.code in ok(client, f"/progress?owner={rep.id}")
+    assert o.code not in ok(client, f"/progress?owner={planner.id}")
+    mine = login_as(("sales",), make_user)
+    assert "내가 작성한 건" in ok(mine, "/progress")

@@ -12,9 +12,9 @@
       {% for c in customers %}<option value="{{ c.id }}"{% if f.customer_id == c.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
     </select>
     <select class="input" name="owner" aria-label="영업 담당" style="min-width:0">
-      <option value="">담당 전체</option>
-      <option value="me"{% if owner == "me" %} selected{% endif %}>내가 맡은 건</option>
-      {% for u in users %}<option value="{{ u.id }}"{% if owner == u.id | string %} selected{% endif %}>{{ u.name }}</option>{% endfor %}
+      <option value="">영업 담당 전체</option>
+      {% if is_rep %}<option value="me"{% if owner == "me" %} selected{% endif %}>내가 작성한 건</option>{% endif %}
+      {% for u in reps %}<option value="{{ u.id }}"{% if owner == u.id | string %} selected{% endif %}>{{ u.name }}</option>{% endfor %}
     </select>
     <select class="input" name="dept" aria-label="지금 차례" style="min-width:0">
       <option value="">차례 전체</option>
@@ -45,7 +45,7 @@
         <tr class="pg-customer"><th colspan="5">{{ g.customer.name }} <span class="text-sub">진행 {{ g.open }}{% if g.blocked %} · <span class="text-danger">막힘·지연 {{ g.blocked }}</span>{% endif %}</span></th></tr>
         {% for r in g.rows %}
         <tr class="pg-row{{ ' is-off' if r.closed }}{{ ' is-done' if r.done }}">
-          <td class="nowrap"><a class="text-code" href="{{ r.url }}" data-ui-panel>{{ r.code }}</a><br><span class="text-sub">{{ kind_label[r.kind] }}{% if r.owner %} · {{ r.owner.name }}{% endif %}</span></td>
+          <td class="nowrap"><a class="text-code" href="{{ r.url }}" data-ui-panel>{{ r.code }}</a><br><span class="text-sub">{{ kind_label[r.kind] }}{% if r.owner %} · 영업 {{ r.owner.name }}{% endif %}</span></td>
           <td>{% for it in r.products[:2] %}{{ it.name }}{{ ", " if not loop.last }}{% endfor %}{% if r.products | length > 2 %} 외 {{ r.products | length - 2 }}{% endif %}
             {% if r.products | length == 1 %}<br><span class="text-code text-sub">({{ r.products[0].code }})</span>{% endif %}</td>
           <td><a class="pg-link" href="{{ r.url }}" data-ui-panel>{{ band(r, state_label) }}</a></td>

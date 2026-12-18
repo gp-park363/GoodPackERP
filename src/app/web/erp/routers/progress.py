@@ -86,7 +86,9 @@ def board(
                     select(Customer).where(Customer.is_active.is_(True)).order_by(Customer.name)
                 )
             ),
-            "users": svc.internal_users(db),
+            # 영업 담당 = 영업 권한자, 고르면 그 사람이 작성한 건 (12/18)
+            "reps": (reps := svc.sales_reps(db)),
+            "is_rep": any(u.id == auth.user_id for u in reps),
             "kind_label": svc.KIND_LABEL,
             "state_label": svc.STATE_LABEL,
         },
