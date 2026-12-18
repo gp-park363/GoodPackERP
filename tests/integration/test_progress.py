@@ -271,9 +271,8 @@ def test_board_more_products_tooltip(client: TestClient, db: Session) -> None:  
     html = ok(client, "/progress")
     assert o.code in html
     assert 'class="pg-more"' in html and ">외 1</span>" in html
-    tip = "&#10;".join(f"{bx.name}({bx.code}) {1000 * (i + 1):,}EA" for i, bx in enumerate(boxes))
-    assert tip in html  # 제품명(코드) 수량
+    tip = "&#10;".join(f"{bx.name} {1000 * (i + 1):,}EA" for i, bx in enumerate(boxes))
+    assert tip in html  # 제품명 수량 (코드 없이)
     # 목록은 두 줄, 둘째 줄 끝에 「외 1」
-    second = f'{boxes[1].name}</span><span class="text-code text-sub">({boxes[1].code})</span>'
-    assert second in html
+    assert f">{boxes[1].name}</span>" in html and f"({boxes[1].code})" not in html
     assert f">{boxes[2].name}</span>" not in html
