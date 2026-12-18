@@ -118,7 +118,7 @@ def test_equipment_screens(
         f"/masterdata/equipment/{p01.id}", data={"name": "1호기"}, follow_redirects=False
     )
     assert r.status_code == 303 and p01.status == "broken"  # 정보를 고쳐도 상태는 그대로
-    for role in ("design", "floor", "sales", "planning", "purchasing"):
+    for role in ("design", "floor", "sales", "planning", "view_management"):
         assert (
             client(role).post(f"/masterdata/equipment/{p01.id}", data={"name": "x"}).status_code
             == 403
@@ -149,7 +149,7 @@ def test_equipment_log_list(
     other = boss.get("/equipment/logs?kind=breakdown").text
     assert "급지부 롤러 교체" not in other
     # 이력 권한이 없으면 보기만
-    view = client("purchasing").get("/equipment/logs").text
+    view = client("view_management").get("/equipment/logs").text
     assert "급지부 롤러 교체" in view and 'action="/equipment/logs"' not in view
     assert (
         client("sales").post("/equipment/logs", data={"equipment_id": str(p01.id)}).status_code

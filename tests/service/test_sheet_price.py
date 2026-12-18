@@ -182,8 +182,8 @@ def test_screens_and_apply_on_quote(
     db: Session,
 ) -> None:
     assert seed_demo(db) and seed_sales_demo(db)
-    # 등록·수정은 영업만 (12/14). 구매는 조회만
-    purchasing = client("purchasing")
+    # 등록·수정은 영업만 (12/14). 관리는 조회만
+    purchasing = client("management")
     assert "원지·원단 표준 단가" in purchasing.get("/masterdata/sheet-prices").text
     assert purchasing.get("/masterdata/sheet-prices/new").status_code == 403
     sales = client("sales")

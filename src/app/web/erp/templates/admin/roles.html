@@ -1,17 +1,17 @@
 {% extends "layout.html" %}
 {% from "components/status_chip.html" import status_chip %}
-{% block page_desc %}<p class="page-desc">역할에 권한을 주고, 사용자에게 역할을 줘요. 한 사람에게 역할을 여러 개 줄 수 있어요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">역할에 권한을 주고, 사용자에게 역할을 줘요. 한 사람에게 역할을 여러 개 줄 수 있어요. 업무 역할은 자기 부서 일, 리더 역할은 승인·결정만(업무 역할과 같이), 조회 역할은 다른 부서 메뉴 읽기예요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <h2 class="card-title">역할</h2>
   <table class="table mt-16">
-    <thead><tr><th>역할</th><th>코드</th><th>범위</th><th class="num">사용자</th><th class="num">부여</th><th>설명</th><th>상태</th></tr></thead>
+    <thead><tr><th>역할</th><th>코드</th><th>묶음</th><th class="num">사용자</th><th class="num">부여</th><th>설명</th><th>상태</th></tr></thead>
     <tbody>
-    {% for role, users, grants in roles %}
+    {% for role, users, grants in roles | sort(attribute="0.sort_order") %}
       <tr{% if not role.is_active %} class="is-off"{% endif %}>
         <td><a href="/admin/roles/{{ role.code }}">{{ role.name }}</a></td>
         <td class="text-code">{{ role.code }}</td>
-        <td>{{ scopes[role.scope] }}</td>
+        <td>{{ role_group(role) }}</td>
         <td class="num">{{ users }}</td>
         <td class="num">{{ grants }}</td>
         <td class="text-sub">{{ role.description or "" }}</td>

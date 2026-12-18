@@ -16,7 +16,13 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Partner
 
-SETTLEMENT_KINDS = ("purchase", "outsource")
+# 매입은 발주한 쪽으로 나눈다 (12/18): sheet = 원지·원단·구매품(영업), sub = 부자재·부속품(관리)
+SETTLEMENT_KINDS = ("sheet", "sub", "outsource")
+SETTLEMENT_KIND_LABEL = {
+    "sheet": "매입 · 원지·원단",
+    "sub": "매입 · 부자재·부속품",
+    "outsource": "외주",
+}
 SETTLEMENT_STATUSES = ("draft", "confirmed")
 
 

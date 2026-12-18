@@ -7,10 +7,12 @@
     <tbody>{% for r in requests %}<tr><td class="nowrap">{{ r.occurred_at | dt }}</td><td>{{ (r.summary or "").split(": ", 1)[-1] }}</td></tr>{% endfor %}</tbody>
   </table>
   {% else %}<p class="text-sub mt-8">영업이 품목 화면에서 [변경 요청]을 보내면 여기에 보여요.</p>{% endif %}
-  {% if confirmed_at and can_confirm %}
+  {% if confirmed_at and can_unconfirm %}
   <form class="row gap-8 mt-16" method="post" action="{{ unconfirm_url }}" hx-confirm="{{ req_title }} 확정을 풀까요? 영업이 다시 고칠 수 있게 돼요.">
     <input class="input" name="reason" required placeholder="확정을 푸는 사유 (예: 원지 변경은 영업이 수정)" aria-label="확정 해제 사유" style="flex:1">
     <button class="btn btn-secondary" type="submit">{{ req_title }} 확정 풀기</button>
   </form>
+  {% elif confirmed_at %}
+  <p class="text-sub mt-16">확정을 풀어야 하면 디자인리더에게 요청해 주세요.</p>
   {% endif %}
 </section>

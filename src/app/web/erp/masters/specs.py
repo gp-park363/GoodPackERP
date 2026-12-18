@@ -1080,7 +1080,7 @@ def _item_spec(category: str) -> MasterSpec:
         key=f"items-{category}",
         title=f"품목 ({rules.CATEGORIES[category]})",
         model=Item,
-        edit_perm=perm.ITEM_EDIT,
+        edit_perm=perm.ITEM_PERM[category],
         screens=False,
         key_fields=(),
         fields=item_fields(category),

@@ -1,0 +1,17 @@
+{# 역할 고르기 (12/18 역할 체계): 업무·리더·조회·시스템·포털로 묶고, 업무 역할을 고르면 자주 쓰는 조회 역할을 미리 체크 #}
+{% macro role_checks(role_groups, checked, default_views, link=false) -%}
+<div class="role-checks" x-data>
+  {% for g, rs in role_groups %}
+  <div class="mt-8">
+    <p class="field-label">{{ g }}{% if g == "리더" %} <span class="text-sub">업무 역할과 같이 줘요 (승인·결정만)</span>{% elif g == "조회" %} <span class="text-sub">다른 부서 메뉴 읽기만</span>{% endif %}</p>
+    <div class="row gap-8" style="flex-wrap:wrap">
+      {% for r in rs %}
+      <label class="check" title="{{ r.description or '' }}"><input type="checkbox" name="role" value="{{ r.code }}"{% if r.code in checked %} checked{% endif %}
+        {%- if default_views.get(r.code) %} data-views="{{ default_views[r.code] | join(' ') }}" @change="if ($el.checked) $el.dataset.views.split(' ').forEach(v => { const b = $root.querySelector(`input[value='${v}']`); if (b) b.checked = true })"{% endif %}>
+        {% if link %}<a href="/admin/roles/{{ r.code }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}{% if not r.is_active %} <span class="chip chip-grey">사용 안 함</span>{% endif %}</label>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{%- endmacro %}

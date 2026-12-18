@@ -124,7 +124,8 @@ def list_items(
             "page": page,
             "pages": max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1),
             "total": total,
-            "can_edit": auth.can(perm.ITEM_EDIT),
+            "can_edit": auth.can_any(*perm.ITEM_ANY),
+            "edit_categories": [c for c in rules.CATEGORIES if auth.can(perm.ITEM_PERM[c])],
             "rules": rules,
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
@@ -158,6 +159,7 @@ def _new_page(
             "page_title": f"{rules.CATEGORIES[category]} 등록",
             "category": category,
             "categories": rules.CATEGORIES,
+            "item_perm": perm.ITEM_PERM,  # 분류별 수정 권한 (12/18): 고칠 수 있는 분류만 탭
             "fields": fields,
             "groups": item_groups(category, fields),
             "group_notes": F_GROUP_NOTES,
@@ -189,9 +191,9 @@ def new_item(
     quote: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ITEM_EDIT)
     if category not in rules.CATEGORIES:
         category = "F"
+    require_perm(auth, perm.ITEM_PERM[category])
     q = _draft_quote(db, quote) if quote else None
     if copy:
         # 품목 복사 (12/15): 고른 품목의 칸을 채운 등록 화면. 코드는 저장할 때 새로 만든다
@@ -249,9 +251,9 @@ def create_item(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ITEM_EDIT)
     if category not in rules.CATEGORIES:
         raise BusinessError("품목 분류를 골라 주세요.")
+    require_perm(auth, perm.ITEM_PERM[category])
     fields = _fields(category, editing=False)
     copy_id = str(data.get("copy_from") or "")
     source = db.get(Item, int(copy_id)) if copy_id.isdigit() else None
@@ -303,7 +305,7 @@ def _detail(
         "item": item,
         "tab": tab,
         "rules": rules,
-        "can_edit": auth.can(perm.ITEM_EDIT),
+        "can_edit": auth.can(perm.ITEM_PERM[item.category]),
         "can_confirm": auth.can(perm.ITEM_CONFIRM),
         "can_routing": auth.can(perm.ROUTING_EDIT),
         "can_adjust": auth.can(perm.ROUTING_ADJUST),
@@ -464,8 +466,8 @@ def update_item(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ITEM_EDIT)
     item = _item(db, item_id)
+    require_perm(auth, perm.ITEM_PERM[item.category])
     # 디자인부가 확정해 잠긴 칸은 화면에서 읽기 전용이라 오지 않는다:
     # 빈 값으로 덮지 않게 뺀다 (12/18)
     locked = svc.locked_fields(item)
@@ -515,8 +517,9 @@ def confirm(item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Res
 
 @router.post("/{item_id}/revise")
 def revise(item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    require_perm(auth, perm.ITEM_EDIT)
-    new = svc.revise_item(db, _item(db, item_id))
+    item = _item(db, item_id)
+    require_perm(auth, perm.ITEM_PERM[item.category])
+    new = svc.revise_item(db, item)
     return flash_redirect(f"/masterdata/items/{new.id}", "revised")
 
 
@@ -524,8 +527,9 @@ def revise(item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Resp
 def set_active(
     item_id: int, db: DB, active: bool = Form(...), auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.ITEM_EDIT)
-    svc.set_item_active(db, _item(db, item_id), active)
+    item = _item(db, item_id)
+    require_perm(auth, perm.ITEM_PERM[item.category])
+    svc.set_item_active(db, item, active)
     return flash_redirect(f"/masterdata/items/{item_id}", "activated" if active else "deactivated")
 
 
@@ -547,8 +551,8 @@ def add_component(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ITEM_EDIT)
     item = _item(db, item_id)
+    require_perm(auth, perm.ITEM_PERM[item.category])
     try:
         values = parse_row(db, COMPONENTS, data, COMP_FORM, partial=False)
         svc.add_component(db, item, values)
@@ -569,8 +573,8 @@ def update_component(
     supply: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ITEM_EDIT)
     item = _item(db, item_id)
+    require_perm(auth, perm.ITEM_PERM[item.category])
     comp = _comp(db, item, comp_id)
     fields = [COMPONENTS.field("qty"), COMPONENTS.field("supply")]
     values = parse_row(db, COMPONENTS, {"qty": qty, "supply": supply}, fields, partial=False)
@@ -584,8 +588,8 @@ def update_component(
 def delete_component(
     request: Request, item_id: int, comp_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.ITEM_EDIT)
     item = _item(db, item_id)
+    require_perm(auth, perm.ITEM_PERM[item.category])
     svc.delete_component(db, _comp(db, item, comp_id))
     db.flush()
     return _detail(request, db, item, auth, "components", toast="구성품을 뺐어요")

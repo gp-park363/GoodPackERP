@@ -37,7 +37,7 @@ from app.domain.costing.models import (
 )
 from app.domain.masterdata.models import Item, LayoutLine, ProcessRate
 from app.domain.masterdata.service import item_tags
-from app.domain.material import preorder
+from app.domain.material import manual, preorder
 from app.domain.material import service as material
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine, StockLot
 from app.domain.mes import service as mes
@@ -490,8 +490,11 @@ def _settlement(db: Session, month: str, partner_id: int, kind: str) -> Settleme
     return s
 
 
-def build_settlements(db: Session, month: str) -> list[Settlement]:
-    """그 달 정산서를 (다시) 만든다. 확정된 정산서는 그대로 둔다."""
+def build_settlements(
+    db: Session, month: str, kinds: tuple[str, ...] | None = None
+) -> list[Settlement]:
+    """그 달 정산서를 (다시) 만든다. 확정된 정산서는 그대로 둔다.
+    kinds = 만들 종류 (정산 권한이 있는 종류만, 12/18). 없으면 전부."""
     start, end = _span(month)
     rows: dict[tuple[int, str], list[SettlementLine]] = defaultdict(list)
     for d, ln, po in db.execute(
@@ -506,7 +509,8 @@ def build_settlements(db: Session, month: str) -> list[Settlement]:
         .order_by(Delivery.received_on, Delivery.id)
     ).all():
         qty = d.received_qty or ZERO
-        rows[(po.partner_id, "purchase")].append(
+        kind = "sub" if manual.group_of(ln.item) == "sub" else "sheet"
+        rows[(po.partner_id, kind)].append(
             SettlementLine(
                 delivery_id=d.id,
                 ref=po.code,
@@ -538,6 +542,8 @@ def build_settlements(db: Session, month: str) -> list[Settlement]:
                 note=st.note,
             )
         )
+    if kinds is not None:
+        rows = defaultdict(list, {k: v for k, v in rows.items() if k[1] in kinds})
     out = []
     for (partner_id, kind), lines in rows.items():
         s = _settlement(db, month, partner_id, kind)
@@ -553,7 +559,7 @@ def build_settlements(db: Session, month: str) -> list[Settlement]:
     for s in db.scalars(
         select(Settlement).where(Settlement.month == month, Settlement.status == "draft")
     ):
-        if (s.partner_id, s.kind) not in rows:
+        if (s.partner_id, s.kind) not in rows and (kinds is None or s.kind in kinds):
             db.delete(s)
     db.flush()
     return sorted(out, key=lambda s: (s.kind, s.partner.code))

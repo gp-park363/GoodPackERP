@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block page_tabs %}
 <nav class="tabs" aria-label="분류">
-  {% for c, label in categories.items() if not quote or c in ("F", "I") %}
+  {% for c, label in categories.items() if (not quote or c in ("F", "I")) and can(request, item_perm[c]) %}
   <a class="tab{% if c == category %} is-active{% endif %}" href="/masterdata/items/new?category={{ c }}{% if quote %}&amp;quote={{ quote.id }}{% endif %}"{% if c == category %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>

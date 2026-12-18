@@ -37,7 +37,7 @@ def test_order_line_requests_via_screen(client: TestClient, db: Session) -> None
     assert seed_sales_demo(db)
     demo = db  # noqa: F811
     approver = create_user(
-        demo, "chg-appr", "변경 승인", "test-password-1", roles=("planning", "production_change")
+        demo, "chg-appr", "변경 승인", "test-password-1", roles=("planning", "production_lead")
     )
     planner = create_user(demo, "chg-plan", "생산관리", "test-password-1", roles=("planning",))
     o, _job = _released(demo)

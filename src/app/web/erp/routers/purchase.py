@@ -80,6 +80,16 @@ def can_edit_po(auth: AuthInfo, po: PurchaseOrder) -> bool:
     return bool(groups) and all(can_order_group(auth, g) for g in groups)
 
 
+def can_approve_adjust(auth: AuthInfo, po: PurchaseOrder) -> bool:
+    """공급사 조정 받아들이기 (12/18): 원지·원단 = 발주 담당(영업), 부자재·부속품 = 관리리더."""
+    if auth.can(perm.ORDER_EDIT):
+        return True
+    groups = manual.groups_of(po)
+    return bool(groups) and all(
+        g is not None and auth.can(perm.ADJUST_PERMS[g]) for g in groups
+    )
+
+
 def _view_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
     po = _po(db, po_id)
     if not can_view_po(auth, po):
@@ -503,6 +513,7 @@ def _detail(
             "jobs": jobs,
             "today": clock.today(),
             "can_edit": can_edit_po(auth, po),
+            "can_approve_adjust": can_approve_adjust(auth, po),
             "can_proxy": can_proxy_po(auth, po),
             # 작성 중: 부자재·부속품 줄 더하기·직접 넣은 줄 빼기 (12/16)
             "add_items": add_items,
@@ -612,7 +623,9 @@ def proxy_reply(
 def approve(
     request: Request, po_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    po = _edit_po(auth, db, po_id)
+    po = _po(db, po_id)
+    if not can_approve_adjust(auth, po):
+        require_perm(auth, perm.ORDER_EDIT, perm.SUB_ADJUST)  # 권한 없음 응답
     mat.approve_adjust(db, po, mat.get_line(po, line_id), auth.user_id)
     return flash_redirect(_back(request, po_id), "adjust_approved")
 

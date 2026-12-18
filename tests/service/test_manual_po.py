@@ -116,11 +116,12 @@ def test_received_manual_po_is_stock(client: TestClient, db: Session) -> None:  
 
 
 def test_only_purchasing_creates(client: TestClient, make_user: Callable[..., AppUser]) -> None:  # noqa: F811
+    """부자재·부속품 발주서는 관리가 만든다 (12/18 역할 체계). 생산관리는 그 메뉴 없음."""
     planner = login_as(("planning",), make_user)
     assert planner.get("/purchase/orders/new").status_code == 403
-    assert 'href="/purchase/subs/new"' not in ok(planner, "/purchase/subs")
-    buyer = login_as(("purchasing",), make_user)
-    assert "발주서 만들기" in ok(buyer, "/purchase/orders/new")
+    assert planner.get("/purchase/subs").status_code == 403
+    buyer = login_as(("management",), make_user)
+    assert "발주서 만들기" in ok(buyer, "/purchase/subs/new")
 
 
 def test_price_table_supplier_first(client: TestClient, db: Session) -> None:  # noqa: F811
@@ -248,7 +249,7 @@ def test_sheet_needs_schedule(client: TestClient, db: Session) -> None:  # noqa:
 
 
 def test_group_roles(client: TestClient, db: Session, make_user: Callable[..., AppUser]) -> None:  # noqa: F811
-    """원지·원단 구매 / 부자재·부속품 구매 역할은 자기 구분만 (12/16)."""
+    """원지·원단 = 영업 / 부자재·부속품 = 관리, 자기 구분만 (12/16, 12/18 역할 체계)."""
     from app.domain.production.demo import seed_production_demo
     from app.domain.sales.demo import seed_sales_demo
 
@@ -257,8 +258,8 @@ def test_group_roles(client: TestClient, db: Session, make_user: Callable[..., A
     assert sheet_po is not None
     sub_po = _sent_sub_po(db)
     ln = sub_po.lines[0]
-    subs = login_as(("purchase_sub",), make_user)
-    sheets = login_as(("purchase_sheet",), make_user)
+    subs = login_as(("management",), make_user)
+    sheets = login_as(("sales",), make_user)
     # 메뉴: 자기 구분만, 전체 없음
     page = ok(subs, "/purchase/subs")
     assert 'href="/purchase/subs/stock"' in page and 'href="/purchase/sheets"' not in page
@@ -280,7 +281,7 @@ def test_group_roles(client: TestClient, db: Session, make_user: Callable[..., A
     assert sheets.post(f"/purchase/receiving/line/{ln.id}", data={"qty": "1"}).status_code == 403
     assert ok(sheets, f"/purchase/sheets/{sheet_po.id}")
     assert sheets.post(f"/purchase/orders/{sub_po.id}/cancel").status_code == 403
-    # 원지·원단 발주서는 원지·원단 구매가 고친다
+    # 원지·원단 발주서는 영업이 고친다
     sheet_ln = sheet_po.lines[0]
     if sheet_po.status == "draft":
         r = sheets.post(
@@ -296,7 +297,7 @@ def test_department_roles(
     db: Session,
     make_user: Callable[..., AppUser],
 ) -> None:
-    """부자재·부속품 = 구매, 원지·원단 입고 = 생산관리, 원지·원단 발주 = 영업 (12/16)."""
+    """부자재·부속품 = 관리, 원지·원단 입고 = 생산관리, 원지·원단 발주 = 영업 (12/16, 12/18)."""
     from app.domain.material import service as mat
     from app.domain.production.demo import seed_production_demo
     from app.domain.sales.demo import seed_sales_demo
@@ -305,10 +306,10 @@ def test_department_roles(
     sheet_po = db.scalar(select(PurchaseOrder))
     assert sheet_po is not None and sheet_po.status == "sent"
     sub_po = _sent_sub_po(db)
-    buyer = login_as(("purchasing",), make_user)
+    buyer = login_as(("management",), make_user)
     planner = login_as(("planning",), make_user)
     sales = login_as(("sales",), make_user)
-    # 구매: 부자재·부속품만
+    # 관리: 부자재·부속품만
     assert buyer.get("/purchase/sheets").status_code == 403
     assert buyer.get(f"/purchase/orders/{sheet_po.id}").status_code == 403
     assert sub_po.code in ok(buyer, "/purchase/subs?view=all")

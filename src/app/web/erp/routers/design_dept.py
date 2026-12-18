@@ -117,6 +117,7 @@ def print_detail(
             "rules": md_rules,
             "print_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.PRINT_FIELDS},
             "can_confirm": auth.can(md_perm.PRINT_CONFIRM),
+            "can_unconfirm": auth.can(md_perm.DESIGN_UNCONFIRM),
             "finish_fields": finish,
             "finish_values": {f.name: display_value(db, f, getattr(item, f.name)) for f in finish},
             "finish_options": field_options(db, finish),
@@ -157,7 +158,7 @@ def print_unconfirm(
     item_id: int, db: DB, reason: str = Form(""), auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     """인쇄 사양 확정 해제 (사유): 다시 영업이 고칠 수 있다 (12/18)."""
-    require_perm(auth, md_perm.PRINT_CONFIRM)
+    require_perm(auth, md_perm.DESIGN_UNCONFIRM)  # 확정 해제 = 디자인리더 (12/18)
     md.unconfirm(db, _product(db, item_id), "print", reason)
     return flash_redirect(f"/design/print/{item_id}", "unconfirmed")
 
@@ -195,6 +196,7 @@ def blank_detail(
             "layout_dies": dept.item_layout_dies(db, item),
             "blank_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.BLANK_FIELDS},
             "can_confirm": auth.can(md_perm.BLANK_CONFIRM),
+            "can_unconfirm": auth.can(md_perm.DESIGN_UNCONFIRM),
             "requests": md.change_requests(db, item, "blank"),
         },
     )
@@ -226,7 +228,7 @@ def blank_unconfirm(
     item_id: int, db: DB, reason: str = Form(""), auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     """칼사이즈 확정 해제 (사유): 구조·규격·원지·원단을 영업이 다시 고칠 수 있다 (12/18)."""
-    require_perm(auth, md_perm.BLANK_CONFIRM)
+    require_perm(auth, md_perm.DESIGN_UNCONFIRM)  # 확정 해제 = 디자인리더 (12/18)
     md.unconfirm(db, _product(db, item_id), "blank", reason)
     return flash_redirect(f"/design/blanks/{item_id}", "unconfirmed")
 

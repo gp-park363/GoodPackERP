@@ -28,12 +28,8 @@
       <input id="u-emp" class="input" name="employee_no" value="{{ values.employee_no or '' }}">
       <p class="field-help">태블릿 사원증 스캔에 써요</p></div>
     <div class="field field-wide"><span class="field-label">역할</span>
-      <div class="row gap-8" style="flex-wrap:wrap">
-        {% for r in roles %}
-        <label class="check"><input type="checkbox" name="role" value="{{ r.code }}"{% if r.code in roles_checked %} checked{% endif %}>
-          {{ r.name }} <span class="text-sub">{{ "포털" if r.scope == "portal" else "" }}</span></label>
-        {% endfor %}
-      </div>
+      {% from "admin/_role_checks.html" import role_checks %}
+      {{ role_checks(role_groups, roles_checked, default_views) }}
       <p class="field-help">협력사 사용자에게는 포털 역할만 줄 수 있어요</p></div>
     <div class="field-wide"><button class="btn btn-primary" type="submit" data-foot-save>등록</button></div>
   </form>

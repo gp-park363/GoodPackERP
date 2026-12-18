@@ -39,7 +39,7 @@
   <div class="notice notice-warn mt-16">공급사 조정 요청:
     {% if ln.adjust_qty %}수량 {{ ln.adjust_qty | int | num }}{{ ln.unit_code }}{% endif %}
     {% if ln.adjust_date %}날짜 {{ ln.adjust_date }}{% endif %} — {{ ln.adjust_reason }}
-    {% if can_edit %}<form class="mt-8" method="post" action="/purchase/orders/{{ po.id }}/lines/{{ ln.id }}/approve"><button class="btn btn-primary btn-s" type="submit">조정 받아들이기</button></form>{% endif %}
+    {% if can_approve_adjust %}<form class="mt-8" method="post" action="/purchase/orders/{{ po.id }}/lines/{{ ln.id }}/approve"><button class="btn btn-primary btn-s" type="submit">조정 받아들이기</button></form>{% endif %}
   </div>
   {% elif ln.status == "rejected" %}
   <div class="notice notice-error mt-16">공급사가 거절했어요: {{ ln.replies[-1].reason if ln.replies else "" }}. 다른 공급사로 새 발주가 필요해요.</div>

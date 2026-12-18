@@ -24,13 +24,13 @@ EQUIPMENT_ASSIGN = define(
 PLATE_EDIT = define("production.plate.edit", "소부 처리 (디자인부 출력실)", G)
 # 소부 처리와 나눔 (12/16): 인쇄 중 판 불량을 찾은 현장이 재소부를 요청한다 (소부 처리 권한으로도)
 PLATE_REMAKE = define("production.plate.remake", "재소부 요청 (인쇄 중 판 불량, 현장)", G)
-# 박·형압판·수지판 발주 (12/17): 영업 업무. 디자인부 인원은 추가 역할(design_plate)로 받는다
-FOIL_ORDER = define("production.plate.foil", "박·형압판(PP04) 발주·입고 (영업·추가 역할)", G)
-RESIN_ORDER = define("production.plate.resin", "수지판(PP05) 발주·입고 (영업·추가 역할)", G)
+# 박·형압판·수지판 발주 (12/17 영업, 12/18 역할 체계에서 디자인도)
+FOIL_ORDER = define("production.plate.foil", "박·형압판(PP04) 발주·입고 (영업·디자인)", G)
+RESIN_ORDER = define("production.plate.resin", "수지판(PP05) 발주·입고 (영업·디자인)", G)
 # 생산 확정 뒤 변경 승인 (12/18): 영업의 수량 변경·라인 취소·공정 변경 요청.
-# 추가 역할 production_change (생산관리 중 권한자)
+# 생산리더 (12/18 역할 체계)
 CHANGE_APPROVE = define(
-    "production.change.approve", "생산 확정 뒤 변경 승인 (수량·라인 취소·공정, 추가 역할)", G
+    "production.change.approve", "생산 확정 뒤 변경 승인 (수량·납기·라인 취소·공정, 생산리더)", G
 )
 # 준비 작업별로 처리 권한이 다르면 여기 (없으면 PREP_EDIT)
 # 준비 작업을 처리하는 부서 (12/17): 목형 = 목형실, 박·형압판·수지판 = 영업

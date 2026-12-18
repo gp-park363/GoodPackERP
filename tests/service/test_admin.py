@@ -57,15 +57,15 @@ def test_masterdata_admin_role(db: Session) -> None:
 
 
 def test_create_role_copies_permissions(db: Session, admin_user: AppUser) -> None:
-    role = svc.create_role(db, "design_lead", "디자인 팀장", "erp", copy_from="sales")
+    role = svc.create_role(db, "design_head", "디자인 팀장", "erp", copy_from="sales")
     assert role.scope == "erp"
-    assert svc.role_grants(db, "design_lead") == svc.role_grants(db, "sales")
+    assert svc.role_grants(db, "design_head") == svc.role_grants(db, "sales")
     log = db.scalar(
         select(audit.AuditLog)
         .where(audit.AuditLog.entity == "role")
         .order_by(audit.AuditLog.id.desc())
     )
-    assert log is not None and (log.summary or "").startswith("design_lead")
+    assert log is not None and (log.summary or "").startswith("design_head")
 
 
 @pytest.mark.parametrize("code", ["Design", "1abc", "a", "has space", "sales"])
@@ -280,22 +280,22 @@ def test_admin_screens_and_flow(client: TestClient, db: Session) -> None:
 
     r = client.post(
         "/admin/roles/new",
-        data={"code": "design_lead", "name": "디자인 팀장", "copy_from": "design"},
+        data={"code": "design_head", "name": "디자인 팀장", "copy_from": "design"},
         follow_redirects=False,
     )
-    assert r.status_code == 303 and r.headers["location"].startswith("/admin/roles/design_lead")
+    assert r.status_code == 303 and r.headers["location"].startswith("/admin/roles/design_head")
     r = client.post(
-        "/admin/roles/design_lead/permissions",
+        "/admin/roles/design_head/permissions",
         data={"perm": ["masterdata.view", "masterdata.layout.edit"], "patterns": "sales.*"},
         follow_redirects=False,
     )
     assert r.status_code == 303
-    assert svc.role_grants(db, "design_lead") == {
+    assert svc.role_grants(db, "design_head") == {
         "masterdata.view",
         "masterdata.layout.edit",
         "sales.*",
     }
-    page = client.get("/admin/roles/design_lead").text
+    page = client.get("/admin/roles/design_head").text
     assert "패턴 포함 sales.*" in page
 
     r = client.post(
@@ -305,13 +305,13 @@ def test_admin_screens_and_flow(client: TestClient, db: Session) -> None:
             "login": "lee.d",
             "name": "이디자인",
             "password": PASSWORD,
-            "role": ["design_lead"],
+            "role": ["design_head"],
         },
         follow_redirects=False,
     )
     assert r.status_code == 303
     user = db.scalar(select(AppUser).where(AppUser.login == "lee.d"))
-    assert user is not None and svc.user_role_codes(user) == ["design_lead"]
+    assert user is not None and svc.user_role_codes(user) == ["design_head"]
     detail = client.get(f"/admin/users/{user.id}").text
     assert "디자인 팀장" in detail and "합판 구성 작성" in detail
 

@@ -3,7 +3,8 @@
 {% block page_actions %}
 {% if can_edit %}
 <a class="btn btn-secondary" href="/masterdata/import">엑셀 일괄 등록</a>
-<a id="new-item" class="btn btn-primary" href="/masterdata/items/new?category={{ category or 'F' }}">새 품목</a>
+{% set new_cat = category if category in edit_categories else edit_categories[0] %}
+<a id="new-item" class="btn btn-primary" href="/masterdata/items/new?category={{ new_cat }}">새 품목</a>
 {% endif %}
 {% endblock %}
 {% block page_desc %}<p class="page-desc">고객 이름으로도 찾을 수 있어요. '미완'은 필수 칸이 비어 있는 품목이에요.</p>{% endblock %}

@@ -20,13 +20,29 @@ CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "floor": (("/mes", "/production/jobs"), ("/production/plates", "/sales/requests")),
     # 출하는 반입 알림을 받으니 사내 반입은 연다 (생산현장의 다른 화면은 아님)
     "shipping": (("/mes/moves", "/shipping"), ("/mes", "/mes/wip")),
-    # 영업: 원가 조회 = Job 원가·손익, 정산·마감은 재무
+    # 12/18 역할 체계: 업무 역할은 자기 부서, 다른 부서는 조회 역할로
+    # 영업: 원지·원단 매입 정산은 영업, 원가(Job 원가)·마감은 재무, 생산현장·출하는 생산조회로
     "sales": (
-        ("/costing/jobs", "/costing/pnl", "/mes/wip"),
-        ("/costing/settlements", "/costing/close"),
+        ("/sales/orders", "/sales/tooling", "/costing/settlements", "/purchase/sheets"),
+        ("/costing/jobs", "/costing/close", "/mes/wip", "/shipping", "/purchase/subs"),
     ),
-    "purchasing": (("/costing/settlements", "/outsource/orders"), ("/costing/close",)),
-    "finance": (("/purchase/orders", "/outsource/orders", "/costing/close"), ("/production/jobs",)),
+    # 관리: 부자재·부속품 구매 + 설비, 부자재 매입 정산
+    "management": (
+        ("/purchase/subs", "/costing/settlements", "/equipment/logs"),
+        ("/purchase/sheets", "/costing/close", "/sales/orders", "/costing/jobs"),
+    ),
+    "finance": (("/costing/jobs", "/costing/close"), ("/production/jobs", "/sales/orders")),
+    "finance_lead": (("/costing/close",), ("/sales/orders",)),
+    # 조회 역할
+    "view_sales": (("/sales/orders", "/sales/quotes"), ("/production/jobs", "/costing/jobs")),
+    "view_production": (
+        ("/production/jobs", "/mes/wip", "/shipping", "/outsource/orders"),
+        ("/sales/orders", "/costing/jobs"),
+    ),
+    "view_finance": (
+        ("/costing/jobs", "/costing/settlements", "/costing/close"),
+        ("/sales/orders",),
+    ),
     "masterdata_admin": (("/masterdata/material-prices", "/masterdata/process-rates"), ()),
 }
 

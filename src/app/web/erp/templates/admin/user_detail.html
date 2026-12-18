@@ -19,12 +19,8 @@
 <section class="card">
   <h2 class="card-title">역할</h2>
   <form method="post" action="/admin/users/{{ user.id }}/roles">
-    <div class="row gap-8 mt-16" style="flex-wrap:wrap">
-      {% for r in roles %}
-      <label class="check"><input type="checkbox" name="role" value="{{ r.code }}"{% if r.code in user_roles %} checked{% endif %}>
-        <a href="/admin/roles/{{ r.code }}">{{ r.name }}</a>{% if not r.is_active %} <span class="chip chip-grey">사용 안 함</span>{% endif %}</label>
-      {% endfor %}
-    </div>
+    {% from "admin/_role_checks.html" import role_checks %}
+    {{ role_checks(role_groups, user_roles, default_views, link=true) }}
     <div class="mt-16"><button class="btn btn-primary" type="submit" data-foot-save>역할 저장</button></div>
   </form>
 </section>

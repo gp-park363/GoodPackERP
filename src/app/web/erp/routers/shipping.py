@@ -144,7 +144,8 @@ def _shipment(db: Session, shipment_id: int) -> Shipment:
 def detail(
     request: Request, shipment_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    # 거래명세표 항목은 영업 일이라 출하 조회 없이도 상세는 연다 (12/18 역할 체계)
+    require_perm(auth, perm.VIEW, sales_perm.INVOICE_EDIT)
     sh = _shipment(db, shipment_id)
     picks = [p for sl in sh.lines for p in sl.picks]
     return render(

@@ -23,6 +23,41 @@ from app.web.shared.templating import render
 router = APIRouter(prefix="/admin")
 
 
+# 역할 묶음 (12/18 역할 체계): 업무 · 리더 · 조회 · 시스템 · 포털
+ROLE_GROUPS = ("업무", "리더", "조회", "시스템", "포털")
+SYSTEM_ROLES = ("sysadmin", "masterdata_admin")
+# 업무 역할을 고르면 미리 체크하는 조회 역할 (저장 전에 뺄 수 있다)
+DEFAULT_VIEWS: dict[str, tuple[str, ...]] = {
+    "sales": ("view_design", "view_production"),
+    "design": ("view_sales", "view_production"),
+    "design_die": ("view_sales", "view_production"),
+    "design_output": ("view_sales", "view_production"),
+    "planning": ("view_sales", "view_design", "view_management"),
+    "floor": ("view_production",),
+    "shipping": ("view_production",),
+    "management": ("view_production",),
+    "finance": ("view_sales", "view_production", "view_management"),
+}
+
+
+def role_group(role: Any) -> str:
+    if role.scope == "portal":
+        return "포털"
+    if role.code in SYSTEM_ROLES:
+        return "시스템"
+    if role.code.startswith("view_"):
+        return "조회"
+    if role.code.endswith("_lead"):
+        return "리더"
+    return "업무"
+
+
+def grouped_roles(roles: list[Any]) -> list[tuple[str, list[Any]]]:
+    out = [(g, [r for r in roles if role_group(r) == g]) for g in ROLE_GROUPS]
+    return [(g, rs) for g, rs in out if rs]
+
+
+
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(
     request: Request,
@@ -77,6 +112,7 @@ def roles_page(
             "roles": svc.list_roles(db),
             "scopes": svc.SCOPES,
             "groups": svc.grouped("erp") + svc.grouped("portal"),
+            "role_group": role_group,
         },
     )
 
@@ -226,6 +262,8 @@ def _new_user_page(
             "values": values or {"kind": "internal"},
             "roles_checked": roles_checked or [],
             "roles": [r for r, _, _ in svc.list_roles(db) if r.is_active],
+            "role_groups": grouped_roles([r for r, _, _ in svc.list_roles(db) if r.is_active]),
+            "default_views": DEFAULT_VIEWS,
             "partners": _partners(db),
             "kinds": svc.USER_KINDS,
             "error": error,
@@ -287,6 +325,10 @@ def user_detail(
             "partner": db.get(Partner, user.partner_id) if user.partner_id else None,
             "kinds": svc.USER_KINDS,
             "roles": [r for r, _, _ in svc.list_roles(db) if r.scope == scope],
+            "role_groups": grouped_roles(
+                [r for r, _, _ in svc.list_roles(db) if r.scope == scope]
+            ),
+            "default_views": DEFAULT_VIEWS,
             "user_roles": svc.user_role_codes(user),
             "effective": svc.effective_permissions(db, user),
             "history": svc.user_history(db, user.id),

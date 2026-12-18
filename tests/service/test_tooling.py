@@ -71,10 +71,10 @@ def test_default_price_from_tooling_rates(job: Job, db: Session) -> None:
 def test_design_plate_role_orders_and_receives(
     job: Job, db: Session, make_user: Callable[..., AppUser]
 ) -> None:
-    """12/17 박·수지판 발주는 영업 업무, 디자인부 인원은 추가 역할(design_plate)로 함께 한다."""
+    """12/18 박·수지판 발주는 영업·디자인 업무 (추가 역할 없앰)."""
     foil = _task(db, job, "PP04")
     v1 = _partner(db)
-    plate = login_as(("design", "design_plate"), make_user)
+    plate = login_as(("design",), make_user)
     page = ok(plate, "/sales/tooling")
     assert foil.code in page and "박·수지판 발주" in page
     r = plate.post(
@@ -90,9 +90,9 @@ def test_design_plate_role_orders_and_receives(
     )
     db.refresh(foil)
     assert foil.status == "done"
-    # 영업은 그대로 발주한다, 추가 역할이 없는 디자인실은 못 연다
+    # 영업도 발주한다, 목형은 못 연다
     assert "박·수지판 발주" in ok(login_as(("sales",), make_user), "/sales/tooling")
-    assert login_as(("design",), make_user).get("/sales/tooling").status_code == 403
+    assert login_as(("design_die",), make_user).get("/sales/tooling").status_code == 403
 
 
 def test_order_rules(job: Job, db: Session) -> None:
@@ -210,7 +210,7 @@ def test_plate_receive_registers_plate_asset(
     assert sales.get("/masterdata/plate-assets/new").status_code == 200
     assert sales.get("/masterdata/assets/new").status_code == 403
     assert (
-        login_as(("design", "design_plate"), make_user)
+        login_as(("design",), make_user)
         .get("/masterdata/plate-assets/new")
         .status_code
         == 200

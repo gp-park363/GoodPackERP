@@ -100,7 +100,7 @@ def test_settlement_and_month_close(done_job: Job, db: Session) -> None:
     month = period.month_of(clock.today())
     ss = costing.build_settlements(db, month)
     kinds = {(s.kind, s.partner.code) for s in ss}
-    assert ("outsource", "V0001") in kinds and any(k == "purchase" for k, _ in kinds)
+    assert ("outsource", "V0001") in kinds and any(k == "sheet" for k, _ in kinds)
     coat = next(s for s in ss if s.partner.code == "V0001")
     assert coat.amount == 50000 and coat.lines[0].note == "최소 정산 적용"
     mc = costing.month_close(db, month)

@@ -18,7 +18,12 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
 from app.domain.costing import permissions as perm
 from app.domain.costing import service as costing
-from app.domain.costing.models import CLOSE_STEPS, CostSnapshot, Settlement
+from app.domain.costing.models import (
+    CLOSE_STEPS,
+    SETTLEMENT_KIND_LABEL,
+    CostSnapshot,
+    Settlement,
+)
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.production import rules as prod_rules
@@ -101,11 +106,18 @@ def job_detail(
 # ================================================================ 정산
 
 
+def _settle_kinds(auth: AuthInfo) -> tuple[str, ...]:
+    """정산서를 만들고 확정할 수 있는 종류 (12/18: 발주 권한에 맞게)."""
+    if auth.can(perm.SETTLE):
+        return tuple(perm.SETTLE_KIND)
+    return tuple(k for k, p in perm.SETTLE_KIND.items() if auth.can(p))
+
+
 @router.get("/settlements")
 def settlements(
     request: Request, db: DB, month: str | None = None, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.SETTLE_VIEW, perm.SETTLE)
+    require_perm(auth, perm.SETTLE_VIEW, perm.SETTLE, *perm.SETTLE_KIND.values())
     m = _month(month)
     rows = costing.settlements(db, m)
     return render(
@@ -118,7 +130,9 @@ def settlements(
             "months": _months(period.month_of(clock.today())),
             "rows": rows,
             "locked": costing.month_close(db, m).lock_at is not None,
-            "can_edit": auth.can(perm.SETTLE),
+            "can_edit": bool(_settle_kinds(auth)),
+            "can_kind": {k: k in _settle_kinds(auth) for k in perm.SETTLE_KIND},
+            "kind_label": SETTLEMENT_KIND_LABEL,
         },
     )
 
@@ -127,11 +141,13 @@ def settlements(
 def build(
     db: DB, data: dict[str, Any] = Depends(form_dict), auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.SETTLE)
+    kinds = _settle_kinds(auth)
+    if not kinds:
+        require_perm(auth, perm.SETTLE)  # 권한 없음 응답
     m = _month(str(data.get("month") or ""))
     if costing.month_close(db, m).lock_at is not None:
         raise BusinessError(f"{m}은(는) 마감 잠금된 달이에요.")
-    costing.build_settlements(db, m)
+    costing.build_settlements(db, m, kinds)
     return flash_redirect(f"/costing/settlements?month={m}", "settle_built")
 
 
@@ -139,10 +155,10 @@ def build(
 def confirm_settlement(
     settlement_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.SETTLE)
     s = db.get(Settlement, settlement_id)
     if s is None:
         raise NotFoundError("정산서를 찾을 수 없어요.")
+    require_perm(auth, perm.SETTLE, perm.SETTLE_KIND[s.kind])  # 발주한 쪽이 확정 (12/18)
     costing.confirm_settlement(db, s)
     return flash_redirect(f"/costing/settlements?month={s.month}", "confirm")
 
