@@ -195,7 +195,7 @@
 
   {% elif tab == "routing" %}
     {% if routing_locked %}
-    <div class="notice notice-warn">생산 중인 품목이에요 (생산 확정한 수주가 있어요). 영업이 공정을 추가·변경·삭제하면 바로 바뀌지 않고 <strong>생산관리 승인</strong> 뒤에 반영돼요. 사양에서 만들기·표준 공정은 쓸 수 없어요.</div>
+    <div class="notice notice-warn">생산 중인 품목이에요 (생산 확정한 수주가 있어요). 영업은 공정을 바꿀 수 없어요. 생산 중 공정은 생산관리가 조정하고, 외주를 자체로 돌리거나 업체를 바꿀 때는 영업 승인을 받아요. 생산이 끝나면 다시 고칠 수 있어요.</div>
     {% endif %}
     {% if routing_changes %}
     <div class="card" id="routing-changes" style="margin-bottom:var(--sp-16)">

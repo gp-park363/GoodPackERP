@@ -16,13 +16,15 @@ from sqlalchemy.orm import Session
 from app.core import clock, files
 from app.core.auth.service import AuthInfo
 from app.core.errors import NotFoundError
+from app.domain.masterdata.models import Partner
 from app.domain.material import rules as mat_rules
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrderLine
+from app.domain.mes import permissions as mes_perm
+from app.domain.production import changes, planning, rules
 from app.domain.production import permissions as perm
-from app.domain.production import planning, rules
 from app.domain.production import service as prod
-from app.domain.production.models import Job, PrepTask, WorkPlan
+from app.domain.production.models import Job, PrepTask, WorkOrder, WorkPlan
 from app.domain.sales import rules as sales_rules
 from app.domain.sales.models import SalesOrder
 from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
@@ -129,6 +131,11 @@ def job_detail(
             },
             "can_purchase": auth.can("purchase.view"),
             "can_remake": auth.can_any(perm.PLATE_REMAKE, perm.PLATE_EDIT),
+            # 외주 변경 (12/18): 외주 → 자체 / 업체 변경, 영업(수주 담당) 승인 뒤 반영
+            "can_os_change": auth.can(mes_perm.OS_EDIT)
+            and job.status not in ("closed", "cancelled"),
+            "os_pending": changes.pending_wo(db, job),
+            "os_partners": _os_partners(db),
             "unmet": {w.id: planning.start_conditions(db, w) for w in job.work_orders},
             "plans": {
                 p.work_order_id: p
@@ -158,6 +165,46 @@ def prep_status(
         db, task, str(data.get("status") or ""), (data.get("note") or "").strip() or None
     )
     return flash_redirect(f"/production/jobs/{job_id}", "saved")
+
+
+def _os_partners(db: Session) -> list[Partner]:
+    return list(
+        db.scalars(
+            select(Partner)
+            .where(Partner.kind.in_(("outsource", "both")), Partner.is_active.is_(True))
+            .order_by(Partner.name)
+        )
+    )
+
+
+@router.post("/{job_id}/wo/{wo_id}/outsource")
+def request_os_change(
+    job_id: int,
+    wo_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """생산관리: 외주로 나간 공정을 자체 생산으로 돌리거나 업체를 바꾼다 → 영업 승인 (12/18)."""
+    require_perm(auth, mes_perm.OS_EDIT)
+    wo = db.get(WorkOrder, wo_id)
+    if wo is None or wo.job_id != job_id:
+        raise NotFoundError("작업지시를 찾을 수 없어요.")
+    target = str(data.get("target") or "")
+    if target == "inhouse":
+        changes.request_wo_outsource(
+            db, wo, is_outsourced=False, partner_id=None, reason=data.get("reason")
+        )
+    else:
+        partner = db.scalar(select(Partner).where(Partner.code == target)) if target else None
+        changes.request_wo_outsource(
+            db,
+            wo,
+            is_outsourced=True,
+            partner_id=partner.id if partner else None,
+            reason=data.get("reason"),
+        )
+    return flash_redirect(f"/production/jobs/{job_id}", "os_change_requested")
 
 
 def _task(db: DB, job_id: int, task_id: int) -> PrepTask:

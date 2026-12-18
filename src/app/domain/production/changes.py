@@ -6,6 +6,8 @@ production_change)가 Job·발주를 보고 승인하면 그때 반영하고, �
 - 수량·납기 변경·라인 취소: 생산 확정한 수주 라인 (sales.released)
 - 공정 추가·변경·삭제: 생산 확정했고 아직 생산이 끝나지 않은 라인이 있는 품목
 - 거꾸로 생산관리의 공정 조정 (사내/외주·외주처·세부 공정·순서)은 영업이 승인한다 (12/18)
+- 생산 확정된 Job의 외주 작업지시를 자체로 돌리거나 업체를 바꾸는 것도 영업(수주 담당) 승인 (12/18).
+  생산 확정된 품목의 공정은 영업이 고치지 않는다 (요청도 없음, 12/18 2차)
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, Partner, Process, ProcessDetail, RoutingLine
 from app.domain.production import permissions as perm
-from app.domain.production.models import ChangeRequest, Job, JobItem
+from app.domain.production.models import ChangeRequest, Job, JobItem, WorkOrder
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder, SalesOrderLine
 
@@ -37,12 +39,15 @@ KIND = {
     "routing_update": "공정 변경",
     "routing_delete": "공정 삭제",
     "routing_adjust": "공정 조정",
+    "wo_outsource": "외주 변경",
 }
 # 승인하는 쪽: 생산관리 중 권한자 (추가 역할) / 영업 (공정 등록·수정 권한)
 SIDE_PERM = {"production": perm.CHANGE_APPROVE, "sales": md_perm.ROUTING_EDIT}
 SIDE_KINDS = {
+    # 공정 추가·변경·삭제(영업 요청)는 12/18 2차에 없앴다: 생산 확정된 공정은 영업이 고치지 않는다.
+    # 지난 요청 표시·처리를 위해 종류는 남긴다
     "production": ("qty", "due", "cancel_line", "routing_add", "routing_update", "routing_delete"),
-    "sales": ("routing_adjust",),
+    "sales": ("routing_adjust", "wo_outsource"),
 }
 SIDE_LABEL = {"production": "생산관리", "sales": "영업"}
 
@@ -59,6 +64,11 @@ def deciders(db: Session, cr: ChangeRequest) -> list[int]:
     """승인할 사람. 공정 조정은 영업 중 그 품목을 등록한 사람만 (12/18 "자신의 건만").
     등록한 사람이 영업 권한이 없으면(퇴사·이동) 영업 누구나."""
     ids = users_with_permission(db, approver_perm(cr), explicit=True)
+    if cr.kind == "wo_outsource":  # 작업지시 외주 변경: 그 수주의 영업 담당 (12/18)
+        o = db.get(SalesOrder, cr.order_id) if cr.order_id else None
+        if o is not None and o.created_by in ids:
+            return [o.created_by]
+        return ids
     if cr.kind == "routing_adjust":
         item = db.get(Item, cr.item_id) if cr.item_id else None
         if item is not None and item.created_by in ids:
@@ -308,52 +318,11 @@ def _routing_desc(db: Session, v: dict[str, Any]) -> str:
     return out + " · 사내"
 
 
-def request_routing_add(
-    db: Session, item: Item, values: dict[str, Any], reason: str | None = None
-) -> ChangeRequest:
-    values = md.prepare_routing_line(db, item, dict(values))
-    return _create(
-        db,
-        ChangeRequest(
-            kind="routing_add",
-            item_id=item.id,
-            payload=_dump(values),
-            summary=f"{item.code} {item.name} 공정 추가: {_routing_desc(db, values)}",
-            reason=_reason(reason),
-        ),
-    )
-
-
 def _routing_line(db: Session, line_id: int | None) -> RoutingLine:
     line = db.get(RoutingLine, line_id) if line_id else None
     if line is None:
         raise BusinessError("공정 줄이 이미 없어요.", "공정 탭을 새로 열어 확인해 주세요.")
     return line
-
-
-def request_routing_update(
-    db: Session, line: RoutingLine, values: dict[str, Any], reason: str | None = None
-) -> ChangeRequest:
-    md.check_routing_update(db, line, dict(values))
-    _no_dup(db, routing_line_id=line.id)
-    item = db.get(Item, line.item_id)
-    assert item is not None
-    after = {k: getattr(line, k) for k in ("seq", "process_code", "process_detail_id")}
-    after |= {"is_outsourced": line.is_outsourced, "partner_id": line.partner_id} | values
-    return _create(
-        db,
-        ChangeRequest(
-            kind="routing_update",
-            item_id=item.id,
-            routing_line_id=line.id,
-            payload=_dump(values),
-            summary=(
-                f"{item.code} {item.name} 공정 변경: {md.routing_label(line)}"
-                f" → {_routing_desc(db, after)}"
-            ),
-            reason=_reason(reason),
-        ),
-    )
 
 
 def request_routing_adjust(
@@ -409,23 +378,143 @@ def _cost_preview(db: Session, item: Item, line: RoutingLine, values: dict[str, 
     )
 
 
-def request_routing_delete(
-    db: Session, line: RoutingLine, reason: str | None = None
+def _wo_check(db: Session, wo: WorkOrder, is_outsourced: bool, partner_id: int | None) -> Any:
+    """외주 변경 조건: 외주 작업지시, 착수 전, 자재가 외주처로 나가기 전. 바뀌는 게 있어야 한다.
+    돌려주는 값 = 지금 외주 발주 (없으면 None)."""
+    from app.domain.mes import service as mes
+    from app.domain.mes.models import LotMove
+
+    if not wo.is_outsourced:
+        raise BusinessError("외주 작업지시만 바꿀 수 있어요.")
+    if wo.status != "waiting":
+        raise BusinessError("착수 전 작업지시만 바꿀 수 있어요.")
+    os = mes.os_of(db, wo)
+    if os is not None:
+        if os.status == "done":
+            raise BusinessError(f"외주 발주 {os.code}이(가) 이미 완료됐어요.")
+        moved = db.scalar(
+            select(LotMove.id).where(
+                LotMove.outsource_order_id == os.id, LotMove.status != "cancelled"
+            )
+        )
+        if moved:
+            raise BusinessError(
+                f"자재가 이미 {os.partner.name}(으)로 나갔어요.",
+                "받아 온 뒤에 바꿔 주세요.",
+            )
+    proc = db.get(Process, wo.process_code)
+    assert proc is not None
+    if is_outsourced:
+        partner = db.get(Partner, partner_id) if partner_id else None
+        if partner is None:
+            raise BusinessError("바꿀 외주처를 골라 주세요.")
+        if partner.kind not in ("outsource", "both"):
+            raise BusinessError(f"{partner.name}은(는) 외주처로 등록되어 있지 않아요.")
+        if partner.id == wo.partner_id:
+            raise BusinessError("지금과 같은 외주처예요.")
+    elif not proc.inhouse_capable:
+        raise BusinessError(f"{proc.name} 공정은 외주로만 할 수 있어요.")
+    return os
+
+
+def request_wo_outsource(
+    db: Session,
+    wo: WorkOrder,
+    *,
+    is_outsourced: bool,
+    partner_id: int | None,
+    reason: str | None = None,
 ) -> ChangeRequest:
-    _no_dup(db, routing_line_id=line.id)
-    item = db.get(Item, line.item_id)
-    assert item is not None
+    """생산관리: 외주로 나간 공정을 자체 생산으로 돌리거나 업체를 바꾼다 → 영업 승인 (12/18)."""
+    _wo_check(db, wo, is_outsourced, partner_id)
+    if not _reason(reason):
+        raise BusinessError("바꾸는 사유를 넣어 주세요.")
+    job = db.get(Job, wo.job_id)
+    assert job is not None
+    for cr in pending(db, order_id=job.order_id):
+        if cr.kind == "wo_outsource" and (cr.payload or {}).get("work_order_id") == wo.id:
+            raise BusinessError(
+                "이미 승인 대기 중인 변경 요청이 있어요.",
+                "기다리거나, 요청을 철회하고 다시 요청해 주세요.",
+            )
+    old = f"외주 {wo.partner.name}" if wo.partner else "외주"
+    new = "자체 생산"
+    if is_outsourced:
+        partner = db.get(Partner, partner_id)
+        assert partner is not None
+        new = f"외주 {partner.name}"
     return _create(
         db,
         ChangeRequest(
-            kind="routing_delete",
-            item_id=item.id,
-            routing_line_id=line.id,
-            payload={},
-            summary=f"{item.code} {item.name} 공정 삭제: {md.routing_label(line)}",
+            kind="wo_outsource",
+            order_id=job.order_id,
+            payload={
+                "work_order_id": wo.id,
+                "is_outsourced": is_outsourced,
+                "partner_id": partner_id if is_outsourced else None,
+            },
+            summary=f"{wo.code} {wo.process.name}: {old} → {new}",
             reason=_reason(reason),
         ),
     )
+
+
+def pending_wo(db: Session, job: Job) -> dict[int, ChangeRequest]:
+    """Job 작업지시별 승인 대기 중인 외주 변경."""
+    return {
+        int(cr.payload["work_order_id"]): cr
+        for cr in pending(db, order_id=job.order_id)
+        if cr.kind == "wo_outsource"
+    }
+
+
+def _apply_wo_outsource(db: Session, v: dict[str, Any]) -> list[str]:
+    from app.domain.mes import service as mes
+
+    wo = db.get(WorkOrder, v["work_order_id"])
+    if wo is None:
+        raise BusinessError("작업지시를 찾을 수 없어요.")
+    is_out, partner_id = bool(v["is_outsourced"]), v.get("partner_id")
+    os = _wo_check(db, wo, is_out, partner_id)
+    out: list[str] = []
+    if os is not None:
+        sent = os.status != "draft"
+        os.status = "cancelled"
+        audit.record(db, "cancel", "outsource_order", os.id, summary=f"{os.code} 외주 변경")
+        if sent:
+            notify.notify(
+                db,
+                "os.cancelled",
+                f"외주 발주 취소 {os.code}",
+                body="작업처가 바뀌어 이 발주를 취소해요.",
+                link=f"/os/{os.id}",
+                entity="outsource_order",
+                entity_id=os.id,
+                partner_ids=[os.partner_id],
+            )
+        out.append(f"외주 발주 {os.code} 취소" + (" (외주처에 알림)" if sent else ""))
+    wo.is_outsourced, wo.partner_id = is_out, partner_id if is_out else None
+    job = db.get(Job, wo.job_id)
+    assert job is not None
+    if wo.piece_lot_id is None:  # Split 전: Job 확정 라우팅도 같이
+        for jr in job.routing:
+            if jr.seq == wo.routing_seq:
+                jr.is_outsourced, jr.partner_id = wo.is_outsourced, wo.partner_id
+    db.flush()
+    db.expire(wo, ["partner"])
+    audit.record(
+        db, "outsource_change", "work_order", wo.id,
+        summary=f"{wo.code} {'외주 ' + wo.partner.name if wo.partner else '자체 생산'}",
+    )  # fmt: skip
+    if is_out:
+        for new in mes.create_outsource_orders(db, job):
+            out.append(f"새 외주 발주 {new.code} ({new.partner.name}, {OS_LABEL[new.status]})")
+    else:
+        out.append("자체 생산: 작업계획에서 편성해 주세요")
+    return out
+
+
+OS_LABEL = {"draft": "작성 — 단가 확인 후 보내기", "sent": "발주"}
 
 
 # ---------------------------------------------------------------- 승인·반려·철회
@@ -465,6 +554,8 @@ def _tell_requester(db: Session, cr: ChangeRequest, title: str) -> None:
 
 def _apply(db: Session, cr: ChangeRequest) -> list[str]:
     v = _load(cr.payload or {})
+    if cr.kind == "wo_outsource":
+        return _apply_wo_outsource(db, v)
     if cr.kind in ("qty", "due", "cancel_line"):
         o = db.get(SalesOrder, cr.order_id)
         line = db.get(SalesOrderLine, cr.order_line_id)

@@ -112,7 +112,19 @@
         <td class="text-code"><a href="/mes/wo/{{ w.id }}">{{ w.code }}</a></td>
         <td><span class="text-code">{{ w.process_code }}</span> {{ w.process.name }}</td>
         <td>{{ w.detail.name if w.detail else "" }}</td>
-        <td>{% if w.is_outsourced %}외주{% if w.partner %} · {{ w.partner.name }}{% endif %}{% else %}사내{% endif %}</td>
+        <td>{% if w.is_outsourced %}외주{% if w.partner %} · {{ w.partner.name }}{% endif %}{% else %}사내{% endif %}
+          {% if os_pending.get(w.id) %}<br><span class="chip chip-orange" title="{{ os_pending[w.id].reason or '' }}">영업 승인 대기: {{ os_pending[w.id].summary.split(": ", 1)[-1] }}</span>
+          {% elif can_os_change and w.is_outsourced and w.status == "waiting" %}
+          <details class="inline-edit"><summary>외주 변경</summary>
+            <form class="row gap-8 mt-8" method="post" action="/production/jobs/{{ job.id }}/wo/{{ w.id }}/outsource" hx-confirm="영업(수주 담당)에 승인을 요청해요. 승인되면 지금 외주 발주는 취소돼요.">
+              <select class="input input-s" name="target" aria-label="바꿀 작업처" required>
+                {% if w.process.inhouse_capable %}<option value="inhouse">자체 생산</option>{% endif %}
+                {% for p in os_partners if p.id != w.partner_id %}<option value="{{ p.code }}">외주 · {{ p.name }}</option>{% endfor %}
+              </select>
+              <input class="input input-s" name="reason" placeholder="사유 (예: 외주처 일정 지연)" required aria-label="사유">
+              <button class="btn btn-primary btn-s" type="submit">승인 요청</button>
+            </form>
+          </details>{% endif %}</td>
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
         <td>{{ rules.WO_STATUS[w.status] }}{% if plans.get(w.id) %} · {{ plan_text(plans[w.id], rules) }}{% endif %}</td>
         <td>{% if unmet[w.id] %}{% for u in unmet[w.id] %}<span class="chip chip-red">{{ u }}</span> {% endfor %}{% else %}<span class="chip chip-green">착수 가능</span>{% endif %}</td>

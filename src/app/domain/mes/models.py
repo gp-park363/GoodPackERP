@@ -10,7 +10,17 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Text,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.activity import ActivityMixin, track_status
@@ -82,14 +92,23 @@ OS_STATUSES = ("draft", "sent", "accepted", "adjust", "rejected", "done", "cance
 
 
 class OutsourceOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
-    """외주 발주: 라우팅 외주 줄(작업지시)마다 하나 (15.1, 16.2). Split 전은 매, 후는 EA."""
+    """외주 발주: 라우팅 외주 줄(작업지시)마다 하나 (15.1, 16.2). Split 전은 매, 후는 EA.
+    업체를 바꾸면 (12/18, 영업 승인) 앞 발주는 취소하고 새로 낸다: 취소 아닌 발주가 하나."""
 
     __tablename__ = "outsource_order"
-    __table_args__ = (CheckConstraint(f"status IN {OS_STATUSES}", name="status"),)
+    __table_args__ = (
+        CheckConstraint(f"status IN {OS_STATUSES}", name="status"),
+        Index(
+            "uq_outsource_order_active_wo",
+            "work_order_id",
+            unique=True,
+            postgresql_where=text("status <> 'cancelled'"),
+        ),
+    )
 
     code: Mapped[str] = mapped_column(Text, unique=True)  # OS-날짜-일련 (미결 28)
     partner_id: Mapped[int] = mapped_column(ForeignKey("partner.id"), index=True)
-    work_order_id: Mapped[int] = mapped_column(ForeignKey("work_order.id"), unique=True)
+    work_order_id: Mapped[int] = mapped_column(ForeignKey("work_order.id"), index=True)
     qty: Mapped[Decimal] = mapped_column(QTY)
     unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))
     unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))

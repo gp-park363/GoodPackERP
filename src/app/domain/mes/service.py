@@ -65,7 +65,12 @@ def piece_of(db: Session, wo: WorkOrder) -> PieceLot | None:
 
 
 def os_of(db: Session, wo: WorkOrder) -> OutsourceOrder | None:
-    return db.scalar(select(OutsourceOrder).where(OutsourceOrder.work_order_id == wo.id))
+    """작업지시의 외주 발주 (취소한 것 빼고, 업체 변경 12/18)."""
+    return db.scalar(
+        select(OutsourceOrder).where(
+            OutsourceOrder.work_order_id == wo.id, OutsourceOrder.status != "cancelled"
+        )
+    )
 
 
 def chain(db: Session, wo: WorkOrder) -> list[WorkOrder]:

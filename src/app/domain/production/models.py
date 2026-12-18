@@ -252,6 +252,7 @@ CHANGE_KINDS = (
     "routing_update",
     "routing_delete",
     "routing_adjust",
+    "wo_outsource",
 )
 CHANGE_STATUSES = ("pending", "approved", "rejected", "withdrawn")
 
@@ -259,7 +260,8 @@ CHANGE_STATUSES = ("pending", "approved", "rejected", "withdrawn")
 class ChangeRequest(IdMixin, AuditMixin, Base):
     """변경 요청 (12/18 프로세스 잠금): 요청 → 승인하면 그때 반영한다.
     영업 → 생산관리 중 권한자: 수량·납기 변경·라인 취소 (생산 확정한 라인), 공정 추가·변경·삭제
-    (생산 중인 품목). 생산관리 → 영업: 공정 조정 (사내/외주·외주처·세부 공정·순서).
+    (생산 중인 품목, 12/18 2차에 없앰). 생산관리 → 영업: 공정 조정 (사내/외주·외주처·세부
+    공정·순서), 작업지시 외주 변경 (외주 → 자체 / 업체 변경, 생산 확정된 Job).
     payload = 바꿀 값 (수량, 공정 줄 값). created_by/at = 요청한 사람·때."""
 
     __tablename__ = "change_request"

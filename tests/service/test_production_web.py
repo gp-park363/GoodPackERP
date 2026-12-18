@@ -225,3 +225,39 @@ def test_planning_proxy_reply_only(
     assert r.status_code == 303 and d.confirmed_date == today + timedelta(days=5)
     assert planner.post(f"/purchase/orders/{po.id}/lines/{ln.id}/approve").status_code == 403
     assert planner.post(f"/purchase/orders/{po.id}/cancel").status_code == 403
+
+
+def test_wo_outsource_change_screens(
+    m3: TestClient, db: Session, make_user: Callable[..., AppUser]
+) -> None:
+    """생산관리: Job 화면에서 외주 변경 요청 → 영업(수주 담당) 공정 조정 승인에서 승인 (12/18)."""
+    from app.domain.mes import service as mes
+    from app.domain.mes.models import OutsourceOrder
+    from app.domain.production import changes
+    from app.domain.production.models import WorkOrder
+    from tests.service.test_masterdata_web import login_as
+
+    job = db.scalar(select(Job))
+    assert job is not None
+    wo = next(w for w in job.work_orders if w.process_code == "OP02" and w.is_outsourced)
+    old = mes.os_of(db, wo)
+    planner = login_as(("planning",), make_user)
+    page = ok(planner, f"/production/jobs/{job.id}")
+    assert f"/wo/{wo.id}/outsource" in page and "자체 생산" in page
+    r = planner.post(
+        f"/production/jobs/{job.id}/wo/{wo.id}/outsource",
+        data={"target": "inhouse", "reason": "사내 코팅기 여유"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    (cr,) = [c for c in changes.pending(db, order_id=job.order_id) if c.kind == "wo_outsource"]
+    assert "영업 승인 대기" in ok(planner, f"/production/jobs/{job.id}")
+
+    sales = login_as(("sales",), make_user)
+    assert cr.summary in ok(sales, "/sales/changes")
+    r = m3.post(f"/sales/changes/{cr.id}/approve", follow_redirects=False)  # 관리자
+    assert r.status_code == 303 and cr.status == "approved"
+    db.refresh(wo)
+    assert not db.get(WorkOrder, wo.id).is_outsourced  # type: ignore[union-attr]
+    if old is not None:
+        assert db.get(OutsourceOrder, old.id).status == "cancelled"  # type: ignore[union-attr]
