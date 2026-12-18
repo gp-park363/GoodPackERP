@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.core.auth.service import create_user
 from app.core.errors import BusinessError
 from app.core.notify import Notification
 from app.domain.costing import service as costing
@@ -139,6 +140,8 @@ def test_parent_closes_when_printed_sheets_all_in(db: Session) -> None:
     """Lot은 인쇄 전에도 만든다. 인쇄 불량이면 마지막 Lot을 줄여 알리고, 인쇄 양품이 모두
     후공정에 투입되면 모 Job 종료. 원가: Lot = 인쇄 배부(투입 ÷ 양품) + 후공정 (12/18)."""
     w = b.world(db)
+    # 양품 부족 알림 받을 생산관리 (빈 DB에도 있게: 앞 테스트가 남긴 사용자에 기대지 않는다)
+    create_user(db, "split-plan", "생산관리", "test-password-1", roles=("planning",))
     job = _split_job(w, "분할 원가 박스")
     first = job.input_sheets // 2
     rest = job.input_sheets - first

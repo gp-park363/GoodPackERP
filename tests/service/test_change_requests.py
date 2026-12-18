@@ -188,9 +188,7 @@ def test_component_change_needs_lead_approval(client: TestClient, db: Session) -
     assert cr.kind == "component_add" and pad.code in cr.summary
     told = set(
         demo.scalars(
-            select(Notification.recipient_user_id).where(
-                Notification.kind == "item.component_info"
-            )
+            select(Notification.recipient_user_id).where(Notification.kind == "item.component_info")
         )
     )
     assert lead.id in told
@@ -239,6 +237,8 @@ def test_die_is_managed_by_die_team(client: TestClient, db: Session) -> None:  #
 
     assert seed_sales_demo(db)
     demo = db  # noqa: F811
+    # 알림 받을 목형실 (빈 DB에도 있게: 앞 테스트가 남긴 사용자에 기대지 않는다)
+    create_user(demo, "die-room", "목형실", "test-password-1", roles=("design_die",))
     for a in demo.scalars(select(Asset).where(Asset.kind == "MD")):
         a.status = "disposed"  # 목형이 없는 상태로 생산 확정
     demo.flush()

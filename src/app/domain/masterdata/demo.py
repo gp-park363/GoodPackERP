@@ -253,12 +253,12 @@ def seed_demo(db: Session) -> list[str]:
         ("OP04", "SHT", "0.01", 20000, 30),
         ("OP05", "SHT", "0.015", 20000, 15),
         ("OP06", "SHT", "0.005", 0, 5),
-        ("OP07", "EA", "0.005", 10000, 20),
+        ("OP07", "EA", "0.005", 10000, 20),  # 단면접착 (기본). 삼면접착은 아래
         ("OP10", "EA", None, 0, 10),
         ("OP08", "EA", None, 0, 5),
     ]:
-        # 소부 = CTP판, 인쇄 = 오프셋 (사내 인쇄기, 12/17)
-        detail = {"OP00": "CTP", "OP01": "OFFSET"}.get(proc)
+        # 소부 = CTP판, 인쇄 = 오프셋 (사내 인쇄기, 12/17), 접착 = 단면접착 (12/18)
+        detail = {"OP00": "CTP", "OP01": "OFFSET", "OP07": "M1"}.get(proc)
         detail = _detail(db, proc, detail) if detail else None
         if _inhouse_rate(db, proc, detail):
             continue
@@ -283,6 +283,19 @@ def seed_demo(db: Session) -> list[str]:
                 base_fee=D(0),
                 unit_price=D(12000),
                 min_charge=D(0),
+            )
+        )
+    # 삼면접착 사내 단가 (12/18): 단면 20원 · 삼면 30원, 기본비·로스율은 같게
+    if not _inhouse_rate(db, "OP07", _detail(db, "OP07", "M3")):
+        db.add(
+            ProcessRate(
+                process_code="OP07",
+                process_detail_id=_detail(db, "OP07", "M3"),
+                unit_code="EA",
+                base_fee=D(10000),
+                unit_price=D(30),
+                min_charge=D(0),
+                std_loss_rate=D("0.005"),
             )
         )
     # 외주 단가: 코팅·후가공 외주처별 (OP03은 실크·은박 외주처가 다르다, 23.2 #22)

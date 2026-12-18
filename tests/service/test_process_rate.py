@@ -101,10 +101,13 @@ def test_marked_default_detail(db: Session) -> None:
     md.update_routing_line(db, glue[0], {"process_detail_id": None})  # 비우면 다시 기본
     assert glue[0].process_detail_id == m1.id
 
-    for detail, price in ((m1, 20), (m3, 30)):
-        db.add(ProcessRate(process_code="OP07", process_detail_id=detail.id, unit_code="EA",
-                           base_fee=D(0), unit_price=D(price), min_charge=D(0)))  # fmt: skip
-    db.flush()
+    # 데모 사내 단가 (12/18): 단면접착 20원 · 삼면접착 30원, 세부 공정 없는 줄은 없다
+    rates = db.scalars(
+        select(ProcessRate).where(
+            ProcessRate.process_code == "OP07", ProcessRate.partner_id.is_(None)
+        )
+    ).all()
+    assert {(r.process_detail_id, r.unit_price) for r in rates} == {(m1.id, 20), (m3.id, 30)}
     blank = RoutingLine(process_code="OP07", process_detail_id=None, is_outsourced=False)
     rate = _rate(db, blank)
     assert rate is not None and rate.process_detail_id == m1.id
