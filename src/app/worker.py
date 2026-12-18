@@ -53,3 +53,15 @@ def production_release(timestamp: int) -> int:
     with SessionLocal.begin() as db:
         r = release.run_scheduled(db)
         return r.released if r else 0
+
+
+@app.periodic(cron="*/5 * * * *")
+@app.task(name="progress.handoffs", queueing_lock="progress.handoffs")
+def progress_handoffs(timestamp: int) -> int:
+    """5분마다: 진행 현황에서 새로 생긴 차례·막힘·기한 지남을 그 부서(영업은 담당)에 알린다."""
+    import app.core.models  # noqa: F401  훅·모델 등록
+    from app.core.db import SessionLocal
+    from app.domain.progress import service as progress
+
+    with SessionLocal.begin() as db:
+        return progress.notify_handoffs(db)

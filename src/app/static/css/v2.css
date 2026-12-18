@@ -304,3 +304,4 @@ body.v2-locked { overflow: hidden; }
   .theme-v2 .pg-table .pg-text { display: none; }
   .theme-v2 .pg-cell + .pg-cell::before { left: -3px; right: 27px; }
 }
+.theme-v2 .pg-now ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }

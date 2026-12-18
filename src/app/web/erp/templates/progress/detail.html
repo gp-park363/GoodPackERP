@@ -20,13 +20,23 @@
           <span class="chip {{ {'done': 'chip-green', 'doing': 'chip-blue', 'blocked': 'chip-red', 'todo': 'chip-grey', 'na': 'chip-grey'}[c.state] }}">{{ state_label[c.state] }}</span>
           {{ c.text }}
           {% if c.late == "late" %}<span class="chip chip-red">기한 지남 {{ c.deadline.strftime("%m/%d") }}</span>{% elif c.late == "warn" %}<span class="chip chip-orange">기한 {{ c.deadline.strftime("%m/%d") }}</span>{% endif %}
+          {% if c.todo %}<br><span class="text-sub">할 일: {{ c.todo }}</span>{% endif %}
         </td>
         <td class="nowrap">{% if c.url and c.state != "na" %}<a href="{{ c.url }}" data-ui-panel>열기</a>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% if row.now %}<p class="mt-16"><b>지금 차례</b>: {% for c in row.now %}{{ c.dept }} ({{ c.label }}{{ ": " ~ c.text if c.text }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+  {% if row.now %}
+  <div class="pg-now mt-16">
+    <b>지금 차례</b>
+    <ul>
+    {% for c in row.now %}
+      <li><span class="chip {{ 'chip-red' if c.state == 'blocked' else 'chip-blue' }}">{{ c.dept }}</span> {{ c.todo or (c.label ~ ": " ~ c.text) }}{% if c.url %} <a href="{{ c.url }}" data-ui-panel>열기</a>{% endif %}</li>
+    {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
 </section>
 <section class="card">
   <h2 class="card-title">이어진 문서 <span class="chip chip-grey">{{ docs | length }}</span></h2>

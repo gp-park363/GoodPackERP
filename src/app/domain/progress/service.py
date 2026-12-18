@@ -85,7 +85,7 @@ DEPTS: dict[str, Dept] = {
     "sales": Dept("영업", (sales_perm.QUOTE_EDIT, sales_perm.ORDER_EDIT, sales_perm.ORDER_CONFIRM)),
     "design": Dept("디자인실", (sales_perm.DESIGN_EDIT, sales_perm.REQUEST_ACCEPT)),
     "die": Dept("목형실", (md_perm.LAYOUT_EDIT, prod_perm.DIE_ORDER)),
-    "purchase": Dept("구매", (mat_perm.ORDER_EDIT, mat_perm.SHEET_ORDER, mat_perm.RECEIVE)),
+    "purchase": Dept("구매", (mat_perm.ORDER_EDIT, mat_perm.SHEET_ORDER)),
     "production": Dept("생산관리", (prod_perm.PLAN_EDIT,)),
     "shipping": Dept("출하", (ship_perm.EDIT,)),
 }
@@ -117,14 +117,22 @@ class Cell:
     url: str | None = None  # 그 단계 원래 화면
     late: Literal["", "warn", "late"] = ""
     deadline: date | None = None  # 단계 기한 (납기 − 설정 일수)
+    todo: str = ""  # 할 일 (무엇을·어디서), 진행 중·막힘일 때
+    owner: str | None = (
+        None  # 지금 차례 부서 (DEPTS 키). 없으면 단계 담당 (예: 시안 컨펌 대기 = 영업)
+    )
 
     @property
     def label(self) -> str:
         return STAGES[self.stage]
 
     @property
+    def dept_key(self) -> str:
+        return self.owner or STAGE_DEPT[self.stage]
+
+    @property
     def dept(self) -> str:
-        return DEPTS[STAGE_DEPT[self.stage]].label
+        return DEPTS[self.dept_key].label
 
     @property
     def active(self) -> bool:
@@ -186,7 +194,7 @@ class Row:
 
     @property
     def now_depts(self) -> list[str]:
-        return list(dict.fromkeys(STAGE_DEPT[c.stage] for c in self.now))
+        return list(dict.fromkeys(c.dept_key for c in self.now))
 
     @property
     def d_day(self) -> int | None:
@@ -468,6 +476,10 @@ def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
         sh.state, sh.text = "doing", "출하 지시"
     elif all(ln.status == "shipped" for ln in roots) and roots:
         sh.state, sh.text = "done", "출하 완료"
+    elif not cancelled and (
+        p.state == "done" or (p.state == "na" and mat.state == "done" and o.status == "confirmed")
+    ):
+        sh.state, sh.text = "doing", "출하 대기"  # 생산(구매품은 입고)이 끝나면 출하 차례
     else:
         sh.state = "todo"
 
@@ -555,6 +567,66 @@ def _user(db: Session, uid: int | None) -> AppUser | None:
     return db.get(AppUser, uid) if uid else None
 
 
+# ---------------------------------------------------------- 할 일 (7.21: 누가·무엇을·어디서)
+
+# (단계, 칸 글 시작) → (차례 부서, 할 일). 위에서부터 먼저 맞는 것.
+# 칸 글이 바뀌면 여기도 맞춘다.
+HINTS: list[tuple[str, str, str, str]] = [
+    ("quote", "작성", "sales", "견적을 계산해 고객에게 제출 (영업 → 견적)"),
+    ("quote", "제출", "sales", "고객 회신을 받아 수주로 만들기, 안 되면 실주 처리 (영업 → 견적)"),
+    ("design", "의뢰 작성 중", "sales", "디자인 의뢰를 채워 제출 (영업 → 디자인 의뢰)"),
+    ("design", "의뢰 접수 대기", "design", "디자인 의뢰 접수 (디자인 → 디자인 의뢰)"),
+    ("design", "의뢰 보완 요청", "sales", "보완 요청을 고쳐 의뢰를 다시 제출 (디자인 의뢰)"),
+    ("design", "디자인 접수", "design", "시안을 만들어 발송 (디자인 → 디자인 작업)"),
+    ("design", "디자인 작업 중", "design", "시안을 만들어 발송 (디자인 → 디자인 작업)"),
+    ("design", "시안 수정 요청", "design", "수정 시안을 다시 발송 (디자인 → 디자인 작업)"),
+    ("design", "시안 컨펌 대기", "sales", "고객 컨펌을 받아 디자인 작업에 '컨펌' 기록"),
+    ("design", "디자인 없음", "sales", "수주 라인에 디자인을 잇거나 디자인 의뢰 (영업 → 수주)"),
+    ("design", "보류", "sales", "디자인 변경을 마치고 수주 라인 보류 해제 (영업 → 수주)"),
+    ("design", "", "design", "디자인 확정 (디자인 → 디자인 작업)"),
+    ("die", "", "die", "합판 구성을 작성·확정 (디자인 → 합판 구성)"),
+    ("order", "1차 확정 전", "sales", "수주 내용을 확인하고 '1차 확정' (영업 → 수주)"),
+    ("order", "납기 확정", "sales", "수주 ④ 납기 확정에서 라인별 '납기 확정' (영업 → 수주)"),
+    (
+        "order",
+        "생산 확정 대기",
+        "sales",
+        "대기 이유를 풀면 다음 생산 확정 때 진행 (영업 → 생산 확정)",
+    ),
+    (
+        "order",
+        "생산 확정",
+        "sales",
+        "생산 확정 시각에 자동 진행, 급하면 '생산 확정' (영업 → 생산 확정)",
+    ),
+    ("material", "발주 전", "purchase", "발주서를 만들어 공급사에 발주 (자재구매 → 발주)"),
+    ("material", "공급사", "purchase", "공급사 회신 확인 후 조정 승인·다시 발주 (자재구매 → 발주)"),
+    ("material", "입고", "purchase", "들어오면 입고 처리 (자재구매 → 입고)"),
+    ("production", "Job 보류", "production", "보류 이유를 풀고 Job 보류 해제 (생산관리 → Job)"),
+    ("production", "", "production", "작업계획에 편성하고 현장 실적 입력 (생산관리 → 작업계획)"),
+    ("ship", "출하 대기", "shipping", "출하 지시를 만들고 적재·출하 확정 (출하)"),
+    ("ship", "출하 지시", "shipping", "적재하고 출하 확정 (출하)"),
+    ("ship", "부분 출하", "shipping", "남은 수량 출하 (출하)"),
+]
+
+
+def _hint(c: Cell) -> None:
+    if not c.active:
+        return
+    for stage, prefix, owner, todo in HINTS:
+        if stage == c.stage and c.text.startswith(prefix):
+            c.owner, c.todo = owner, todo
+            return
+
+
+def _finish(db: Session, rows: list[Row]) -> None:
+    """할 일·차례 부서를 붙이고 단계 기한을 계산한다."""
+    for row in rows:
+        for c in row.cells:
+            _hint(c)
+    _apply_deadlines(db, rows)
+
+
 # ------------------------------------------------------------------ 지연
 
 
@@ -627,7 +699,7 @@ def board(db: Session, f: Filter, limit: int = 300) -> list[Row]:
     if f.q:
         needle = f.q.strip().lower()
         rows = [r for r in rows if needle in _haystack(r)]
-    _apply_deadlines(db, rows)
+    _finish(db, rows)
     if f.dept in DEPTS:
         rows = [r for r in rows if f.dept in r.now_depts]
     if f.blocked:
@@ -731,7 +803,7 @@ def get_row(db: Session, kind: str, obj_id: int) -> Row | None:
     else:
         return None
     if row is not None:
-        _apply_deadlines(db, [row])
+        _finish(db, [row])
     return row
 
 
@@ -856,3 +928,84 @@ def internal_users(db: Session) -> list[AppUser]:
 def my_depts(can: Any) -> list[str]:
     """이 사용자가 맡는 부서 (권한 기준)."""
     return [k for k, d in DEPTS.items() if any(can(p) for p in d.perms)]
+
+
+# ------------------------------------------------------------------ 차례 알림 (12/18 남은 일 1)
+
+HANDOFF_NOTIFY: setting.SettingDef[bool] = setting.define(
+    "progress.handoff_notify",
+    bool,
+    True,
+    "진행 현황: 단계가 넘어가 새 부서 차례가 되거나 막힘·기한 지남이 생기면 그 부서에 알림",
+    "12/18 진행",
+)
+
+
+def turns_of(row: Row) -> list[str]:
+    """이 줄의 지금 차례들: '단계:부서:상태' (+ ':late' 기한 지남)."""
+    return [
+        f"{c.stage}:{c.dept_key}:{c.state}" + (":late" if c.late == "late" else "") for c in row.now
+    ]
+
+
+def _handoff_users(db: Session, row: Row, dept: str) -> list[int]:
+    """영업 차례는 그 건의 영업 담당(작성자), 없으면 영업 부서. 다른 부서는 부서 담당자."""
+    if dept == "sales" and row.owner is not None and row.owner.is_active:
+        return [row.owner.id]
+    return recipients(db, [f"dept:{dept}"])
+
+
+def notify_handoffs(db: Session) -> int:
+    """진행 중인 줄의 차례를 지난번과 비교해 새로 생긴 차례를 알린다. 보낸 알림 수.
+
+    - 처음 보는 줄은 기억만 한다 (방금 만든 사람이 할 일이라 알리지 않는다).
+    - 같은 단계·부서에서 글만 바뀐 것(입고 0/2 → 1/2)은 알리지 않는다.
+    - 진행 현황에서 빠진 줄(완료·취소)은 기억을 지운다.
+    """
+    from app.core import notify
+    from app.domain.progress.models import ProgressTurn
+
+    if not setting.get(db, HANDOFF_NOTIFY):
+        return 0
+    rows = board(db, Filter(show="open"))
+    known = {t.key: t for t in db.scalars(select(ProgressTurn))}
+    sent = 0
+    for row in rows:
+        now = turns_of(row)
+        mem = known.pop(row.key, None)
+        if mem is None:
+            db.add(ProgressTurn(key=row.key, turns=now))
+            continue
+        new = [t for t in now if t not in mem.turns]
+        if new:
+            for cell in row.now:
+                tid = f"{cell.stage}:{cell.dept_key}:{cell.state}" + (
+                    ":late" if cell.late == "late" else ""
+                )
+                if tid not in new:
+                    continue
+                what = (
+                    "막힘"
+                    if cell.state == "blocked"
+                    else ("기한 지남" if cell.late == "late" else "차례")
+                )
+                users = _handoff_users(db, row, cell.dept_key)
+                if not users:
+                    continue
+                notify.notify(
+                    db,
+                    "progress_turn",
+                    f"[진행 현황] {row.customer.name} {row.code}: {cell.label} {what}",
+                    body=" · ".join(x for x in (cell.text, cell.todo) if x),
+                    link=f"/progress?panel={row.url}",
+                    entity=row.obj.__tablename__,
+                    entity_id=row.obj.id,
+                    user_ids=users,
+                )
+                sent += len(users)
+        if now != mem.turns:
+            mem.turns = now
+    for gone in known.values():
+        db.delete(gone)
+    db.flush()
+    return sent

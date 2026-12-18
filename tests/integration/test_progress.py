@@ -18,9 +18,10 @@ from app.domain.costing.demo import finish_job
 from app.domain.costing.models import MonthClose
 from app.domain.mes.models import PieceLot
 from app.domain.progress import service as pg
+from app.domain.sales import service as sales
 from app.domain.shipping import service as shipping
 from tests.integration import builder as b
-from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+from tests.service.test_masterdata_web import client, login_as, ok  # noqa: F401  같은 픽스처
 
 pytestmark = pytest.mark.db
 D = Decimal
@@ -57,11 +58,16 @@ def test_order_row_from_release_to_shipment(db: Session) -> None:
     assert cells["ship"][0] == "todo"
     assert set(row.now_depts) == {"purchase", "production"}
 
+    hints = {c.stage: (c.dept_key, c.todo) for c in row.now}
+    assert hints["material"][0] == "purchase" and "입고 처리" in hints["material"][1]
+    assert hints["production"][0] == "production" and "작업계획" in hints["production"][1]
+
     finish_job(db, job)  # 자재 입고 + 공정 실적
     db.flush()
     db.expire_all()
     cells = _cells(pg.get_row(db, "order", o.id))  # type: ignore[arg-type]
     assert cells["material"][0] == "done" and cells["production"][0] == "done"
+    assert cells["ship"] == ("doing", "출하 대기")  # 생산이 끝나면 출하 차례
 
     lot = db.scalar(select(PieceLot).where(PieceLot.job_id == job.id, PieceLot.item_id == box.id))
     assert lot is not None
@@ -133,3 +139,60 @@ def test_board_screen_and_log(
     # 빈 기록은 막는다
     assert client.post(f"/progress/order-{o.id}/log", data={"content": " "}).status_code == 422
     assert client.get("/progress/order-0").status_code == 404
+
+    # 첨부: 진행 현황에서는 문서 권한이 없어도 받는다 (이 줄의 기록만)
+    client.post(
+        f"/progress/order-{o.id}/log",
+        data={"content": "출하 사진"},
+        files={"file": ("photo.txt", b"hello", "text/plain")},
+    )
+    log = next(lg for lg in o.logs if lg.file_id)
+    floor = login_as(("floor",), make_user)
+    assert floor.get(f"/activity/files/{log.id}").status_code == 403
+    r = floor.get(f"/progress/order-{o.id}/files/{log.id}")
+    assert r.status_code == 200 and r.content == b"hello"
+    other = sales.create_quote(db, {"customer_id": o.customer_id})  # 다른 줄의 주소로는 못 받는다
+    assert floor.get(f"/progress/quote-{other.id}/files/{log.id}").status_code == 404
+
+
+def test_hint_owner() -> None:
+    c = pg.Cell("design", "doing", "시안 컨펌 대기")
+    pg._hint(c)
+    assert c.dept_key == "sales" and "컨펌" in c.todo  # 고객 컨펌은 영업 차례
+    c = pg.Cell("order", "blocked", "생산 확정 대기: 원지 미확약")
+    pg._hint(c)
+    assert c.dept_key == "sales" and "대기 이유" in c.todo
+    c = pg.Cell("ship", "todo")
+    pg._hint(c)
+    assert c.todo == "" and c.dept_key == "shipping"
+
+
+def test_handoff_notifications(db: Session, make_user: Callable[..., AppUser]) -> None:
+    shipper = make_user(roles=("shipping",))
+    planner = make_user(roles=("planning",))
+    o, job, _box = _order(db)
+
+    def sent_to(uid: int) -> list[str]:
+        return [
+            n.title
+            for n in db.scalars(
+                select(Notification).where(
+                    Notification.kind == "progress_turn",
+                    Notification.recipient_user_id == uid,
+                    Notification.channel == "in_app",
+                )
+            )
+        ]
+
+    assert pg.notify_handoffs(db) == 0  # 처음 본 줄은 기억만
+    assert pg.notify_handoffs(db) == 0  # 바뀐 게 없으면 다시 안 알린다
+    finish_job(db, job)
+    db.flush()
+    db.expire_all()
+    assert pg.notify_handoffs(db) > 0
+    assert any(o.code in t and "출하 차례" in t for t in sent_to(shipper.id))
+    assert sent_to(planner.id) == []  # 생산은 끝났다
+    assert pg.notify_handoffs(db) == 0
+
+    setting.set_value(db, pg.HANDOFF_NOTIFY, False)
+    assert pg.notify_handoffs(db) == 0

@@ -6,9 +6,10 @@
 """
 
 import json
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from sqlalchemy import select
 
 from app.core import activity, files, notify
@@ -164,3 +165,20 @@ def add_log(
 
 def _toast_header(message: str) -> str:
     return json.dumps({"toast": {"message": message}})
+
+
+@router.get("/{key}/files/{log_id}")
+def download(key: str, log_id: int, db: DB, _auth: AuthInfo = Depends(current_auth)) -> Response:
+    """진행 기록 첨부 받기 (12/18): 진행 현황은 사내 전 사용자가 보므로, 이 줄에 이어진 문서의
+    기록이면 그 문서 권한 없이도 받는다."""
+    row = _row(db, key)
+    log = db.get(activity.ActivityLog, log_id)
+    docs = {(d.entity, d.id) for d in svc.related_docs(db, row)}
+    if log is None or log.file_id is None or (log.entity, log.entity_id) not in docs:
+        raise NotFoundError("진행 기록 파일이 없어요.")
+    obj, fh = files.open_for_download(db, log.file_id, purpose=f"진행 현황 {row.code}")
+    return StreamingResponse(
+        fh,
+        media_type=obj.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(obj.original_name)}"},
+    )

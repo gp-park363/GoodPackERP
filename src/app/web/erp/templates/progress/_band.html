@@ -3,7 +3,7 @@
 <ol class="pg-band{{ ' is-compact' if compact }}" aria-label="진행 단계">
 {% for c in row.cells %}
   <li class="pg-cell is-{{ c.state }}{{ ' is-' ~ c.late if c.late }}"
-      title="{{ c.label }} · {{ c.dept }} · {{ state_label[c.state] }}{{ ' · ' ~ c.text if c.text }}{% if c.deadline %} · 기한 {{ c.deadline }}{% endif %}">
+      title="{{ c.label }} · {{ c.dept }} · {{ state_label[c.state] }}{{ ' · ' ~ c.text if c.text }}{{ ' → ' ~ c.todo if c.todo }}{% if c.deadline %} · 기한 {{ c.deadline }}{% endif %}">
     <span class="pg-dot" aria-hidden="true">{{ "✓" if c.state == "done" else ("!" if c.state == "blocked" else ("–" if c.state == "na" else "")) }}</span>
     {% if not compact %}<span class="pg-text">{{ c.text if c.state in ("doing", "blocked") else "" }}</span>{% endif %}
     <span class="sr-only">{{ c.label }} {{ state_label[c.state] }} {{ c.text }}</span>

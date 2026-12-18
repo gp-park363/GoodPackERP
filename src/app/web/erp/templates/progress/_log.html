@@ -29,7 +29,7 @@
         <span class="chip chip-grey">{{ ln.doc.label }}&nbsp;<span class="text-code">{{ ln.doc.code }}</span></span>
         {% if lg.kind == "confirm" %}<span class="chip chip-green">컨펌</span>{% elif lg.kind == "status" %}<span class="chip chip-grey">상태</span>{% endif %}
       </div>
-      <div class="pg-log-body">{{ lg.content }}{% if lg.file %} · <a href="/activity/files/{{ lg.id }}" hx-boost="false">{{ lg.file.original_name }}</a>{% endif %}</div>
+      <div class="pg-log-body">{{ lg.content }}{% if lg.file %} · <a href="/progress/{{ row.key }}/files/{{ lg.id }}" hx-boost="false">{{ lg.file.original_name }}</a>{% endif %}</div>
     </li>
   {% endfor %}
   </ul>
