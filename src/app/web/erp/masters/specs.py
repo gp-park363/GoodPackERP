@@ -185,8 +185,7 @@ CODES = MasterSpec(
     title="코드표",
     model=CodeValue,
     edit_perm=perm.CODE_EDIT,
-    description="지종·골종류·지기구조·분류 코드 (설계서 3.2, 미결 2). "
-    "값 추가는 작성 부서가 요청해요.",
+    description="지종·골종류·지기구조·분류 코드 (검토 중). 값 추가는 작성 부서가 요청해요.",
     search=("code", "name", "type"),
     order_by=("type", "sort_order", "code"),
     key_fields=("type", "code"),
@@ -220,7 +219,7 @@ CUSTOMERS = MasterSpec(
     title="거래처(고객)",
     model=Customer,
     edit_perm=perm.PARTY_EDIT,
-    description="고객 코드는 숫자 4자리 (미결 3, N15). 비우면 자동으로 매겨요.",
+    description="고객 코드는 숫자 4자리 (검토 중). 비우면 자동으로 매겨요.",
     search=("code", "name", "legacy_code", "biz_no"),
     create=_numbered("customer", Customer),
     fields=[
@@ -276,8 +275,7 @@ PARTNERS = MasterSpec(
     title="협력사",
     model=Partner,
     edit_perm=perm.PARTY_EDIT,
-    description="공급사·외주사·겸업 (설계서 17.2, N16), 고객 디자인팀 (변경 검토 3.7). "
-    "코드는 V + 일련(4), 비우면 자동.",
+    description="공급사·외주사·겸업, 고객 디자인팀. 코드는 V + 일련(4), 비우면 자동.",
     search=("code", "name", "legacy_code", "biz_no"),
     create=_partner_create,
     update=_partner_update,
@@ -314,7 +312,7 @@ PROCESSES = MasterSpec(
     title="공정",
     model=Process,
     edit_perm=perm.PROCESS_EDIT,
-    description="11대 표준 공정 (설계서 2.2). 공정코드는 식별자이고 순서는 품목 공정에서 정해요.",
+    description="11대 표준 공정. 공정코드는 식별자이고 순서는 품목 공정에서 정해요.",
     order_by=("sort_order", "code"),
     fields=[
         Field("code", "공정코드", required=True, in_list=True, readonly_on_edit=True),
@@ -343,10 +341,7 @@ PROCESS_DETAILS = MasterSpec(
     title="세부 공정",
     model=ProcessDetail,
     edit_perm=perm.PROCESS_EDIT,
-    description=(
-        "코팅·후가공·접착 종류 (설계서 2.2 세부 공정 코드표, 미결 29). "
-        "「기본」은 세부 공정을 비운 줄에 써요."
-    ),
+    description=("코팅·후가공·접착 종류 (검토 중). 「기본」은 세부 공정을 비운 줄에 써요."),
     search=("code", "name", "process_code"),
     order_by=("process_code", "sort_order"),
     key_fields=("process_code", "code"),
@@ -381,7 +376,7 @@ ROUTING_TEMPLATES = MasterSpec(
     title="표준 공정 순서",
     model=RoutingTemplate,
     edit_perm=perm.ROUTING_EDIT,
-    description="제품군별 표준 공정 순서 (설계서 2.3). 품목 공정을 여기서 시작해요 (J36).",
+    description="제품군별 표준 공정 순서. 품목 공정을 여기서 시작해요.",
     order_by=("sort_order", "code"),
     create=_template_create,
     update=_template_update,
@@ -451,7 +446,7 @@ def _rate_fields(outsource: bool) -> list[Field]:
 
 _RATE_DESC = (
     "공정비 = MAX(기본비 + 단위단가 × 수량, 최소 정산) "
-    "+ 원료비 단가 × 원료비 기준 수량 (v1.4 3.4). "
+    "+ 원료비 단가 × 원료비 기준 수량. "
     "과금 단위 SHTC = 매×도수, M2 = ㎡. 적용 시작일이 지난 것 중 가장 최근 것을 써요."
 )
 
@@ -462,7 +457,7 @@ PROCESS_RATES = MasterSpec(
     model=ProcessRate,
     edit_perm=perm.PROCESS_EDIT,
     view_perm="data.price",
-    description="사내(설비) 공정 + 세부 공정 단가와 표준 로스율 (설계서 4.4·13.2), "
+    description="사내(설비) 공정 + 세부 공정 단가와 표준 로스율, "
     "생산관리가 관리. "
     "외주처가 없을 때 외주 발주·견적의 일반 단가로도 써요. " + _RATE_DESC,
     search=("process_code", "note"),
@@ -481,7 +476,7 @@ OUTSOURCE_RATES = MasterSpec(
     model=ProcessRate,
     edit_perm=perm.RATE_OUTSOURCE,
     view_perm="data.price",
-    description="공정별 외주처 단가, 영업이 관리 (12/17). 생산 확정 때 외주 발주를 이 단가로 "
+    description="공정별 외주처 단가, 영업이 관리해요. 생산 확정 때 외주 발주를 이 단가로 "
     "바로 외주처에 보내요. 외주처 단가가 없으면 사내 공정 단가(일반 단가)로 작성만 해 둬요. "
     + _RATE_DESC,
     search=("process_code", "note"),
@@ -522,7 +517,7 @@ DIE_RATES = MasterSpec(
     model=ToolingRate,
     edit_perm=perm.TOOLING_DIE,
     view_perm="data.price",
-    description="목형 발주 금액 기준, 목형실이 관리 (12/17). " + _TOOLING_DESC,
+    description="목형 발주 금액 기준, 목형실이 관리해요. " + _TOOLING_DESC,
     search=("note",),
     order_by=("partner_id", "valid_from", "id"),
     key_fields=(),
@@ -536,7 +531,7 @@ PLATE_TOOL_RATES = MasterSpec(
     model=ToolingRate,
     edit_perm=perm.TOOLING_PLATE,
     view_perm="data.price",
-    description="박·형압판·수지판 발주 금액 기준, 영업이 관리 (12/17). " + _TOOLING_DESC,
+    description="박·형압판·수지판 발주 금액 기준, 영업이 관리해요. " + _TOOLING_DESC,
     search=("note",),
     order_by=("kind", "partner_id", "valid_from", "id"),
     key_fields=(),
@@ -551,7 +546,7 @@ PROCESS_MATERIALS = MasterSpec(
     model=ProcessMaterial,
     edit_perm=perm.PROCESS_EDIT,
     description=(
-        "공정 단위당 재고에서 빠지는 자재 (설계서 4.2). "
+        "공정 단위당 재고에서 빠지는 자재. "
         "소부(OP00)는 판 종류마다 판재가 달라요: CTP판 → CTP 판재, PS판 → PS 판재 (판 1장당). "
         "Job 판재 소요·소부 실적 차감·재소부에 써요. "
         "잉크·접착제 같은 공정 원료는 여기가 아니라 공정단가표 원료비로 잡아요."
@@ -592,7 +587,7 @@ MATERIAL_PRICES = MasterSpec(
     model=MaterialPrice,
     edit_perm=perm.PRICE_EDIT,
     view_perm="data.price",
-    description="원지·원단·부자재·부속품 공급사별 현재 단가 (J42·J44). 원지는 연 단가.",
+    description="원지·원단·부자재·부속품 공급사별 현재 단가. 원지는 연 단가.",
     search=("note",),
     order_by=("item_id", "partner_id"),
     key_fields=("item_id", "partner_id", "valid_from"),
@@ -794,9 +789,9 @@ EQUIPMENTS = MasterSpec(
     edit_perm=perm.EQUIPMENT_EDIT,
     description="인쇄기 등 설비 대장: 규격·판 규격·속도, 설치 위치·담당자, 정기 점검 주기. "
     "가동 상태는 태그로 표시만 해요. 점검·수리·고장 이력을 넣으면 상태와 다음 점검일이 "
-    "바뀌어요. 설비 관리는 관리부 (12/17): 수정은 관리부, 이력은 관리부·생산관리·현장. "
+    "바뀌어요. 설비 관리는 관리부: 수정은 관리부, 이력은 관리부·생산관리·현장. "
     "모든 설비의 이력은 자재구매 › 설비 › 수리 내역. "
-    "번호는 목형과 같은 기준 (12/17): 설비 ID는 구분 + 일련 6 (자동, 바뀌지 않음), "
+    "번호는 목형과 같은 기준: 설비 ID는 구분 + 일련 6 (자동, 바뀌지 않음), "
     "관리번호는 설치 위치를 옮기면 바꿀 수 있어요 (사용 중인 같은 구분끼리 유일, 이력 남음).",
     search=("code", "mgmt_no", "name", "model", "maker", "serial_no", "note"),  # 비고 = 예전 ID
     create=_equipment_create,
@@ -1107,9 +1102,9 @@ def _item_spec(category: str) -> MasterSpec:
         key_fields=(),
         fields=item_fields(category),
         description=f"{rules.CATEGORIES[category]} 품목 일괄 등록. "
-        "빠진 필수 칸이 있으면 '미완'으로 등록돼요 (J4).",
+        "빠진 필수 칸이 있으면 '미완'으로 등록돼요.",
         import_options={
-            "allow_duplicate": "비슷한 품목(같은 고객·품목명·박스 규격·태그)이 있어도 등록 (J47)"
+            "allow_duplicate": "비슷한 품목(같은 고객·품목명·박스 규격·태그)이 있어도 등록"
         },
         create=_item_import(category),
     )
@@ -1149,7 +1144,7 @@ COMPONENTS = MasterSpec(
     edit_perm=perm.ITEM_EDIT,
     screens=False,
     key_fields=(),
-    description="제품 구성품 한 단계 (v1.4 3.3): 속지·인서트, 패드 등 부속품. 상위 1EA당 개수. "
+    description="제품 구성품 한 단계: 속지·인서트, 패드 등 부속품. 상위 1EA당 개수. "
     "같은 상위·구성품 줄이 있으면 고쳐요.",
     create=_component_create,
     fields=[
@@ -1182,8 +1177,7 @@ ROUTING = MasterSpec(
     edit_perm=perm.ROUTING_EDIT,
     screens=False,
     key_fields=(),
-    description="품목 기본 공정 줄 (설계서 4.4). 순번은 10 단위. "
-    "같은 품목·순번 줄이 있으면 고쳐요.",
+    description="품목 기본 공정 줄. 순번은 10 단위. 같은 품목·순번 줄이 있으면 고쳐요.",
     create=_routing_create,
     fields=[
         Field("item_id", "품목", "ref", required=True, ref=PRODUCT),
