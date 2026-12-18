@@ -117,3 +117,32 @@ def test_supplement_waits_for_original_fix(db: Session) -> None:
     stock = db.scalar(select(StockLot).where(StockLot.lot_no == piece.code))
     assert stock is not None and stock.unit_cost == costing.orig_unit(db, sup, box.id)
     assert [r.ref for r in costing.supplement_losses(db, month)] == [sup.code]
+
+
+def test_supplement_needs_production_lead_approval(db: Session) -> None:
+    """생산관리 요청 → 생산리더 승인 때 보충 Job, 반려면 없음 (12/18)."""
+    from app.domain.production import changes
+
+    w = b.world(db)
+    box = b.product(w, "보충 승인 박스", steps=STEPS, sheet_item=w.paper)
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 4)], sheet_item=w.paper, name="보충 승인")
+    b.design(w, box)
+    o = b.order(w, [(box, 1000, 500)], layout_of={box.id: lay})
+    (job,) = b.jobs_of(w, o)
+    (line,) = [ln for ln in o.lines if ln.demand_kind == "order"]
+    with pytest.raises(BusinessError, match="사유"):
+        changes.request_supplement(db, job, line, D(300), "")
+    cr = changes.request_supplement(db, job, line, D(300), "인쇄 불량")
+    assert changes.approver_perm(cr) == "production.change.approve"
+    assert changes.pending_supplements(db, job) == [cr]
+    assert supplement.supplements_of(db, job) == []
+    with pytest.raises(BusinessError, match="승인 대기"):
+        changes.request_supplement(db, job, line, D(100), "또")
+    changes.reject(db, cr, "재고로 충당")
+    assert supplement.supplements_of(db, job) == []
+
+    cr2 = changes.request_supplement(db, job, line, D(300), "인쇄 불량")
+    msgs = changes.approve(db, cr2)
+    (sup,) = supplement.supplements_of(db, job)
+    assert sup.code in msgs[0] and sup.items[0].required_qty == 300

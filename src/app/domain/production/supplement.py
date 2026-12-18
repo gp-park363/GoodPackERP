@@ -5,7 +5,7 @@
   인쇄 뒤 폐기가 기본이라 소부부터 다시 한다. 원지·판재는 재고 충당 → 모자라면 발주 초안.
 - 분할 납품 라인이어도 보충 Job은 일반 Job으로 한 번에 끝낸다 (보통 소량).
 - 원가: 보충분 재고 단가 = 원 Job 개당 원가. 보충 Job 원가 중 그것을 넘는 부분 = 불량 손실.
-- 수주 담당 영업과 생산리더에게 알린다.
+- 생산관리가 요청 → 생산리더 승인(변경 승인 화면) 때 만든다. 만들면 수주 담당 영업에 알린다.
 """
 
 from __future__ import annotations
@@ -84,21 +84,9 @@ def _children(job: Job, line: SalesOrderLine) -> dict[int, Decimal]:
     return out
 
 
-def create_supplement(
-    db: Session,
-    job: Job,
-    line: SalesOrderLine,
-    qty: Decimal,
-    reason: str,
-    due_date: date | None = None,
-) -> Job:
-    """[부족분 추가 생산]: 원 Job과 같은 합판으로 이 라인 부족 수량만큼 보충 Job을 만든다."""
-    from app.domain.material import service as material
-    from app.domain.mes import service as mes
-
-    src = root_of(db, job)
-    reason = (reason or "").strip()
-    if not reason:
+def check(db: Session, src: Job, line: SalesOrderLine, qty: Decimal, reason: str) -> None:
+    """보충 Job을 만들 수 있나 (요청 때·승인 때 모두)."""
+    if not reason.strip():
         raise BusinessError("사유를 적어 주세요 (예: 인쇄 불량 300개).")
     if qty <= 0:
         raise BusinessError("수량은 0보다 커야 해요.")
@@ -108,6 +96,23 @@ def create_supplement(
         raise BusinessError("진행 중인 수주 라인만 추가 생산해요.")
     if src.status in ("review", "cancelled"):
         raise BusinessError("진행 중인 Job에서만 추가 생산해요.")
+
+
+def create_supplement(
+    db: Session,
+    job: Job,
+    line: SalesOrderLine,
+    qty: Decimal,
+    reason: str,
+    due_date: date | None = None,
+) -> Job:
+    """보충 Job 생성 (생산리더 승인 때): 원 Job과 같은 합판으로 이 라인 부족 수량만큼."""
+    from app.domain.material import service as material
+    from app.domain.mes import service as mes
+
+    src = root_of(db, job)
+    reason = (reason or "").strip()
+    check(db, src, line, qty, reason)
     ratio = _children(src, line)
     demands = []
     for ji in src.items:
@@ -175,18 +180,19 @@ def create_supplement(
 
 
 def _tell(db: Session, sup: Job, line: SalesOrderLine, qty: Decimal, reason: str) -> None:
-    ids = set(users_with_permission(db, "production.change.approve", explicit=True))
-    if sup.order.created_by:
-        ids.add(sup.order.created_by)
+    """영업에 알림: 수주 작성자 (영업 권한이 없으면 영업 수주 담당 전체)."""
+    sales_ids = users_with_permission(db, "sales.order.edit", explicit=True)
+    owner = sup.order.created_by
+    ids = [owner] if owner and owner in sales_ids else sales_ids
     if not ids:
         return
     notify.notify(
         db,
         "job.supplement",
         f"부족분 추가 생산: {sup.code} {line.item.name} {qty:,.0f}개",
-        body=f"{reason}. 납기 {sup.due_date or '-'}",
-        link=f"/production/jobs/{sup.id}",
+        body=f"생산리더 승인으로 보충 생산해요. {reason}. 납기 {sup.due_date or '-'}",
+        link=f"/sales/orders/{sup.order_id}?tab=jobs",
         entity="job",
         entity_id=sup.id,
-        user_ids=sorted(ids),
+        user_ids=sorted(set(ids)),
     )

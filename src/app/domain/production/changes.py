@@ -40,13 +40,18 @@ KIND = {
     "routing_delete": "공정 삭제",
     "routing_adjust": "공정 조정",
     "wo_outsource": "외주 변경",
+    "supplement": "부족분 추가 생산",
 }
 # 승인하는 쪽: 생산관리 중 권한자 (추가 역할) / 영업 (공정 등록·수정 권한)
 SIDE_PERM = {"production": perm.CHANGE_APPROVE, "sales": md_perm.ROUTING_EDIT}
 SIDE_KINDS = {
     # 공정 추가·변경·삭제(영업 요청)는 12/18 2차에 없앴다: 생산 확정된 공정은 영업이 고치지 않는다.
     # 지난 요청 표시·처리를 위해 종류는 남긴다
-    "production": ("qty", "due", "cancel_line", "routing_add", "routing_update", "routing_delete"),
+    # 부족분 추가 생산(보충 Job)은 생산관리 요청 → 생산리더 승인 (12/18)
+    "production": (
+        "qty", "due", "cancel_line", "routing_add", "routing_update", "routing_delete",
+        "supplement",
+    ),
     "sales": ("routing_adjust", "wo_outsource"),
 }
 SIDE_LABEL = {"production": "생산관리", "sales": "영업"}
@@ -536,7 +541,9 @@ def _decide(db: Session, cr: ChangeRequest, status: str, note: str | None) -> No
 def _tell_requester(db: Session, cr: ChangeRequest, title: str) -> None:
     if cr.created_by and cr.created_by != current_actor().user_id:
         link = (
-            f"/sales/orders/{cr.order_id}"
+            f"/production/jobs/{(cr.payload or {}).get('job_id')}"
+            if cr.kind == "supplement"
+            else f"/sales/orders/{cr.order_id}"
             if cr.order_id
             else f"/masterdata/items/{cr.item_id}?tab=routing"
         )
@@ -556,6 +563,8 @@ def _apply(db: Session, cr: ChangeRequest) -> list[str]:
     v = _load(cr.payload or {})
     if cr.kind == "wo_outsource":
         return _apply_wo_outsource(db, v)
+    if cr.kind == "supplement":
+        return _apply_supplement(db, cr, v)
     if cr.kind in ("qty", "due", "cancel_line"):
         o = db.get(SalesOrder, cr.order_id)
         line = db.get(SalesOrderLine, cr.order_line_id)
@@ -582,6 +591,60 @@ def _apply(db: Session, cr: ChangeRequest) -> list[str]:
     else:
         md.delete_routing_line(db, line)
     return []
+
+
+def request_supplement(
+    db: Session,
+    job: Job,
+    line: SalesOrderLine,
+    qty: Decimal,
+    reason: str | None,
+    due_date: date | None = None,
+) -> ChangeRequest:
+    """생산관리: 부족분 추가 생산(보충 Job) 요청 → 생산리더 승인 때 Job을 만든다 (12/18)."""
+    from app.domain.production import supplement
+
+    src = supplement.root_of(db, job)
+    supplement.check(db, src, line, qty, reason or "")
+    _no_dup_line(db, line.id, "supplement")
+    return _create(
+        db,
+        ChangeRequest(
+            kind="supplement",
+            order_id=src.order_id,
+            order_line_id=line.id,
+            item_id=line.item_id,
+            payload=_dump(
+                {
+                    "job_id": src.id,
+                    "qty": qty,
+                    "due_date": due_date.isoformat() if due_date else None,
+                }
+            ),
+            summary=f"{src.code} {line.item.name} {_n(qty)}개 보충",
+            reason=_reason(reason),
+        ),
+    )
+
+
+def pending_supplements(db: Session, job: Job) -> list[ChangeRequest]:
+    return [
+        cr
+        for cr in pending(db, order_id=job.order_id)
+        if cr.kind == "supplement" and (cr.payload or {}).get("job_id") == job.id
+    ]
+
+
+def _apply_supplement(db: Session, cr: ChangeRequest, v: dict[str, Any]) -> list[str]:
+    from app.domain.production import supplement
+
+    job = db.get(Job, int(v["job_id"]))
+    line = db.get(SalesOrderLine, cr.order_line_id)
+    if job is None or line is None:
+        raise BusinessError("Job이나 수주 라인을 찾을 수 없어요.")
+    due = date.fromisoformat(v["due_date"]) if v.get("due_date") else None
+    sup = supplement.create_supplement(db, job, line, v["qty"], cr.reason or "", due)
+    return [f"보충 Job {sup.code} 투입 {sup.input_sheets:,}매"]
 
 
 def _job_due(db: Session, line: SalesOrderLine) -> list[str]:

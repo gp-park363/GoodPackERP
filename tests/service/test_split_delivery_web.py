@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 import app.core.models  # noqa: F401
 from app.core import clock
 from app.domain.production import lots
-from app.domain.production.models import Job
+from app.domain.production.models import ChangeRequest, Job
 from app.domain.sales import release
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import DeliveryCall
@@ -109,7 +109,7 @@ def test_split_close_screen(client: TestClient, db: Session) -> None:  # noqa: F
 
 
 def test_supplement_screen(client: TestClient, db: Session) -> None:  # noqa: F811
-    """부족분 추가 생산: 원 Job 화면에서 보충 Job을 만들고, 보충 Job 화면에 원 Job 안내."""
+    """부족분 추가 생산: 원 Job 화면에서 요청 → 생산리더 승인(변경 승인) → 보충 Job."""
     assert seed_sales_demo(db)
     ready_specs(db)
     o = _order(db)
@@ -126,6 +126,13 @@ def test_supplement_screen(client: TestClient, db: Session) -> None:  # noqa: F8
         follow_redirects=False,
     )
     assert r.status_code == 303
+    assert db.scalar(select(Job).where(Job.supplement_of_id == job.id)) is None  # 승인 전
+    assert "생산리더 승인 대기" in ok(client, f"/production/jobs/{job.id}")
+    cr = db.scalar(select(ChangeRequest).where(ChangeRequest.kind == "supplement"))
+    assert cr is not None and cr.status == "pending"
+    assert "부족분 추가 생산" in ok(client, "/production/changes")
+    r = client.post(f"/production/changes/{cr.id}/approve", data={"note": ""})
+    assert r.status_code in (200, 303) and cr.status == "approved"
     sup = db.scalar(select(Job).where(Job.supplement_of_id == job.id))
     assert sup is not None and sup.code == f"{job.code}-R1"
     assert "보충) Job이에요" in ok(client, f"/production/jobs/{sup.id}")

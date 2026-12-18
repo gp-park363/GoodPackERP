@@ -201,6 +201,7 @@ def _supplement_ctx(db: Session, job: Job, auth: AuthInfo) -> dict[str, Any]:
     return {
         "sup_src": db.get(Job, job.supplement_of_id) if job.supplement_of_id else None,
         "sup_jobs": supplement.supplements_of(db, job) if root else [],
+        "sup_pending": changes.pending_supplements(db, job) if root else [],
         "sup_lines": lines,
         "can_supplement": root
         and auth.can(perm.PLAN_EDIT)
@@ -217,7 +218,7 @@ def add_supplement(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """부족분 추가 생산 (12/18): 생산관리가 보충 Job을 바로 만든다 (영업·생산리더 알림)."""
+    """부족분 추가 생산 (12/18): 생산관리 요청 → 생산리더 승인 때 보충 Job (영업 알림)."""
     require_perm(auth, perm.PLAN_EDIT)
     job = _job(db, job_id)
     line = db.get(SalesOrderLine, int(data.get("line_id") or 0))
@@ -228,8 +229,8 @@ def add_supplement(
     except InvalidOperation:
         raise BusinessError("수량을 숫자로 넣어 주세요.") from None
     due = date.fromisoformat(str(data["due_date"])) if data.get("due_date") else None
-    sup = supplement.create_supplement(db, job, line, qty, str(data.get("reason") or ""), due)
-    return flash_redirect(f"/production/jobs/{sup.id}", "supplement_created")
+    changes.request_supplement(db, job, line, qty, str(data.get("reason") or ""), due)
+    return flash_redirect(f"/production/jobs/{job.id}", "supplement_requested")
 
 
 @router.post("/{job_id}/split/start")
