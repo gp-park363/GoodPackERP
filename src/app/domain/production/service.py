@@ -98,6 +98,8 @@ def create_jobs(
                     status="open",
                 )
             )
+            if code == die.DIE:
+                _tell_die_team(db, job)
         db.flush()
         audit.record(
             db,
@@ -115,6 +117,22 @@ def create_jobs(
     for job in jobs:
         material.refresh_job_dates(db, job)
     return jobs
+
+
+def _tell_die_team(db: Session, job: Job) -> None:
+    """생산 확정됐는데 목형이 없다 → 목형실 할 일 (12/18: 목형은 목형실이 관리, Job에서 안 함)."""
+    ids = users_with_permission(db, perm.DIE_ORDER, explicit=True)
+    if ids:
+        notify.notify(
+            db,
+            "die.todo",
+            f"목형 할 일: {job.code} 합판 구성 {job.layout.code} 목형 없음",
+            body="생산 확정된 Job이에요. 목형 발주 화면에서 발주·입고해 주세요 (톰슨 착수 조건).",
+            link="/design/dies",
+            entity="job",
+            entity_id=job.id,
+            user_ids=ids,
+        )
 
 
 def _notify_buyers(db: Session, order: SalesOrder, msgs: list[str]) -> None:

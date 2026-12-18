@@ -23,7 +23,7 @@ from app.domain.material import rules as mat_rules
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrderLine
 from app.domain.mes import permissions as mes_perm
-from app.domain.production import changes, lots, planning, rules, supplement
+from app.domain.production import changes, lots, planning, rules, supplement, tooling
 from app.domain.production import permissions as perm
 from app.domain.production import service as prod
 from app.domain.production.models import JOB_ENDED, Job, PrepTask, WorkOrder, WorkPlan
@@ -141,6 +141,8 @@ def job_detail(
             # 분할 납품 (12/18)
             **_split_ctx(db, job, auth),
             **_supplement_ctx(db, job, auth),
+            "can_die": auth.can(perm.DIE_ORDER),
+            "die_info": tooling.die_info(db, job),
             "unmet": {w.id: planning.start_conditions(db, w) for w in job.work_orders},
             "plans": {
                 p.work_order_id: p
@@ -166,6 +168,8 @@ def prep_status(
     if task is None or task.job_id != job_id:
         raise NotFoundError("준비 작업을 찾을 수 없어요.")
     require_perm(auth, perm.PREP_PERMS.get(task.task_code, perm.PREP_EDIT))
+    if task.task_code == "PP03":  # 목형은 목형실이 관리한다 (12/18)
+        raise BusinessError("목형은 목형실이 목형 발주 화면에서 관리해요.", "/design/dies")
     prod.set_prep_status(
         db, task, str(data.get("status") or ""), (data.get("note") or "").strip() or None
     )

@@ -1178,6 +1178,17 @@ def _check_component(
     return child
 
 
+def check_component(
+    db: Session, parent: Item, values: dict[str, Any], comp_id: int | None = None
+) -> Item:
+    """구성품 값 검사 (변경 요청 때 미리, 12/18). 조달 기본값을 values에 채운다."""
+    return _check_component(db, parent, values, comp_id)
+
+
+def component_values(comp: ProductComponent) -> dict[str, Any]:
+    return {k: getattr(comp, k) for k in _COMP_COPY}
+
+
 def add_component(db: Session, parent: Item, values: dict[str, Any]) -> ProductComponent:
     values = dict(values)
     child = _check_component(db, parent, values, None)

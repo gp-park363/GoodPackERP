@@ -147,6 +147,23 @@
     <p class="mt-8">이 품목은 구성품이에요:
       {% for p in parents %}<a class="text-code" href="/masterdata/items/{{ p.id }}?tab=components">{{ p.code }}</a> {{ p.name }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
     {% endif %}
+    {% if comp_locked %}
+    <div class="notice notice-warn mt-8">생산 중인 품목이에요 (생산 확정한 수주가 있어요). 구성품 추가·변경·삭제는 사유와 함께 요청하면 <strong>생산리더 승인</strong> 뒤 반영되고, 영업리더에게 알림이 가요. 진행 중인 수주의 구성품 라인은 그대로예요.</div>
+    {% endif %}
+    {% if comp_changes %}
+    <div class="card mt-16" id="component-changes">
+      <h3>구성품 변경 요청</h3>
+      <table class="table mt-8">
+        <thead><tr><th>요청</th><th>내용</th><th>사유</th><th>상태</th><th>요청일</th><th></th></tr></thead>
+        <tbody>{% for c in comp_changes %}<tr>
+          <td>{{ change_kind[c.kind] }}</td><td>{{ c.summary }}{% if c.result %}<br><span class="text-sub">{{ c.result }}</span>{% endif %}</td><td>{{ c.reason or "" }}</td>
+          <td><span class="chip {{ change_chip[c.status] }}">{{ change_status[c.status] }}</span>{% if c.decision_note %}<br><span class="text-sub">{{ c.decision_note }}</span>{% endif %}</td>
+          <td class="nowrap">{{ c.created_at | dt }}</td>
+          <td>{% if c.status == "pending" and c.created_by == me_id %}<button class="btn btn-weak btn-s" hx-post="/masterdata/items/{{ item.id }}/components/changes/{{ c.id }}/withdraw" hx-target="#tab" hx-confirm="이 변경 요청을 철회할까요?">철회</button>{% endif %}</td>
+        </tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% endif %}
     {% if comps %}
     <table class="table mt-16">
       <thead><tr><th>구성품</th><th class="num">개수</th><th>조달</th><th>결합 공정</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
@@ -158,7 +175,7 @@
             <span class="text-sub">{{ rules.CATEGORIES[c.child.category] }}</span>
             {% if c.child.is_incomplete %}<span class="chip chip-orange">미완</span>{% endif %}
           </td>
-          {% if can_edit %}
+          {% if can_edit and not comp_locked %}
           <td class="num" colspan="2">
             <form class="row gap-8" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}" hx-target="#tab" hx-trigger="change">
               <input class="input input-s" name="qty" value="{{ c.qty | num }}" inputmode="decimal" aria-label="개수">
@@ -172,8 +189,24 @@
           <td>{{ rules.COMPONENT_SUPPLY[c.supply] }}</td>
           {% endif %}
           <td>{{ c.input_process_code }} {{ process_names.get(c.input_process_code, "") }}</td>
-          {% if can_edit %}<td>
+          {% if can_edit and not comp_locked %}<td>
             <button class="btn btn-secondary btn-s" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}/delete" hx-target="#tab" hx-confirm="이 구성품을 뺄까요?">빼기</button>
+          </td>{% elif can_edit %}<td>
+            {% if c.id in comp_pending %}<span class="chip chip-orange">승인 대기</span>{% else %}
+            <details class="inline-edit"><summary>변경·삭제 요청</summary>
+              <form class="row gap-8 mt-8" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}" hx-target="#tab">
+                <input class="input input-s" name="qty" value="{{ c.qty | num }}" inputmode="decimal" aria-label="개수">
+                {% if c.child.category != "A" %}<select class="input input-s" name="supply" aria-label="조달">
+                  {% for k, v in rules.COMPONENT_SUPPLY.items() %}<option value="{{ k }}"{% if k == c.supply %} selected{% endif %}>{{ v }}</option>{% endfor %}
+                </select>{% endif %}
+                <input class="input" name="change_reason" required placeholder="사유" aria-label="변경 사유">
+                <button class="btn btn-primary btn-s" type="submit">변경 요청</button>
+              </form>
+              <form class="row gap-8 mt-8" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}/delete" hx-target="#tab" hx-confirm="이 구성품 삭제를 생산리더에게 요청할까요?">
+                <input class="input" name="change_reason" required placeholder="삭제 사유" aria-label="삭제 사유">
+                <button class="btn btn-secondary btn-s" type="submit">삭제 요청</button>
+              </form>
+            </details>{% endif %}
           </td>{% endif %}
         </tr>
       {% endfor %}
@@ -188,8 +221,9 @@
       {{ errors_notice(errors) }}
       <div class="form-grid">
         {% for f in fields %}{{ field_input(f, values, errors, options, prefix="comp-") }}{% endfor %}
+        {% if comp_locked %}<label class="field field-wide"><span class="field-label">변경 사유 (생산리더 승인)</span><input class="input" name="change_reason" required></label>{% endif %}
       </div>
-      <div><button class="btn btn-primary" type="submit">넣기</button></div>
+      <div><button class="btn btn-primary" type="submit">{{ "추가 요청" if comp_locked else "넣기" }}</button></div>
     </form>
     {% endif %}
 

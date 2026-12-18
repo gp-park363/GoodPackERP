@@ -134,7 +134,7 @@ def test_die_room_orders_job_die(job: Job, db: Session, make_user: Callable[...,
     assert room.post(f"/design/dies/{t.id}/done", follow_redirects=False).status_code == 303
     db.refresh(t)
     assert t.status == "done" and t.asset_id is not None
-    # 생산 Job 화면은 처리 버튼 대신 목형 발주 화면으로
+    # 생산 Job 화면은 처리 버튼 없이 목형 상태와 목형 발주 화면 링크만 (12/18)
     detail = ok(room, f"/production/jobs/{job.id}")
     assert 'href="/design/dies"' in detail
     sales = login_as(("sales",), make_user)

@@ -25,7 +25,14 @@ from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Item, Partner, Process, ProcessDetail, RoutingLine
+from app.domain.masterdata.models import (
+    Item,
+    Partner,
+    Process,
+    ProcessDetail,
+    ProductComponent,
+    RoutingLine,
+)
 from app.domain.production import permissions as perm
 from app.domain.production.models import ChangeRequest, Job, JobItem, WorkOrder
 from app.domain.sales import service as sales
@@ -42,7 +49,11 @@ KIND = {
     "wo_outsource": "외주 변경",
     "supplement": "부족분 추가 생산",
     "cancel_order": "수주 전체 취소",
+    "component_add": "구성품 추가",
+    "component_update": "구성품 변경",
+    "component_delete": "구성품 삭제",
 }
+COMPONENT_KINDS = ("component_add", "component_update", "component_delete")
 # 승인하는 쪽: 생산관리 중 권한자 (추가 역할) / 영업 (공정 등록·수정 권한)
 SIDE_PERM = {"production": perm.CHANGE_APPROVE, "sales": md_perm.ROUTING_EDIT}
 SIDE_KINDS = {
@@ -58,6 +69,7 @@ SIDE_KINDS = {
         "routing_delete",
         "supplement",
         "cancel_order",
+        *COMPONENT_KINDS,
     ),
     "sales": ("routing_adjust", "wo_outsource"),
 }
@@ -169,10 +181,12 @@ def for_order(db: Session, order_id: int, limit: int = 20) -> list[ChangeRequest
     return sorted(rows, key=lambda r: r.status != "pending")
 
 
-def for_item(db: Session, item_id: int, limit: int = 20) -> list[ChangeRequest]:
+def for_item(
+    db: Session, item_id: int, limit: int = 20, prefix: str = "routing_"
+) -> list[ChangeRequest]:
     rows = db.scalars(
         select(ChangeRequest)
-        .where(ChangeRequest.item_id == item_id, ChangeRequest.kind.like("routing_%"))
+        .where(ChangeRequest.item_id == item_id, ChangeRequest.kind.like(f"{prefix}%"))
         .order_by(ChangeRequest.id.desc())
         .limit(limit)
     )
@@ -574,6 +588,8 @@ def _apply(db: Session, cr: ChangeRequest) -> list[str]:
         return _apply_wo_outsource(db, v)
     if cr.kind == "supplement":
         return _apply_supplement(db, cr, v)
+    if cr.kind in COMPONENT_KINDS:
+        return _apply_component(db, cr, v)
     if cr.kind == "cancel_order":
         o = db.get(SalesOrder, cr.order_id)
         if o is None:
@@ -678,19 +694,148 @@ def request_cancel_order(db: Session, o: SalesOrder, reason: str | None) -> Chan
 
 
 def _tell_sales_lead(db: Session, o: SalesOrder, title: str, body: str | None) -> None:
+    _tell_lead(db, "order.cancel_info", title, body, f"/sales/orders/{o.id}", "sales_order", o.id)
+
+
+def _tell_lead(
+    db: Session, kind: str, title: str, body: str | None, link: str, entity: str, entity_id: int
+) -> None:
+    """영업리더에게 내용 알림 (승인은 생산리더, 12/18)."""
     me = current_actor().user_id
     ids = [u for u in users_with_role(db, "sales_lead") if u != me]
     if ids:
         notify.notify(
             db,
-            "order.cancel_info",
+            kind,
             title,
             body=(body or "")[:1000] or None,
-            link=f"/sales/orders/{o.id}",
-            entity="sales_order",
-            entity_id=o.id,
+            link=link,
+            entity=entity,
+            entity_id=entity_id,
             user_ids=ids,
         )
+
+
+# ------------------------------------------------ 구성품 추가·변경·삭제 (생산 중 품목, 12/18)
+
+
+def _comp_desc(db: Session, v: dict[str, Any]) -> str:
+    child = db.get(Item, v.get("child_item_id"))
+    name = f"{child.code} {child.name}" if child else "구성품"
+    return f"{name} {_n(Decimal(str(v.get('qty') or 0)))}개"
+
+
+def _comp_dup(db: Session, item: Item, payload: dict[str, Any]) -> None:
+    for cr in pending(db, item_id=item.id):
+        if cr.kind not in COMPONENT_KINDS:
+            continue
+        p = cr.payload or {}
+        same_comp = p.get("comp_id") is not None and p.get("comp_id") == payload.get("comp_id")
+        same_child = (
+            "child_item_id" in payload and p.get("child_item_id") == payload["child_item_id"]
+        )
+        if same_comp or same_child:
+            raise BusinessError(
+                "이미 승인 대기 중인 변경 요청이 있어요.",
+                "기다리거나, 요청을 철회하고 다시 요청해 주세요.",
+            )
+
+
+def request_component(
+    db: Session,
+    item: Item,
+    action: str,
+    values: dict[str, Any] | None = None,
+    comp: ProductComponent | None = None,
+    reason: str | None = None,
+) -> ChangeRequest:
+    """영업: 생산 중 품목의 구성품 추가(add)·변경(update)·삭제(delete) → 생산리더 승인,
+    영업리더 알림. 값은 요청 때 검사하고 승인 때 그 값으로 반영한다."""
+    kind = f"component_{action}"
+    if kind not in COMPONENT_KINDS:
+        raise BusinessError("알 수 없는 구성품 변경이에요.")
+    if not _reason(reason):
+        raise BusinessError("변경 사유를 넣어 주세요.")
+    if action == "add":
+        payload = dict(values or {})
+        md.check_component(db, item, payload, None)
+        summary = f"{item.code} {item.name} 구성품 추가: {_comp_desc(db, payload)}"
+    else:
+        if comp is None or comp.parent_item_id != item.id:
+            raise BusinessError("구성품 줄을 찾을 수 없어요.")
+        old = md.component_values(comp)
+        if action == "update":
+            merged = old | dict(values or {})
+            md.check_component(db, item, merged, comp.id)
+            payload = {"comp_id": comp.id, "qty": merged["qty"], "supply": merged["supply"]}
+            summary = (
+                f"{item.code} {item.name} 구성품 변경: {_comp_desc(db, old)} → "
+                f"{_n(Decimal(str(merged['qty'])))}개"
+            )
+            if merged["supply"] != old["supply"]:
+                summary += f", 조달 {merged['supply']}"
+        else:
+            payload = {"comp_id": comp.id, "child_item_id": comp.child_item_id}
+            summary = f"{item.code} {item.name} 구성품 삭제: {_comp_desc(db, old)}"
+    _comp_dup(db, item, payload)
+    cr = _create(
+        db,
+        ChangeRequest(
+            kind=kind,
+            item_id=item.id,
+            payload=_dump(payload),
+            summary=summary,
+            reason=_reason(reason),
+        ),
+    )
+    live = ", ".join(_live_orders(db, item.id)) or "-"
+    _tell_lead(
+        db, "item.component_info", f"구성품 변경 요청 (생산리더 승인): {summary}",
+        f"사유: {cr.reason}. 생산 중 수주: {live}",
+        f"/masterdata/items/{item.id}?tab=components", "item", item.id,
+    )  # fmt: skip
+    return cr
+
+
+def _live_orders(db: Session, item_id: int) -> list[str]:
+    return sorted(
+        set(
+            db.scalars(
+                select(SalesOrder.code)
+                .join(SalesOrderLine, SalesOrderLine.order_id == SalesOrder.id)
+                .where(
+                    SalesOrderLine.item_id == item_id,
+                    SalesOrderLine.released_at.is_not(None),
+                    SalesOrderLine.status.notin_(_LINE_DONE),
+                    SalesOrder.status == "confirmed",
+                )
+            )
+        )
+    )
+
+
+def _apply_component(db: Session, cr: ChangeRequest, v: dict[str, Any]) -> list[str]:
+    item = db.get(Item, cr.item_id)
+    if item is None:
+        raise BusinessError("품목을 찾을 수 없어요.")
+    if cr.kind == "component_add":
+        md.add_component(db, item, v)
+    else:
+        comp = db.get(ProductComponent, v.get("comp_id"))
+        if comp is None or comp.parent_item_id != item.id:
+            raise BusinessError("구성품 줄이 이미 없어요.")
+        if cr.kind == "component_update":
+            md.update_component(db, comp, {k: v[k] for k in ("qty", "supply") if k in v})
+        else:
+            md.delete_component(db, comp)
+    db.flush()
+    live = _live_orders(db, item.id)
+    out = [f"생산 중 수주 {', '.join(live)}: 수주의 구성품 라인은 그대로예요"] if live else []
+    _tell_lead(
+        db, "item.component_info", f"구성품 변경 승인: {cr.summary}", " / ".join(out) or None,
+        f"/masterdata/items/{item.id}?tab=components", "item", item.id,
+    )  # fmt: skip
+    return out
 
 
 def pending_supplements(db: Session, job: Job) -> list[ChangeRequest]:

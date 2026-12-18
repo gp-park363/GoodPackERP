@@ -279,6 +279,9 @@ CHANGE_KINDS = (
     "wo_outsource",
     "supplement",
     "cancel_order",
+    "component_add",
+    "component_update",
+    "component_delete",
 )
 CHANGE_STATUSES = ("pending", "approved", "rejected", "withdrawn")
 

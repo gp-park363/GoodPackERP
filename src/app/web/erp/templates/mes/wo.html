@@ -24,6 +24,7 @@
   <div class="empty-state"><p class="empty-title">외주 공정이에요</p><p class="text-sub">외주사가 포털에서 실적을 넣어요.</p></div>
   {% elif can_edit or (wo.is_outsourced and can_proxy) %}
   <h2 class="card-title">실적 입력</h2>
+  {% if die_info %}<p class="mt-16"><span class="chip chip-{{ die_info[1] }}">{{ die_info[0] }}</span></p>{% endif %}
   {% if unmet %}<div class="notice notice-warn mt-16">착수 조건: {{ unmet | join(", ") }}</div>{% endif %}
   {% if plate_gap %}<div class="notice notice-warn mt-16">{{ plate_gap }}</div>{% endif %}
   {% if startable is not none %}<p class="text-sub mt-16">착수 가능 수량 <strong>{{ startable | int | num }}EA</strong> (본체·구성품 가용 재고 기준)</p>{% endif %}

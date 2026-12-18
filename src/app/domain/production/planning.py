@@ -146,6 +146,9 @@ def prep_unmet(job: Job, wo: WorkOrder) -> list[str]:
     t = next((t for t in job.prep_tasks if t.task_code == code), None) if code else None
     if code is None or t is None or t.status in ("done", "skipped"):
         return []
+    if code == "PP03":  # 목형은 목형실 관리 (12/18): 상태를 그대로 보인다
+        state = "목형실 발주 전" if t.ordered_at is None else "발주됨, 입고 전"
+        return [f"{PREP_LABEL[code]} 미준비 ({state})"]
     return [f"{PREP_LABEL[code]} 미준비"]
 
 
@@ -291,6 +294,7 @@ class Card:
     end: datetime | None = None
     warnings: list[str] = field(default_factory=list)
     prev: str | None = None  # 앞 공정 상태 (예: "OP01 인쇄 진행")
+    info: tuple[str, str] | None = None  # 톰슨: 목형 상태 (글, 칩 색)
 
 
 def _signal(db: Session, wo: WorkOrder, job: Job, today: date) -> tuple[str, date | None]:
@@ -348,6 +352,10 @@ def _card(db: Session, wo: WorkOrder, plan: WorkPlan | None, today: date) -> Car
         prev = lots.print_unmet(db, job)
     c = Card(wo, job, plan, est_minutes(db, wo, eq), sig, sig_date, prev=prev)
     c.warnings = _warnings(db, c, today)
+    if wo.process_code == "OP05":
+        from app.domain.production import tooling
+
+        c.info = tooling.die_info(db, job)
     return c
 
 

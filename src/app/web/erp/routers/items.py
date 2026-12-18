@@ -367,6 +367,18 @@ def _detail(
         ]
     elif tab == "components":
         ctx["comps"] = svc.components(db, item.id)
+        # 생산 중 품목 (12/18): 구성품 추가·변경·삭제는 생산리더 승인 (영업리더 알림)
+        ctx["comp_locked"] = changes.routing_locked(db, item.id)
+        ctx["comp_changes"] = changes.for_item(db, item.id, prefix="component_")
+        ctx["comp_pending"] = {
+            int((c.payload or {}).get("comp_id") or 0)
+            for c in ctx["comp_changes"]
+            if c.status == "pending"
+        }
+        ctx["me_id"] = auth.user_id
+        ctx["change_kind"] = changes.KIND
+        ctx["change_status"] = changes.STATUS
+        ctx["change_chip"] = changes.STATUS_CHIP
         ctx["parents"] = db.scalars(
             select(Item)
             .join(ProductComponent, ProductComponent.parent_item_id == Item.id)
@@ -538,6 +550,9 @@ def set_active(
 # ================================================================ 구성품 (v1.4 3.3)
 
 
+COMP_REQUESTED = "생산 중인 품목이라 생산리더에게 승인을 요청했어요 (영업리더에게도 알렸어요)"
+
+
 def _comp(db: Session, item: Item, comp_id: int) -> ProductComponent:
     comp = db.get(ProductComponent, comp_id)
     if comp is None or comp.parent_item_id != item.id:
@@ -555,14 +570,21 @@ def add_component(
 ) -> Response:
     item = _item(db, item_id)
     require_perm(auth, perm.ITEM_PERM[item.category])
+    locked = changes.routing_locked(db, item.id)
     try:
         values = parse_row(db, COMPONENTS, data, COMP_FORM, partial=False)
-        svc.add_component(db, item, values)
+        if locked:  # 생산 중 품목 (12/18): 생산리더 승인
+            changes.request_component(
+                db, item, "add", values, reason=str(data.get("change_reason") or "")
+            )
+        else:
+            svc.add_component(db, item, values)
     except FieldErrors as e:
         return _detail(
             request, db, item, auth, "components", values=data, errors=e.errors, status_code=422
         )
-    return _detail(request, db, item, auth, "components", toast="구성품을 넣었어요")
+    toast = COMP_REQUESTED if locked else "구성품을 넣었어요"
+    return _detail(request, db, item, auth, "components", toast=toast)
 
 
 @router.post("/{item_id}/components/{comp_id}")
@@ -573,6 +595,7 @@ def update_component(
     db: DB,
     qty: str = Form(...),
     supply: str = Form(""),
+    change_reason: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     item = _item(db, item_id)
@@ -582,16 +605,28 @@ def update_component(
     values = parse_row(db, COMPONENTS, {"qty": qty, "supply": supply}, fields, partial=False)
     if not values.get("supply"):
         values.pop("supply", None)
+    if changes.routing_locked(db, item.id):  # 생산 중 품목 (12/18): 생산리더 승인
+        changes.request_component(db, item, "update", values, comp, change_reason)
+        return _detail(request, db, item, auth, "components", toast=COMP_REQUESTED)
     svc.update_component(db, comp, values)
     return _detail(request, db, item, auth, "components", toast="구성품을 고쳤어요")
 
 
 @router.post("/{item_id}/components/{comp_id}/delete")
 def delete_component(
-    request: Request, item_id: int, comp_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    item_id: int,
+    comp_id: int,
+    db: DB,
+    change_reason: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     item = _item(db, item_id)
     require_perm(auth, perm.ITEM_PERM[item.category])
+    if changes.routing_locked(db, item.id):  # 생산 중 품목 (12/18): 생산리더 승인
+        comp = _comp(db, item, comp_id)
+        changes.request_component(db, item, "delete", comp=comp, reason=change_reason)
+        return _detail(request, db, item, auth, "components", toast=COMP_REQUESTED)
     svc.delete_component(db, _comp(db, item, comp_id))
     db.flush()
     return _detail(request, db, item, auth, "components", toast="구성품을 뺐어요")
@@ -722,6 +757,19 @@ def update_routing(
     values.pop("process_code")
     svc.update_routing_line(db, line, values)
     return _detail(request, db, item, auth, "routing", toast="공정 줄을 고쳤어요")
+
+
+@router.post("/{item_id}/components/changes/{req_id}/withdraw")
+def withdraw_component_change(
+    request: Request, item_id: int, req_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    item = _item(db, item_id)
+    require_perm(auth, perm.ITEM_PERM[item.category])
+    cr = changes.get(db, req_id)
+    if cr.item_id != item.id or cr.kind not in changes.COMPONENT_KINDS:
+        raise NotFoundError("변경 요청을 찾을 수 없어요.")
+    changes.withdraw(db, cr)
+    return _detail(request, db, item, auth, "components", toast="변경 요청을 철회했어요")
 
 
 @router.post("/{item_id}/routing/changes/{req_id}/withdraw")

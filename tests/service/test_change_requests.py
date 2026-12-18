@@ -158,3 +158,101 @@ def test_due_change_after_release(client: TestClient, db: Session) -> None:  # n
     dues = [ji.order_line.due_date for ji in job.items if ji.order_line.due_date]
     assert job.due_date == min(dues)
     assert isinstance(job, Job)
+
+
+def test_component_change_needs_lead_approval(client: TestClient, db: Session) -> None:  # noqa: F811
+    """생산 중 품목의 구성품 추가·변경·삭제 (12/18): 생산리더 승인, 영업리더 알림."""
+    assert seed_sales_demo(db)
+    demo = db  # noqa: F811
+    lead = create_user(demo, "cmp-sl", "영업리더", "test-password-1", roles=("sales_lead",))
+    o, _job = _released(demo)
+    box = _line(o, BOX).item
+    assert changes.routing_locked(demo, box.id)
+    url = f"/masterdata/items/{box.id}"
+    hx = {"HX-Request": "true", "HX-Target": "tab"}
+    pad = md.create_item(demo, "A", {"name": "EVA 패드", "sub_category": "ST"})
+    demo.flush()
+    n = len(md.components(demo, box.id))
+
+    page = ok(client, f"{url}?tab=components")
+    assert "생산리더" in page and "추가 요청" in page
+
+    # 추가: 사유 없으면 안 됨 → 사유 넣으면 요청, 바로 반영 안 됨
+    add = {"child_item_id": pad.code, "qty": "1", "input_process_code": "OP08"}
+    r = client.post(f"{url}/components", data=add, headers=hx)
+    assert r.status_code >= 400 and len(md.components(demo, box.id)) == n
+    r = client.post(f"{url}/components", data=add | {"change_reason": "고객 요청 패드"}, headers=hx)
+    assert r.status_code == 200 and "생산리더에게 승인을 요청" in _toast(r)
+    assert len(md.components(demo, box.id)) == n
+    (cr,) = changes.pending(demo, item_id=box.id)
+    assert cr.kind == "component_add" and pad.code in cr.summary
+    told = set(
+        demo.scalars(
+            select(Notification.recipient_user_id).where(
+                Notification.kind == "item.component_info"
+            )
+        )
+    )
+    assert lead.id in told
+    assert "고객 요청 패드" in ok(client, f"{url}?tab=components")
+
+    # 생산리더 승인 → 반영, 영업리더에게 다시 알림
+    r = client.post(f"/production/changes/{cr.id}/approve", follow_redirects=False)
+    assert r.status_code == 303 and cr.status == "approved"
+    comp = next(c for c in md.components(demo, box.id) if c.child_item_id == pad.id)
+    assert any(
+        "승인" in t
+        for t in demo.scalars(
+            select(Notification.title).where(
+                Notification.kind == "item.component_info",
+                Notification.recipient_user_id == lead.id,
+            )
+        )
+    )
+
+    # 변경 요청 → 반려: 그대로
+    r = client.post(
+        f"{url}/components/{comp.id}", data={"qty": "3", "change_reason": "2장"}, headers=hx
+    )
+    assert r.status_code == 200 and comp.qty == 1
+    (cr2,) = changes.pending(demo, item_id=box.id)
+    assert cr2.kind == "component_update"
+    client.post(f"/production/changes/{cr2.id}/reject", data={"note": "이번 수주 뒤에"})
+    assert cr2.status == "rejected" and comp.qty == 1
+
+    # 삭제 요청 → 철회 → 다시 요청 → 승인
+    client.post(f"{url}/components/{comp.id}/delete", data={"change_reason": "빼기"}, headers=hx)
+    (cr3,) = changes.pending(demo, item_id=box.id)
+    assert cr3.kind == "component_delete" and len(md.components(demo, box.id)) == n + 1
+    client.post(f"{url}/components/changes/{cr3.id}/withdraw", headers=hx)
+    assert cr3.status == "withdrawn"
+    client.post(f"{url}/components/{comp.id}/delete", data={"change_reason": "빼기"}, headers=hx)
+    (cr4,) = changes.pending(demo, item_id=box.id)
+    client.post(f"/production/changes/{cr4.id}/approve", follow_redirects=False)
+    assert len(md.components(demo, box.id)) == n
+
+
+def test_die_is_managed_by_die_team(client: TestClient, db: Session) -> None:  # noqa: F811
+    """목형은 Job에서 만들지 않는다 (12/18): 목형실 할 일로 남고, 톰슨 작업에 상태만 보인다."""
+    from app.domain.masterdata.models import Asset
+    from app.domain.production import tooling
+
+    assert seed_sales_demo(db)
+    demo = db  # noqa: F811
+    for a in demo.scalars(select(Asset).where(Asset.kind == "MD")):
+        a.status = "disposed"  # 목형이 없는 상태로 생산 확정
+    demo.flush()
+    _o, job = _released(demo)
+    task = next(t for t in job.prep_tasks if t.task_code == "PP03")
+    info = tooling.die_info(demo, job)
+    assert info is not None and info == ("목형 없음 · 목형실 할 일 (발주 전)", "orange")
+    assert demo.scalar(select(Notification.id).where(Notification.kind == "die.todo").limit(1))
+
+    page = ok(client, f"/production/jobs/{job.id}")
+    assert info[0] in page and "목형은 목형실이 관리해요" in page
+    assert f"/prep/{task.id}" not in page
+    r = client.post(f"/production/jobs/{job.id}/prep/{task.id}", data={"status": "done"})
+    assert r.status_code == 422 and task.status == "open"
+    wo = next(w for w in job.work_orders if w.process_code == tooling.DIE_PROCESS)
+    assert info[0] in ok(client, f"/mes/wo/{wo.id}")
+    assert info[0] in ok(client, "/production/plan?process=OP05")

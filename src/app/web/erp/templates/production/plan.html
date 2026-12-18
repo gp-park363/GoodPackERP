@@ -62,7 +62,7 @@
           {% else %}<span class="text-sub">기계 없음</span>{% endif %}
         </td>
         <td class="nowrap">{% if p %}<span class="chip chip-{{ {'planned': 'yellow', 'confirmed': 'blue', 'running': 'green', 'done': 'grey'}[p.status] }}">{{ rules.PLAN_STATUS[p.status] }}</span>{% if p.equipment %} {{ p.seq }}번{% endif %}{% else %}<span class="text-sub">미계획</span>{% endif %}</td>
-        <td>{% for w in c.warnings %}<p class="plan-warn">{{ w }}</p>{% endfor %}</td>
+        <td>{% if c.info %}<span class="chip chip-{{ c.info[1] }}">{{ c.info[0] }}</span>{% endif %}{% for w in c.warnings %}<p class="plan-warn">{{ w }}</p>{% endfor %}</td>
       </tr>
     {% endfor %}
     </tbody>

@@ -26,7 +26,7 @@ from app.domain.mes import rules
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot, WorkResult
 from app.domain.production import permissions as prod_perm
-from app.domain.production import planning
+from app.domain.production import planning, tooling
 from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, WorkOrder
 from app.web.erp.routers.masters import flash_redirect, require_perm
@@ -136,6 +136,9 @@ def _wo_page(
             "startable": mes.startable_qty(db, wo),
             "input_items": mes.input_items(db, wo),
             "unmet": planning.start_conditions(db, wo) if wo.piece_lot_id is None else [],
+            "die_info": tooling.die_info(db, job)
+            if wo.process_code == tooling.DIE_PROCESS
+            else None,
             "plate_gap": md.plate_material_gap(db, wo.process_detail_id)
             if wo.process_code == planning.PLATE
             else None,

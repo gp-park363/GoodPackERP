@@ -365,3 +365,37 @@ def close_filled(db: Session, lay: Layout) -> list[str]:
         if out:
             material.refresh_job_dates(db, job)
     return out
+
+
+# ---------------------------------- 목형 정보 (12/18): 목형은 목형실이 관리, 톰슨에 표시
+
+DIE_PROCESS = "OP05"  # 톰슨: 목형을 쓰는 공정
+
+
+def die_info(db: Session, job: Job) -> tuple[str, str] | None:
+    """Job 합판 구성의 목형 상태 (톰슨 작업지시에 보인다): (문구, 칩 색). 목형 작업이 없으면 None.
+
+    목형은 목형실이 관리한다: 생산 확정 때 목형이 없으면 목형실 할 일(목형 발주 화면)로 남고,
+    Job에서는 처리하지 않는다."""
+    if not any(w.process_code == DIE_PROCESS for w in job.work_orders):
+        return None
+    asset = tools.tool(db, job.layout_id, "MD")
+    if asset is not None:
+        label = asset.mgmt_no or asset.code
+        return f"목형 {label} {asset.name}".strip(), "green"
+    from app.domain.production import die  # 순환 참조 피하기
+
+    task = next((t for t in job.prep_tasks if t.task_code == die.DIE), None) or die.active_die(
+        db, job.layout_id
+    )
+    if task is None:
+        return "목형 없음 · 목형실 확인 필요", "red"
+    if task.status == "open" and task.ordered_at is None:
+        return "목형 없음 · 목형실 할 일 (발주 전)", "orange"
+    if task.status == "working":
+        when = f" · 입고 예정 {task.due_date:%m/%d}" if task.due_date else ""
+        who = f" {task.partner.name}" if task.partner else ""
+        return f"목형 발주됨{who}{when} (목형실)", "blue"
+    if task.status == "skipped":
+        return f"목형 생략 ({task.note or '목형실'})", "grey"
+    return "목형 입고", "green"
