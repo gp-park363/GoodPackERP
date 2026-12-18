@@ -24,6 +24,10 @@
       {# 칼사이즈는 목형실이 확정 (목형 확정), 인쇄 정보는 디자인실이 확정 (디자인 확정) #}
       {% from "masters/_macros.html" import confirm_chip %}
       {% if title in ("칼사이즈", "인쇄 정보") %}{{ confirm_chip("목형" if title == "칼사이즈" else "디자인", confirmed, dept_href) }}{% endif %}
+      {# 담당 잠금 (12/18): 디자인부가 확정한 묶음은 읽기 전용, 고치려면 변경 요청 #}
+      {% set lk = (group_locks | default({})).get(title) %}
+      {% if lk %}<span class="chip chip-grey" title="{{ lock_groups[lk][0] }}이 {{ lock_groups[lk][1] }}한 칸이에요">{{ lock_groups[lk][0] }} 확정 · 잠김</span>
+        {% if can_edit %}<a class="btn btn-weak btn-s" href="#change-request" onclick="const s = document.getElementById('cr-group'); if (s) s.value = '{{ lk }}';">변경 요청</a>{% endif %}{% endif %}
     {% endif %}
   </div>
   {% endif %}

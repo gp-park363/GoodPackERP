@@ -84,6 +84,22 @@
       </div>
       {% if can_edit %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
     </form>
+    {% if lock_groups and can_edit %}
+    {# 담당 잠금 (12/18): 잠긴 칸은 디자인실·목형실이 고친다. 바꿀 내용을 보내면 그 부서에 알림 #}
+    <section class="card mt-24" id="change-request">
+      <h2 class="card-title">변경 요청</h2>
+      <p class="text-sub">디자인부가 확정한 칸은 그 부서만 고쳐요: {% for g, v in lock_groups.items() %}{{ v[0] }}({{ v[1] }}){% if not loop.last %}, {% endif %}{% endfor %}. 바꿀 내용을 보내면 담당 부서에 알림이 가고, 담당 부서가 고쳐서 다시 확정해요.</p>
+      <form class="form mt-16" method="post" action="/masterdata/items/{{ item.id }}/change-request">
+        <div class="form-grid">
+          <div class="field"><label class="field-label" for="cr-group">받는 부서</label>
+            <select id="cr-group" class="input" name="group">{% for g, v in lock_groups.items() %}<option value="{{ g }}">{{ v[0] }} · {{ v[1] }}</option>{% endfor %}</select></div>
+          <div class="field field-wide"><label class="field-label" for="cr-text">바꿀 내용 <span class="req">*</span></label>
+            <input id="cr-text" class="input" name="text" required placeholder="예: 높이 50 → 60 (고객 요청)"></div>
+        </div>
+        <div><button class="btn btn-primary" type="submit">변경 요청 보내기</button></div>
+      </form>
+    </section>
+    {% endif %}
 
   {% elif tab == "design" and has_product_tabs %}
     <p class="text-sub">칼사이즈·인쇄 사양·출력 데이터·목형은 디자인부(디자인실·목형실·출력실)가 디자인부 업무에서 관리해요. 여기서는 상태만 보여요.</p>

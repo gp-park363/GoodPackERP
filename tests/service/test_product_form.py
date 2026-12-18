@@ -169,8 +169,29 @@ def test_tabs_and_blank_confirm(
     rev = box.spec_rev
     md.confirm_blank(db, box, {"blank_length": 510}, reason="접착날개")
     assert box.blank_length == 510 and box.spec_rev == rev + 1
-    md.update_item(db, box, {"blank_width": (box.blank_width or 0) + 1}, allow_duplicate=True)
+    # 담당 잠금 (12/18): 확정 뒤 영업은 못 고친다 → 변경 요청 → 목형실이 고치거나 확정을 푼다
+    with pytest.raises(BusinessError, match="목형실"):
+        md.update_item(db, box, {"blank_width": (box.blank_width or 0) + 1}, allow_duplicate=True)
+    with pytest.raises(BusinessError, match="목형실"):
+        md.update_item(db, box, {"length": (box.length or 0) + 1}, allow_duplicate=True)
+    md.update_item(db, box, {"blank_width": box.blank_width}, allow_duplicate=True)  # 그대로는 됨
+    page = ok(client, f"/masterdata/items/{box.id}")
+    assert "목형실 확정 · 잠김" in page and 'id="change-request"' in page
+    r = client.post(
+        f"/masterdata/items/{box.id}/change-request",
+        data={"group": "blank", "text": "폭 5mm 늘려 주세요"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert "폭 5mm 늘려 주세요" in ok(client, f"/design/blanks/{box.id}")
+    # 품목 화면 저장은 잠긴 칸을 빼고 저장 (칼사이즈는 그대로)
+    md.confirm_blank(db, box, {"length": (box.length or 0) + 1}, reason="박스 규격 변경")
+    assert box.blank_confirmed_at is not None
+    with pytest.raises(BusinessError, match="사유"):
+        md.unconfirm(db, box, "blank", "")
+    md.unconfirm(db, box, "blank", "원지 변경은 영업이")
     assert box.blank_confirmed_at is None
+    md.update_item(db, box, {"blank_width": (box.blank_width or 0) + 1}, allow_duplicate=True)
 
 
 def test_coating_multi_and_code_names(client: TestClient, db: Session) -> None:  # noqa: F811
@@ -242,7 +263,9 @@ def test_box_and_blank_size_two_decimals(client: TestClient, db: Session) -> Non
     md.update_item(db, item, {"length": "150.50", "blank_width": "300"}, allow_duplicate=True)
     assert item.spec_rev == rev and item.blank_confirmed_at is not None
     page = ok(client, f"/masterdata/items/{item.id}")
-    assert 'name="length" value="150.5"' in page and 'name="width" value="100"' in page
+    # 칼사이즈 확정 뒤라 박스 규격은 읽기 전용 (12/18 담당 잠금)
+    assert 'id="f-length" class="input" value="150.5" disabled' in page
+    assert 'id="f-width" class="input" value="100" disabled' in page
     assert "지금 200.12 × 300 mm" in ok(client, f"/design/blanks/{item.id}")
     assert "200.12 × 300 mm" in ok(client, f"/masterdata/items/{item.id}?tab=design")
 

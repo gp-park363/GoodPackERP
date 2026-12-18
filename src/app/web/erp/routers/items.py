@@ -329,6 +329,18 @@ def _detail(
         ctx["layout_dies"] = dept.item_layout_dies(db, item)
     if tab == "basic":
         ctx["die_locked"] = svc.locked_layouts_of(db, item.id)
+        # 담당 잠금 (12/18): 디자인부가 확정한 묶음은 읽기 전용, 묶음 제목에 [변경 요청]
+        state = svc.lock_state(item)
+        ctx["locked_fields"] = sorted(svc.locked_fields(item))
+        ctx["lock_groups"] = {g: rules.LOCK_GROUPS[g] for g in state}
+        group_locks: dict[str, str] = {}
+        for title, gfields in item_groups(item.category, fields):
+            names = {rules.LOCK_FORM_ALIASES.get(f.name, f.name) for f in gfields}
+            for g, locked in state.items():
+                if names & set(locked):
+                    group_locks[title] = g
+                    break
+        ctx["group_locks"] = group_locks
         ctx["fields"] = fields
         ctx["groups"] = item_groups(item.category, fields)
         ctx["group_notes"] = F_GROUP_NOTES
@@ -446,7 +458,10 @@ def update_item(
 ) -> Response:
     require_perm(auth, perm.ITEM_EDIT)
     item = _item(db, item_id)
-    fields = _fields(item.category, editing=True)
+    # 디자인부가 확정해 잠긴 칸은 화면에서 읽기 전용이라 오지 않는다:
+    # 빈 값으로 덮지 않게 뺀다 (12/18)
+    locked = svc.locked_fields(item)
+    fields = [f for f in _fields(item.category, editing=True) if f.name not in locked]
     try:
         values = parse_row(db, None, data, fields, partial=False)
         svc.update_item(
@@ -467,6 +482,20 @@ def update_item(
             request, db, item, auth, "basic", values=data, duplicates=e.duplicates, status_code=422
         )
     return flash_redirect(f"/masterdata/items/{item.id}", "saved")
+
+
+@router.post("/{item_id}/change-request")
+def change_request(
+    item_id: int,
+    db: DB,
+    group: str = Form(""),
+    text: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """잠긴 칸 변경 요청 → 디자인실·목형실에 알림 (담당 잠금, 12/18)."""
+    require_perm(auth, perm.ITEM_EDIT)
+    svc.request_change(db, _item(db, item_id), group, text)
+    return flash_redirect(f"/masterdata/items/{item_id}", "change_requested")
 
 
 @router.post("/{item_id}/confirm")

@@ -5,12 +5,16 @@
 {% block content %}
 <section class="card" id="blank-spec">
   <h2 class="card-title">칼사이즈</h2>
-  <p class="text-sub">확정 뒤 칼사이즈를 바꾸면 다시 목형 확정 전이 돼요. 지금 {{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm</p>
+  <p class="text-sub">지금 {{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm. 확정하면 칼사이즈·박스 규격·원지·원단·생산 타입·싸바리는 <strong>목형실만 고쳐요</strong> (영업은 품목 화면에서 변경 요청). 원지·원단을 바꿔야 하면 확정을 풀어 영업이 고치게 해요.</p>
   {% if can_confirm %}
   <form class="form mt-16" method="post" action="/design/blanks/{{ item.id }}">
     <div class="form-grid">
       {% for f in ("blank_length", "blank_width") %}
       <div class="field"><label class="field-label" for="bc-{{ f }}">{{ blank_labels[f] }}(mm)</label>
+        <input id="bc-{{ f }}" class="input" name="{{ f }}" inputmode="decimal" value="{{ (item|attr(f)) | mm }}"></div>
+      {% endfor %}
+      {% for f, lb in (("length", "장"), ("width", "폭"), ("height", "고")) %}
+      <div class="field"><label class="field-label" for="bc-{{ f }}">박스 {{ lb }}(mm)</label>
         <input id="bc-{{ f }}" class="input" name="{{ f }}" inputmode="decimal" value="{{ (item|attr(f)) | mm }}"></div>
       {% endfor %}
       <div class="field field-wide"><label class="field-label" for="bc-reason">사유 (바꿔서 확정할 때)</label>
@@ -20,6 +24,8 @@
   </form>
   {% endif %}
 </section>
+{% set req_title = "칼사이즈" %}{% set unconfirm_url = "/design/blanks/" ~ item.id ~ "/unconfirm" %}{% set confirmed_at = item.blank_confirmed_at %}
+{% include "design/_change_requests.html" %}
 <section class="card mt-24" id="item-dies">
   <h2 class="card-title">합판 구성 · 목형</h2>
   {% include "design/_layout_dies.html" %}

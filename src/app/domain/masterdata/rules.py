@@ -306,6 +306,31 @@ SPEC_CATEGORIES = ("F", "I")
 PRINT_FIELDS = ("print_method", "front_colors", "front_spot", "back_colors", "back_spot")
 # 칼사이즈: 영업·목형실 입력, 목형실이 목형 확정 (12/14)
 BLANK_FIELDS = ("blank_length", "blank_width")
+# 담당 잠금 (12/18, plan/프로세스 잠금 검토.md): 디자인부가 확정하면 그 묶음 칸은 디자인부만 고친다.
+# 영업은 품목 화면에서 [변경 요청], 디자인부는 확정 화면에서 고쳐 다시 확정하거나 확정을 푼다.
+# 그룹 → (담당, 확정 이름, 잠그는 칸, 고치는 화면)
+LOCK_GROUPS: dict[str, tuple[str, str, tuple[str, ...], str]] = {
+    "print": (
+        "디자인실", "인쇄 사양 확정", (*PRINT_FIELDS, "coating", "finishes"), "/design/print/",
+    ),
+    "blank": (
+        "목형실",
+        "칼사이즈 확정",
+        (
+            *BLANK_FIELDS,
+            "length",
+            "width",
+            "height",
+            "production_type",
+            "base_sheet_item_id",
+            "base_liner_item_id",
+            "sabari",
+        ),
+        "/design/blanks/",
+    ),
+}
+# 입력 화면의 원지·원단 선택 칸 → 저장 칸 (잠그면 화면 칸도 읽기 전용)
+LOCK_FORM_ALIASES = {"paper_item_id": "base_sheet_item_id", "board_item_id": "base_sheet_item_id"}
 # mm 소수 2자리 칸 (12/14)
 SIZE_FIELDS = ("length", "width", "height", *BLANK_FIELDS)
 SPEC_REASON_KIND = {"customer": "고객 요청", "internal": "내부 검토", "design": "디자인부"}

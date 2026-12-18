@@ -25,8 +25,9 @@ from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Design
 from app.web.erp import nav
-from app.web.erp.masters.engine import Field, FieldErrors, Ref, parse_row
-from app.web.erp.routers.masters import flash_redirect, require_perm
+from app.web.erp.masters.engine import Field, FieldErrors, Ref, display_value, parse_row
+from app.web.erp.masters.specs import item_fields
+from app.web.erp.routers.masters import field_options, flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
 from app.web.shared.deps import DB, form_dict
@@ -104,6 +105,8 @@ def print_detail(
 ) -> Response:
     require_perm(auth, perm.DESIGN_VIEW)
     item = _product(db, item_id)
+    # 코팅·후가공도 디자인실이 고쳐서 확정한다 (담당 잠금, 12/18)
+    finish = [f for f in item_fields(item.category) if f.name in ("coating", "finishes")]
     return render(
         templates,
         request,
@@ -114,6 +117,10 @@ def print_detail(
             "rules": md_rules,
             "print_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.PRINT_FIELDS},
             "can_confirm": auth.can(md_perm.PRINT_CONFIRM),
+            "finish_fields": finish,
+            "finish_values": {f.name: display_value(db, f, getattr(item, f.name)) for f in finish},
+            "finish_options": field_options(db, finish),
+            "requests": md.change_requests(db, item, "print"),
         },
     )
 
@@ -138,8 +145,21 @@ def print_confirm(
             values[f] = int(raw)
         else:
             values[f] = None
+    for f in ("coating", "finishes"):  # 여러 개 선택 칸: 고른 순서대로 쉼표
+        if f in data:
+            values[f] = str(data.get(f) or "").strip() or None
     md.confirm_print(db, _product(db, item_id), values, data.get("reason"))
     return flash_redirect(f"/design/print/{item_id}", "print_confirmed")
+
+
+@router.post("/print/{item_id}/unconfirm")
+def print_unconfirm(
+    item_id: int, db: DB, reason: str = Form(""), auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """인쇄 사양 확정 해제 (사유): 다시 영업이 고칠 수 있다 (12/18)."""
+    require_perm(auth, md_perm.PRINT_CONFIRM)
+    md.unconfirm(db, _product(db, item_id), "print", reason)
+    return flash_redirect(f"/design/print/{item_id}", "unconfirmed")
 
 
 # ================================================================ 목형실: 칼사이즈
@@ -175,6 +195,7 @@ def blank_detail(
             "layout_dies": dept.item_layout_dies(db, item),
             "blank_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.BLANK_FIELDS},
             "can_confirm": auth.can(md_perm.BLANK_CONFIRM),
+            "requests": md.change_requests(db, item, "blank"),
         },
     )
 
@@ -192,8 +213,22 @@ def blank_confirm(
     for f in md_rules.BLANK_FIELDS:
         raw = str(data.get(f) or "").strip()
         values[f] = md.mm(raw, md_rules.FIELD_LABELS[f]) if raw else None
+    for f in ("length", "width", "height"):  # 박스 규격도 목형실이 고쳐서 확정 (12/18)
+        raw = str(data.get(f) or "").strip()
+        if raw:
+            values[f] = md.mm(raw, md_rules.FIELD_LABELS.get(f, f))
     md.confirm_blank(db, _product(db, item_id), values, data.get("reason"))
     return flash_redirect(f"/design/blanks/{item_id}", "blank_confirmed")
+
+
+@router.post("/blanks/{item_id}/unconfirm")
+def blank_unconfirm(
+    item_id: int, db: DB, reason: str = Form(""), auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """칼사이즈 확정 해제 (사유): 구조·규격·원지·원단을 영업이 다시 고칠 수 있다 (12/18)."""
+    require_perm(auth, md_perm.BLANK_CONFIRM)
+    md.unconfirm(db, _product(db, item_id), "blank", reason)
+    return flash_redirect(f"/design/blanks/{item_id}", "unconfirmed")
 
 
 # ================================================================ 목형실: 목형 발주·입고

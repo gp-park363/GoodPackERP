@@ -535,6 +535,128 @@ def _check_product_spec(
         values["resin_plate_supply"] = setting.get(db, setting.RESIN_PLATE_SUPPLY)
 
 
+# ================================================================ 담당 잠금 (12/18)
+
+# 잠금 그룹 → 확정·변경 요청을 받는 권한 (masterdata.permissions의 코드)
+LOCK_OWNER_PERM = {"print": "masterdata.print.confirm", "blank": "masterdata.blank.confirm"}
+
+
+def lock_state(item: Item) -> dict[str, tuple[str, ...]]:
+    """디자인부가 확정해 잠긴 묶음: {그룹: 칸}. 완제품·구성품만."""
+    if item.category not in rules.SPEC_CATEGORIES:
+        return {}
+    confirmed = {"print": item.print_confirmed_at, "blank": item.blank_confirmed_at}
+    return {g: rules.LOCK_GROUPS[g][2] for g, at in confirmed.items() if at is not None}
+
+
+def locked_fields(item: Item) -> set[str]:
+    """영업 화면에서 읽기 전용으로 둘 칸 (화면 칸 이름 포함)."""
+    out = {f for fields in lock_state(item).values() for f in fields}
+    out |= {alias for alias, f in rules.LOCK_FORM_ALIASES.items() if f in out}
+    return out
+
+
+def _same(a: Any, b: Any) -> bool:
+    if a in (None, "") and b in (None, ""):
+        return True
+    if isinstance(a, str) and isinstance(b, str):
+        return a.replace(" ", "") == b.replace(" ", "")
+    try:
+        return Decimal(str(a)) == Decimal(str(b))
+    except (InvalidOperation, ValueError):
+        return a == b
+
+
+def check_locks(item: Item, values: dict[str, Any], owner: str | None = None) -> None:
+    """잠긴 칸을 바꾸려 하면 막는다. owner = 그 묶음을 확정한 부서의 화면에서 고칠 때."""
+    for group, fields in lock_state(item).items():
+        if group == owner:
+            continue
+        changed = [f for f in fields if f in values and not _same(values[f], getattr(item, f))]
+        if changed:
+            dept, what, _fields, _url = rules.LOCK_GROUPS[group]
+            names = ", ".join(rules.FIELD_LABELS.get(f, f) for f in changed)
+            raise BusinessError(
+                f"{dept}이 {what}한 칸이라 고칠 수 없어요: {names}",
+                f"품목 화면의 [변경 요청]으로 {dept}에 요청해 주세요.",
+            )
+
+
+def request_change(db: Session, item: Item, group: str, text: str) -> None:
+    """잠긴 칸 변경 요청 → 담당 부서(확정 권한자)에게 알림. 담당 부서가 확정 화면에서 고친다."""
+    if group not in rules.LOCK_GROUPS:
+        raise BusinessError("변경 요청할 묶음을 골라 주세요.")
+    text = (text or "").strip()
+    if not text:
+        raise BusinessError("바꿀 내용을 넣어 주세요.", "예: 높이 50 → 60 (고객 요청)")
+    dept, what, _fields, url = rules.LOCK_GROUPS[group]
+    me = current_actor().user_id
+    ids = [u for u in users_with_permission(db, LOCK_OWNER_PERM[group], explicit=True) if u != me]
+    if ids:
+        notify.notify(
+            db,
+            "item.change_request",
+            f"변경 요청 ({what}): {item.name}",
+            body=text,
+            link=f"{url}{item.id}",
+            entity="item",
+            entity_id=item.id,
+            user_ids=ids,
+        )
+    audit.record(
+        db, "change_request", "item", item.id, summary=f"{item.code} {dept}: {text}"[:500]
+    )
+
+
+def change_requests(db: Session, item: Item, group: str, limit: int = 10) -> list[audit.AuditLog]:
+    """이 품목의 변경 요청 (최근 것부터). 담당 부서 확정 화면에서 본다."""
+    dept = rules.LOCK_GROUPS[group][0]
+    return list(
+        db.scalars(
+            select(audit.AuditLog)
+            .where(
+                audit.AuditLog.entity == "item",
+                audit.AuditLog.entity_id == item.id,
+                audit.AuditLog.action == "change_request",
+                audit.AuditLog.summary.like(f"% {dept}: %"),
+            )
+            .order_by(audit.AuditLog.id.desc())
+            .limit(limit)
+        )
+    )
+
+
+def unconfirm(db: Session, item: Item, group: str, reason: str) -> None:
+    """확정 해제 (사유): 그 묶음이 다시 영업 차례가 된다. 처음 등록한 사람에게 알린다."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise BusinessError("확정을 푸는 사유를 넣어 주세요.")
+    dept, what, _fields, _url = rules.LOCK_GROUPS[group]
+    if group == "print":
+        if item.print_confirmed_at is None:
+            raise BusinessError("확정되지 않은 인쇄 사양이에요.")
+        item.print_confirmed_at = item.print_confirmed_by = None
+        item.print_requested = item.print_confirm_reason = None
+    else:
+        if item.blank_confirmed_at is None:
+            raise BusinessError("확정되지 않은 칼사이즈예요.")
+        item.blank_confirmed_at = item.blank_confirmed_by = None
+    audit.record(db, f"unconfirm_{group}", "item", item.id, summary=f"{item.code} {reason}")
+    me = current_actor().user_id
+    ids = [u for u in (item.created_by,) if u and u != me]
+    if ids:
+        notify.notify(
+            db,
+            "item.unconfirmed",
+            f"{what} 해제: {item.name}",
+            body=f"{dept}: {reason}. 영업이 고칠 수 있어요.",
+            link=f"/masterdata/items/{item.id}",
+            entity="item",
+            entity_id=item.id,
+            user_ids=ids,
+        )
+
+
 def update_item(
     db: Session,
     item: Item,
@@ -544,10 +666,13 @@ def update_item(
     reason: str | None = None,
     reason_kind: str | None = None,
     can_rename: bool = True,
+    owner: str | None = None,
 ) -> Item:
     """품목 수정. 완제품·구성품의 사양 칸이 바뀌면 사양 차수를 올린다 (reason = 변경 사유).
     확인된 품목의 제품명은 권한자만 바꾼다 (can_rename, 변경 검토 2.10). 코드·리비전·디자인 버전은
-    그대로, 이력은 사양 차수·변경 이력에 남는다."""
+    그대로, 이력은 사양 차수·변경 이력에 남는다.
+
+    디자인부가 확정한 묶음(담당 잠금, 12/18)은 그 부서 화면(owner)에서만 바뀐다."""
     if reason_kind and reason_kind not in rules.SPEC_REASON_KIND:
         raise BusinessError("변경 구분은 고객 요청·내부 검토·디자인부 중 하나예요.")
     values = _clean(values)
@@ -568,6 +693,7 @@ def update_item(
         _check_name_free(db, item, values["name"])
     before = snapshot(item)
     _apply_materials(db, item.category, values, item)
+    check_locks(item, values, owner)
     _check_product_spec(db, item.category, values, {**before, **values})
     if not allow_duplicate and item.category in ("F", "I"):
         merged_all = {**before, **values}
@@ -617,14 +743,25 @@ def confirm_print(
     if item.category not in rules.SPEC_CATEGORIES:
         raise BusinessError("완제품·구성품만 인쇄 사양을 확정해요.")
     requested = print_values(item)
+    group = rules.LOCK_GROUPS["print"][2]  # 인쇄 칸 + 코팅·후가공 (12/18)
     changed = {
-        f: v for f, v in (values or {}).items() if f in rules.PRINT_FIELDS and v != requested[f]
+        f: v
+        for f, v in (values or {}).items()
+        if f in group and not _same(v, getattr(item, f))
     }
     reason = (reason or "").strip() or None
     if changed and not reason:
         raise BusinessError("요청값과 다르게 확정하면 사유를 넣어 주세요.")
     if changed:
-        update_item(db, item, changed, allow_duplicate=True, reason=reason, reason_kind="design")
+        update_item(
+            db,
+            item,
+            changed,
+            allow_duplicate=True,
+            reason=reason,
+            reason_kind="design",
+            owner="print",
+        )
     item.print_requested = requested if changed else None
     item.print_confirm_reason = reason if changed else None
     item.print_confirmed_at = clock.now()
@@ -649,8 +786,12 @@ def confirm_blank(
     if item.category not in rules.SPEC_CATEGORIES:
         raise BusinessError("완제품·구성품만 칼사이즈를 확정해요.")
     current = {f: getattr(item, f) for f in rules.BLANK_FIELDS}
+    # 칼사이즈 + 박스 규격(장·폭·고)도 목형실이 고쳐서 확정한다 (담당 잠금, 12/18)
+    box = {f: getattr(item, f) for f in ("length", "width", "height")}
     given = {f: mm(v) if v is not None else None for f, v in (values or {}).items()}
-    changed = {f: v for f, v in given.items() if f in current and v != current[f]}
+    changed = {
+        f: v for f, v in given.items() if f in current | box and v != (current | box)[f]
+    }
     merged = current | changed
     if not all(merged.values()):
         raise BusinessError("칼사이즈 장·폭을 넣은 뒤 확정해 주세요.")
@@ -658,7 +799,15 @@ def confirm_blank(
     if changed and not reason:
         raise BusinessError("칼사이즈를 바꿔서 확정하면 사유를 넣어 주세요.")
     if changed:
-        update_item(db, item, changed, allow_duplicate=True, reason=reason, reason_kind="design")
+        update_item(
+            db,
+            item,
+            changed,
+            allow_duplicate=True,
+            reason=reason,
+            reason_kind="design",
+            owner="blank",
+        )
     item.blank_confirmed_at = clock.now()
     item.blank_confirmed_by = current_actor().user_id
     audit.record(

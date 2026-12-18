@@ -61,7 +61,14 @@ def test_confirm_print_same_and_changed(demo: Session) -> None:
     rev_row = md.spec_revision(demo, box.id, box.spec_rev)
     assert rev_row.reason_kind == "design" and "front_colors" in rev_row.changes
 
-    # 확정 뒤 영업이 인쇄 칸을 고치면 다시 요청값
+    # 담당 잠금 (12/18): 확정 뒤 영업은 인쇄 칸·코팅을 못 고친다. 디자인실이 풀면 다시 요청값
+    with pytest.raises(BusinessError, match="디자인실"):
+        md.update_item(demo, box, {"back_colors": (box.back_colors or 0) + 1}, allow_duplicate=True)
+    with pytest.raises(BusinessError, match="디자인실"):
+        md.update_item(demo, box, {"coating": "SPOT_UV"}, allow_duplicate=True)
+    md.request_change(demo, box, "print", "뒷면 1도 추가")
+    assert (md.change_requests(demo, box, "print")[0].summary or "").endswith("뒷면 1도 추가")
+    md.unconfirm(demo, box, "print", "영업이 다시 정리")
     md.update_item(demo, box, {"back_colors": (box.back_colors or 0) + 1}, allow_duplicate=True)
     assert md.print_source(box) == "requested" and box.print_requested is None
 

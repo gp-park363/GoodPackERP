@@ -4,7 +4,7 @@
 {% block content %}
 <section class="card" id="print-spec">
   <h2 class="card-title">인쇄 사양</h2>
-  <p class="text-sub">영업이 넣은 인쇄 방식·도수는 요청값이에요. 디자인실이 확정하면 견적 판 수·판비와 선발주가 확정값을 써요. 확정 뒤 인쇄 칸을 바꾸면 다시 요청값이 돼요.</p>
+  <p class="text-sub">영업이 넣은 인쇄 방식·도수·코팅·후가공은 요청값이에요. 디자인실이 확정하면 견적 판 수·판비와 선발주가 확정값을 쓰고, 이 칸들은 <strong>디자인실만 고쳐요</strong> (영업은 품목 화면에서 변경 요청). 다시 영업이 고치게 하려면 아래에서 확정을 풀어요.</p>
   {% if item.print_requested %}
   <div class="notice notice-warn">요청값과 다르게 확정했어요: {% for f, v in item.print_requested.items() if v != (item|attr(f)) %}{{ print_labels[f] }} {{ v if v is not none else "—" }} → {{ (item|attr(f)) if (item|attr(f)) is not none else "—" }}{% if not loop.last %}, {% endif %}{% endfor %}. 사유: {{ item.print_confirm_reason }}</div>
   {% endif %}
@@ -17,6 +17,8 @@
       <div class="field"><label class="field-label" for="pc-{{ f }}">{{ print_labels[f] }}</label>
         <input id="pc-{{ f }}" class="input" name="{{ f }}" type="number" min="0" value="{{ (item|attr(f)) if (item|attr(f)) is not none else '' }}"></div>
       {% endfor %}
+      {% from "masters/_macros.html" import field_input %}
+      {% for f in finish_fields %}{{ field_input(f, finish_values, {}, finish_options, prefix="pc-") }}{% endfor %}
       <div class="field field-wide"><label class="field-label" for="pc-reason">사유 (요청값과 다르게 확정할 때)</label>
         <input id="pc-reason" class="input" name="reason" placeholder="예: 별색 1도 추가 필요"></div>
     </div>
@@ -26,7 +28,10 @@
   <dl class="kv mt-16">
     <div><dt>인쇄 방식</dt><dd>{{ rules.PRINT_METHOD.get(item.print_method, "—") }}</dd></div>
     {% for f in ("front_colors", "front_spot", "back_colors", "back_spot") %}<div><dt>{{ print_labels[f] }}</dt><dd>{{ (item|attr(f)) if (item|attr(f)) is not none else "—" }}</dd></div>{% endfor %}
+    {% for f in finish_fields %}<div><dt>{{ f.label }}</dt><dd>{{ finish_values[f.name] or "—" }}</dd></div>{% endfor %}
   </dl>
   {% endif %}
 </section>
+{% set req_title = "인쇄 사양" %}{% set unconfirm_url = "/design/print/" ~ item.id ~ "/unconfirm" %}{% set confirmed_at = item.print_confirmed_at %}
+{% include "design/_change_requests.html" %}
 {% endblock %}
