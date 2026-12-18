@@ -278,6 +278,7 @@ CHANGE_KINDS = (
     "routing_adjust",
     "wo_outsource",
     "supplement",
+    "cancel_order",
 )
 CHANGE_STATUSES = ("pending", "approved", "rejected", "withdrawn")
 

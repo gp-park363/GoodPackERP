@@ -13,7 +13,9 @@
   </form>
   {% endif %}
   {% if o.status != "cancelled" and can_confirm %}
-  <form method="post" action="/sales/orders/{{ o.id }}/cancel" hx-confirm="수주 전체를 취소할까요?"><button class="btn btn-secondary" type="submit">수주 취소</button></form>
+  {% set cancel_pending = changes | selectattr("kind", "equalto", "cancel_order") | selectattr("status", "equalto", "pending") | list %}
+  {% if cancel_pending %}<span class="chip chip-orange" title="{{ cancel_pending[0].reason or '' }}">수주 취소 승인 대기 (생산리더)</span>
+  {% else %}<form method="get" action="/sales/orders/{{ o.id }}/cancel-check" data-ui-modal><button class="btn btn-secondary" type="submit">수주 취소</button></form>{% endif %}
   {% endif %}
 {% endblock %}
 {% block page_desc %}

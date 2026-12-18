@@ -744,6 +744,42 @@ def release_now(
     return _detail(request, db, o, auth, "jobs" if r.released else "check", toast=msg)
 
 
+@router.get("/{order_id}/cancel-check")
+def cancel_check(
+    request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """수주 전체 취소 확인 팝업 (12/18): 막는 문제·영향을 보여 주고 확인 뒤 취소(요청)."""
+    require_perm(auth, perm.ORDER_CONFIRM)
+    o = _order(db, order_id)
+    pending = [cr for cr in changes.pending(db, order_id=o.id) if cr.kind == "cancel_order"]
+    return render(
+        templates,
+        request,
+        "sales/orders/cancel_check.html",
+        {
+            "page_title": f"수주 취소 확인 {o.code}",
+            "o": o,
+            "blocks": svc.cancel_blocks(db, o) if o.status != "cancelled" else [],
+            "impact": svc.cancel_impact(db, o) if o.status != "cancelled" else [],
+            "released": svc.order_released(o),
+            "pending": pending,
+        },
+    )
+
+
+@router.post("/{order_id}/cancel-request")
+def cancel_request(
+    order_id: int,
+    db: DB,
+    reason: str | None = Form(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """생산 확정한 수주 전체 취소 요청 → 생산리더 승인, 영업리더 알림 (12/18)."""
+    require_perm(auth, perm.ORDER_CONFIRM)
+    changes.request_cancel_order(db, _order(db, order_id), reason)
+    return flash_redirect(f"/sales/orders/{order_id}", "cancel_requested")
+
+
 @router.post("/{order_id}/cancel")
 def cancel(
     order_id: int,

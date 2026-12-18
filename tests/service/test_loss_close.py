@@ -153,7 +153,7 @@ def test_cancelled_job_costs_become_month_loss(m5: Session) -> None:  # noqa: F8
     spent = sum((c.amount for c in costing.job_cost(m5, job).common), D(0))
     assert spent > 0
 
-    msgs = sales.cancel_order(m5, job.order, "고객 취소")
+    msgs = sales.cancel_order(m5, job.order, "고객 취소", approved=True)
     assert any("판 폐기" in m for m in msgs) and job.cancelled_at is not None
     (row,) = costing.losses(m5, month)
     assert row.kind == "job" and row.ref == job.code and row.amount == costing.won(spent)

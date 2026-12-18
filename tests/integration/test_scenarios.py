@@ -228,7 +228,7 @@ def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
     plate_wo = planning.wo_of(j1, planning.PLATE)
     assert plate_wo is not None
     mes.record_result(db, plate_wo, ME, input_qty=D(4), good_qty=D(4))
-    msgs = sales.cancel_order(db, o1, "고객 취소")
+    msgs = sales.cancel_order(db, o1, "고객 취소", approved=True)
     assert j1.status == "cancelled"
     assert db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == pr1.id)) is None
     assert pr1.status == "cancelled"

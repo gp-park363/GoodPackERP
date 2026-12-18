@@ -16,6 +16,7 @@
         <td class="nowrap">{{ kinds[c.kind] }}</td>
         <td>{{ c.summary }}
           <br><span class="text-sub">{% if c.order_id %}<a href="/sales/orders/{{ c.order_id }}?tab=jobs">수주 Job 보기</a>{% endif %}{% if c.item_id %}{% if c.order_id %} · {% endif %}<a href="/masterdata/items/{{ c.item_id }}?tab=routing">품목 공정</a>{% endif %}</span>
+          {% if c.payload and c.payload.impact %}<details class="mt-4"{% if c.status == "pending" %} open{% endif %}><summary class="text-sub">취소 영향 {{ c.payload.impact | length }}건</summary><ul>{% for i in c.payload.impact %}<li class="text-sub">{{ i }}</li>{% endfor %}</ul></details>{% endif %}
           {% if c.result %}<br><span class="text-sub">{{ c.result }}</span>{% endif %}</td>
         <td>{{ c.reason or "" }}</td>
         <td class="nowrap">{{ users.get(c.created_by, "") }}<br><span class="text-sub">{{ c.created_at | dt }}</span></td>

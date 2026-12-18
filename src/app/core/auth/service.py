@@ -155,6 +155,23 @@ def users_with_permission(db: Session, code: str, *, explicit: bool = False) -> 
     return sorted(uid for uid, ps in perms.items() if permissions.has(frozenset(ps), code))
 
 
+def users_with_role(db: Session, role_code: str) -> list[int]:
+    """역할을 가진 활성 내부 사용자 ID (리더 알림용, 예: 영업리더)."""
+    return sorted(
+        db.scalars(
+            select(UserRole.user_id)
+            .join(Role, Role.code == UserRole.role_code)
+            .join(AppUser, AppUser.id == UserRole.user_id)
+            .where(
+                UserRole.role_code == role_code,
+                Role.is_active.is_(True),
+                AppUser.is_active.is_(True),
+                AppUser.kind == "internal",
+            )
+        ).unique()
+    )
+
+
 # ------------------------------------------------------------ 로그인
 
 

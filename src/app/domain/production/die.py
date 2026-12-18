@@ -166,15 +166,24 @@ def link_to_job(db: Session, job: Job, why: str) -> PrepTask | None:
 # ================================================================ 수주 무산 → 목형비 처리 (3.11)
 
 
-def needs_cost_decision(task: PrepTask, req: DesignRequest | None) -> bool:
+def needs_cost_decision(
+    task: PrepTask, req: DesignRequest | None, job_cancelled: bool = False
+) -> bool:
+    """목형비 처리 결정 대상: 의뢰 중지(수주 전) 또는 연결된 Job이 수주 취소로 취소됨 (12/18)."""
     return (
         task.task_code == DIE
         and task.ordered_at is not None
         and task.cost_option is None
-        and task.job_id is None
-        and req is not None
-        and req.status == "stopped"
+        and (
+            job_cancelled
+            or (task.job_id is None and req is not None and req.status == "stopped")
+        )
     )
+
+
+def job_cancelled(db: Session, task: PrepTask) -> bool:
+    job = db.get(Job, task.job_id) if task.job_id else None
+    return job is not None and job.status == "cancelled"
 
 
 def pending_cost_decisions(db: Session) -> list[PrepTask]:
@@ -183,7 +192,7 @@ def pending_cost_decisions(db: Session) -> list[PrepTask]:
         .join(DesignRequest, DesignRequest.id == PrepTask.request_id)
         .where(PrepTask.task_code == DIE, PrepTask.cost_option.is_(None))
     ).all()
-    return [t for t, r in rows if needs_cost_decision(t, r)]
+    return [t for t, r in rows if needs_cost_decision(t, r, job_cancelled(db, t))]
 
 
 def on_request_stopped(db: Session, req: DesignRequest) -> None:
@@ -212,8 +221,8 @@ def decide_cost(db: Session, task: PrepTask, option: str | None, note: str | Non
     if option not in rules.COST_OPTION:
         raise BusinessError("처리 방법은 고객 청구·회사 부담·자산 보유·폐기 중 하나예요.")
     req = db.get(DesignRequest, task.request_id) if task.request_id else None
-    if not needs_cost_decision(task, req):
-        raise BusinessError("중지된 의뢰의, 처리 전 목형 작업만 결정할 수 있어요.")
+    if not needs_cost_decision(task, req, job_cancelled(db, task)):
+        raise BusinessError("중지된 의뢰나 취소된 수주의, 처리 전 목형 작업만 결정할 수 있어요.")
     if option == "asset" and task.asset_id is None and task.status != "working":
         raise BusinessError("입고되지 않은 목형은 자산으로 보유할 수 없어요.")
     task.cost_option = option
@@ -283,7 +292,9 @@ def summary_for_request(db: Session, req: DesignRequest) -> dict[str, Any]:
         "layouts": lays,
         "dies": {lay.id: die_tasks(db, layout_id=lay.id) for lay in lays},
         "needs_decision": [
-            t for t in die_tasks(db, request_id=req.id) if needs_cost_decision(t, req)
+            t
+            for t in die_tasks(db, request_id=req.id)
+            if needs_cost_decision(t, req, job_cancelled(db, t))
         ],
     }
 

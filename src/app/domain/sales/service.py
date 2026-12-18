@@ -2600,10 +2600,57 @@ def notify_due_ready(
     return n
 
 
-def cancel_order(db: Session, o: SalesOrder, reason: str | None = None) -> list[str]:
-    """수주 취소. 확정 뒤면 Job 취소·편성 해제·판 폐기·외주 취소까지 (훅), 처리 내용을 돌려준다."""
+# 수주 전체 취소 (12/18): 영향 미리 보기 (생산 쪽 훅이 채운다), 취소 뒤 정리
+CANCEL_IMPACT_HOOKS: list[Callable[[Session, SalesOrder], list[str]]] = []
+ORDER_CANCEL_HOOKS: list[Callable[[Session, SalesOrder, str | None], list[str]]] = []
+
+
+def order_released(o: SalesOrder) -> bool:
+    """생산 확정한 라인이 있나 → 전체 취소는 생산리더 승인."""
+    return o.status == "confirmed" and any(
+        ln.released_at and ln.status != "cancelled" for ln in o.lines
+    )
+
+
+def cancel_blocks(db: Session, o: SalesOrder) -> list[str]:
+    """전체 취소를 막는 것: 출하한 라인 (→ 부족 마감 후 남은 라인 취소)."""
+    from app.domain.shipping import service as shipping
+
+    out = []
+    for ln in o.lines:
+        if ln.demand_kind != "order" or ln.status == "cancelled":
+            continue
+        got = shipping.shipped_qty(db, ln.id)
+        if got > 0:
+            out.append(
+                f"{ln.item.name}: 출하 {got:,.0f} / {ln.qty:,.0f}개 — 매출이 확정돼 "
+                "취소할 수 없어요. 이 라인은 [부족 마감]하고 남은 라인만 취소해 주세요."
+            )
+    return out
+
+
+def cancel_impact(db: Session, o: SalesOrder) -> list[str]:
+    """전체 취소하면 일어나는 일 (확인 팝업·승인 화면·영업리더 알림)."""
+    out: list[str] = []
+    for hook in CANCEL_IMPACT_HOOKS:
+        out += hook(db, o)
+    return out
+
+
+def cancel_order(
+    db: Session, o: SalesOrder, reason: str | None = None, *, approved: bool = False
+) -> list[str]:
+    """수주 취소. 확정 뒤면 Job 취소·편성 해제·판 폐기·외주 취소까지 (훅), 처리 내용을 돌려준다.
+    생산 확정한 라인이 있으면 생산리더 승인 뒤 (12/18), 출하한 라인이 있으면 막는다."""
     if o.status == "cancelled":
         return []
+    if order_released(o) and not approved:
+        raise BusinessError(
+            "생산 확정한 라인이 있어 수주 전체 취소는 생산리더 승인을 거쳐요.",
+            "[수주 취소]에서 영향을 확인하고 취소 요청을 보내 주세요.",
+        )
+    if blocks := cancel_blocks(db, o):
+        raise BusinessError(blocks[0])
     was_confirmed = o.status == "confirmed"
     o.status = "cancelled"
     for ln in o.lines:
@@ -2613,6 +2660,8 @@ def cancel_order(db: Session, o: SalesOrder, reason: str | None = None) -> list[
     if was_confirmed:
         for hook in LINE_CANCEL_HOOKS:
             out += hook(db, list(o.lines), reason or f"{o.code} 수주 취소")
+    for order_hook in ORDER_CANCEL_HOOKS:
+        out += order_hook(db, o, reason)
     return out
 
 

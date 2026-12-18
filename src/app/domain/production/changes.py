@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import audit, clock, notify
-from app.core.auth.service import users_with_permission
+from app.core.auth.service import users_with_permission, users_with_role
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as md_perm
@@ -41,6 +41,7 @@ KIND = {
     "routing_adjust": "공정 조정",
     "wo_outsource": "외주 변경",
     "supplement": "부족분 추가 생산",
+    "cancel_order": "수주 전체 취소",
 }
 # 승인하는 쪽: 생산관리 중 권한자 (추가 역할) / 영업 (공정 등록·수정 권한)
 SIDE_PERM = {"production": perm.CHANGE_APPROVE, "sales": md_perm.ROUTING_EDIT}
@@ -50,7 +51,7 @@ SIDE_KINDS = {
     # 부족분 추가 생산(보충 Job)은 생산관리 요청 → 생산리더 승인 (12/18)
     "production": (
         "qty", "due", "cancel_line", "routing_add", "routing_update", "routing_delete",
-        "supplement",
+        "supplement", "cancel_order",
     ),
     "sales": ("routing_adjust", "wo_outsource"),
 }
@@ -565,6 +566,15 @@ def _apply(db: Session, cr: ChangeRequest) -> list[str]:
         return _apply_wo_outsource(db, v)
     if cr.kind == "supplement":
         return _apply_supplement(db, cr, v)
+    if cr.kind == "cancel_order":
+        o = db.get(SalesOrder, cr.order_id)
+        if o is None:
+            raise BusinessError("수주를 찾을 수 없어요.")
+        out = sales.cancel_order(db, o, cr.reason, approved=True)
+        _tell_sales_lead(
+            db, o, f"수주 전체 취소 승인: {o.code} {o.customer.name}", " / ".join(out) or None
+        )
+        return out
     if cr.kind in ("qty", "due", "cancel_line"):
         o = db.get(SalesOrder, cr.order_id)
         line = db.get(SalesOrderLine, cr.order_line_id)
@@ -625,6 +635,54 @@ def request_supplement(
             reason=_reason(reason),
         ),
     )
+
+
+def request_cancel_order(db: Session, o: SalesOrder, reason: str | None) -> ChangeRequest:
+    """영업: 생산 확정한 수주 전체 취소 요청 → 생산리더 승인 (12/18). 영향은 요청에 남기고
+    생산리더(승인 화면)·영업리더(알림)에게 보인다."""
+    if o.status != "confirmed":
+        raise BusinessError("1차 확정한 수주만 취소 요청을 해요.")
+    if not _reason(reason):
+        raise BusinessError("취소 사유를 넣어 주세요.")
+    if blocks := sales.cancel_blocks(db, o):
+        raise BusinessError(blocks[0])
+    for cr in pending(db, order_id=o.id):
+        if cr.kind == "cancel_order":
+            raise BusinessError("이미 승인 대기 중인 수주 취소 요청이 있어요.")
+    impact = sales.cancel_impact(db, o)
+    cr = _create(
+        db,
+        ChangeRequest(
+            kind="cancel_order",
+            order_id=o.id,
+            payload={"impact": impact},
+            summary=f"{o.code} {o.customer.name} 수주 전체 취소",
+            reason=_reason(reason),
+        ),
+    )
+    _tell_sales_lead(
+        db,
+        o,
+        f"수주 전체 취소 요청: {o.code} {o.customer.name}",
+        f"사유: {cr.reason}. 영향: " + (" / ".join(impact) or "없음"),
+    )
+    return cr
+
+
+def _tell_sales_lead(db: Session, o: SalesOrder, title: str, body: str | None) -> None:
+    me = current_actor().user_id
+    ids = [u for u in users_with_role(db, "sales_lead") if u != me]
+    if ids:
+        notify.notify(
+            db,
+            "order.cancel_info",
+            title,
+            body=(body or "")[:1000] or None,
+            link=f"/sales/orders/{o.id}",
+            entity="sales_order",
+            entity_id=o.id,
+            user_ids=ids,
+        )
 
 
 def pending_supplements(db: Session, job: Job) -> list[ChangeRequest]:

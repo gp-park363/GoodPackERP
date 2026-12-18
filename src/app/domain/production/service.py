@@ -19,7 +19,7 @@ from app.domain.masterdata.models import RoutingLine
 from app.domain.material import preorder
 from app.domain.material import service as material
 from app.domain.mes import service as mes
-from app.domain.production import die, lots, planning
+from app.domain.production import die, lots, order_cancel, planning
 from app.domain.production import permissions as perm
 from app.domain.production.models import JOB_ENDED, Job, JobItem, JobRouting, PrepTask
 from app.domain.sales import service as sales
@@ -240,17 +240,22 @@ def on_lines_cancelled(db: Session, lines: list[SalesOrderLine], reason: str | N
     for job in db.scalars(
         select(Job).join(JobItem, JobItem.job_id == Job.id).where(JobItem.order_line_id.in_(ids))
     ).unique():
-        if job.status == "cancelled":
+        if job.status in ("cancelled", "closed"):
+            continue  # closed = 분할 납품 모 Job (인쇄 끝, Lot이 따로 처리된다)
+        whole = all(ji.order_line.status == "cancelled" for ji in job.items)
+        if job.status == "split":
+            if whole:  # Split 뒤 (12/18): 포장 전 작업 중단·외주 취소, 만든 수량은 재고
+                out += order_cancel.stop_split_job(db, job, reason)
+            else:
+                out.append(f"{job.code}은(는) 이미 Split했어요. 만든 수량은 재고로 남아요.")
             continue
-        if job.status in ("split", "closed"):
-            out.append(f"{job.code}은(는) 이미 Split했어요. 만든 수량은 재고로 남아요.")
-            continue
-        if not all(ji.order_line.status == "cancelled" for ji in job.items):
+        if not whole:
             out.append(f"{job.code}: 일부 라인만 취소돼 Job은 그대로예요. 투입 시트를 확인하세요.")
             continue
         out += planning.cancel_job(db, job, reason)
         out += mes.cancel_outsourcing(db, job)
         out += material.notify_job_cancelled(db, job)
+        out += order_cancel.close_prep(db, job, reason)
     return out
 
 
@@ -292,6 +297,10 @@ if material.component_stock not in sales.COMPONENT_STOCK_CHECKS:
     sales.COMPONENT_STOCK_CHECKS.append(material.component_stock)
 if create_jobs not in sales.ORDER_RELEASED_HOOKS:
     sales.ORDER_RELEASED_HOOKS.append(create_jobs)
+if order_cancel.impact not in sales.CANCEL_IMPACT_HOOKS:
+    sales.CANCEL_IMPACT_HOOKS.append(order_cancel.impact)
+if order_cancel.on_order_cancelled not in sales.ORDER_CANCEL_HOOKS:
+    sales.ORDER_CANCEL_HOOKS.append(order_cancel.on_order_cancelled)
 if job_flags not in sales.ORDER_FLAG_CHECKS:
     sales.ORDER_FLAG_CHECKS.append(job_flags)
 if planning.plate_started_lines not in sales.PLATE_STARTED_CHECKS:
