@@ -1277,7 +1277,8 @@ def _check_routing(db: Session, item: Item, values: dict[str, Any], line_id: int
         raise BusinessError(f"순번 {values['seq']}이(가) 이미 있어요.")
 
 
-def add_routing_line(db: Session, item: Item, values: dict[str, Any]) -> RoutingLine:
+def prepare_routing_line(db: Session, item: Item, values: dict[str, Any]) -> dict[str, Any]:
+    """공정 추가 값 채우기·검사 (순번·기본 세부 공정). 변경 요청 때 미리 검사하려고 따로 둔다."""
     if values.get("seq") in (None, ""):
         last = db.scalar(select(func.max(RoutingLine.seq)).where(RoutingLine.item_id == item.id))
         values["seq"] = (last or 0) + 10
@@ -1286,6 +1287,17 @@ def add_routing_line(db: Session, item: Item, values: dict[str, Any]) -> Routing
             db, values["process_code"], item.print_method
         )
     _check_routing(db, item, values, None)
+    return values
+
+
+def check_routing_update(db: Session, line: RoutingLine, values: dict[str, Any]) -> None:
+    """공정 줄 변경 값 검사만 (변경 요청 때)."""
+    item = _get(db, Item, line.item_id, "품목")
+    _check_routing(db, item, {k: getattr(line, k) for k in _ROUTING_COPY} | values, line.id)
+
+
+def add_routing_line(db: Session, item: Item, values: dict[str, Any]) -> RoutingLine:
+    prepare_routing_line(db, item, values)
     line = RoutingLine(item_id=item.id, **values)
     db.add(line)
     db.flush()

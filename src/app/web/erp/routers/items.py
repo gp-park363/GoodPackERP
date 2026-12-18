@@ -23,6 +23,7 @@ from app.domain.masterdata.models import (
     RoutingLine,
     RoutingTemplate,
 )
+from app.domain.production import changes
 from app.domain.sales import design_dept as dept
 from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Quote
@@ -378,6 +379,12 @@ def _detail(
         lines = svc.routing_lines(db, item.id)
         ctx["lines"] = lines
         ctx["summary"] = svc.finishing_summary(lines)
+        # 생산 중인 품목 (12/18): 영업의 공정 추가·변경·삭제는 생산관리 승인 뒤 반영
+        ctx["routing_locked"] = changes.routing_locked(db, item.id)
+        ctx["routing_changes"] = changes.for_item(db, item.id)
+        ctx["change_kind"] = changes.KIND
+        ctx["change_status"] = changes.STATUS
+        ctx["change_chip"] = changes.STATUS_CHIP
         ctx["fields"] = ROUTING_FORM
         ctx["options"] = field_options(db, ROUTING_FORM)
         ctx["values"] = values or {}
@@ -586,6 +593,21 @@ def delete_component(
 # ================================================================ 라우팅
 
 
+ROUTING_REQUESTED = "생산 중인 품목이라 생산관리에 승인을 요청했어요. 승인되면 반영돼요"
+
+
+def _change_reason(data: dict[str, Any]) -> str:
+    return str(data.get("change_reason") or "")
+
+
+def _no_bulk_routing(db: Session, item: Item) -> None:
+    if changes.routing_locked(db, item.id):
+        raise BusinessError(
+            "생산 중인 품목이라 공정을 한꺼번에 바꿀 수 없어요.",
+            "한 줄씩 추가·변경·삭제하면 생산관리 승인 요청이 돼요.",
+        )
+
+
 @router.post("/{item_id}/routing")
 def add_routing(
     request: Request,
@@ -601,6 +623,9 @@ def add_routing(
         data["is_outsourced"] = "true" if data.get("partner_id") else ""
     try:
         values = parse_row(db, ROUTING, data, ROUTING_FORM, partial=False)
+        if changes.routing_locked(db, item.id):  # 생산 중 (12/18): 생산관리 승인 뒤 추가
+            changes.request_routing_add(db, item, values, _change_reason(data))
+            return _detail(request, db, item, auth, "routing", toast=ROUTING_REQUESTED)
         svc.add_routing_line(db, item, values)
     except FieldErrors as e:
         return _detail(
@@ -619,6 +644,7 @@ def apply_template(
 ) -> Response:
     require_perm(auth, perm.ROUTING_EDIT)
     item = _item(db, item_id)
+    _no_bulk_routing(db, item)
     svc.apply_routing_template(db, item, template)
     return _detail(request, db, item, auth, "routing", toast="표준 공정을 적용했어요")
 
@@ -633,6 +659,7 @@ def generate_routing(
 ) -> Response:
     require_perm(auth, perm.ROUTING_EDIT)
     item = _item(db, item_id)
+    _no_bulk_routing(db, item)
     svc.generate_routing(db, item, replace=replace)
     return _detail(request, db, item, auth, "routing", toast="사양에서 공정을 만들었어요")
 
@@ -680,6 +707,9 @@ def update_routing(
         return _detail(request, db, item, auth, "routing", toast="고쳤어요. 영업에 알렸어요")
     values = parse_row(db, ROUTING, {"seq": line.seq, **data}, fields, partial=False)
     values.pop("process_code")
+    if changes.routing_locked(db, item.id):  # 생산 중 (12/18): 생산관리 승인 뒤 변경
+        changes.request_routing_update(db, line, values, _change_reason(data))
+        return _detail(request, db, item, auth, "routing", toast=ROUTING_REQUESTED)
     svc.update_routing_line(db, line, values)
     return _detail(request, db, item, auth, "routing", toast="공정 줄을 고쳤어요")
 
@@ -693,5 +723,8 @@ def delete_routing(
     line = db.get(RoutingLine, line_id)
     if line is None or line.item_id != item.id:
         raise NotFoundError("공정 줄을 찾을 수 없어요.")
+    if changes.routing_locked(db, item.id):  # 생산 중 (12/18): 생산관리 승인 뒤 삭제
+        changes.request_routing_delete(db, line)
+        return _detail(request, db, item, auth, "routing", toast=ROUTING_REQUESTED)
     svc.delete_routing_line(db, line)
     return _detail(request, db, item, auth, "routing", toast="공정을 뺐어요")

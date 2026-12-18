@@ -71,6 +71,8 @@ FLASH_MESSAGES = {
     "print_confirmed": "인쇄 사양을 확정했어요",
     "change_requested": "변경 요청을 보냈어요",
     "unconfirmed": "확정을 풀었어요",
+    "change_approved": "승인했어요. 변경을 반영했어요",
+    "change_rejected": "반려했어요. 영업에 알렸어요",
     "blank_confirmed": "칼사이즈를 확정했어요",
     "revised": "새 리비전을 만들었어요",
     "activated": "다시 사용해요",

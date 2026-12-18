@@ -143,18 +143,38 @@ def test_design_flow_and_change_after_order(demo: Session) -> None:
 
 
 def test_qty_change_after_confirm_warns(demo: Session) -> None:
+    from app.domain.production import changes
+
     svc.reply_proof(demo, _design(demo, "I001050005100"), "confirmed", replied_by="김담당")
     o = _order(demo)
     release.confirm_and_release(demo, o)
     box_line = next(ln for ln in o.lines if ln.demand_kind == "order")
-    warnings = svc.update_order_line(demo, o, box_line, {"qty": D(2000)})
-    assert warnings and "다시 계산" in warnings[0]
+    # 생산 확정 뒤 수량·취소는 생산관리 승인 (12/18): 바로 바꾸면 막힌다 → 요청 → 승인 때 반영
+    with pytest.raises(BusinessError, match="생산관리 승인"):
+        svc.update_order_line(demo, o, box_line, {"qty": D(2000)})
+    with pytest.raises(BusinessError, match="생산관리 승인"):
+        svc.cancel_order_line(demo, o, box_line)
+    cr = changes.request_qty(demo, o, box_line, D(2000), "고객 추가")
+    assert box_line.qty != D(2000) and cr.status == "pending" and "→ 2,000" in cr.summary
+    with pytest.raises(BusinessError, match="승인 대기"):
+        changes.request_cancel(demo, o, box_line)  # 같은 라인에 대기 중 요청이 있으면
+    warnings = changes.approve(demo, cr, "Job 재계산 확인")
+    assert cr.status == "approved" and box_line.qty == D(2000)
+    assert warnings and "다시 계산" in warnings[0] and cr.result
     child = next(ln for ln in o.lines if ln.demand_kind == "bom")
     assert child.qty == D(4000)  # 속지 = 박스 × 2
     with pytest.raises(BusinessError):
         svc.update_order_line(demo, o, box_line, {"unit_price": D(1)})  # 생산 확정 뒤엔 수량만
-    assert svc.cancel_order_line(demo, o, box_line)
+    cr2 = changes.request_cancel(demo, o, box_line, "고객 취소")
+    with pytest.raises(BusinessError, match="사유"):
+        changes.reject(demo, cr2, "")
+    changes.reject(demo, cr2, "이미 인쇄 중")
+    assert box_line.status != "cancelled" and cr2.status == "rejected"
+    cr3 = changes.request_cancel(demo, o, box_line, "고객 취소")
+    assert changes.approve(demo, cr3)
     assert {ln.status for ln in o.lines} == {"cancelled"}
+    with pytest.raises(BusinessError, match="이미"):
+        changes.approve(demo, cr3)
 
 
 def test_plate_material_gap_warns(demo: Session) -> None:

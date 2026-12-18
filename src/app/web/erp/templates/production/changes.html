@@ -1,0 +1,42 @@
+{% extends "layout.html" %}
+{% block page_status %}{% if pending_count %}<span class="chip chip-orange">승인 대기 {{ pending_count | num }}건</span>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">생산 확정 뒤 영업의 수량 변경·라인 취소·공정 추가/변경/삭제 요청이에요. Job 투입 시트·발주를 보고 승인하면 바로 반영되고, 반려하면 사유가 영업에 가요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="seg" role="radiogroup" aria-label="상태">
+    {% for k, v in statuses.items() %}<a class="btn btn-s {{ 'btn-primary' if status == k else 'btn-secondary' }}" href="/production/changes?status={{ k }}">{{ v }}</a>{% endfor %}
+    <a class="btn btn-s {{ 'btn-primary' if status == 'all' else 'btn-secondary' }}" href="/production/changes?status=all">전체</a>
+  </div>
+  {% if rows %}
+  <table class="table mt-16" id="change-list">
+    <thead><tr><th>요청</th><th>내용</th><th>사유</th><th>요청</th><th>상태</th>{% if can_approve and status in ("pending", "all") %}<th>승인</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for c in rows %}
+      <tr>
+        <td class="nowrap">{{ kinds[c.kind] }}</td>
+        <td>{{ c.summary }}
+          <br><span class="text-sub">{% if c.order_id %}<a href="/sales/orders/{{ c.order_id }}?tab=jobs">수주 Job 보기</a>{% endif %}{% if c.item_id %}{% if c.order_id %} · {% endif %}<a href="/masterdata/items/{{ c.item_id }}?tab=routing">품목 공정</a>{% endif %}</span>
+          {% if c.result %}<br><span class="text-sub">{{ c.result }}</span>{% endif %}</td>
+        <td>{{ c.reason or "" }}</td>
+        <td class="nowrap">{{ users.get(c.created_by, "") }}<br><span class="text-sub">{{ c.created_at | dt }}</span></td>
+        <td class="nowrap"><span class="chip {{ chips[c.status] }}">{{ statuses[c.status] }}</span>
+          {% if c.decided_at %}<br><span class="text-sub">{{ users.get(c.decided_by, "") }} {{ c.decided_at | dt }}</span>{% endif %}
+          {% if c.decision_note %}<br><span class="text-sub">{{ c.decision_note }}</span>{% endif %}</td>
+        {% if can_approve and status in ("pending", "all") %}<td>
+          {% if c.status == "pending" %}
+          <form class="row gap-8" method="post" action="/production/changes/{{ c.id }}/approve" hx-confirm="승인하면 바로 반영돼요. 승인할까요?">
+            <input class="input input-s" name="note" placeholder="메모 (반려는 사유 필수)" aria-label="메모" style="min-width:10rem">
+            <button class="btn btn-primary btn-s" type="submit">승인</button>
+            <button class="btn btn-secondary btn-s" type="submit" formaction="/production/changes/{{ c.id }}/reject">반려</button>
+          </form>
+          {% endif %}
+        </td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">{{ "승인 대기 중인 요청이 없어요" if status == "pending" else "요청이 없어요" }}</p></div>
+  {% endif %}
+</section>
+{% endblock %}

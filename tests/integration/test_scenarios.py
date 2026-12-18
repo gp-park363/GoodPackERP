@@ -253,7 +253,7 @@ def test_s13_line_cancel_of_mixed_job_keeps_job(db: Session) -> None:
     o = b.order(w, [(a, 1000, 100), (c, 1000, 100)], layout_of={a.id: lay, c.id: lay})
     (job,) = b.jobs_of(w, o)
     line_c = next(ln for ln in o.lines if ln.item_id == c.id)
-    msgs = sales.cancel_order_line(db, o, line_c)
+    msgs = sales.cancel_order_line(db, o, line_c, approved=True)  # 생산관리 승인 (12/18)
     assert job.status != "cancelled"
     assert any("일부 라인만" in m for m in msgs)
 

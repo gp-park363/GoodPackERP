@@ -5,6 +5,7 @@ from app.web.erp.routers import (
     admin,
     asset_moves,
     change_costs,
+    changes,
     codes,
     costing,
     design_dept,
@@ -58,6 +59,7 @@ app.include_router(change_costs.router)
 app.include_router(tooling.router)  # 영업 › 박·수지판 발주 (12/17)
 app.include_router(asset_moves.router)  # 금형·판 사급 출고·반납 (12/17)
 app.include_router(jobs.router)
+app.include_router(changes.router)  # 생산 변경 승인 (12/18)
 app.include_router(equipment.router)
 app.include_router(planning.router)
 app.include_router(purchase.router)

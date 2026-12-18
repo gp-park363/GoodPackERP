@@ -23,6 +23,7 @@ from app.domain.material import permissions as mat_perm
 from app.domain.material import preorder
 from app.domain.material import service as mat
 from app.domain.material.models import Requirement
+from app.domain.production import changes
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
@@ -320,6 +321,15 @@ def _detail(
             ln.id: req_svc.active_request_of(db, ln.item_id) for ln in o.lines if not ln.design_id
         },
         "can_request": auth.can(perm.REQUEST_EDIT),
+        # 생산 확정 뒤 변경 요청 (12/18): 수량 변경·라인 취소는 생산관리 승인 뒤 반영
+        "changes": changes.for_order(db, o.id),
+        "change_kind": changes.KIND,
+        "change_status": changes.STATUS,
+        "change_chip": changes.STATUS_CHIP,
+        "can_approve": auth.can(prod_perm.CHANGE_APPROVE),
+    }
+    ctx["pending_lines"] = {
+        c.order_line_id: c for c in ctx["changes"] if c.status == "pending" and c.order_line_id
     }
     if ctx["tab"] == "lines":
         bought = [ln for ln in o.lines if ln.id in ctx["bought"]]
@@ -530,6 +540,12 @@ def update_line(
     warnings: list[str] = []
     if plate_type:
         warnings += svc.set_plate_type(db, o, line, plate_type)
+    # 생산 확정한 라인의 수량 (12/18): 바로 바꾸지 않고 생산관리에 변경 요청
+    qty = values.get("qty")
+    if svc.released(o, line) and qty is not None and qty != line.qty:
+        values.pop("qty")
+        changes.request_qty(db, o, line, qty, str(data.get("change_reason") or ""))
+        warnings.insert(0, "수량 변경을 생산관리에 요청했어요. 승인되면 바뀌어요")
     if values:
         warnings += svc.update_order_line(db, o, line, values)
     return _detail(request, db, o, auth, toast=warnings[0] if warnings else "저장했어요")
@@ -547,12 +563,35 @@ def delete_line(
 
 @router.post("/{order_id}/lines/{line_id}/cancel")
 def cancel_line(
-    request: Request, order_id: int, line_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    order_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.ORDER_CONFIRM)
     o = _order(db, order_id)
-    warnings = svc.cancel_order_line(db, o, _line(o, line_id))
+    line = _line(o, line_id)
+    if svc.released(o, line):  # 생산 확정한 라인 (12/18): 생산관리 승인 뒤 취소
+        reason = str(data.get("reason") or data.get("change_reason") or "")
+        changes.request_cancel(db, o, line, reason)
+        return _detail(request, db, o, auth, toast="라인 취소를 생산관리에 요청했어요")
+    warnings = svc.cancel_order_line(db, o, line)
     return _detail(request, db, o, auth, toast=warnings[0] if warnings else "취소했어요")
+
+
+@router.post("/{order_id}/changes/{req_id}/withdraw")
+def withdraw_change(
+    request: Request, order_id: int, req_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.ORDER_EDIT)
+    o = _order(db, order_id)
+    cr = changes.get(db, req_id)
+    if cr.order_id != o.id:
+        raise NotFoundError("변경 요청을 찾을 수 없어요.")
+    changes.withdraw(db, cr)
+    return _detail(request, db, o, auth, toast="변경 요청을 철회했어요")
 
 
 @router.post("/{order_id}/confirm")

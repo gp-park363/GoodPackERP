@@ -1880,14 +1880,30 @@ def _children(o: SalesOrder, line: SalesOrderLine) -> list[SalesOrderLine]:
 ORDER_LINE_EDITABLE = ("qty", "unit_price", "due_date", "layout_id", "design_id", "supply", "note")
 
 
+def released(o: SalesOrder, line: SalesOrderLine) -> bool:
+    """생산 확정한 라인 (12/18 잠금): 수량 변경·취소는 생산관리 승인을 거친다."""
+    return o.status == "confirmed" and line.released_at is not None
+
+
 def update_order_line(
-    db: Session, o: SalesOrder, line: SalesOrderLine, values: dict[str, Any]
+    db: Session,
+    o: SalesOrder,
+    line: SalesOrderLine,
+    values: dict[str, Any],
+    *,
+    approved: bool = False,
 ) -> list[str]:
     """라인 수정. 1차 확정 뒤에도 생산 확정 전이면 합판 구성·디자인·납기를 고친다 (3.1).
-    납기 확정 뒤 이 칸이 바뀌면 납기 확정을 되돌린다. 생산 확정 뒤에는 수량만, 경고와 함께
-    (7.8: Job 투입 시트 재계산)."""
+    납기 확정 뒤 이 칸이 바뀌면 납기 확정을 되돌린다. 생산 확정 뒤에는 수량만, 생산관리 승인을
+    받아서 (12/18, approved = 승인한 변경 요청을 반영할 때). 7.8: Job 투입 시트 재계산."""
     if o.status == "cancelled" or line.status == "cancelled":
         raise BusinessError("취소된 수주·라인은 고칠 수 없어요.")
+    qty = values.get("qty")
+    if released(o, line) and qty is not None and qty != line.qty and not approved:
+        raise BusinessError(
+            "생산 확정한 라인이라 수량 변경은 생산관리 승인을 거쳐요.",
+            "라인의 [고치기]에서 수량을 넣으면 변경 요청이 생산관리로 가요.",
+        )
     warnings: list[str] = []
     changed = {
         k for k in values if values[k] is not None and k != "qty" and values[k] != getattr(line, k)
@@ -1975,10 +1991,19 @@ def delete_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> None:
     db.flush()
 
 
-def cancel_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> list[str]:
-    """부분 취소 (7.8). 확정 뒤면 재계산 경고."""
+def cancel_order_line(
+    db: Session, o: SalesOrder, line: SalesOrderLine, *, approved: bool = False
+) -> list[str]:
+    """부분 취소 (7.8). 확정 뒤면 재계산 경고. 생산 확정한 라인은 생산관리 승인 뒤 (12/18)."""
     if line.demand_kind == "bom":
         raise BusinessError("구성품 라인은 상위 라인을 취소하면 같이 취소돼요.")
+    if line.status == "cancelled":
+        return []
+    if released(o, line) and not approved:
+        raise BusinessError(
+            "생산 확정한 라인이라 취소는 생산관리 승인을 거쳐요.",
+            "[부분 취소]를 누르면 취소 요청이 생산관리로 가요.",
+        )
     lines = [line, *_children(o, line)]
     for ln in lines:
         ln.status = "cancelled"

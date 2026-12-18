@@ -194,10 +194,26 @@
     {% endif %}
 
   {% elif tab == "routing" %}
+    {% if routing_locked %}
+    <div class="notice notice-warn">생산 중인 품목이에요 (생산 확정한 수주가 있어요). 영업이 공정을 추가·변경·삭제하면 바로 바뀌지 않고 <strong>생산관리 승인</strong> 뒤에 반영돼요. 사양에서 만들기·표준 공정은 쓸 수 없어요.</div>
+    {% endif %}
+    {% if routing_changes %}
+    <div class="card" id="routing-changes" style="margin-bottom:var(--sp-16)">
+      <h3>공정 변경 요청</h3>
+      <table class="table mt-8">
+        <thead><tr><th>요청</th><th>내용</th><th>상태</th><th>요청일</th></tr></thead>
+        <tbody>{% for c in routing_changes %}<tr>
+          <td>{{ change_kind[c.kind] }}</td><td>{{ c.summary }}</td>
+          <td><span class="chip {{ change_chip[c.status] }}">{{ change_status[c.status] }}</span>{% if c.decision_note %}<br><span class="text-sub">{{ c.decision_note }}</span>{% endif %}</td>
+          <td class="nowrap">{{ c.created_at | dt }}</td>
+        </tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% endif %}
     <div class="card" style="background:var(--grey-50)">
       <div class="between">
         <h3>사양에서 만들기</h3>
-        {% if can_routing and suggested %}
+        {% if can_routing and suggested and not routing_locked %}
         <form hx-post="/masterdata/items/{{ item.id }}/routing/generate" hx-target="#tab"
           {% if lines %}hx-confirm="직접 추가한 공정까지 지금 공정을 모두 지우고 사양 기준으로 새로 만들어요."{% endif %}>
           {% if lines %}<input type="hidden" name="replace" value="true">{% endif %}
@@ -215,7 +231,7 @@
     </div>
     <div class="between mt-16">
       <p class="text-sub">코팅·후가공: <strong>{{ summary or "없음" }}</strong></p>
-      {% if can_routing and templates_ %}
+      {% if can_routing and templates_ and not routing_locked %}
       <form class="row gap-8" data-no-guard hx-post="/masterdata/items/{{ item.id }}/routing/template" hx-target="#tab"
         hx-confirm="표준 공정을 적용하면 지금 줄을 모두 바꿔요.">
         <select class="input" name="template" aria-label="표준 공정">

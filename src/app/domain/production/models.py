@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.activity import ActivityMixin, track_status
@@ -240,6 +242,40 @@ class WorkPlan(IdMixin, AuditMixin, VersionMixin, Base):
 
     work_order: Mapped[WorkOrder] = relationship(lazy="joined")
     equipment: Mapped[Equipment | None] = relationship(lazy="joined")
+
+
+CHANGE_KINDS = ("qty", "cancel_line", "routing_add", "routing_update", "routing_delete")
+CHANGE_STATUSES = ("pending", "approved", "rejected", "withdrawn")
+
+
+class ChangeRequest(IdMixin, AuditMixin, Base):
+    """생산 확정 뒤 변경 요청 (12/18 프로세스 잠금): 영업이 요청 → 생산관리 중 권한자가 승인하면
+    그때 반영한다. 수량 변경·라인 취소 (생산 확정한 라인), 공정 추가·변경·삭제 (생산 중인 품목).
+    payload = 바꿀 값 (수량, 공정 줄 값). created_by/at = 요청한 사람·때."""
+
+    __tablename__ = "change_request"
+    __table_args__ = (
+        CheckConstraint(f"kind IN {CHANGE_KINDS}", name="kind"),
+        CheckConstraint(f"status IN {CHANGE_STATUSES}", name="status"),
+    )
+
+    kind: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default="pending", index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order.id"), index=True)
+    order_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_line.id"))
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"), index=True)
+    routing_line_id: Mapped[int | None] = mapped_column(BigInteger)  # 삭제될 수 있어 FK 없음
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    summary: Mapped[str] = mapped_column(Text)  # "수량 1,000 → 1,200" 같은 한 줄
+    reason: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[str | None] = mapped_column(Text)  # 반영하며 나온 안내 (Job 재계산 등)
+
+    order: Mapped[SalesOrder | None] = relationship(lazy="joined")
+    order_line: Mapped[SalesOrderLine | None] = relationship(lazy="joined")
+    item: Mapped[Item | None] = relationship(lazy="joined")
 
 
 # 상태가 바뀌면 진행 기록에 저절로 한 줄 (12/15)
