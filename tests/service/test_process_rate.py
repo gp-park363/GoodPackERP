@@ -62,6 +62,9 @@ def test_print_detail_follows_print_method(db: Session) -> None:
     assert [_detail_code(db, ln.process_detail_id) for ln in printing] == ["OFFSET"]
     md.update_item(db, box, {"print_method": "flexo"}, allow_duplicate=True)
     assert _detail_code(db, printing[0].process_detail_id) == "FLEXO"
+    # 비우면 「기본」(오프셋)이 아니라 품목 인쇄 방식 (12/18)
+    md.update_routing_line(db, printing[0], {"process_detail_id": None})
+    assert _detail_code(db, printing[0].process_detail_id) == "FLEXO"
 
 
 def _op07(db: Session, code: str) -> ProcessDetail:
@@ -88,6 +91,8 @@ def test_marked_default_detail(db: Session) -> None:
     m1, m3 = _op07(db, "M1"), _op07(db, "M3")
     assert m1.is_default and not m3.is_default
     assert md.marked_default_detail_id(db, "OP07") == m1.id
+    assert _detail_code(db, md.marked_default_detail_id(db, "OP00")) == "CTP"
+    assert _detail_code(db, md.marked_default_detail_id(db, "OP01")) == "OFFSET"
 
     box = db.scalar(select(Item).where(Item.code == "F001050002300"))
     assert box is not None

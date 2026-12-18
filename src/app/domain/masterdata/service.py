@@ -1271,8 +1271,9 @@ def _check_routing(db: Session, item: Item, values: dict[str, Any], line_id: int
         detail = _get(db, ProcessDetail, detail_id, "세부 공정")
         if detail.process_code != proc.code:
             raise BusinessError(f"{detail.name}은(는) {proc.name} 공정의 세부 공정이 아니에요.")
-    elif (default_id := marked_default_detail_id(db, proc.code)) is not None:
-        values["process_detail_id"] = default_id  # 비우면 기본 세부 공정 (12/18)
+    elif (default_id := default_detail_id(db, proc.code, item.print_method)) is not None:
+        # 비우면 기본 세부 공정 (12/18): 소부 = 판 종류 설정, 인쇄 = 인쇄 방식, 그 밖 = 「기본」
+        values["process_detail_id"] = default_id
     elif proc.requires_detail:
         raise BusinessError(f"{proc.name} 공정은 세부 공정을 골라야 해요.")
     if values.get("is_outsourced"):

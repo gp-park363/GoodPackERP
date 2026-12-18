@@ -1,6 +1,7 @@
 """세부 공정 「기본」 (12/18): 세부 공정을 비운 줄은 그 공정의 기본 세부 공정으로 본다
 
-접착(OP07) 세부 공정 단면접착 M1 · 삼면접착 M3 를 넣고(이미 있으면 그대로) 단면접착을 기본으로.
+접착(OP07) 세부 공정 단면접착 M1 · 삼면접착 M3 를 넣고(이미 있으면 그대로)
+기본 = 소부 CTP판 · 인쇄 오프셋 · 접착 단면접착.
 품목 라우팅의 세부 공정 빈 접착 줄 → 단면접착. Job·작업지시는 그대로 두고 단가 조회에서 기본으로 본다.
 
 Revision ID: f6a8c0e2d4b7
@@ -36,7 +37,11 @@ def upgrade() -> None:
         "WHERE EXISTS (SELECT 1 FROM process WHERE code = 'OP07') "
         "ON CONFLICT (process_code, code) DO NOTHING"
     )
-    op.execute(f"UPDATE process_detail SET is_default = true WHERE id = {M1}")
+    # 기본: 소부 CTP판 · 인쇄 오프셋 · 접착 단면접착 (12/18 화면에서 정한 값)
+    op.execute(
+        "UPDATE process_detail SET is_default = true WHERE (process_code, code) IN "
+        "(('OP00', 'CTP'), ('OP01', 'OFFSET'), ('OP07', 'M1'))"
+    )
     op.execute(
         f"UPDATE routing_line SET process_detail_id = {M1} "
         "WHERE process_code = 'OP07' AND process_detail_id IS NULL"
