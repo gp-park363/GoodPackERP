@@ -3,6 +3,7 @@
 plan/역할 체계 검토.md 6장.
 """
 
+import json
 from collections.abc import Callable
 from decimal import Decimal as D
 
@@ -162,7 +163,7 @@ def test_release_own_order(
     make_user: Callable[..., AppUser],
     db: Session,
 ) -> None:
-    """생산 확정 수동 실행: 영업은 자기 수주만, 영업리더는 전부, 생산관리는 못 한다."""
+    """생산 확정 수동 실행: 영업은 자기 수주만, 영업리더·생산리더는 전부, 생산관리는 못 한다."""
     from app.domain.sales.demo import seed_sales_demo
     from app.domain.sales.models import SalesOrder
 
@@ -183,7 +184,19 @@ def test_release_own_order(
     assert "지금 생산 확정" not in ok(other, f"/sales/orders/{o.id}")
     assert other.post(f"/sales/orders/{o.id}/release").status_code == 403
     assert planner.post(f"/sales/orders/{o.id}/release").status_code == 403
-    assert mine.post(f"/sales/orders/{o.id}/release").status_code == 200
+    # 생산리더는 영업 조회 없이 전부 (생산관리 메뉴의 생산 확정, 수주 상세)
+    plead, _ = users.login(("planning", "production_lead"))
+    assert 'href="/sales/release"' in ok(plead, "/production/jobs")
+    assert "지금 생산 확정" in ok(plead, f"/sales/orders/{o.id}")
+    assert 'action="/sales/release/run"' in ok(plead, "/sales/release")
+    assert plead.get("/sales/orders").status_code == 403
+    # 수동 실행도 생산 확정 조건 검사: 납기 미확정이면 확정 안 함
+    for c in (mine, plead):
+        r = c.post(f"/sales/orders/{o.id}/release")
+        assert r.status_code == 200
+        assert "확정 대기" in json.loads(r.headers["HX-Trigger"])["toast"]["message"]
+    db.refresh(o)
+    assert all(ln.released_at is None for ln in o.lines)
 
 
 def _auth(db: Session, *roles: str) -> object:

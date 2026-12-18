@@ -132,7 +132,9 @@ def _overrun(db: Session, o: SalesOrder, chk: svc.OrderCheck) -> dict[int, str]:
 
 
 def can_release(auth: AuthInfo, o: SalesOrder) -> bool:
-    """이 수주 생산 확정 수동 실행: 영업리더(전부) 또는 작성한 영업 담당자 (12/18)."""
+    """이 수주 생산 확정 수동 실행: 영업리더·생산리더(전부) 또는 작성한 영업 담당자 (12/18).
+
+    실행은 스케줄과 같은 생산 확정 조건 검사를 거친다 (release.run → 미통과면 확정 안 함)."""
     return auth.can(perm.ORDER_RELEASE) or (
         auth.can(perm.RELEASE_OWN) and o.created_by == auth.user_id
     )
@@ -420,7 +422,8 @@ def order_detail(
     step: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
+    # 상세는 디자인 조회로도 (링크), 생산 확정 실행 권한(생산리더)으로도 (12/18)
+    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW, perm.ORDER_RELEASE)
     return _detail(request, db, _order(db, order_id), auth, tab, step=step)
 
 

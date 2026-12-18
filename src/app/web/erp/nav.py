@@ -216,6 +216,8 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("작업계획", "/production/plan", perm="production.job.view"),
                     NavItem("작업지시", "/production/work-orders", perm="production.job.view"),
                     NavItem("변경 승인", "/production/changes", perm="production.job.view"),
+                    # 생산 확정 수동 실행 (12/18): 생산리더 (영업 조회 없이)
+                    NavItem("생산 확정", "/sales/release", perm="sales.order.release"),
                     NavItem("외주 발주", "/outsource/orders", perm="outsource.view"),
                     NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
                 ),

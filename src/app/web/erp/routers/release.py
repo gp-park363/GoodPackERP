@@ -35,7 +35,7 @@ def _page(request: Request, db: DB, auth: AuthInfo, run: ReleaseRun | None) -> R
 
 @router.get("")
 def release_list(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.VIEW, perm.ORDER_RELEASE)  # 생산리더는 영업 조회 없이 (12/18)
     return _page(request, db, auth, None)
 
 
@@ -43,7 +43,7 @@ def release_list(request: Request, db: DB, auth: AuthInfo = Depends(current_auth
 def release_detail(
     request: Request, run_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.VIEW)
+    require_perm(auth, perm.VIEW, perm.ORDER_RELEASE)  # 생산리더는 영업 조회 없이 (12/18)
     run = db.get(ReleaseRun, run_id)
     if run is None:
         raise NotFoundError("실행 기록을 찾을 수 없어요.")
