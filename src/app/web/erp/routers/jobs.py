@@ -25,7 +25,7 @@ from app.domain.mes import permissions as mes_perm
 from app.domain.production import changes, lots, planning, rules
 from app.domain.production import permissions as perm
 from app.domain.production import service as prod
-from app.domain.production.models import Job, PrepTask, WorkOrder, WorkPlan
+from app.domain.production.models import JOB_ENDED, Job, PrepTask, WorkOrder, WorkPlan
 from app.domain.sales import rules as sales_rules
 from app.domain.sales.models import DeliveryCall, SalesOrder
 from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
@@ -180,7 +180,7 @@ def _split_ctx(db: Session, job: Job, auth: AuthInfo) -> dict[str, Any]:
         "assigned": lots.assigned_sheets(db, job) if split else 0,
         "calls": calls,
         "suggest": {c.id: lots.sheets_for(job, c.order_line_id, c.qty) for c in calls},
-        "can_split": auth.can(perm.PLAN_EDIT),
+        "can_split": auth.can(perm.PLAN_EDIT) and job.status not in (*JOB_ENDED, "hold"),
     }
 
 

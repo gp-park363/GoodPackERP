@@ -99,6 +99,7 @@ def job_detail(
             "COMPARE_KEYS": costing.COMPARE_KEYS,
             "BASIS": {"area": "단 면적 × 조", "sheet": "조 수", "quantity": "개체 수"},
             "snaps": list(db.scalars(select(CostSnapshot).where(CostSnapshot.job_id == job.id))),
+            "prod_rules": prod_rules,
         },
     )
 

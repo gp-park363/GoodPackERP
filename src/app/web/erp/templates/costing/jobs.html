@@ -11,7 +11,7 @@
         <td class="text-code"><a href="/costing/jobs/{{ c.job.id }}">{{ c.job.code }}</a></td>
         <td>{{ c.job.order.customer.name }}</td>
         <td>{{ prod_rules.JOB_STATUS.get(c.job.status, c.job.status) }}</td>
-        <td class="num">{{ c.common_total | int | num }}</td>
+        <td class="num">{{ c.common_total | int | num }}{% if c.lots %}<br><span class="text-sub">최종 {{ c.grand_total | int | num }} (Lot {{ c.lots | length }})</span>{% elif c.parent_share %}<br><span class="text-sub">인쇄 배부 {{ c.parent_share | int | num }}</span>{% endif %}</td>
         <td>{% for i in c.items %}{{ i.ji.item.name }} {% if i.final_qty %}<strong>{{ i.unit_cost | round(1) }}</strong>원{% else %}-{% endif %}{{ " · " if not loop.last }}{% endfor %}</td>
         <td>{% if c.cancelled %}<span class="chip chip-red">취소 · 전액 손실</span>{% elif c.job.id in fixed %}<span class="chip chip-green">확정</span>{% elif c.done %}<span class="chip chip-blue">완료 (확정 전)</span>{% else %}<span class="chip chip-grey">진행 중</span>{% endif %}</td>
       </tr>

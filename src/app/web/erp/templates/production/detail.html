@@ -23,6 +23,7 @@
     {% endif %}
   </div>
   {% if job.status == "review" %}<div class="notice notice-warn mt-8">영업이 분할 납품으로 표시한 Job이에요. 확인하고 [인쇄 진행]을 누르면 소부·인쇄 작업지시가 생겨요. 후공정은 그 뒤 Lot으로 만들어요.</div>{% endif %}
+  {% if job.status == "closed" %}<div class="notice mt-8">Lot이 시트를 모두 가져가 모 Job은 종료됐어요. 인쇄·자재 원가는 모 Job에, 후공정 원가는 Lot마다 잡혀 <a href="/costing/jobs/{{ job.id }}">모 Job 원가</a>에서 합쳐 봐요.</div>{% endif %}
   <p class="mt-8">Lot 배정 {{ assigned | num }} / {{ job.input_sheets | num }}매 · 남은 시트 {{ (job.input_sheets - assigned) | num }}매</p>
   {% if lots %}
   <table class="table table-compact mt-8">

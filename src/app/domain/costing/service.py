@@ -239,6 +239,10 @@ class JobCost:
     common: list[CostLine]
     items: list[ItemCost]
     done: bool  # 모든 개체 Lot이 끝났나 (원가 확정 가능)
+    # 분할 납품 (12/18): Lot(하위 Job)은 모 Job 인쇄 원가를 시트 비율로 받고,
+    # 모 Job은 Lot들의 원가를 모아 최종 원가를 본다
+    parent_share: Decimal = ZERO  # Lot: common 중 모 Job에서 받은 인쇄 배부액
+    lots: list[JobCost] = field(default_factory=list)  # 모 Job: Lot별 원가
 
     @property
     def cancelled(self) -> bool:
@@ -251,6 +255,39 @@ class JobCost:
 
     def element_total(self, element: str) -> Decimal:
         return sum((c.amount for c in self.common if c.element == element), ZERO)
+
+    @property
+    def total(self) -> Decimal:
+        """이 Job에 잡힌 원가 전체 (공동원가 + Split 뒤)."""
+        return self.common_total + sum((c.amount for i in self.items for c in i.lines), ZERO)
+
+    @property
+    def own_total(self) -> Decimal:
+        """모 Job에서 받은 인쇄 배부를 뺀, 이 Job 자신의 원가 (Lot이면 후공정 원가)."""
+        return self.total - self.parent_share
+
+    @property
+    def lot_sheets(self) -> int:
+        return sum(c.job.input_sheets for c in self.lots if c.job.status != "cancelled")
+
+    @property
+    def unassigned_share(self) -> Decimal:
+        """모 Job 인쇄 원가 중 아직 Lot에 넘기지 않은 몫."""
+        assigned = sum((c.parent_share for c in self.lots if c.job.status != "cancelled"), ZERO)
+        return self.common_total - assigned
+
+    @property
+    def grand_total(self) -> Decimal:
+        """모 Job 최종 원가 = 자신(인쇄·자재) + Lot들의 후공정 원가."""
+        live = [c for c in self.lots if c.job.status != "cancelled"]
+        return self.common_total + sum((c.own_total for c in live), ZERO)
+
+    @property
+    def lot_final_qty(self) -> Decimal:
+        return sum(
+            (i.final_qty for c in self.lots if c.job.status != "cancelled" for i in c.items),
+            ZERO,
+        )
 
 
 def _results(db: Session, wo: WorkOrder) -> list[WorkResult]:
@@ -370,6 +407,8 @@ def job_cost(db: Session, job: Job) -> JobCost:
     for wo in job.work_orders:
         if wo.piece_lot_id is None:
             common += _wo_lines(db, wo, {}, post=False)
+    parent_lines = _parent_share(db, job)
+    common = parent_lines + common
     weights = _weights(db, job, basis, pieces)
     total = sum((c.amount for c in common), ZERO)
     shares = allocate(total, weights) if sum(weights, ZERO) > 0 else [ZERO] * len(weights)
@@ -408,7 +447,39 @@ def job_cost(db: Session, job: Job) -> JobCost:
         for c in ic.lines:
             ic.by_element[c.element] = ic.by_element.get(c.element, ZERO) + c.amount
     done = bool(pieces) and all(p.status in ("stocked", "done") for p in pieces.values())
-    return JobCost(job, basis, common, items, done)
+    out = JobCost(job, basis, common, items, done)
+    out.parent_share = sum((c.amount for c in parent_lines), ZERO)
+    if job.parent_job_id is None:
+        out.lots = [
+            job_cost(db, lot)
+            for lot in db.scalars(
+                select(Job).where(Job.parent_job_id == job.id).order_by(Job.lot_no)
+            ).unique()
+        ]
+    return out
+
+
+def _parent_share(db: Session, job: Job) -> list[CostLine]:
+    """분할 납품 Lot (12/18): 모 Job 인쇄 원가(판·자재·인쇄·손실)를 시트 비율로 받는다.
+
+    모 Job 자신의 작업지시만 본다 (모 Job 원가를 다시 부르지 않는다)."""
+    if job.parent_job_id is None:
+        return []
+    parent = db.get(Job, job.parent_job_id)
+    if parent is None or not parent.input_sheets:
+        return []
+    own: dict[str, Decimal] = {}
+    for wo in parent.work_orders:
+        if wo.piece_lot_id is None:
+            for c in _wo_lines(db, wo, {}, post=False):
+                own[c.element] = own.get(c.element, ZERO) + c.amount
+    ratio = Decimal(job.input_sheets) / Decimal(parent.input_sheets)
+    label = f"모 Job {parent.code} 인쇄 배부 ({job.input_sheets:,}/{parent.input_sheets:,}매)"
+    return [
+        CostLine(el, f"{label}: {ELEMENTS[el]}", won(amount * ratio))
+        for el, amount in own.items()
+        if won(amount * ratio)
+    ]
 
 
 # ================================================================ 견적 대비 실제 (12.5)

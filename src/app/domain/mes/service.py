@@ -420,6 +420,10 @@ def record_result(
         _after_sheet_result(db, job, wo, res, warnings, scanned)
     else:
         _after_piece_result(db, job, piece, wo, res, warnings, scanned)
+    if job.parent_job_id is None:  # 분할 납품 모 Job: Lot 재공 위치, 시트를 다 넘겼으면 종료
+        from app.domain.production import lots
+
+        lots.after_parent_result(db, job)
     audit.record(
         db,
         "result",

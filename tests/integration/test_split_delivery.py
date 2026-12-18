@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.errors import BusinessError
+from app.domain.costing import service as costing
+from app.domain.costing.demo import ME, _plan, _receive_materials, finish_job
 from app.domain.material import service as material
 from app.domain.mes import service as mes
 from app.domain.production import lots, planning
@@ -103,3 +105,51 @@ def test_not_split_makes_work_orders(db: Session) -> None:
     (line,) = [ln for ln in o.lines if ln.demand_kind == "order"]
     with pytest.raises(BusinessError, match="분할 납품"):
         sales.request_delivery(db, o, line, D(10), None)
+
+
+def test_parent_closes_and_cost_rolls_up(db: Session) -> None:
+    """모 Job은 Lot이 시트를 다 가져가고 인쇄가 끝나면 종료. 원가: Lot은 인쇄 배부 + 후공정,
+    모 Job 최종 원가 = 인쇄 원가 + Lot 후공정 합계 (12/18)."""
+    w = b.world(db)
+    box = b.product(w, "분할 원가 박스", steps=STEPS, sheet_item=w.paper)
+    b.confirm(w, box)
+    lay = b.layout(w, [(box, 4)], sheet_item=w.paper, name="분할 원가")
+    b.design(w, box)
+    o = b.order(w, [(box, 4000, 500)], layout_of={box.id: lay}, confirm_now=False)
+    (line,) = [ln for ln in o.lines if ln.demand_kind == "order"]
+    sales.update_order_line(db, o, line, {"split_delivery": True})
+    release.confirm_and_release(db, o)
+    (job,) = b.jobs_of(w, o)
+    lots.start_print(db, job)
+    first = job.input_sheets // 2
+    lot1 = lots.create_lot(db, job, first)
+
+    # 인쇄 실적 (모 Job)
+    _receive_materials(db, job)
+    _plan(db, job)
+    for wo in job.work_orders:
+        qty = mes.input_qty(db, wo)
+        mes.record_result(db, wo, ME, input_qty=qty, good_qty=qty)
+    assert job.status == "running"  # 시트가 남아 있다
+    parent_print = costing.job_cost(db, job).common_total
+    assert parent_print > 0
+
+    lot2 = lots.create_lot(db, job, job.input_sheets - first)
+    assert job.status == "closed"  # Lot이 시트를 다 가져갔다
+    with pytest.raises(BusinessError):
+        lots.create_lot(db, job, 1)
+
+    finish_job(db, lot1)
+    c1 = costing.job_cost(db, lot1)
+    assert c1.parent_share == costing.won(
+        sum((c.amount for c in costing.job_cost(db, job).common), D(0)) * first / job.input_sheets
+    )
+    assert any("인쇄 배부" in c.label for c in c1.common)
+    assert c1.own_total > 0 and c1.items[0].final_qty > 0
+    assert c1.items[0].unit_cost * c1.items[0].final_qty >= c1.parent_share  # 개당 원가에 인쇄 몫
+
+    pc = costing.job_cost(db, job)
+    assert [c.job.id for c in pc.lots] == [lot1.id, lot2.id]
+    assert pc.common_total == parent_print  # 모 Job 자신은 인쇄·자재 원가
+    assert pc.grand_total == parent_print + c1.own_total + costing.job_cost(db, lot2).own_total
+    assert abs(pc.unassigned_share) <= 1  # 반올림만

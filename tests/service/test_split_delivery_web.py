@@ -74,3 +74,8 @@ def test_split_delivery_screens(client: TestClient, db: Session) -> None:  # noq
     assert "모 Job" in ok(client, f"/production/jobs/{lot.id}")
     assert lot.code in ok(client, f"/production/jobs/{job.id}")
     assert lot.code in ok(client, f"/sales/orders/{o.id}")
+
+    # 원가: 모 Job은 Lot 합계, Lot은 인쇄 배부 안내
+    page = ok(client, f"/costing/jobs/{job.id}")
+    assert "분할 납품 최종 원가" in page and lot.code in page
+    assert "분할 납품 Lot" in ok(client, f"/costing/jobs/{lot.id}")

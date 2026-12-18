@@ -184,6 +184,7 @@ def create_lot(
         parent_job_id=parent.id,
         lot_no=n,
         wip_partner_id=parent.wip_partner_id,  # 인쇄한 곳 (외주 인쇄면 그 외주처)
+        wip_qty=Decimal(sheets),  # 모 Job이 인쇄한 시트 중 이 Lot 몫
     )
     db.add(lot)
     db.flush()
@@ -227,6 +228,7 @@ def create_lot(
         summary=f"{lot.code} 후공정 Lot {sheets:,}매"
         + (f" (납품 요청 {call.qty:,.0f})" if call else ""),
     )  # fmt: skip
+    close_parent_if_done(db, parent)
     return lot
 
 
@@ -242,6 +244,36 @@ def _tell_sales(db: Session, call: DeliveryCall, lot: Job) -> None:
             entity_id=lot.id,
             user_ids=[call.created_by],
         )
+
+
+def after_parent_result(db: Session, job: Job) -> None:
+    """모 Job 실적 뒤: 아직 시작 안 한 Lot의 재공 위치를 인쇄한 곳으로 맞추고, 끝났으면 종료."""
+    if job.parent_job_id is not None or not is_split_delivery(job):
+        return
+    for lot in lots_of(db, job):
+        if lot.status in ("created", "preparing", "ready"):
+            lot.wip_partner_id = job.wip_partner_id
+    close_parent_if_done(db, job)
+
+
+def close_parent_if_done(db: Session, job: Job) -> bool:
+    """모 Job 종료 (12/18): Lot이 시트를 모두 가져가고 인쇄 작업지시가 끝났으면 '종료'.
+
+    모 Job은 인쇄·자재 원가를 들고 있고, 후공정 원가는 Lot(하위 Job)에 따로 잡힌다."""
+    if job.parent_job_id is not None or not is_split_delivery(job):
+        return False
+    if job.status in JOB_ENDED or job.status in ("review", "hold"):
+        return False
+    if assigned_sheets(db, job) < job.input_sheets:
+        return False
+    if any(w.status not in ("done", "cancelled") for w in job.work_orders):
+        return False
+    job.status = "closed"
+    audit.record(
+        db, "split_close", "job", job.id,
+        summary=f"{job.code} 모 Job 종료: Lot {len(lots_of(db, job))}개, {job.input_sheets:,}매",
+    )  # fmt: skip
+    return True
 
 
 def print_unmet(db: Session, job: Job) -> str | None:
