@@ -53,7 +53,7 @@ def items(db: Session, partner_id: int) -> list[TeamItem]:
         .where(Item.customer_id == cid, Item.is_active.is_(True), Item.category.in_(("F", "I")))
         .order_by(Item.code)
     ):
-        if not svc.is_printed(it):
+        if not svc.needs_design(it):
             continue
         latest = db.scalar(
             select(Design).where(Design.item_id == it.id).order_by(Design.version.desc()).limit(1)

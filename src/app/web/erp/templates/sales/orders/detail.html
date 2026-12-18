@@ -160,7 +160,7 @@
         {% if can_price %}<td class="num">{{ ln.unit_price | round(0) | int | num if ln.demand_kind == "order" else "" }}</td><td class="num">{{ ln.amount | num if ln.demand_kind == "order" else "" }}</td>{% endif %}
         <td class="nowrap">{{ ln.due_date or "" }}</td>
         <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
-        <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") %}{{ no_design(ln) }}{% endif %}</td>
+        <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") or ln.item.coating or ln.item.finishes %}{{ no_design(ln) }}{% endif %}</td>
         <td>{{ line_status(ln.status, rules) }}</td>
         <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>
           {% set bs = buy[ln.id] %}{% if bs.lines %}<br><span class="text-sub">발주 {{ bs.ordered | num }} · 입고 {{ bs.received | num }}{{ ln.item.base_unit }}</span>

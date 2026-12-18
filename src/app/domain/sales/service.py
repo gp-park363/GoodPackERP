@@ -91,6 +91,12 @@ def is_printed(item: Item) -> bool:
     return item.print_method in PRINTED
 
 
+def needs_design(item: Item) -> bool:
+    """디자인(시안 컨펌·디자인실 확정)이 필요한 품목: 인쇄하거나, 무지라도 코팅·후가공(박·형압 등)
+    후공정이 있으면 (12/18). 디자인실이 인쇄 사양·코팅·후가공을 확정한다."""
+    return is_printed(item) or bool(item.coating) or bool(item.finishes)
+
+
 # ================================================================ 산출 입력 (13.2)
 
 
@@ -450,7 +456,7 @@ def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> di
 def _basis(item: Item, lay: Layout | None) -> dict[str, Any]:
     return {
         "spec_rev": item.spec_rev,
-        "print_basis": md.print_source(item) if is_printed(item) else None,
+        "print_basis": md.print_source(item) if needs_design(item) else None,
         "layout_basis": ("confirmed" if lay.status == "confirmed" else "draft") if lay else None,
     }
 
@@ -989,7 +995,7 @@ def print_unsettled(db: Session, q: Quote) -> bool:
         d.item_id for d in designs_of_quote(db, q) if d.status not in ("fixed", "stopped")
     }
     return any(
-        is_printed(ln.item) and (ln.item.print_confirmed_at is None or ln.item_id in open_items)
+        needs_design(ln.item) and (ln.item.print_confirmed_at is None or ln.item_id in open_items)
         for ln in q.lines
     )
 
@@ -2041,8 +2047,8 @@ def _pre_split_steps(db: Session, item_id: int) -> tuple[str, ...]:
 
 
 def design_ready(ln: SalesOrderLine) -> bool:
-    """인쇄 품목이면 컨펌된 디자인 버전이 있어야 한다. 인쇄 없는 품목은 늘 준비됨."""
-    return not is_printed(ln.item) or (
+    """디자인이 필요한 품목(인쇄·후공정)이면 컨펌된 디자인 버전이 있어야 한다. 아니면 늘 준비됨."""
+    return not needs_design(ln.item) or (
         ln.design is not None and ln.design.status in rules.DESIGN_USABLE
     )
 
@@ -2076,8 +2082,8 @@ def check_order(
                 continue
         if item.status != "confirmed":
             chk.errors.append(f"{item.code} 품목이 아직 확인 전이에요 (기준정보 품목 확인).")
-        # ⑦ 디자인 컨펌: 인쇄가 있는 품목(구성품 속지 포함)
-        if is_printed(item):
+        # ⑦ 디자인 컨펌: 인쇄·후공정이 있는 품목(구성품 속지 포함)
+        if needs_design(item):
             if ln.design is None:
                 chk.errors.append(
                     f"{item.code} 디자인 작업이 없어요. 디자인 의뢰·컨펌 뒤 확정할 수 있어요."
@@ -2233,7 +2239,7 @@ def _needs_die(ln: SalesOrderLine) -> bool:
 
 
 def _needs_design(ln: SalesOrderLine) -> bool:
-    return is_printed(ln.item) and not (ln.demand_kind == "bom" and ln.supply == "buy")
+    return needs_design(ln.item) and not (ln.demand_kind == "bom" and ln.supply == "buy")
 
 
 def design_done(ln: SalesOrderLine) -> bool:

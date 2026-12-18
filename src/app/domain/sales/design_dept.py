@@ -22,7 +22,7 @@ from app.domain.production import die
 from app.domain.production.models import PrepTask
 from app.domain.sales import rules
 from app.domain.sales.models import CipData, Design, DesignRequest
-from app.domain.sales.service import design_layouts, is_printed, latest_design_id
+from app.domain.sales.service import design_layouts, latest_design_id, needs_design
 
 
 def _products(db: Session) -> list[Item]:
@@ -55,7 +55,7 @@ def print_queue(db: Session, *, show_all: bool = False) -> list[PrintRow]:
     """인쇄 사양 확정 대상 (인쇄하는 품목). 기본은 확정 전만."""
     rows = []
     for it in _products(db):
-        if not is_printed(it) or (it.print_confirmed_at and not show_all):
+        if not needs_design(it) or (it.print_confirmed_at and not show_all):
             continue
         did = latest_design_id(db, it.id)
         rows.append(PrintRow(it, db.get(Design, did) if did else None))

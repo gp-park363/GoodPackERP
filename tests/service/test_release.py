@@ -24,7 +24,7 @@ from app.domain.material import preorder
 from app.domain.production import planning
 from app.domain.production import service as prod
 from app.domain.production.models import Job
-from app.domain.sales import release
+from app.domain.sales import design_dept, release
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import Design, SalesOrder, SalesOrderLine
@@ -292,3 +292,25 @@ def test_item_spec_confirms_gate_release(demo: Session) -> None:
     md.confirm_print(demo, box.item, md.print_values(box.item))
     sales.confirm_due(demo, o, box)
     assert release.run(demo, order=o).released == 1 and box.released_at is not None
+
+
+def test_plain_item_with_finishing_needs_design(demo: Session) -> None:
+    """무지라도 코팅·후가공(박·형압 등) 후공정이 있으면 디자인 확정이 필요하다 (12/18)."""
+    o = _order(demo)
+    _confirm_insert(demo)
+    box = _line(o, BOX)
+    it = box.item
+    it.print_method, it.front_colors, it.back_colors = "none", None, None
+    it.coating, it.finishes = None, "PRESS"  # 무지 + 형압
+    it.print_confirmed_at = None
+    demo.flush()
+    assert sales.needs_design(it)
+    sales.confirm_order(demo, o)
+    assert "design" in sales.line_tags(o, box)
+    assert "/design/print/" in "".join(  # 디자인실 인쇄 사양 확정 목록에 나온다
+        f"/design/print/{r.item.id}" for r in design_dept.print_queue(demo)
+        if r.item.id == it.id
+    )
+    it.finishes = None  # 후공정도 없으면 디자인 확정 없이
+    demo.flush()
+    assert not sales.needs_design(it) and "design" not in sales.line_tags(o, box)

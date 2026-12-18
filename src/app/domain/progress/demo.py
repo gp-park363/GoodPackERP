@@ -104,6 +104,7 @@ def seed_progress_demo(db: Session) -> list[str]:
 
     # ---- 데모 식품 ② 무지 소스: 생산 확정 → Job (자재 입고·생산 차례), 납기 4일 뒤
     sauce = _item(db, food, "무지 소스 단상자")
+    _design(db, sauce, confirm=True)  # 무지라도 UV 코팅 후공정 → 디자인 필요 (12/18)
     o = _order(db, food, "F2", 4, [(sauce, _layout(db, food, "무지 소스 단상자 2조"), 6000, 210)])
     release.confirm_and_release(db, o)
     log.append(f"[진행 현황] 데모 식품 수주 {o.code} 생산 확정 (자재·생산 진행, 납기 임박)")
