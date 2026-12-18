@@ -51,6 +51,7 @@ NAV: tuple[NavSection, ...] = (
     NavSection(
         "작업 영역",
         (
+            NavGroup("진행 현황", "chart", href="/progress"),  # 12/18 로그인 첫 화면
             NavGroup("통합 경영 대시보드", "home", href="/"),
             NavGroup("확인할 일", "check", href="/todo"),
         ),

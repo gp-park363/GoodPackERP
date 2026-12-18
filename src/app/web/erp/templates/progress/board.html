@@ -1,0 +1,66 @@
+{% extends "layout.html" %}
+{% from "progress/_band.html" import band %}
+{% block page_status %}<span class="chip chip-grey">진행 {{ sum.open | num }}</span>{% if sum.blocked %} <span class="chip chip-red">막힘 {{ sum.blocked | num }}</span>{% endif %}{% if sum.late %} <span class="chip chip-orange">지연 {{ sum.late | num }}</span>{% endif %} <span class="chip chip-blue">7일 안 납기 {{ sum.ship_week | num }}</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">수주 건마다 견적 → 디자인 → 목형 → 수주 → 자재 → 생산 → 출하를 한 줄로 봐요. 수주 전이면 견적·디자인 의뢰가 한 줄이에요. 줄을 누르면 오른쪽에서 진행 기록을 보고 남길 수 있어요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar pg-toolbar" hx-get="/progress" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="고객·제품·수주번호" aria-label="검색">
+    <select class="input" name="customer" aria-label="고객" style="min-width:0">
+      <option value="">고객 전체</option>
+      {% for c in customers %}<option value="{{ c.id }}"{% if f.customer_id == c.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
+    <select class="input" name="owner" aria-label="영업 담당" style="min-width:0">
+      <option value="">담당 전체</option>
+      <option value="me"{% if owner == "me" %} selected{% endif %}>내가 맡은 건</option>
+      {% for u in users %}<option value="{{ u.id }}"{% if owner == u.id | string %} selected{% endif %}>{{ u.name }}</option>{% endfor %}
+    </select>
+    <select class="input" name="dept" aria-label="지금 차례" style="min-width:0">
+      <option value="">차례 전체</option>
+      {% if my_depts %}<option value="mine"{% if f.dept == "mine" %} selected{% endif %}>내 부서 차례</option>{% endif %}
+      {% for k, d in depts.items() %}<option value="{{ k }}"{% if f.dept == k %} selected{% endif %}>{{ d.label }} 차례</option>{% endfor %}
+    </select>
+    <label class="check"><input type="checkbox" name="blocked" value="1"{% if f.blocked %} checked{% endif %}> 막힘·지연만</label>
+    <div class="seg" role="radiogroup" aria-label="보기">
+      {% for k, label in show_labels.items() %}
+      <label><input type="radio" name="show" value="{{ k }}"{% if f.show == k %} checked{% endif %}><span>{{ label }}</span></label>
+      {% endfor %}
+    </div>
+  </form>
+  <div id="results">
+  {% block results %}
+    {% if groups %}
+    <table class="table pg-table">
+      <thead>
+        <tr>
+          <th>건</th><th>제품</th>
+          <th class="pg-head">{% for s in stages.values() %}<span>{{ s }}</span>{% endfor %}</th>
+          <th>납기</th><th>지금 차례</th>
+        </tr>
+      </thead>
+      {% for g in groups %}
+      <tbody class="pg-group">
+        <tr class="pg-customer"><th colspan="5">{{ g.customer.name }} <span class="text-sub">진행 {{ g.open }}{% if g.blocked %} · <span class="text-danger">막힘·지연 {{ g.blocked }}</span>{% endif %}</span></th></tr>
+        {% for r in g.rows %}
+        <tr class="pg-row{{ ' is-off' if r.closed }}{{ ' is-done' if r.done }}">
+          <td class="nowrap"><a class="text-code" href="{{ r.url }}" data-ui-panel>{{ r.code }}</a><br><span class="text-sub">{{ kind_label[r.kind] }}{% if r.owner %} · {{ r.owner.name }}{% endif %}</span></td>
+          <td>{% for it in r.products[:2] %}{{ it.name }}{{ ", " if not loop.last }}{% endfor %}{% if r.products | length > 2 %} 외 {{ r.products | length - 2 }}{% endif %}
+            {% if r.products | length == 1 %}<br><span class="text-code text-sub">({{ r.products[0].code }})</span>{% endif %}</td>
+          <td><a class="pg-link" href="{{ r.url }}" data-ui-panel>{{ band(r, state_label) }}</a></td>
+          <td class="nowrap">{% if r.due %}{{ r.due.strftime("%m/%d") }}{% set d = r.d_day %}{% if not r.done %}<br><span class="{{ 'text-danger' if d < 0 else ('text-warn' if d <= 3 else 'text-sub') }}">{{ "D-" ~ d if d > 0 else ("D-day" if d == 0 else "D+" ~ (-d)) }}</span>{% endif %}{% else %}<span class="text-sub">—</span>{% endif %}</td>
+          <td class="nowrap">{% if r.closed %}<span class="chip chip-grey">{{ "취소" if r.kind == "order" else ("실주" if r.kind == "quote" else "중지") }}</span>
+            {% elif r.done %}<span class="chip chip-green">완료</span>{% if r.finished_on %}<br><span class="text-sub">{{ r.finished_on.strftime("%m/%d") }} 출하{{ " · 마감" if r.locked }}</span>{% endif %}
+            {% else %}{% for k in r.now_depts %}<span class="chip {{ 'chip-red' if r.blocked else 'chip-blue' }}">{{ depts[k].label }}</span> {% endfor %}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "조건에 맞는 진행 건이 없어요" if f.q or f.customer_id or f.owner_id or f.dept or f.blocked else "진행 중인 건이 없어요" }}</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

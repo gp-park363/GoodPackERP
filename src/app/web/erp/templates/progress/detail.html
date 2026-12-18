@@ -1,0 +1,41 @@
+{% extends "layout.html" %}
+{% from "progress/_band.html" import band %}
+{% block page_status %}<span class="chip chip-grey">{{ kind_label[row.kind] }}</span>{% if row.closed %} <span class="chip chip-grey">{{ "취소" if row.kind == "order" else ("실주" if row.kind == "quote" else "중지") }}</span>{% elif row.done %} <span class="chip chip-green">완료</span>{% elif row.blocked %} <span class="chip chip-red">막힘</span>{% elif row.late == "late" %} <span class="chip chip-orange">지연</span>{% endif %}{% endblock %}
+{% block page_meta %}
+<span>{{ row.customer.name }}</span>
+{% if row.due %}<span>납기 {{ row.due }}{% if not row.done %} ({{ "D-" ~ row.d_day if row.d_day > 0 else ("D-day" if row.d_day == 0 else "D+" ~ (-row.d_day)) }}){% endif %}</span>{% endif %}
+{% if row.owner %}<span>영업 {{ row.owner.name }}</span>{% endif %}
+{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">진행</h2>
+  {{ band(row, state_label, compact=true) }}
+  <table class="table mt-16 pg-steps">
+    <tbody>
+    {% for c in row.cells %}
+      <tr class="pg-step is-{{ c.state }}">
+        <th class="nowrap">{{ c.label }}</th>
+        <td class="nowrap text-sub">{{ c.dept }}</td>
+        <td>
+          <span class="chip {{ {'done': 'chip-green', 'doing': 'chip-blue', 'blocked': 'chip-red', 'todo': 'chip-grey', 'na': 'chip-grey'}[c.state] }}">{{ state_label[c.state] }}</span>
+          {{ c.text }}
+          {% if c.late == "late" %}<span class="chip chip-red">기한 지남 {{ c.deadline.strftime("%m/%d") }}</span>{% elif c.late == "warn" %}<span class="chip chip-orange">기한 {{ c.deadline.strftime("%m/%d") }}</span>{% endif %}
+        </td>
+        <td class="nowrap">{% if c.url and c.state != "na" %}<a href="{{ c.url }}" data-ui-panel>열기</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if row.now %}<p class="mt-16"><b>지금 차례</b>: {% for c in row.now %}{{ c.dept }} ({{ c.label }}{{ ": " ~ c.text if c.text }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+</section>
+<section class="card">
+  <h2 class="card-title">이어진 문서 <span class="chip chip-grey">{{ docs | length }}</span></h2>
+  <p class="row gap-8 wrap">
+  {% for d in docs %}
+    {% if can_open.get(d.entity) %}<a class="chip chip-grey" href="{{ d.url }}" data-ui-panel>{{ d.label }}&nbsp;<span class="text-code">{{ d.code }}</span></a>
+    {% else %}<span class="chip chip-grey" title="이 문서를 열 권한이 없어요">{{ d.label }}&nbsp;<span class="text-code">{{ d.code }}</span></span>{% endif %}
+  {% endfor %}
+  </p>
+</section>
+{% include "progress/_log.html" %}
+{% endblock %}

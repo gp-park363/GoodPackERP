@@ -32,5 +32,5 @@ def logged_in(page: Page, base_url: str, e2e_user: str) -> Page:
     page.get_by_label("아이디").fill(e2e_user)
     page.get_by_label("비밀번호").fill(E2E_PASSWORD)
     page.get_by_role("button", name="로그인").click()
-    page.wait_for_url(base_url + "/")
+    page.wait_for_url(base_url + "/progress")  # ERP 첫 화면 (12/18)
     return page

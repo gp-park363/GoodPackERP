@@ -52,7 +52,9 @@ def test_wrong_password_shows_error(make_user: Callable[..., AppUser]) -> None:
 
 def test_open_redirect_is_blocked(make_user: Callable[..., AppUser]) -> None:
     r = login(TestClient(erp_app), make_user(), next_="//evil.example")
-    assert r.headers["location"] == "/"
+    assert r.headers["location"] == "/progress"  # ERP 첫 화면 = 진행 현황 (12/18)
+    r = login(TestClient(erp_app), make_user(), next_="/sales/orders")
+    assert r.headers["location"] == "/sales/orders"  # 가려던 곳이 있으면 그곳
 
 
 def test_csrf_required_for_unsafe_requests(make_user: Callable[..., AppUser]) -> None:
