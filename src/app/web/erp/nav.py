@@ -1,7 +1,4 @@
-"""ERP 왼쪽 메뉴 (개발 계획 6.4: 부서별 묶음). 모듈이 생기면 여기에 줄만 더한다.
-
-ready=False 메뉴는 '준비 중'으로 보이고 누를 수 없다 (설명회 일정 표시용).
-"""
+"""ERP 왼쪽 메뉴 (개발 계획 6.4: 부서별 묶음). 모듈이 생기면 여기에 줄만 더한다."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -32,8 +29,6 @@ class NavGroup:
     icon: str
     items: tuple[NavItem, ...] = ()
     perm: Perm = None
-    ready: bool = True
-    milestone: str | None = None  # 준비 중 메뉴에 보일 일정 (진행 계획 M2~M6)
     href: str | None = None  # 하위 메뉴 없이 바로 가는 메뉴
 
 
@@ -374,15 +369,13 @@ def visible_nav(request: Request) -> list[tuple[NavSection, list[NavGroup]]]:
                 g.icon,
                 tuple(i for i in g.items if _can(request, i.perm)),
                 g.perm,
-                g.ready,
-                g.milestone,
                 g.href,
             )
             for g in section.groups
             if _can(request, g.perm)
         ]
         # 하위 메뉴가 모두 권한 밖이면 묶음도 숨긴다 (묶음 권한 없이 메뉴별 권한만 둔 경우)
-        groups = [g for g in groups if g.href or g.items or not g.ready]
+        groups = [g for g in groups if g.href or g.items]
         if groups:
             out.append((section, groups))
     return out

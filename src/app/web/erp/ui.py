@@ -1,57 +1,22 @@
-"""화면 구성 (v2 확정 2026-12-14, 기본값). 되돌리기는 설정값 하나: ui.shell = "classic".
+"""화면 구성 v2 (2026-12-14 확정). 기존 화면(classic)은 12/20에 지웠다.
 
-- 회사 기본값: 운영 설정 `ui.shell` (관리 → 운영 설정, 재배포 없이 바뀐다).
-- 개인 미리보기: 쿠키 `gp-ui` 가 있으면 회사 기본값보다 우선한다 (사용자 메뉴에서 켜고 끔).
-- v2 화면은 메뉴 데이터(nav.NAV)를 그대로 쓰고, 묶음 나누기·버튼으로 올릴 메뉴만 여기서 정한다.
-  classic 화면은 이 파일의 영향을 받지 않는다.
-- v2에서 목록의 상세는 오른쪽 패널(X-GP-Frame: panel), 신규는 팝업(X-GP-Frame: modal)으로 연다.
+- 메뉴 데이터(nav.NAV)를 그대로 쓰고, 묶음 나누기·버튼으로 올릴 메뉴만 여기서 정한다.
+- 목록의 상세는 오른쪽 패널(X-GP-Frame: panel), 신규는 팝업(X-GP-Frame: modal)으로 연다.
   같은 상세·신규 템플릿을 공통 틀(layout.html)만 바꿔 감싼다. 주소·서버 처리는 그대로다.
 """
 
 from dataclasses import dataclass
-from typing import Literal
 
 from fastapi import Request
 
-from app.core import setting
-from app.core.db import SessionLocal
 from app.web.erp import nav
 
-Shell = Literal["classic", "v2"]
-
-UI_SHELL: setting.SettingDef[Shell] = setting.define(
-    "ui.shell",
-    Shell,
-    "v2",
-    "화면 구성: v2(대메뉴·하위 탭·신규 팝업·상세 오른쪽 패널, 확정) / classic(기존, 되돌림용)",
-    "화면 구성 개편 확정 2026-12-14 (되돌리기: classic)",
-)
-PREVIEW_COOKIE = "gp-ui"
-SHELLS: tuple[Shell, ...] = ("classic", "v2")
 FRAME_HEADER = "X-GP-Frame"
 FRAMES = {"panel": "frame_panel.html", "modal": "frame_modal.html"}
 
 
-def company_shell() -> Shell:
-    with SessionLocal() as db:
-        return setting.get(db, UI_SHELL)
-
-
-def shell(request: Request) -> Shell:
-    """이 요청에 보일 화면 구성. 요청마다 한 번만 읽는다."""
-    cached = getattr(request.state, "ui_shell", None)
-    if cached is not None:
-        return cached
-    cookie = request.cookies.get(PREVIEW_COOKIE)
-    value: Shell = "v2" if cookie == "v2" else "classic" if cookie == "classic" else company_shell()
-    request.state.ui_shell = value
-    return value
-
-
 def frame(request: Request) -> str:
-    """layout.html이 감쌀 틀: classic / v2 전체 화면 / v2 오른쪽 패널 / v2 팝업."""
-    if shell(request) != "v2":
-        return "layout_classic.html"
+    """layout.html이 감쌀 틀: 전체 화면 / 오른쪽 패널 / 팝업."""
     return FRAMES.get(request.headers.get(FRAME_HEADER, ""), "layout_v2.html")
 
 
@@ -91,10 +56,10 @@ def _menus_of(g: nav.NavGroup) -> list[Menu]:
 
 
 def menus(request: Request) -> list[tuple[str, list[Menu]]]:
-    """권한 안의 v2 대메뉴 (구역 이름, 대메뉴들). 준비 중 묶음은 뺀다."""
+    """권한 안의 v2 대메뉴 (구역 이름, 대메뉴들)."""
     out = []
     for section, groups in nav.visible_nav(request):
-        ms = [m for g in groups if g.ready for m in _menus_of(g)]
+        ms = [m for g in groups for m in _menus_of(g)]
         if ms:
             out.append((section.label, ms))
     return out

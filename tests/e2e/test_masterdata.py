@@ -5,39 +5,52 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.e2e.nav import open_detail, open_menu
+
 pytestmark = pytest.mark.e2e
 
 
 def test_item_tabs_and_save_toast(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("link", name="품목", exact=True).click()
+    open_menu(page, "기준정보", "품목", "전체")
     page.get_by_placeholder("코드·품목명·고객").fill("칼라합지박스")
-    page.get_by_role("link", name="F001050002300").click()
-    expect(page.get_by_role("heading", level=1)).to_have_text("칼라합지박스 (패딩 2장 세트)")
+    expect(page).to_have_url(re.compile(r"[?&]q="))  # 검색 결과가 온 뒤에 누른다
+    panel = open_detail(page, page.get_by_role("link", name="F001050002300"))
+    expect(panel.locator(".panel-title")).to_have_text("칼라합지박스 (패딩 2장 세트)")
 
-    page.get_by_role("link", name="구성품", exact=True).click()
-    expect(page.locator("#tab")).to_contain_text("I001050005100")
+    tabs = panel.locator("nav.tabs")
+    tabs.get_by_role("link", name="구성품", exact=True).click()
+    expect(panel.locator("#tab")).to_contain_text("I001050005100")
     expect(page).to_have_url(re.compile(r"tab=components"))
-    page.get_by_role("link", name="공정", exact=True).click()
-    expect(page.locator("#tab")).to_contain_text("무광 / 실크 → 은박")
+    tabs.get_by_role("link", name="공정", exact=True).click()
+    expect(panel.locator("#tab")).to_contain_text("무광 / 실크 → 은박")
 
-    page.get_by_role("link", name="기본 정보", exact=True).click()
-    page.get_by_role("button", name="저장").click()
+    tabs.get_by_role("link", name="기본 정보", exact=True).click()
+    panel.locator(".panel-foot").get_by_role("button", name="저장").click()
     expect(page.locator(".toast")).to_have_text("저장했어요")
     expect(page).not_to_have_url(re.compile(r"msg="))
 
 
 def test_layout_shows_utilization(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("link", name="합판 구성", exact=True).click()
-    page.get_by_role("link", name="L00105001201").click()
-    expect(page.locator(".stat").nth(2)).to_contain_text("93.1")
-    expect(page.locator("#layout-body table")).to_contain_text("100.0%")  # 조 수 배부, 속지 0
+    open_menu(page, "디자인", "목형", "합판 구성")
+    panel = open_detail(page, page.get_by_role("link", name="L00105001201"))
+
+    def stat(label: str) -> float:
+        box = panel.locator(".stats > div", has=page.get_by_text(label, exact=True))
+        m = re.match(r"[\d.]+", box.locator(".stat").inner_text())
+        assert m, label
+        return float(m[0])
+
+    # 값은 데모 합판의 원지 규격에 따라 다르므로 화면의 면적으로 확인한다 (93.1은 서비스 테스트)
+    expected = stat("칼사이즈 합") / stat("시트 면적") * 100
+    assert abs(stat("사용률") - expected) < 0.5
+    expect(panel.locator("#layout-body table").first).to_contain_text("100.0%")  # 조 수 배부
 
 
 def test_master_list_and_import_page(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("link", name="고객", exact=True).click()
+    open_menu(page, "기준정보", "거래처 대장", "고객")
     expect(page.get_by_role("link", name="00105")).to_be_visible()
     page.locator(".page-actions").get_by_role("link", name="엑셀 일괄 등록").click()
     expect(page.get_by_role("heading", name="1. 양식 내려받기")).to_be_visible()

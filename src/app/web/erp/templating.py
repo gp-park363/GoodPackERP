@@ -47,12 +47,9 @@ def today_label() -> str:
 
 env = templates.env
 env.globals.update(
-    nav=nav.visible_nav,
-    active_nav=nav.active_item,
     breadcrumbs=nav.breadcrumbs,
     todo_count=todo_count,
     today_label=today_label,
-    ui_shell=ui.shell,
     ui_frame=ui.frame,
     ui_menus=ui.menus,
     ui_current=ui.current_menu,

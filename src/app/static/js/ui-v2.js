@@ -1,6 +1,6 @@
 // 화면 구성 v2: 목록의 상세는 오른쪽 패널, 신규는 팝업으로 연다 (web/erp/ui.py, layout_v2.html).
 // 주소·서버 처리는 그대로: 같은 주소를 X-GP-Frame 헤더로 불러오면 서버가 패널·팝업 틀로 감싸 준다.
-// 이 파일이 없거나 오류가 나면 링크는 원래대로 화면 이동한다. 되돌리기: 운영 설정 ui.shell = classic
+// 이 파일이 없거나 오류가 나면 링크는 원래대로 화면 이동한다.
 (() => {
   if (window.gpUiV2) return; // hx-boost 이동마다 body의 script가 다시 실행된다 → 한 번만
   window.gpUiV2 = true;
@@ -241,11 +241,12 @@
   // 패널·팝업을 겨냥한 요청(그 안의 링크·폼 boost 포함)에는 틀 헤더를 붙인다.
   // 자기 hx-target이 따로 있는 부분 요청(탭 내용, 검색 결과 등)은 그대로 둔다.
   document.addEventListener("htmx:configRequest", (e) => {
-    // 패널 안의 주소 쌓기(탭 등 hx-push-url)는 바꾸기로: 닫기·뒤로 한 번에 목록으로 돌아간다
+    // 패널 안의 주소 쌓기(탭 등 hx-push-url)는 바꾸기로: 닫기·뒤로 한 번에 목록으로 돌아간다.
+    // htmx는 push가 false면 hx-replace-url을 보지 않으므로, 주소는 beforeSwap에서 직접 바꾼다 (12/20)
     const pushing = e.detail.elt && e.detail.elt.closest && e.detail.elt.closest("[hx-push-url]");
     if (pushing && pushing.id !== "gp-panel" && pushing.closest("#gp-panel") && pushing.getAttribute("hx-push-url") === "true") {
       pushing.setAttribute("hx-push-url", "false");
-      pushing.setAttribute("hx-replace-url", "true");
+      pushing.setAttribute("data-ui-replace", "");
     }
     const t = e.detail.target;
     if (t && t.id === "gp-panel") e.detail.headers[FRAME] = "panel";
@@ -257,6 +258,13 @@
     const xhr = e.detail.xhr;
     if (!t || xhr.status >= 400) return;
     const verb = (e.detail.requestConfig && e.detail.requestConfig.verb) || "get";
+    // 패널 안의 탭·단계를 누르면 주소도 그 탭으로 (새로고침·공유·이전 화면 시 같은 탭)
+    const from = e.detail.requestConfig && e.detail.requestConfig.elt;
+    if (verb === "get" && from && from.closest("#gp-panel [data-ui-replace]") && isOpen(panel())) {
+      const url = cleanUrl(e.detail.pathInfo.finalRequestPath);
+      remember(url);
+      history.replaceState({ ...history.state, gpPanel: url }, "", url);
+    }
     if (verb !== "get" && (t.id === "gp-panel" || t.id === "gp-modal")) dirty = true;
     // 팝업에서 저장 → 서버가 상세로 보냄(리다이렉트) → 팝업을 닫고 그 상세를 패널로 연다
     if (t.id === "gp-modal" && verb !== "get" && xhr.responseURL) {
@@ -286,13 +294,6 @@
       history.replaceState({ ...history.state, gpPanel: url }, "", url);
     const first = t.querySelector(".panel-body");
     if (first) first.scrollTop = 0;
-  });
-
-  // htmx가 패널 안에서 주소를 바꾸면 패널 기록으로 다시 표시한다 (htmx 기록 복원 대상에서 뺀다)
-  document.addEventListener("htmx:replacedInHistory", (e) => {
-    const elt = e.target;
-    if (elt && elt.closest && elt.closest("#gp-panel") && isOpen(panel()))
-      history.replaceState({ gpPanel: location.pathname + location.search }, "", location.href);
   });
 
   // 뒤로·앞으로: 패널 열고 닫기. capture로 htmx 기록 복원(window.onpopstate)보다 먼저 처리한다

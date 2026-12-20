@@ -82,14 +82,6 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     assert 'class="tab" href="/masterdata/layouts"' not in md  # 기준정보에서 빠졌다
 
 
-def test_classic_design_menu_parts(client: TestClient) -> None:  # noqa: F811
-    from app.web.erp import ui
-
-    client.cookies.set(ui.PREVIEW_COOKIE, "classic")
-    page = ok(client, "/design/output")
-    assert '<p class="nav-part">목형</p>' in page and 'href="/design/blanks"' in page
-
-
 def test_die_room_role(client: TestClient, make_user) -> None:  # noqa: F811
     c = login_as(("design_die",), make_user)
     for path in ("/design/dies", "/design/blanks", "/masterdata/layouts"):

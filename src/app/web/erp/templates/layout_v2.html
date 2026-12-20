@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "components/icon.html" import icon %}
 {# 화면 구성 v2 (plan/화면구성.png, UI 폰트 및 색상.md): 왼쪽 대메뉴 → 오른쪽 위 제목 → 하위 메뉴 탭 → 본문.
-   목록에서 상세는 오른쪽 패널, 신규는 팝업 (static/js/ui-v2.js). 되돌리기: 운영 설정 ui.shell = classic #}
+   목록에서 상세는 오른쪽 패널, 신규는 팝업 (static/js/ui-v2.js). #}
 {% block body_class %}layout-erp{% endblock %}
 {% block body %}
 {# head가 아니라 body에 둔다: hx-boost 이동(로그인 직후 등)은 head를 다시 읽지 않는다 #}
@@ -55,7 +55,6 @@
           <span class="user-text"><strong>{{ auth.name }}</strong><small>{{ auth.login }}</small></span>
         </button>
         <div class="menu-pop" x-show="open" x-cloak>
-          {% include "_ui_switch.html" %}
           <form method="post" action="/logout"><button class="menu-item" type="submit">로그아웃</button></form>
         </div>
       </div>

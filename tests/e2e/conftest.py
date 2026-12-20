@@ -7,6 +7,7 @@ from playwright.sync_api import Page
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+import app.core.models  # noqa: F401  모든 테이블 등록 (app_user → partner FK 해석)
 from app.core.auth.models import AppUser
 from app.core.auth.service import create_user
 

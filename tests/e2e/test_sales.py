@@ -8,26 +8,28 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.e2e.nav import open_detail, open_menu
+
 pytestmark = pytest.mark.e2e
 
 
 def test_order_tabs_show_check_and_jobs(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("button", name="영업").click()  # 메뉴 묶음 펼치기
-    page.get_by_role("link", name="수주", exact=True).click()
-    page.get_by_role("link", name=re.compile(r"^SO-\d{8}-\d{3}$")).first.click()
-    page.get_by_role("link", name=re.compile("^확정 검증")).click()
-    expect(page.locator("#tab")).to_contain_text("수주 확정 검증")
+    open_menu(page, "영업", "수주 관리", "수주")
+    panel = open_detail(page, page.get_by_role("link", name=re.compile(r"^SO-\d{8}-\d{3}$")))
+    tabs = panel.locator("nav.tabs")
+    tabs.locator("a[href$='tab=check']").click()
+    expect(panel.locator("#tab")).to_contain_text("생산 확정 검증")
     expect(page).to_have_url(re.compile(r"tab=check"))
-    page.get_by_role("link", name="합판", exact=True).click()
-    expect(page.locator("#tab")).to_contain_text("투입 시트")
+    tabs.locator("a[href$='tab=jobs']").click()
+    expect(panel.locator("#tab")).to_contain_text("투입 시트")
 
 
 def test_quote_shows_tiers(logged_in: Page) -> None:
     page = logged_in
-    page.get_by_role("button", name="영업").click()
-    page.get_by_role("link", name="견적", exact=True).click()
-    page.get_by_role("link", name=re.compile(r"^QT-\d{8}-\d{3}$")).first.click()
-    expect(page.locator("#quote-body table").first).to_contain_text("견적 단가")  # 최신 견적
-    page.get_by_text("공정비 산출 근거").first.click()
-    expect(page.get_by_text("과금 수량").first).to_be_visible()
+    open_menu(page, "영업", "견적 관리", "견적")
+    panel = open_detail(page, page.get_by_role("link", name=re.compile(r"^QT-\d{8}-\d{3}$")))
+    tiers = panel.locator("#quote-body table", has_text="산출 단가").first
+    expect(tiers).to_contain_text("견적 단가")
+    panel.get_by_text("공정비 산출 근거").first.click()
+    expect(panel.get_by_text("과금 수량").first).to_be_visible()

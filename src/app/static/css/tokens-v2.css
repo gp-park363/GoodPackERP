@@ -1,5 +1,5 @@
 /* 화면 구성 v2 디자인 토큰 (plan/UI 폰트 및 색상.md, 라이트 모드).
-   .theme-v2 아래에서만 기존 토큰 값을 바꾼다 → 기존 화면(tokens.css)은 그대로. 되돌리기: ui.shell = classic
+   .theme-v2 아래에서만 공통 토큰(tokens.css) 값을 바꾼다 → 포털·로그인은 그대로.
    다크 모드는 2차: 같은 이름 토큰을 .theme-v2.theme-dark 에서 다시 정의하면 된다. */
 .theme-v2 {
   /* 주 색상: Primary Brand (SAP Blue) · 포커스 */

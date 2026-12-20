@@ -16,16 +16,6 @@
 <a class="btn btn-weak" href="/masterdata/layouts/new">{{ icon("plus", 16) }}합판 구성 작성</a>
 {% endif %}
 {% endblock %}
-{% block page_tabs %}{% if ui_shell(request) != "v2" %}{# v2는 대메뉴 탭 (12/18) #}
-<nav class="tabs">
-  <a class="tab" href="/progress">진행 현황</a>
-  <a class="tab" href="/">통합 현황</a>
-  <a class="tab is-active" href="/status" aria-current="page">기준정보 현황</a>
-  <a class="tab" href="/todo">확인할 일</a>
-  <a class="tab" href="/masterdata/items?incomplete=true">미완 품목</a>
-</nav>
-{% endif %}{% endblock %}
-
 {% block content %}
 {% if o is not defined %}
 <section class="card"><div class="empty-state"><p class="empty-title">볼 수 있는 업무 화면이 아직 없어요</p><p class="text-sub">권한은 시스템 관리자에게 요청해 주세요.</p></div></section>

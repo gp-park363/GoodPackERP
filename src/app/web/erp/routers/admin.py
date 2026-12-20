@@ -12,12 +12,10 @@ from app.core.auth.permissions import ADMIN_PORTAL_USERS, ADMIN_SETTINGS, ADMIN_
 from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata.models import Partner
-from app.web.erp import ui
 from app.web.erp.routers.masters import flash_redirect
 from app.web.erp.templating import templates
 from app.web.shared.auth import require
 from app.web.shared.deps import DB, form_dict
-from app.web.shared.responses import is_htmx
 from app.web.shared.templating import render
 
 router = APIRouter(prefix="/admin")
@@ -71,28 +69,8 @@ def settings_page(
             "page_title": "운영 설정",
             "settings": setting.all_values(db),
             "formats": numbering.current_formats(db),
-            "ui_shell_value": setting.get(db, ui.UI_SHELL),
         },
     )
-
-
-@router.post("/settings/ui-shell")
-def set_ui_shell(
-    request: Request,
-    db: DB,
-    shell: str = Form(...),
-    _auth: AuthInfo = Depends(require(ADMIN_SETTINGS)),
-) -> Response:
-    """회사 전체 화면 구성 (기본 v2, 되돌리기: classic). 기본값으로 고르면 DB 값을 지운다."""
-    if shell not in ui.SHELLS:
-        raise BusinessError("화면 구성 값이 맞지 않아요.")
-    if shell == ui.UI_SHELL.default:
-        setting.reset(db, ui.UI_SHELL)
-    else:
-        setting.set_value(db, ui.UI_SHELL, shell, note="운영 설정 화면에서 변경")
-    if is_htmx(request):  # 틀이 바뀌므로 전체 새로고침
-        return Response(status_code=204, headers={"HX-Redirect": "/admin/settings?msg=saved"})
-    return flash_redirect("/admin/settings", "saved")
 
 
 # ================================================================ 역할

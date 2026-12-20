@@ -1,5 +1,5 @@
-/* 화면 구성 v2 (plan/화면구성.png · 상세/생성/선택화면구성*.png). 모든 규칙은 .theme-v2 아래 → 기존 화면 영향 없음.
-   되돌리기: 운영 설정 ui.shell = classic (이 파일은 v2 화면에서만 불러온다). */
+/* 화면 구성 v2 (plan/화면구성.png · 상세/생성/선택화면구성*.png). 모든 규칙은 .theme-v2 아래 → 포털·로그인 영향 없음.
+   이 파일은 내부 ERP 틀(layout_v2.html)에서만 불러온다. */
 
 /* ------------------------------------------------------------ 바탕·공통 컴포넌트 다듬기 */
 .theme-v2 { background: var(--bg-canvas); color: var(--text-secondary); min-height: 100vh; font-family: var(--font-sans); }
