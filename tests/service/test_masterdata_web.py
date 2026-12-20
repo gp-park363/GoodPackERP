@@ -236,6 +236,23 @@ def test_excel_import_validates_then_registers(client: TestClient, db: Session) 
     assert db.scalar(select(Customer).where(Customer.name == "엑셀 고객 2")) is not None
 
 
+def test_excel_blank_active_is_not_no(client: TestClient, db: Session) -> None:
+    """「사용」을 비우면 등록은 사용(Y), 수정은 그대로 둔다 (12/20)."""
+    from app.web.erp.masters.excel import Row, run_import
+
+    def put(**raw: object) -> Customer:
+        [res] = run_import(db, SPECS["customers"], [Row(2, dict(raw), [])], {})
+        assert res.error is None, res.error
+        return db.scalars(select(Customer).where(Customer.code == res.code)).one()
+
+    c = put(code=None, name="엑셀 고객 사용", is_active=None)
+    assert c.is_active is True
+    assert put(code=c.code, name="엑셀 고객 사용", is_active="N").is_active is False
+    assert put(code=c.code, name="이름만 바꿈", is_active=None).is_active is False
+    assert put(code=c.code, name="이름만 바꿈", is_active="Y").is_active is True
+    assert put(code=c.code, name="또 바꿈", is_active=" ").is_active is True
+
+
 def test_view_only_user_cannot_edit(client: TestClient, make_user: Callable[..., AppUser]) -> None:
     viewer = TestClient(app)
     app.dependency_overrides.pop(get_db, None)

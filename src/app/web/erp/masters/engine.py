@@ -237,7 +237,10 @@ def parse_value(db: Session, f: Field, raw: Any, row: Mapping[str, Any]) -> Any:
         case "ref":
             return _lookup_ref(db, f, s, row)
         case "multi":
-            codes = [c.strip().upper() for c in s.replace(";", ",").split(",") if c.strip()]
+            # 코드나 이름 (12/20): MATTE, 무광 둘 다 받는다
+            by_name = {name: code for code, name in detail_options(db, f.detail_of or "")}
+            parts = [c.strip() for c in s.replace(";", ",").split(",") if c.strip()]
+            codes = [by_name.get(c, c.upper()) for c in parts]
             return ", ".join(dict.fromkeys(codes)) or None
     raise ValueError(f"알 수 없는 칸 종류: {f.kind}")
 

@@ -61,7 +61,7 @@ def _allowed(db: Session, f: Field) -> str:
             return f"{f.ref.model.__tablename__} 코드"
         case "multi":
             opts = detail_options(db, f.detail_of or "")
-            return "쉼표로 여러 개: " + ", ".join(f"{c}({n})" for c, n in opts)
+            return "코드나 이름, 쉼표로 여러 개: " + ", ".join(f"{c}({n})" for c, n in opts)
     return ""
 
 
@@ -143,13 +143,21 @@ class RowResult:
     error: str | None
 
 
+def _blank(v: Any) -> bool:
+    return v is None or str(v).strip() == ""
+
+
 def _apply(db: Session, spec: MasterSpec, row: Row, options: dict[str, bool]) -> tuple[str, Any]:
     fields = spec.excel_fields
-    partial = parse_row(db, spec, row.raw, fields, partial=True)
+    # 빈 Y/N 칸은 N이 아니다 (12/20): 수정이면 그대로 두고, 등록이면 기본값 (사용 = Y)
+    blank = {f.name for f in fields if f.kind == "bool" and _blank(row.raw.get(f.name))}
+    given = {k: v for k, v in row.raw.items() if k not in blank}
+    partial = parse_row(db, spec, given, fields, partial=True)
     existing = find_by_key(db, spec, partial) if spec.key_fields else None
     if existing is not None:
         return "update", update_obj(db, spec, existing, partial)
-    full = parse_row(db, spec, row.raw, fields, partial=False)
+    defaults = {f.name: f.default for f in fields if f.name in blank and f.default is not None}
+    full = parse_row(db, spec, given | defaults, fields, partial=False)
     obj = create_obj(db, spec, full, options)
     if isinstance(obj, Upserted):  # 품목·구성품·라우팅 훅은 안에서 등록/수정을 정한다
         return obj.action, obj.obj
