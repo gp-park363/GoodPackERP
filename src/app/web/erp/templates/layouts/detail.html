@@ -40,7 +40,7 @@
   </div>
   {% endif %}
   <p class="text-sub mt-16">
-    시트 {{ lay.sheet_length }} × {{ lay.sheet_width }} mm
+    시트 {{ lay.sizes_text }} mm
     {% if sheet %} · 자재 {{ name_code(sheet.name, sheet.code, "/masterdata/items/" ~ sheet.id, br=false) }}{% endif %}
     {% if liner %} · 합지 {{ name_code(liner.name, liner.code, "/masterdata/items/" ~ liner.id, br=false) }}{% endif %}
   </p>
@@ -162,7 +162,7 @@
     <tbody>{% for p in purchases %}<tr>
       <td><a class="text-code" href="/sales/orders/{{ p.order.id }}?tab=preorder">{{ p.order.code }}</a></td>
       <td>{{ name_code(p.item.name, p.item.code) }}</td>
-      <td>{% if p.item.sheet_length %}{{ p.item.sheet_length }} × {{ p.item.sheet_width }}{% else %}—{% endif %}</td>
+      <td>{{ p.req.size_text or "—" }}</td>
       <td class="num">{{ p.req.gross_qty | num }}</td>
       <td>{% if p.po %}<a class="text-code" href="/purchase/orders/{{ p.po.id }}">{{ p.po.code }}</a>{% else %}—{% endif %}</td>
       <td class="text-sub">{{ p.hint }}</td>

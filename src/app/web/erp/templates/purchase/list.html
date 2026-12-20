@@ -27,7 +27,7 @@
           <td><span class="text-code">{{ po.partner.code }}</span> {{ po.partner.name }}</td>
           <td class="nowrap">{{ po.order_date or "" }}</td>
           <td class="nowrap">{{ po.reply_due_at | dt if po.reply_due_at else "" }}</td>
-          <td>{% for ln in po.lines[:2] %}{{ ln.item.name }} {{ ln.qty | int | num }}{{ ln.unit_code }}{{ ", " if not loop.last }}{% endfor %}{% if po.lines | length > 2 %} 외 {{ po.lines | length - 2 }}{% endif %}</td>
+          <td>{% for ln in po.lines[:2] %}{{ ln.item.name }} {{ ln.size_text }} {{ ln.qty | int | num }}{{ ln.unit_code }}{{ ", " if not loop.last }}{% endfor %}{% if po.lines | length > 2 %} 외 {{ po.lines | length - 2 }}{% endif %}</td>
           <td>{{ po_status(po.status, rules) }}</td>
           <td class="nowrap">{{ attention_chips(flags[po.id], attention) }}</td>
         </tr>

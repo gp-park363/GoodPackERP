@@ -43,8 +43,8 @@ def customer_id(db: Session) -> int:
 def test_demo_matches_design_examples(demo: Session) -> None:
     lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
-    assert lay.sheet_area == Decimal("0.88") and lay.effective_area == Decimal("0.8")
-    assert lay.utilization is not None and round(lay.utilization * 100, 1) == Decimal("90.9")
+    assert lay.sheet_area == Decimal("0.859708") and lay.effective_area == Decimal("0.8")
+    assert lay.utilization is not None and round(lay.utilization * 100, 1) == Decimal("93.1")
     # 박스 + 같은 판 속지(부속품): 조 수 배부에서 속지는 0, 박스 100% (변경 검토 2.6)
     assert [ln.allocation_ratio for ln in lay.lines] == [Decimal(1), Decimal(0)]
     assert svc.item_tags(item(demo, "F001050002300")) == ["합지"]
@@ -83,10 +83,22 @@ def test_same_spec_paper_is_rejected(demo: Session) -> None:
                 "name": "중복",
                 "paper_type": "MNL",
                 "gsm": 350,
+            },
+        )
+    with pytest.raises(BusinessError, match="장·폭을 넣지 않아요"):  # 규격은 코드가 아니라 재고에
+        svc.create_item(
+            demo,
+            "P",
+            {
+                "name": "규격 넣은 원지",
+                "paper_type": "MNL",
+                "gsm": 300,
                 "sheet_length": 788,
                 "sheet_width": 1091,
             },
         )
+    made = svc.create_item(demo, "S", {"name": "A골 원단", "mix": "K01", "flute": "AD"})
+    assert made.code == "SK01AD"  # 지종 + 골유형
 
 
 def test_duplicate_box_warns_unless_allowed(demo: Session) -> None:
@@ -161,7 +173,7 @@ def test_component_categories_and_supply(demo: Session) -> None:
     with pytest.raises(BusinessError, match="부속품"):
         _link(demo, box, item(demo, "RIK0001"))  # 잉크는 공정 원료비
     with pytest.raises(BusinessError, match="부속품"):
-        _link(demo, box, item(demo, "PMNL35007881091"))  # 원지는 기준 원지 칸
+        _link(demo, box, item(demo, "PMNL350"))  # 원지는 기준 원지 칸
     with pytest.raises(BusinessError, match="이미 구성품"):
         _link(demo, box, item(demo, "I001050005100"))
     pad = svc.create_item(demo, "A", {"name": "EVA 패드", "sub_category": "ST"})

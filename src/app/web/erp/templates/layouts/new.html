@@ -26,7 +26,7 @@
         <h3 class="form-group-title">{% if g.sheet %}{{ g.type_label }}
           <span class="text-code">{{ g.sheet.code }}</span> {{ g.sheet.name }}{% if g.liner %} + <span class="text-code">{{ g.liner.code }}</span> {{ g.liner.name }}{% endif %}
           {% else %}원지·원단 미입력{% endif %}</h3>
-        {% if g.ready %}<span class="text-sub">기본 시트 {% if g.sheet_length %}{{ g.sheet_length }}×{{ g.sheet_width }}{% else %}규격 없음{% endif %}</span>
+        {% if g.ready %}<span class="text-sub">기본 시트 {{ g.sizes_text or "규격 없음" }}</span>
         {% else %}<span class="text-sub">{{ g.why_not }}</span>{% endif %}
       </div>
       {% if g.process %}<p class="text-sub">공정: {{ g.process }}</p>{% endif %}
@@ -61,9 +61,13 @@
       <div class="field"><label class="field-label" for="f-name">합판 구성명</label>
         <input id="f-name" class="input" name="name" value="{{ form.get('name', '') }}" placeholder="비우면 제품명-구성"></div>
       <div class="field"><label class="field-label" for="f-sheet_length">시트 장(mm)</label>
-        <input id="f-sheet_length" class="input" name="sheet_length" inputmode="numeric" value="{{ form.get('sheet_length', '') }}" placeholder="비우면 원지·원단 중 큰 규격"></div>
+        <input id="f-sheet_length" class="input" name="sheet_length" inputmode="numeric" value="{{ form.get('sheet_length', '') }}" placeholder="비우면 제품 규격"></div>
       <div class="field"><label class="field-label" for="f-sheet_width">시트 폭(mm)</label>
-        <input id="f-sheet_width" class="input" name="sheet_width" inputmode="numeric" value="{{ form.get('sheet_width', '') }}" placeholder="비우면 원지·원단 중 큰 규격"></div>
+        <input id="f-sheet_width" class="input" name="sheet_width" inputmode="numeric" value="{{ form.get('sheet_width', '') }}" placeholder="비우면 제품 규격"></div>
+      {% for f, lb in (("liner_length", "장"), ("liner_width", "폭")) %}
+      <div class="field"><label class="field-label" for="f-{{ f }}">합지 원단 {{ lb }}(mm)</label>
+        <input id="f-{{ f }}" class="input" name="{{ f }}" inputmode="numeric" value="{{ form.get(f, '') }}" placeholder="비우면 제품 원단 규격 (합지만)"></div>
+      {% endfor %}
       <div class="field field-wide"><label class="field-label" for="f-note">비고</label>
         <input id="f-note" class="input" name="note" value="{{ form.get('note', '') }}"></div>
     </div>

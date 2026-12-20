@@ -20,7 +20,7 @@
         <td class="nowrap">{{ d.confirmed_date }}{% if d.confirmed_date < today %} <span class="chip chip-red">지연</span>{% elif d.confirmed_date == today %} <span class="chip chip-blue">오늘</span>{% endif %}</td>
         <td class="text-code"><a href="{{ po_base }}/{{ po.id }}">{{ po.code }}</a> {{ d.seq }}차<br><span class="text-sub">{{ code_of(d) }}</span></td>
         <td>{{ po.partner.name }}{% if po.deliver_partner %}<br><span class="chip chip-yellow">직납 → {{ po.deliver_partner.name }}</span>{% endif %}</td>
-        <td><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</td>
+        <td><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }} <strong class="nowrap">{{ ln.size_text }}</strong></td>
         <td class="num">{{ d.qty | int | num }}{{ ln.unit_code }}</td>
         <td class="text-sub">{% if d.status == "shipped" %}{{ d.shipped_on }} {{ d.ship_qty | int | num }}{% if d.vehicle %} · {{ d.vehicle }}{% endif %}{% if d.supplier_lot %} · Lot {{ d.supplier_lot }}{% endif %}{% endif %}</td>
         {% if any_recv and not can_recv(ln) %}<td></td>{% elif can_recv(ln) and po.deliver_partner_id %}<td>
@@ -40,6 +40,7 @@
               {% for loc in locations %}<option value="{{ loc.id }}">{{ loc.label }}</option>{% endfor %}
             </select>
             <input class="input" type="date" name="received_on" value="{{ today }}" aria-label="입고일">
+            {% if ln.item.category in sheet_cats %}<input class="input" name="maker" placeholder="제조사 (선택)" aria-label="제조사" style="width:8rem">{% endif %}
             {% if ln.item.category in components %}
             <input class="input" name="reject_qty" placeholder="불합격" inputmode="decimal" aria-label="입고 검사 불합격 수량" style="width:6rem">
             <input class="input" name="reject_reason" placeholder="불합격 사유" aria-label="불합격 사유">
@@ -88,8 +89,8 @@
 <section class="card">
   <h2 class="card-title">최근 입고 Lot</h2>
   <table class="table table-compact mt-16">
-    <thead><tr><th>Lot</th><th>품목</th><th class="num">수량</th><th>입고일</th><th>위치</th><th>공급사 Lot</th></tr></thead>
-    <tbody>{% for lot in lots %}<tr><td class="text-code">{{ lot.lot_no }}</td><td>{{ lot.item.code }} {{ lot.item.name }}</td><td class="num">{{ lot.qty | int | num }}</td><td>{{ lot.received_on or "" }}</td><td>{{ lot.holder_partner.name ~ " 보관" if lot.holder_partner else (lot.location.label if lot.location else "") }}</td><td>{{ lot.supplier_lot or "" }}</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>Lot</th><th>품목</th><th class="num">수량</th><th>입고일</th><th>위치</th><th>공급사 Lot</th><th>제조사</th></tr></thead>
+    <tbody>{% for lot in lots %}<tr><td class="text-code">{{ lot.lot_no }}</td><td>{{ lot.item.code }} {{ lot.item.name }} {{ lot.size_text }}</td><td class="num">{{ lot.qty | int | num }}</td><td>{{ lot.received_on or "" }}</td><td>{{ lot.holder_partner.name ~ " 보관" if lot.holder_partner else (lot.location.label if lot.location else "") }}</td><td>{{ lot.supplier_lot or "" }}</td><td>{{ lot.maker or "" }}</td></tr>{% endfor %}</tbody>
   </table>
 </section>
 {% endif %}

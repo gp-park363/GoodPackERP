@@ -37,6 +37,7 @@ from app.domain.costing.models import (
 )
 from app.domain.masterdata.models import Item, LayoutLine, ProcessRate
 from app.domain.masterdata.service import item_tags, marked_default_detail_id
+from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.material import manual, preorder
 from app.domain.material import service as material
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine, StockLot
@@ -67,13 +68,15 @@ def won(v: Decimal) -> Decimal:
 # ================================================================ 단가
 
 
-def lot_unit_cost(db: Session, lot_id: int | None, item: Item) -> Decimal:
-    """Lot 단가: 입고 = 발주 단가, 확정된 완제품·구성품 = 원가 확정 단가, 없으면 현재 단가."""
-    if lot_id is not None:
-        lot = db.get(StockLot, lot_id)
-        if lot is not None and lot.unit_cost is not None:
-            return lot.unit_cost
-    sp = material.supplier_price(db, item)
+def lot_unit_cost(
+    db: Session, lot_id: int | None, item: Item, size: SheetSize | None = None
+) -> Decimal:
+    """Lot 단가: 입고 = 발주 단가, 확정된 완제품·구성품 = 원가 확정 단가, 없으면 현재 단가.
+    size = Lot 없이 쓴 원지·원단의 시트 규격 (재고 부족분)."""
+    lot = db.get(StockLot, lot_id) if lot_id is not None else None
+    if lot is not None and lot.unit_cost is not None:
+        return lot.unit_cost
+    sp = material.supplier_price(db, item, size=lot.size if lot is not None else size)
     return sp[1] if sp else ZERO
 
 
@@ -115,8 +118,7 @@ def raw_material_amount(db: Session, job: Job, wo: WorkOrder, qty: Decimal) -> D
     basis = rate.material_basis
     if basis not in ("sheet", "sheet_color", "m2", "ea", "plate"):
         return ZERO
-    sheet = db.get(Item, job.layout.sheet_item_id) if job.layout.sheet_item_id else None
-    area = sales.sheet_area_m2(sheet)
+    area = sales.sheet_area_m2(job.layout.size)  # 합판 시트 규격 (12/20)
     if basis == "m2":  # ㎡는 소수까지
         mq = qty * area
     else:
@@ -321,7 +323,13 @@ def _wo_lines(
             same_unit = piece_units.get(u.stock_lot_id) if u.stock_lot_id else None
             same_job = same_unit is not None
             # 같은 Job(같은 판)에서 나온 구성품은 그 품목 배부 단가
-            unit = same_unit if same_job else lot_unit_cost(db, u.stock_lot_id, u.item)
+            unit = (
+                same_unit
+                if same_job
+                else lot_unit_cost(
+                    db, u.stock_lot_id, u.item, mes.job_of(db, wo).layout.size_of(u.item_id)
+                )
+            )
             amount = won(u.qty * unit)
             if not amount:
                 continue  # 단가가 없는 자재 (잉크·접착제 등, 자재 단가에 넣으면 잡힌다)
@@ -599,7 +607,7 @@ def build_settlements(
             SettlementLine(
                 delivery_id=d.id,
                 ref=po.code,
-                description=f"{ln.item.name} 입고 {d.received_on:%m/%d}",
+                description=f"{material.named(ln)} 입고 {d.received_on:%m/%d}",
                 qty=qty,
                 unit_code=ln.unit_code,
                 unit_price=ln.unit_price,
@@ -916,7 +924,7 @@ def losses(db: Session, month: str | None) -> list[LossRow]:
                 on=r.loss_on,
                 ref=order.code,
                 customer=order.customer.name,
-                label=f"{r.item.code} {r.item.name} {r.written_off_qty:,.0f}{r.unit_code}",
+                label=f"{r.item.code} {material.named(r)} {r.written_off_qty:,.0f}{r.unit_code}",
                 amount=won(r.loss_amount),
             )
         )

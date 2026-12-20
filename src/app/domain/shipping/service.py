@@ -20,6 +20,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
 from app.domain.costing import service as costing
 from app.domain.masterdata.models import Item, Partner
+from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.material.models import StockLot
 from app.domain.mes.models import LotMove, PieceLot
 from app.domain.production.models import Job
@@ -535,9 +536,11 @@ def stock(db: Session, category: str | None = None, q: str | None = None) -> lis
         stmt = stmt.where(Item.category == category)
     if q:
         stmt = stmt.where(Item.name.ilike(f"%{q}%") | Item.code.ilike(f"%{q}%"))
-    groups: dict[int, list[StockLot]] = defaultdict(list)
-    for lot in db.scalars(stmt.order_by(Item.code, StockLot.id)):
-        groups[lot.item_id].append(lot)
+    groups: dict[tuple[int, SheetSize], list[StockLot]] = defaultdict(list)  # 품목 + 규격
+    for lot in db.scalars(
+        stmt.order_by(Item.code, StockLot.sheet_length, StockLot.sheet_width, StockLot.id)
+    ):
+        groups[lot.item_id, lot.size].append(lot)
     out = []
     for lots in groups.values():
         qty = sum((x.qty for x in lots), ZERO)

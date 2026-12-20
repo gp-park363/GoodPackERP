@@ -296,6 +296,7 @@ def test_solo_line_gets_single_layout_on_request(demo: Session) -> None:
     assert [(ll.item_id, ll.up) for ll in solo.lines] == [(ins.item_id, ins.up)]
     ri = next(r for r in req.items if r.item_id == ins.item_id)
     assert (solo.sheet_length, solo.sheet_width) == (ri.req_sheet_length, ri.req_sheet_width)
+    assert solo.liner_size == (ri.req_liner_length, ri.req_liner_width) == (788, 1091)
     assert (ins.layout_id, ins.up, ins.sheet_price) == before
     # 그대로 다시 계산하면 그 합판을 둔다
     svc.compose_quote(demo, q, [svc.ComposeRow(box_ln, box.up), svc.ComposeRow(ins_ln, ins.up)])

@@ -91,7 +91,7 @@ def seed_demo(db: Session) -> list[str]:
     db.flush()
     log.append("고객 00105, 협력사 " + ", ".join(f"{p.code} {p.name}" for p in partners.values()))
 
-    # ---- 자재 (원지·원단은 규격으로 코드가 정해진다)
+    # ---- 자재 (원지 코드 = 지종·평량, 원단 코드 = 지종·골유형. 규격은 제품 쪽에)
     def item(category: str, values: dict[str, Any], code: str | None = None) -> Item:
         have = db.scalar(select(Item).where(Item.code == code)) if code else None
         if have is not None:  # 같은 코드의 자재가 이미 있으면 그대로 쓴다
@@ -105,21 +105,17 @@ def seed_demo(db: Session) -> list[str]:
     paper = item(
         "P",
         {
-            "name": "마닐라 350g 788×1091",
+            "name": "마닐라 350g",
             "paper_type": "MNL",
             "gsm": 350,
-            "sheet_length": 788,
-            "sheet_width": 1091,
         },
     )
     board = item(
         "S",
         {
-            "name": "E골 편면 K01 788×1091",
+            "name": "E골 편면 K01",
             "flute": "EF",
             "mix": "K01",
-            "sheet_length": 788,
-            "sheet_width": 1091,
         },
     )
     # 잉크·접착제는 재고로 쓰지 않고 공정 원료비로 계산한다 (v1.4 3.4). 매입 품목으로만 둔다
@@ -134,7 +130,15 @@ def seed_demo(db: Session) -> list[str]:
     sticker = item("A", {"name": "봉인 스티커", "sub_category": "ST"}, code="AST0001")
 
     # ---- 구성품·완제품 (코드 예시 그대로: 일련 0051, 0023)
-    common = {"customer_id": cust.id, "print_method": "offset", "front_colors": 4}
+    common = {
+        "customer_id": cust.id,
+        "print_method": "offset",
+        "front_colors": 4,
+        "sheet_length": 788,  # 원지·원단 규격 (12/20)
+        "sheet_width": 1091,
+        "liner_length": 788,  # 원단 규격은 원지와 달라도 된다
+        "liner_width": 1091,
+    }
     insert = item(
         "I",
         {
@@ -323,24 +327,28 @@ def seed_demo(db: Session) -> list[str]:
         ("resin", "area_color", 90000, 80000),  # 시트 ㎡ × 도수
     ]:
         db.add(ToolingRate(kind=kind, basis=basis, unit_price=D(price), min_charge=D(minimum)))
-    for mat_item, price in ((paper, 180), (board, 260)):  # 원지·합지 원단 (매당)
+    # 자재 구매 단가 (부자재·부속품). 접착제는 원료비로 계산해 발주·원가에 영향 없음
+    glue = db.scalar(select(Item).where(Item.code == "RGL0001"))
+    if glue is not None:
         db.add(
             MaterialPrice(
-                item_id=mat_item.id,
+                item_id=glue.id,
                 partner_id=partners["V0004"].id,
-                price_unit="SHT",
-                unit_price=D(price),
+                price_unit="KG",
+                unit_price=D(3500),
             )
         )
     # 원지·원단 표준 단가 (12/14): 공급사 × 지종·평량(골)·규격. 규격 비우면 규격 무관
-    for cat, ptype, gsm, mix, flute, size, unit, price in (
-        ("P", "MNL", 350, None, None, (788, 1091), "REAM", 95000),  # 매당 190원
-        ("P", "MNL", 350, None, None, None, "KG", 640),  # 규격 무관 (kg)
-        ("S", None, None, "K01", "EF", None, "M2", 290),  # 규격 무관 (㎡)
+    for pcode, cat, ptype, gsm, mix, flute, size, unit, price in (
+        ("V0004", "P", "MNL", 350, None, None, (788, 1091), "SHT", 180),
+        ("V0004", "S", None, None, "K01", "EF", (788, 1091), "SHT", 260),
+        ("V0005", "P", "MNL", 350, None, None, (788, 1091), "REAM", 95000),  # 매당 190원
+        ("V0005", "P", "MNL", 350, None, None, None, "KG", 640),  # 규격 무관 (kg)
+        ("V0005", "S", None, None, "K01", "EF", None, "M2", 310),  # 규격 무관 (㎡), 매당 266.5원
     ):
         db.add(
             SheetPrice(
-                partner_id=partners["V0005"].id,
+                partner_id=partners[pcode].id,
                 category=cat,
                 paper_type=ptype,
                 gsm=gsm,
@@ -352,9 +360,9 @@ def seed_demo(db: Session) -> list[str]:
                 unit_price=D(price),
             )
         )
-    log.append("공정단가표 9줄, 자재 단가 2줄 (원지·원단), 원지·원단 표준 단가 3줄")
+    log.append("공정단가표 9줄, 원지·원단 표준 단가 5줄")
 
-    # ---- 합판 구성 L00105001201 (800×1100, 박스 2조 + 속지 4조 → 90.9%)
+    # ---- 합판 구성 L00105001201 (788×1091, 박스 2조 + 속지 4조 → 93.1%)
     numbering.ensure_at_least(db, "layout", 11, customer="00105")
     lay = svc.create_layout(
         db,
@@ -364,8 +372,10 @@ def seed_demo(db: Session) -> list[str]:
             "layout_type": "single",  # 박스 + 그 구성품(속지)
             "sheet_item_id": paper.id,
             "liner_item_id": board.id,
-            "sheet_length": 800,
-            "sheet_width": 1100,
+            "sheet_length": 788,
+            "sheet_width": 1091,
+            "liner_length": 788,
+            "liner_width": 1091,
         },
     )
     svc.add_layout_line(db, lay, box.id, 2)

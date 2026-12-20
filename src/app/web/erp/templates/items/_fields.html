@@ -3,7 +3,11 @@
 {% from "masters/_macros.html" import field_input %}
 <div x-data="{ sync() {
     const p = $el.querySelector('[name=paper_item_id]'), b = $el.querySelector('[name=board_item_id]'), s = $el.querySelector('[name=sabari]');
-    if (!p || !b || !s) return;
+    if (!p || !b) return;
+    /* 규격은 그 자재를 골랐을 때만 넣는다. 원지와 원단의 규격은 달라도 된다 (12/20) */
+    for (const [mat, kind] of [[p, 'paper'], [b, 'board']])
+      $el.querySelectorAll('[name=' + kind + '_length], [name=' + kind + '_width]').forEach(x => { x.disabled = mat.value.trim() === ''; });
+    if (!s) return;
     const ok = p.value.trim() !== '' && b.value.trim() === '';
     s.disabled = !ok; if (!ok) s.checked = false;
     /* 싸바리를 골라야 보드 사양·보드 조달을 넣는다 */

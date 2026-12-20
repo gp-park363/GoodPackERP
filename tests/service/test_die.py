@@ -71,7 +71,7 @@ def test_layout_from_request_and_die_lock(demo: Session) -> None:
     assert lay.request_id == req.id and lay.status == "draft"
     assert lay.layout_type == "single"  # 박스 + 그 구성품(속지) = 제품 하나 (12/14)
     assert sorted((ln.item.code, ln.up) for ln in lay.lines) == [(BOX, 2), (INSERT, 4)]
-    assert (lay.sheet_length, lay.sheet_width) == (788, 1091)  # 박스 기준 원지 규격
+    assert (lay.sheet_length, lay.sheet_width) == (788, 1091)  # 박스 재단 규격
     assert rq.layouts_of(demo, req) == [lay]
 
     with pytest.raises(BusinessError, match="확정된 합판 구성"):

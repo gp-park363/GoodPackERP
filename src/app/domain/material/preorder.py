@@ -16,7 +16,7 @@
 남는 수량 옵션 (설정 기본값 + 건별): 고객 재고로 둔다 / 그달 손실로 뺀다.
 
 단가 (12/16): 공급사 단가가 없어도 견적에서 산출한 시트 단가로 발주한다. 기준 단가 후보
-(견적 산출 → 품목 자재 단가 → 표준 단가)를 보여 주고 영업이 공급사·단가를 최종 확정한다.
+(견적 산출 → 표준 단가)를 보여 주고 영업이 공급사·단가를 최종 확정한다.
 """
 
 from collections.abc import Sequence
@@ -31,13 +31,13 @@ from app.core import audit, clock, setting
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, Partner
+from app.domain.masterdata.sheet_size import SHEET_CATEGORIES, SheetSize
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement
 from app.domain.production.models import Job
 from app.domain.sales.models import DesignRequestItem, Quote, QuoteTier, SalesOrder
 
 ZERO = Decimal(0)
-SHEET_CATEGORIES = ("P", "S")  # 원지 / 원단
 NOTE = "선발주 · 합판 미확정"
 LEFTOVER = {"stock": "고객 재고", "loss": "손실 처리"}
 
@@ -45,14 +45,15 @@ LEFTOVER = {"stock": "고객 재고", "loss": "손실 처리"}
 @dataclass
 class Suggestion:
     item: Item
+    size: SheetSize  # 비어 있으면 선발주할 때 직접 넣는다
     qty: int | None  # 견적 산출 시트 수 (없으면 직접 입력)
     source: str  # "합판 구성 확정값" / "의뢰 요청값" / "품목 기준 원지"
     lines: list[str]  # 근거 수주 라인 품목 코드
 
 
-def _requested_sheet(db: Session, item_id: int) -> int | None:
+def _requested_sheet(db: Session, item_id: int) -> DesignRequestItem | None:
     return db.scalar(
-        select(DesignRequestItem.req_sheet_item_id)
+        select(DesignRequestItem)
         .where(
             DesignRequestItem.item_id == item_id,
             DesignRequestItem.req_sheet_item_id.is_not(None),
@@ -63,43 +64,56 @@ def _requested_sheet(db: Session, item_id: int) -> int | None:
 
 
 def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
-    """선발주 기본값: 시트 자재별 수량. 같은 합판 구성 라인은 시트를 같이 쓰므로 한 번만 센다."""
-    groups: dict[tuple[str, int], tuple[list[int], int | None, str, list[str]]] = {}
+    """선발주 기본값: 시트 자재·규격별 수량. 같은 합판 구성 라인은 시트를 같이 써서 한 번만 센다."""
+    groups: dict[
+        tuple[str, int], tuple[list[tuple[int, SheetSize]], int | None, str, list[str]]
+    ] = {}
     for ln in order.lines:
         if ln.status == "cancelled" or ln.demand_kind != "order" or ln.released_at:
             continue
         lay = ln.layout
         if lay is not None and lay.status == "confirmed" and lay.sheet_item_id:
-            ids = [i for i in (lay.sheet_item_id, lay.liner_item_id) if i]
+            sheets = lay.sheets
             source = "합판 구성 확정값"
         else:
             req = _requested_sheet(db, ln.item_id)
             base = ln.item.base_sheet_item_id
-            ids = [i for i in (req or base, ln.item.base_liner_item_id) if i]
+            # 규격: 의뢰 요청값 → 작성 중 합판 구성 → 제품 규격 (원지·원단 각각)
+            asked = SheetSize(req.req_sheet_length, req.req_sheet_width) if req else None
+            asked_liner = SheetSize(req.req_liner_length, req.req_liner_width) if req else None
+            size = asked or (lay.size if lay is not None else None) or ln.item.size
+            liner = (
+                asked_liner or (lay.liner_size if lay is not None else None) or ln.item.liner_size
+            )
+            pairs = (
+                (req.req_sheet_item_id if req else base, size),
+                (ln.item.base_liner_item_id, liner),
+            )
+            sheets = [(i, sz) for i, sz in pairs if i]
             source = "의뢰 요청값" if req else "품목 기준 원지"
-        if not ids:
+        if not sheets:
             continue
         tier = db.get(QuoteTier, ln.quote_tier_id) if ln.quote_tier_id else None
-        sheets = tier.sheets if tier and tier.sheets else None
+        need = tier.sheets if tier and tier.sheets else None
         key = ("layout", ln.layout_id) if ln.layout_id else ("line", ln.id)
         if key in groups:
-            old_ids, old_qty, old_src, codes = groups[key]
-            qty = max(q for q in (old_qty, sheets) if q is not None) if old_qty or sheets else None
-            groups[key] = (old_ids, qty, old_src, [*codes, ln.item.code])
+            old, old_qty, old_src, codes = groups[key]
+            qty = max(q for q in (old_qty, need) if q is not None) if old_qty or need else None
+            groups[key] = (old, qty, old_src, [*codes, ln.item.code])
         else:
-            groups[key] = (ids, sheets, source, [ln.item.code])
-    by_item: dict[int, Suggestion] = {}
-    for ids, qty, source, codes in groups.values():
-        for item_id in ids:
-            s = by_item.get(item_id)
+            groups[key] = (sheets, need, source, [ln.item.code])
+    by_item: dict[tuple[int, SheetSize], Suggestion] = {}
+    for sheets, qty, source, codes in groups.values():
+        for item_id, size in sheets:
+            s = by_item.get((item_id, size))
             if s is None:
                 item = db.get(Item, item_id)
                 assert item is not None
-                by_item[item_id] = Suggestion(item, qty, source, list(codes))
+                by_item[item_id, size] = Suggestion(item, size, qty, source, list(codes))
             else:
                 s.qty = (s.qty or 0) + (qty or 0) or None
                 s.lines += codes
-    return sorted(by_item.values(), key=lambda s: s.item.code)
+    return sorted(by_item.values(), key=lambda s: (s.item.code, s.size.text))
 
 
 @dataclass
@@ -112,9 +126,9 @@ class PriceBasis:
     detail: str
 
 
-def price_bases(db: Session, order: SalesOrder, item: Item) -> list[PriceBasis]:
-    """기준 단가 후보: ① 견적에서 산출한 시트·합지 원단 단가 ② 공급사별 품목 단가·표준 단가."""
-    options = md.sheet_price_options(db, item) if item.base_unit == "SHT" else []
+def price_bases(db: Session, order: SalesOrder, item: Item, size: SheetSize) -> list[PriceBasis]:
+    """기준 단가 후보: ① 견적에서 같은 규격으로 산출한 시트·합지 원단 단가 ② 공급사별 표준 단가."""
+    options = md.sheet_price_options(db, item, size)
     out: list[PriceBasis] = []
     q = db.get(Quote, order.quote_id) if order.quote_id else None
     if q is not None:
@@ -122,6 +136,8 @@ def price_bases(db: Session, order: SalesOrder, item: Item) -> list[PriceBasis]:
             for which in ("sheet", "liner"):
                 price = getattr(ln, f"{which}_price")
                 if getattr(ln, f"{which}_item_id") != item.id or not price:
+                    continue
+                if ln.size_of(which) != size:  # 다른 규격으로 산출한 매당 단가는 기준이 아니다
                     continue
                 # 견적에서 고른 공급사: 단가가 같은 후보 (견적 줄에는 공급사를 두지 않는다)
                 same = next(
@@ -140,8 +156,6 @@ def price_bases(db: Session, order: SalesOrder, item: Item) -> list[PriceBasis]:
                 break
     for o in options:
         out.append(PriceBasis(o.source, o.partner, o.per_sheet, o.label))
-    if not options and (sp := mat.supplier_price(db, item)) is not None:
-        out.append(PriceBasis("자재 단가", db.get(Partner, sp[0]), sp[1], ""))
     return out
 
 
@@ -179,9 +193,11 @@ def create(
     *,
     partner_id: int | None = None,
     unit_price: Decimal | None = None,
+    size: SheetSize | None = None,
 ) -> Requirement:
     """가수주·1차 확정 수주에서 원지·원단 선발주 → 발주서 초안 (구매 담당이 확인 후 발주).
-    공급사·단가는 영업이 확정한 값, 비우면 첫 기준 단가 (견적 산출 → 자재·표준 단가, 12/16)."""
+    공급사·단가는 영업이 확정한 값, 비우면 첫 기준 단가 (견적 산출 → 표준 단가, 12/16).
+    규격을 비우면 제안 규격 (이 자재의 제안이 한 규격일 때만, 12/20)."""
     if not open_for_preorder(order):
         raise BusinessError("선발주는 생산 확정 전 수주에서만 해요.")
     item = db.get(Item, item_id)
@@ -189,7 +205,11 @@ def create(
         raise BusinessError("원지·원단 품목만 선발주할 수 있어요.")
     if qty <= 0:
         raise BusinessError("수량은 0보다 커야 해요.")
-    bases = price_bases(db, order, item)
+    if not size:
+        sizes = {s.size for s in suggest(db, order) if s.item.id == item.id and s.size}
+        size = next(iter(sizes)) if len(sizes) == 1 else None
+    size = mat.require_size(item, size)
+    bases = price_bases(db, order, item, size)
     first = bases[0] if bases else None
     if partner_id is None and first is not None and first.partner is not None:
         partner_id = first.partner.id
@@ -198,9 +218,7 @@ def create(
     if partner_id is None or db.get(Partner, partner_id) is None:
         raise BusinessError(f"{item.code} 공급사를 골라 주세요.", "발주할 공급사를 정해야 해요.")
     if unit_price is None or unit_price <= 0:
-        raise BusinessError(
-            f"{item.code} 단가를 넣어 주세요.", "견적 산출·자재 단가·표준 단가가 없어요."
-        )
+        raise BusinessError(f"{item.code} 단가를 넣어 주세요.", "견적 산출·표준 단가가 없어요.")
     basis = next(
         (
             b.source
@@ -213,6 +231,8 @@ def create(
     req = Requirement(
         order_id=order.id,
         item_id=item.id,
+        sheet_length=size.length,
+        sheet_width=size.width,
         kind="sheet",
         gross_qty=qty,
         allocated_qty=ZERO,
@@ -234,8 +254,8 @@ def create(
         "preorder",
         "sales_order",
         order.id,
-        summary=f"{order.code} {item.code} {qty:,.0f}{item.base_unit} 선발주 → {po.code} "
-        f"({price_note} {unit_price:,.2f}원)",
+        summary=f"{order.code} {item.code} {size.text} {qty:,.0f}{item.base_unit} 선발주 "
+        f"→ {po.code} ({price_note} {unit_price:,.2f}원)",
     )
     return req
 
@@ -274,19 +294,19 @@ def reconcile(
     """생산 확정: 선발주를 Job 투입 시트와 맞춰 본다. (Job, 품목)별 채운 수량과 안내를 돌려준다.
     final이 아니면(수주에 생산 확정 전 라인이 남음) 이번 Job에 안 쓴 선발주는 다음 확정까지 둔다."""
     default = setting.get(db, setting.PREORDER_LEFTOVER)
-    needs: list[tuple[Job, int, Decimal]] = []
-    for job in jobs:
-        for sheet_id in (job.layout.sheet_item_id, job.layout.liner_item_id):
-            if sheet_id:
-                needs.append((job, sheet_id, Decimal(job.input_sheets)))
+    needs = [
+        (job, sheet_id, size, Decimal(job.input_sheets))
+        for job in jobs
+        for sheet_id, size in job.layout.sheets
+    ]
     covered: dict[tuple[int, int], Decimal] = {}
     msgs: list[str] = []
     for pre in preorders(db, order.id):
         if pre.matched_at is not None:
             continue
         left = pre.gross_qty
-        for job, item_id, need in needs:
-            if item_id != pre.item_id or left <= 0:
+        for job, item_id, size, need in needs:
+            if item_id != pre.item_id or size != pre.size or left <= 0:
                 continue
             key = (job.id, item_id)
             take = min(left, need - covered.get(key, ZERO))
@@ -300,18 +320,20 @@ def reconcile(
                 if line is not None:
                     line.job_id = job.id
         used = pre.gross_qty - left
-        code = pre.item.code
+        code = mat.coded(pre)
         if used == 0 and not final:
             continue
         if used == 0 and _drop_draft_line(db, pre):
-            msgs.append(f"선발주 {code}: 합판 구성 시트 자재와 달라 발주 초안을 지웠어요.")
-            audit.record(db, "preorder_drop", "sales_order", order.id, summary=f"{code} 자재 다름")
+            msgs.append(f"선발주 {code}: 합판 구성 시트 자재·규격과 달라 발주 초안을 지웠어요.")
+            audit.record(
+                db, "preorder_drop", "sales_order", order.id, summary=f"{code} 자재·규격 다름"
+            )
             db.delete(pre)
             continue
         pre.matched_at = clock.now()
         if used == 0:
             msgs.append(
-                f"선발주 {code}: 합판 구성 시트 자재와 달라요. 이미 보낸 발주라 "
+                f"선발주 {code}: 합판 구성 시트 자재·규격과 달라요. 이미 보낸 발주라 "
                 f"{pre.gross_qty:,.0f}매를 남는 수량({LEFTOVER[default]})으로 둬요."
             )
         elif left > 0:
@@ -326,7 +348,7 @@ def reconcile(
             pre.leftover_qty, pre.leftover_option = left, default
             mat.write_off_leftover(db, pre)
     for (job_id, item_id), qty in covered.items():
-        need = next(n for j, i, n in needs if j.id == job_id and i == item_id)
+        need = next(n for j, i, _, n in needs if j.id == job_id and i == item_id)
         if qty < need:
             item = db.get(Item, item_id)
             assert item is not None

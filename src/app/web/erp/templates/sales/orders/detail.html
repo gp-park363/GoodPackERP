@@ -144,7 +144,7 @@
 <div class="notice">아직 청구하지 않은 디자인비(별도 청구): {% for d in unbilled_fees %}<a href="/sales/designs/{{ d.id }}">{{ d.item.name }}</a> <strong>{{ d.design_fee | int | num }}원</strong>{% if not loop.last %}, {% endif %}{% endfor %}. 출하의 거래명세표에서 '개발비로 넣기'를 눌러요.</div>
 {% endif %}
 {% if customer_stock %}
-<div class="notice">이 고객의 사용 가능한 재고: {% for it, q in customer_stock %}<strong>{{ it.code }}</strong> {{ q | num }}{{ it.base_unit }}{% if not loop.last %}, {% endif %}{% endfor %} (선발주 남은 원지·원단)</div>
+<div class="notice">이 고객의 사용 가능한 재고: {% for it, size, q in customer_stock %}<strong>{{ it.code }}</strong> {{ size.text }} {{ q | num }}{{ it.base_unit }}{% if not loop.last %}, {% endif %}{% endfor %} (선발주 남은 원지·원단)</div>
 {% endif %}
 <section class="card">
   {{ errors_notice(errors) }}
@@ -422,7 +422,7 @@
 
 {% elif tab == "preorder" %}
 {% if customer_stock %}
-<div class="notice">이 고객의 사용 가능한 재고: {% for it, q in customer_stock %}<strong>{{ it.code }}</strong> {{ it.name }} {{ q | num }}{{ it.base_unit }}{% if not loop.last %}, {% endif %}{% endfor %} — 확정하면 MRP가 먼저 충당해요.</div>
+<div class="notice">이 고객의 사용 가능한 재고: {% for it, size, q in customer_stock %}<strong>{{ it.code }}</strong> {{ it.name }} {{ size.text }} {{ q | num }}{{ it.base_unit }}{% if not loop.last %}, {% endif %}{% endfor %} — 확정하면 MRP가 먼저 충당해요.</div>
 {% endif %}
 <section class="card">
   <h2 class="card-title">원지·원단 선발주</h2>
@@ -433,7 +433,7 @@
     <tbody>
     {% for r, line in preorders %}
       <tr>
-        <td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td>
+        <td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }} <strong class="nowrap">{{ r.size_text }}</strong></td>
         <td class="num">{{ (line.qty if line else r.gross_qty) | num }}</td>
         <td>{% if line %}<a href="/purchase/orders/{{ line.po_id }}">발주서</a> {{ line.status }}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
         <td>{% if r.matched_at %}{% if r.job_id %}연결 {{ r.gross_qty | num }}매{% else %}<span class="text-sub">연결 없음</span>{% endif %}{% else %}<span class="chip chip-orange">합판 미확정</span>{% endif %}</td>
@@ -461,13 +461,15 @@
     <thead><tr><th>원지·원단</th><th>기준 단가</th><th>확정</th></tr></thead>
     <tbody>
     {% for s in suggestions %}
-      {% set bs = bases.get(s.item.id, []) %}{% set first = bs[0] if bs else none %}
+      {% set bs = bases.get((s.item.id, s.size), []) %}{% set first = bs[0] if bs else none %}
       <tr>
-        <td>{{ s.item.name }}<br><span class="text-sub text-code">({{ s.item.code }})</span><br><span class="text-sub">{{ s.source }} · {{ s.lines | join(", ") }}</span></td>
+        <td>{{ s.item.name }} {% if s.size %}<strong class="nowrap">{{ s.size.text }}</strong>{% else %}<span class="chip chip-orange">규격 없음</span>{% endif %}<br><span class="text-sub text-code">({{ s.item.code }})</span><br><span class="text-sub">{{ s.source }} · {{ s.lines | join(", ") }}</span></td>
         <td>{% for b in bs %}<div{% if loop.first %} class="text-strong"{% endif %}>{{ b.source }} <strong>{{ "{:,.2f}".format(b.price) }}원/{{ s.item.base_unit }}</strong>{% if b.partner %} · {{ b.partner.name }}{% endif %}{% if b.detail %} <span class="text-sub">{{ b.detail }}</span>{% endif %}</div>
           {% else %}<span class="chip chip-orange">기준 단가 없음</span> <span class="text-sub">공급사·단가를 직접 넣어요</span>{% endfor %}</td>
         <td><form class="row gap-8" hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab" hx-confirm="이 공급사·단가로 선발주 발주서 초안을 만들까요?">
           <input type="hidden" name="item_id" value="{{ s.item.code }}">
+          {% if s.size %}<input type="hidden" name="sheet_length" value="{{ s.size.length }}"><input type="hidden" name="sheet_width" value="{{ s.size.width }}">
+          {% else %}<input class="input input-s" name="sheet_length" inputmode="numeric" placeholder="장(mm)" aria-label="시트 장" required style="width:6rem"><input class="input input-s" name="sheet_width" inputmode="numeric" placeholder="폭(mm)" aria-label="시트 폭" required style="width:6rem">{% endif %}
           <input class="input input-s" name="qty" value="{{ s.qty or '' }}" inputmode="numeric" placeholder="수량(매)" aria-label="수량" required style="width:7rem">
           <select class="input input-s" name="partner_id" aria-label="공급사" required>
             <option value="">공급사</option>
@@ -487,7 +489,7 @@
       <div class="field"><label class="field-label" for="pre-partner">공급사</label>
         <select id="pre-partner" class="input" name="partner_id"><option value="">기준 단가의 공급사</option>{% for p in suppliers %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></div>
       <div class="field"><label class="field-label" for="pre-price">단가(원)</label>
-        <input id="pre-price" class="input" name="unit_price" inputmode="decimal"><p class="field-help">비우면 기준 단가 (견적 산출 → 자재·표준 단가)</p></div>
+        <input id="pre-price" class="input" name="unit_price" inputmode="decimal"><p class="field-help">비우면 기준 단가 (견적 산출 → 표준 단가)</p></div>
     </div>
     <button class="btn btn-primary" type="submit">선발주</button>
   </form>

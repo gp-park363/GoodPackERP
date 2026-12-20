@@ -24,6 +24,7 @@ from app.domain.costing import period
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, MaterialPrice, Partner, ProductComponent
+from app.domain.masterdata.sheet_size import NO_SIZE, SHEET_CATEGORIES, SheetSize
 from app.domain.material import rules
 from app.domain.material.models import (
     Delivery,
@@ -54,26 +55,67 @@ class Actor:
 # ================================================================ 재고·단가
 
 
-def on_hand(db: Session, item_id: int) -> Decimal:
-    return db.scalar(select(func.sum(StockLot.qty)).where(StockLot.item_id == item_id)) or ZERO
+def _same_size(model: type[StockLot] | type[Requirement], size: SheetSize | None) -> list[Any]:
+    """규격 조건: 원지·원단은 장·폭이 모두 같아야 같은 재고. None이면 규격을 나누지 않는 품목."""
+    if size is None:
+        return []
+    return [
+        model.sheet_length.is_not_distinct_from(size.length),
+        model.sheet_width.is_not_distinct_from(size.width),
+    ]
 
 
-def _lots_by_customer(db: Session, item_id: int) -> dict[int | None, Decimal]:
+def require_size(item: Item, size: SheetSize | None) -> SheetSize:
+    """원지·원단은 규격이 꼭 있어야 하고, 그 밖의 품목은 규격을 남기지 않는다 (12/20)."""
+    if item.category not in SHEET_CATEGORIES:
+        return NO_SIZE
+    if not size:
+        raise BusinessError(
+            f"{item.code}의 규격(장·폭)을 넣어 주세요.",
+            "원지·원단은 코드와 장·폭으로 발주하고 재고를 관리해요.",
+        )
+    return size
+
+
+def coded(row: PurchaseOrderLine | Requirement) -> str:
+    """이력·안내용 "코드 장×폭" (규격이 없는 품목은 코드만)."""
+    return f"{row.item.code} {row.size_text}".strip()
+
+
+def named(row: PurchaseOrderLine | Requirement) -> str:
+    return f"{row.item.name} {row.size_text}".strip()
+
+
+def on_hand(db: Session, item_id: int, size: SheetSize | None = None) -> Decimal:
+    return (
+        db.scalar(
+            select(func.sum(StockLot.qty)).where(
+                StockLot.item_id == item_id, *_same_size(StockLot, size)
+            )
+        )
+        or ZERO
+    )
+
+
+def _lots_by_customer(
+    db: Session, item_id: int, size: SheetSize | None
+) -> dict[int | None, Decimal]:
     rows = db.execute(
         select(StockLot.customer_id, func.sum(StockLot.qty))
-        .where(StockLot.item_id == item_id)
+        .where(StockLot.item_id == item_id, *_same_size(StockLot, size))
         .group_by(StockLot.customer_id)
     )
     return {c: q or ZERO for c, q in rows}
 
 
-def _alloc_by_customer(db: Session, item_id: int) -> dict[int, Decimal]:
+def _alloc_by_customer(db: Session, item_id: int, size: SheetSize | None) -> dict[int, Decimal]:
     rows = db.execute(
         select(SalesOrder.customer_id, func.sum(Requirement.allocated_qty))
         .join(SalesOrder, Requirement.order_id == SalesOrder.id)
         .outerjoin(Job, Requirement.job_id == Job.id)
         .where(
             Requirement.item_id == item_id,
+            *_same_size(Requirement, size),
             (Job.status.notin_(JOB_ENDED)) | (Requirement.job_id.is_(None)),
         )
         .group_by(SalesOrder.customer_id)
@@ -81,26 +123,14 @@ def _alloc_by_customer(db: Session, item_id: int) -> dict[int, Decimal]:
     return {c: q or ZERO for c, q in rows}
 
 
-def allocated(db: Session, item_id: int) -> Decimal:
-    """다른 Job이 이미 재고로 충당한 수량 (아직 투입 전)."""
-    return (
-        db.scalar(
-            select(func.sum(Requirement.allocated_qty))
-            .outerjoin(Job, Requirement.job_id == Job.id)
-            .where(
-                Requirement.item_id == item_id,
-                (Job.status.notin_(JOB_ENDED)) | (Requirement.job_id.is_(None)),
-            )
-        )
-        or ZERO
-    )
-
-
-def available(db: Session, item_id: int, customer_id: int | None = None) -> Decimal:
+def available(
+    db: Session, item_id: int, customer_id: int | None = None, size: SheetSize | None = None
+) -> Decimal:
     """가용 재고. 고객 전용 재고(선발주 남은 원지)는 그 고객만 쓴다 (v1.4 3.10).
-    다른 고객의 충당은 그 고객 전용 재고를 먼저 쓰고 모자란 만큼 일반 재고를 쓴 것으로 본다."""
-    lots = _lots_by_customer(db, item_id)
-    allocs = _alloc_by_customer(db, item_id)
+    다른 고객의 충당은 그 고객 전용 재고를 먼저 쓰고 모자란 만큼 일반 재고를 쓴 것으로 본다.
+    원지·원단은 size가 꼭 필요하다: 다른 규격 재고는 (더 커도) 충당에 쓰지 않는다 (12/20)."""
+    lots = _lots_by_customer(db, item_id, size)
+    allocs = _alloc_by_customer(db, item_id, size)
     general = lots.get(None, ZERO)
     for c, a in allocs.items():
         if c != customer_id:
@@ -110,28 +140,36 @@ def available(db: Session, item_id: int, customer_id: int | None = None) -> Deci
     return max(own + max(general, ZERO) - mine, ZERO)
 
 
-def customer_stock(db: Session, customer_id: int) -> list[tuple[Item, Decimal]]:
-    """고객 전용 재고 중 아직 그 고객 수주가 충당하지 않은 수량 ("사용 가능한 재고 N매")."""
+def customer_stock(db: Session, customer_id: int) -> list[tuple[Item, SheetSize, Decimal]]:
+    """고객 전용 재고 중 아직 그 고객 수주가 충당하지 않은 수량 ("사용 가능한 재고 N매").
+    품목·규격마다 한 줄."""
     out = []
-    for item_id in db.scalars(
-        select(StockLot.item_id)
+    for item_id, length, width in db.execute(
+        select(StockLot.item_id, StockLot.sheet_length, StockLot.sheet_width)
         .where(StockLot.customer_id == customer_id, StockLot.qty > 0)
         .distinct()
     ):
-        own = _lots_by_customer(db, item_id).get(customer_id, ZERO)
-        free = own - _alloc_by_customer(db, item_id).get(customer_id, ZERO)
+        size = SheetSize(length, width)
+        own = _lots_by_customer(db, item_id, size).get(customer_id, ZERO)
+        free = own - _alloc_by_customer(db, item_id, size).get(customer_id, ZERO)
         if free > 0:
             item = db.get(Item, item_id)
             assert item is not None
-            out.append((item, free))
-    return sorted(out, key=lambda r: r[0].code)
+            out.append((item, size, free))
+    return sorted(out, key=lambda r: (r[0].code, r[1].text))
 
 
 def supplier_price(
-    db: Session, item: Item, partner_id: int | None = None
+    db: Session, item: Item, partner_id: int | None = None, size: SheetSize | None = None
 ) -> tuple[int, Decimal] | None:
-    """기본 공급사와 기준 단위당 단가 (현재 단가, J42). 원지 연 단가는 ÷ 500.
-    partner_id를 주면 그 공급사 단가만."""
+    """기본 공급사와 기준 단위당 단가. partner_id를 주면 그 공급사 단가만.
+
+    원지·원단 = 표준 단가를 이 규격 매당으로 (싼 공급사 먼저, 견적·선발주와 같은 기준, 12/20).
+    그 밖 = 자재 구매 단가의 현재 단가 (J42)."""
+    if item.category in SHEET_CATEGORIES:
+        opts = md.sheet_price_options(db, item, size or NO_SIZE)
+        opt = next((o for o in opts if partner_id in (None, o.partner.id)), None)
+        return (opt.partner.id, opt.per_sheet) if opt else None
     stmt = select(MaterialPrice).where(
         MaterialPrice.item_id == item.id, MaterialPrice.is_active.is_(True)
     )
@@ -140,14 +178,7 @@ def supplier_price(
     p = db.scalars(
         stmt.order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
     ).first()
-    if p is None:
-        return None
-    price = p.unit_price
-    if p.price_unit == "REAM" and item.base_unit == "SHT":
-        price = price / 500
-    elif p.price_unit == "M2" and item.sheet_length and item.sheet_width:
-        price = price * Decimal(item.sheet_length * item.sheet_width) / 1_000_000
-    return p.partner_id, price
+    return (p.partner_id, p.unit_price) if p else None
 
 
 # ================================================================ MRP (14.1·14.2)
@@ -162,24 +193,28 @@ def _req(
     gross: Decimal,
     need: date | None,
     *,
+    size: SheetSize | None = None,
     action: str | None = None,
     note: str | None = None,
 ) -> Requirement:
+    size = require_size(item, size)
     alloc = (
         ZERO
         if action in ("same_sheet", "make")
-        else min(gross, available(db, item.id, order.customer_id))
+        else min(gross, available(db, item.id, order.customer_id, size))
     )
     net = gross - alloc
     # 판재도 수주별 소요: 재고 먼저 충당하고 모자란 만큼만 발주 (v1.4 3.10)
     if action is None and net <= 0:
         action = "stock"
     elif action is None:
-        action = "purchase" if supplier_price(db, item) else "none"
+        action = "purchase" if supplier_price(db, item, size=size) else "none"
     r = Requirement(
         job_id=job.id if job else None,
         order_id=order.id,
         item_id=item.id,
+        sheet_length=size.length,
+        sheet_width=size.width,
         kind=kind,
         gross_qty=gross,
         allocated_qty=alloc,
@@ -299,14 +334,13 @@ def plan_materials(
     for job in jobs:
         need = _need_date(job.due_date)
         lay = job.layout
-        # 시트 자재 = Job 투입 시트 (합지면 원지·원단 둘 다)
-        for sheet_id in (lay.sheet_item_id, lay.liner_item_id):
-            if sheet_id:
-                sheet = db.get(Item, sheet_id)
-                assert sheet is not None
-                gross = Decimal(job.input_sheets) - covered.get((job.id, sheet_id), ZERO)
-                if gross > 0:
-                    reqs.append(_req(db, order, job, sheet, "sheet", gross, need))
+        # 시트 자재 = Job 투입 시트 (합지면 원지·원단 둘 다), 규격은 자재마다 (12/20)
+        for sheet_id, size in lay.sheets:
+            sheet = db.get(Item, sheet_id)
+            assert sheet is not None
+            gross = Decimal(job.input_sheets) - covered.get((job.id, sheet_id), ZERO)
+            if gross > 0:
+                reqs.append(_req(db, order, job, sheet, "sheet", gross, need, size=size))
         # 판재 = 계획 판 수 × 판 종류별 판재 (v1.4 3.10)
         reqs += plate_requirements(db, order, job, job.plates, need)
         # 부속품(패드 등, 수주 수량 기준): 구성품에서. 잉크·접착제 등 공정 원료는
@@ -412,7 +446,7 @@ def draft_purchase_orders(
     for r in reqs:
         if r.action != "purchase" or r.net_qty <= 0:
             continue
-        sp = (chosen or {}).get(r.id) or supplier_price(db, r.item)
+        sp = (chosen or {}).get(r.id) or supplier_price(db, r.item, size=r.size)
         if sp is None:
             continue
         sheet = r.item.category in ("P", "S")
@@ -432,6 +466,8 @@ def draft_purchase_orders(
             line = PurchaseOrderLine(
                 seq=i * 10,
                 item_id=r.item_id,
+                sheet_length=r.sheet_length,
+                sheet_width=r.sheet_width,
                 job_id=r.job_id,
                 qty=r.net_qty,
                 unit_code=r.unit_code,
@@ -702,7 +738,7 @@ def request_adjust(
         [f"날짜 {on:%m/%d}"] if on else []
     )
     _history(line, actor, "adjust", " · ".join(parts), reason)
-    _notify_buyer(db, po, "po.adjust", f"조정 요청 {po.code}", f"{line.item.name}: {reason}")
+    _notify_buyer(db, po, "po.adjust", f"조정 요청 {po.code}", f"{named(line)}: {reason}")
 
 
 def reject(
@@ -715,7 +751,7 @@ def reject(
         raise BusinessError("확약 뒤에는 거절할 수 없어요. 일정 변경으로 알려 주세요.")
     line.status = "rejected"
     _history(line, actor, "reject", "거절", reason)
-    _notify_buyer(db, po, "po.reject", f"발주 거절 {po.code}", f"{line.item.name}: {reason}")
+    _notify_buyer(db, po, "po.reject", f"발주 거절 {po.code}", f"{named(line)}: {reason}")
 
 
 def approve_adjust(db: Session, po: PurchaseOrder, line: PurchaseOrderLine, user_id: int | None):
@@ -772,7 +808,7 @@ def change_schedule(
         po,
         "po.schedule_change",
         f"납품 일정 변경 {po.code}",
-        f"{line.item.name} {old:%m/%d} → {new_date:%m/%d}: {reason}"
+        f"{named(line)} {old:%m/%d} → {new_date:%m/%d}: {reason}"
         + (f" (납기 위험: {', '.join(late)})" if late else ""),
     )
     return late
@@ -859,6 +895,7 @@ def receive(
     diff_reason: str | None = None,
     reject_qty: Decimal | None = None,
     reject_reason: str | None = None,
+    maker: str | None = None,
 ) -> StockLot:
     """입고: 자재 Lot 생성, 라인·발주 상태 갱신, Job 편성 가능일 갱신.
 
@@ -867,6 +904,7 @@ def receive(
 
     외주처 직납이면 그 외주처가 포털에서 수령 확인한다(우리는 대리 입력만). Lot은 외주처
     보관 재고가 되고, 출하 통지 수량과 다르면 사유를 받아 구매 담당에게 알린다 (14.5, 17.5).
+    원지·원단 Lot의 규격은 발주 줄의 장·폭을 그대로 쓴다. maker = 제조사 (선택, 기록만).
     """
     if delivery.status not in ("confirmed", "shipped"):
         raise BusinessError("입고할 수 있는 납품 일정이 아니에요.")
@@ -905,6 +943,7 @@ def receive(
     passed = qty - reject
     on = received_on or clock.today()
     period.ensure_open(db, on, "입고")
+    size = require_size(line.item, line.size)
     delivery.status, delivery.received_qty, delivery.received_on = "received", passed, on
     delivery.diff_reason = diff_reason if qty != sent else None
     delivery.reject_qty = reject if reject > 0 else None
@@ -912,11 +951,14 @@ def receive(
     lot = StockLot(
         lot_no=numbering.next_number(db, "lot", date=on),
         item_id=line.item_id,
+        sheet_length=size.length,
+        sheet_width=size.width,
         location_id=location_id,
         qty=passed,
         received_on=on,
         delivery_id=delivery.id,
         supplier_lot=delivery.supplier_lot,
+        maker=(maker or "").strip() or None,
         unit_cost=line.unit_price,  # 기준 단위당 발주 단가
         holder_partner_id=to,  # 외주처 직납 = 외주처 보관 재고
     )
@@ -941,7 +983,7 @@ def receive(
         "receive",
         "purchase_order",
         po.id,
-        summary=f"{po.code} {line.item.code} {passed:,f} → {lot.lot_no}"
+        summary=f"{po.code} {coded(line)} {passed:,f} → {lot.lot_no}"
         + (f" (불합격 {reject:,f}: {reject_reason})" if reject > 0 else ""),
     )
     if to is not None:
@@ -952,7 +994,7 @@ def receive(
             po,
             "po.inspect_reject",
             f"입고 검사 불합격 {po.code}",
-            f"{line.item.name} 받음 {qty:,.0f} / 불합격 {reject:,.0f}: {reject_reason}. "
+            f"{named(line)} 받음 {qty:,.0f} / 불합격 {reject:,.0f}: {reject_reason}. "
             "공급사 반품·재납품 일정을 잡아 주세요.",
         )
     refresh_jobs_for(db, [line])
@@ -990,7 +1032,7 @@ def _after_direct_receipt(
             po,
             "po.receive_diff",
             f"직납 수령 수량 차이 {po.code}",
-            f"{line.item.name} 보냄 {sent:,.0f} / 받음 "
+            f"{named(line)} 보냄 {sent:,.0f} / 받음 "
             f"{lot.qty + (delivery.reject_qty or ZERO):,.0f}: {delivery.diff_reason}",
         )
 
@@ -1072,7 +1114,7 @@ def write_off_leftover(db: Session, req: Requirement) -> Decimal:
             "write_off",
             "mrp_requirement",
             req.id,
-            summary=f"선발주 남는 {line.item.code} {taken:,.0f} 손실 처리",
+            summary=f"선발주 남는 {coded(line)} {taken:,.0f} 손실 처리",
         )
     return taken
 

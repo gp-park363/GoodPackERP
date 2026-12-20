@@ -185,7 +185,7 @@
       {% set pl = po_lines.get(r.id) %}
       <tr>
         <td>{{ mat_rules.REQ_KIND[r.kind] }}</td>
-        <td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td>
+        <td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }} <strong class="nowrap">{{ r.size_text }}</strong></td>
         <td class="num">{{ r.gross_qty | int | num }}{{ r.unit_code }}</td>
         <td class="num">{{ r.allocated_qty | int | num }}</td>
         <td class="num">{{ r.net_qty | int | num }}</td>

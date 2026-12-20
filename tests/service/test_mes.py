@@ -134,7 +134,7 @@ def test_full_flow_to_finished_lot(m5: Session) -> None:
     )  # fmt: skip
     assert job.status == "running" and job.wip_qty == 1000
     assert "판 폐기" in (_wo(job, "OP00").note or "")
-    paper = m5.scalar(select(Item).where(Item.code == "PMNL35007881091"))
+    paper = m5.scalar(select(Item).where(Item.code == "PMNL350"))
     assert paper and mat.on_hand(m5, paper.id) == 0  # 원지 1,011매 투입 차감
     # 다음 공정(합지)은 재공이 외주로 나가기 전엔 순서상 막힌다
     with pytest.raises(BusinessError, match="앞 공정"):
@@ -247,11 +247,17 @@ def test_input_lot_scan(m5: Session) -> None:
     assert lay.sheet_item_id and lay.liner_item_id
     old = m5.scalar(select(StockLot).where(StockLot.item_id == lay.sheet_item_id))
     assert old is not None
-    later = StockLot(lot_no="SCAN-P2", item_id=lay.sheet_item_id, qty=D(500),
+    size = {"sheet_length": lay.sheet_length, "sheet_width": lay.sheet_width}
+    lay.liner_length, lay.liner_width = 800, 1100  # 합지 원단은 원지와 규격이 다르다 (12/20)
+    liner_size = {"sheet_length": 800, "sheet_width": 1100}
+    wrong = StockLot(lot_no="SCAN-L2", item_id=lay.liner_item_id, qty=D(500), **size)
+    turned = StockLot(lot_no="SCAN-P3", item_id=lay.sheet_item_id, qty=D(9000),
+                      sheet_length=lay.sheet_width, sheet_width=lay.sheet_length)  # fmt: skip
+    later = StockLot(lot_no="SCAN-P2", item_id=lay.sheet_item_id, qty=D(500), **size,
                      received_on=clock.today())  # fmt: skip
-    liner = StockLot(lot_no="SCAN-L1", item_id=lay.liner_item_id, qty=D(500),
+    liner = StockLot(lot_no="SCAN-L1", item_id=lay.liner_item_id, qty=D(500), **liner_size,
                      received_on=clock.today())  # fmt: skip
-    m5.add_all([later, liner])
+    m5.add_all([turned, later, liner, wrong])
     m5.flush()
     printing = _wo(job, "OP01")
     assert [i.id for i in mes.input_items(m5, printing)] == [lay.sheet_item_id]
@@ -261,6 +267,9 @@ def test_input_lot_scan(m5: Session) -> None:
     with pytest.raises(BusinessError, match="투입 자재가 아니에요"):
         mes.record_result(m5, printing, ME, input_qty=D(600), good_qty=D(600),
                           lot_nos=["SCAN-L1"])  # fmt: skip
+    with pytest.raises(BusinessError, match="규격이 달라요"):  # 장·폭이 뒤바뀐 Lot = 다른 재고
+        mes.record_result(m5, printing, ME, input_qty=D(600), good_qty=D(600),
+                          lot_nos=["SCAN-P3"])  # fmt: skip
     assert printing.status != "done"
     before = old.qty
     res, _ = mes.record_result(m5, printing, ME, input_qty=D(600), good_qty=D(600),
@@ -269,7 +278,16 @@ def test_input_lot_scan(m5: Session) -> None:
     assert later.qty == 0 and old.qty == before - 100
     used = {u.stock_lot_id: u.qty for u in m5.scalars(
         select(LotUsage).where(LotUsage.result_id == res.id))}  # fmt: skip
-    assert used == {later.id: 500, old.id: 100}
+    assert used == {later.id: 500, old.id: 100} and turned.qty == 9000
     # 합지: 원지는 첫 공정에서 이미 썼고, 합지 원단 Lot만 맞으면 된다
     laminate = _wo(job, "OP04")
     assert [i.id for i in mes.input_items(m5, laminate)] == [lay.liner_item_id]
+    # 원단은 원단 규격의 Lot만: 원지 규격의 원단 Lot은 막고, 모자라도 쓰지 않는다
+    need = {lay.liner_item_id: D(600)}
+    with pytest.raises(BusinessError, match="규격이 달라요"):
+        mes.check_scanned(m5, laminate, [wrong], need)
+    mes.check_scanned(m5, laminate, [liner], need)
+    warnings: list[str] = []
+    mes._consume_all(m5, res, need, warnings, [liner])
+    assert liner.qty == 0 and wrong.qty == 500
+    assert any("800×1100 재고 부족 100" in w for w in warnings)

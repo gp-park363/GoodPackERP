@@ -14,7 +14,7 @@
         <td class="text-code"><a href="/po/{{ po.id }}">{{ po.code }}</a></td>
         <td class="nowrap">{{ po.order_date or "" }}</td>
         <td class="nowrap">{{ po.reply_due_at | dt if po.reply_due_at else "" }}</td>
-        <td>{% for ln in po.lines %}{{ ln.item.name }} <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
+        <td>{% for ln in po.lines %}{{ ln.item.name }} {{ ln.size_text }} <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
         <td>{{ rules.PO_STATUS[po.status] }}</td>
       </tr>
     {% endfor %}

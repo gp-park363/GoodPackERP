@@ -80,6 +80,8 @@ def test_mold_edits_then_sales_ack(client: TestClient, db: Session) -> None:  # 
         "name": lay.name,
         "sheet_length": str(sheet0[0] + 10),
         "sheet_width": str(sheet0[1]),
+        "liner_length": str(lay.liner_length or ""),
+        "liner_width": str(lay.liner_width or ""),
         "layout_type": "mixed",  # 목형실은 유형을 못 바꾼다 (무시)
     }
     assert client.post(f"/masterdata/layouts/{lay.id}", data=data, headers=HX).status_code == 200

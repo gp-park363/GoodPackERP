@@ -289,8 +289,8 @@ def _detail(
             # 원지·원단 표준 단가 (12/14): 줄마다 공급사별 시트 단가 후보
             "sheet_options": {
                 ln.id: {
-                    "sheet": md.sheet_price_options(db, ln.sheet_item),
-                    "liner": md.sheet_price_options(db, ln.liner_item),
+                    "sheet": md.sheet_price_options(db, ln.sheet_item, ln.size),
+                    "liner": md.sheet_price_options(db, ln.liner_item, ln.liner_size),
                 }
                 for ln in q.lines
             },

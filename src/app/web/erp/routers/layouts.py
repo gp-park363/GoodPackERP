@@ -40,6 +40,8 @@ HEADER_FIELDS = [
     Field("liner_item_id", "합지 원단", "ref", ref=SHEET, help="합지는 원지와 원단 둘 다"),
     Field("sheet_length", "시트 장(mm)", "int", required=True),
     Field("sheet_width", "시트 폭(mm)", "int", required=True),
+    Field("liner_length", "합지 원단 장(mm)", "int", help="합지일 때만. 원지와 달라도 돼요"),
+    Field("liner_width", "합지 원단 폭(mm)", "int"),
     Field("note", "비고", "textarea"),
 ]
 EDIT_FIELDS = HEADER_FIELDS[1:]
@@ -184,6 +186,8 @@ async def create_layout(
                 name=data.get("name", "").strip() or None,
                 sheet_length=_int(data.get("sheet_length")),
                 sheet_width=_int(data.get("sheet_width")),
+                liner_length=_int(data.get("liner_length")),
+                liner_width=_int(data.get("liner_width")),
                 note=data.get("note", "").strip() or None,
             )
     except BusinessError as e:

@@ -56,6 +56,7 @@ PROCESS = Ref(Process, id_attr="code")
 UNIT = Ref(Unit, id_attr="code")
 ITEM = Ref(Item)
 MATERIAL = Ref(Item, where=lambda m: m.category.in_(("P", "S", "R", "A")))
+PRICED = Ref(Item, where=lambda m: m.category.in_(("R", "A")))  # 원지·원단은 표준 단가 (12/20)
 PRODUCT = Ref(Item, where=lambda m: m.category.in_(("F", "I")))
 DETAIL = Ref(ProcessDetail, scope_field="process_code")
 FOIL_DETAIL = Ref(ProcessDetail, where=lambda m: m.process_code == "OP03")  # 박·형압 세부 공정
@@ -97,6 +98,17 @@ def _asset_create(db: Session, values: dict[str, Any], options: dict[str, bool])
 
 def _asset_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
     return svc.update_asset(db, obj, values)
+
+
+def _material_price_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    return default_create(db, MaterialPrice, svc.check_material_price(db, values))
+
+
+def _material_price_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    for k, v in svc.check_material_price(db, values).items():
+        setattr(obj, k, v)
+    db.flush()
+    return obj
 
 
 def _sheet_price_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
@@ -185,7 +197,7 @@ CODES = MasterSpec(
     title="코드표",
     model=CodeValue,
     edit_perm=perm.CODE_EDIT,
-    description="지종·골종류·지기구조·분류 코드 (검토 중). 값 추가는 작성 부서가 요청해요.",
+    description="지종·골유형·분류 코드 (검토 중). 값 추가는 작성 부서가 요청해요.",
     search=("code", "name", "type"),
     order_by=("type", "sort_order", "code"),
     key_fields=("type", "code"),
@@ -587,12 +599,15 @@ MATERIAL_PRICES = MasterSpec(
     model=MaterialPrice,
     edit_perm=perm.PRICE_EDIT,
     view_perm="data.price",
-    description="원지·원단·부자재·부속품 공급사별 현재 단가. 원지는 연 단가.",
+    description="부자재·부속품 공급사별 현재 단가. 원지·원단은 규격마다 달라 "
+    "원지·원단 표준 단가에 넣어요.",
+    create=_material_price_create,
+    update=_material_price_update,
     search=("note",),
     order_by=("item_id", "partner_id"),
     key_fields=("item_id", "partner_id", "valid_from"),
     fields=[
-        Field("item_id", "품목", "ref", required=True, ref=MATERIAL, in_list=True),
+        Field("item_id", "품목", "ref", required=True, ref=PRICED, in_list=True),
         Field("partner_id", "공급사", "ref", required=True, ref=PARTNER, in_list=True),
         Field("price_unit", "단가 단위", "ref", required=True, ref=UNIT, in_list=True),
         Field("unit_price", "단가(원)", "decimal", required=True, in_list=True),
@@ -608,9 +623,8 @@ SHEET_PRICES = MasterSpec(
     model=SheetPrice,
     edit_perm=perm.SHEET_PRICE_EDIT,
     view_perm="data.price",
-    description="공급사별 원지(지종·평량·규격)·원단(지종배합·골·규격) 단가. 견적에서 시트 단가 "
-    "후보로 써요. 규격을 비우면 그 지종의 모든 규격에 쓰는 단가 (연·㎡·kg). "
-    "품목별 자재 단가가 있으면 그 공급사는 자재 단가가 먼저예요.",
+    description="공급사별 원지(지종·평량·규격)·원단(지종·골유형·규격) 단가. 견적·선발주·발주가 "
+    "모두 이 단가를 써요. 규격을 비우면 그 지종의 모든 규격에 쓰는 단가 (연·㎡·kg)예요.",
     search=("paper_type", "mix", "flute", "note"),
     order_by=("category", "partner_id", "paper_type", "mix", "gsm", "flute"),
     create=_sheet_price_create,
@@ -627,8 +641,8 @@ SHEET_PRICES = MasterSpec(
         ),
         Field("paper_type", "지종(원지)", "code", code_type="paper_type", in_list=True),
         Field("gsm", "평량(원지)", "int", in_list=True),
-        Field("mix", "지종배합(원단)", "code", code_type="mix", in_list=True),
-        Field("flute", "골(원단)", "code", code_type="flute", in_list=True),
+        Field("mix", "지종(원단)", "code", code_type="mix", in_list=True),
+        Field("flute", "골유형(원단)", "code", code_type="flute", in_list=True),
         Field("sheet_length", "장(mm)", "int", in_list=True, help="비우면 규격 무관"),
         Field("sheet_width", "폭(mm)", "int", in_list=True),
         Field(
@@ -929,14 +943,10 @@ _ITEM_FIELDS: dict[str, list[Field]] = {
     "P": [
         Field("paper_type", "지종", "code", required=True, code_type="paper_type"),
         Field("gsm", "평량", "int", required=True),
-        Field("sheet_length", "장(mm)", "int", required=True, help="결 방향 (미결 1)"),
-        Field("sheet_width", "폭(mm)", "int", required=True),
     ],
     "S": [
-        Field("flute", "골종류", "code", required=True, code_type="flute"),
-        Field("mix", "지종배합", "code", required=True, code_type="mix"),
-        Field("sheet_length", "장(mm)", "int", required=True),
-        Field("sheet_width", "폭(mm)", "int", required=True),
+        Field("mix", "지종", "code", required=True, code_type="mix"),
+        Field("flute", "골유형", "code", required=True, code_type="flute"),
     ],
     "R": [
         Field("sub_category", "분류", "code", required=True, code_type="r_category"),
@@ -1006,14 +1016,29 @@ _F_PICKS = [
         "ref",
         ref=Ref(Item, where=lambda m: m.category == "P"),
     ),
+    Field("paper_length", "원지 규격 장(mm)", "int", help="결 방향. 788×1091 ≠ 1091×788"),
+    Field("paper_width", "원지 규격 폭(mm)", "int"),
     Field("board_item_id", "원단", "ref", ref=Ref(Item, where=lambda m: m.category == "S")),
+    Field("board_length", "원단 규격 장(mm)", "int", help="원지 규격과 달라도 돼요"),
+    Field("board_width", "원단 규격 폭(mm)", "int"),
     Field("sabari", "싸바리", "bool", help="탈지 후 싸바리 외주"),
     Field("bundle_qty", "결속단위(EA/속)", "int"),
     Field("pallet_bundles", "파레트 적재수(속)", "int"),
 ]
 F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ("기본", ("code", "customer_id", "procurement")),
-    ("품목", ("name", "paper_item_id", "board_item_id")),
+    (
+        "품목",
+        (
+            "name",
+            "paper_item_id",
+            "paper_length",
+            "paper_width",
+            "board_item_id",
+            "board_length",
+            "board_width",
+        ),
+    ),
     ("싸바리", ("sabari", "board_spec", "board_supply")),
     ("박스 규격", ("length", "width", "height")),
     ("칼사이즈", ("blank_length", "blank_width")),
@@ -1034,7 +1059,8 @@ F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
 ]
 # 묶음 제목 옆 설명 (완제품·구성품)
 F_GROUP_NOTES = {
-    "품목": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지)",
+    "품목": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지). "
+    "규격은 재단해 받는 시트 크기로, 견적·발주·재고에 써요",
     "싸바리": "원지만 고를 때 쓸 수 있어요. 보드 사양·조달은 싸바리일 때만 (보드 사양은 선택)",
     "박스 규격": "소수 2자리까지",
     "칼사이즈": "소수 2자리까지, 목형실 최종 확정",

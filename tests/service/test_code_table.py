@@ -21,7 +21,7 @@ def _toast(r: Any) -> str:
 
 def test_code_table_by_type(client: TestClient, db: Session) -> None:  # noqa: F811
     page = ok(client, "/masterdata/codes?type=flute")
-    assert "골종류 코드 추가" in page and 'hx-post="/masterdata/codes/flute/rows"' in page
+    assert "골유형 코드 추가" in page and 'hx-post="/masterdata/codes/flute/rows"' in page
     part = client.get("/masterdata/codes?type=a_category", headers=HX)
     assert part.status_code == 200 and "부속품 분류 코드 추가" in part.text
     assert "<html" not in part.text  # 표만 다시 그린다

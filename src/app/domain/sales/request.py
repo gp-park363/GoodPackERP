@@ -36,6 +36,8 @@ ITEM_FIELDS = (
     "req_sheet_item_id",
     "req_sheet_length",
     "req_sheet_width",
+    "req_liner_length",
+    "req_liner_width",
     "est_qty",
     "note",
 )
@@ -187,11 +189,6 @@ def _check_free(db: Session, item: Item, req: DesignRequest | None) -> None:
         )
 
 
-def _sheet_size(db: Session, sheet_id: int | None) -> tuple[int | None, int | None]:
-    sheet = db.get(Item, sheet_id) if sheet_id else None
-    return (sheet.sheet_length, sheet.sheet_width) if sheet else (None, None)
-
-
 def _new_request(
     db: Session, customer_id: int, quote_id: int | None, values: dict
 ) -> DesignRequest:
@@ -225,9 +222,8 @@ def _next_seq(req: DesignRequest) -> int:
 def _add_from_line(db: Session, req: DesignRequest, ln: QuoteLine) -> DesignRequestItem:
     _check_free(db, ln.item, req)
     lay = ln.layout
-    length, width = (
-        (lay.sheet_length, lay.sheet_width) if lay else _sheet_size(db, ln.sheet_item_id)
-    )
+    size = lay.size if lay else (ln.size or ln.item.size)
+    liner = lay.liner_size if lay else (ln.liner_size or ln.item.liner_size)
     ri = DesignRequestItem(
         request_id=req.id,
         seq=_next_seq(req),
@@ -236,8 +232,10 @@ def _add_from_line(db: Session, req: DesignRequest, ln: QuoteLine) -> DesignRequ
         req_layout="gang" if lay is not None and lay.layout_type != "single" else "single",
         req_up=ln.up,
         req_sheet_item_id=ln.sheet_item_id,
-        req_sheet_length=length,
-        req_sheet_width=width,
+        req_sheet_length=size.length,
+        req_sheet_width=size.width,
+        req_liner_length=liner.length,
+        req_liner_width=liner.width,
         est_qty=", ".join(f"{t.qty:,}" for t in ln.tiers) or None,
     )
     req.items.append(ri)
@@ -249,15 +247,16 @@ def _add_product(db: Session, req: DesignRequest, item: Item) -> DesignRequestIt
     _check_free(db, item, req)
     if any(ri.item_id == item.id for ri in req.items):
         raise BusinessError(f"{item.code}은(는) 이미 이 의뢰에 있어요.")
-    length, width = _sheet_size(db, item.base_sheet_item_id)
     ri = DesignRequestItem(
         request_id=req.id,
         seq=_next_seq(req),
         item_id=item.id,
         req_layout="single",
         req_sheet_item_id=item.base_sheet_item_id,
-        req_sheet_length=length,
-        req_sheet_width=width,
+        req_sheet_length=item.sheet_length,
+        req_sheet_width=item.sheet_width,
+        req_liner_length=item.liner_length,
+        req_liner_width=item.liner_width,
     )
     req.items.append(ri)
     db.flush()
@@ -617,12 +616,15 @@ def create_layout(
     sheet_id = first.item.base_sheet_item_id or first.req_sheet_item_id
     liner_id = first.item.base_liner_item_id if first.item.base_sheet_item_id else None
     sheet = db.get(Item, sheet_id) if sheet_id else None
-    dl, dw = md.default_sheet_size(db, sheet_id, liner_id)
-    length = first.req_sheet_length or dl
-    width = first.req_sheet_width or dw
+    default, liner_default = md.default_sheet_size(ri.item for ri in picked)
+    length = first.req_sheet_length or default.length
+    width = first.req_sheet_width or default.width
+    liner_length = first.req_liner_length or liner_default.length
+    liner_width = first.req_liner_width or liner_default.width
     if not (length and width):
         raise BusinessError(
-            "시트 규격을 알 수 없어요.", "의뢰 제품에 희망 시트 자재나 시트 장·폭을 넣어 주세요."
+            "시트 규격을 알 수 없어요.",
+            "의뢰 제품에 시트 장·폭을 넣거나 품목에 원지·원단 규격을 넣어 주세요.",
         )
     child_ids = {c.child_item_id for ri in picked for c in md.components(db, ri.item_id)}
     products = [ri for ri in picked if ri.item_id not in child_ids]  # 구성품은 제품 수에서 뺀다
@@ -638,6 +640,8 @@ def create_layout(
             "liner_item_id": liner_id,
             "sheet_length": length,
             "sheet_width": width,
+            "liner_length": liner_length,
+            "liner_width": liner_width,
         },
     )
     lay.request_id = req.id

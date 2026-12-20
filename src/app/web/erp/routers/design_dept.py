@@ -233,6 +233,12 @@ def blank_confirm(
         raw = str(data.get(f) or "").strip()
         if raw:
             values[f] = md.mm(raw, md_rules.FIELD_LABELS.get(f, f))
+    for f in md.SHEET_SIZE_FIELDS:  # 원지·원단 규격 (12/20)
+        raw = str(data.get(f) or "").replace(",", "").strip()
+        if raw:
+            if not raw.isdigit():
+                raise BusinessError(f"{md_rules.FIELD_LABELS[f]}은(는) mm 정수로 넣어 주세요.")
+            values[f] = int(raw)
     md.confirm_blank(db, _product(db, item_id), values, data.get("reason"))
     return flash_redirect(f"/design/blanks/{item_id}", "blank_confirmed")
 

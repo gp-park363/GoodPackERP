@@ -31,7 +31,7 @@ def test_layout_shows_utilization(logged_in: Page) -> None:
     page = logged_in
     page.get_by_role("link", name="합판 구성", exact=True).click()
     page.get_by_role("link", name="L00105001201").click()
-    expect(page.locator(".stat").nth(2)).to_contain_text("90.9")
+    expect(page.locator(".stat").nth(2)).to_contain_text("93.1")
     expect(page.locator("#layout-body table")).to_contain_text("100.0%")  # 조 수 배부, 속지 0
 
 

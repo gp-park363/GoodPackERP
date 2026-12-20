@@ -1,7 +1,7 @@
 """합판 구성: 품목 먼저 고르기 (12/14).
 
 같은 고객·같은 원지·원단끼리만, 유형은 단독·혼재, 구성품은 기본으로 따라 들어오고,
-시트 장·폭은 원지·원단 중 큰 규격이 기본. 만든 뒤에도 고칠 수 있다.
+시트·합지 원단의 장·폭은 제품 규격이 기본. 만든 뒤에도 고칠 수 있다.
 """
 
 import pytest
@@ -39,9 +39,25 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
     paper = demo.get(Item, box.base_sheet_item_id)
     board = demo.get(Item, box.base_liner_item_id)
     assert paper is not None and board is not None
-    board.sheet_length, board.sheet_width = 900, 1200  # 원단이 더 크다
+    box.sheet_length, box.sheet_width = 900, 1200  # 속지는 788×1091: 규격이 달라 따로 합판
+    off = md.create_layout_from_items(demo, cid, [(box.id, 1)], "single")
+    assert [ln.item_id for ln in off.lines] == [box.id] and off.size == (900, 1200)
+    insert.sheet_length, insert.sheet_width = 900, 1200
+    # 원지 규격이 같아도 원단 규격이 다르면 따로 합판, 원단 규격은 원지와 달라도 된다 (12/20)
+    box.liner_length, box.liner_width = 950, 1250
+    off = md.create_layout_from_items(demo, cid, [(box.id, 1)], "single")
+    assert [ln.item_id for ln in off.lines] == [box.id]
+    assert off.size == (900, 1200) and off.liner_size == (950, 1250)
+    with pytest.raises(BusinessError, match="원단 규격"):
+        md.add_layout_line(demo, off, insert.id, 2)
+    insert.liner_length, insert.liner_width = 950, 1250
+    with pytest.raises(BusinessError, match="합지 원단의 장·폭"):
+        md.update_layout(demo, off, {"liner_length": None, "liner_width": None})
+    md.update_layout(demo, off, {"liner_length": 400, "liner_width": 500})
+    assert any("합지 원단 면적보다" in w for w in md.layout_warnings(demo, off))
+    assert md.layout_changes(off) == ["합지 원단 950×1250 → 400×500 mm"]
 
-    # 단독 + 구성품 기본: 박스 2조 → 속지(2장) 4조가 따라 들어온다, 시트는 큰 규격
+    # 단독 + 구성품 기본: 박스 2조 → 속지(2장) 4조가 따라 들어온다, 시트는 제품 재단 규격
     lay = md.create_layout_from_items(demo, cid, [(box.id, 2)], "single")
     assert lay.layout_type == "single" and lay.name == f"{box.name}-구성"
     assert {ln.item_id: ln.up for ln in lay.lines} == {box.id: 2, insert.id: 4}
@@ -63,7 +79,17 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
     assert any("속지" in w or INSERT in w for w in md.layout_warnings(demo, lay2))
 
     # 같은 유형·원지·원단·공정 제품끼리 혼재
-    twin = _product(demo, box, "같은 판 박스", paper_item_id=paper.id, board_item_id=board.id)
+    twin = _product(
+        demo,
+        box,
+        "같은 판 박스",
+        paper_item_id=paper.id,
+        board_item_id=board.id,
+        sheet_length=900,
+        sheet_width=1200,
+        liner_length=950,
+        liner_width=1250,
+    )
     with pytest.raises(BusinessError, match="공정이 달라"):  # 코팅·후가공·조립이 다르다
         md.create_layout_from_items(
             demo, cid, [(box.id, 1), (twin.id, 1)], "mixed", include_components=False

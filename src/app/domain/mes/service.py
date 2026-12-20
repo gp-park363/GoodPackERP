@@ -32,6 +32,7 @@ from app.domain.masterdata.models import (
     ProductComponent,
     RoutingLine,
 )
+from app.domain.masterdata.sheet_size import NO_SIZE, SHEET_CATEGORIES, SheetSize
 from app.domain.material import service as material
 from app.domain.material.models import Delivery, StockLot
 from app.domain.mes import rules
@@ -174,11 +175,15 @@ def consume(
     qty: Decimal,
     customer_id: int | None = None,
     first: Sequence[StockLot] = (),
+    size: SheetSize = NO_SIZE,
 ) -> Decimal:
     """재고 Lot에서 먼저 들어온 순으로 차감하고 사용 Lot을 남긴다. 모자란 수량을 돌려준다.
     투입 Lot을 스캔했으면(first) 그 Lot부터 쓴다 (15.2 투입 Lot 스캔).
     고객 전용 재고(선발주 원지)는 그 고객 Job만 쓰고, 그 고객 재고를 먼저 쓴다 (v1.4 3.10).
-    외주처 보관 재고(직납 원지·원단)는 그 외주처 실적만 쓰고, 그 외주처 것을 먼저 쓴다 (14.5)."""
+    외주처 보관 재고(직납 원지·원단)는 그 외주처 실적만 쓰고, 그 외주처 것을 먼저 쓴다 (14.5).
+    원지·원단은 규격(장·폭)이 같은 Lot만 쓴다 (size = 합판 구성에서 그 자재의 규격, 12/20)."""
+    if item.category not in SHEET_CATEGORIES:
+        size = NO_SIZE
     left = Decimal(qty)
     mine = StockLot.customer_id.is_(None)
     if customer_id is not None:
@@ -189,7 +194,14 @@ def consume(
         here = here | (StockLot.holder_partner_id == at)
     rest = db.scalars(
         select(StockLot)
-        .where(StockLot.item_id == item.id, StockLot.qty > 0, mine, here)
+        .where(
+            StockLot.item_id == item.id,
+            StockLot.sheet_length.is_not_distinct_from(size.length),
+            StockLot.sheet_width.is_not_distinct_from(size.width),
+            StockLot.qty > 0,
+            mine,
+            here,
+        )
         .order_by(
             StockLot.holder_partner_id.is_(None),
             StockLot.customer_id.is_(None),
@@ -197,7 +209,7 @@ def consume(
             StockLot.id,
         )
     ).all()
-    picked = [lot for lot in first if lot.item_id == item.id]
+    picked = [lot for lot in first if lot.item_id == item.id and lot.size == size]
     for lot in picked + [lot for lot in rest if lot not in picked]:
         if left <= 0:
             break
@@ -245,13 +257,20 @@ def scanned_lots(db: Session, lot_nos: Iterable[str], partner_id: int | None) ->
 def check_scanned(
     db: Session, wo: WorkOrder, scanned: Sequence[StockLot], needs: Mapping[int, Decimal]
 ) -> None:
-    """스캔한 Lot은 이 공정 투입 자재여야 하고, 고객 전용 재고면 그 고객 Job이어야 한다."""
+    """스캔한 Lot은 이 공정 투입 자재·규격이어야 하고, 고객 전용 재고면 그 고객 Job이어야 한다."""
     wanted = {i for i, q in needs.items() if q > 0}
-    customer = job_of(db, wo).order.customer_id
+    job = job_of(db, wo)
+    customer = job.order.customer_id
     for lot in scanned:
         if lot.item_id not in wanted:
             raise BusinessError(
                 f"Lot {lot.lot_no}({lot.item.name})은(는) 이 공정 투입 자재가 아니에요."
+            )
+        size = job.layout.size_of(lot.item_id)
+        if lot.item.category in SHEET_CATEGORIES and lot.size != size:
+            raise BusinessError(
+                f"Lot {lot.lot_no}은(는) 규격이 달라요: {lot.size_text or '규격 없음'} "
+                f"(이 Job은 {size.text})."
             )
         if lot.customer_id not in (None, customer):
             raise BusinessError(f"Lot {lot.lot_no}은(는) 다른 고객 전용 재고예요.")
@@ -268,6 +287,8 @@ def _consume_all(
     (합지 = 원지·원단 두 자재 맞춤)."""
     wanted = {i for i, q in needs.items() if q > 0}
     customer = _customer_of(db, result)
+    used_by = db.get(WorkOrder, result.work_order_id)
+    lay = job_of(db, used_by).layout if used_by else None
     if scanned:
         got = {lot.item_id for lot in scanned}
         for item_id in sorted(wanted - got):
@@ -278,9 +299,13 @@ def _consume_all(
             continue
         item = db.get(Item, item_id)
         assert item is not None
-        short = consume(db, result, item, qty, customer, scanned)
+        size = lay.size_of(item_id) if lay else NO_SIZE
+        short = consume(db, result, item, qty, customer, scanned, size)
         if short > 0:
-            warnings.append(f"{item.name} 재고 부족 {short:,.0f}{item.base_unit} (차감 못 함)")
+            spec = f" {size.text}" if item.category in SHEET_CATEGORIES else ""
+            warnings.append(
+                f"{item.name}{spec} 재고 부족 {short:,.0f}{item.base_unit} (차감 못 함)"
+            )
 
 
 def startable_qty(db: Session, wo: WorkOrder) -> Decimal | None:

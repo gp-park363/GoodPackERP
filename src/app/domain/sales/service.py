@@ -42,6 +42,7 @@ from app.domain.masterdata.models import (
     ProductComponent,
     RoutingLine,
 )
+from app.domain.masterdata.sheet_size import NO_SIZE, SheetSize
 from app.domain.sales import permissions as perm
 from app.domain.sales import rules
 from app.domain.sales.models import (
@@ -101,21 +102,11 @@ def needs_design(item: Item) -> bool:
 # ================================================================ 산출 입력 (13.2)
 
 
-def sheet_unit_price(db: Session, sheet: Item | None) -> Decimal:
-    """시트 1매 단가 기본값: 품목 단가(자재 단가)가 있으면 가장 최근 것, 없으면 원지·원단
-    표준 단가(공급사별 지종·평량/골·규격) 중 가장 싼 것. 매 그대로, 연 ÷ 500, ㎡·kg은 시트 면적.
+def sheet_unit_price(db: Session, sheet: Item | None, size: SheetSize) -> Decimal:
+    """이 규격 시트 1매 단가 기본값: 원지·원단 표준 단가(공급사별 지종·평량/골·규격) 중 가장 싼 것.
+    매 그대로, 연 ÷ 500, ㎡·kg은 시트 면적.
     단가가 없으면 0. 견적에서는 공급사별 후보(sheet_price_options)에서 바꿔 고를 수 있다."""
-    if sheet is None:
-        return Decimal(0)
-    price = db.scalars(
-        select(MaterialPrice)
-        .where(MaterialPrice.item_id == sheet.id, MaterialPrice.is_active.is_(True))
-        .order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
-    ).first()
-    if price is not None:
-        v = md.per_sheet_price(price.price_unit, price.unit_price, sheet)
-        return v if v is not None else price.unit_price
-    opts = md.sheet_price_options(db, sheet)
+    opts = md.sheet_price_options(db, sheet, size)
     return opts[0].per_sheet if opts else Decimal(0)
 
 
@@ -242,18 +233,20 @@ def item_unit_cost(db: Session, item: Item, qty: int = REF_QTY) -> Decimal | Non
     sheet_id = (lay.sheet_item_id if lay else None) or item.base_sheet_item_id
     sheet = db.get(Item, sheet_id) if sheet_id else None
     liner = db.get(Item, lay.liner_item_id) if lay and lay.liner_item_id else None
+    size = lay.size if lay else item.size
+    liner_size = lay.liner_size if lay else item.liner_size
     rc = routing_cost(db, item.id)
     try:
         r = quote_calc.estimate(
             quote_calc.QuoteInput(
                 colors=colors_of(item),
-                sheet_area=sheet_area_m2(sheet),
+                sheet_area=sheet_area_m2(size),
                 qty=qty,
                 up=up,
                 yield_=rc.yield_,
                 spare_sheets=0,
-                sheet_price=sheet_unit_price(db, sheet),
-                liner_price=sheet_unit_price(db, liner) if liner else Decimal(0),
+                sheet_price=sheet_unit_price(db, sheet, size),
+                liner_price=sheet_unit_price(db, liner, liner_size) if liner else Decimal(0),
                 allocation_ratio=Decimal(1),
                 plates=plate_count(item),
                 plate_price=plate_unit_price(db),
@@ -282,10 +275,8 @@ def colors_of(item: Item) -> int:
     )
 
 
-def sheet_area_m2(sheet: Item | None) -> Decimal:
-    if sheet is None or not (sheet.sheet_length and sheet.sheet_width):
-        return Decimal(0)
-    return Decimal(sheet.sheet_length * sheet.sheet_width) / 1_000_000
+def sheet_area_m2(size: SheetSize) -> Decimal:
+    return size.area_m2 or Decimal(0)
 
 
 def _components(db: Session, item_id: int) -> list[ProductComponent]:
@@ -442,14 +433,23 @@ def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> di
     sheet = db.get(Item, sheet_id) if sheet_id else None
     liner_id = (lay.liner_item_id if lay else None) or item.base_liner_item_id
     liner = db.get(Item, liner_id) if liner_id else None
+    # 합판 구성의 규격, 없으면 제품 규격. 원지와 합지 원단은 규격이 다를 수 있다 (12/20)
+    size = lay.size if lay else item.size
+    liner_size = (lay.liner_size if lay else None) or item.liner_size
+    if liner is None:
+        liner_size = NO_SIZE
     return {
+        "sheet_length": size.length if size else None,
+        "sheet_width": size.width if size else None,
+        "liner_length": liner_size.length,
+        "liner_width": liner_size.width,
         "layout_id": lay.id if lay else None,
         "up": ll.up if ll else 1,
         "allocation_ratio": quote_ratio(db, lay, item.id),
         "sheet_item_id": sheet.id if sheet else None,
-        "sheet_price": sheet_unit_price(db, sheet),
+        "sheet_price": sheet_unit_price(db, sheet, size),
         "liner_item_id": liner.id if liner else None,
-        "liner_price": sheet_unit_price(db, liner),
+        "liner_price": sheet_unit_price(db, liner, liner_size),
         "plates": plate_count(item),  # 디자인부 확정 도수 (없으면 요청값)
         "plate_price": plate_unit_price(db, plate_type),
         "component_unit_cost": component_unit_cost(db, item),
@@ -481,6 +481,12 @@ def stale_reasons(line: QuoteLine) -> list[str]:
             f"합판 구성 {BASIS_LABEL[line.layout_basis]} → "
             f"{BASIS_LABEL.get(now['layout_basis'] or '', '없음')}"
         )
+    size = line.layout.size if line.layout else line.item.size
+    if line.size != size:
+        out.append(f"시트 {line.size_text or '규격 없음'} → {size.text or '규격 없음'}")
+    liner = (line.layout.liner_size if line.layout else None) or line.item.liner_size
+    if line.liner_item_id and line.liner_size != liner:
+        out.append(f"원단 {line.liner_size.text or '규격 없음'} → {liner.text or '규격 없음'}")
     if line.plates != plate_count(line.item):
         out.append(f"판 수 {line.plates} → {plate_count(line.item)} (도수)")
     return out
@@ -589,6 +595,8 @@ def link_quote_layouts(db: Session, q: Quote) -> None:
                     "single",
                     sheet_length=ri.req_sheet_length,
                     sheet_width=ri.req_sheet_width,
+                    liner_length=ri.req_liner_length,
+                    liner_width=ri.req_liner_width,
                     quote=(q.id, q.code),
                 )
             except BusinessError:
@@ -795,10 +803,9 @@ def set_tiers(db: Session, q: Quote, line: QuoteLine, text: str) -> None:
 
 def quote_input(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc.QuoteInput:
     rc = routing_cost(db, line.item_id)
-    sheet = db.get(Item, line.sheet_item_id) if line.sheet_item_id else None
     return quote_calc.QuoteInput(
         colors=colors_of(line.item),
-        sheet_area=sheet_area_m2(sheet),
+        sheet_area=sheet_area_m2(line.size),
         qty=qty,
         up=line.up,
         yield_=rc.yield_,
@@ -821,7 +828,8 @@ def apply_sheet_option(
     """견적 줄의 시트(sheet)·합지 원단(liner) 단가를 공급사 후보 중 하나로 바꾸고 다시 계산."""
     _quote_editable(q)
     item = line.sheet_item if which == "sheet" else line.liner_item if which == "liner" else None
-    opt = next((o for o in md.sheet_price_options(db, item) if o.partner.id == partner_id), None)
+    options = md.sheet_price_options(db, item, line.size_of(which))
+    opt = next((o for o in options if o.partner.id == partner_id), None)
     if item is None or opt is None:
         raise BusinessError("고른 공급사 단가를 찾지 못했어요. 화면을 새로 고쳐 주세요.")
     setattr(line, f"{which}_price", opt.per_sheet.quantize(Decimal("0.0001")))
@@ -832,8 +840,8 @@ def apply_sheet_option(
         "sheet_price",
         "quote",
         q.id,
-        summary=f"{q.code} {line.item.code} {item.code} 단가 {opt.partner.name} "
-        f"{opt.per_sheet:,.1f}원/매",
+        summary=f"{q.code} {line.item.code} {item.code} {line.size_of(which).text} 단가 "
+        f"{opt.partner.name} {opt.per_sheet:,.1f}원/매",
     )
     return opt
 
@@ -894,18 +902,18 @@ def quote_warnings(db: Session, q: Quote) -> list[str]:
             out.append(
                 f"{ln.item.code}: 공정단가표에 없는 공정 {', '.join(rc.missing_rates)} (0원)"
             )
-        for which, item_id, price in (
-            ("시트", ln.sheet_item_id, ln.sheet_price),
-            ("합지 원단", ln.liner_item_id, ln.liner_price),
+        for which, item_id, price, size in (
+            ("시트", ln.sheet_item_id, ln.sheet_price, ln.size),
+            ("합지 원단", ln.liner_item_id, ln.liner_price, ln.liner_size),
         ):
             if price != 0 or (which == "합지 원단" and not item_id):
                 continue
             sheet = db.get(Item, item_id) if item_id else None
-            now = sheet_unit_price(db, sheet)
+            now = sheet_unit_price(db, sheet, size)
             why = (
                 f"지금 단가는 {now:,.1f}원/매예요. '다시 산출'을 눌러 주세요."
                 if now > 0
-                else md.sheet_price_missing(db, sheet)
+                else md.sheet_price_missing(db, sheet, size)
             )
             out.append(f"{ln.item.code}: {which} 단가가 0원이에요. {why}")
         if not rc.processes and not rc.missing_rates:

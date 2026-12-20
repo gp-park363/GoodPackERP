@@ -27,6 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Item, Location, Partner
+from app.domain.masterdata.sheet_size import SIZE_PAIR, SheetSizeMixin
 
 PO_STATUSES = ("draft", "sent", "closed", "cancelled")
 LINE_STATUSES = (
@@ -68,11 +69,12 @@ class PurchaseOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     )
 
 
-class PurchaseOrderLine(IdMixin, AuditMixin, Base):
+class PurchaseOrderLine(IdMixin, AuditMixin, SheetSizeMixin, Base):
     __tablename__ = "purchase_order_line"
     __table_args__ = (
         UniqueConstraint("po_id", "seq"),
         CheckConstraint(f"status IN {LINE_STATUSES}", name="status"),
+        CheckConstraint(SIZE_PAIR, name="sheet_size"),
     )
 
     po_id: Mapped[int] = mapped_column(ForeignKey("purchase_order.id"), index=True)
@@ -153,10 +155,12 @@ class PoReply(IdMixin, Base):
     reason: Mapped[str | None] = mapped_column(Text)
 
 
-class StockLot(IdMixin, AuditMixin, Base):
-    """자재·완제품 Lot 재고 (입고·Split·포장 때 생성, 14.5). 차감은 MES 실적·출하 확정."""
+class StockLot(IdMixin, AuditMixin, SheetSizeMixin, Base):
+    """자재·완제품 Lot 재고 (입고·Split·포장 때 생성, 14.5). 차감은 MES 실적·출하 확정.
+    원지·원단은 품목 + 장 + 폭이 같아야 같은 재고다 (12/20)."""
 
     __tablename__ = "stock_lot"
+    __table_args__ = (CheckConstraint(SIZE_PAIR, name="sheet_size"),)
 
     lot_no: Mapped[str] = mapped_column(Text, unique=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
@@ -165,6 +169,7 @@ class StockLot(IdMixin, AuditMixin, Base):
     received_on: Mapped[date | None] = mapped_column(Date)
     delivery_id: Mapped[int | None] = mapped_column(ForeignKey("po_delivery.id"))
     supplier_lot: Mapped[str | None] = mapped_column(Text)
+    maker: Mapped[str | None] = mapped_column(Text)  # 제조사 (기록만, 재고는 나누지 않는다, 12/20)
     # 고객 전용 재고 (v1.4 3.10): 선발주로 들어온 원지·원단. 그 고객 수주가 먼저 쓴다
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customer.id"), index=True)
     # 기준 단위당 단가: 입고 = 발주 단가, 완제품·구성품 = 원가 확정 때 (M6). 비면 계산값
@@ -196,7 +201,7 @@ class StockMove(IdMixin, AuditMixin, Base):
     to_location: Mapped[Location] = relationship(lazy="joined", foreign_keys=[to_location_id])
 
 
-class Requirement(IdMixin, AuditMixin, Base):
+class Requirement(IdMixin, AuditMixin, SheetSizeMixin, Base):
     """MRP 소요량 (14.1): Job별 자재 구분마다 총소요 → 가용 재고 차감 → 순소요 → 발주."""
 
     __tablename__ = "mrp_requirement"
@@ -208,6 +213,7 @@ class Requirement(IdMixin, AuditMixin, Base):
         CheckConstraint(
             "leftover_option IS NULL OR leftover_option IN ('stock','loss')", name="leftover_option"
         ),
+        CheckConstraint(SIZE_PAIR, name="sheet_size"),
     )
 
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)

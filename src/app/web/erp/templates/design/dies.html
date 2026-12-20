@@ -10,7 +10,7 @@
     <tbody>{% for lay in board.to_order %}{% set req = board.requests.get(lay.request_id) %}<tr>
       <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}</td>
       <td>{% if req %}<a class="text-code" href="/sales/requests/{{ req.id }}">{{ req.code }}</a> {{ req.title or "" }}{% endif %}</td>
-      <td class="nowrap">{% if lay.sheet_length %}{{ lay.sheet_length }}×{{ lay.sheet_width }}{% endif %}</td>
+      <td class="nowrap">{{ lay.sizes_text }}</td>
       {% if can_order %}<td>
         <form class="row gap-8" method="post" action="/design/dies/layouts/{{ lay.id }}" hx-confirm="목형을 발주하면 합판 구성이 잠겨요. 발주할까요?"
           x-data='{ p: "", prices: {{ prices.get("lay-%d" % lay.id, {}) | tojson }}, cost: "", typed: false }' x-init="cost = String(prices[''] || '')">
@@ -37,7 +37,7 @@
     <tbody>{% for t in job_dies %}{% set job = jobs.get(t.id) %}<tr>
       <td class="text-code">{{ t.code }}</td>
       <td>{% if job %}<a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a><br><a class="text-sub" href="/masterdata/layouts/{{ job.layout.id }}">{{ job.layout.code }} {{ job.layout.name }}</a>{% endif %}</td>
-      <td class="nowrap">{% if job and job.layout.sheet_length %}{{ job.layout.sheet_length }}×{{ job.layout.sheet_width }}{% endif %}</td>
+      <td class="nowrap">{% if job %}{{ job.layout.sizes_text }}{% endif %}</td>
       {% if can_order %}<td>
         <form class="row gap-8" method="post" action="/design/dies/tasks/{{ t.id }}/order" hx-confirm="목형을 발주할까요? 합판 구성이 잠겨요."
           x-data='{ p: "", prices: {{ prices.get("task-%d" % t.id, {}) | tojson }}, cost: "", typed: false }' x-init="cost = String(prices[''] || '')">

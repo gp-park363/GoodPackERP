@@ -24,7 +24,6 @@ from app.domain.masterdata.models import (
     Equipment,
     Item,
     Layout,
-    MaterialPrice,
     Partner,
     ProcessDetail,
 )
@@ -57,6 +56,10 @@ class World:
 
     def partner(self, code: str) -> Partner:
         return self.partners[code]
+
+
+SHEET = (788, 1091)  # 시나리오 시트 규격 (장, 폭)
+LINER = SHEET  # 합지 원단 규격
 
 
 def world(db: Session) -> World:
@@ -93,20 +96,13 @@ def _detail(db: Session, process: str, code: str) -> int:
 
 def sheet(w: World, category: str, name: str, price: int, **values: Any) -> Item:
     """시트 자재(원지 P / 원단 S) + 공급사 V0004 단가."""
-    base = {"name": name, "sheet_length": 788, "sheet_width": 1091}
+    base: dict[str, Any] = {"name": name}
     if category == "P":
         base |= {"paper_type": "MNL", "gsm": 350}
     else:
         base |= {"flute": "BF", "mix": "K01"}
     it = md.create_item(w.db, category, base | values, allow_duplicate=True)
-    w.db.add(
-        MaterialPrice(
-            item_id=it.id,
-            partner_id=w.partner("V0004").id,
-            price_unit="SHT",
-            unit_price=D(price),
-        )
-    )
+    w.db.add(md.sheet_price_for(it, w.partner("V0004").id, SHEET, D(price)))
     w.db.flush()
     return it
 
@@ -132,12 +128,15 @@ def product(
         "blank_length": blank[0],
         "blank_width": blank[1],
         "base_sheet_item_id": sheet_item.id,
+        "sheet_length": SHEET[0],
+        "sheet_width": SHEET[1],
     }
     values["print_method"] = print_method
     if print_method != "none":
         values["front_colors"] = colors
     if liner is not None:
         values["base_liner_item_id"] = liner.id
+        values["liner_length"], values["liner_width"] = LINER
     values["production_type"] = (
         "paper_board" if liner is not None else "board" if sheet_item.category == "S" else "paper"
     )
@@ -205,8 +204,10 @@ def layout(
             "layout_type": layout_type or ("single" if len(items) == 1 else "mixed"),
             "sheet_item_id": sheet_item.id,
             "liner_item_id": liner.id if liner else None,
-            "sheet_length": 800,
-            "sheet_width": 1100,
+            "sheet_length": SHEET[0],
+            "sheet_width": SHEET[1],
+            "liner_length": LINER[0] if liner else None,
+            "liner_width": LINER[1] if liner else None,
         },
     )
     for it, up in items:

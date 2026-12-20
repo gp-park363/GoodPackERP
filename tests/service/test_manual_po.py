@@ -351,11 +351,7 @@ def test_mrp_splits_sheet_and_sub_orders(client: TestClient, db: Session) -> Non
     order = db.scalar(select(SalesOrder))
     assert order is not None
     plate, sup = _item(db, "RPL0001"), _supplier(db)  # V0004 = 원지 공급사
-    paper = db.scalar(
-        select(Item)
-        .join(MaterialPrice, MaterialPrice.item_id == Item.id)
-        .where(MaterialPrice.partner_id == sup.id, Item.category == "P")
-    )
+    paper = _item(db, "PMNL350")
     assert paper is not None
     db.add(
         MaterialPrice(item_id=plate.id, partner_id=sup.id, price_unit="PLATE", unit_price=D(9000))
@@ -366,6 +362,8 @@ def test_mrp_splits_sheet_and_sub_orders(client: TestClient, db: Session) -> Non
         r = Requirement(
             order_id=order.id,
             item_id=it.id,
+            sheet_length=788 if kind == "sheet" else None,
+            sheet_width=1091 if kind == "sheet" else None,
             kind=kind,
             gross_qty=D(10),
             allocated_qty=D(0),

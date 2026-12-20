@@ -13,23 +13,26 @@ from app.core import clock, setting
 from app.core.auth.models import AppUser
 from app.core.db import get_db
 from app.core.errors import BusinessError
+from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import Item, MaterialPrice
+from app.domain.masterdata.models import Item
+from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.material import preorder
 from app.domain.material import service as mat
-from app.domain.material.models import PurchaseOrder, Requirement, StockLot
+from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
 from app.domain.production.models import Job
 from app.domain.sales import release
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
-from app.domain.sales.models import Design, SalesOrder
+from app.domain.sales.models import Design, Quote, SalesOrder
 from app.web.erp.main import app as erp_app
 from tests.service.test_auth import csrf_of, login
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
 pytestmark = pytest.mark.db
 
-PAPER, BOARD = "PMNL35007881091", "SEFK0107881091"
+PAPER, BOARD = "PMNL350", "SK01EF"
+SIZE = SheetSize(788, 1091)
 
 
 @pytest.fixture
@@ -105,10 +108,13 @@ def test_receive_becomes_customer_stock(demo: Session) -> None:
     req = preorder.create(demo, o, paper.id, D(1100))
     lot = _receive(demo, req)
     assert lot.customer_id == o.customer_id
-    assert mat.customer_stock(demo, o.customer_id) == [(paper, D(1100))]
+    assert mat.customer_stock(demo, o.customer_id) == [(paper, SIZE, D(1100))]
     # 다른 고객은 이 재고를 쓸 수 없다
-    assert mat.available(demo, paper.id, o.customer_id) == 1100
-    assert mat.available(demo, paper.id, o.customer_id + 999) == 0
+    assert mat.available(demo, paper.id, o.customer_id, SIZE) == 1100
+    assert mat.available(demo, paper.id, o.customer_id + 999, SIZE) == 0
+    # 규격이 다르면 다른 재고: 장·폭이 뒤바뀌어도, 더 작아도 쓰지 않는다 (12/20)
+    assert mat.available(demo, paper.id, o.customer_id, SheetSize(1091, 788)) == 0
+    assert mat.available(demo, paper.id, o.customer_id, SheetSize(545, 788)) == 0
 
 
 def test_match_more_than_needed_leaves_customer_stock(demo: Session) -> None:
@@ -140,29 +146,24 @@ def test_mismatch_draft_is_dropped(demo: Session) -> None:
     o = _order(demo)
     paper = _item(demo, PAPER)
     other = Item(
-        code="PART30007881091",
-        name="아트 300g 788×1091",
+        code="PART300",
+        name="아트 300g",
         category="P",
+        paper_type="ART",
+        gsm=300,
         base_unit=paper.base_unit,
-        sheet_length=paper.sheet_length,
-        sheet_width=paper.sheet_width,
     )
     demo.add(other)
     demo.flush()
-    price = demo.scalar(select(MaterialPrice).where(MaterialPrice.item_id == paper.id))
-    assert price is not None
-    demo.add(
-        MaterialPrice(
-            item_id=other.id,
-            partner_id=price.partner_id,
-            price_unit=price.price_unit,
-            unit_price=price.unit_price,
-        )
-    )
+    opt = md.sheet_price_options(demo, paper, SIZE)[0]
+    demo.add(md.sheet_price_for(other, opt.partner.id, SIZE, opt.per_sheet))
     demo.flush()
-    preorder.create(demo, o, other.id, D(1000))
+    with pytest.raises(BusinessError, match="규격"):  # 제안에 없는 자재는 규격을 넣어야 한다
+        preorder.create(demo, o, other.id, D(1000))
+    preorder.create(demo, o, other.id, D(1000), size=SIZE)
+    preorder.create(demo, o, paper.id, D(1000), size=SheetSize(800, 1100))  # 규격이 다름
     job = _confirm(demo, o)
-    assert preorder.preorders(demo, o.id) == []  # 자재가 달라 발주 초안째 지웠다
+    assert preorder.preorders(demo, o.id) == []  # 자재·규격이 달라 발주 초안째 지웠다
     assert len(_sheet_reqs(demo, job, PAPER)) == 1  # MRP가 맞는 원지로
 
 
@@ -262,15 +263,13 @@ def test_preorder_price_from_quote(demo: Session) -> None:
 
     o = _order(demo)
     paper = _item(demo, PAPER)
-    for p in demo.scalars(select(MaterialPrice).where(MaterialPrice.item_id == paper.id)):
-        p.is_active = False
     from sqlalchemy import delete
 
     demo.execute(delete(SheetPrice))  # 표준 단가도 없다 (테스트 트랜잭션 안)
-    assert mat.supplier_price(demo, paper) is None
+    assert mat.supplier_price(demo, paper, size=SIZE) is None
     # 견적이 없으면 기준 단가가 없다 → 공급사·단가를 넣어야 한다
     quote_id, o.quote_id = o.quote_id, None
-    assert preorder.price_bases(demo, o, paper) == []
+    assert preorder.price_bases(demo, o, paper, SIZE) == []
     with pytest.raises(BusinessError, match="공급사를 골라"):
         preorder.create(demo, o, paper.id, D(100))
     # 견적 산출 단가가 기준
@@ -282,7 +281,8 @@ def test_preorder_price_from_quote(demo: Session) -> None:
     ql.sheet_price = D("123.4567")
     o.quote_id = quote_id
     demo.flush()
-    (b,) = preorder.price_bases(demo, o, paper)
+    (b,) = preorder.price_bases(demo, o, paper, SIZE)
+    assert preorder.price_bases(demo, o, paper, SheetSize(545, 788)) == []  # 다른 규격 매당 단가
     assert (b.source, b.price, b.partner) == ("견적 산출", D("123.4567"), None)
     supplier = demo.scalar(select(Partner).where(Partner.kind.in_(("supply", "both"))))
     assert supplier is not None
@@ -298,3 +298,89 @@ def test_preorder_price_from_quote(demo: Session) -> None:
     req2 = preorder.create(demo, o, paper.id, D(50), partner_id=supplier.id, unit_price=D(130))
     line2 = preorder.po_line_of(demo, req2)
     assert line2 is not None and line2.unit_price == 130 and "영업 확정" in (line2.note or "")
+
+
+def test_stock_price_and_po_follow_size(demo: Session) -> None:
+    """원지 코드는 같아도 규격마다 다른 재고 (12/20): 충당·발주·입고·재고 조회가 규격을 나눈다."""
+    from app.domain.shipping import service as shipping
+
+    o = _order(demo)
+    paper = _item(demo, PAPER)
+    small = SheetSize(545, 788)
+    lot = StockLot(
+        lot_no="T-SMALL", item_id=paper.id, qty=D(5000), sheet_length=545, sheet_width=788
+    )
+    demo.add(lot)
+    demo.flush()
+    job = _confirm(demo, o)
+    (req,) = _sheet_reqs(demo, job, PAPER)
+    assert req.size == SIZE == job.layout.size
+    assert req.allocated_qty == 0 and req.net_qty == job.input_sheets
+    line = demo.get(PurchaseOrderLine, req.po_line_id)
+    assert line is not None and line.size == SIZE and line.unit_price == 180
+    po = demo.get(PurchaseOrder, line.po_id)
+    assert po is not None
+    mat.send_po(demo, po)
+    mat.accept(demo, po, line, [(line.qty, clock.today())], mat.Actor(user_id=None))
+    got = mat.receive(demo, line.deliveries[0], line.qty, None, maker=" 한솔 ")
+    assert got.size == SIZE and got.maker == "한솔"
+    assert mat.on_hand(demo, paper.id, small) == 5000
+    assert mat.on_hand(demo, paper.id, SIZE) == line.qty
+    rows = {r.lots[0].size: r.qty for r in shipping.stock(demo, "P") if r.item is paper}
+    assert rows == {SIZE: line.qty, small: D(5000)}
+
+
+def test_sheet_receipt_needs_size(demo: Session) -> None:
+    o = _order(demo)
+    req = preorder.create(demo, o, _item(demo, PAPER).id, D(100))
+    line = preorder.po_line_of(demo, req)
+    assert line is not None
+    line.sheet_length = line.sheet_width = None
+    with pytest.raises(BusinessError, match="규격"):
+        _receive(demo, req)
+
+
+def test_liner_size_differs_from_paper(demo: Session) -> None:
+    """합지 원단 규격이 원지와 다르면 견적·제안·소요·발주·입고가 각자 규격으로 간다 (12/20)."""
+    o = _order(demo)
+    paper, board = _item(demo, PAPER), _item(demo, BOARD)
+    big = SheetSize(800, 1100)
+    (ln,) = {ln.layout_id: ln for ln in o.lines if ln.layout_id}.values()
+    lay = ln.layout
+    assert lay is not None
+    for target in (lay, *(ll.item for ll in lay.lines)):
+        target.liner_length, target.liner_width = big
+    demo.flush()
+    assert lay.sheets == [(paper.id, SIZE), (board.id, big)]
+    assert lay.sizes_text == "원지 788×1091 · 원단 800×1100"
+    # 견적: 원단 단가는 원단 규격으로 (788×1091 260원보다 비싸다)
+    q = demo.get(Quote, o.quote_id)
+    assert q is not None
+    line = next(x for x in q.lines if x.liner_item_id == board.id)
+    assert any("원단 788×1091 → 800×1100" in r for r in sales.stale_reasons(line))
+    derived = sales._derived(demo, line.item, lay, "CTP")
+    opts = md.sheet_price_options(demo, board, big)
+    assert derived["liner_price"] == opts[0].per_sheet > 260 and derived["sheet_price"] == 180
+    assert (derived["liner_length"], derived["liner_width"]) == big
+    # 선발주 제안도 자재마다 자기 규격
+    assert {s.item.code: s.size for s in preorder.suggest(demo, o)} == {PAPER: SIZE, BOARD: big}
+    pre = preorder.create(demo, o, board.id, D(500))
+    assert pre.size == big
+    # 원지 규격의 원단 재고는 충당하지 않는다
+    demo.add(
+        StockLot(
+            lot_no="T-LINER", item_id=board.id, qty=D(9000), sheet_length=788, sheet_width=1091
+        )
+    )
+    demo.flush()
+    job = _confirm(demo, o)
+    assert pre.matched_at is not None and pre.job_id == job.id
+    (paper_req,) = _sheet_reqs(demo, job, PAPER)
+    assert paper_req.size == SIZE and paper_req.net_qty == job.input_sheets
+    (more,) = [r for r in _sheet_reqs(demo, job, BOARD) if r is not pre]
+    assert more.size == big and more.allocated_qty == 0
+    assert more.net_qty == job.input_sheets - 500
+    po_line = preorder.po_line_of(demo, more)
+    assert po_line is not None and po_line.size == big
+    assert po_line.unit_price == opts[0].per_sheet.quantize(D("0.0001"))
+    assert _receive(demo, more).size == big

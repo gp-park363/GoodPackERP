@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -67,14 +68,24 @@ def lots(db: Session, f: StockFilter, limit: int = 500) -> list[StockLot]:
         stmt = stmt.where(Location.warehouse_id == f.warehouse_id)
     if f.category:
         stmt = stmt.where(Item.category == f.category)
-    if f.q:
+    if f.q and (m := re.fullmatch(r"\s*(\d+)\s*[×xX*]\s*(\d+)\s*", f.q)):  # 규격으로 찾기
+        stmt = stmt.where(
+            StockLot.sheet_length == int(m.group(1)), StockLot.sheet_width == int(m.group(2))
+        )
+    elif f.q:
         like = f"%{f.q.strip()}%"
         stmt = stmt.where(
             Item.name.ilike(like) | Item.code.ilike(like) | StockLot.lot_no.ilike(like)
         )
     return list(
         db.scalars(
-            stmt.order_by(Location.full_code.nulls_first(), Item.code, StockLot.id).limit(limit)
+            stmt.order_by(
+                Location.full_code.nulls_first(),
+                Item.code,
+                StockLot.sheet_length,
+                StockLot.sheet_width,
+                StockLot.id,
+            ).limit(limit)
         )
     )
 

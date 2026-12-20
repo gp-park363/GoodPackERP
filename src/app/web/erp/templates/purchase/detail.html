@@ -21,7 +21,7 @@
 {% for ln in po.lines %}
 <section class="card">
   <div class="between">
-    <h2 class="card-title"><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</h2>
+    <h2 class="card-title"><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }} {{ ln.size_text }}</h2>
     {{ line_status(ln.status, rules) }}
   </div>
   <div class="stats mt-16">

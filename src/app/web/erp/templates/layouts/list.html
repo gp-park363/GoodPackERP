@@ -26,7 +26,7 @@
           <td>{{ name_code(lay.customer.name, lay.customer.code) }}</td>
           <td style="white-space:nowrap">{{ rules.LAYOUT_TYPE[lay.layout_type] }}</td>
           <td>{% for ln in lay.lines %}<div{% if not loop.first %} class="mt-8"{% endif %}>{{ name_code(ln.item.name, ln.item.code) }}<br><span class="text-sub">{{ ln.up }}조 · {{ box_size(ln.item) or "—" }} · 칼 {{ blank_size(ln.item) or "—" }}</span>{% if blank_size(ln.item) %} {{ blank_chip(ln.item) }}{% endif %}</div>{% endfor %}</td>
-          <td style="white-space:nowrap">{{ lay.sheet_length }} × {{ lay.sheet_width }}</td>
+          <td style="white-space:nowrap">{{ lay.sizes_text }}</td>
           <td>{% if lay.request_id %}<a class="text-code" href="/sales/requests/{{ lay.request_id }}">의뢰</a>{% endif %}{% if lay.quote_id %} <a class="text-code" href="/sales/quotes/{{ lay.quote_id }}">견적</a>{% endif %}</td>
           <td class="num">{{ lay.total_up or "" }}</td>
           <td class="num">{{ ((lay.utilization * 100) | round(1)) ~ "%" if lay.utilization is not none else "" }}</td>

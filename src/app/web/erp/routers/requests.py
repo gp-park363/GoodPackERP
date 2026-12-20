@@ -65,6 +65,8 @@ ITEM_FIELDS = [
     Field("req_sheet_item_id", "희망 시트 자재", "ref", ref=SHEET),
     Field("req_sheet_length", "시트 장(mm)", "int"),
     Field("req_sheet_width", "시트 폭(mm)", "int"),
+    Field("req_liner_length", "합지 원단 장(mm)", "int"),
+    Field("req_liner_width", "합지 원단 폭(mm)", "int"),
     Field("est_qty", "예상 수량", help="예: 1,000 / 3,000"),
     Field("note", "메모"),
 ]
@@ -81,6 +83,8 @@ def _item_view(ri: Any) -> dict[str, str]:
         "sheet_code": sheet.code if sheet else "",
         "req_sheet_length": str(ri.req_sheet_length or ""),
         "req_sheet_width": str(ri.req_sheet_width or ""),
+        "req_liner_length": str(ri.req_liner_length or ""),
+        "req_liner_width": str(ri.req_liner_width or ""),
         "est_qty": ri.est_qty or "",
         "note": ri.note or "",
     }

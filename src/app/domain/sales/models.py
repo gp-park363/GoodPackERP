@@ -36,6 +36,14 @@ from app.domain.masterdata.models import (
     Item,
     Layout,
 )
+from app.domain.masterdata.sheet_size import (
+    LINER_PAIR,
+    SIZE_PAIR,
+    LinerSizeMixin,
+    SheetSize,
+    SheetSizeMixin,
+    sizes_text,
+)
 
 # ---------------------------------------------------------------- 견적 (13장)
 
@@ -60,13 +68,17 @@ class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     )
 
 
-class QuoteLine(IdMixin, AuditMixin, Base):
-    """견적 품목 한 줄 (13.1). 합판·조·배부 비율이 수주·Job까지 이어진다."""
+class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
+    """견적 품목 한 줄 (13.1). 합판·조·배부 비율이 수주·Job까지 이어진다.
+    시트 장·폭 = 산출할 때의 합판 시트, 합판이 없으면 제품 규격 (12/20).
+    liner_* = 합지 원단 규격 (원지와 다를 수 있다)."""
 
     __tablename__ = "quote_line"
     __table_args__ = (
         CheckConstraint("prep_billing IN ('separate','included','free')", name="prep_billing"),
         CheckConstraint("plate_type IN ('CTP','PS')", name="plate_type"),
+        CheckConstraint(SIZE_PAIR, name="sheet_size"),
+        CheckConstraint(LINER_PAIR, name="liner_size"),
     )
 
     quote_id: Mapped[int] = mapped_column(ForeignKey("quote.id"), index=True)
@@ -102,6 +114,14 @@ class QuoteLine(IdMixin, AuditMixin, Base):
     tiers: Mapped[list[QuoteTier]] = relationship(
         cascade="all, delete-orphan", order_by="QuoteTier.qty", lazy="selectin"
     )
+
+    @property
+    def sizes_text(self) -> str:
+        return sizes_text(self.size, self.liner_size)
+
+    def size_of(self, which: str) -> SheetSize:
+        """단가를 잡는 규격: sheet(시트) / liner(합지 원단)."""
+        return self.liner_size if which == "liner" else self.size
 
 
 class QuoteVersion(IdMixin, AuditMixin, Base):
@@ -316,6 +336,8 @@ class DesignRequestItem(IdMixin, AuditMixin, Base):
     req_sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
     req_sheet_length: Mapped[int | None] = mapped_column(Integer)
     req_sheet_width: Mapped[int | None] = mapped_column(Integer)
+    req_liner_length: Mapped[int | None] = mapped_column(Integer)  # 합지 원단 규격 (12/20)
+    req_liner_width: Mapped[int | None] = mapped_column(Integer)
     est_qty: Mapped[str | None] = mapped_column(Text)  # 예상 수량 (견적 수량 구간)
     ack_rev: Mapped[int] = mapped_column(Integer, default=0)  # 디자인부가 확인한 사양 차수
     note: Mapped[str | None] = mapped_column(Text)

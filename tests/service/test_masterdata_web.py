@@ -112,7 +112,7 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
     lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
     page = ok(client, f"/masterdata/layouts/{lay.id}")
-    assert "90.9" in page and "100.0%" in page  # 박스 + 같은 판 속지: 조 수 배부 박스 100%
+    assert "93.1" in page and "100.0%" in page  # 박스 + 같은 판 속지: 조 수 배부 박스 100%
     ok(client, "/masterdata/layouts")
     ok(client, "/masterdata/layouts/new")
 
@@ -153,8 +153,8 @@ def test_item_create_warns_duplicate_then_allows(client: TestClient, db: Session
         "category": "F",
         "name": "칼라합지박스 (패딩 2장 세트)",
         "customer_id": "00105",
-        "paper_item_id": "PMNL35007881091",  # 원지 + 원단 → 합지 (12/14)
-        "board_item_id": "SEFK0107881091",
+        "paper_item_id": "PMNL350",  # 원지 + 원단 → 합지 (12/14)
+        "board_item_id": "SK01EF",
         "length": "150",
         "width": "100",
         "height": "120",

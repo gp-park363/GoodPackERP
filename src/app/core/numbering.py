@@ -68,12 +68,10 @@ class NumberFormat:
 # 설계서 안 (확정 전). 바뀌면 이 표 또는 number_format 테이블만 고친다.
 DEFAULT_FORMATS: dict[str, NumberFormat] = {
     # ---- 기준 코드 (설계서 3.2, 미결 27)
-    "item.P": NumberFormat(
-        "P{paper:3}{gsm:03d}{length:04d}{width:04d}", label="원지", decision="미결 27"
-    ),
-    "item.S": NumberFormat(
-        "S{flute:2}{mix:3}{length:04d}{width:04d}", label="원단", decision="미결 27"
-    ),
+    # 원지 = 지종 + 평량, 원단 = 지종(지종배합) + 골유형 (12/20). 장·폭은 코드에 넣지 않고
+    # 재고·발주 줄에 따로 둔다 (masterdata.sheet_size)
+    "item.P": NumberFormat("P{paper:3}{gsm:03d}", label="원지", decision="12/20 결정"),
+    "item.S": NumberFormat("S{mix:3}{flute:2}", label="원단", decision="12/20 결정"),
     "item.R": NumberFormat(
         "R{category:2}{seq:04d}", "R{category}", label="부자재", decision="미결 27"
     ),

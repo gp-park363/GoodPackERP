@@ -18,7 +18,9 @@ from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Customer, Item, Layout, Partner
+from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.material import permissions as mat_perm
 from app.domain.material import preorder
 from app.domain.material import service as mat
@@ -95,6 +97,8 @@ TABS = [
 SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))
 PREORDER_FIELDS = [
     Field("item_id", "원지·원단", "ref", required=True, ref=SHEET),
+    Field("sheet_length", "시트 장(mm)", "int", help="결 방향. 비우면 위 제안의 규격"),
+    Field("sheet_width", "시트 폭(mm)", "int"),
     Field("qty", "수량(매)", "decimal", required=True, help="견적 산출 시트 수 또는 직접"),
     Field("note", "비고"),
 ]
@@ -409,7 +413,10 @@ def _detail(
         ctx["preorders"] = [(r, preorder.po_line_of(db, r)) for r in preorder.preorders(db, o.id)]
         ctx["suggestions"] = preorder.suggest(db, o) if preorder.open_for_preorder(o) else []
         # 기준 단가 (12/16): 견적 산출 → 자재·표준 단가. 영업이 공급사·단가를 확정한다
-        ctx["bases"] = {s.item.id: preorder.price_bases(db, o, s.item) for s in ctx["suggestions"]}
+        ctx["bases"] = {
+            (s.item.id, s.size): preorder.price_bases(db, o, s.item, s.size)
+            for s in ctx["suggestions"]
+        }
         ctx["suppliers"] = list(
             db.scalars(
                 select(Partner)
@@ -499,6 +506,7 @@ def add_preorder(
         values = parse_row(db, None, data, PREORDER_FIELDS, partial=False)
     except FieldErrors as e:
         return _detail(request, db, o, auth, "preorder", errors=e.errors, status_code=422)
+    md.check_size_pair(values.get("sheet_length"), values.get("sheet_width"))
     partner = str(data.get("partner_id") or "").strip()
     raw = str(data.get("unit_price") or "").replace(",", "").strip()
     try:
@@ -513,6 +521,7 @@ def add_preorder(
         note=values.get("note"),
         partner_id=int(partner) if partner.isdigit() else None,
         unit_price=price,
+        size=SheetSize(values.get("sheet_length"), values.get("sheet_width")),
     )
     return _detail(request, db, o, auth, "preorder", toast="선발주 발주서 초안을 만들었어요")
 

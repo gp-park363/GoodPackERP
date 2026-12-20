@@ -32,10 +32,12 @@ FIELD_LABELS: dict[str, str] = {
     "customer_id": "고객사",
     "paper_type": "지종",
     "gsm": "평량",
-    "flute": "골종류",
-    "mix": "지종배합",
-    "sheet_length": "장",
-    "sheet_width": "폭",
+    "flute": "골유형",
+    "mix": "지종(원단)",
+    "sheet_length": "시트 장",
+    "sheet_width": "시트 폭",
+    "liner_length": "합지 원단 장",
+    "liner_width": "합지 원단 폭",
     "sub_category": "분류",
     "procurement": "조달 구분",
     "length": "장(박스 규격)",
@@ -52,6 +54,10 @@ FIELD_LABELS: dict[str, str] = {
     "base_liner_item_id": "합지 원단",
     "paper_item_id": "원지",
     "board_item_id": "원단",
+    "paper_length": "원지 규격 장",
+    "paper_width": "원지 규격 폭",
+    "board_length": "원단 규격 장",
+    "board_width": "원단 규격 폭",
     "base_layout_id": "기준 합판 구성",
     "sellable": "판매 가능",
     "pallet_bundles": "파레트 적재수",
@@ -69,8 +75,8 @@ FIELD_LABELS: dict[str, str] = {
 }
 
 CODE_FIELDS: dict[str, tuple[str, ...]] = {
-    "P": ("name", "paper_type", "gsm", "sheet_length", "sheet_width"),
-    "S": ("name", "flute", "mix", "sheet_length", "sheet_width"),
+    "P": ("name", "paper_type", "gsm"),
+    "S": ("name", "mix", "flute"),
     "R": ("name", "sub_category", "base_unit"),
     "A": ("name", "sub_category"),
     "I": ("name", "customer_id"),
@@ -79,8 +85,8 @@ CODE_FIELDS: dict[str, tuple[str, ...]] = {
 
 # 코드에 들어가 바뀌면 다른 품목이 되는 칸 (수정 불가, 리비전 또는 새 품목)
 CODE_LOCKED: dict[str, tuple[str, ...]] = {
-    "P": ("paper_type", "gsm", "sheet_length", "sheet_width"),
-    "S": ("flute", "mix", "sheet_length", "sheet_width"),
+    "P": ("paper_type", "gsm"),
+    "S": ("mix", "flute"),
     "R": ("sub_category",),
     "A": ("sub_category",),
     "I": ("customer_id",),
@@ -106,8 +112,8 @@ REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
 # 코드표 종류 (code_value.type)
 CODE_TYPES: dict[str, str] = {
     "paper_type": "지종",
-    "flute": "골종류",
-    "mix": "지종배합",
+    "flute": "골유형",
+    "mix": "지종(원단)",
     "r_category": "부자재 분류",
     "a_category": "부속품 분류",
     "asset_kind": "금형·판 구분",
@@ -285,6 +291,10 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "blank_width": ("합판·목형",),
     "base_sheet_item_id": ("합판·목형", "선발주", "견적"),
     "base_liner_item_id": ("합판·목형", "선발주", "견적"),
+    "sheet_length": ("합판·목형", "선발주", "견적"),
+    "sheet_width": ("합판·목형", "선발주", "견적"),
+    "liner_length": ("합판·목형", "선발주", "견적"),
+    "liner_width": ("합판·목형", "선발주", "견적"),
     "print_method": ("디자인", "견적"),
     "front_colors": ("디자인", "견적"),
     "front_spot": ("디자인", "견적"),
@@ -327,13 +337,24 @@ LOCK_GROUPS: dict[str, tuple[str, str, tuple[str, ...], str]] = {
             "production_type",
             "base_sheet_item_id",
             "base_liner_item_id",
+            "sheet_length",
+            "sheet_width",
+            "liner_length",
+            "liner_width",
             "sabari",
         ),
         "/design/blanks/",
     ),
 }
 # 입력 화면의 원지·원단 선택 칸 → 저장 칸 (잠그면 화면 칸도 읽기 전용)
-LOCK_FORM_ALIASES = {"paper_item_id": "base_sheet_item_id", "board_item_id": "base_sheet_item_id"}
+LOCK_FORM_ALIASES = {
+    "paper_item_id": "base_sheet_item_id",
+    "board_item_id": "base_sheet_item_id",
+    "paper_length": "sheet_length",
+    "paper_width": "sheet_width",
+    "board_length": "liner_length",
+    "board_width": "liner_width",
+}
 # mm 소수 2자리 칸 (12/14)
 SIZE_FIELDS = ("length", "width", "height", *BLANK_FIELDS)
 SPEC_REASON_KIND = {"customer": "고객 요청", "internal": "내부 검토", "design": "디자인부"}

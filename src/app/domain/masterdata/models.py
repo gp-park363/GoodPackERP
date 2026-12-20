@@ -29,6 +29,14 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
+from app.domain.masterdata.sheet_size import (
+    LINER_PAIR,
+    NO_SIZE,
+    LinerSizeMixin,
+    SheetSize,
+    SheetSizeMixin,
+    sizes_text,
+)
 
 QTY = Numeric(14, 3)
 BOM_QTY = Numeric(14, 4)  # 상위 1단위당 수량 (구성품 개수, 판 1장당 판재 …)
@@ -328,11 +336,12 @@ class EquipmentLog(IdMixin, AuditMixin, Base):
 # ---------------------------------------------------------------- 품목
 
 
-class Item(IdMixin, AuditMixin, VersionMixin, Base):
+class Item(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
     """품목 (설계서 3.1·3.4). 분류별 칸이 달라 분류에 없는 칸은 비워 둔다."""
 
     __tablename__ = "item"
     __table_args__ = (
+        CheckConstraint(LINER_PAIR, name="liner_size"),
         CheckConstraint("category IN ('P','S','R','A','I','F')", name="category"),
         CheckConstraint("status IN ('quote','draft','confirmed')", name="status"),
         CheckConstraint(
@@ -384,7 +393,10 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     gsm: Mapped[int | None] = mapped_column(Integer)  # 평량
     flute: Mapped[str | None] = mapped_column(Text)  # 골종류
     mix: Mapped[str | None] = mapped_column(Text)  # 지종배합
-    sheet_length: Mapped[int | None] = mapped_column(Integer)  # 장 (결 방향, 미결 1)
+
+    # 완제품·구성품의 원지·원단 규격 (시트 장·폭, 12/20). 화면은 원지 규격·원단 규격으로
+    # 나눈다. 원지·원단 품목은 규격이 없다 (비움)
+    sheet_length: Mapped[int | None] = mapped_column(Integer)  # 장 (결 방향)
     sheet_width: Mapped[int | None] = mapped_column(Integer)
 
     # 부자재(R)·부속품(A)
@@ -433,6 +445,11 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
 
     customer: Mapped[Customer | None] = relationship(lazy="joined")
 
+    @property
+    def size(self) -> SheetSize:
+        """완제품·구성품의 기준 시트 규격 (원지, 원단만이면 원단). 합지 원단은 liner_size."""
+        return SheetSize(self.sheet_length, self.sheet_width)
+
     # 화면의 원지·원단 선택 (12/14): 저장은 원지·원단 조합 + 기준 원지·원단 / 합지 원단 칸
     @property
     def paper_item_id(self) -> int | None:
@@ -449,6 +466,39 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
         if self.production_type == "paper_board":
             return self.base_liner_item_id
         return None
+
+    # 화면의 원지 규격·원단 규격 (12/20): 원지가 있으면 sheet_* = 원지, liner_* = 원단.
+    # 원단만이면 sheet_* = 원단. 합지하는 원지와 원단의 규격은 달라도 된다
+    @property
+    def paper_size(self) -> SheetSize:
+        return self.size if self.paper_item_id else NO_SIZE
+
+    @property
+    def board_size(self) -> SheetSize:
+        if not self.board_item_id:
+            return NO_SIZE
+        return self.liner_size if self.paper_item_id else self.size
+
+    @property
+    def paper_length(self) -> int | None:
+        return self.paper_size.length
+
+    @property
+    def paper_width(self) -> int | None:
+        return self.paper_size.width
+
+    @property
+    def board_length(self) -> int | None:
+        return self.board_size.length
+
+    @property
+    def board_width(self) -> int | None:
+        return self.board_size.width
+
+    @property
+    def size_label(self) -> str:
+        """기준 시트 규격(sheet_*)의 화면 이름: 원단만이면 원단 규격."""
+        return "원단 규격" if self.production_type == "board" else "원지 규격"
 
 
 class SpecRevision(IdMixin, AuditMixin, Base):
@@ -586,7 +636,8 @@ class ProcessRate(IdMixin, AuditMixin, Base):
 
 
 class MaterialPrice(IdMixin, AuditMixin, Base):
-    """원지·원단·부자재·부속품 단가 (공급사별, J42·J44: 현재 단가만 이관)."""
+    """부자재·부속품·구매품 단가 (공급사별, J42·J44: 현재 단가만 이관).
+    원지·원단은 규격마다 단가가 달라 표준 단가(SheetPrice)만 쓴다 (12/20)."""
 
     __tablename__ = "material_price"
 
@@ -599,8 +650,8 @@ class MaterialPrice(IdMixin, AuditMixin, Base):
     note: Mapped[str | None] = mapped_column(Text)
 
 
-class SheetPrice(IdMixin, AuditMixin, Base):
-    """원지·원단 공급사별 표준 단가 (12/14). 견적에서 시트 단가를 찾을 때 쓴다.
+class SheetPrice(IdMixin, AuditMixin, SheetSizeMixin, Base):
+    """원지·원단 공급사별 표준 단가 (12/14). 견적·선발주·발주가 모두 이 단가를 쓴다 (12/20).
 
     원지(P) = 공급사 × 지종 × 평량 × 규격, 원단(S) = 공급사 × 지종(지종배합) × 골 × 규격.
     규격(장·폭)을 비우면 그 지종·평량(골)의 모든 규격에 쓰는 단가다 (연·㎡·kg 단위로).
@@ -624,8 +675,7 @@ class SheetPrice(IdMixin, AuditMixin, Base):
     gsm: Mapped[int | None] = mapped_column(Integer)  # 원지 평량
     flute: Mapped[str | None] = mapped_column(Text)  # 원단 골 (code_value flute)
     mix: Mapped[str | None] = mapped_column(Text)  # 원단 지종 = 지종배합 (code_value mix)
-    sheet_length: Mapped[int | None] = mapped_column(Integer)  # 규격 장 (비우면 규격 무관)
-    sheet_width: Mapped[int | None] = mapped_column(Integer)
+    # sheet_length·sheet_width: 비우면 규격 무관
     price_unit: Mapped[str] = mapped_column(Text, default="SHT")
     unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE)
     valid_from: Mapped[date | None] = mapped_column(Date)
@@ -638,7 +688,7 @@ class SheetPrice(IdMixin, AuditMixin, Base):
 # ---------------------------------------------------------------- 합판 구성
 
 
-class Layout(IdMixin, AuditMixin, VersionMixin, Base):
+class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
     """합판 구성 (설계서 6장, v1.4 3.5). 디자인부가 작성 → 확정 (→ 중지).
 
     확정 뒤에도 목형을 발주하기 전에는 같은 버전 안에서 고칠 수 있다. 목형을 발주하면 잠긴다.
@@ -646,6 +696,7 @@ class Layout(IdMixin, AuditMixin, VersionMixin, Base):
 
     __tablename__ = "layout"
     __table_args__ = (
+        CheckConstraint(LINER_PAIR, name="liner_size"),
         CheckConstraint("layout_type IN ('single','mixed')", name="layout_type"),
         CheckConstraint("status IN ('draft','confirmed','stopped')", name="status"),
     )
@@ -693,6 +744,26 @@ class Layout(IdMixin, AuditMixin, VersionMixin, Base):
     lines: Mapped[list[LayoutLine]] = relationship(
         cascade="all, delete-orphan", order_by="LayoutLine.seq", lazy="selectin"
     )
+
+    @property
+    def size(self) -> SheetSize:
+        """시트 자재 규격. 합지 원단은 liner_size (12/20)."""
+        return SheetSize(self.sheet_length, self.sheet_width)
+
+    @property
+    def sheets(self) -> list[tuple[int, SheetSize]]:
+        """이 합판이 쓰는 (원지·원단 품목 id, 규격): 시트 자재, 합지 원단.
+        소요·발주·재고를 자재마다 자기 규격으로 잡는다."""
+        pairs = ((self.sheet_item_id, self.size), (self.liner_item_id, self.liner_size))
+        return [(i, size) for i, size in pairs if i]
+
+    def size_of(self, item_id: int) -> SheetSize:
+        """이 합판에서 그 자재의 규격."""
+        return dict(reversed(self.sheets)).get(item_id, NO_SIZE)
+
+    @property
+    def sizes_text(self) -> str:
+        return sizes_text(self.size, self.liner_size)
 
 
 class LayoutLine(IdMixin, AuditMixin, Base):

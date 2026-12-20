@@ -13,7 +13,7 @@ from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 �
 
 pytestmark = pytest.mark.db
 
-PAPER, BOARD = "PMNL35007881091", "SEFK0107881091"
+PAPER, BOARD = "PMNL350", "SK01EF"
 
 
 def _id(db: Session, code: str) -> int:
@@ -82,15 +82,19 @@ def test_wrong_material_category(client: TestClient, db: Session) -> None:  # no
 
 def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa: F811
     names = [f.name for f in item_fields("F")]
-    assert names[:6] == [
+    assert names[:10] == [
         "code",
         "customer_id",
         "procurement",
         "name",
         "paper_item_id",
+        "paper_length",
+        "paper_width",
         "board_item_id",
+        "board_length",
+        "board_width",
     ]
-    assert names[6] == "sabari" and names[-1] == "note"
+    assert names[10] == "sabari" and names[-1] == "note"
     assert [t for t, _ in F_GROUPS] == [
         "기본",
         "품목",
@@ -110,7 +114,11 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
             "조달 방식",
             "품목명",
             ">원지<",
+            "원지 규격 장",
+            "원지 규격 폭",
             ">원단<",
+            "원단 규격 장",
+            "원단 규격 폭",
             ">싸바리</h3>",
             'for="f-board_supply"',
             "박스 규격",
@@ -129,6 +137,59 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
     detail = ok(client, f"/masterdata/items/{box.id}")
     assert f'name="paper_item_id" value="{PAPER}"' in detail
     assert f'name="board_item_id" value="{BOARD}"' in detail
+
+
+def test_paper_and_board_size(client: TestClient, db: Session) -> None:  # noqa: F811
+    """원지 밑에 원지 규격, 원단 밑에 원단 규격 (12/20). 합지해도 두 규격은 달라도 된다."""
+    paper, board = _id(db, PAPER), _id(db, BOARD)
+    p = _new(db, paper_item_id=paper, paper_length=788, paper_width=1091)
+    assert p.size == (788, 1091) and (p.paper_length, p.board_length) == (788, None)
+    b = _new(db, board_item_id=board, board_length=1100, board_width=1300)
+    assert b.size == (1100, 1300) and (b.paper_length, b.board_width) == (None, 1300)
+    # 한쪽만 넣으면 다른 쪽은 비어 있다 (같은 값으로 채우지 않는다)
+    both = _new(db, paper_item_id=paper, board_item_id=board, paper_length=788, paper_width=1091)
+    assert both.paper_size == (788, 1091) and not both.board_size
+    with pytest.raises(BusinessError, match="원단 규격 장·폭은 둘 다"):
+        md.update_item(db, both, {"board_length": 800})
+    rev = both.spec_rev
+    md.update_item(db, both, {"board_length": 800, "board_width": 1100}, allow_duplicate=True)
+    assert both.paper_size == (788, 1091) and both.board_size == (800, 1100)
+    assert both.spec_rev == rev + 1  # 원단 규격도 사양
+    # 자재를 빼고 더해도 남은 자재의 규격이 따라간다
+    md.update_item(db, both, {"paper_item_id": None}, allow_duplicate=True)
+    assert both.production_type == "board" and both.size == (800, 1100) and not both.liner_size
+    md.update_item(
+        db,
+        both,
+        {"paper_item_id": paper, "paper_length": 788, "paper_width": 1091},
+        allow_duplicate=True,
+    )
+    assert (both.paper_size, both.board_size) == ((788, 1091), (800, 1100))
+    md.update_item(db, both, {"board_item_id": None}, allow_duplicate=True)
+    assert both.size == (788, 1091) and not both.liner_size
+    md.update_item(
+        db,
+        both,
+        {"board_item_id": board, "board_length": 800, "board_width": 1100},
+        allow_duplicate=True,
+    )
+    # 자재 없이 규격만, 장만 넣기는 안 된다
+    with pytest.raises(BusinessError, match="원단을 먼저"):
+        md.update_item(db, p, {"board_length": 800, "board_width": 1100})
+    with pytest.raises(BusinessError, match="둘 다"):
+        md.update_item(db, p, {"paper_width": None})
+    page = ok(client, f"/masterdata/items/{both.id}")
+    for f, v in (("paper_length", 788), ("board_length", 800), ("board_width", 1100)):
+        assert f'name="{f}" value="{v}"' in page
+    assert "원단 규격 장" in ok(client, f"/design/blanks/{b.id}")
+    blank = ok(client, f"/design/blanks/{both.id}")
+    assert "원지 규격 장" in blank and 'name="liner_length"' in blank
+    # 칼사이즈 확정 뒤에는 두 규격 모두 읽기 전용
+    md.update_item(db, both, {"blank_length": 300, "blank_width": 400}, allow_duplicate=True)
+    md.confirm_blank(db, both, {})
+    assert {"paper_length", "board_width"} <= md.locked_fields(both)
+    with pytest.raises(BusinessError, match="고칠 수 없어요"):
+        md.update_item(db, both, {"board_length": 788, "board_width": 1091})
 
 
 def test_tabs_and_blank_confirm(

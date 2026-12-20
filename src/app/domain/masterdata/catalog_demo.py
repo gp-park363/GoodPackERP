@@ -35,7 +35,6 @@ from app.domain.masterdata.models import (
     Item,
     Layout,
     Location,
-    MaterialPrice,
     Partner,
     ProcessDetail,
     ProcessRate,
@@ -116,6 +115,8 @@ def _layout(
             "liner_item_id": first.base_liner_item_id,
             "sheet_length": size[0],
             "sheet_width": size[1],
+            "liner_length": first.liner_length,
+            "liner_width": first.liner_width,
         },
     )
     for it, up in lines:
@@ -135,8 +136,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
     """넣은 것을 한 줄씩 돌려준다. 기준정보 데모가 없거나 이미 넣었으면 빈 목록."""
     if db.scalar(select(Customer.id).where(Customer.name == FIRST_CUSTOMER)):
         return []
-    paper = db.scalar(select(Item).where(Item.name == "마닐라 350g 788×1091").limit(1))
-    liner = db.scalar(select(Item).where(Item.name == "E골 편면 K01 788×1091").limit(1))
+    paper = db.scalar(select(Item).where(Item.name == "마닐라 350g").limit(1))
+    liner = db.scalar(select(Item).where(Item.name == "E골 편면 K01").limit(1))
     v0001 = db.scalar(select(Partner).where(Partner.name == "A코팅"))
     v0003 = db.scalar(select(Partner).where(Partner.name == "C박"))
     v0004 = db.scalar(select(Partner).where(Partner.name == "한국제지"))
@@ -162,30 +163,22 @@ def seed_catalog_demo(db: Session) -> list[str]:
         db,
         "S",
         {
-            "name": "B골 양면 K01 1100×1300",
+            "name": "B골 양면 K01",
             "flute": "BD",
             "mix": "K01",
-            "sheet_length": 1100,
-            "sheet_width": 1300,
         },
     )
     art = _material(
         db,
         "P",
         {
-            "name": "아트지 150g 545×788",
+            "name": "아트지 150g",
             "paper_type": "ART",
             "gsm": 150,
-            "sheet_length": 545,
-            "sheet_width": 788,
         },
     )
-    for mat, price in ((bboard, 420), (art, 60)):
-        db.add(
-            MaterialPrice(
-                item_id=mat.id, partner_id=v0004.id, price_unit="SHT", unit_price=D(price)
-            )
-        )
+    for mat, size, price in ((bboard, (1100, 1300), 420), (art, (545, 788), 60)):
+        db.add(svc.sheet_price_for(mat, v0004.id, size, D(price)))
     log.append(f"자재 {bboard.code} {bboard.name}, {art.code} {art.name}")
 
     # ---- 외주 단가: 라우팅을 만들 때 외주처가 정해진다 (공정단가표의 외주 단가)
@@ -220,6 +213,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
         "coating": "GLOSS",
         "finishes": "GOLD",
         "base_sheet_item_id": paper.id,
+        "sheet_length": 788,
+        "sheet_width": 1091,
         "blank_length": 380,
         "blank_width": 520,
     }
@@ -245,6 +240,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
             "blank_width": 780,
             "bundle_qty": 50,
             "base_sheet_item_id": paper.id,
+            "sheet_length": 788,
+            "sheet_width": 1091,
         },
     )
     gift_common = {
@@ -253,7 +250,11 @@ def seed_catalog_demo(db: Session) -> list[str]:
         "production_type": "paper_board",
         "finishes": "PRESS",  # 코팅 없음, 형압만
         "base_sheet_item_id": paper.id,
+        "sheet_length": 788,
+        "sheet_width": 1091,
         "base_liner_item_id": liner.id,
+        "liner_length": 788,
+        "liner_width": 1091,
     }
     gift_pad = _product(
         db,
@@ -296,6 +297,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
         "print_method": "flexo",
         "front_colors": 2,
         "base_sheet_item_id": bboard.id,
+        "sheet_length": 1100,
+        "sheet_width": 1300,
         "bundle_qty": 20,
     }
     outer_s = _product(
@@ -361,6 +364,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
             "blank_width": 450,
             "bundle_qty": 30,
             "base_sheet_item_id": art.id,
+            "sheet_length": 545,
+            "sheet_width": 788,
         },
     )
     products = [snack_a, snack_b, sauce, gift_pad, gift, outer_s, outer_l, parts, case]
@@ -369,10 +374,10 @@ def seed_catalog_demo(db: Session) -> list[str]:
     log.append("품목 확인: " + ", ".join(f"{it.code} {it.name}" for it in products))
 
     # ---- 합판 구성 (판배열)
-    lay_snack = _layout(db, food, "과자 단상자 A·B 혼합", (800, 1100), [(snack_a, 2), (snack_b, 2)])
+    lay_snack = _layout(db, food, "과자 단상자 A·B 혼합", (788, 1091), [(snack_a, 2), (snack_b, 2)])
     snack_b.base_layout_id = lay_snack.id
-    lay_sauce = _layout(db, food, "무지 소스 단상자 2조", (800, 1100), [(sauce, 2)])
-    lay_gift = _layout(db, food, "선물세트 박스 + 패딩", (800, 1100), [(gift, 1), (gift_pad, 2)])
+    lay_sauce = _layout(db, food, "무지 소스 단상자 2조", (788, 1091), [(sauce, 2)])
+    lay_gift = _layout(db, food, "선물세트 박스 + 패딩", (788, 1091), [(gift, 1), (gift_pad, 2)])
     lay_outer = _layout(db, elec, "외박스 소·대 혼합", (1100, 1300), [(outer_s, 2), (outer_l, 2)])
     outer_l.base_layout_id = lay_outer.id
     lay_parts = _layout(db, elec, "부품 박스 2조", (1100, 1300), [(parts, 2)])
@@ -428,11 +433,10 @@ def seed_catalog_demo(db: Session) -> list[str]:
         + ", ".join(p.code for p in plates)
     )
 
-    # ---- 확정 → 무지 소스 단상자 2판 (시트만 바꿈, 목형은 1판과 같이 씀 = n : 1)
+    # ---- 확정 → 무지 소스 단상자 2판 (시트·조는 같음, 목형은 1판과 같이 씀 = n : 1)
     for lay in layouts:
         svc.confirm_layout(db, lay)
     sauce_v2 = svc.new_layout_version(db, lay_sauce)
-    sauce_v2.sheet_length, sauce_v2.sheet_width = 788, 1091  # 원지 원래 규격 그대로
     svc.recalc_layout(db, sauce_v2)
     svc.confirm_layout(db, sauce_v2)
     log.append(

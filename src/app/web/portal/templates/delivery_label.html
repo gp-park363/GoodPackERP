@@ -21,7 +21,7 @@
   <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/po/{{ po.id }}">발주로</a></div>
   <div class="label">
     <p class="text-sub">{{ po.partner.name }} → {{ po.ship_to or "(주)좋은상자" }}</p>
-    <p><strong>{{ line.item.name }}</strong> <span class="text-code">{{ line.item.code }}</span></p>
+    <p><strong>{{ line.item.name }}</strong> <span class="text-code">{{ line.item.code }}</span>{% if line.size %} <strong>{{ line.size_text }}</strong>{% endif %}</p>
     <p class="big">{{ (d.ship_qty or d.qty) | int | num }} {{ line.unit_code }}</p>
     <p class="text-sub">발주 {{ po.code }} · {{ d.seq }}차 · 입고일 {{ d.confirmed_date }}{% if d.supplier_lot %} · Lot {{ d.supplier_lot }}{% endif %}</p>
     <div class="bc">{{ barcode(code) }}</div>

@@ -21,6 +21,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Location, Partner
 from app.domain.masterdata.rules import COMPONENT_CATEGORIES
+from app.domain.masterdata.sheet_size import SHEET_CATEGORIES
 from app.domain.material import manual, rules
 from app.domain.material import permissions as perm
 from app.domain.material import service as mat
@@ -33,7 +34,6 @@ from app.web.shared.deps import DB
 from app.web.shared.templating import render
 
 router = APIRouter(prefix="/purchase")
-SHEET_CATEGORIES = ("P", "S")  # 원지·원단
 
 VIEWS = {"attention": "확인할 것", "open": "진행 중", "all": "전체"}
 
@@ -718,6 +718,7 @@ def receiving(
             "locations": locations,
             "today": clock.today(),
             "can_recv": lambda ln: can_receive_line(auth, ln),
+            "sheet_cats": SHEET_CATEGORIES,
             "any_recv": any(can_receive_line(auth, ln) for _, ln, _ in rows),
             # 일정 없이 입고할 부자재·부속품 (12/16): 부자재·부속품·전체 입고 화면, 스캔 아닐 때
             "unscheduled": [
@@ -807,5 +808,6 @@ def receive(
         diff_reason=str(data.get("diff_reason") or "") or None,
         reject_qty=_dec(data.get("reject_qty"), "불합격 수량"),
         reject_reason=str(data.get("reject_reason") or "") or None,
+        maker=str(data.get("maker") or "") or None,
     )
     return flash_redirect(_receiving_back(request), "received")

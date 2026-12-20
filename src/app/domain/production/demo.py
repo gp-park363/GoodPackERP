@@ -13,7 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domain.masterdata import demo as md_demo
-from app.domain.masterdata.models import Layout, MaterialPrice, Partner
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Item, Layout, Partner
 from app.domain.material import service as material
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine
 from app.domain.production import service as prod
@@ -82,17 +83,9 @@ def _ensure_sheet_prices(db: Session) -> list[str]:
         return []
     log = []
     for item_id, price in ((lay.sheet_item_id, 180), (lay.liner_item_id, 260)):
-        if item_id and not db.scalar(
-            select(MaterialPrice.id).where(MaterialPrice.item_id == item_id)
-        ):
-            db.add(
-                MaterialPrice(
-                    item_id=item_id,
-                    partner_id=supplier.id,
-                    price_unit="SHT",
-                    unit_price=Decimal(price),
-                )
-            )
+        item = db.get(Item, item_id) if item_id else None
+        if item is not None and not md.sheet_price_options(db, item, lay.size_of(item.id)):
+            db.add(md.sheet_price_for(item, supplier.id, lay.size_of(item.id), Decimal(price)))
             log.append(f"자재 단가 추가: {supplier.name} {price}원/매")
     db.flush()
     return log

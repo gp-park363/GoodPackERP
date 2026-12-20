@@ -145,6 +145,7 @@
   <p class="meta-row">
     {% if ln.layout %}<span>합판 <a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a> {{ ln.layout.name }}</span>{% else %}<span>합판 없음(단독)</span>{% endif %}
     <span>{{ ln.up }}조</span>
+    <span>시트 규격 {{ ln.sizes_text or "없음" }}</span>
     <span>배부 {{ (ln.allocation_ratio * 100) | round(1) }}%</span>
     {% if ln.sheet_item %}<span>시트 {{ ln.sheet_item.code }} {{ ln.sheet_price | round(1) | num }}원/매</span>{% endif %}
     {% if ln.liner_item %}<span>원단 {{ ln.liner_item.code }} {{ ln.liner_price | round(1) | num }}원/매</span>{% endif %}

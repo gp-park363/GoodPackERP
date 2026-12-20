@@ -26,8 +26,8 @@ def test_all_default_formats_are_valid() -> None:
             {"job_no": "SO-20261126-001-J01", "task_code": "PP02"},
             "SO-20261126-001-J01-PP02",
         ),
-        ("item.P", {"paper": "MNL", "gsm": 350, "length": 788, "width": 1091}, "PMNL35007881091"),
-        ("item.S", {"flute": "EF", "mix": "K01", "length": 788, "width": 1091}, "SEFK0107881091"),
+        ("item.P", {"paper": "MNL", "gsm": 350}, "PMNL350"),
+        ("item.S", {"flute": "EF", "mix": "K01"}, "SK01EF"),
         ("item.R", {"category": "GL", "seq": 1}, "RGL0001"),
         ("item.I", {"customer": "00105", "seq": 51, "rev": 0}, "I001050005100"),
         ("item.F", {"customer": "00105", "seq": 23, "rev": 0}, "F001050002300"),
@@ -48,7 +48,7 @@ def test_seq_overflow_is_rejected() -> None:
 
 def test_fixed_width_text_field_is_checked() -> None:
     with pytest.raises(NumberingError, match="3자리"):
-        render(DEFAULT_FORMATS["item.P"], paper="MN", gsm=350, length=788, width=1091)
+        render(DEFAULT_FORMATS["item.P"], paper="MN", gsm=350)
 
 
 def test_missing_field() -> None:
@@ -76,8 +76,8 @@ def test_invalid_formats(pattern: str, seq_key: str) -> None:
         ("item.I", "I001050005100", {"customer": "00105", "seq": "00051", "rev": "00"}),
         (
             "item.P",
-            "PMNL35007881091",
-            {"paper": "MNL", "gsm": "350", "length": "0788", "width": "1091"},
+            "PMNL350",
+            {"paper": "MNL", "gsm": "350"},
         ),
         ("sales_order", "SO-20261126-001", {"date": "20261126", "seq": "001"}),
         ("layout", "L00105001201", {"customer": "00105", "seq": "0012", "ver": "01"}),

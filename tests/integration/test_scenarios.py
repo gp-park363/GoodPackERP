@@ -800,7 +800,13 @@ def test_s16_supplier_to_outsourced_printer(db: Session) -> None:
     d = line.deliveries[0]
     mat.ship_notice(db, po, line, d, supplier, shipped_on=clock.today(), qty=line.qty)
     assert d in mes.portal_os_today(db, printer.id).to_receive_material
-    stock_here = StockLot(lot_no="S16-HOME", item_id=board.id, qty=D(500))  # 사내 재고
+    stock_here = StockLot(
+        lot_no="S16-HOME",
+        item_id=board.id,
+        qty=D(500),
+        sheet_length=b.SHEET[0],
+        sheet_width=b.SHEET[1],
+    )  # 사내 재고
     db.add(stock_here)
     db.flush()
 

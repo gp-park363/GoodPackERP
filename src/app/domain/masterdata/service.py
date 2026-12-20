@@ -38,7 +38,6 @@ from app.domain.masterdata.models import (
     LayoutLine,
     LayoutTool,
     Location,
-    MaterialPrice,
     Partner,
     Process,
     ProcessDetail,
@@ -50,6 +49,12 @@ from app.domain.masterdata.models import (
     SheetPrice,
     SpecRevision,
     Warehouse,
+)
+from app.domain.masterdata.sheet_size import (
+    NO_SIZE,
+    SHEET_CATEGORIES,
+    SheetSize,
+    sizes_text,
 )
 
 MM2_PER_M2 = Decimal(1_000_000)
@@ -109,16 +114,9 @@ def _code_context(db: Session, category: str, values: dict[str, Any]) -> dict[st
             return {
                 "paper": values["paper_type"],
                 "gsm": values["gsm"],
-                "length": values["sheet_length"],
-                "width": values["sheet_width"],
             }
         case "S":
-            return {
-                "flute": values["flute"],
-                "mix": values["mix"],
-                "length": values["sheet_length"],
-                "width": values["sheet_width"],
-            }
+            return {"mix": values["mix"], "flute": values["flute"]}
         case "R" | "A":
             return {"category": values["sub_category"]}
         case "I":
@@ -248,8 +246,15 @@ ITEM_FIELDS = {
         "blank_confirmed_by",
     }
 }
-# 화면의 원지·원단 선택 (12/14): 저장 칸이 아니고 _apply_materials가 저장 칸으로 바꾼다
-MATERIAL_PICKS = {"paper_item_id", "board_item_id"}
+# 화면의 원지·원단 선택(12/14)과 규격(12/20): 저장 칸이 아니고 _apply_materials가 저장 칸으로 바꾼다
+MATERIAL_PICKS = {
+    "paper_item_id",
+    "board_item_id",
+    "paper_length",
+    "paper_width",
+    "board_length",
+    "board_width",
+}
 
 
 def _clean(values: dict[str, Any]) -> dict[str, Any]:
@@ -321,12 +326,12 @@ def create_item(
         computed = numbering.render(fmt, **ctx)
         if code and code != computed:
             raise BusinessError(
-                f"코드가 규격과 맞지 않아요: {code} (규격으로 만든 코드 {computed})"
+                f"코드가 사양과 맞지 않아요: {code} (사양으로 만든 코드 {computed})"
             )
         code = computed
         if (existing := db.scalar(select(Item).where(Item.code == code))) is not None:
             raise BusinessError(
-                f"같은 규격의 {rules.CATEGORIES[category]}이(가) 이미 있어요: "
+                f"같은 사양의 {rules.CATEGORIES[category]}이(가) 이미 있어요: "
                 f"{existing.code} {existing.name}",
                 "기존 코드를 써 주세요.",
             )
@@ -463,7 +468,17 @@ def _apply_materials(
     """화면의 원지·원단 선택(paper_item_id, board_item_id)을 저장 칸으로 바꾼다 (12/14).
 
     원지만 → 원지, 원단만 → 원단, 둘 다 → 원지+원단 조합. 한쪽만 들어오면 다른 쪽은 지금 값."""
-    if "paper_item_id" not in values and "board_item_id" not in values:
+    sizes = {f: values.pop(f) for f in SIZE_PICKS if f in values}
+    picked = "paper_item_id" in values or "board_item_id" in values
+    if category in rules.SPEC_CATEGORIES and (sizes or picked):
+        _apply_sizes(
+            values,
+            sizes,
+            current,
+            paper=bool(values.get("paper_item_id", current and current.paper_item_id)),
+            board=bool(values.get("board_item_id", current and current.board_item_id)),
+        )
+    if not picked:
         return
     paper_id = values.pop("paper_item_id", current.paper_item_id if current else None)
     board_id = values.pop("board_item_id", current.board_item_id if current else None)
@@ -480,14 +495,66 @@ def _apply_materials(
     values["base_liner_item_id"] = board_id if paper_id else None
 
 
+SIZE_PICKS = ("paper_length", "paper_width", "board_length", "board_width")
+
+
+def _apply_sizes(
+    values: dict[str, Any],
+    sizes: dict[str, Any],
+    current: Item | None,
+    *,
+    paper: bool,
+    board: bool,
+) -> None:
+    """화면의 원지 규격·원단 규격을 저장 칸으로 바꾼다 (12/20). 두 규격은 달라도 된다.
+
+    원지가 있으면 sheet_* = 원지, liner_* = 원단. 원단만이면 sheet_* = 원단.
+    넣지 않은 쪽은 지금 값. 자재를 빼고 더해도 남은 자재의 규격은 따라간다."""
+    for has, name, kind in ((paper, "원지를", "paper"), (board, "원단을", "board")):
+        if not has and (sizes.get(f"{kind}_length") or sizes.get(f"{kind}_width")):
+            raise BusinessError(f"{name[:2]} 규격을 넣으려면 {name} 먼저 골라 주세요.")
+    if not (paper or board):
+        return
+    for side in ("length", "width"):
+        p, b = (
+            sizes.get(f"{kind}_{side}", getattr(current, f"{kind}_{side}", None))
+            for kind in ("paper", "board")
+        )
+        # 저장 칸을 직접 준 값(데모·이관)이 먼저
+        values.setdefault(f"sheet_{side}", (p if paper else b) or None)
+        values.setdefault(f"liner_{side}", (b if paper and board else None) or None)
+
+
+def check_size_pair(length: Any, width: Any, what: str = "시트") -> None:
+    """장·폭은 둘 다 넣거나 둘 다 비운다. 0 이하는 받지 않는다."""
+    if bool(length) != bool(width):
+        raise BusinessError(f"{what} 장·폭은 둘 다 넣거나 둘 다 비워 주세요.")
+    if any(v is not None and int(v) < 0 for v in (length, width)):
+        raise BusinessError(f"{what} 장·폭은 0보다 커야 해요.")
+
+
 def _check_product_spec(
     db: Session, category: str, values: dict[str, Any], merged: dict[str, Any]
 ) -> None:
     """원지·원단 조합·싸바리·자재 칸·코팅·후가공 (v1.4 3.1, 변경 검토 2.2).
     values에 기본값을 채운다."""
     if category not in rules.SPEC_CATEGORIES:
+        if values.get("sheet_length") or values.get("sheet_width"):
+            raise BusinessError(
+                "원지·원단 품목에는 장·폭을 넣지 않아요.",
+                "규격은 제품의 원지·원단 규격과 발주·재고에서 관리해요.",
+            )
         return
     ptype = merged.get("production_type")
+    check_size_pair(
+        merged.get("sheet_length"),
+        merged.get("sheet_width"),
+        "원단 규격" if ptype == "board" else "원지 규격",
+    )
+    if ptype == "paper_board":
+        check_size_pair(merged.get("liner_length"), merged.get("liner_width"), "원단 규격")
+    elif merged.get("liner_length") or merged.get("liner_width"):
+        values["liner_length"] = values["liner_width"] = None  # 합지일 때만
     if ptype is not None and ptype not in rules.PRODUCTION_TYPE:
         raise BusinessError(f"알 수 없는 원지·원단 조합이에요: {ptype}")
     if merged.get("sabari") and ptype != "paper":
@@ -774,6 +841,9 @@ def confirm_print(
     return item
 
 
+SHEET_SIZE_FIELDS = ("sheet_length", "sheet_width", "liner_length", "liner_width")
+
+
 def confirm_blank(
     db: Session, item: Item, values: dict[str, Any] | None = None, reason: str | None = None
 ) -> Item:
@@ -784,8 +854,12 @@ def confirm_blank(
         raise BusinessError("완제품·구성품만 칼사이즈를 확정해요.")
     current = {f: getattr(item, f) for f in rules.BLANK_FIELDS}
     # 칼사이즈 + 박스 규격(장·폭·고)도 목형실이 고쳐서 확정한다 (담당 잠금, 12/18)
-    box = {f: getattr(item, f) for f in ("length", "width", "height")}
-    given = {f: mm(v) if v is not None else None for f, v in (values or {}).items()}
+    # 원지·원단 규격도 목형실이 고친다 (12/20). mm 정수
+    box = {f: getattr(item, f) for f in ("length", "width", "height", *SHEET_SIZE_FIELDS)}
+    given: dict[str, Any] = {
+        f: None if v is None else int(v) if f in SHEET_SIZE_FIELDS else mm(v)
+        for f, v in (values or {}).items()
+    }
     changed = {f: v for f, v in given.items() if f in current | box and v != (current | box)[f]}
     merged = current | changed
     if not all(merged.values()):
@@ -986,6 +1060,12 @@ def item_brief(db: Session, item: Item) -> list[BriefRow]:
             sheet.name if sheet else "",
             sheet.code if sheet else None,
             f"/masterdata/items/{sheet.id}" if sheet else None,
+        ),
+        BriefRow(item.size_label, f"{item.size.text} mm" if item.size else ""),
+        *(
+            [BriefRow("원단 규격", f"{item.liner_size.text} mm" if item.liner_size else "")]
+            if item.base_liner_item_id
+            else []
         ),
         BriefRow("인쇄", printing, chip="print"),
         BriefRow("코팅", _detail_names(db, item.coating)),
@@ -1771,6 +1851,8 @@ LAYOUT_FIELDS = (
     "liner_item_id",
     "sheet_length",
     "sheet_width",
+    "liner_length",
+    "liner_width",
     "note",
 )
 
@@ -1782,12 +1864,23 @@ def _check_sheet_item(db: Session, item_id: Any, what: str) -> None:
             raise BusinessError(f"{what}은(는) 원지·원단만 고를 수 있어요: {it.code}")
 
 
+def _check_layout_liner(values: dict[str, Any]) -> None:
+    """합지 원단이 있으면 그 규격도 있어야 한다 (원지와 달라도 된다, 12/20). 없으면 비운다."""
+    if not values.get("liner_item_id"):
+        values["liner_length"] = values["liner_width"] = None
+    elif not values.get("liner_length") or not values.get("liner_width"):
+        raise BusinessError(
+            "합지 원단의 장·폭을 넣어 주세요.", "품목의 원단 규격이나 합판 구성에 넣어요."
+        )
+
+
 def create_layout(db: Session, values: dict[str, Any]) -> Layout:
     cust = _customer(db, values.pop("customer_id", None))
     _check_sheet_item(db, values.get("sheet_item_id"), "시트 자재")
     _check_sheet_item(db, values.get("liner_item_id"), "합지 원단")
     if not values.get("sheet_length") or not values.get("sheet_width"):
         raise BusinessError("시트 장·폭을 넣어 주세요.")
+    _check_layout_liner(values)
     pending = values.pop("pending_code", None)
     if pending:
         # 견적 합판 (12/15, 3.9 R2): 임시 코드, 목형실이 확정할 때 정식 코드
@@ -1846,12 +1939,21 @@ def process_text(db: Session, key: Process_) -> str:
     )
 
 
-FitKey = tuple[str | None, int | None, int | None, Process_ | None]
+FitKey = tuple[str | None, int | None, int | None, Process_ | None, SheetSize, SheetSize]
+
+
+_NO_FIT: FitKey = (None, None, None, None, NO_SIZE, NO_SIZE)
 
 
 def fit_key(db: Session, item: Item) -> FitKey:
-    """합판 가능 묶음 (12/14): 같은 생산 유형(원지만·원단만·원지+원단)·원지·원단·공정."""
-    return (item.production_type, *material_key(item), process_key(db, item))
+    """합판 가능 묶음 (12/14): 같은 생산 유형(원지만·원단만·원지+원단)·원지·원단·공정·규격."""
+    return (
+        item.production_type,
+        *material_key(item),
+        process_key(db, item),
+        item.size,
+        item.liner_size,
+    )
 
 
 def _fit_error(db: Session, ref: Item, item: Item) -> str | None:
@@ -1863,21 +1965,26 @@ def _fit_error(db: Session, ref: Item, item: Item) -> str | None:
         )
     if material_key(item) != material_key(ref):
         return f"{item.code}은(는) 원지·원단이 달라 합판할 수 없어요."
+    for label, mine, theirs in (
+        (item.size_label, item.size, ref.size),
+        ("원단 규격", item.liner_size, ref.liner_size),
+    ):
+        if mine and theirs and mine != theirs:  # 한쪽이 비었으면 합판 시트에 맞춘다
+            return (
+                f"{item.code}은(는) {label}({mine.text})이 {theirs.text}과 달라 합판할 수 없어요."
+            )
     if process_key(db, item) != process_key(db, ref):
         return f"{item.code}은(는) 공정이 달라 합판할 수 없어요."
     return None
 
 
-def default_sheet_size(
-    db: Session, sheet_id: int | None, liner_id: int | None
-) -> tuple[int | None, int | None]:
-    """시트 장·폭 기본값: 고른 원지·원단 중 규격이 큰 것 (12/14)."""
-    mats = [db.get(Item, i) for i in (sheet_id, liner_id) if i]
-    sized = [m for m in mats if m is not None and m.sheet_length and m.sheet_width]
-    if not sized:
-        return None, None
-    big = max(sized, key=lambda m: (m.sheet_length or 0) * (m.sheet_width or 0))
-    return big.sheet_length, big.sheet_width
+def default_sheet_size(items: Iterable[Item]) -> tuple[SheetSize, SheetSize]:
+    """합판의 (시트, 합지 원단) 규격 기본값: 앉힐 제품의 규격 (합판 제품끼리는 같다, 12/20)."""
+    items = list(items)
+    return (
+        next((it.size for it in items if it.size), NO_SIZE),
+        next((it.liner_size for it in items if it.liner_size), NO_SIZE),
+    )
 
 
 @dataclass
@@ -1889,8 +1996,10 @@ class MaterialGroup:
     liner: Item | None
     items: list[Item]
     process: str = ""
-    sheet_length: int | None = None
-    sheet_width: int | None = None
+
+    @property
+    def sizes_text(self) -> str:
+        return sizes_text(self.key[4], self.key[5])
 
     @property
     def ready(self) -> bool:
@@ -1927,7 +2036,7 @@ def layout_candidates(db: Session, customer_id: int) -> list[MaterialGroup]:
     for it in items:
         if rules.is_bought(it.category, snapshot(it)):
             continue
-        key = fit_key(db, it) if it.base_sheet_item_id else (None, None, None, None)
+        key = fit_key(db, it) if it.base_sheet_item_id else _NO_FIT
         g = groups.get(key)
         if g is None:
             sheet = db.get(Item, key[1]) if key[1] else None
@@ -1938,7 +2047,6 @@ def layout_candidates(db: Session, customer_id: int) -> list[MaterialGroup]:
                 liner,
                 [],
                 process_text(db, key[3]) if key[3] else "",
-                *default_sheet_size(db, key[1], key[2]),
             )
         g.items.append(it)
     return sorted(
@@ -1988,6 +2096,8 @@ def create_layout_from_items(
     name: str | None = None,
     sheet_length: int | None = None,
     sheet_width: int | None = None,
+    liner_length: int | None = None,
+    liner_width: int | None = None,
     note: str | None = None,
     accessory_ids: set[int] | None = None,
     quote: tuple[int, str] | None = None,
@@ -1996,7 +2106,7 @@ def create_layout_from_items(
 
     같은 고객, 같은 생산 유형(원지만·원단만·원지+원단)·원지·원단·공정끼리만.
     유형은 단독(제품 하나)·혼재(제품 여럿), "auto"면 제품 수로 정한다.
-    고른 제품의 구성품(같은 판)은 기본으로 따라 들어온다. 시트 장·폭은 원지·원단 중 큰 규격.
+    고른 제품의 구성품(같은 판)은 기본으로 따라 들어온다. 시트 장·폭은 제품의 원지·원단 규격.
     accessory_ids = 부속품으로 표시한 품목 (배부 0, 몫은 본체로). quote = (견적 id, 견적번호):
     견적에서 만든 합판은 임시 코드로 두고 목형실 확정 때 정식 코드 (12/15, 3.9 R2).
     """
@@ -2036,7 +2146,21 @@ def create_layout_from_items(
     if layout_type == "mixed" and len(products) < 2:
         raise BusinessError("혼재는 제품을 둘 이상 골라 주세요. 제품 하나면 단독이에요.")
     sheet_id, liner_id = material_key(ref)
-    dl, dw = default_sheet_size(db, sheet_id, liner_id)
+    size, liner_size = default_sheet_size(it for it, _ in chosen)
+    if sheet_length or sheet_width:
+        size = SheetSize(sheet_length or size.length, sheet_width or size.width)
+    if liner_length or liner_width:
+        liner_size = SheetSize(liner_length or liner_size.length, liner_width or liner_size.width)
+    if not size:
+        raise BusinessError(
+            f"{ref.code}의 {ref.size_label}이 없어요.",
+            "품목에 규격을 넣거나 시트 장·폭을 직접 넣어 주세요.",
+        )
+    if liner_id and not liner_size:
+        raise BusinessError(
+            f"{ref.code}의 원단 규격이 없어요.",
+            "품목에 원단 규격을 넣거나 합지 원단 장·폭을 직접 넣어 주세요.",
+        )
     lay = create_layout(
         db,
         {
@@ -2045,8 +2169,10 @@ def create_layout_from_items(
             "layout_type": layout_type,
             "sheet_item_id": sheet_id,
             "liner_item_id": liner_id,
-            "sheet_length": sheet_length or dl,
-            "sheet_width": sheet_width or dw,
+            "sheet_length": size.length,
+            "sheet_width": size.width,
+            "liner_length": liner_size.length,
+            "liner_width": liner_size.width,
             "note": note,
             **(
                 {"quote_id": quote[0], "pending_code": quote_layout_code(db, quote[1])}
@@ -2097,6 +2223,11 @@ def update_layout(db: Session, lay: Layout, values: dict[str, Any]) -> Layout:
     _check_sheet_item(db, values.get("liner_item_id"), "합지 원단")
     if values.get("layout_type") not in (None, *rules.LAYOUT_TYPE):
         raise BusinessError("유형은 단독·혼재 중에서 골라 주세요.")
+    liner = {
+        k: values.get(k, getattr(lay, k)) for k in ("liner_item_id", "liner_length", "liner_width")
+    }
+    _check_layout_liner(liner)
+    values = values | liner
     before = snapshot(lay)
     for k, v in values.items():
         setattr(lay, k, v)
@@ -2186,6 +2317,7 @@ def layout_state(lay: Layout) -> dict[str, Any]:
     """영업 확인용 비교 값: 시트 장·폭, 품목별 조·칼사이즈."""
     return {
         "sheet": [lay.sheet_length, lay.sheet_width],
+        "liner": [lay.liner_length, lay.liner_width],
         "lines": {
             str(ll.item_id): {
                 "name": ll.item.name,
@@ -2212,6 +2344,10 @@ def layout_changes(lay: Layout) -> list[str]:
     (ol, ow), (nl, nw) = lay.origin["sheet"], now["sheet"]
     if (ol, ow) != (nl, nw):
         out.append(f"시트 {ol}×{ow} → {nl}×{nw} mm")
+    # 예전에 남긴 처음 값에는 원단 규격이 없다
+    was_liner, liner = SheetSize(*lay.origin.get("liner", now["liner"])), lay.liner_size
+    if was_liner != liner:
+        out.append(f"합지 원단 {was_liner.text or '없음'} → {liner.text or '없음'} mm")
     for key, cur in now["lines"].items():
         was = lay.origin["lines"].get(key)
         if was is None:
@@ -2328,6 +2464,9 @@ def layout_warnings(db: Session, lay: Layout) -> list[str]:
     warns: list[str] = []
     if lay.utilization and lay.utilization > 1:
         warns.append("칼사이즈 합이 시트 면적보다 커요. 조·칼사이즈를 확인해 주세요.")
+    liner_area = lay.liner_size.area_m2
+    if liner_area and lay.effective_area and lay.effective_area > liner_area:
+        warns.append("칼사이즈 합이 합지 원단 면적보다 커요. 원단 규격을 확인해 주세요.")
     by_item = {ln.item_id: ln for ln in lay.lines}
     ref = lay.lines[0].item if lay.lines else None
     for ln in lay.lines:
@@ -2339,6 +2478,15 @@ def layout_warnings(db: Session, lay: Layout) -> list[str]:
             and material_key(ln.item) != (lay.sheet_item_id, lay.liner_item_id)
         ):
             warns.append(f"{ln.item.code}의 원지·원단이 합판 구성의 시트 자재와 달라요.")
+        for label, mine, theirs in (
+            (ln.item.size_label, ln.item.size, lay.size),
+            ("원단 규격", ln.item.liner_size, lay.liner_size),
+        ):
+            if mine and mine != theirs:
+                warns.append(
+                    f"{ln.item.code}의 {label}({mine.text})이 합판 구성({theirs.text or '없음'})과 "
+                    "달라요. 발주·재고는 합판 구성의 규격으로 잡아요."
+                )
         for b in components(db, ln.item_id):
             comp = by_item.get(b.child_item_id)
             if comp is None and b.supply == "same_sheet" and b.child.category in ("F", "I"):
@@ -2938,7 +3086,7 @@ SHEET_PRICE_UNITS = {"SHT": "매", "REAM": "연(500매)", "M2": "㎡", "KG": "kg
 
 @dataclass
 class PriceOption:
-    """시트 1매 단가 후보 (공급사별). source: 품목 단가 / 표준 단가."""
+    """시트 1매 단가 후보 (공급사별). source: 표준 단가."""
 
     partner: Partner
     per_sheet: Decimal
@@ -2946,12 +3094,9 @@ class PriceOption:
     label: str  # 예: "연 45,000원 (마닐라 350g 788×1091)"
 
 
-def per_sheet_price(unit: str, price: Decimal, sheet: Item) -> Decimal | None:
-    area = (
-        Decimal(sheet.sheet_length * sheet.sheet_width) / MM2_PER_M2
-        if sheet.sheet_length and sheet.sheet_width
-        else None
-    )
+def per_sheet_price(unit: str, price: Decimal, sheet: Item, size: SheetSize) -> Decimal | None:
+    """단가 → 이 규격 시트 1매 단가. ㎡·kg은 규격을 알아야 한다."""
+    area = size.area_m2
     match unit:
         case "SHT":
             return price
@@ -2972,28 +3117,26 @@ def _spec_label(r: SheetPrice) -> str:
     return f"{kind}{size}"
 
 
-def _other_size(r: SheetPrice, sheet: Item) -> bool:
-    return (
-        r.sheet_length is not None
-        and r.sheet_width is not None
-        and (r.sheet_length, r.sheet_width) != (sheet.sheet_length, sheet.sheet_width)
-    )
+def _other_size(r: SheetPrice, size: SheetSize) -> bool:
+    return bool(r.size) and r.size != size
 
 
-def standard_per_sheet(r: SheetPrice, sheet: Item) -> Decimal | None:
+def standard_per_sheet(r: SheetPrice, sheet: Item, size: SheetSize) -> Decimal | None:
     """표준 단가 한 줄 → 이 시트 1매 단가. 규격이 다른 매·연 단가는 면적 비율로 (12/15 결정):
     788×1091 매당 500원이면 605×505는 500 × (605×505)/(788×1091). kg·㎡ 단가는 원래 면적으로."""
-    v = per_sheet_price(r.price_unit, r.unit_price, sheet)
-    if v is None or r.price_unit not in ("SHT", "REAM") or not _other_size(r, sheet):
+    v = per_sheet_price(r.price_unit, r.unit_price, sheet, size)
+    if v is None or r.price_unit not in ("SHT", "REAM") or not _other_size(r, size):
         return v
-    if not (sheet.sheet_length and sheet.sheet_width):
+    mine, base = size.area_m2, r.size.area_m2
+    if mine is None or base is None:
         return None  # 이 시트 규격을 몰라 환산 못 함
-    assert r.sheet_length is not None and r.sheet_width is not None
-    return v * Decimal(sheet.sheet_length * sheet.sheet_width) / (r.sheet_length * r.sheet_width)
+    return v * mine / base
 
 
-def standard_prices(db: Session, sheet: Item, today: date | None = None) -> list[SheetPrice]:
-    """시트 품목에 맞는 표준 단가 줄 (지종·평량 / 지종배합·골이 같은 것).
+def standard_prices(
+    db: Session, sheet: Item, size: SheetSize, today: date | None = None
+) -> list[SheetPrice]:
+    """시트 품목에 맞는 표준 단가 줄 (지종·평량 / 원단은 지종·골유형이 같은 것).
 
     공급사마다 가장 맞는 한 줄: 규격 일치 > 규격 무관 > 다른 규격(면적 비율로 환산),
     그다음 최근 적용."""
@@ -3012,47 +3155,58 @@ def standard_prices(db: Session, sheet: Item, today: date | None = None) -> list
     )
     best: dict[int, tuple[tuple[int, date, int], SheetPrice]] = {}
     for r in db.scalars(stmt):
-        sized = r.sheet_length is not None and r.sheet_width is not None
-        level = 0 if _other_size(r, sheet) else (2 if sized else 1)
+        level = 0 if _other_size(r, size) else (2 if r.size else 1)
         rank = (level, r.valid_from or date.min, r.id)
         if r.partner_id not in best or rank > best[r.partner_id][0]:
             best[r.partner_id] = (rank, r)
     return [r for _, r in best.values()]
 
 
-def sheet_price_options(db: Session, sheet: Item | None) -> list[PriceOption]:
-    """견적에서 고를 시트 단가 후보: 공급사별 품목 단가(자재 단가) 또는 표준 단가, 싼 순."""
+def sheet_price_options(db: Session, sheet: Item | None, size: SheetSize) -> list[PriceOption]:
+    """이 규격의 시트 단가 후보: 공급사별 표준 단가, 싼 순. 견적·선발주·발주가 같이 쓴다 (12/20)."""
     if sheet is None:
         return []
-    out: dict[int, PriceOption] = {}
-    for p in db.scalars(
-        select(MaterialPrice)
-        .where(MaterialPrice.item_id == sheet.id, MaterialPrice.is_active.is_(True))
-        .order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
-    ):
-        v = per_sheet_price(p.price_unit, p.unit_price, sheet)
-        partner = db.get(Partner, p.partner_id)
-        if v is None or partner is None or p.partner_id in out:
-            continue
-        unit = SHEET_PRICE_UNITS.get(p.price_unit, p.price_unit)
-        out[p.partner_id] = PriceOption(partner, v, "품목 단가", f"{unit} {p.unit_price:,.0f}원")
-    for r in standard_prices(db, sheet):
-        v = standard_per_sheet(r, sheet)
-        if v is None or r.partner_id in out:  # 품목 단가가 있으면 그 공급사는 품목 단가
+    out: list[PriceOption] = []
+    for r in standard_prices(db, sheet, size):
+        v = standard_per_sheet(r, sheet, size)
+        if v is None:
             continue
         unit = SHEET_PRICE_UNITS[r.price_unit]
         scaled = (
             " → 면적 비율로 환산"
-            if r.price_unit in ("SHT", "REAM") and _other_size(r, sheet)
+            if r.price_unit in ("SHT", "REAM") and _other_size(r, size)
             else ""
         )
-        out[r.partner_id] = PriceOption(
-            r.partner, v, "표준 단가", f"{unit} {r.unit_price:,.0f}원 ({_spec_label(r)}{scaled})"
+        out.append(
+            PriceOption(
+                r.partner,
+                v,
+                "표준 단가",
+                f"{unit} {r.unit_price:,.0f}원 ({_spec_label(r)}{scaled})",
+            )
         )
-    return sorted(out.values(), key=lambda o: o.per_sheet)
+    return sorted(out, key=lambda o: o.per_sheet)
 
 
-def sheet_price_missing(db: Session, sheet: Item | None) -> str:
+def sheet_price_for(
+    sheet: Item, partner_id: int, size: tuple[int | None, int | None], price: Decimal
+) -> SheetPrice:
+    """이 자재·규격의 매당 표준 단가 한 줄 (데모·테스트용)."""
+    return SheetPrice(
+        partner_id=partner_id,
+        category=sheet.category,
+        paper_type=sheet.paper_type,
+        gsm=sheet.gsm,
+        mix=sheet.mix,
+        flute=sheet.flute,
+        sheet_length=size[0],
+        sheet_width=size[1],
+        price_unit="SHT",
+        unit_price=price,
+    )
+
+
+def sheet_price_missing(db: Session, sheet: Item | None, size: SheetSize) -> str:
     """시트 단가를 못 찾은 이유 (견적 경고용, 12/15)."""
     if sheet is None:
         return "원지·원단이 없어요. 제품 사양에서 원지·원단을 넣어 주세요."
@@ -3060,8 +3214,8 @@ def sheet_price_missing(db: Session, sheet: Item | None) -> str:
     if sheet.category == "P" and not (sheet.paper_type and sheet.gsm):
         return f"원지 {sheet.code}에 지종·평량이 없어요."
     if sheet.category == "S" and not (sheet.mix and sheet.flute):
-        return f"원단 {sheet.code}에 지종배합·골이 없어요."
-    rows = standard_prices(db, sheet)
+        return f"원단 {sheet.code}에 지종·골유형이 없어요."
+    rows = standard_prices(db, sheet, size)
     spec = (
         f"{code_label(db, 'paper_type', sheet.paper_type)} {sheet.gsm}g"
         if sheet.category == "P"
@@ -3072,8 +3226,11 @@ def sheet_price_missing(db: Session, sheet: Item | None) -> str:
             f"{kind} {sheet.code}({spec})에 맞는 표준 단가가 없어요. "
             f"{kind} 지종이 맞는지, 표준 단가에 {spec}이(가) 있는지 확인해 주세요."
         )
-    if not (sheet.sheet_length and sheet.sheet_width):
-        return f"{kind} {sheet.code}의 규격(장·폭)이 없어 표준 단가를 매당으로 바꾸지 못해요."
+    if not size:
+        return (
+            "제품의 원지·원단 규격이 없어 표준 단가를 매당으로 바꾸지 못해요. "
+            "품목에 원지 규격·원단 규격을 넣어 주세요."
+        )
     return f"{kind} {sheet.code}의 단가를 계산하지 못했어요."
 
 
@@ -3085,8 +3242,19 @@ def code_label(db: Session, code_type: str, code: str | None) -> str:
     return f"{cv.name}({code})" if cv else code
 
 
+def check_material_price(db: Session, values: dict[str, Any]) -> dict[str, Any]:
+    """자재 구매 단가는 부자재·부속품·구매품만. 원지·원단은 표준 단가에 규격과 함께 넣는다."""
+    item = db.get(Item, values["item_id"]) if values.get("item_id") else None
+    if item is not None and item.category in SHEET_CATEGORIES:
+        raise BusinessError(
+            f"{item.code}: 원지·원단 단가는 자재 구매 단가에 넣지 않아요.",
+            "원지·원단 표준 단가에 규격과 함께 넣어 주세요.",
+        )
+    return values
+
+
 def check_sheet_price(values: dict[str, Any]) -> dict[str, Any]:
-    """표준 단가 입력 확인: 원지는 지종·평량, 원단은 지종배합·골.
+    """표준 단가 입력 확인: 원지는 지종·평량, 원단은 지종·골유형.
 
     규격은 장·폭 둘 다 넣거나 둘 다 비운다."""
     cat = values.get("category")
@@ -3096,7 +3264,7 @@ def check_sheet_price(values: dict[str, Any]) -> dict[str, Any]:
         values["flute"] = values["mix"] = None
     elif cat == "S":
         if not values.get("mix") or not values.get("flute"):
-            raise BusinessError("원단은 지종배합과 골을 골라 주세요.")
+            raise BusinessError("원단은 지종과 골유형을 골라 주세요.")
         values["gsm"] = values["paper_type"] = None
         if values.get("price_unit") == "KG":
             raise BusinessError("원단은 kg 단가를 쓰지 않아요. 매·연·㎡로 넣어 주세요.")

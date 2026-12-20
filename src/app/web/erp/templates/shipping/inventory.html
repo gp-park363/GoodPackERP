@@ -7,13 +7,13 @@
     <select class="input" name="category" aria-label="분류" onchange="this.form.submit()"><option value="">전체 분류</option>{% for k, v in categories.items() %}<option value="{{ k }}"{% if category == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
     <button class="btn btn-secondary" type="submit">조회</button>
   </form>
-  <h2 class="card-title mt-16">사내 재고 <span class="chip chip-grey">{{ rows | length }}품목</span></h2>
+  <h2 class="card-title mt-16">사내 재고 <span class="chip chip-grey">{{ rows | length }}건</span></h2>
   {% if rows %}
   <table class="table mt-16">
-    <thead><tr><th>품목</th><th>분류</th><th class="num">수량</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>Lot</th></tr></thead>
+    <thead><tr><th>품목</th><th>규격</th><th>분류</th><th class="num">수량</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>Lot</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr><td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td><td>{{ categories.get(r.item.category, r.item.category) }}</td>
+      <tr><td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td><td class="nowrap">{{ r.lots[0].size_text }}</td><td>{{ categories.get(r.item.category, r.item.category) }}</td>
         <td class="num">{{ r.qty | num }} {{ r.item.base_unit }}</td>{% if can_price %}<td class="num">{{ r.value | int | num }}</td>{% endif %}
         <td class="text-sub">{% for lot in r.lots[:3] %}{% if r.item.category in ("F", "I") %}<a class="text-code" href="/shipping/lots/{{ lot.id }}/label" target="_blank">{{ lot.lot_no }}</a>{% else %}<span class="text-code">{{ lot.lot_no }}</span>{% endif %} {{ lot.qty | num }}{% if lot.holder_partner %} <span class="chip chip-grey">{{ lot.holder_partner.name }} 보관</span>{% elif lot.location %} <span class="text-sub">@{{ lot.location.label }}</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if r.lots | length > 3 %} 외 {{ r.lots | length - 3 }}{% endif %}</td></tr>
     {% endfor %}

@@ -9,7 +9,7 @@
 {% for ln in po.lines %}
 <section class="card">
   <div class="between">
-    <h2 class="card-title">{{ ln.item.name }} <span class="text-sub">{{ ln.item.code }}</span></h2>
+    <h2 class="card-title">{{ ln.item.name }} {{ ln.size_text }} <span class="text-sub">{{ ln.item.code }}</span></h2>
     <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span>
   </div>
   <div class="stats mt-16">

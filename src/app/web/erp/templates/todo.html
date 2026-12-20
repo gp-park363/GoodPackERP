@@ -82,7 +82,7 @@
     <thead><tr><th>발주번호</th><th>공급사</th><th>확인할 것</th></tr></thead>
     <tbody>
     {% for po in purchase.overdue %}<tr><td class="text-code"><a href="/purchase/orders/{{ po.id }}">{{ po.code }}</a></td><td>{{ po.partner.name }}</td><td><span class="chip chip-red">회신 기한 초과</span> {{ po.reply_due_at | dt }}</td></tr>{% endfor %}
-    {% for ln in purchase.needs_buyer %}<tr><td class="text-code"><a href="/purchase/orders/{{ ln.po_id }}">발주 품목</a></td><td>{{ ln.item.name }}</td><td><span class="chip chip-orange">{{ "조정 요청" if ln.status == "adjust" else "거절" }}</span> {{ ln.adjust_reason or "" }}</td></tr>{% endfor %}
+    {% for ln in purchase.needs_buyer %}<tr><td class="text-code"><a href="/purchase/orders/{{ ln.po_id }}">발주 품목</a></td><td>{{ ln.item.name }} {{ ln.size_text }}</td><td><span class="chip chip-orange">{{ "조정 요청" if ln.status == "adjust" else "거절" }}</span> {{ ln.adjust_reason or "" }}</td></tr>{% endfor %}
     {% for po in purchase.drafts %}<tr><td class="text-code"><a href="/purchase/orders/{{ po.id }}">{{ po.code }}</a></td><td>{{ po.partner.name }}</td><td><span class="chip chip-blue">발주 전</span> 품목 {{ po.lines | length }}건</td></tr>{% endfor %}
     </tbody>
   </table>
