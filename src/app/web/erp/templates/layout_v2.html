@@ -161,6 +161,7 @@
       {% endif %}
     </header>
     <main id="content" class="erp-content{{ ' has-tab-stats' if tab_stats }}">
+      {% include "_phone_note.html" %}
       {% block page_desc %}{% endblock %}
       {% if menu and menu.tabs %}{% block page_tabs %}{% endblock %}{% endif %}
       {% block content %}{% endblock %}

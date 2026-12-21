@@ -308,3 +308,12 @@ def test_phone_bottom_menu(v2: TestClient) -> None:
     assert 'is-active" href="/mes"' in bottom("/mes")
     assert 'is-active" href="/mes/wip"' in bottom("/mes/moves")
     assert "is-active" not in bottom("/sales/orders") and "전체</button>" in bottom("/sales/orders")
+
+
+def test_phone_note(v2: TestClient) -> None:
+    """휴대폰 안내 (4단계): 조회·현장 화면은 한 줄, PC용 화면은 「PC에서 작업하세요」.
+    보이고 숨기는 것은 v2-mobile.css가 한다 (tests/e2e/test_responsive.py)."""
+    for path in ("/progress", "/sales/orders", "/production/jobs", "/stock", "/mes"):
+        assert "PC에서 작업하세요" not in ok(v2, path), path
+    for path in ("/sales/orders/new", "/sales/quotes", "/production/plan", "/masterdata/layouts"):
+        assert "PC에서 작업하세요" in ok(v2, path), path

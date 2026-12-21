@@ -19,7 +19,7 @@
 </section>
 {% elif can_edit and split_wo %}
 <section class="card">
-  <form class="form" method="post" action="/mes/split/{{ job.id }}">
+  <form class="form on-phone" method="post" action="/mes/split/{{ job.id }}">
     <div class="form-grid mes-inputs">
       <label class="field"><span class="field-label">투입 시트 (재공 {{ wip | int | num }}매)</span><input class="input input-xl" name="input_sheets" onfocus="this.select()" value="{{ wip | int }}" inputmode="numeric" required></label>
       <label class="field"><span class="field-label">완료 시트</span><input class="input input-xl" name="done_sheets" onfocus="this.select()" value="{{ done_sheets | int }}" inputmode="numeric" required

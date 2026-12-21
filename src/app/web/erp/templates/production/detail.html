@@ -36,10 +36,10 @@
   </div>
   {% if job.status not in ("review", "closed") %}<p class="text-sub mt-4">인쇄 양품이 모두 후공정에 투입되면 모 Job은 자동으로 종료돼요. 인쇄가 끝나면 시작 전 Lot을 만든 순서로 양품에 맞추고, 모자라면 줄여 알려요.</p>{% endif %}
   {% if lots %}
-  <table class="table table-compact mt-8">
+  <table class="table table-cards table-compact mt-8">
     <thead><tr><th>Lot</th><th class="num">시트</th>{% for ji in job.items %}<th class="num">{{ ji.item.name }}</th>{% endfor %}<th>납기</th><th>상태</th></tr></thead>
     <tbody>{% for lot in lots %}<tr>
-      <td class="text-code"><a href="/production/jobs/{{ lot.id }}">{{ lot.code }}</a></td>
+      <td class="card-head text-code"><a href="/production/jobs/{{ lot.id }}">{{ lot.code }}</a></td>
       {% set ls = lot_sheets.get(lot.id) %}<td class="num">{{ ls[0] | num }} <span class="text-sub">{{ "투입" if ls[1] else "계획" }}</span></td>
       {% for ji in lot.items %}<td class="num">{{ ji.required_qty | int | num }}</td>{% endfor %}
       <td class="nowrap">{{ lot.due_date or "" }}</td>
@@ -49,10 +49,10 @@
   {% endif %}
   {% if calls %}
   <h3 class="mt-16">영업 납품 요청</h3>
-  <table class="table table-compact mt-8">
+  <table class="table table-cards table-compact mt-8">
     <thead><tr><th>품목</th><th class="num">수량</th><th>납기</th><th>메모</th><th>상태</th><th></th></tr></thead>
     <tbody>{% for c in calls %}<tr{% if c.status == "cancelled" %} class="is-off"{% endif %}>
-      <td>{{ c.order_line.item.name }}</td><td class="num">{{ c.qty | num }}</td><td class="nowrap">{{ c.due_date or "" }}</td><td>{{ c.note or "" }}</td>
+      <td class="card-head">{{ c.order_line.item.name }}</td><td class="num">{{ c.qty | num }}</td><td class="nowrap">{{ c.due_date or "" }}</td><td>{{ c.note or "" }}</td>
       <td>{% if c.status == "planned" %}<span class="chip chip-green">Lot 만듦</span>{% elif c.status == "open" %}<span class="chip chip-orange">대기</span>{% else %}<span class="chip chip-grey">취소</span>{% endif %}</td>
       <td>{% if c.status == "open" and can_split and job.status != "review" %}
         <form class="row gap-8" method="post" action="/production/jobs/{{ job.id }}/split/lots">
@@ -81,10 +81,10 @@
   <h2 class="card-title">부족분 추가 생산 <span class="text-sub">불량으로 수주 수량이 모자라면 생산리더 승인을 받아 같은 판 구성으로 보충 Job을 만들어요</span></h2>
   {% if sup_pending %}<div class="notice notice-warn mt-8">생산리더 승인 대기: {% for cr in sup_pending %}{{ cr.order_line.item.name if cr.order_line else "" }} {{ cr.payload.qty | int | num }}개 <span class="text-sub">({{ cr.reason or "" }})</span>{{ " · " if not loop.last }}{% endfor %} — <a href="/production/changes">변경 승인</a></div>{% endif %}
   {% if sup_lines %}
-  <table class="table table-compact mt-8">
+  <table class="table table-cards table-compact mt-8">
     <thead><tr><th>품목</th><th class="num">수주</th><th class="num">완성</th><th class="num">진행 중 예상</th><th class="num">부족</th><th></th></tr></thead>
     <tbody>{% for s in sup_lines %}<tr>
-      <td>{{ s.line.item.name }}<br><span class="text-sub">({{ s.line.item.code }})</span></td>
+      <td class="card-head">{{ s.line.item.name }}<br><span class="text-sub">({{ s.line.item.code }})</span></td>
       <td class="num">{{ s.line.qty | int | num }}</td><td class="num">{{ s.made | int | num }}</td><td class="num">{{ s.coming | int | num }}</td>
       <td class="num">{% if s.shortage %}<strong class="text-red">{{ s.shortage | int | num }}</strong>{% else %}0{% endif %}</td>
       <td>{% if can_supplement %}
@@ -102,9 +102,9 @@
   <p class="text-sub mt-8">진행 중 예상 = Split 뒤 포장 전 수량 + Split 전 Job 예상 양품. 보충분 재고 단가는 원 Job 개당 원가로, 그것을 넘는 보충 원가는 원가 확정 때 불량 손실로 잡혀요.</p>
   {% endif %}
   {% if sup_jobs %}
-  <table class="table table-compact mt-8">
+  <table class="table table-cards table-compact mt-8">
     <thead><tr><th>보충 Job</th><th class="num">투입 시트</th><th>사유</th><th>납기</th><th>상태</th></tr></thead>
-    <tbody>{% for sj in sup_jobs %}<tr><td class="text-code"><a href="/production/jobs/{{ sj.id }}">{{ sj.code }}</a></td><td class="num">{{ sj.input_sheets | num }}</td><td>{{ (sj.note or "").replace("부족분 추가 생산: ", "") }}</td><td class="nowrap">{{ sj.due_date or "" }}</td><td>{{ job_status(sj.status, rules) }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for sj in sup_jobs %}<tr><td class="card-head text-code"><a href="/production/jobs/{{ sj.id }}">{{ sj.code }}</a></td><td class="num">{{ sj.input_sheets | num }}</td><td>{{ (sj.note or "").replace("부족분 추가 생산: ", "") }}</td><td class="nowrap">{{ sj.due_date or "" }}</td><td>{{ job_status(sj.status, rules) }}</td></tr>{% endfor %}</tbody>
   </table>
   {% endif %}
 </section>
@@ -122,12 +122,12 @@
   {% elif risk == "waiting" %}
   <div class="notice notice-warn mt-16">시트 자재 확약이 아직 없어 편성 가능일을 계산하지 못했어요. 공급사 회신을 기다리는 중이에요.</div>
   {% endif %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>품목</th><th>구분</th><th class="num">조</th><th class="num">필요 수량</th><th class="num">예상 생산</th><th class="num">초과</th><th>디자인</th></tr></thead>
     <tbody>
     {% for ji in job.items %}
       <tr>
-        <td><span class="text-code">{{ ji.item.code }}</span> {{ ji.item.name }}</td>
+        <td class="card-head"><span class="text-code">{{ ji.item.code }}</span> {{ ji.item.name }}</td>
         <td>{{ sales_rules.DEMAND_KIND[ji.demand_kind] }}</td>
         <td class="num">{{ ji.up }}</td>
         <td class="num">{{ ji.required_qty | int | num }}</td>
@@ -145,12 +145,12 @@
   {% set preps = job.prep_tasks | rejectattr("task_code", "equalto", "PP03") | list %}
   {% if die_info %}<p class="mt-8"><span class="chip chip-{{ die_info[1] }}">{{ die_info[0] }}</span> <span class="text-sub">목형은 목형실이 관리해요 (톰슨 작업지시에 표시).{% if can_die %} <a href="/design/dies">목형 발주 화면</a>{% endif %}</span></p>{% endif %}
   {% if preps %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>작업</th><th>사유</th><th>상태</th><th>메모</th><th></th></tr></thead>
     <tbody>
     {% for t in preps %}
       <tr>
-        <td><span class="text-code">{{ t.task_code }}</span> {{ sales_rules.PREP_TASKS[t.task_code] }}</td>
+        <td class="card-head"><span class="text-code">{{ t.task_code }}</span> {{ sales_rules.PREP_TASKS[t.task_code] }}</td>
         <td class="text-sub">{{ t.reason or "" }}</td>
         <td><span class="chip chip-{{ {'open': 'grey', 'working': 'blue', 'done': 'green', 'skipped': 'grey'}[t.status] }}">{{ rules.PREP_STATUS[t.status] }}</span></td>
         <td class="text-sub">{% if t.partner_id %}{{ t.partner.name if t.partner else "" }} {{ (t.cost or 0) | num }}원{% if t.due_date %} · 입고 예정 {{ t.due_date }}{% endif %}<br>{% endif %}{{ t.note or "" }}{% if t.done_at %} · {{ t.done_at | dt }}{% endif %}{% if t.file_id %}<br><a href="/production/jobs/{{ job.id }}/prep/{{ t.id }}/file">판배열 파일 (이전 방식)</a>{% endif %}</td>
@@ -178,13 +178,13 @@
 
 <section class="card">
   <h2 class="card-title">자재 소요 (MRP)</h2>
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>구분</th><th>자재</th><th class="num">총소요</th><th class="num">재고 충당</th><th class="num">순소요</th><th>필요일</th><th>조치</th><th>발주·확약</th></tr></thead>
     <tbody>
     {% for r in reqs %}
       {% set pl = po_lines.get(r.id) %}
       <tr>
-        <td>{{ mat_rules.REQ_KIND[r.kind] }}</td>
+        <td class="card-head">{{ mat_rules.REQ_KIND[r.kind] }}</td>
         <td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }} <strong class="nowrap">{{ r.size_text }}</strong></td>
         <td class="num">{{ r.gross_qty | int | num }}{{ r.unit_code }}</td>
         <td class="num">{{ r.allocated_qty | int | num }}</td>
@@ -204,12 +204,12 @@
     <h2 class="card-title">작업지시 <span class="text-sub">Split 뒤는 개체 Lot별</span></h2>
     <a class="btn btn-secondary btn-s" href="/production/jobs/{{ job.id }}/print" target="_blank">작업지시서 출력</a>
   </div>
-  <table class="table table-compact mt-16">
+  <table class="table table-cards table-compact mt-16">
     <thead><tr><th>작업지시</th><th>공정</th><th>세부</th><th>구분</th><th class="num">계획 수량</th><th>상태</th><th>착수 조건</th>{% if can_remake %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for w in job.work_orders %}
       <tr>
-        <td class="text-code"><a href="/mes/wo/{{ w.id }}">{{ w.code }}</a></td>
+        <td class="card-head text-code"><a href="/mes/wo/{{ w.id }}">{{ w.code }}</a></td>
         <td><span class="text-code">{{ w.process_code }}</span> {{ w.process.name }}</td>
         <td>{{ w.detail.name if w.detail else "" }}{% if w.process_code == "OP05" and die_info %}<br><span class="chip chip-{{ die_info[1] }}">{{ die_info[0] }}</span>{% endif %}</td>
         <td>{% if w.is_outsourced %}외주{% if w.partner %} · {{ w.partner.name }}{% endif %}{% else %}사내{% endif %}

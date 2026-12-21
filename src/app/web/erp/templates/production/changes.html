@@ -4,31 +4,31 @@
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="상태">
-    {% for k, v in statuses.items() %}<a class="btn btn-s {{ 'btn-primary' if status == k else 'btn-secondary' }}" href="{{ base }}?status={{ k }}">{{ v }}</a>{% endfor %}
-    <a class="btn btn-s {{ 'btn-primary' if status == 'all' else 'btn-secondary' }}" href="{{ base }}?status=all">전체</a>
+    {% for k, v in statuses.items() %}<a class="{{ 'is-active' if status == k }}" href="{{ base }}?status={{ k }}">{{ v }}</a>{% endfor %}
+    <a class="{{ 'is-active' if status == 'all' }}" href="{{ base }}?status=all">전체</a>
   </div>
   {% if rows %}
-  <table class="table mt-16" id="change-list">
+  <table class="table table-cards mt-16" id="change-list">
     <thead><tr><th>요청</th><th>내용</th><th>사유</th><th>요청</th><th>상태</th>{% if can_approve and status in ("pending", "all") %}<th>승인</th>{% endif %}</tr></thead>
     <tbody>
     {% for c in rows %}
       <tr>
-        <td class="nowrap">{{ kinds[c.kind] }}</td>
+        <td class="card-head nowrap">{{ kinds[c.kind] }}</td>
         <td>{{ c.summary }}
           <br><span class="text-sub">{% if c.order_id %}<a href="/sales/orders/{{ c.order_id }}?tab=jobs">수주 Job 보기</a>{% endif %}{% if c.item_id %}{% if c.order_id %} · {% endif %}<a href="/masterdata/items/{{ c.item_id }}?tab=routing">품목 공정</a>{% endif %}</span>
           {% if c.payload and c.payload.impact %}<details class="mt-4"{% if c.status == "pending" %} open{% endif %}><summary class="text-sub">취소 영향 {{ c.payload.impact | length }}건</summary><ul>{% for i in c.payload.impact %}<li class="text-sub">{{ i }}</li>{% endfor %}</ul></details>{% endif %}
           {% if c.result %}<br><span class="text-sub">{{ c.result }}</span>{% endif %}</td>
         <td>{{ c.reason or "" }}</td>
-        <td class="nowrap">{{ users.get(c.created_by, "") }}<br><span class="text-sub">{{ c.created_at | dt }}</span></td>
+        <td class="nowrap" data-label="요청한 사람">{{ users.get(c.created_by, "") }}<br><span class="text-sub">{{ c.created_at | dt }}</span></td>
         <td class="nowrap"><span class="chip {{ chips[c.status] }}">{{ statuses[c.status] }}</span>
           {% if c.decided_at %}<br><span class="text-sub">{{ users.get(c.decided_by, "") }} {{ c.decided_at | dt }}</span>{% endif %}
           {% if c.decision_note %}<br><span class="text-sub">{{ c.decision_note }}</span>{% endif %}</td>
-        {% if can_approve and status in ("pending", "all") %}<td>
+        {% if can_approve and status in ("pending", "all") %}<td class="card-form">
           {% if c.status == "pending" and c.id in mine %}
-          <form class="row gap-8" method="post" action="{{ base }}/{{ c.id }}/approve" hx-confirm="승인하면 바로 반영돼요. 승인할까요?">
+          <form class="row gap-8 on-phone" method="post" action="{{ base }}/{{ c.id }}/approve" hx-confirm="승인하면 바로 반영돼요. 승인할까요?">
             <input class="input input-s" name="note" placeholder="메모 (반려는 사유 필수)" aria-label="메모" style="min-width:10rem">
             <button class="btn btn-primary btn-s" type="submit">승인</button>
-            <button class="btn btn-secondary btn-s" type="submit" formaction="{{ base }}/{{ c.id }}/reject">반려</button>
+            <button class="btn btn-secondary btn-s" type="submit" formaction="{{ base }}/{{ c.id }}/reject" data-confirm="반려하면 요청한 사람에게 알려요. 반려할까요?">반려</button>
           </form>
           {% elif c.status == "pending" %}<span class="text-sub">승인: {% for u in owners.get(c.id, []) %}{{ users.get(u, "") }}{{ ", " if not loop.last }}{% endfor %}</span>
           {% endif %}

@@ -9,11 +9,11 @@
   </form>
   <h2 class="card-title mt-16">사내 재고 <span class="chip chip-grey">{{ rows | length }}건</span></h2>
   {% if rows %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>품목</th><th>규격</th><th>분류</th><th class="num">수량</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>Lot</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr><td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td><td class="nowrap">{{ r.lots[0].size_text }}</td><td>{{ categories.get(r.item.category, r.item.category) }}</td>
+      <tr><td class="card-head"><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }}</td><td class="nowrap">{{ r.lots[0].size_text }}</td><td>{{ categories.get(r.item.category, r.item.category) }}</td>
         <td class="num">{{ r.qty | num }} {{ r.item.base_unit }}</td>{% if can_price %}<td class="num">{{ r.value | int | num }}</td>{% endif %}
         <td class="text-sub">{% for lot in r.lots[:3] %}{% if r.item.category in ("F", "I") %}<a class="text-code" href="/shipping/lots/{{ lot.id }}/label" target="_blank">{{ lot.lot_no }}</a>{% else %}<span class="text-code">{{ lot.lot_no }}</span>{% endif %} {{ lot.qty | num }}{% if lot.holder_partner %} <span class="chip chip-grey">{{ lot.holder_partner.name }} 보관</span>{% elif lot.location %} <span class="text-sub">@{{ lot.location.label }}</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if r.lots | length > 3 %} 외 {{ r.lots | length - 3 }}{% endif %}</td></tr>
     {% endfor %}
@@ -24,11 +24,11 @@
 <section class="card">
   <h2 class="card-title">재공 <span class="chip chip-grey">{{ wip | length }}</span></h2>
   {% if wip %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>Lot</th><th>Job</th><th class="num">수량</th><th>위치</th></tr></thead>
     <tbody>
     {% for w in wip %}
-      <tr><td class="text-code">{{ w.code }}</td><td><a href="/production/jobs/{{ w.job.id }}">{{ w.job.code }}</a></td><td class="num">{{ w.qty | int | num }} {{ w.unit }}</td>
+      <tr><td class="card-head text-code">{{ w.code }}</td><td><a href="/production/jobs/{{ w.job.id }}">{{ w.job.code }}</a></td><td class="num">{{ w.qty | int | num }} {{ w.unit }}</td>
         <td>{{ w.partner.name if w.partner else "사내" }}{% if w.moving %} <span class="chip chip-yellow">이동 중 → {{ w.moving.to_partner.name if w.moving.to_partner else "사내" }}</span>{% endif %}</td></tr>
     {% endfor %}
     </tbody>

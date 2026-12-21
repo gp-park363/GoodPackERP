@@ -12,12 +12,12 @@
     </div>
   </div>
   {% if oss %}
-  <table class="table">
+  <table class="table table-cards">
     <thead><tr><th>외주 발주</th><th>외주사</th><th>공정</th><th>Job·Lot</th><th class="num">수량</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>요청 완료일</th><th>회신 일정</th><th>상태</th><th>단계</th></tr></thead>
     <tbody>
     {% for o in oss %}{% set w = wos[o.id] %}
       <tr{% if o.status == "cancelled" %} class="is-off"{% endif %}>
-        <td class="text-code"><a href="/outsource/orders/{{ o.id }}">{{ o.code }}</a></td>
+        <td class="card-head text-code"><a class="card-link" href="/outsource/orders/{{ o.id }}">{{ o.code }}</a></td>
         <td><span class="text-code">{{ o.partner.code }}</span> {{ o.partner.name }}</td>
         <td>{{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
         <td class="text-code">{{ w.code }}</td>

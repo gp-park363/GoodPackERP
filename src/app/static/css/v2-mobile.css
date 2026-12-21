@@ -3,7 +3,7 @@
    961px부터는 이 파일이 아무것도 바꾸지 않는다 (아래 '숨김 기본값' 빼고). */
 
 /* 숨김 기본값: 좁은 화면에서만 보이는 것 */
-.v2-bottomnav, .v2-nav-scrim, .topbar-search, .menu-item.only-phone { display: none; }
+.v2-bottomnav, .v2-nav-scrim, .topbar-search, .menu-item.only-phone, .phone-note, .pg-stage { display: none; }
 
 @media (max-width: 960px) {
   .v2-shell, .v2-shell.is-rail { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
@@ -84,6 +84,61 @@
   .page-foot [data-foot-slot] { flex: 1; }
   .page-foot [data-foot-slot] .btn { flex: 1; font-size: var(--fs-15); }
   .page-foot .foot-main .btn { height: 48px; }
+
+  /* 휴대폰은 조회와 현장 입력만 (4단계). 저장·처리 양식은 기본으로 숨기고, 휴대폰에서 쓰는 것에만 on-phone을 단다.
+     phone-view: 저장된 내용을 입력 칸으로 보여 주는 양식 → 읽기만. pc-only: 양식 밖의 수정 칸·버튼.
+     화면을 단순하게 하려는 것이고, 막는 것은 서버 권한이다. */
+  .theme-v2 .pc-only,
+  .theme-v2 form:is([method="post"], [hx-post]):not(.on-phone, .phone-view, .user-menu form),
+  .theme-v2 button[hx-post]:not(.on-phone *),
+  .theme-v2 button[form]:not([data-foot-save]),
+  .theme-v2 .phone-view :is(button, [type="submit"], [type="file"]),
+  .theme-v2 details.inline-edit:has(form:is([method="post"], [hx-post]):not(.on-phone)),
+  .theme-v2 .card:has(> details.inline-edit:only-child, > form:is([method="post"], [hx-post]):only-child:not(.on-phone, .phone-view)),
+  .theme-v2 :is(.v2-main, .v2-panel) a.btn[href*="/new"],
+  .page-foot:not(:has([data-foot-save]:not(.pc-only))) { display: none !important; }
+  .theme-v2 :is(.phone-view, :not(form)[hx-post]) :is(input, select, textarea),
+  .theme-v2 :is(input, select)[hx-post], .theme-v2 :is(input, select, textarea)[form] { pointer-events: none; }
+  .theme-v2 .phone-view .input { height: auto; min-height: 32px; padding: 0; border: 0; background: none; appearance: none; color: inherit; opacity: 1; }
+  .theme-v2 .phone-view .input::-webkit-calendar-picker-indicator { display: none; }
+
+  .phone-note { display: block; margin: 0 0 var(--sp-12); padding: var(--sp-8) var(--sp-12); border-radius: 8px; background: var(--bg-sub); color: var(--text-secondary); font-size: var(--fs-13); }
+  .phone-note.is-view { display: none; }
+  :is(.v2-main, .v2-panel):has(form:is([method="post"], [hx-post]):not(.on-phone, .phone-view), .phone-view [type="submit"], .pc-only[data-foot-save], button[hx-post]) .phone-note.is-view { display: block; }
+  /* 목록의 긴 설명은 뺀다. 상세의 고객·납기 줄(span)은 남긴다 */
+  /* 상세 전체 화면: 뒤로 버튼이 있으니 메뉴 탭·패널로 보기는 뺀다 */
+  .v2-head:has([data-ui-back]) :is(.v2-tabrow, .v2-subtabs, [data-ui-to-panel]) { display: none; }
+  .theme-v2 .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .theme-v2 .page-desc:not(:has(span)) { display: none; }
+
+  /* 카드 목록 (.table-cards, components.css) */
+  .table.table-cards td.is-blank { display: none; }
+  .table-cards .card-form .input-s { height: var(--control-h); }
+  .table-cards.head-first tr { display: flex; flex-direction: column; }
+  .table-cards.head-first .card-head { order: -1; }
+  .table-cards tr:has(.card-link) :is(a, button, summary):not(.card-link) { position: relative; z-index: 1; }
+  .theme-v2 #activity textarea { flex: 1 1 100% !important; }
+  .theme-v2 .toolbar > select.input { flex: 1 1 calc(50% - var(--sp-8)); }
+
+  /* 진행 현황: 제품 · 납기 / 번호 / 점 7개 / 지금 차례 */
+  .theme-v2 .pg-table, .theme-v2 .pg-table :is(tbody, .pg-customer, .pg-customer th) { display: block; }
+  .theme-v2 .pg-table thead { display: none; }
+  .theme-v2 .pg-table .pg-customer th { border-radius: 8px; }
+  .theme-v2 .pg-table .pg-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-8) var(--sp-12); padding: var(--sp-12) 0; border-bottom: 1px solid var(--line); }
+  .theme-v2 .pg-table .pg-row td { display: block; padding: 0; border: 0; min-width: 0; }
+  .theme-v2 .pg-table .pg-row td:nth-child(1) { order: 3; }
+  .theme-v2 .pg-table .pg-row td:nth-child(2) { order: 1; font-weight: var(--fw-semibold); }
+  .theme-v2 .pg-table .pg-row td:nth-child(3) { order: 5; grid-column: 1 / -1; }
+  .theme-v2 .pg-table .pg-row td:nth-child(4) { order: 2; text-align: right; }
+  .theme-v2 .pg-table .pg-row td:nth-child(5) { order: 4; text-align: right; }
+  .theme-v2 .pg-table .pg-prod { display: block; max-width: none; white-space: normal; }
+  .theme-v2 .pg-table .pg-name { white-space: normal; }
+  .theme-v2 .pg-dot { vertical-align: top; }
+  .theme-v2 .pg-table .pg-link::after { content: ""; position: absolute; inset: 0; }
+  .theme-v2 .pg-table .pg-band .pg-cell { width: auto; flex: 1; }
+  .theme-v2 .pg-table .pg-band .pg-cell + .pg-cell::before { left: calc(-50% + 12px); right: calc(50% + 12px); }
+  .theme-v2 .pg-table .pg-text { display: none; }
+  .theme-v2 .pg-stage { display: block; margin-top: 2px; font-size: 11px; color: var(--text-secondary); }
 
   /* 아래쪽 메뉴 (web/erp/ui.py BOTTOM) */
   .v2-bottomnav {

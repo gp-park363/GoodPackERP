@@ -77,7 +77,9 @@ window.askConfirm = askConfirm;
 document.addEventListener("htmx:confirm", (e) => {
   if (!e.detail.question) return;
   e.preventDefault();
-  askConfirm(e.detail.question).then((ok) => { if (ok) e.detail.issueRequest(true); });
+  // 한 양식에 버튼이 둘이면(승인·반려) 누른 버튼의 data-confirm으로 묻는다 (12/21)
+  const btn = e.detail.triggeringEvent && e.detail.triggeringEvent.submitter;
+  askConfirm((btn && btn.dataset.confirm) || e.detail.question).then((ok) => { if (ok) e.detail.issueRequest(true); });
 });
 
 // 저장 안 한 변경 알림 (12/15): 저장 버튼으로 저장하는 폼을 고친 뒤 탭·링크·패널 닫기로

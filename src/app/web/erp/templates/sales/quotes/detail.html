@@ -48,7 +48,7 @@
 {% if step == 1 %}
 <section class="card">
   <h2 class="card-title">① 고객</h2>
-  <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}" hx-target="#quote-body">
+  <form class="phone-view form mt-16" hx-post="/sales/quotes/{{ q.id }}" hx-target="#quote-body">
     {{ errors_notice(errors) }}
     <div class="form-grid">
       <div class="field"><label class="field-label" for="hd-customer">고객</label>
@@ -69,7 +69,7 @@
   <p class="text-sub">같이 앉힐 제품은 <strong>합판 묶음</strong>에 같은 글자(A, B…)를 넣어요. 비우면 독판이에요 (제품에 기준 판 구성이 있으면 그 판 구성). 부속품은 원지 몫을 본체가 가져가요. 판 구성 코드는 목형실이 확정할 때 붙어요.</p>
   {% if q.lines %}
   {% set grid_id = "compose-" ~ q.id %}
-  <form id="{{ grid_id }}" class="mt-16" hx-post="/sales/quotes/{{ q.id }}/compose" hx-target="#quote-body">
+  <form id="{{ grid_id }}" class="phone-view mt-16" hx-post="/sales/quotes/{{ q.id }}/compose" hx-target="#quote-body">
   <table class="table grid-edit">
     <thead><tr><th>제품</th><th style="white-space:nowrap">지금 판 구성</th><th class="num">조</th><th>부속품</th><th>합판 묶음</th><th>수량 구간</th>{% if editable %}<th></th>{% endif %}</tr></thead>
     <tbody>

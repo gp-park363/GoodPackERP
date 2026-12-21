@@ -61,7 +61,7 @@
     </dl>
     <p class="text-sub">위 칸은 코드에 들어가서 고칠 수 없어요. 바뀌면 새 품목(또는 리비전)으로 등록해요.</p>
     {% endif %}
-    <form class="form mt-24" method="post" action="/masterdata/items/{{ item.id }}">
+    <form class="phone-view form mt-24" method="post" action="/masterdata/items/{{ item.id }}">
       {{ errors_notice(errors) }}
       {% include "items/_duplicates.html" %}
       {# 품목 상세도 등록과 같은 줄 폼: 항목(아래 설명) | 입력칸 (12/15) #}

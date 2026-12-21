@@ -11,12 +11,12 @@
     </select>
   </form>
   {% if wos %}
-  <table class="table">
+  <table class="table table-cards">
     <thead><tr><th>작업지시</th><th>공정</th><th>구분</th><th class="num">계획 수량</th><th>납기</th><th>작업계획</th><th>상태</th><th>착수 조건</th></tr></thead>
     <tbody>
     {% for w in wos %}{% set j = jobs[w.job_id] %}
       <tr>
-        <td class="text-code"><a href="/mes/wo/{{ w.id }}">{{ w.code }}</a></td>
+        <td class="card-head text-code"><a class="card-link" href="/mes/wo/{{ w.id }}">{{ w.code }}</a></td>
         <td><span class="text-code">{{ w.process_code }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
         <td>{% if w.is_outsourced %}외주{% if w.partner %} · {{ w.partner.name }}{% endif %}{% else %}사내{% endif %}</td>
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>

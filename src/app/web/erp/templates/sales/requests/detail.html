@@ -149,7 +149,7 @@
 
 <section class="card">
   <h2 class="card-title">의뢰 정보</h2>
-  <form class="form mt-16" method="post" action="/sales/requests/{{ req.id }}">
+  <form class="phone-view form mt-16" method="post" action="/sales/requests/{{ req.id }}">
     {% if error_item is none %}{{ errors_notice(errors) }}{% endif %}
     <div class="form-grid">
       {% for f in header_fields %}{{ field_input(f, header_values, errors if error_item is none else {}, options, readonly=not editable, prefix="hd-") }}{% endfor %}

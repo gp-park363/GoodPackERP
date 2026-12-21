@@ -58,7 +58,7 @@
 {% endif %}
 <section class="card">
   <h2 class="card-title">인쇄 사양 <span class="text-sub">디자인</span></h2>
-  <form class="form mt-16" hx-post="/sales/designs/{{ d.id }}" hx-target="#design-body">
+  <form class="phone-view form mt-16" hx-post="/sales/designs/{{ d.id }}" hx-target="#design-body">
     {{ errors_notice(errors) }}
     <div class="form-grid">
       {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="sp-") }}{% endfor %}

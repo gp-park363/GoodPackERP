@@ -24,7 +24,7 @@
       {% if r.wo.note %}<p class="text-sub">{{ r.wo.note }}</p>{% endif %}
     </div>
     {% if can_edit and not r.preview %}
-    <form class="plate-actions" method="post" action="/production/plates/{{ r.wo.id }}">
+    <form class="plate-actions on-phone" method="post" action="/production/plates/{{ r.wo.id }}">
       {% if r.wo.status == "waiting" %}<button class="btn btn-primary btn-l" name="status" value="working" type="submit">소부 시작</button>{% endif %}
       {% if r.wo.status in ("working", "remake") and needs_film(r.wo) and not r.wo.film_done_at %}<button class="btn btn-primary btn-l" formaction="/production/plates/{{ r.wo.id }}/film" type="submit">필름 출력 완료</button>
       {% elif r.wo.status in ("working", "remake") %}<button class="btn btn-primary btn-l" name="status" value="done" type="submit">완료 (인쇄기 전달)</button>{% endif %}

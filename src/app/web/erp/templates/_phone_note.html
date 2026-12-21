@@ -1,0 +1,4 @@
+{# 휴대폰 안내 (4단계, 12/21): v2-mobile.css가 휴대폰 폭에서만 보인다.
+   쓰는 화면(ui.PHONE_PAGES)은 숨긴 버튼이 있을 때만, 나머지는 늘 #}
+{% if ui_phone_page(request) %}<p class="phone-note is-view">수정은 PC에서 해요.</p>
+{% else %}<p class="phone-note"><strong>PC에서 작업하세요.</strong> 휴대폰에서는 입력 칸과 저장 버튼이 보이지 않아요.</p>{% endif %}

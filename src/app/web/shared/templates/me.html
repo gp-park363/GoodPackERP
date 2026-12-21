@@ -20,7 +20,7 @@
 
 <section class="card">
   <h2 class="card-title">연락처</h2>
-  <form class="form-grid mt-16" method="post" action="/me">
+  <form class="form-grid mt-16 on-phone" method="post" action="/me">
     <div class="field"><label class="field-label" for="me-phone">휴대폰</label>
       <input id="me-phone" class="input" type="tel" name="phone" value="{{ contact.phone }}" autocomplete="tel"></div>
     <div class="field"><label class="field-label" for="me-email">이메일</label>
@@ -34,7 +34,7 @@
 <section class="card">
   <h2 class="card-title">{{ "새 비밀번호 정하기" if user.must_change_password else "비밀번호 바꾸기" }}</h2>
   <p class="text-sub">바꾸면 다른 기기의 로그인은 모두 끊겨요.</p>
-  <form class="form-grid mt-16" method="post" action="/me/password">
+  <form class="form-grid mt-16 on-phone" method="post" action="/me/password">
     {# 브라우저 비밀번호 저장이 어느 계정인지 알 수 있게 #}
     <input type="text" name="username" value="{{ user.login }}" autocomplete="username" hidden>
     <div class="field"><label class="field-label" for="me-cur">현재 비밀번호 <span class="req">*</span></label>

@@ -103,6 +103,36 @@ BOTTOM: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
+# 휴대폰에서 쓰는 화면 (4단계): 조회·현장 입력·승인.
+# 여기 없는 화면은 「PC에서 작업하세요」를 안내한다.
+# 버튼·입력 숨김은 static/css/v2-mobile.css가 하고, 막는 것은 서버 권한이다.
+PHONE_PAGES = (
+    "/progress",
+    "/status",
+    "/todo",
+    "/search",
+    "/me",
+    "/mes",
+    "/sales/orders",
+    "/sales/changes",
+    "/production/jobs",
+    "/production/work-orders",
+    "/production/changes",
+    "/production/plates",
+    "/outsource/orders",
+    "/shipping",
+    "/inventory",
+    "/stock",
+)
+
+
+def phone_page(request: Request) -> bool:
+    path = request.url.path
+    if path.endswith("/new"):
+        return False
+    return path == "/" or any(path == p or path.startswith(p + "/") for p in PHONE_PAGES)
+
+
 def bottom_links(request: Request) -> list[BottomLink]:
     groups = [g for _, gs in nav.visible_nav(request) for g in gs]
     seen = {g.href for g in groups if g.href} | {i.href for g in groups for i in g.items}

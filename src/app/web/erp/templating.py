@@ -54,6 +54,7 @@ env.globals.update(
     ui_menus=ui.menus,
     ui_current=ui.current_menu,
     ui_bottom=ui.bottom_links,
+    ui_phone_page=ui.phone_page,
     ui_has_menu_stats=stats.has_menu,
     ui_has_tab_stats=stats.has_tab,
     env_label=ENV_LABEL.get(get_settings().env, get_settings().env),

@@ -327,12 +327,27 @@
       if (!form.id) form.id = `gp-foot-form-${++formSeq}`;
       const wrap = btn.parentElement;
       btn.setAttribute("form", form.id);
+      if (!form.matches(".on-phone")) btn.classList.add("pc-only"); // 휴대폰에서는 현장 입력만 (v2-mobile.css)
       slot.appendChild(btn);
       if (wrap && wrap !== form && !wrap.children.length && !wrap.textContent.trim()) wrap.hidden = true;
     });
     const bar = frame.querySelector("[data-page-foot]"); // 전체 화면: 저장이 있을 때만 보인다
     if (bar) bar.hidden = !slot.children.length;
   }
+  // 휴대폰 카드 목록 (.table-cards, 12/21): 칸 이름은 표 제목 줄에서 가져온다. 빈 칸은 카드에서 뺀다
+  function labelCards() {
+    document.querySelectorAll("table.table-cards").forEach((table) => {
+      const heads = table.tHead ? [...table.tHead.rows[0].cells].map((th) => th.textContent.trim()) : [];
+      [...table.tBodies].forEach((body) => [...body.rows].forEach((tr) => [...tr.cells].forEach((td) => {
+        const head = heads[td.cellIndex];
+        if (head && !td.dataset.label && td.colSpan === 1 && !td.matches(".card-head, .card-form")) td.dataset.label = head;
+        td.classList.toggle("is-blank", !td.textContent.trim() && !td.querySelector("input, select, img, svg"));
+      })));
+    });
+  }
+  document.addEventListener("DOMContentLoaded", labelCards);
+  document.addEventListener("htmx:afterSwap", labelCards);
+
   const liftPage = () => liftSave($(".v2-main"));
   document.addEventListener("DOMContentLoaded", liftPage);
   document.addEventListener("htmx:afterSettle", (e) => {

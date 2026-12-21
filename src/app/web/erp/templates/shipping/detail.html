@@ -56,11 +56,11 @@
   <h2 class="card-title">거래명세표 추가 항목</h2>
   <p class="text-sub mt-8">개발비처럼 품목이 없는 줄이에요. 공급가액(매출)에 더해지고 부가세가 붙어요. 개발비는 세부 항목(디자인비·목형비·금형비 등)을 적어요.</p>
   {% if sh.charges %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>항목</th><th class="num">금액</th><th></th></tr></thead>
     <tbody>
     {% for c in sh.charges %}
-      <tr><td>{{ c.description }}{% if c.detail %} · {{ c.detail }}{% endif %}{% if c.change_cost_id %} <span class="chip chip-grey">변경 비용</span>{% endif %}{% if c.design_id %} <span class="chip chip-grey">디자인비</span>{% endif %}</td><td class="num">{{ c.amount | int | num }}</td>
+      <tr><td class="card-head">{{ c.description }}{% if c.detail %} · {{ c.detail }}{% endif %}{% if c.change_cost_id %} <span class="chip chip-grey">변경 비용</span>{% endif %}{% if c.design_id %} <span class="chip chip-grey">디자인비</span>{% endif %}</td><td class="num">{{ c.amount | int | num }}</td>
         <td>{% if can_bill %}<form method="post" action="/shipping/shipments/{{ sh.id }}/charges/{{ c.id }}/delete"><button class="btn btn-ghost btn-s" type="submit">삭제</button></form>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
@@ -115,11 +115,11 @@
     {% if sl.cost_amount is not none %}<div><p class="stat-label">매출 원가</p><p class="stat">{{ sl.cost_amount | int | num }}<span class="stat-unit">원</span></p></div>{% endif %}
   </div>
   {% endif %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>완제품 Lot</th><th class="num">할당</th><th>적재</th><th></th></tr></thead>
     <tbody>
     {% for p in sl.picks %}
-      <tr><td><span class="text-code">{{ p.lot.lot_no }}</span>{% if p.lot.location %} <span class="text-sub">@{{ p.lot.location.label }}</span>{% endif %}</td><td class="num">{{ p.qty | int | num }}</td>
+      <tr><td class="card-head"><span class="text-code">{{ p.lot.lot_no }}</span>{% if p.lot.location %} <span class="text-sub">@{{ p.lot.location.label }}</span>{% endif %}</td><td class="num">{{ p.qty | int | num }}</td>
         <td>{% if p.loaded_at %}<span class="chip chip-green">적재 {{ p.loaded_at | dt }}</span>{% else %}<span class="chip chip-grey">대기</span>{% endif %}</td>
         <td><a href="/shipping/lots/{{ p.stock_lot_id }}/label" target="_blank">라벨</a></td></tr>
     {% endfor %}

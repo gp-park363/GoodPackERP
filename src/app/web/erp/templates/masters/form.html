@@ -4,7 +4,7 @@
 {% block form %}
   {% from "masters/_macros.html" import field_input, errors_notice %}
   {% set editable = can(request, spec.edit_perm) %}
-  <form class="form" method="post" action="/masterdata/{{ spec.key }}/{{ ident if obj is not none else 'new' }}">
+  <form class="form{{ ' phone-view' if obj is not none }}" method="post" action="/masterdata/{{ spec.key }}/{{ ident if obj is not none else 'new' }}">
     {{ errors_notice(errors) }}
     <div class="form-grid">
     {% for f in fields %}

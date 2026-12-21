@@ -78,7 +78,7 @@
         <td style="white-space:nowrap">{{ box_size(ln.item) or "—" }}</td>
         <td style="white-space:nowrap">
           {% if editable %}
-          <form style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap" hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}/blank" hx-target="#layout-body" hx-trigger="change">
+          <form class="phone-view" style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap" hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}/blank" hx-target="#layout-body" hx-trigger="change">
             <input class="input input-s" name="blank_length" value="{{ ln.item.blank_length | mm }}" inputmode="decimal" aria-label="칼사이즈 장" style="width:80px;flex:none">
             <span>×</span>
             <input class="input input-s" name="blank_width" value="{{ ln.item.blank_width | mm }}" inputmode="decimal" aria-label="칼사이즈 폭" style="width:80px;flex:none">
@@ -207,7 +207,7 @@
 
 <section class="card">
   <h2 class="card-title">기본 정보</h2>
-  <form class="form mt-16" hx-post="/masterdata/layouts/{{ lay.id }}" hx-target="#layout-body">
+  <form class="phone-view form mt-16" hx-post="/masterdata/layouts/{{ lay.id }}" hx-target="#layout-body">
     {{ errors_notice(errors) }}
     <div class="form-grid">
       {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable or f.name in locked_fields, prefix="hd-") }}{% endfor %}

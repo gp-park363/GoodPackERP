@@ -17,16 +17,16 @@
     <button class="btn btn-secondary" type="submit">조회</button>
   </form>
   {% if rows %}
-  <form method="post" action="/stock/move">
+  <form class="phone-view" method="post" action="/stock/move">
     <input type="hidden" name="back" value="{{ request.url.path }}?{{ request.url.query }}">
-    <table class="table mt-16">
-      <thead><tr>{% if can_move %}<th><input type="checkbox" aria-label="전체 선택" onclick="for (const c of this.form.querySelectorAll('input[name^=lot-]')) c.checked = this.checked"></th>{% endif %}<th>위치</th><th>Lot</th><th>품목</th><th>규격 · 제조사</th><th>분류</th><th class="num">수량</th><th>입고일</th></tr></thead>
+    <table class="table table-cards head-first mt-16">
+      <thead><tr>{% if can_move %}<th class="pc-only"><input type="checkbox" aria-label="전체 선택" onclick="for (const c of this.form.querySelectorAll('input[name^=lot-]')) c.checked = this.checked"></th>{% endif %}<th>위치</th><th>Lot</th><th>품목</th><th>규격 · 제조사</th><th>분류</th><th class="num">수량</th><th>입고일</th></tr></thead>
       <tbody>
       {% for lot in rows %}
-        <tr>{% if can_move %}<td><input type="checkbox" name="lot-{{ lot.id }}" value="1" aria-label="{{ lot.lot_no }} 선택"></td>{% endif %}
+        <tr>{% if can_move %}<td class="pc-only"><input type="checkbox" name="lot-{{ lot.id }}" value="1" aria-label="{{ lot.lot_no }} 선택"></td>{% endif %}
           <td>{% if lot.location %}{{ lot.location.label }}{% else %}<span class="chip chip-grey">위치 없음</span>{% endif %}</td>
           <td class="text-code">{% if lot.item.category in ("F", "I") %}<a href="/shipping/lots/{{ lot.id }}/label" target="_blank">{{ lot.lot_no }}</a>{% else %}{{ lot.lot_no }}{% endif %}</td>
-          <td><span class="text-code">{{ lot.item.code }}</span> {{ lot.item.name }}</td>
+          <td class="card-head"><span class="text-code">{{ lot.item.code }}</span> {{ lot.item.name }}</td>
           <td class="nowrap">{{ lot.size_text }}{% if lot.maker %}<br><span class="text-sub">{{ lot.maker }}</span>{% endif %}</td>
           <td>{{ categories.get(lot.item.category, lot.item.category) }}</td>
           <td class="num">{{ lot.qty | num }} {{ lot.item.base_unit }}</td>
@@ -35,7 +35,7 @@
       </tbody>
     </table>
     {% if can_move %}
-    <div class="row gap-8 mt-16">
+    <div class="row gap-8 mt-16 pc-only">
       <label class="field"><span class="field-label">옮길 위치</span><select class="input" name="to_location_id" required><option value="">고르기</option>{% for l in locations %}<option value="{{ l.id }}">{{ l.label }}</option>{% endfor %}</select></label>
       <label class="field"><span class="field-label">메모</span><input class="input" name="note" placeholder="예: 출하 준비"></label>
       <button class="btn btn-primary" type="submit" style="align-self:flex-end">고른 Lot 옮기기</button>
@@ -47,11 +47,11 @@
 {% if moves %}
 <section class="card">
   <h2 class="card-title">최근 이동</h2>
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>일시</th><th>Lot</th><th>품목</th><th class="num">수량</th><th>이동</th><th>메모</th></tr></thead>
     <tbody>
     {% for m in moves %}
-      <tr><td class="nowrap">{{ m.created_at | dt }}</td><td class="text-code">{{ m.lot.lot_no }}</td><td>{{ m.lot.item.name }} {{ m.lot.size_text }}</td><td class="num">{{ m.qty | num }}</td>
+      <tr><td class="card-head nowrap">{{ m.created_at | dt }}</td><td class="text-code">{{ m.lot.lot_no }}</td><td>{{ m.lot.item.name }} {{ m.lot.size_text }}</td><td class="num">{{ m.qty | num }}</td>
         <td>{{ m.from_location.label if m.from_location else "위치 없음" }} → {{ m.to_location.label }}</td><td>{{ m.note or "" }}</td></tr>
     {% endfor %}
     </tbody>

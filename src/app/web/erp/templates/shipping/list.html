@@ -8,12 +8,12 @@
     <a class="{{ 'is-active' if view == 'all' }}" href="/shipping/shipments?view=all">전체</a>
   </div></div>
   {% if rows %}
-  <table class="table">
+  <table class="table table-cards">
     <thead><tr><th>출하</th><th>출하일</th><th>고객</th><th>수주</th><th>품목</th>{% if can_price %}<th class="num">공급가액</th>{% endif %}<th>상태</th></tr></thead>
     <tbody>
     {% for sh in rows %}
       <tr{% if sh.status == "cancelled" %} class="is-off"{% endif %}>
-        <td class="text-code"><a href="/shipping/shipments/{{ sh.id }}">{{ sh.code }}</a></td>
+        <td class="card-head text-code"><a class="card-link" href="/shipping/shipments/{{ sh.id }}">{{ sh.code }}</a></td>
         <td class="nowrap">{{ sh.ship_date }}</td>
         <td>{{ sh.customer.name }}</td>
         <td class="text-code">{{ orders[sh.order_id].code if sh.order_id in orders else "" }}</td>

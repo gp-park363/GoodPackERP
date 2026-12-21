@@ -7,26 +7,26 @@
     <h2 class="card-title"><a href="/sales/orders/{{ o.id }}">{{ o.code }}</a> <span class="text-sub">{{ o.customer.name }}{% if o.customer_po %} · 고객 발주 {{ o.customer_po }}{% endif %}</span></h2>
     <span class="text-sub">납기 {{ o.due_date or "-" }}</span>
   </div>
-  <form class="form mt-16" method="post" action="/shipping/shipments">
+  <form class="form mt-16 phone-view" method="post" action="/shipping/shipments">
     <input type="hidden" name="order_id" value="{{ o.id }}">
-    <table class="table">
+    <table class="table table-cards">
       <thead><tr><th>품목</th><th class="num">수주</th><th class="num">출하 확정</th><th class="num">남은 수량</th><th class="num">완제품 재고</th><th>라인 상태</th>{% if can_edit %}<th>이번 출하 (EA)</th>{% endif %}</tr></thead>
       <tbody>
       {% for r in rows %}
         <tr>
-          <td><span class="text-code">{{ r.line.item.code }}</span> {{ r.line.item.name }}{% if r.line.item.bundle_qty %} <span class="text-sub">· {{ r.line.item.bundle_qty }}EA/속</span>{% endif %}</td>
+          <td class="card-head"><span class="text-code">{{ r.line.item.code }}</span> {{ r.line.item.name }}{% if r.line.item.bundle_qty %} <span class="text-sub">· {{ r.line.item.bundle_qty }}EA/속</span>{% endif %}</td>
           <td class="num">{{ r.line.qty | int | num }}</td>
           <td class="num">{{ r.shipped | int | num }}</td>
           <td class="num"><strong>{{ r.remaining | int | num }}</strong></td>
           <td class="num">{% if r.stock > 0 %}{{ r.stock | int | num }}{% else %}<span class="chip chip-grey">생산 중</span>{% endif %}</td>
           <td>{{ {"produced": "생산 완료", "producing": "생산 중", "preparing": "준비 중", "ready": "생산 가능", "confirmed": "확정"}.get(r.line.status, r.line.status) }}</td>
-          {% if can_edit %}<td><input class="input" name="qty-{{ r.line.id }}" value="{{ r.can_ship | int if r.can_ship > 0 else '' }}" inputmode="numeric" aria-label="{{ r.line.item.name }} 출하 수량" style="width:8rem"{% if r.can_ship <= 0 %} disabled{% endif %}></td>{% endif %}
+          {% if can_edit %}<td class="pc-only"><input class="input" name="qty-{{ r.line.id }}" value="{{ r.can_ship | int if r.can_ship > 0 else '' }}" inputmode="numeric" aria-label="{{ r.line.item.name }} 출하 수량" style="width:8rem"{% if r.can_ship <= 0 %} disabled{% endif %}></td>{% endif %}
         </tr>
       {% endfor %}
       </tbody>
     </table>
     {% if can_edit and rows | selectattr("can_ship", "gt", 0) | list %}
-    <div class="row gap-8">
+    <div class="row gap-8 pc-only">
       <label class="field"><span class="field-label">출하일</span><input class="input" type="date" name="ship_date" value="{{ today }}"></label>
       <label class="field"><span class="field-label">차량</span><input class="input" name="vehicle" placeholder="예: 5톤 윙바디"></label>
       <label class="field"><span class="field-label">메모</span><input class="input" name="note"></label>

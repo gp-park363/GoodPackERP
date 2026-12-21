@@ -19,7 +19,7 @@
 {% block content %}
 <section class="card">
   <h2 class="card-title">역할</h2>
-  <form method="post" action="/admin/users/{{ user.id }}/roles">
+  <form class="phone-view" method="post" action="/admin/users/{{ user.id }}/roles">
     {% from "admin/_role_checks.html" import role_checks %}
     {{ role_checks(role_groups, user_roles, default_views, link=true) }}
     <div class="mt-16"><button class="btn btn-primary" type="submit" data-foot-save>역할 저장</button></div>
@@ -40,7 +40,7 @@
 
 <section class="card">
   <h2 class="card-title">기본 정보</h2>
-  <form class="form-grid mt-16" method="post" action="/admin/users/{{ user.id }}">
+  <form class="phone-view form-grid mt-16" method="post" action="/admin/users/{{ user.id }}">
     <div class="field"><label class="field-label" for="u-name">이름 <span class="req">*</span></label>
       <input id="u-name" class="input" name="name" value="{{ user.name }}" required></div>
     <div class="field"><label class="field-label" for="u-email">이메일</label>

@@ -3,12 +3,12 @@
 {% block content %}
 {% macro item_table(items, empty) %}
   {% if items %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>품목코드</th><th>품목명</th><th>분류</th><th>고객</th><th>비고</th></tr></thead>
     <tbody>
     {% for it in items %}
       <tr>
-        <td class="text-code"><a href="/masterdata/items/{{ it.id }}">{{ it.code }}</a></td>
+        <td class="card-head text-code"><a class="card-link" href="/masterdata/items/{{ it.id }}">{{ it.code }}</a></td>
         <td>{{ it.name }}</td>
         <td>{{ rules.CATEGORIES[it.category] }}</td>
         <td>{{ it.customer.name if it.customer else "" }}</td>
@@ -25,12 +25,12 @@
   <div class="row gap-8"><h2 class="card-title">디자인 컨펌 대기</h2><span class="chip chip-yellow">{{ sales.designs_waiting | length }}건</span></div>
   <p class="text-sub">컨펌이 늦어지면 수주 확정도 늦어져요. 희망 납기가 빠른 순이에요.</p>
   {% if sales.designs_waiting %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>디자인 번호</th><th>품목</th><th>희망 납기</th><th>최근 진행</th><th></th></tr></thead>
     <tbody>
     {% for d in sales.designs_waiting %}{% set al = design_alert(d) %}
       <tr>
-        <td class="text-code"><a href="/sales/designs/{{ d.id }}">{{ d.code }}</a></td>
+        <td class="card-head text-code"><a class="card-link" href="/sales/designs/{{ d.id }}">{{ d.code }}</a></td>
         <td>{{ d.item.name }}</td><td>{{ d.due_date or "" }}</td><td class="text-sub">{{ d.logs[0].content | truncate(30) if d.logs else "" }}</td>
         <td>{% if al == "late" %}<span class="chip chip-red">기한 지남</span>{% elif al == "soon" %}<span class="chip chip-orange">임박</span>{% endif %}</td>
       </tr>
@@ -45,11 +45,11 @@
   <div class="row gap-8"><h2 class="card-title">확정 대기 수주</h2><span class="chip chip-blue">{{ sales.orders_to_confirm | length }}건</span>
     {% if sales.held_lines %}<span class="chip chip-orange">보류 라인 {{ sales.held_lines | length }}</span>{% endif %}</div>
   {% if sales.orders_to_confirm %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>수주번호</th><th>고객</th><th>납기</th></tr></thead>
     <tbody>
     {% for o in sales.orders_to_confirm %}
-      <tr><td class="text-code"><a href="/sales/orders/{{ o.id }}?tab=check">{{ o.code }}</a></td><td>{{ o.customer.name }}</td><td>{{ o.due_date or "" }}</td></tr>
+      <tr><td class="card-head text-code"><a class="card-link" href="/sales/orders/{{ o.id }}?tab=check">{{ o.code }}</a></td><td>{{ o.customer.name }}</td><td>{{ o.due_date or "" }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -61,11 +61,11 @@
 <section class="card">
   <div class="row gap-8"><h2 class="card-title">납기 위험 Job</h2><span class="chip chip-red">{{ late_jobs | length }}건</span></div>
   <p class="text-sub">자재 확약일로 계산한 예상 완료일이 납기를 넘어요.</p>
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>Job</th><th>고객</th><th>납기</th><th>예상 완료</th></tr></thead>
     <tbody>
     {% for j in late_jobs %}
-      <tr><td class="text-code"><a href="/production/jobs/{{ j.id }}">{{ j.code }}</a></td><td>{{ j.order.customer.name }}</td><td>{{ j.due_date }}</td><td class="text-danger">{{ j.expected_done }} (+{{ (j.expected_done - j.due_date).days }}일)</td></tr>
+      <tr><td class="card-head text-code"><a class="card-link" href="/production/jobs/{{ j.id }}">{{ j.code }}</a></td><td>{{ j.order.customer.name }}</td><td>{{ j.due_date }}</td><td class="text-danger">{{ j.expected_done }} (+{{ (j.expected_done - j.due_date).days }}일)</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -78,12 +78,12 @@
     <span class="chip chip-red">회신 기한 초과 {{ purchase.overdue | length }}</span>
     <span class="chip chip-orange">조정·거절 {{ purchase.needs_buyer | length }}</span></div>
   {% if purchase.drafts or purchase.overdue or purchase.needs_buyer %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>발주번호</th><th>공급사</th><th>확인할 것</th></tr></thead>
     <tbody>
-    {% for po in purchase.overdue %}<tr><td class="text-code"><a href="/purchase/orders/{{ po.id }}">{{ po.code }}</a></td><td>{{ po.partner.name }}</td><td><span class="chip chip-red">회신 기한 초과</span> {{ po.reply_due_at | dt }}</td></tr>{% endfor %}
-    {% for ln in purchase.needs_buyer %}<tr><td class="text-code"><a href="/purchase/orders/{{ ln.po_id }}">발주 품목</a></td><td>{{ ln.item.name }} {{ ln.size_text }}</td><td><span class="chip chip-orange">{{ "조정 요청" if ln.status == "adjust" else "거절" }}</span> {{ ln.adjust_reason or "" }}</td></tr>{% endfor %}
-    {% for po in purchase.drafts %}<tr><td class="text-code"><a href="/purchase/orders/{{ po.id }}">{{ po.code }}</a></td><td>{{ po.partner.name }}</td><td><span class="chip chip-blue">발주 전</span> 품목 {{ po.lines | length }}건</td></tr>{% endfor %}
+    {% for po in purchase.overdue %}<tr><td class="card-head text-code"><a class="card-link" href="/purchase/orders/{{ po.id }}">{{ po.code }}</a></td><td>{{ po.partner.name }}</td><td><span class="chip chip-red">회신 기한 초과</span> {{ po.reply_due_at | dt }}</td></tr>{% endfor %}
+    {% for ln in purchase.needs_buyer %}<tr><td class="card-head text-code"><a class="card-link" href="/purchase/orders/{{ ln.po_id }}">발주 품목</a></td><td>{{ ln.item.name }} {{ ln.size_text }}</td><td><span class="chip chip-orange">{{ "조정 요청" if ln.status == "adjust" else "거절" }}</span> {{ ln.adjust_reason or "" }}</td></tr>{% endfor %}
+    {% for po in purchase.drafts %}<tr><td class="card-head text-code"><a class="card-link" href="/purchase/orders/{{ po.id }}">{{ po.code }}</a></td><td>{{ po.partner.name }}</td><td><span class="chip chip-blue">발주 전</span> 품목 {{ po.lines | length }}건</td></tr>{% endfor %}
     </tbody>
   </table>
   {% else %}<div class="empty-state"><p class="empty-title">확인할 발주가 없어요</p></div>{% endif %}
@@ -93,12 +93,12 @@
   <div class="row gap-8"><h2 class="card-title">판 구성 확정 대기</h2><span class="chip chip-yellow">{{ lists.layouts_draft | length }}건</span></div>
   <p class="text-sub">디자인부가 작성 중인 판 구성이에요. 확정해야 목형 발주와 수주 확정에 쓸 수 있어요.{% if not can_confirm_layout %} (확정 권한이 없어요){% endif %}</p>
   {% if lists.layouts_draft %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>코드</th><th>이름</th><th>고객</th><th class="num">총 조</th><th class="num">사용률</th></tr></thead>
     <tbody>
     {% for lay in lists.layouts_draft %}
       <tr>
-        <td class="text-code"><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a></td>
+        <td class="card-head text-code"><a class="card-link" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a></td>
         <td>{{ lay.name }}</td><td>{{ lay.customer.name }}</td>
         <td class="num">{{ lay.total_up or "" }}</td>
         <td class="num">{{ ((lay.utilization * 100) | round(1) ~ "%") if lay.utilization is not none else "" }}</td>
@@ -122,11 +122,11 @@
 <section class="card">
   <div class="row gap-8"><h2 class="card-title">설비 확인</h2><span class="chip chip-orange">{{ lists.equipment | length }}대</span></div>
   <p class="text-sub">고장·점검 중이거나 다음 점검일이 지났거나 7일 안인 설비예요.</p>
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>설비</th><th>상태</th><th>다음 점검일</th><th>담당자</th></tr></thead>
     <tbody>
     {% for eq in lists.equipment %}
-      <tr><td><a href="/masterdata/equipment/{{ eq.id }}"><span class="text-code">{{ eq.code }}</span> {{ eq.name }}</a></td>
+      <tr><td class="card-head"><a class="card-link" href="/masterdata/equipment/{{ eq.id }}"><span class="text-code">{{ eq.code }}</span> {{ eq.name }}</a></td>
         <td>{{ {"running": "가동", "maintenance": "점검·수리 중", "broken": "고장"}[eq.status] }}</td>
         <td>{{ eq.next_inspection_on or "" }}</td><td>{{ eq.manager or "" }}</td></tr>
     {% endfor %}

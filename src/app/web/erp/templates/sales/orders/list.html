@@ -23,14 +23,14 @@
   {% block results %}
   {% from "sales/_macros.html" import order_status, flag_chips %}
     {% if orders %}
-    <table class="table">
-      <thead><tr><th>수주번호</th><th>고객</th><th>수주일</th><th>납기</th><th>품목</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>상태</th><th>할 단계</th><th></th></tr></thead>
+    <table class="table table-cards">
+      <thead><tr><th>수주번호</th><th>고객</th><th class="pc-only">수주일</th><th>납기</th><th>품목</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>상태</th><th>할 단계</th><th></th></tr></thead>
       <tbody>
       {% for o in orders %}
         <tr{% if o.status == "cancelled" %} class="is-off"{% endif %}>
-          <td class="text-code"><a href="/sales/orders/{{ o.id }}">{{ o.code }}</a></td>
+          <td class="card-head text-code"><a class="card-link" href="/sales/orders/{{ o.id }}">{{ o.code }}</a></td>
           <td><span class="text-code">{{ o.customer.code }}</span> {{ o.customer.name }}</td>
-          <td>{{ o.order_date }}</td>
+          <td class="pc-only">{{ o.order_date }}</td>
           <td>{{ o.due_date or "" }}</td>
           <td>{% set roots = o.lines | selectattr("parent_line_id", "none") | list %}{% for ln in roots[:2] %}{{ ln.item.name }} {{ ln.qty | num }}{{ ", " if not loop.last }}{% endfor %}{% if roots | length > 2 %} 외 {{ roots | length - 2 }}{% endif %}</td>
           {% if can_price %}<td class="num">{{ totals[o.id] | num }}</td>{% endif %}

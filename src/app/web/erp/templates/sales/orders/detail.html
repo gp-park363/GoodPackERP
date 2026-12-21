@@ -15,7 +15,7 @@
   {% if o.status != "cancelled" and can_confirm %}
   {% set cancel_pending = changes | selectattr("kind", "equalto", "cancel_order") | selectattr("status", "equalto", "pending") | list %}
   {% if cancel_pending %}<span class="chip chip-orange" title="{{ cancel_pending[0].reason or '' }}">수주 취소 승인 대기 (생산리더)</span>
-  {% else %}<form method="get" action="/sales/orders/{{ o.id }}/cancel-check" data-ui-modal><button class="btn btn-secondary" type="submit">수주 취소</button></form>{% endif %}
+  {% else %}<form class="pc-only" method="get" action="/sales/orders/{{ o.id }}/cancel-check" data-ui-modal><button class="btn btn-secondary" type="submit">수주 취소</button></form>{% endif %}
   {% endif %}
 {% endblock %}
 {% block page_desc %}
@@ -54,14 +54,14 @@
 {% if not inside %}<section class="card">{% endif %}
   <h{{ 3 if inside else 2 }} class="{{ 'mt-24' if inside else 'card-title' }}">견적품 코드</h{{ 3 if inside else 2 }}>
   <p class="text-sub">견적품은 1차 확정 때 정식 코드가 붙고 품목이 확정돼요 (디자인·목형 확정 전이어도). 사양 변경 견적이면 원래 품목의 리비전이 기본이고, 바꾼 게 없으면 원래 품목 그대로예요.</p>
-  <table class="table mt-16">
-    <thead><tr><th>견적품</th><th>품목명</th><th>붙일 코드</th></tr></thead>
+  <table class="table table-cards mt-16">
+    <thead><tr><th>견적품</th><th>품목명</th><th class="pc-only">붙일 코드</th></tr></thead>
     <tbody>
     {% for it, opts, default in quote_items %}
       <tr>
-        <td class="text-code"><a href="/masterdata/items/{{ it.id }}">{{ it.code }}</a></td>
+        <td class="card-head text-code"><a href="/masterdata/items/{{ it.id }}">{{ it.code }}</a></td>
         <td>{{ it.name }}</td>
-        <td><select class="input" name="code-{{ it.id }}" form="order-confirm" aria-label="{{ it.code }} 코드">
+        <td class="pc-only"><select class="input" name="code-{{ it.id }}" form="order-confirm" aria-label="{{ it.code }} 코드">
           {% for v, label in opts %}<option value="{{ v }}"{% if v == default %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select></td>
       </tr>
@@ -88,7 +88,7 @@
   <p class="text-sub">1차 확정하면 디자인 작업, 목형 작업, 원지·원단 선발주를 시작할 수 있어요. 디자인·목형이 정해지기 전에도 확정해요.</p>
   {% if quote_items and can_confirm %}{{ quote_codes(inside=true) }}{% endif %}
   {% if o.status == "draft" %}
-    {% if can_confirm %}<div class="step-next"><button class="btn btn-primary" type="submit" form="order-confirm"{% if not o.lines %} disabled title="품목을 넣어 주세요"{% endif %}>1차 확정 →</button></div>{% endif %}
+    {% if can_confirm %}<div class="step-next pc-only"><button class="btn btn-primary" type="submit" form="order-confirm"{% if not o.lines %} disabled title="품목을 넣어 주세요"{% endif %}>1차 확정 →</button></div>{% endif %}
   {% else %}
   <p class="mt-16">{{ o.confirmed_at | dt }}에 1차 확정했어요.</p>
   {% endif %}
@@ -96,13 +96,13 @@
   <p class="text-sub">{% if step == 2 %}인쇄 품목은 디자인실이 고객 컨펌을 받아 디자인을 확정해요.{% elif step == 3 %}목형실이 판 구성을 확인·확정해요. 견적에서 만든 판 구성(임시 코드)은 이때 정식 코드가 붙어요.{% elif step == 4 %}디자인·목형이 확정된 라인의 납기를 담당 영업이 최종 확정해요. 구성품은 상위 품목과 함께예요.{% else %}납기까지 확정된 라인은 스케줄잡({{ release_times }})이 검사해 생산 확정해요. 검사 결과는 '확정 점검' 탭에서 봐요.{% endif %}</p>
   {% if o.status == "draft" %}<div class="notice mt-16">1차 확정한 뒤 진행해요.</div>{% endif %}
   {% if st.lines %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>품목</th><th>{{ {2: "디자인", 3: "판 구성", 4: "납기", 5: "생산 확정"}[step] }}</th><th></th></tr></thead>
     <tbody>
     {% for ln in st.lines %}
       {% set ok = ln in st.done %}
       <tr>
-        <td class="{{ 'indent-1' if ln.parent_line_id else '' }}"><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</td>
+        <td class="card-head {{ 'indent-1' if ln.parent_line_id else '' }}"><span class="text-code">{{ ln.item.code }}</span> {{ ln.item.name }}</td>
         <td>
         {% if step == 2 %}
           {% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}" data-no-panel>{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}
@@ -149,12 +149,12 @@
 <section class="card">
   {{ errors_notice(errors) }}
   {% if o.lines %}
-  <table class="table">
+  <table class="table table-cards">
     <thead><tr><th>품목</th><th>구분</th><th class="num">수량</th>{% if can_price %}<th class="num">단가</th><th class="num">금액</th>{% endif %}<th>납기</th><th>판 구성</th><th>디자인</th><th>상태</th><th>확정</th>{% if can_edit or can_confirm %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for root in roots %}{% for ln in [root] + children[root.id] %}
       <tr{% if ln.status == "cancelled" %} class="is-off"{% endif %}>
-        <td class="{{ 'indent-1' if ln.parent_line_id else '' }}"><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}
+        <td class="card-head {{ 'indent-1' if ln.parent_line_id else '' }}"><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}
           {% if ln.on_hold %}<span class="chip chip-orange" title="{{ ln.hold_reason }}">보류</span>{% endif %}
           {% if ln.split_delivery and ln.demand_kind == "order" %}<span class="chip chip-blue">분할 납품</span>{% endif %}</td>
         <td>{{ rules.DEMAND_KIND[ln.demand_kind] }}{% if ln.supply %} · {{ rules.SUPPLY[ln.supply] }}{% endif %}</td>
@@ -238,10 +238,10 @@
     <div class="card mt-8">
       <p><strong>{{ ln.item.name }}</strong> <span class="text-code">({{ ln.item.code }})</span> · 수주 {{ ln.qty | num }} · 출하 {{ shipped[ln.id] | num }} · 요청 {{ calls[ln.id] | rejectattr("status", "equalto", "cancelled") | sum(attribute="qty") | num }} · 최종 납기 {{ ln.due_date or o.due_date or "" }}</p>
       {% if calls[ln.id] %}
-      <table class="table table-compact mt-8">
+      <table class="table table-cards table-compact mt-8">
         <thead><tr><th>요청일</th><th class="num">수량</th><th>납기</th><th>메모</th><th>상태</th><th></th></tr></thead>
         <tbody>{% for c in calls[ln.id] %}<tr{% if c.status == "cancelled" %} class="is-off"{% endif %}>
-          <td class="nowrap">{{ c.created_at | dt("%m/%d") }}</td><td class="num">{{ c.qty | num }}</td><td class="nowrap">{{ c.due_date or "" }}</td><td>{{ c.note or "" }}</td>
+          <td class="card-head nowrap">{{ c.created_at | dt("%m/%d") }}</td><td class="num">{{ c.qty | num }}</td><td class="nowrap">{{ c.due_date or "" }}</td><td>{{ c.note or "" }}</td>
           <td>{% if c.status == "planned" %}<span class="chip chip-green">Lot {{ lot_codes.get(c.job_id, "") }}</span>{% elif c.status == "open" %}<span class="chip chip-orange">생산 확인 대기</span>{% else %}<span class="chip chip-grey">취소</span>{% endif %}</td>
           <td>{% if c.status == "open" and can_edit %}<button class="btn btn-weak btn-s" hx-post="/sales/orders/{{ o.id }}/delivery-calls/{{ c.id }}/cancel" hx-target="#tab" hx-confirm="이 납품 요청을 취소할까요?">취소</button>{% endif %}</td>
         </tr>{% endfor %}</tbody>
@@ -263,10 +263,10 @@
   {% if changes %}
   <div class="mt-24" id="order-changes">
     <h3>생산 변경 요청 <span class="text-sub">생산 확정 뒤 수량·납기 변경과 취소는 생산관리 승인 뒤 반영돼요{% if can_approve %} · <a href="/production/changes">변경 승인</a>{% endif %}</span></h3>
-    <table class="table mt-8">
+    <table class="table table-cards mt-8">
       <thead><tr><th>요청</th><th>내용</th><th>사유</th><th>상태</th><th>요청일</th><th></th></tr></thead>
       <tbody>{% for c in changes %}<tr>
-        <td>{{ change_kind[c.kind] }}</td>
+        <td class="card-head">{{ change_kind[c.kind] }}</td>
         <td>{{ c.summary }}{% if c.result %}<br><span class="text-sub">{{ c.result }}</span>{% endif %}</td>
         <td>{{ c.reason or "" }}</td>
         <td><span class="chip {{ change_chip[c.status] }}">{{ change_status[c.status] }}</span>{% if c.decision_note %}<br><span class="text-sub">{{ c.decision_note }}</span>{% endif %}</td>
@@ -291,7 +291,7 @@
 
 <section class="card">
   <h2 class="card-title">기본 정보</h2>
-  <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}" hx-target="#tab">
+  <form class="form mt-16 phone-view" hx-post="/sales/orders/{{ o.id }}" hx-target="#tab">
     <div class="form-grid">
       {% for f in fields %}{{ field_input(f, values, {}, options, readonly=not can_edit or o.status == "cancelled", prefix="hd-") }}{% endfor %}
     </div>
@@ -304,10 +304,10 @@
 {% from "purchase/_macros.html" import job_status %}
 <section class="card">
   <h2 class="card-title">생산 확정한 Job</h2>
-  <table class="table">
+  <table class="table table-cards">
     <thead><tr><th>Job</th><th>판 구성</th><th>품목</th><th class="num">투입 시트</th><th>상태</th><th>편성 가능</th></tr></thead>
     <tbody>{% for job in real_jobs %}<tr{% if job.status == "cancelled" %} class="is-off"{% endif %}>
-      <td><a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a></td>
+      <td class="card-head"><a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a></td>
       <td><a href="/masterdata/layouts/{{ job.layout_id }}">{{ job.layout.code }}</a></td>
       <td>{% for ji in job.items %}<span class="text-code">{{ ji.item.code }}</span>{% if ji.overrun_qty and ji.required_qty %} <span class="text-sub">{{ "%.0f" | format(ji.overrun_qty / ji.required_qty * 100) }}% 초과</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}</td>
       <td class="num">{{ job.input_sheets | num }}</td>
@@ -332,12 +332,12 @@
     <div><p class="stat-label">계획 판 수</p><p class="stat">{{ j.plates }}<span class="stat-unit">판{% if j.plates %} · {{ j.plate_type }}{% endif %}</span></p></div>
     <div><p class="stat-label">사용률</p><p class="stat">{{ ((j.layout.utilization or 0) * 100) | round(1) }}<span class="stat-unit">%</span></p></div>
   </div>
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>품목</th><th class="num">조</th><th class="num">필요 수량</th><th class="num">필요 시트</th><th class="num">예상 생산</th><th class="num">초과</th><th class="num">초과율</th></tr></thead>
     <tbody>
     {% for it in j.items %}
       <tr>
-        <td><span class="text-code">{{ it.line.item.code }}</span> {{ it.line.item.name }}</td>
+        <td class="card-head"><span class="text-code">{{ it.line.item.code }}</span> {{ it.line.item.name }}</td>
         <td class="num">{{ it.plan.up }}</td>
         <td class="num">{{ it.plan.required_qty | num }}</td>
         <td class="num">{{ it.plan.required_sheets | num }}</td>
@@ -408,10 +408,10 @@
 {% if runs %}
 <section class="card">
   <h2 class="card-title">이 수주의 생산 확정 결과</h2>
-  <table class="table">
+  <table class="table table-cards">
     <thead><tr><th>실행</th><th>품목</th><th>결과</th><th>이유</th></tr></thead>
     <tbody>{% for r, e in runs %}<tr>
-      <td class="nowrap"><a href="/sales/release/{{ r.id }}">{{ r.ran_at | dt }}</a> <span class="text-sub">{{ "스케줄" if r.kind == "schedule" else "수동" }}</span></td>
+      <td class="card-head nowrap"><a href="/sales/release/{{ r.id }}">{{ r.ran_at | dt }}</a> <span class="text-sub">{{ "스케줄" if r.kind == "schedule" else "수동" }}</span></td>
       <td>{{ e.lines | join(", ") }}</td>
       <td>{{ release_state[e.state] }}</td>
       <td class="text-sub">{{ (e.reasons or e.get("overrun", [])) | join("; ") }}</td>
@@ -428,12 +428,12 @@
   <h2 class="card-title">원지·원단 선발주</h2>
   <p class="text-sub">가수주에서 판 구성이 확정되기 전에도 먼저 발주해요. 들어온 원지는 이 고객 전용 재고가 되고, 수주를 확정하면 Job 투입 시트와 맞춰 봐요.</p>
   {% if preorders %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>원지·원단</th><th class="num">수량</th><th>발주</th><th>Job</th><th class="num">남는 수량</th><th>처리</th><th></th></tr></thead>
     <tbody>
     {% for r, line in preorders %}
       <tr>
-        <td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }} <strong class="nowrap">{{ r.size_text }}</strong></td>
+        <td class="card-head"><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }} <strong class="nowrap">{{ r.size_text }}</strong></td>
         <td class="num">{{ (line.qty if line else r.gross_qty) | num }}</td>
         <td>{% if line %}<a href="/purchase/orders/{{ line.po_id }}">발주서</a> {{ line.status }}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
         <td>{% if r.matched_at %}{% if r.job_id %}연결 {{ r.gross_qty | num }}매{% else %}<span class="text-sub">연결 없음</span>{% endif %}{% else %}<span class="chip chip-orange">판 구성 미확정</span>{% endif %}</td>
@@ -457,16 +457,16 @@
   {% if suggestions %}
   <h3 class="mt-24">제안 (규격·자재 = 확정값 → 요청값, 수량 = 견적 산출 시트 수)</h3>
   <p class="text-sub">단가는 견적에서 산출한 시트 단가가 기준이에요 (공급사 단가가 없어도 돼요). 기준 단가를 보고 공급사·단가를 확정해 발주해요.</p>
-  <table class="table">
+  <table class="table table-cards">
     <thead><tr><th>원지·원단</th><th>기준 단가</th><th>확정</th></tr></thead>
     <tbody>
     {% for s in suggestions %}
       {% set bs = bases.get((s.item.id, s.size), []) %}{% set first = bs[0] if bs else none %}
       <tr>
-        <td>{{ s.item.name }} {% if s.size %}<strong class="nowrap">{{ s.size.text }}</strong>{% else %}<span class="chip chip-orange">규격 없음</span>{% endif %}<br><span class="text-sub text-code">({{ s.item.code }})</span><br><span class="text-sub">{{ s.source }} · {{ s.lines | join(", ") }}</span></td>
+        <td class="card-head">{{ s.item.name }} {% if s.size %}<strong class="nowrap">{{ s.size.text }}</strong>{% else %}<span class="chip chip-orange">규격 없음</span>{% endif %}<br><span class="text-sub text-code">({{ s.item.code }})</span><br><span class="text-sub">{{ s.source }} · {{ s.lines | join(", ") }}</span></td>
         <td>{% for b in bs %}<div{% if loop.first %} class="text-strong"{% endif %}>{{ b.source }} <strong>{{ "{:,.2f}".format(b.price) }}원/{{ s.item.base_unit }}</strong>{% if b.partner %} · {{ b.partner.name }}{% endif %}{% if b.detail %} <span class="text-sub">{{ b.detail }}</span>{% endif %}</div>
           {% else %}<span class="chip chip-orange">기준 단가 없음</span> <span class="text-sub">공급사·단가를 직접 넣어요</span>{% endfor %}</td>
-        <td><form class="row gap-8" hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab" hx-confirm="이 공급사·단가로 선발주 발주서 초안을 만들까요?">
+        <td class="pc-only"><form class="row gap-8" hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab" hx-confirm="이 공급사·단가로 선발주 발주서 초안을 만들까요?">
           <input type="hidden" name="item_id" value="{{ s.item.code }}">
           {% if s.size %}<input type="hidden" name="sheet_length" value="{{ s.size.length }}"><input type="hidden" name="sheet_width" value="{{ s.size.width }}">
           {% else %}<input class="input input-s" name="sheet_length" inputmode="numeric" placeholder="장(mm)" aria-label="시트 장" required style="width:6rem"><input class="input input-s" name="sheet_width" inputmode="numeric" placeholder="폭(mm)" aria-label="시트 폭" required style="width:6rem">{% endif %}
@@ -502,9 +502,9 @@
   <h2 class="card-title">변경 비용</h2>
   <p class="text-sub">취소·재재단·재발주로 생긴 비용이에요 (변경 검토 3.6). 수주에 연결만 하고 수주 금액·원가는 바꾸지 않아요.</p>
   {% if change_costs %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>날짜</th><th>처리</th><th class="num">금액</th><th>내용</th></tr></thead>
-    <tbody>{% for c in change_costs %}<tr><td>{{ c.occurred_on }}</td><td>{{ cost_kinds[c.kind] }}</td><td class="num">{{ c.amount | num }}</td><td>{{ c.note or "" }}{% if c.change_id %} <span class="text-sub">(발주 변경)</span>{% endif %}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for c in change_costs %}<tr><td class="card-head">{{ c.occurred_on }}</td><td>{{ cost_kinds[c.kind] }}</td><td class="num">{{ c.amount | num }}</td><td>{{ c.note or "" }}{% if c.change_id %} <span class="text-sub">(발주 변경)</span>{% endif %}</td></tr>{% endfor %}</tbody>
   </table>
   {% else %}<p class="text-sub mt-16">변경 비용이 없어요.</p>{% endif %}
   {% if can_edit and o.status != "cancelled" %}
@@ -524,9 +524,9 @@
 {% elif tab == "history" %}
 <section class="card">
   {% if logs %}
-  <table class="table">
+  <table class="table table-cards">
     <thead><tr><th>일시</th><th>동작</th><th>내용</th></tr></thead>
-    <tbody>{% for log in logs %}<tr><td>{{ log.occurred_at | dt }}</td><td>{{ log.action }}</td><td>{{ log.summary or "" }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for log in logs %}<tr><td class="card-head">{{ log.occurred_at | dt }}</td><td>{{ log.action }}</td><td>{{ log.summary or "" }}</td></tr>{% endfor %}</tbody>
   </table>
   {% else %}
   <div class="empty-state"><p class="empty-title">변경 이력이 없어요</p></div>

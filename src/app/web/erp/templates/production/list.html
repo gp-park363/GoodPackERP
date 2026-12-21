@@ -16,13 +16,13 @@
   {% block results %}
   {% from "purchase/_macros.html" import job_status %}
     {% if jobs %}
-    <table class="table">
+    <table class="table table-cards">
       <thead><tr><th>Job</th><th>고객</th><th>판 구성</th><th class="num">투입 시트</th><th>준비 작업</th><th>납기</th><th>편성 가능일</th><th>예상 완료</th><th>상태</th><th></th></tr></thead>
       <tbody>
       {% for j in jobs %}
         {% set done = j.prep_tasks | selectattr("status", "in", ["done", "skipped"]) | list | length %}
         <tr>
-          <td class="text-code"><a href="/production/jobs/{{ j.id }}">{{ j.code }}</a></td>
+          <td class="card-head text-code"><a class="card-link" href="/production/jobs/{{ j.id }}">{{ j.code }}</a></td>
           <td>{{ j.order.customer.name }}</td>
           <td class="text-code">{{ j.layout.code }}</td>
           <td class="num">{{ j.input_sheets | num }}</td>

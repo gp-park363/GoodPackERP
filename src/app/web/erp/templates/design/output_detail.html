@@ -6,7 +6,7 @@
 <section class="card" id="output-data">
   <h2 class="card-title">출력실 데이터</h2>
   {% if can_output %}
-  <form class="form mt-16" method="post" action="/design/output/{{ d.id }}">
+  <form class="phone-view form mt-16" method="post" action="/design/output/{{ d.id }}">
     <div class="form-grid">
       <div class="field"><label class="field-label" for="od-proof">교정지 번호</label><input id="od-proof" class="input" name="proof_no" value="{{ d.proof_no or '' }}"></div>
       <div class="field field-wide"><label class="field-label" for="od-spot">별색 데이터 (별색 번호·배합)</label><textarea id="od-spot" class="input" name="spot_data" rows="2">{{ d.spot_data or '' }}</textarea></div>

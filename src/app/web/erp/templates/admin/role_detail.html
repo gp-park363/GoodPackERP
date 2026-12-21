@@ -25,7 +25,7 @@
   <div class="notice notice-warn" role="alert">지금 코드에 없는 권한이 남아 있어요. 그대로 두지만 효과는 없어요.
     <ul>{% for u in unknown %}<li class="text-code">{{ u }}</li>{% endfor %}</ul></div>
   {% endif %}
-  <form method="post" action="/admin/roles/{{ role.code }}/permissions">
+  <form class="phone-view" method="post" action="/admin/roles/{{ role.code }}/permissions">
     {% for group, grants in rows %}
     <table class="table table-compact mt-16">
       <thead><tr><th style="width:48px"></th><th>{{ group }}</th><th>코드</th><th></th></tr></thead>
@@ -72,7 +72,7 @@
 
 <section class="card" id="info">
   <h2 class="card-title">기본 정보</h2>
-  <form class="form-grid mt-16" method="post" action="/admin/roles/{{ role.code }}">
+  <form class="phone-view form-grid mt-16" method="post" action="/admin/roles/{{ role.code }}">
     <div class="field"><label class="field-label" for="r-name">이름 <span class="req">*</span></label>
       <input id="r-name" class="input" name="name" value="{{ role.name }}" required></div>
     <div class="field field-wide"><label class="field-label" for="r-desc">설명</label>

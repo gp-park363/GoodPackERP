@@ -7,6 +7,7 @@
     <button class="icon-btn" type="button" data-ui-close aria-label="닫기">{{ icon("close", 20) }}</button>
   </div>
   <div class="modal-body">
+    {% include "_phone_note.html" %}
     {% block page_desc %}{% endblock %}
     {% block page_tabs %}{% endblock %}
     {% block content %}{% endblock %}

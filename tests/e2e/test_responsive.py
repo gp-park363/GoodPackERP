@@ -76,6 +76,61 @@ def test_phone_menus(logged_in: Page, base_url: str) -> None:
     expect(menu).to_be_hidden()
 
 
+# 휴대폰에서 눌러 바꿀 수 있는 것: 현장 입력(실적·Split·반입·소부)·승인·메모·내 정보 (on-phone)
+EDITABLE = """() => [...document.querySelectorAll(
+  '.v2-main :is(button, input, select, textarea), .v2-main a.btn[href*="/new"]')]
+  .filter((e) => e.checkVisibility() && getComputedStyle(e).pointerEvents !== 'none')
+  .filter((e) => {
+    const form = e.form || e.closest('form');
+    if (e.matches('a')) return true;
+    const post = form && (form.method === 'post' || form.hasAttribute('hx-post'));
+    if (e.matches('[hx-post]') || post)
+      return !(form && form.matches('.on-phone'));
+    return false;
+  })
+  .map((e) => e.name || e.textContent.trim())"""
+
+
+def test_phone_is_view_only(logged_in: Page, base_url: str) -> None:
+    """4단계: 휴대폰에서는 승인·현장 입력·메모 말고는 고치는 버튼·칸이 보이지 않는다."""
+    page = logged_in
+    page.set_viewport_size({"width": 390, "height": 844})
+    details = []
+    for path in (
+        "/sales/orders?status=all", "/production/jobs?view=all", "/outsource/orders?view=all",
+        "/shipping/shipments?view=all", "/sales/quotes", "/masterdata/layouts",
+        "/masterdata/items?category=F", "/purchase/sheets?view=all", "/progress",
+    ):  # fmt: skip
+        page.goto(base_url + path)
+        base = path.split("?")[0]
+        link = page.locator(f"#content td a[href^='{base}/']:not([href$='/new'])")
+        if link.count():
+            details.append(link.first.get_attribute("href") or "")
+    found = []
+    for path in (*ERP_PAGES, *details):
+        page.goto(base_url + path)
+        if left := page.evaluate(EDITABLE):
+            found.append(f"{path}: {left}")
+    assert found == []
+
+
+def test_phone_cards(logged_in: Page, base_url: str) -> None:
+    """목록은 카드로: 칸 이름이 붙고, 카드 아무 데나 누르면 상세가 열린다. PC용 화면에는 안내."""
+    page = logged_in
+    note = page.locator(".v2-main .phone-note")
+    page.goto(base_url + "/production/plan")
+    expect(note).to_be_hidden()  # 넓은 화면에는 안내가 없다
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(base_url + "/sales/orders?status=all")
+    card = page.locator("#results .table-cards tbody tr").first
+    if card.count():
+        cell = card.locator("td[data-label='고객']")
+        cell.click(force=True)  # 카드 전체를 제목 링크가 덮고 있다
+        expect(page.locator("#gp-panel .panel-title")).to_be_visible()
+    page.goto(base_url + "/production/plan")
+    expect(note).to_contain_text("PC에서 작업하세요")
+
+
 @pytest.fixture
 def portal(page: Page) -> Page:
     try:

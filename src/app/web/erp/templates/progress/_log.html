@@ -2,7 +2,7 @@
 <section class="card" id="progress-log">
   <h2 class="card-title">진행 기록 <span class="chip chip-grey">{{ logs | length }}</span></h2>
   <p class="text-sub">견적·디자인·수주·Job·발주·출하에 남긴 기록을 한곳에 모았어요. 여기서 쓰면 {{ kind_label[row.kind] }} {{ row.code }}에 남아요.</p>
-  <form class="form mt-16" hx-post="/progress/{{ row.key }}/log" hx-encoding="multipart/form-data" hx-target="#progress-log" hx-swap="outerHTML">
+  <form class="form mt-16 on-phone" hx-post="/progress/{{ row.key }}/log" hx-encoding="multipart/form-data" hx-target="#progress-log" hx-swap="outerHTML">
     <textarea class="input" name="content" rows="2" placeholder="예: 고객이 출하를 하루 당길 수 있는지 물어봄" aria-label="기록 내용"></textarea>
     <div class="row gap-8 mt-8 wrap" style="align-items:center">
       <select class="input" name="to" aria-label="알릴 곳" style="min-width:0;max-width:220px">
