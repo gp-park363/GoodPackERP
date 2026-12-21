@@ -13,7 +13,8 @@
 {% block page_desc %}
 <p class="page-desc"><span class="text-code">{{ user.login }}</span><span>{{ kinds[user.kind] }}</span>
   {% if partner %}<span>{{ partner.code }} {{ partner.name }}</span>{% endif %}
-  {% if user.locked_until %}<span class="chip chip-orange">잠김 {{ user.locked_until | dt }}까지</span>{% endif %}</p>
+  {% if user.locked_until %}<span class="chip chip-orange">잠김 {{ user.locked_until | dt }}까지</span>{% endif %}
+  {% if user.must_change_password %}<span class="chip chip-grey">비밀번호 변경 전</span>{% endif %}</p>
 {% endblock %}
 {% block content %}
 <section class="card">
@@ -59,7 +60,7 @@
 
 <section class="card">
   <h2 class="card-title">비밀번호 바꾸기</h2>
-  <p class="text-sub">새 비밀번호를 정해 본인에게 알려 주세요. 로그인 중인 화면은 모두 끊기고 잠금도 풀려요.</p>
+  <p class="text-sub">새 비밀번호를 정해 본인에게 알려 주세요. 로그인 중인 화면은 모두 끊기고 잠금도 풀려요. 본인은 다음 로그인 때 새 비밀번호로 바꿔야 해요.</p>
   <form class="row gap-8 mt-16" method="post" action="/admin/users/{{ user.id }}/password">
     <input class="input" type="password" name="password" placeholder="새 비밀번호 (8자 이상)" aria-label="새 비밀번호" autocomplete="new-password" required>
     <button class="btn btn-secondary" type="submit">비밀번호 바꾸기</button>

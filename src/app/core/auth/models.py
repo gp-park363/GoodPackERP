@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     Text,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -34,6 +35,10 @@ class AppUser(IdMixin, AuditMixin, Base):
     kind: Mapped[str] = mapped_column(Text)  # internal: 내부 ERP, partner: 협력사 포털
     partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"), index=True)
     password_hash: Mapped[str] = mapped_column(Text)
+    # 관리자가 비밀번호를 정해 준 계정: 본인이 바꾸기 전에는 내 정보 화면만 쓴다 (12/21)
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     phone: Mapped[str | None] = mapped_column(Text)  # 포털 휴대폰 인증 여부는 T3 결정

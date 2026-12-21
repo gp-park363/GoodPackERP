@@ -431,6 +431,7 @@ def add_user(
     )
     for k in ("email", "phone", "employee_no"):
         setattr(user, k, extra.get(k))
+    user.must_change_password = True  # 첫 로그인 때 본인이 바꾼다 (12/21)
     db.flush()
     audit.record(
         db,
@@ -509,8 +510,10 @@ def set_user_active(db: Session, user: AppUser, active: bool) -> None:
 
 
 def reset_password(db: Session, user: AppUser, password: str) -> None:
-    """관리자가 새 비밀번호를 정해 준다. 로그인 중인 세션은 모두 끊는다."""
+    """관리자가 새 비밀번호를 정해 준다. 로그인 중인 세션은 모두 끊는다.
+    남이 정해 준 비밀번호는 다음 로그인 때 본인이 바꾼다 (12/21)."""
     user.password_hash = hash_password(password)
+    user.must_change_password = user.id != current_actor().user_id
     user.failed_login_count = 0
     user.locked_until = None
     revoke_user_sessions(db, user.id)

@@ -25,7 +25,7 @@ from app.web.shared.deps import DB
 from app.web.shared.templating import render
 
 
-def make_me_router(app: AppName, templates: Jinja2Blocks) -> APIRouter:
+def make_me_router(app: AppName, templates: Jinja2Blocks, landing: str = "/") -> APIRouter:
     router = APIRouter()
 
     def page(
@@ -49,7 +49,7 @@ def make_me_router(app: AppName, templates: Jinja2Blocks) -> APIRouter:
             request,
             "me.html",
             {
-                "page_title": "내 정보",
+                "page_title": "비밀번호 바꾸기" if user.must_change_password else "내 정보",
                 "nav": "me",
                 "user": user,
                 "partner": db.get(Partner, user.partner_id) if user.partner_id else None,
@@ -74,6 +74,8 @@ def make_me_router(app: AppName, templates: Jinja2Blocks) -> APIRouter:
         email: str = Form(""),
         auth: AuthInfo = Depends(current_auth),
     ) -> Response:
+        if auth.must_change_password:
+            return RedirectResponse("/me", status_code=303)
         values = {"phone": phone.strip(), "email": email.strip()}
         if values["email"] and "@" not in values["email"]:
             return page(
@@ -97,6 +99,7 @@ def make_me_router(app: AppName, templates: Jinja2Blocks) -> APIRouter:
         auth: AuthInfo = Depends(current_auth),
     ) -> Response:
         user = svc.get_user(db, auth.user_id)
+        first = user.must_change_password  # 첫 로그인: 바꾸면 앱의 첫 화면으로
         try:
             change_own_password(
                 db, user, current, password, confirm, app=app, session_id=auth.session_id
@@ -104,6 +107,8 @@ def make_me_router(app: AppName, templates: Jinja2Blocks) -> APIRouter:
         except BusinessError as e:
             db.commit()  # 실패 횟수·잠금·감사 로그는 남긴다
             return page(request, db, auth, password_error=e.display())
-        return RedirectResponse("/me?msg=password_changed", status_code=303)
+        return RedirectResponse(
+            f"{landing if first else '/me'}?msg=password_changed", status_code=303
+        )
 
     return router

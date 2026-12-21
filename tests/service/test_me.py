@@ -4,9 +4,12 @@ from collections.abc import Callable
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.core import setting
+from app.core.auth import admin as svc
 from app.core.auth.models import AppUser
+from app.core.context import Actor, acting_as
 from app.core.db import SessionLocal
 from app.web.erp.main import app as erp_app
 from app.web.portal.main import app as portal_app
@@ -94,3 +97,41 @@ def test_contact_only(make_user: Callable[..., AppUser]) -> None:
 def test_me_requires_login() -> None:
     r = TestClient(erp_app).get("/me", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/login")
+
+
+@pytest.mark.parametrize("partner", [False, True])
+def test_first_login_must_change(make_user: Callable[..., AppUser], partner: bool) -> None:
+    """관리자가 정해 준 비밀번호로는 비밀번호 변경 화면만 쓴다 (12/21)."""
+    app, landing = (portal_app, "/") if partner else (erp_app, "/progress")
+    user = make_user(partner=partner)
+    with SessionLocal.begin() as s:
+        svc.reset_password(s, s.get_one(AppUser, user.id), "given-pass-1")
+    client = TestClient(app)
+    assert login(client, user, password="given-pass-1").status_code == 303
+
+    r = client.get(landing, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/me"
+    r = client.get(landing, headers={"HX-Request": "true"})
+    assert r.headers["HX-Redirect"] == "/me"
+    page = client.get("/me").text
+    assert "담당자가 정해 준 비밀번호" in page and 'name="phone"' not in page
+    client.headers["X-CSRF-Token"] = csrf_of(page)
+    assert client.post("/anything").status_code == 403
+
+    r = change(client, current="given-pass-1", new="given-pass-1", confirm="given-pass-1")
+    assert r.status_code == 422  # 받은 비밀번호를 그대로 쓸 수 없다
+    assert client.get(landing, follow_redirects=False).status_code == 303
+    r = change(client, current="given-pass-1")
+    assert r.status_code == 303 and r.headers["location"] == f"{landing}?msg=password_changed"
+    assert client.get(landing, follow_redirects=False).status_code == 200
+
+
+def test_who_must_change(db: Session) -> None:
+    u = svc.add_user(db, "me-first", "새 사람", PASSWORD)
+    assert u.must_change_password
+    u.must_change_password = False
+    with acting_as(Actor(user_id=u.id)):  # 관리자가 자기 비밀번호를 바꾼 경우
+        svc.reset_password(db, u, NEW)
+    assert not u.must_change_password
+    svc.reset_password(db, u, PASSWORD)
+    assert u.must_change_password

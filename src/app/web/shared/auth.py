@@ -25,6 +25,8 @@ from app.web.shared.responses import error_response, redirect
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 PUBLIC_PATHS = ("/login", "/static/", "/healthz")
+# 비밀번호를 바꿔야 하는 계정(첫 로그인·초기화 뒤)이 쓸 수 있는 경로 (12/21)
+PASSWORD_CHANGE_PATHS = ("/me", "/me/password", "/logout")
 CSRF_EXEMPT = ("/login",)  # 로그인 전에는 세션 토큰이 없다 → Origin 검사 + SameSite 쿠키로 보호
 
 
@@ -108,6 +110,18 @@ class AuthMiddleware:
                 request,
                 ForbiddenError("요청이 만료됐어요.", "화면을 새로 불러온 뒤 다시 해 주세요."),
             )
+        elif (
+            auth is not None
+            and auth.must_change_password
+            and path not in PASSWORD_CHANGE_PATHS
+            and not _is_public(path)
+        ):
+            if request.method in SAFE_METHODS:
+                response = redirect(request, "/me")
+            else:
+                response = error_response(request, ForbiddenError("비밀번호를 먼저 바꿔 주세요."))
+                if request.headers.get("HX-Request") == "true":
+                    response.headers["HX-Redirect"] = "/me"
         if response is not None:
             await response(scope, receive, send)
             return

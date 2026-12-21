@@ -38,7 +38,7 @@ from app.web.shared.me_routes import make_me_router
 
 app = create_base_app("좋은상자 ERP", "erp")
 app.include_router(make_auth_router("erp", templates, "좋은상자 ERP", landing="/progress"))
-app.include_router(make_me_router("erp", templates))  # 내 정보 (12/21)
+app.include_router(make_me_router("erp", templates, landing="/progress"))  # 내 정보 (12/21)
 app.include_router(home.router)
 app.include_router(progress.router)  # 진행 현황 (12/18, 로그인 첫 화면)
 app.include_router(activity.router)

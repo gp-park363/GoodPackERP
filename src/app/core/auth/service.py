@@ -64,6 +64,7 @@ class AuthInfo:
     partner_id: int | None
     permissions: frozenset[str]
     csrf_token: str
+    must_change_password: bool = False
 
     def can(self, code: str) -> bool:
         return permissions.has(self.permissions, code)
@@ -289,6 +290,7 @@ def load_session(db: Session, token: str, app: AppName) -> AuthInfo | None:
         partner_id=user.partner_id,
         permissions=user_permissions(db, user.id),
         csrf_token=sess.csrf_token,
+        must_change_password=user.must_change_password,
     )
 
 
@@ -336,6 +338,7 @@ def change_own_password(
     if new == current:
         raise BusinessError("지금과 다른 비밀번호를 넣어 주세요.")
     user.password_hash = hash_password(new)
+    user.must_change_password = False
     user.failed_login_count = 0
     user.locked_until = None
     revoke_user_sessions(db, user.id, keep=session_id)
