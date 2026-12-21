@@ -108,7 +108,7 @@ def test_order_rules(job: Job, db: Session) -> None:
     resin2 = PrepTask(code="X-PP05-2", task_code="PP05", status="open", layout_id=job.layout_id)
     db.add(resin2)
     db.flush()
-    with pytest.raises(BusinessError, match="이미 발주"):  # 같은 합판 구성 수지판 중복
+    with pytest.raises(BusinessError, match="이미 발주"):  # 같은 판 구성 수지판 중복
         tooling.order(db, resin2, partner_id=_partner(db).id, cost=D(90000))
 
 
@@ -130,7 +130,7 @@ def test_die_room_orders_job_die(job: Job, db: Session, make_user: Callable[...,
     assert r.status_code == 303
     db.refresh(t)
     assert t.status == "working" and t.layout_id == job.layout_id and t.cost == 220000
-    assert job.layout.locked_at is not None  # 목형 발주 → 합판 구성 잠금
+    assert job.layout.locked_at is not None  # 목형 발주 → 판 구성 잠금
     assert room.post(f"/design/dies/{t.id}/done", follow_redirects=False).status_code == 303
     db.refresh(t)
     assert t.status == "done" and t.asset_id is not None
@@ -181,7 +181,7 @@ def test_rate_screens_split_by_department(
 def test_plate_receive_registers_plate_asset(
     job: Job, db: Session, make_user: Callable[..., AppUser]
 ) -> None:
-    """12/17 박·수지판 대장: 입고하면 그 합판 구성의 판(MT·MP)으로 등록 → 다음 확정 때 발주 안 함.
+    """12/17 박·수지판 대장: 입고하면 그 판 구성의 판(MT·MP)으로 등록 → 다음 확정 때 발주 안 함.
     목형 대장(MD)은 목형실, 박·수지판 대장은 영업·추가 역할이 고친다."""
     for a in db.scalars(select(Asset).where(Asset.layout_id == job.layout_id)):
         a.status = "disposed"
@@ -252,4 +252,4 @@ def test_layout_screen_links_tools_by_department(
         f"/masterdata/layouts/{lay.id}/tools", data={"asset": die_.code}, follow_redirects=False
     )
     assert r.status_code == 303 and tools.tool(db, lay.id, "MD") == die_
-    assert lay.code in ok(room, f"/masterdata/assets/{die_.id}")  # 쓰는 판배열
+    assert lay.code in ok(room, f"/masterdata/assets/{die_.id}")  # 쓰는 판 구성

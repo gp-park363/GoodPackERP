@@ -3,7 +3,7 @@
 {% block page_meta %}{% if lay.confirmed_at %}확정 {{ lay.confirmed_at | dt }}{% endif %}{% if lay.locked_at %} · 잠금 {{ lay.locked_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if lay.status == "draft" and can_edit %}
-  <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm"{% if lay.code_pending %} hx-confirm="확정하면 정식 합판 코드가 붙어요."{% endif %}><button class="btn btn-primary" type="submit">{{ "확인·코드 확정" if lay.code_pending else "확정" }}</button></form>
+  <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm"{% if lay.code_pending %} hx-confirm="확정하면 정식 판 구성 코드가 붙어요."{% endif %}><button class="btn btn-primary" type="submit">{{ "확인·코드 확정" if lay.code_pending else "확정" }}</button></form>
   {% endif %}
   {% if lay.status == "confirmed" and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/stop" hx-confirm="중지하면 새 작업에 쓸 수 없어요."><button class="btn btn-secondary" type="submit">중지</button></form>
@@ -15,11 +15,11 @@
 {% block page_desc %}
 <p class="page-desc">
   <span class="text-code">{{ lay.code }}</span><span>버전 {{ lay.layout_version }}</span>
-  <span class="chip chip-grey">{{ rules.LAYOUT_TYPE[lay.layout_type] }}</span>
+  <span class="chip chip-grey">{{ rules.LAYOUT_TYPE[lay.layout_type] }} {{ lay.total_up or 0 }}조{% if lay.lines | length > 1 %} ({{ lay.lines | map(attribute="up") | join(" + ") }}){% endif %}</span>
   <span>고객 {{ lay.customer.name }} <span class="text-sub">({{ lay.customer.code }})</span></span>
   {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
 </p>
-{% if lay.code_pending %}<div class="notice" role="note">견적에서 지정한 합판이에요{% if lay.quote_id %} (<a href="/sales/quotes/{{ lay.quote_id }}">견적</a>){% endif %}. 목형실이 조·시트를 확인하고 확정하면 정식 합판 코드가 붙어요.</div>{% endif %}
+{% if lay.code_pending %}<div class="notice" role="note">견적에서 지정한 판 구성이에요{% if lay.quote_id %} (<a href="/sales/quotes/{{ lay.quote_id }}">견적</a>){% endif %}. 목형실이 조·시트를 확인하고 확정하면 정식 판 구성 코드가 붙어요.</div>{% endif %}
 {% if lay.locked_at %}<div class="notice notice-warn" role="alert">목형을 발주해 잠겼어요{% if lay.locked_reason %} ({{ lay.locked_reason }}){% endif %}. 조·배치·시트를 바꾸려면 새 버전을 만들어 주세요.</div>
 {% elif lay.status == "confirmed" %}<p class="text-sub">확정했지만 목형을 발주하기 전이라 이 버전 안에서 고칠 수 있어요.</p>{% endif %}
 {% endblock %}
@@ -102,12 +102,12 @@
   {% else %}
   <div class="empty-state"><p class="empty-title">아직 품목이 없어요</p></div>
   {% endif %}
-  <p class="text-sub mt-16">목형실은 조·칼사이즈·시트 크기만 고쳐요. 품목 구성은 영업이 견적 ② 제품·합판에서 정해요. 칼사이즈를 고치면 품목 사양 차수가 오르고 목형 확정이 풀려요.</p>
+  <p class="text-sub mt-16">목형실은 조·칼사이즈·시트 크기만 고쳐요. 품목 구성은 영업이 견적 ② 제품·판 구성에서 정해요. 칼사이즈를 고치면 품목 사양 차수가 오르고 목형 확정이 풀려요.</p>
 </section>
 
 <section class="card" id="tools">
   <h2 class="card-title">목형·판</h2>
-  <p class="text-sub">판배열마다 목형 하나, 박·형압 후가공(세부 공정)마다 박·형압판 하나, 플렉소면 수지판 하나를 연결해요. 같은 고객의 목형·판은 여러 판배열이 함께 써요. 빈 칸은 생산 확정 때 발주가 생기고, 입고하면 여기에 연결돼요. 새 버전은 연결을 이어받아요.</p>
+  <p class="text-sub">판 구성마다 목형 하나, 박·형압 후가공(세부 공정)마다 박·형압판 하나, 플렉소면 수지판 하나를 연결해요. 같은 고객의 목형·판은 여러 판 구성이 함께 써요. 빈 칸은 생산 확정 때 발주가 생기고, 입고하면 여기에 연결돼요. 새 버전은 연결을 이어받아요.</p>
   <table class="table mt-16">
     <thead><tr><th>칸</th><th>연결된 목형·판</th><th></th></tr></thead>
     <tbody>
@@ -138,7 +138,7 @@
 
 <section class="card" id="layout-file">
   <h2 class="card-title">판배열 파일</h2>
-  <p class="text-sub">판배열은 이 합판 구성 그대로예요. 목형실이 파일을 올리면 생산(Job)과 외주처 포털(작업 파일)에서 내려받아 써요.</p>
+  <p class="text-sub">판배열은 이 판 구성 그대로예요. 목형실이 파일을 올리면 생산(Job)과 외주처 포털(작업 파일)에서 내려받아 써요.</p>
   <div class="row gap-8 mt-16">
     {% if lay.file_id %}<a href="/masterdata/layouts/{{ lay.id }}/file">{{ layout_file.original_name if layout_file else "판배열 파일" }}</a>{% else %}<span class="text-sub">아직 없어요</span>{% endif %}
   </div>
@@ -168,7 +168,7 @@
       <td class="text-sub">{{ p.hint }}</td>
     </tr>{% endfor %}</tbody>
   </table>
-  {% else %}<p class="text-sub mt-16">이 합판 구성을 쓰는 수주의 선발주가 없어요.</p>{% endif %}
+  {% else %}<p class="text-sub mt-16">이 판 구성을 쓰는 수주의 선발주가 없어요.</p>{% endif %}
 
   {% if change %}
   <div class="notice notice-warn mt-16">목형실 변경안: {{ change.proposal }} <span class="text-sub">({{ change.created_at | dt }})</span></div>

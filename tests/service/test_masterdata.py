@@ -249,7 +249,6 @@ def test_layout_rejects_other_customer_item(demo: Session) -> None:
         {
             "customer_id": other.id,
             "name": "다른",
-            "layout_type": "single",
             "sheet_length": 800,
             "sheet_width": 1100,
         },

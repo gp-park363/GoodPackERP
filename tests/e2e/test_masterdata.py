@@ -12,7 +12,7 @@ pytestmark = pytest.mark.e2e
 
 def test_item_tabs_and_save_toast(logged_in: Page) -> None:
     page = logged_in
-    open_menu(page, "기준정보", "품목", "전체")
+    open_menu(page, "기준정보", "품목 대장", "완제품")
     page.get_by_placeholder("코드·품목명·고객").fill("칼라합지박스")
     expect(page).to_have_url(re.compile(r"[?&]q="))  # 검색 결과가 온 뒤에 누른다
     panel = open_detail(page, page.get_by_role("link", name="F001050002300"))
@@ -33,7 +33,7 @@ def test_item_tabs_and_save_toast(logged_in: Page) -> None:
 
 def test_layout_shows_utilization(logged_in: Page) -> None:
     page = logged_in
-    open_menu(page, "디자인", "목형", "합판 구성")
+    open_menu(page, "디자인", "목형", "판 구성")
     panel = open_detail(page, page.get_by_role("link", name="L00105001201"))
 
     def stat(label: str) -> float:
@@ -42,7 +42,7 @@ def test_layout_shows_utilization(logged_in: Page) -> None:
         assert m, label
         return float(m[0])
 
-    # 값은 데모 합판의 원지 규격에 따라 다르므로 화면의 면적으로 확인한다 (93.1은 서비스 테스트)
+    # 값은 데모 판 구성의 원지 규격에 따라 다르므로 화면의 면적으로 확인한다 (93.1은 서비스 테스트)
     expected = stat("칼사이즈 합") / stat("시트 면적") * 100
     assert abs(stat("사용률") - expected) < 0.5
     expect(panel.locator("#layout-body table").first).to_contain_text("100.0%")  # 조 수 배부

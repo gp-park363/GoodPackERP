@@ -9,7 +9,7 @@ import pytest
 
 from app.calc import quote
 
-# 6.4 합판 구성의 외박스: 2UP, 배부 75%, 수율 0.951(4.5), 여분 1매
+# 6.4 판 구성의 외박스: 2UP, 배부 75%, 수율 0.951(4.5), 여분 1매
 BOX = quote.QuoteInput(
     qty=1900,
     up=2,

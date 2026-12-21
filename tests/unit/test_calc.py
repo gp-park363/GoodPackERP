@@ -50,7 +50,7 @@ def test_invalid_loss_rate(rate: D) -> None:
         loss.cumulative_yield([rate])
 
 
-# ------------------------------------------------------------ 6.1·6.4 합판 면적·사용률·배부 비율
+# ------------------------------------------------------------ 6.1·6.4 판 구성 면적·사용률·배부 비율
 
 
 def test_layout_example() -> None:
@@ -146,7 +146,7 @@ def test_expected_and_overrun_example() -> None:
 
 
 def test_mixed_layout_overrun() -> None:
-    # 이종 혼재: 시트가 가장 많이 필요한 품목에 맞춰지고 나머지는 초과 생산 (7.5)
+    # 이종 합판: 시트가 가장 많이 필요한 품목에 맞춰지고 나머지는 초과 생산 (7.5)
     demands = [
         job.ItemDemand("A", required_qty=1900, up=2),
         job.ItemDemand("B", required_qty=1000, up=4),

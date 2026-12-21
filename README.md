@@ -17,12 +17,12 @@ make admin        # 로그인 계정(시스템 관리자) 만들기, 비밀번�
 
 협력사 포털 계정: `uv run goodpackerp create-user <아이디> <이름> --role partner_admin --partner-id <협력사 ID>`
 
-시연용 기준정보(설계서 예시: 고객 0105, `F0105CB002300`, BOM·라우팅, 합판 구성 `L0105001201` 등):
+시연용 기준정보(설계서 예시: 고객 0105, `F0105CB002300`, BOM·라우팅, 판 구성 `L0105001201` 등):
 `uv run goodpackerp seed-demo` (이미 있으면 건너뛴다. E2E 기준정보 테스트도 이 데이터를 쓴다)
 
 데모 제품 구성 (12/17, `domain/masterdata/catalog_demo.py`): 고객 3곳(데모 화장품·식품·전자),
-원지·원단·원지+원단·싸바리 제품, 합판 구성 3가지(제품 1 + 패딩 2, 제품 2, 두 제품 각 2)를 2개 이상씩,
-코팅·후가공 있음·없음을 섞었다. 목형·박·수지판은 판배열 칸에 연결(2판이 1판 목형을 같이 씀),
+원지·원단·원지+원단·싸바리 제품, 판 구성 3가지(제품 1 + 패딩 2, 제품 2, 두 제품 각 2)를 2개 이상씩,
+코팅·후가공 있음·없음을 섞었다. 목형·박·수지판은 판 구성 칸에 연결(2판이 1판 목형을 같이 씀),
 형압판·수지판은 외주처에 사급 중. 설비는 인쇄기 PR000001·PR000002(관리번호 PR-01·02)와 CTP·톰슨·접착기, 설비 ID는 모두 구분 + 일련 6.
 
 ## 개발 서버
@@ -49,7 +49,7 @@ make migrate      # 개발 DB와 테스트 DB에 적용
 
 - `tests/unit`: DB 없이 도는 테스트 (`calc/` 기댓값 테스트 포함)
 - `tests/service`: PostgreSQL이 필요한 테스트 (`@pytest.mark.db`), 테스트마다 롤백
-- `tests/integration`: 설계서 23.2 통합 시나리오 끝-끝 테스트 (`builder.py`로 시나리오별 제품·합판·수주를 만든다). 결과표는 `docs/통합테스트_1차_결과.md`
+- `tests/integration`: 설계서 23.2 통합 시나리오 끝-끝 테스트 (`builder.py`로 시나리오별 제품·판 구성·수주를 만든다). 결과표는 `docs/통합테스트_1차_결과.md`
 - `tests/e2e`: Playwright (`@pytest.mark.e2e`, 기본 실행에서 제외)
 
 ## 운영 배포
@@ -65,7 +65,7 @@ src/app/
   core/        설정·DB 세션·공통 컬럼, 채번, 운영 규칙값, 감사 로그, 단위, 파일, 알림
   core/auth/   사용자·역할·권한 코드·세션·로그인
   domain/      모듈별 패키지: models.py / schemas.py / service.py / rules.py
-  calc/        순수 계산 함수 (DB 모름, Decimal만): loss(로스 역산), layout(합판 면적·배부 비율),
+  calc/        순수 계산 함수 (DB 모름, Decimal만): loss(로스 역산), layout(판 구성 면적·배부 비율),
                job(투입 시트·판 수·예상 생산), allocation(공동원가 배부)
   web/erp/     FastAPI 앱 ① 내부 ERP
   web/portal/  FastAPI 앱 ② 협력사 포털 (내부 라우터 미등록)
@@ -92,19 +92,19 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 
 ## 기준정보 (M1)
 
-- 화면: `/masterdata` (품목·합판 구성은 전용 화면, 나머지는 공통 화면), 엑셀 일괄 등록 `/masterdata/import`.
+- 화면: `/masterdata` (품목·판 구성은 전용 화면, 나머지는 공통 화면), 엑셀 일괄 등록 `/masterdata/import`.
 - 공통 화면은 `web/erp/masters/specs.py`의 필드 정의 하나로 목록·등록·수정·엑셀 양식·검증이 같이 만들어진다. 칸을 더하거나 이름을 바꿀 때는 이 파일만 고친다.
 - 규칙(코드에 필요한 칸, 필수 칸, 코드 고정 칸, BOM 자재 구분)은 `domain/masterdata/rules.py`의 표, 처리 순서·검증은 `domain/masterdata/service.py`.
 - 품목: 등록 → '미완'(필수 칸 빈 칸, J4) → 확인(J45). 코드에 들어가는 칸은 고칠 수 없고 리비전(BOM·라우팅 복사)으로 올린다. 같은 고객·구조·치수가 있으면 경고(J47). 미리 매긴 코드는 형식 확인 후 그대로 쓰고 다음 일련을 올려 둔다(J26).
-- 합판 구성: 작성 → 생산 확인 요청 → 확정 / 반려, 확정 뒤 수정은 새 버전. 면적·사용률·배부 비율은 `calc/layout.py`로 계산.
+- 판 구성: 작성 → 생산 확인 요청 → 확정 / 반려, 확정 뒤 수정은 새 버전. 면적·사용률·배부 비율은 `calc/layout.py`로 계산.
 - 엑셀 일괄 등록은 올리면 먼저 검증만 하고(저장 안 함), 오류가 하나도 없을 때만 전부 등록한다. 오류 목록은 엑셀로 내려받는다.
 
 ## 견적·디자인·수주 (M2)
 
 - 화면: 견적 `/sales/quotes`, 디자인 `/sales/designs`, 수주 `/sales/orders`. 데모는 `uv run goodpackerp seed-demo` (기준정보가 이미 있으면 견적·디자인·수주만 넣는다).
-- 견적 산출은 `calc/quote.py` (설계서 13.2, DB 없음). 서비스(`domain/sales/service.py`)가 품목·합판 구성·라우팅·공정단가표·자재 단가에서 입력을 채우고 수량 구간별로 저장한다. 세트(박스 + 속지 같은 판)는 배부 비율에 속지 몫을 합친다.
+- 견적 산출은 `calc/quote.py` (설계서 13.2, DB 없음). 서비스(`domain/sales/service.py`)가 품목·판 구성·라우팅·공정단가표·자재 단가에서 입력을 채우고 수량 구간별로 저장한다. 세트(박스 + 속지 같은 판)는 배부 비율에 속지 몫을 합친다.
 - 디자인(PP01): 접수 → 작업 중 → 시안 발송 → 수정 요청 / 컨펌 완료 → 확정. 컨펌은 일시·고객 담당자·컨펌한 시안 파일로 고정한다. 컨펌 뒤 인쇄 내용을 바꾸면 새 버전(D02…)이고, 확정 수주 라인은 보류됐다가 재컨펌되면 새 버전으로 바뀐다 (7.8).
-- 수주: 견적 원클릭 전환, 박스를 넣으면 BOM 종속 속지 자동 추가. 확정 검증 7가지(7.3)와 합판 탭(Job별 투입 시트·예상 생산·준비 작업)은 `check_order()` 하나가 만든다.
+- 수주: 견적 원클릭 전환, 박스를 넣으면 BOM 종속 속지 자동 추가. 확정 검증 7가지(7.3)와 판 구성 탭(Job별 투입 시트·예상 생산·준비 작업)은 `check_order()` 하나가 만든다.
 - Job·준비 작업·발주서 저장은 M3가 `ORDER_CONFIRMED_HOOKS`에 등록해 이어 받는다.
 
 - 견적 자재비 = 시트 수 × (원지 단가 + 합지 원단 단가) × 배부 비율. 원단도 원지처럼 면적으로 나눈다 (M6에서 추가, 그전에 만든 견적 줄은 원단 단가 0으로 둔다).
@@ -112,7 +112,7 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 ## Job·구매·발주·공급사 포털 (M3)
 
 - 수주 확정 → `domain/production/service.create_jobs` (훅): Job·Job 상세·확정 라우팅(Split 전)·준비 작업(PP02~05) → `domain/material/service.plan_materials`: 소요량(시트·판재·일반·부속·구성품) → 가용 재고 충당 → 공급사별 발주서 초안.
-- 화면: Job `/production/jobs`, 발주 `/purchase/orders` (확인할 것: 발주 전·회신 기한 초과·조정/거절), 입고 `/purchase/receiving` (자재 Lot 생성). 수주 '합판' 탭과 '확인할 일'에도 이어진다.
+- 화면: Job `/production/jobs`, 발주 `/purchase/orders` (확인할 것: 발주 전·회신 기한 초과·조정/거절), 입고 `/purchase/receiving` (자재 Lot 생성). 수주 '판 구성' 탭과 '확인할 일'에도 이어진다.
 - 공급사 포털 `/po`: 열람 = 수신, 수락(분할 납품 일정 확약)·조정 요청·거절·일정 변경(사유 필수)·출하 통지. 모든 조회는 로그인한 협력사 범위로 강제한다 (다른 협력사 발주는 404). 전화·메일 회신은 ERP 발주 화면에서 대리 입력하고 '대리'로 남는다.
 - 편성 가능일 = 시트 자재 누적 확약이 투입 시트에 닿는 날 + 준비 여유, 예상 완료일 = + 인쇄 이후 리드타임. 예상 완료 > 납기면 수주·Job에 '납기 위험'이 뜨고 구매 담당에게 알림이 간다.
 - 데모: `uv run goodpackerp seed-demo`가 수주를 확정(이미 확정된 수주는 Job만 만듦)하고 발주를 보낸다. 포털 시험 사용자는 `uv run goodpackerp create-user <로그인> <이름> --partner V0004 --role partner_reply --role partner_ship`, 포털은 `uv run goodpackerp portal` (8200).
@@ -154,7 +154,7 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 - 수주·라인 취소(확정 뒤) → Job '취소': 인쇄 편성 해제, 남은 작업지시·외주 발주 취소(보낸 발주는 외주사 알림), 소부한 판은 폐기·손실 원가, Job 지정 자재 발주는 구매 담당 알림. 혼재 Job의 일부 라인만 취소면 Job은 두고 경고 (`production/service.on_lines_cancelled`).
 - 자산 사용횟수: 인쇄 → 플렉소 수지판, 후가공 → 박·형압판(세부 공정 일치), 톰슨 → 목형 (`mes._count_assets`).
 - 출력소(소부 외주) 요청 완료일 = 인쇄 예정일 − `plan.plate_os_lead_days`일, 편성·이동 때 갱신하고 포털로 알림 (`mes.on_print_date`).
-- 재주문: 같은 합판 구성·디자인 버전으로 판배열을 끝낸 Job이 있으면 PP02 생략 (`production/service.layout_reused`). 디자인 변경 보류 땐 PP02 재작업.
+- 재주문: 같은 판 구성·디자인 버전으로 판배열을 끝낸 Job이 있으면 PP02 생략 (`production/service.layout_reused`). 디자인 변경 보류 땐 PP02 재작업.
 - 원지·원단 차감은 Job의 첫 시트 공정 실적에서 (무지 골판지는 톰슨).
 
 ## 미결 사항을 반영하는 곳
@@ -177,7 +177,7 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 | 27 | 완제품 일련 범위(고객별 / 고객+지기구조별) | `number_format`의 `item.F` 일련 단위 (`seq_key`) |
 | 코드표 | 지종·골종류·지종배합·지기구조·분류 값 | 화면 `/masterdata/codes` (초기값은 마이그레이션 시드, 지종배합 K01은 예시) |
 | 4.8 | 기준정보 역할별 권한 (작성·확인 부서) | `role_permission` (마이그레이션 시드는 제안값) |
-| 2 | 합판 구성에 다른 고객 품목 허용 여부 | `service.add_layout_line` (지금은 같은 고객만) |
+| 2 | 판 구성에 다른 고객 품목 허용 여부 | `service.add_layout_line` (지금은 같은 고객만) |
 | 20, 22 | 준비 비용·디자인비 청구 방식 | `setting`의 `sales.prep_cost_billing` (견적 줄·디자인마다 바꿀 수 있음) |
 | 17 | 초과 생산 경고 기준 (수주 확정 시 사유 입력) | `setting`의 `production.overrun_warn_ratio` |
 | 28 | 견적·수주 번호 (`QT-`, `SO-`), 디자인 번호 (`품목코드-Dnn`) | `number_format`의 `quote`·`sales_order`·`design` |

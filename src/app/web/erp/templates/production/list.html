@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ jobs | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">수주 확정 때 같은 합판 구성 라인끼리 Job이 생겨요. 편성 가능일 = 시트 자재가 다 들어오는 날 + 준비 여유예요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">수주 확정 때 같은 판 구성 라인끼리 Job이 생겨요. 편성 가능일 = 시트 자재가 다 들어오는 날 + 준비 여유예요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/production/jobs" hx-target="#results"
@@ -17,7 +17,7 @@
   {% from "purchase/_macros.html" import job_status %}
     {% if jobs %}
     <table class="table">
-      <thead><tr><th>Job</th><th>고객</th><th>합판 구성</th><th class="num">투입 시트</th><th>준비 작업</th><th>납기</th><th>편성 가능일</th><th>예상 완료</th><th>상태</th><th></th></tr></thead>
+      <thead><tr><th>Job</th><th>고객</th><th>판 구성</th><th class="num">투입 시트</th><th>준비 작업</th><th>납기</th><th>편성 가능일</th><th>예상 완료</th><th>상태</th><th></th></tr></thead>
       <tbody>
       {% for j in jobs %}
         {% set done = j.prep_tasks | selectattr("status", "in", ["done", "skipped"]) | list | length %}

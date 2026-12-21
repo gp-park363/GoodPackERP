@@ -60,7 +60,7 @@ def _new_fields(db: Session) -> list[Field]:
 
 
 ITEM_FIELDS = [
-    Field("req_layout", "합판 요청", "choice", required=True, choices=rules.REQ_LAYOUT),
+    Field("req_layout", "판 구성 요청", "choice", required=True, choices=rules.REQ_LAYOUT),
     Field("req_up", "예상 조", "int"),
     Field("req_sheet_item_id", "희망 시트 자재", "ref", ref=SHEET),
     Field("req_sheet_length", "시트 장(mm)", "int"),
@@ -74,7 +74,7 @@ PRODUCT_FIELD = Field("item_id", "제품", "ref", ref=PRODUCT)
 
 
 def _item_view(ri: Any) -> dict[str, str]:
-    """합판 요청값 보기 (12/15: 의뢰 화면은 조회만). 희망 시트 코드는 sheet_code로 따로."""
+    """판 구성 요청값 보기 (12/15: 의뢰 화면은 조회만). 희망 시트 코드는 sheet_code로 따로."""
     sheet = ri.req_sheet_item
     return {
         "req_layout": rules.REQ_LAYOUT.get(ri.req_layout) or ri.req_layout,
@@ -280,7 +280,7 @@ def _detail(
             "can_edit": auth.can(perm.REQUEST_EDIT),
             "can_accept": auth.can(perm.REQUEST_ACCEPT),
             "designers": svc.designer_choices(db),
-            # 합판 구성·목형 (v1.4 3.5·3.8·3.11)
+            # 판 구성·목형 (v1.4 3.5·3.8·3.11)
             "dies": die.summary_for_request(db, req),
             "briefs": {ri.id: md.item_brief(db, ri.item) for ri in req.items},
             "prod_rules": prod_rules,

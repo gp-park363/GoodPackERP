@@ -1,10 +1,11 @@
 """디자인 의뢰 (설계 v1.4 개정안 3.2·3.8).
 
 - 의뢰는 업체 1곳 + 제품 여러 개다. 견적에서 요청하거나(견적 1건에만 연결) 제품에서 바로 만든다.
-- 사양은 품목에 있고 사양 차수로 관리한다. 의뢰 제품은 합판 요청값과 디자인부가 확인한 차수만 둔다.
+- 사양은 품목에 있고 사양 차수로 관리한다. 의뢰 제품은 판 구성 요청값과
+  디자인부가 확인한 차수만 둔다.
 - 한 제품은 진행 중인 의뢰 1건에만 들어간다.
 - 견적에서 만든 의뢰에 제품을 더하려면 견적에 먼저 넣고 그 견적 줄을 연결한다.
-- 합판 여부는 영업이 판단해 의뢰하고, 디자인부가 합판 구성으로 최종 확정한다 (여기서는 검사 안 함).
+- 합판 여부는 영업이 판단해 의뢰하고, 디자인부가 판 구성으로 최종 확정한다 (여기서는 검사 안 함).
 """
 
 from __future__ import annotations
@@ -353,10 +354,10 @@ def update_request(db: Session, req: DesignRequest, values: dict[str, Any]) -> D
 def update_request_item(
     db: Session, req: DesignRequest, ri: DesignRequestItem, values: dict[str, Any]
 ) -> DesignRequestItem:
-    """합판 요청값 (단독/합판, 예상 조, 시트) · 예상 수량 · 메모."""
+    """판 구성 요청값 (독판/합판, 예상 조, 시트) · 예상 수량 · 메모."""
     _active(req)
     if values.get("req_layout") and values["req_layout"] not in rules.REQ_LAYOUT:
-        raise BusinessError("합판 요청은 단독 또는 합판이에요.")
+        raise BusinessError("판 구성 요청은 독판 또는 합판이에요.")
     if values.get("req_up") is not None and values["req_up"] <= 0:
         raise BusinessError("예상 조는 1 이상이어야 해요.")
     before = audit.snapshot(ri)
@@ -411,9 +412,9 @@ def link_quote_lines(
 def _after_add(db: Session, req: DesignRequest, items: list[Item]) -> None:
     codes = ", ".join(i.code for i in items)
     audit.record(db, "add_item", "design_request", req.id, summary=f"{req.code} + {codes}")
-    if req.status in rules.REQUEST_TRACKED:  # 디자인부가 이미 보고 있으면 합판 재검토 알림
+    if req.status in rules.REQUEST_TRACKED:  # 디자인부가 이미 보고 있으면 판 구성 재검토 알림
         _notify_design(
-            db, req, f"{req.code}에 제품이 추가됐어요", f"{codes} — 합판을 다시 검토해 주세요."
+            db, req, f"{req.code}에 제품이 추가됐어요", f"{codes} — 판 구성을 다시 검토해 주세요."
         )
 
 
@@ -602,17 +603,17 @@ def start_design(db: Session, req: DesignRequest, ri: DesignRequestItem) -> Desi
 def create_layout(
     db: Session, req: DesignRequest, ri_ids: list[int] | None = None, name: str | None = None
 ) -> Layout:
-    """의뢰 → 합판 구성 (v1.4 3.5). 영업의 합판 요청값(함께 앉힐 제품·조·시트)을 채운다.
+    """의뢰 → 판 구성 (v1.4 3.5). 영업의 판 구성 요청값(함께 앉힐 제품·조·시트)을 채운다.
 
-    디자인부가 이어서 고치고 확정한다. 의뢰 하나에 합판 구성을 여러 개 만들 수 있다.
+    디자인부가 이어서 고치고 확정한다. 의뢰 하나에 판 구성을 여러 개 만들 수 있다.
     """
     if req.status != "accepted":
-        raise BusinessError("접수한 의뢰에서만 합판 구성을 만들 수 있어요.")
+        raise BusinessError("접수한 의뢰에서만 판 구성을 만들 수 있어요.")
     picked = [ri for ri in req.items if not ri_ids or ri.id in set(ri_ids)]
     if not picked:
-        raise BusinessError("합판에 앉힐 제품을 골라 주세요.")
+        raise BusinessError("판 구성에 앉힐 제품을 골라 주세요.")
     first = picked[0]
-    # 합판은 같은 원지·원단끼리 (12/14): 제품의 원지·원단이 먼저, 없으면 영업의 희망 시트 자재
+    # 판 구성은 같은 원지·원단끼리 (12/14): 제품의 원지·원단이 먼저, 없으면 영업의 희망 시트 자재
     sheet_id = first.item.base_sheet_item_id or first.req_sheet_item_id
     liner_id = first.item.base_liner_item_id if first.item.base_sheet_item_id else None
     sheet = db.get(Item, sheet_id) if sheet_id else None
@@ -628,14 +629,12 @@ def create_layout(
         )
     child_ids = {c.child_item_id for ri in picked for c in md.components(db, ri.item_id)}
     products = [ri for ri in picked if ri.item_id not in child_ids]  # 구성품은 제품 수에서 뺀다
-    layout_type = "single" if len(products) == 1 else "mixed"
     lay = md.create_layout(
         db,
         {
             "customer_id": req.customer_id,
             "name": (name or "").strip()
             or md.default_layout_name([ri.item.name for ri in products]),
-            "layout_type": layout_type,
             "sheet_item_id": sheet.id if sheet else None,
             "liner_item_id": liner_id,
             "sheet_length": length,
@@ -652,7 +651,7 @@ def create_layout(
         "create_layout",
         "design_request",
         req.id,
-        summary=f"{req.code} → 합판 구성 {lay.code} ({len(picked)}개 제품)",
+        summary=f"{req.code} → 판 구성 {lay.code} ({len(picked)}개 제품)",
     )
     return lay
 
@@ -695,11 +694,11 @@ def on_spec_change(db: Session, item: Item, rev: SpecRevision) -> None:
         return
     fields = ", ".join(md.spec_label(k) for k in rev.changes)
     body = f"{fields}" + (f" — {rev.reason}" if rev.reason else "")
-    die_hit = [f for f in rev.changes if "합판·목형" in md_rules.SPEC_FIELDS.get(f, ())]
+    die_hit = [f for f in rev.changes if "판 구성·목형" in md_rules.SPEC_FIELDS.get(f, ())]
     locked = md.locked_layouts_of(db, item.id) if die_hit else []
     if locked:
         codes = ", ".join(lay.code for lay in locked)
-        body += f" ⚠ 목형 발주한 합판 구성 {codes}: 목형 수정·폐기 검토"
+        body += f" ⚠ 목형 발주한 판 구성 {codes}: 목형 수정·폐기 검토"
     _notify_design(db, req, f"{item.code} 사양 {rev.rev_no}차로 변경", body)
 
 

@@ -118,7 +118,7 @@ def raw_material_amount(db: Session, job: Job, wo: WorkOrder, qty: Decimal) -> D
     basis = rate.material_basis
     if basis not in ("sheet", "sheet_color", "m2", "ea", "plate"):
         return ZERO
-    area = sales.sheet_area_m2(job.layout.size)  # 합판 시트 규격 (12/20)
+    area = sales.sheet_area_m2(job.layout.size)  # 판 구성 시트 규격 (12/20)
     if basis == "m2":  # ㎡는 소수까지
         mq = qty * area
     else:
@@ -375,8 +375,8 @@ def _wo_lines(
 
 
 def _weights(db: Session, job: Job, basis: str, pieces: dict[int, PieceLot]) -> list[Decimal]:
-    """배부 가중치 (변경 검토 2.6). sheet = 합판 구성의 조 수 비율(같은 판 부속품 0),
-    area = 단 면적 × 조 비교 비율. 합판 구성에 없으면 Job의 조."""
+    """배부 가중치 (변경 검토 2.6). sheet = 판 구성의 조 수 비율(같은 판 부속품 0),
+    area = 단 면적 × 조 비교 비율. 판 구성에 없으면 Job의 조."""
     lines = {ln.item_id: ln for ln in db.scalars(
         select(LayoutLine).where(LayoutLine.layout_id == job.layout_id)
     )}  # fmt: skip

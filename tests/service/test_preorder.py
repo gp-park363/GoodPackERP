@@ -37,7 +37,7 @@ SIZE = SheetSize(788, 1091)
 
 @pytest.fixture
 def demo(db: Session) -> Session:
-    """등록 상태 수주 (합판 구성 확정: 원지 + 합지 원단, 견적 산출 1,011매)."""
+    """등록 상태 수주 (판 구성 확정: 원지 + 합지 원단, 견적 산출 1,011매)."""
     assert seed_demo(db)
     assert seed_sales_demo(db)
     return db
@@ -90,7 +90,7 @@ def test_suggest_and_create(demo: Session) -> None:
     o = _order(demo)
     sug = {s.item.code: s for s in preorder.suggest(demo, o)}
     assert set(sug) == {PAPER, BOARD}
-    assert sug[PAPER].qty == 1011 and sug[PAPER].source == "합판 구성 확정값"
+    assert sug[PAPER].qty == 1011 and sug[PAPER].source == "판 구성 확정값"
     req = preorder.create(demo, o, sug[PAPER].item.id, D(1100))
     line = preorder.po_line_of(demo, req)
     assert req.preorder and req.job_id is None and req.order_id == o.id
@@ -216,7 +216,7 @@ def test_web_preorder_tab(client: TestClient, db: Session) -> None:  # noqa: F81
         data={"item_id": PAPER, "qty": "1011"},
         headers={"HX-Request": "true", "HX-Target": "tab"},
     )
-    assert r.status_code == 200 and "합판 미확정" in r.text
+    assert r.status_code == 200 and "판 구성 미확정" in r.text
     (req,) = preorder.preorders(db, o.id)
     _receive(db, req)
     assert "사용 가능한 재고" in ok(client, f"/sales/orders/{o.id}")

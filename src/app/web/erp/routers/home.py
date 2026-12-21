@@ -199,7 +199,7 @@ def search(
         ).all()
         groups.append(
             (
-                "합판 구성",
+                "판 구성",
                 f"/masterdata/layouts?q={qq}",
                 [(f"/masterdata/layouts/{x.id}", x.code, x.name) for x in lays],
             )

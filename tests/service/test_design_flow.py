@@ -1,7 +1,7 @@
 """디자인 의뢰 → 디자인 작업 (12/15).
 
 의뢰 화면: 디자인부는 접수·보완 요청, 접수 뒤 '디자인 작업 시작' 또는 '디자인 작업 없이 완료'만.
-정보 수정·제품 더하기/빼기·합판 구성 만들기는 없다.
+정보 수정·제품 더하기/빼기·판 구성 만들기는 없다.
 디자인 작업: 발송 기록 대신 진행 현황 로그, 고객 컨펌은 따로. 디자인비·청구는 영업만.
 """
 
@@ -67,10 +67,10 @@ def test_request_screen_accept_then_start_design(
         assert gone not in page
     for action in ("done", "return", "ack"):
         assert client.post(f"/sales/requests/{req.id}/{action}").status_code == 404
-    # 제출 뒤에는 의뢰 정보를 고치지 못한다, 제품 더하기·빼기·합판 구성 만들기 없음
+    # 제출 뒤에는 의뢰 정보를 고치지 못한다, 제품 더하기·빼기·판 구성 만들기 없음
     assert "의뢰 정보는 작성·보완 요청 상태에서 영업만 고쳐요" in page
     for gone in (
-        "합판 구성 만들기",
+        "판 구성 만들기",
         f"/sales/requests/{req.id}/items",
         "제품 더하기",
         "견적 줄 연결",

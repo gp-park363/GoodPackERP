@@ -281,7 +281,7 @@ tr.is-muted-row td { color: var(--grey-600); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--sp-8); }
 .confirm-actions .btn { min-width: 80px; }
 
-/* 견적 단계 표시줄 (12/15): ① 고객 ─ ② 제품·합판 ─ ③ 계산 ─ ④ 디자인 의뢰 ─ ⑤ 수주 */
+/* 견적 단계 표시줄 (12/15): ① 고객 ─ ② 제품·판 구성 ─ ③ 계산 ─ ④ 디자인 의뢰 ─ ⑤ 수주 */
 .steps { list-style: none; padding: 0; margin: 0 0 var(--sp-16); display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; }
 .steps li { display: flex; align-items: center; gap: var(--sp-8); }
 .steps li + li::before { content: ""; width: 24px; height: 2px; background: var(--grey-300); }

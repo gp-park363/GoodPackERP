@@ -1,4 +1,4 @@
-"""합판 구성 화면: 작성(품목·조) → 배부 비율·사용률 자동 계산 → 생산 확인 → 확정 (설계서 6장)."""
+"""판 구성 화면: 작성(품목·조) → 배부 비율·사용률 자동 계산 → 생산 확인 → 확정 (설계서 6장)."""
 
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -34,8 +34,7 @@ router = APIRouter(prefix="/masterdata/layouts")
 SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))
 HEADER_FIELDS = [
     Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER),
-    Field("name", "합판 구성명", required=True),
-    Field("layout_type", "유형", "choice", required=True, choices=rules.LAYOUT_TYPE),
+    Field("name", "판 구성명", required=True),
     Field("sheet_item_id", "시트 자재(원지·원단)", "ref", ref=SHEET),
     Field("liner_item_id", "합지 원단", "ref", ref=SHEET, help="합지는 원지와 원단 둘 다"),
     Field("sheet_length", "시트 장(mm)", "int", required=True),
@@ -45,15 +44,15 @@ HEADER_FIELDS = [
     Field("note", "비고", "textarea"),
 ]
 EDIT_FIELDS = HEADER_FIELDS[1:]
-# 목형실은 조·칼사이즈·시트 크기만 고친다 (12/15). 품목 구성·유형·시트 자재는 영업(견적)이 정한다
-LOCKED_FIELDS = ["layout_type", "sheet_item_id", "liner_item_id"]
+# 목형실은 조·칼사이즈·시트 크기만 고친다 (12/15). 품목 구성·시트 자재는 영업(견적)이 정한다
+LOCKED_FIELDS = ["sheet_item_id", "liner_item_id"]
 MOLD_FIELDS = [f for f in EDIT_FIELDS if f.name not in LOCKED_FIELDS]
 
 
 def _layout(db: Session, layout_id: int) -> Layout:
     lay = db.get(Layout, layout_id)
     if lay is None:
-        raise NotFoundError("합판 구성을 찾을 수 없어요.")
+        raise NotFoundError("판 구성을 찾을 수 없어요.")
     return lay
 
 
@@ -86,7 +85,7 @@ def list_layouts(
         request,
         "layouts/list.html",
         {
-            "page_title": "합판 구성",
+            "page_title": "판 구성",
             "box_size": svc.box_size_text,
             "blank_size": svc.blank_size_text,
             "layouts": layouts,
@@ -110,21 +109,21 @@ def _new_page(
     error: str | None = None,
     status_code: int = 200,
 ) -> Response:
-    """품목 먼저 고르기 (12/14): 고객 → 같은 원지·원단 묶음에서 품목·조 → 유형·구성품."""
+    """품목 먼저 고르기 (12/14): 고객 → 같은 원지·원단 묶음에서 품목·조 → 구성품·시트."""
     cust_field = HEADER_FIELDS[0]
     return render(
         templates,
         request,
         "layouts/new.html",
         {
-            "page_title": "합판 구성 작성",
+            "page_title": "판 구성 작성",
             "cust_field": cust_field,
             "cust_values": {"customer_id": customer.code if customer else ""},
             "options": field_options(db, [cust_field]),
             "customer": customer,
             "groups": svc.layout_candidates(db, customer.id) if customer else [],
             "picked": picked or {},
-            "form": form or {"layout_type": "single", "include_components": "on"},
+            "form": form or {"include_components": "on"},
             "error": error,
             "rules": rules,
         },
@@ -181,7 +180,6 @@ async def create_layout(
                 db,
                 cust.id,
                 list(picked.items()),
-                data.get("layout_type", ""),
                 include_components=data.get("include_components") == "on",
                 name=data.get("name", "").strip() or None,
                 sheet_length=_int(data.get("sheet_length")),
@@ -244,7 +242,7 @@ def _detail(
             "change_orders": sheet_change.orders_on(db, lay),
             "cost_kinds": sheet_change.COST_KIND,
             "can_resolve": auth.can(sales_perm.ORDER_EDIT),
-            # 목형·판 (12/17): 칸마다 하나, 같은 고객 것을 여러 판배열이 함께 쓴다
+            # 목형·판 (12/17): 칸마다 하나, 같은 고객 것을 여러 판 구성이 함께 쓴다
             "slots": tools.slots(db, lay),
             "tool_candidates": {k: tools.candidates(db, lay, k) for k in tools.KIND_LABEL},
             "can_tool": {k: _can_tool(auth, k) for k in tools.KIND_LABEL},
@@ -284,7 +282,7 @@ def update_layout(
 def _line(lay: Layout, line_id: int) -> LayoutLine:
     line = next((ln for ln in lay.lines if ln.id == line_id), None)
     if line is None:
-        raise NotFoundError("합판 구성 줄을 찾을 수 없어요.")
+        raise NotFoundError("판 구성 줄을 찾을 수 없어요.")
     return line
 
 
@@ -313,7 +311,7 @@ def update_blank(
     blank_width: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형실: 합판 구성에서 칼사이즈 고치기 (12/15)."""
+    """목형실: 판 구성에서 칼사이즈 고치기 (12/15)."""
     require_perm(auth, perm.LAYOUT_EDIT)
     lay = _layout(db, layout_id)
     svc.update_layout_blank(db, lay, _line(lay, line_id), blank_length, blank_width)
@@ -395,7 +393,7 @@ def layout_file_download(
 
 
 def _can_tool(auth: AuthInfo, kind: str) -> bool:
-    """목형 칸 = 목형실(합판 구성·목형 대장), 박·수지판 칸 = 영업·추가 역할."""
+    """목형 칸 = 목형실(판 구성·목형 대장), 박·수지판 칸 = 영업·추가 역할."""
     if kind == "MD":
         return auth.can_any(perm.LAYOUT_EDIT, perm.ASSET_EDIT)
     return auth.can(perm.ASSET_PLATE)

@@ -1,11 +1,11 @@
 """원지·원단 발주 뒤 목형 확정에서 변경이 필요할 때 (변경 검토 3.6).
 
-① 목형실 화면(합판 구성)에 이 합판 구성을 쓰는 수주의 선발주를 보여 준다 (자재·규격·수량·상태)
+① 목형실 화면(판 구성)에 이 판 구성을 쓰는 수주의 선발주를 보여 준다 (자재·규격·수량·상태)
 ② 발주 규격에 앉힐 수 없으면 목형실이 변경안 등록 → "발주 변경 처리 중" + 담당 영업 알림.
-   처리 중에는 합판 확정을 막는다.
+   처리 중에는 판 구성 확정을 막는다.
 ③ 담당 영업이 발주 상태에 맞게 처리 (안내 문구 STAGE_HINT)하고 비용을 고른다:
    고객 청구 / 영업비 / 손실 처리. 수주에 연결만 하고 수주 금액·원가는 바꾸지 않는다.
-④ 처리 완료 → 목형실에 알림 → 합판 확정 → 납기 최종 확정 → 생산 확정.
+④ 처리 완료 → 목형실에 알림 → 판 구성 확정 → 납기 최종 확정 → 생산 확정.
 재고로 돌린 시트는 비용이 아니라 재고 자산이라 여기에 넣지 않는다.
 """
 
@@ -59,7 +59,7 @@ class Purchase:
 
 
 def orders_on(db: Session, lay: Layout) -> list[SalesOrder]:
-    """이 합판 구성을 쓰는, 생산 확정 전 라인이 있는 수주."""
+    """이 판 구성을 쓰는, 생산 확정 전 라인이 있는 수주."""
     return list(
         db.scalars(
             select(SalesOrder)
@@ -115,7 +115,7 @@ def propose(db: Session, lay: Layout, proposal: str) -> SheetChange:
     if not proposal:
         raise BusinessError("변경안(규격·조 수)을 넣어 주세요.")
     if lay.status != "draft":
-        raise BusinessError("확정 전 합판 구성에서 변경안을 등록해요.")
+        raise BusinessError("확정 전 판 구성에서 변경안을 등록해요.")
     if open_change(db, lay) is not None:
         raise BusinessError("이미 발주 변경 처리 중이에요.")
     ch = SheetChange(layout_id=lay.id, proposal=proposal, status="open")
@@ -195,7 +195,7 @@ def resolve(
             db,
             "sheet.change_done",
             f"발주 변경 처리 완료: {ch.layout.code}",
-            body=f"{resolution}. 합판 구성을 확정해 주세요.",
+            body=f"{resolution}. 판 구성을 확정해 주세요.",
             link=f"/masterdata/layouts/{ch.layout_id}",
             entity="layout",
             entity_id=ch.layout_id,

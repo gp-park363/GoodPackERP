@@ -24,7 +24,7 @@
   {% if quote %}
   <div class="notice mt-16"><strong>{{ source.code }} {{ source.name }}</strong>의 사양 변경 견적이에요. 바꿀 칸을 고치고 넣으세요. 수주 1차 확정 때 이 품목의 리비전이 돼요 (바꾼 게 없으면 이 품목 그대로).</div>
   {% else %}
-  <div class="notice mt-16"><strong>{{ source.code }} {{ source.name }}</strong>을(를) 복사했어요. 바꿀 칸을 고치고 등록하세요. 코드는 새로 만들어요.{% if source.category in ("F", "I") %} 구성품·공정도 같이 복사해요. 디자인·목형·합판은 복사하지 않아요.{% endif %}</div>
+  <div class="notice mt-16"><strong>{{ source.code }} {{ source.name }}</strong>을(를) 복사했어요. 바꿀 칸을 고치고 등록하세요. 코드는 새로 만들어요.{% if source.category in ("F", "I") %} 구성품·공정도 같이 복사해요. 디자인·목형·판 구성은 복사하지 않아요.{% endif %}</div>
   {% endif %}
   {% endif %}
   <form class="form mt-16" method="post" action="/masterdata/items/new">

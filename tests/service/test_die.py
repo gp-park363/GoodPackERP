@@ -1,4 +1,4 @@
-"""v1.4 4단계: 합판 구성 디자인부 일원화, 의뢰 → 합판 구성, 목형 발주·잠금·Job 연결, 목형비 옵션."""
+"""v1.4 4단계: 판 구성 디자인부 일원화, 의뢰 → 판 구성, 목형 발주·잠금·Job 연결, 목형비 옵션."""
 
 from datetime import timedelta
 from decimal import Decimal as D
@@ -69,12 +69,12 @@ def test_layout_from_request_and_die_lock(demo: Session) -> None:
     req = _accepted_request(demo)
     lay = rq.create_layout(demo, req)
     assert lay.request_id == req.id and lay.status == "draft"
-    assert lay.layout_type == "single"  # 박스 + 그 구성품(속지) = 제품 하나 (12/14)
+    assert lay.layout_type == "mixed"  # 박스 + 속지 = 합판 (12/21)
     assert sorted((ln.item.code, ln.up) for ln in lay.lines) == [(BOX, 2), (INSERT, 4)]
     assert (lay.sheet_length, lay.sheet_width) == (788, 1091)  # 박스 재단 규격
     assert rq.layouts_of(demo, req) == [lay]
 
-    with pytest.raises(BusinessError, match="확정된 합판 구성"):
+    with pytest.raises(BusinessError, match="확정된 판 구성"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)
     md.confirm_layout(demo, lay)
     md.update_layout_line(demo, lay, lay.lines[1], 4)  # 확정 뒤에도 목형 전이면 고친다
@@ -106,7 +106,7 @@ def test_request_layout_needs_accepted(demo: Session) -> None:
 
 
 def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
-    """수주 확정 때 같은 합판 구성의 목형 작업을 새로 만들지 않고 Job에 연결 (3.8)."""
+    """수주 확정 때 같은 판 구성의 목형 작업을 새로 만들지 않고 Job에 연결 (3.8)."""
     lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
     for a in demo.scalars(select(Asset).where(Asset.kind == "MD", Asset.layout_id == lay.id)):
@@ -192,13 +192,13 @@ def web(client: TestClient, db: Session) -> TestClient:  # noqa: F811
 
 def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     req = _accepted_request(db)
-    # 의뢰 화면에서는 합판 구성을 만들지 않는다 (12/15: 견적·목형에서)
+    # 의뢰 화면에서는 판 구성을 만들지 않는다 (12/15: 견적·목형에서)
     page = ok(web, f"/sales/requests/{req.id}")
-    assert "합판 구성 만들기" not in page
+    assert "판 구성 만들기" not in page
     assert web.post(f"/sales/requests/{req.id}/layouts", data={}).status_code in (404, 405)
-    rq.create_layout(db, req, [ri.id for ri in req.items], "세트 합판")
+    rq.create_layout(db, req, [ri.id for ri in req.items], "세트 판 구성")
     (lay,) = rq.layouts_of(db, req)
-    assert lay.name == "세트 합판" and len(lay.lines) == 2
+    assert lay.name == "세트 판 구성" and len(lay.lines) == 2
     layout_page = ok(web, f"/masterdata/layouts/{lay.id}")
     assert req.code in layout_page and "생산 확인" not in layout_page
     r = web.post(f"/masterdata/layouts/{lay.id}/confirm", follow_redirects=False)
@@ -219,7 +219,7 @@ def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     assert "잠금" in ok(web, f"/sales/requests/{req.id}")
     assert "목형을 발주해 잠겼어요" in ok(web, f"/masterdata/layouts/{lay.id}")
     box = _item(db, BOX)
-    assert "목형을 발주한 합판 구성" in ok(web, f"/masterdata/items/{box.id}")
+    assert "목형을 발주한 판 구성" in ok(web, f"/masterdata/items/{box.id}")
 
     assert f'action="/design/dies/{task.id}/done"' in ok(web, "/design/dies")
     assert "발주함" in ok(web, f"/masterdata/items/{box.id}?tab=design")
@@ -235,4 +235,4 @@ def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
         follow_redirects=False,
     )
     assert r.status_code == 303 and task.cost_option == "asset"
-    assert "합판 구성 확정 대기" in ok(web, "/todo")
+    assert "판 구성 확정 대기" in ok(web, "/todo")

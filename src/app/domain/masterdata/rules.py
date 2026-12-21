@@ -58,7 +58,7 @@ FIELD_LABELS: dict[str, str] = {
     "paper_width": "원지 규격 폭",
     "board_length": "원단 규격 장",
     "board_width": "원단 규격 폭",
-    "base_layout_id": "기준 합판 구성",
+    "base_layout_id": "기준 판 구성",
     "sellable": "판매 가능",
     "pallet_bundles": "파레트 적재수",
     "bundle_qty": "결속단위",
@@ -131,7 +131,7 @@ FIELD_CODE_TYPE: dict[str, dict[str, str]] = {
 }
 
 PROCUREMENT = {"buy": "구매", "make": "제조", "mixed": "혼용"}  # 구성품
-# 완제품 조달 (변경 검토 2.2): 구매는 페트 박스처럼 사서 파는 품목. 라우팅·합판 구성이 없다
+# 완제품 조달 (변경 검토 2.2): 구매는 페트 박스처럼 사서 파는 품목. 라우팅·판 구성이 없다
 PROCUREMENT_F = {"make": "생산", "buy": "구매"}
 PRINT_METHOD = {"offset": "오프셋", "flexo": "플렉소", "none": "무지"}
 # 원지·원단 조합 (v1.4 3.1, 변경 검토 2.2): 자재 칸과 기본 라우팅이 정해진다.
@@ -173,8 +173,9 @@ TOOLING_OF_TASK = {"PP03": "die", "PP04": "foil", "PP05": "resin"}
 TOOLING_BASIS = {"fixed": "건당", "area": "시트 ㎡", "area_color": "시트 ㎡ × 도수"}
 # 견적품 (12/15, 3.9): 견적에서 만든 품목. 임시 코드, 정식 코드는 수주 1차 확정 때
 ITEM_STATUS = {"quote": "견적품", "draft": "작성", "confirmed": "확인"}
-# 단독 = 제품 하나(구성품 포함), 혼재 = 제품 여럿 (12/14)
-LAYOUT_TYPE = {"single": "단독", "mixed": "혼재"}
+# 판 구성 = 시트 한 장에 앉힌 것 전체 (12/21 용어 정리). 독판 = 품목 한 가지 (조 수는 상관없음),
+# 합판 = 서로 다른 품목 둘 이상 (박스 + 패딩 포함). 앉힌 품목 수로 정해진다 (service.recalc_layout)
+LAYOUT_TYPE = {"single": "독판", "mixed": "합판"}
 # 합판할 제품끼리 같아야 하는 공정: 이 공정(탈지)까지. 그 뒤(접착·조립·포장)는 달라도 된다 (12/14)
 LAYOUT_SAME_UNTIL = "OP06"
 LAYOUT_STATUS = {
@@ -232,7 +233,7 @@ def missing_fields(category: str, values: dict[str, object], routing: RoutingSta
 
 
 def is_bought(category: str, values: Mapping[str, object]) -> bool:
-    """구매해서 파는 완제품 (라우팅·합판 구성·생산 오더 없음)."""
+    """구매해서 파는 완제품 (라우팅·판 구성·생산 오더 없음)."""
     return category == "F" and values.get("procurement") == "buy"
 
 
@@ -284,17 +285,17 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "name": (),
     "procurement": ("견적",),
     "sellable": (),
-    "length": ("디자인", "합판·목형", "견적"),
-    "width": ("디자인", "합판·목형", "견적"),
-    "height": ("디자인", "합판·목형", "견적"),
-    "blank_length": ("합판·목형",),
-    "blank_width": ("합판·목형",),
-    "base_sheet_item_id": ("합판·목형", "선발주", "견적"),
-    "base_liner_item_id": ("합판·목형", "선발주", "견적"),
-    "sheet_length": ("합판·목형", "선발주", "견적"),
-    "sheet_width": ("합판·목형", "선발주", "견적"),
-    "liner_length": ("합판·목형", "선발주", "견적"),
-    "liner_width": ("합판·목형", "선발주", "견적"),
+    "length": ("디자인", "판 구성·목형", "견적"),
+    "width": ("디자인", "판 구성·목형", "견적"),
+    "height": ("디자인", "판 구성·목형", "견적"),
+    "blank_length": ("판 구성·목형",),
+    "blank_width": ("판 구성·목형",),
+    "base_sheet_item_id": ("판 구성·목형", "선발주", "견적"),
+    "base_liner_item_id": ("판 구성·목형", "선발주", "견적"),
+    "sheet_length": ("판 구성·목형", "선발주", "견적"),
+    "sheet_width": ("판 구성·목형", "선발주", "견적"),
+    "liner_length": ("판 구성·목형", "선발주", "견적"),
+    "liner_width": ("판 구성·목형", "선발주", "견적"),
     "print_method": ("디자인", "견적"),
     "front_colors": ("디자인", "견적"),
     "front_spot": ("디자인", "견적"),
@@ -302,11 +303,11 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "back_spot": ("디자인", "견적"),
     "bundle_qty": ("출하",),
     "pallet_bundles": ("출하",),
-    "base_layout_id": ("합판·목형", "견적"),
-    "production_type": ("디자인", "합판·목형", "선발주", "견적"),
-    "sabari": ("합판·목형", "견적"),
+    "base_layout_id": ("판 구성·목형", "견적"),
+    "production_type": ("디자인", "판 구성·목형", "선발주", "견적"),
+    "sabari": ("판 구성·목형", "견적"),
     "coating": ("디자인", "견적"),
-    "finishes": ("디자인", "합판·목형", "견적"),
+    "finishes": ("디자인", "판 구성·목형", "견적"),
     "board_spec": ("견적",),
     "board_supply": ("견적",),
     "resin_plate_supply": ("견적",),

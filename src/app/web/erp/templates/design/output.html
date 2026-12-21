@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">컨펌한 디자인 작업마다 교정지 번호·별색 데이터를, 합판 구성 × 디자인 작업마다 CIP를 넣어요. 디자인 작업을 눌러 넣어요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">컨펌한 디자인 작업마다 교정지 번호·별색 데이터를, 판 구성 × 디자인 작업마다 CIP를 넣어요. 디자인 작업을 눌러 넣어요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="보기">
@@ -9,13 +9,13 @@
   </div>
   {% if rows %}
   <table class="table mt-16">
-    <thead><tr><th>디자인 작업</th><th>품목</th><th>교정지 번호</th><th>별색 데이터</th><th>CIP (합판 구성)</th><th>상태</th></tr></thead>
+    <thead><tr><th>디자인 작업</th><th>품목</th><th>교정지 번호</th><th>별색 데이터</th><th>CIP (판 구성)</th><th>상태</th></tr></thead>
     <tbody>{% for r in rows %}{% set d = r.design %}<tr>
       <td><a class="text-code" href="/design/output/{{ d.id }}">{{ d.code }}</a></td>
       <td>{{ d.item.name }}</td>
       <td>{{ d.proof_no or "—" }}</td>
       <td>{{ d.spot_data or "—" }}</td>
-      <td>{% for lay in r.layouts %}<span class="text-code">{{ lay.code }}</span> {% if lay in r.cip_missing %}<span class="chip chip-orange">입력 전</span>{% else %}<span class="chip chip-green">있음</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}<span class="text-sub">합판 구성 없음</span>{% endfor %}</td>
+      <td>{% for lay in r.layouts %}<span class="text-code">{{ lay.code }}</span> {% if lay in r.cip_missing %}<span class="chip chip-orange">입력 전</span>{% else %}<span class="chip chip-green">있음</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}<span class="text-sub">판 구성 없음</span>{% endfor %}</td>
       <td>{% if r.done %}<span class="chip chip-green">입력 완료</span>{% else %}<span class="chip chip-orange">입력 필요</span>{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table>

@@ -93,11 +93,11 @@
   <p class="mt-16">{{ o.confirmed_at | dt }}에 1차 확정했어요.</p>
   {% endif %}
   {% else %}
-  <p class="text-sub">{% if step == 2 %}인쇄 품목은 디자인실이 고객 컨펌을 받아 디자인을 확정해요.{% elif step == 3 %}목형실이 합판 구성을 확인·확정해요. 견적에서 만든 합판(임시 코드)은 이때 정식 코드가 붙어요.{% elif step == 4 %}디자인·목형이 확정된 라인의 납기를 담당 영업이 최종 확정해요. 구성품은 상위 품목과 함께예요.{% else %}납기까지 확정된 라인은 스케줄잡({{ release_times }})이 검사해 생산 확정해요. 검사 결과는 '확정 점검' 탭에서 봐요.{% endif %}</p>
+  <p class="text-sub">{% if step == 2 %}인쇄 품목은 디자인실이 고객 컨펌을 받아 디자인을 확정해요.{% elif step == 3 %}목형실이 판 구성을 확인·확정해요. 견적에서 만든 판 구성(임시 코드)은 이때 정식 코드가 붙어요.{% elif step == 4 %}디자인·목형이 확정된 라인의 납기를 담당 영업이 최종 확정해요. 구성품은 상위 품목과 함께예요.{% else %}납기까지 확정된 라인은 스케줄잡({{ release_times }})이 검사해 생산 확정해요. 검사 결과는 '확정 점검' 탭에서 봐요.{% endif %}</p>
   {% if o.status == "draft" %}<div class="notice mt-16">1차 확정한 뒤 진행해요.</div>{% endif %}
   {% if st.lines %}
   <table class="table mt-16">
-    <thead><tr><th>품목</th><th>{{ {2: "디자인", 3: "합판 구성", 4: "납기", 5: "생산 확정"}[step] }}</th><th></th></tr></thead>
+    <thead><tr><th>품목</th><th>{{ {2: "디자인", 3: "판 구성", 4: "납기", 5: "생산 확정"}[step] }}</th><th></th></tr></thead>
     <tbody>
     {% for ln in st.lines %}
       {% set ok = ln in st.done %}
@@ -110,7 +110,7 @@
         {% elif step == 3 %}
           {% if ln.layout %}<a class="text-code" href="/masterdata/layouts/{{ ln.layout.id }}" data-no-panel>{{ ln.layout.code }}</a>
             {% if ln.layout.code_pending %}<span class="chip chip-orange">목형실 확인 전 (임시 코드)</span>{% elif ln.layout.status != "confirmed" %}<span class="chip chip-orange">목형실 확정 전</span>{% endif %}
-          {% else %}<span class="chip chip-red">합판 구성 없음</span>{% endif %}
+          {% else %}<span class="chip chip-red">판 구성 없음</span>{% endif %}
         {% elif step == 4 %}
           {{ ln.due_date or o.due_date or "납기 없음" }}
           {% if not ok %}{% for t in tags[ln.id] if t in ("design", "die") %} <span class="chip {{ tag_labels[t][1] }}">{{ tag_labels[t][0] }}</span>{% endfor %}{% endif %}
@@ -150,7 +150,7 @@
   {{ errors_notice(errors) }}
   {% if o.lines %}
   <table class="table">
-    <thead><tr><th>품목</th><th>구분</th><th class="num">수량</th>{% if can_price %}<th class="num">단가</th><th class="num">금액</th>{% endif %}<th>납기</th><th>합판 구성</th><th>디자인</th><th>상태</th><th>확정</th>{% if can_edit or can_confirm %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>품목</th><th>구분</th><th class="num">수량</th>{% if can_price %}<th class="num">단가</th><th class="num">금액</th>{% endif %}<th>납기</th><th>판 구성</th><th>디자인</th><th>상태</th><th>확정</th>{% if can_edit or can_confirm %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for root in roots %}{% for ln in [root] + children[root.id] %}
       <tr{% if ln.status == "cancelled" %} class="is-off"{% endif %}>
@@ -198,7 +198,7 @@
               {% if o.status == "confirmed" and ln.released_at %}
               <div class="field field-wide"><label class="field-label" for="ln{{ ln.id }}-change_reason">수량·납기 변경 사유</label>
                 <input id="ln{{ ln.id }}-change_reason" class="input" name="change_reason" placeholder="예: 고객 추가 주문 200개"></div>
-              <p class="text-sub">생산 확정한 라인이라 수량·납기를 바꾸거나 취소하면 <strong>생산관리 승인</strong> 뒤에 반영돼요 (Job 투입 시트·발주를 보고 승인). 판 종류는 소부 시작 전까지 바로 바뀌고, 같은 합판 구성 라인이 같이 바뀌어요.</p>{% elif o.status == "confirmed" %}<p class="text-sub">생산 확정 전이라 합판 구성·디자인·납기를 고칠 수 있어요. 납기 확정 뒤 고치면 납기 확정이 풀려요.</p>{% endif %}
+              <p class="text-sub">생산 확정한 라인이라 수량·납기를 바꾸거나 취소하면 <strong>생산관리 승인</strong> 뒤에 반영돼요 (Job 투입 시트·발주를 보고 승인). 판 종류는 소부 시작 전까지 바로 바뀌고, 같은 판 구성 라인이 같이 바뀌어요.</p>{% elif o.status == "confirmed" %}<p class="text-sub">생산 확정 전이라 판 구성·디자인·납기를 고칠 수 있어요. 납기 확정 뒤 고치면 납기 확정이 풀려요.</p>{% endif %}
               <div class="row gap-8">
                 <button class="btn btn-primary btn-s" type="submit">저장</button>
                 {% if o.status == "draft" and ln.demand_kind == "order" %}
@@ -280,7 +280,7 @@
   {% if open %}
   <form class="form card mt-24" style="background:var(--grey-50)" hx-post="/sales/orders/{{ o.id }}/lines" hx-target="#tab">
     <h3>품목 넣기</h3>
-    <p class="text-sub">박스만 넣으면 구성품(속지)이 자동으로 붙어요. 같은 합판 구성에 있으면 '같은 판', 아니면 구성품의 조달 방법을 따라요.</p>
+    <p class="text-sub">박스만 넣으면 구성품(속지)이 자동으로 붙어요. 같은 판 구성에 있으면 '같은 판', 아니면 구성품의 조달 방법을 따라요.</p>
     <div class="form-grid">
       {% for f in add_fields %}{{ field_input(f, add_values, errors, options, prefix="add-") }}{% endfor %}
     </div>
@@ -305,7 +305,7 @@
 <section class="card">
   <h2 class="card-title">생산 확정한 Job</h2>
   <table class="table">
-    <thead><tr><th>Job</th><th>합판 구성</th><th>품목</th><th class="num">투입 시트</th><th>상태</th><th>편성 가능</th></tr></thead>
+    <thead><tr><th>Job</th><th>판 구성</th><th>품목</th><th class="num">투입 시트</th><th>상태</th><th>편성 가능</th></tr></thead>
     <tbody>{% for job in real_jobs %}<tr{% if job.status == "cancelled" %} class="is-off"{% endif %}>
       <td><a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a></td>
       <td><a href="/masterdata/layouts/{{ job.layout_id }}">{{ job.layout.code }}</a></td>
@@ -356,7 +356,7 @@
   {% endif %}
 </section>
 {% else %}
-{% if not real_jobs %}<section class="card"><div class="empty-state"><p class="empty-title">계산할 합판 구성이 없어요</p><p class="text-sub">라인에 합판 구성을 넣으면 Job별 투입 시트·예상 생산량을 보여 줘요.</p></div></section>{% endif %}
+{% if not real_jobs %}<section class="card"><div class="empty-state"><p class="empty-title">계산할 판 구성이 없어요</p><p class="text-sub">라인에 판 구성을 넣으면 Job별 투입 시트·예상 생산량을 보여 줘요.</p></div></section>{% endif %}
 {% endfor %}
 {% if chk.buy_lines %}
 <section class="card">
@@ -370,8 +370,8 @@
   <h2 class="card-title">확정 단계 (변경 검토 3.1·3.2)</h2>
   <ol class="text-sub">
     <li><strong>1차 확정</strong> (영업): 디자인·목형이 정해지기 전에도 확정해요. 디자인 작업, 목형 작업, 원지·원단 선발주를 할 수 있어요.</li>
-    <li><strong>납기 최종 확정</strong> (담당 영업, 라인별): 디자인 컨펌과 목형실 합판 확정이 끝나야 해요. 둘 다 끝나면 알림이 가요.</li>
-    <li><strong>생산 확정</strong> (스케줄잡 {{ release_times }}): 세 가지가 모두 된 라인에 아래 검증을 돌려 통과하면 Job·준비 작업·발주서를 만들어요. 같은 합판 구성 라인은 함께 내려가요.</li>
+    <li><strong>납기 최종 확정</strong> (담당 영업, 라인별): 디자인 컨펌과 목형실 판 구성 확정이 끝나야 해요. 둘 다 끝나면 알림이 가요.</li>
+    <li><strong>생산 확정</strong> (스케줄잡 {{ release_times }}): 세 가지가 모두 된 라인에 아래 검증을 돌려 통과하면 Job·준비 작업·발주서를 만들어요. 같은 판 구성 라인은 함께 내려가요.</li>
   </ol>
 </section>
 <section class="card">
@@ -396,8 +396,8 @@
   </div>
   {% endif %}
   <ol class="text-sub mt-24">
-    <li>합판 구성이 확정 상태</li>
-    <li>합판 구성 품목 = 수주 라인·구성품</li>
+    <li>판 구성이 확정 상태</li>
+    <li>판 구성 품목 = 수주 라인·구성품</li>
     <li>같은 Job 품목의 시트 자재가 같음</li>
     <li>같은 Job 품목의 Split 전 공정이 같음</li>
     <li>초과 생산은 "n% 초과"로 표시만 (경고·사유 없음)</li>
@@ -426,7 +426,7 @@
 {% endif %}
 <section class="card">
   <h2 class="card-title">원지·원단 선발주</h2>
-  <p class="text-sub">가수주에서 합판 구성이 확정되기 전에도 먼저 발주해요. 들어온 원지는 이 고객 전용 재고가 되고, 수주를 확정하면 Job 투입 시트와 맞춰 봐요.</p>
+  <p class="text-sub">가수주에서 판 구성이 확정되기 전에도 먼저 발주해요. 들어온 원지는 이 고객 전용 재고가 되고, 수주를 확정하면 Job 투입 시트와 맞춰 봐요.</p>
   {% if preorders %}
   <table class="table mt-16">
     <thead><tr><th>원지·원단</th><th class="num">수량</th><th>발주</th><th>Job</th><th class="num">남는 수량</th><th>처리</th><th></th></tr></thead>
@@ -436,7 +436,7 @@
         <td><span class="text-code">{{ r.item.code }}</span> {{ r.item.name }} <strong class="nowrap">{{ r.size_text }}</strong></td>
         <td class="num">{{ (line.qty if line else r.gross_qty) | num }}</td>
         <td>{% if line %}<a href="/purchase/orders/{{ line.po_id }}">발주서</a> {{ line.status }}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
-        <td>{% if r.matched_at %}{% if r.job_id %}연결 {{ r.gross_qty | num }}매{% else %}<span class="text-sub">연결 없음</span>{% endif %}{% else %}<span class="chip chip-orange">합판 미확정</span>{% endif %}</td>
+        <td>{% if r.matched_at %}{% if r.job_id %}연결 {{ r.gross_qty | num }}매{% else %}<span class="text-sub">연결 없음</span>{% endif %}{% else %}<span class="chip chip-orange">판 구성 미확정</span>{% endif %}</td>
         <td class="num">{{ r.leftover_qty | num if r.leftover_qty else "" }}</td>
         <td>{% if r.leftover_qty %}
           {% if can_leftover and not r.written_off_qty %}

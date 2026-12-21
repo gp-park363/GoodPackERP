@@ -1,10 +1,10 @@
 """견적·디자인·수주 서비스 (설계서 7·10.2·13장, 개발 계획 M2).
 
-- 견적: 품목·합판 구성에서 산출 입력을 채우고, 수량 구간별로 calc.quote.estimate를 돌려 저장한다.
+- 견적: 품목·판 구성에서 산출 입력을 채우고, 수량 구간별로 calc.quote.estimate를 돌려 저장한다.
 - 디자인(PP01): 접수 → 작업 중 → 시안 발송 → 수정 요청 → 컨펌 완료 → 확정.
   컨펌은 일시·컨펌자·시안 파일로 고정한다.
 - 수주: 견적 원클릭 전환, 구성품 속지 자동 추가, 1차 확정 → 라인별 납기 최종 확정
-  (변경 검토 3.1). 생산 확정 검증(7.3)과 합판 탭(Job 예상)은 check_order.
+  (변경 검토 3.1). 생산 확정 검증(7.3)과 판 구성 탭(Job 예상)은 check_order.
   생산 확정(스케줄잡, release.py)이 Job·준비 작업 저장을 ORDER_RELEASED_HOOKS로 넘긴다.
 
 미결 값(마진율·수량 구간·청구 방식 …)은 core.setting에서 읽는다.
@@ -226,7 +226,7 @@ REF_QTY = 1000  # 공정 변경 알림의 원가 비교 기준 수량
 
 
 def item_unit_cost(db: Session, item: Item, qty: int = REF_QTY) -> Decimal | None:
-    """품목의 지금 라우팅으로 본 개당 제조원가 (기준 합판 구성·원지·판 단가). 계산할 수 없으면 None.
+    """품목의 지금 라우팅으로 본 개당 제조원가 (기준 판 구성·원지·판 단가). 계산할 수 없으면 None.
     공정 변경 전후 비교용이라 견적과 같은 식을 쓰되 마진·준비비는 넣지 않는다."""
     lay = db.get(Layout, item.base_layout_id) if item.base_layout_id else None
     up = next((ll.up for ll in lay.lines if ll.item_id == item.id), 1) if lay else 1
@@ -291,7 +291,7 @@ def _components(db: Session, item_id: int) -> list[ProductComponent]:
 
 def component_unit_cost(db: Session, item: Item) -> Decimal:
     """구성비 = Σ 구매 구성품(패드·구매 속지) 단가 × 개수 (v1.4 3.3).
-    같은 판·별도 생산 속지는 합판 배부 몫으로 제품 단가에 들어간다."""
+    같은 판·별도 생산 속지는 판 구성 배부 몫으로 제품 단가에 들어간다."""
     total = Decimal(0)
     for b in _components(db, item.id):
         child = b.child
@@ -396,7 +396,7 @@ def update_quote(db: Session, q: Quote, values: dict[str, Any]) -> Quote:
 def add_quote_line(
     db: Session, q: Quote, item_id: int, layout_id: int | None = None, tiers: str | None = None
 ) -> QuoteLine:
-    """품목을 넣으면 기준 합판 구성·조·배부 비율·시트 단가·판 수를 채운다 (나중에 고칠 수 있다)."""
+    """품목을 넣으면 기준 판 구성·조·배부 비율·시트 단가·판 수를 채운다 (나중에 고칠 수 있다)."""
     _quote_editable(q)
     item = _product(db, item_id, q.customer_id)
     lay = (
@@ -405,10 +405,10 @@ def add_quote_line(
         else None
     )
     if layout_id and lay is None:
-        raise NotFoundError("합판 구성을 찾을 수 없어요.")
+        raise NotFoundError("판 구성을 찾을 수 없어요.")
     ll = layout_line_of(lay, item.id)
     if lay is not None and ll is None:
-        raise BusinessError(f"합판 구성 {lay.code}에 {item.code}이(가) 없어요.")
+        raise BusinessError(f"판 구성 {lay.code}에 {item.code}이(가) 없어요.")
     line = QuoteLine(
         quote_id=q.id,
         seq=(max((ln.seq for ln in q.lines), default=0) + 10),
@@ -427,13 +427,13 @@ def add_quote_line(
 
 
 def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> dict[str, Any]:
-    """제품 사양·합판 구성에서 가져오는 산출 입력 (확정값이 있으면 확정값, 없으면 요청값)."""
+    """제품 사양·판 구성에서 가져오는 산출 입력 (확정값이 있으면 확정값, 없으면 요청값)."""
     ll = layout_line_of(lay, item.id)
     sheet_id = (lay.sheet_item_id if lay else None) or item.base_sheet_item_id
     sheet = db.get(Item, sheet_id) if sheet_id else None
     liner_id = (lay.liner_item_id if lay else None) or item.base_liner_item_id
     liner = db.get(Item, liner_id) if liner_id else None
-    # 합판 구성의 규격, 없으면 제품 규격. 원지와 합지 원단은 규격이 다를 수 있다 (12/20)
+    # 판 구성의 규격, 없으면 제품 규격. 원지와 합지 원단은 규격이 다를 수 있다 (12/20)
     size = lay.size if lay else item.size
     liner_size = (lay.liner_size if lay else None) or item.liner_size
     if liner is None:
@@ -469,7 +469,7 @@ BASIS_LABEL = {"confirmed": "확정값", "requested": "요청값", "draft": "작
 
 
 def stale_reasons(line: QuoteLine) -> list[str]:
-    """산출 뒤 바뀐 기준: 사양 차수, 인쇄 사양 확정, 합판 구성 확정 (v1.4 3.12)."""
+    """산출 뒤 바뀐 기준: 사양 차수, 인쇄 사양 확정, 판 구성 확정 (v1.4 3.12)."""
     now = _basis(line.item, line.layout)
     out = []
     if line.spec_rev is not None and now["spec_rev"] != line.spec_rev:
@@ -478,7 +478,7 @@ def stale_reasons(line: QuoteLine) -> list[str]:
         out.append(f"인쇄 사양 {BASIS_LABEL[line.print_basis]} → {BASIS_LABEL[now['print_basis']]}")
     if line.layout_basis and now["layout_basis"] != line.layout_basis:
         out.append(
-            f"합판 구성 {BASIS_LABEL[line.layout_basis]} → "
+            f"판 구성 {BASIS_LABEL[line.layout_basis]} → "
             f"{BASIS_LABEL.get(now['layout_basis'] or '', '없음')}"
         )
     size = line.layout.size if line.layout else line.item.size
@@ -493,7 +493,7 @@ def stale_reasons(line: QuoteLine) -> list[str]:
 
 
 def refresh_quote_line(db: Session, q: Quote, line: QuoteLine) -> QuoteLine:
-    """'다시 산출': 지금 사양·인쇄 사양·합판 구성으로 산출 입력을 다시 가져와 계산한다.
+    """'다시 산출': 지금 사양·인쇄 사양·판 구성으로 산출 입력을 다시 가져와 계산한다.
     영업이 고친 단가 조정(price_override)은 그대로 둔다."""
     _quote_editable(q)
     lay = line.layout
@@ -508,9 +508,9 @@ def refresh_quote_line(db: Session, q: Quote, line: QuoteLine) -> QuoteLine:
 
 
 def designate_quote_layout(db: Session, q: Quote, picks: list[tuple[int, int, bool]]) -> Layout:
-    """견적에서 합판 지정 (12/15, 3.9 R2): 고른 견적 줄(줄 id, 조, 부속품)로 합판 구성을 만든다.
+    """견적에서 판 구성 지정 (12/15, 3.9 R2): 고른 견적 줄(줄 id, 조, 부속품)로 판 구성을 만든다.
     같은 고객·유형·원지·원단·공정(탈지까지)끼리만. 코드는 임시, 목형실이 확정할 때 정식 코드.
-    고른 줄은 이 합판의 조·배부 비율·시트로 다시 계산한다 (부속품은 배부 0, 몫은 본체로)."""
+    고른 줄은 이 판 구성의 조·배부 비율·시트로 다시 계산한다 (부속품은 배부 0, 몫은 본체로)."""
     _quote_editable(q)
     by_id = {ln.id: ln for ln in q.lines}
     items: list[tuple[int, int]] = []
@@ -525,11 +525,11 @@ def designate_quote_layout(db: Session, q: Quote, picks: list[tuple[int, int, bo
         if acc:
             accessory.add(ln.item_id)
     if not items:
-        raise BusinessError("합판할 줄을 골라 주세요.")
+        raise BusinessError("앉힐 줄을 골라 주세요.")
     if len(accessory) == len(items):
         raise BusinessError("부속품만 골랐어요. 본체 제품을 같이 골라 주세요.")
     lay = md.create_layout_from_items(
-        db, q.customer_id, items, "auto", accessory_ids=accessory, quote=(q.id, q.code)
+        db, q.customer_id, items, accessory_ids=accessory, quote=(q.id, q.code)
     )
     for ln in q.lines:
         if layout_line_of(lay, ln.item_id) is None:
@@ -539,13 +539,13 @@ def designate_quote_layout(db: Session, q: Quote, picks: list[tuple[int, int, bo
             setattr(ln, k, v)
         db.flush()
         recalc_line(db, q, ln)
-    audit.record(db, "layout", "quote", q.id, summary=f"{q.code} 합판 지정 {lay.code}")
+    audit.record(db, "layout", "quote", q.id, summary=f"{q.code} 판 구성 지정 {lay.code}")
     link_quote_layouts(db, q)
     return lay
 
 
 def quote_layouts(db: Session, q: Quote) -> list[Layout]:
-    """이 견적에서 만든 합판 구성 (목형실 확정 전이면 임시 코드). 중지한 것은 뺀다."""
+    """이 견적에서 만든 판 구성 (목형실 확정 전이면 임시 코드). 중지한 것은 뺀다."""
     return list(
         db.scalars(
             select(Layout)
@@ -556,8 +556,8 @@ def quote_layouts(db: Session, q: Quote) -> list[Layout]:
 
 
 def link_quote_layouts(db: Session, q: Quote) -> None:
-    """견적에서 정한 합판을 그 견적의 디자인 의뢰에 연결 (12/15): 의뢰 화면과 목형 > 합판 구성에서
-    같은 합판을 본다. 의뢰 제품이 들어 있는 합판만, 이미 다른 의뢰에 연결된 것은 그대로."""
+    """견적에서 정한 판 구성을 그 견적의 디자인 의뢰에 연결 (12/15): 의뢰 화면과 목형 > 판 구성에서
+    같은 판 구성을 본다. 의뢰 제품이 들어 있는 판 구성만, 이미 다른 의뢰에 연결된 것은 그대로."""
     reqs = list(
         db.scalars(
             select(DesignRequest).where(
@@ -577,7 +577,7 @@ def link_quote_layouts(db: Session, q: Quote) -> None:
             if items & {ri.item_id for ri in r.items}:
                 lay.request_id = r.id
                 break
-    # 합판 글자 없이 단독으로 둔 제품도 조·시트로 단독 합판 구성을 만들어 목형실에 넘긴다.
+    # 합판 글자 없이 독판으로 둔 제품도 조·시트로 독판 구성을 만들어 목형실에 넘긴다.
     # 견적 줄에는 붙이지 않는다 (견적 계산은 그대로)
     by_line = {ln.id: ln for ln in q.lines}
     for r in reqs:
@@ -592,7 +592,6 @@ def link_quote_layouts(db: Session, q: Quote) -> None:
                     db,
                     q.customer_id,
                     [(ln.item_id, ln.up)],
-                    "single",
                     sheet_length=ri.req_sheet_length,
                     sheet_width=ri.req_sheet_width,
                     liner_length=ri.req_liner_length,
@@ -607,22 +606,23 @@ def link_quote_layouts(db: Session, q: Quote) -> None:
 
 
 def _solo_of(lay: Layout) -> tuple[int, int] | None:
-    """단독 합판의 (제품, 조). 같은 판 구성품·부속품은 빼고 본다."""
-    if lay.layout_type != "single" or lay.status == "stopped":
+    """제품 하나만 든 판 구성의 (제품, 조). 같은 판 구성품·부속품은 빼고 본다."""
+    if lay.status == "stopped":
         return None
     main = [ll for ll in lay.lines if not ll.is_accessory and ll.allocation_ratio != 0]
     return (main[0].item_id, main[0].up) if len(main) == 1 else None
 
 
 def quote_groups(db: Session, q: Quote) -> dict[int, str]:
-    """② 제품·합판 표의 합판 묶음 글자: 이 견적에서 만든 합판마다 A, B, C… (줄 id → 글자)."""
+    """② 제품·판 구성 표의 합판 묶음 글자: 이 견적에서 만든 판 구성마다 A, B, C… (줄 id → 글자)."""
     letters = {lay.id: chr(ord("A") + i) for i, lay in enumerate(quote_layouts(db, q)) if i < 26}
     return {ln.id: letters[ln.layout_id] for ln in q.lines if ln.layout_id in letters}
 
 
 @dataclass
 class ComposeRow:
-    """② 제품·합판 표의 한 줄: 조, 부속품, 합판 묶음 글자(비우면 단독·기준 합판), 수량 구간."""
+    """② 제품·판 구성 표의 한 줄: 조, 부속품, 합판 묶음 글자
+    (비우면 독판·기준 판 구성), 수량 구간."""
 
     line_id: int
     up: int
@@ -632,11 +632,11 @@ class ComposeRow:
 
 
 def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]:
-    """견적 단계 ② (12/15): 제품·합판 표를 한 번에 반영하고 계산한다.
+    """견적 단계 ② (12/15): 제품·판 구성 표를 한 번에 반영하고 계산한다.
 
-    같은 글자끼리 합판 하나(임시 코드)로 묶는다. 묶음이 그대로면 그 합판을 그대로 쓴다.
-    글자를 비우면 이 견적에서 만든 합판에서 빼서 제품의 기준 합판(없으면 단독)으로 되돌린다.
-    더는 쓰지 않는 이 견적의 합판은 중지한다. 새로 만든 합판을 돌려준다."""
+    같은 글자끼리 판 구성 하나(임시 코드)로 묶는다. 묶음이 그대로면 그 판 구성을 그대로 쓴다.
+    글자를 비우면 이 견적에서 만든 판 구성에서 빼서 제품의 기준 판 구성(없으면 독판)으로 되돌린다.
+    더는 쓰지 않는 이 견적의 판 구성은 중지한다. 새로 만든 판 구성을 돌려준다."""
     _quote_editable(q)
     by_id = {ln.id: ln for ln in q.lines}
     groups: dict[str, list[ComposeRow]] = {}
@@ -657,7 +657,7 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
             for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
                 setattr(ln, k, v)
         if ln.layout is None:
-            ln.up = r.up  # 단독은 조를 바로 (합판이 있으면 합판의 조)
+            ln.up = r.up  # 독판은 조를 바로 (판 구성이 있으면 그 조)
     made: list[Layout] = []
     for g in sorted(groups):
         members = groups[g]
@@ -666,7 +666,7 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
             raise BusinessError(f"합판 {g}에 같은 제품이 두 번 있어요.")
         cur = lines[0].layout
         want = {(by_id[r.line_id].item_id, r.up, r.accessory) for r in members}
-        # 합판에 저절로 붙은 같은 판 구성품(속지 등)은 견적 줄이 아니면 비교에서 뺀다
+        # 판 구성에 저절로 붙은 같은 판 구성품(속지 등)은 견적 줄이 아니면 비교에서 뺀다
         in_quote = {ln.item_id for ln in q.lines}
         have = (
             {(ll.item_id, ll.up, ll.is_accessory) for ll in cur.lines if ll.item_id in in_quote}
@@ -687,7 +687,7 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
     used = {ln.layout_id for ln in q.lines}
     solo = {(ln.item_id, ln.up) for ln in q.lines if ln.layout_id is None}
     for lay in quote_layouts(db, q):
-        # 의뢰 때 만든 단독 합판은 그 제품이 그대로 단독·같은 조면 둔다
+        # 의뢰 때 만든 독판 구성은 그 제품이 그대로 독판·같은 조면 둔다
         keep = lay.request_id is not None and _solo_of(lay) in solo
         if lay.id not in used and not keep:
             lay.status = "stopped"
@@ -703,12 +703,12 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
                 continue
         recalc_line(db, q, ln)
     db.flush()
-    audit.record(db, "compose", "quote", q.id, summary=f"{q.code} 제품·합판 반영")
+    audit.record(db, "compose", "quote", q.id, summary=f"{q.code} 제품·판 구성 반영")
     link_quote_layouts(db, q)
     return made
 
 
-QUOTE_STEPS = {1: "고객", 2: "제품·합판", 3: "계산", 4: "디자인 의뢰", 5: "수주"}
+QUOTE_STEPS = {1: "고객", 2: "제품·판 구성", 3: "계산", 4: "디자인 의뢰", 5: "수주"}
 
 
 def quote_step(q: Quote, has_request: bool) -> int:
@@ -1167,7 +1167,7 @@ QUOTE_LINE_CONVERTED_HOOKS: list[Callable[[Session, QuoteLine, SalesOrderLine], 
 
 def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOrder:
     """견적 → 수주 원클릭 전환 (13.3 ①). selections = {견적 줄 id: 수량 구간 id}.
-    사양·합판 구성·디자인·단가를 승계하고 구성품 속지를 붙인다."""
+    사양·판 구성·디자인·단가를 승계하고 구성품 속지를 붙인다."""
     if q.status not in ("draft", "sent"):
         raise BusinessError("작성·제출 상태 견적만 수주로 바꿀 수 있어요.")
     if not selections:
@@ -1187,7 +1187,7 @@ def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOr
                 "item_id": ln.item_id,
                 "qty": Decimal(tier.qty),
                 "unit_price": tier_price(tier),
-                # 단독 제품은 견적 줄이 아니라 의뢰에 합판이 붙는다 (12/16)
+                # 독판 제품은 견적 줄이 아니라 의뢰에 판 구성이 붙는다 (12/16)
                 "layout_id": ln.layout_id or request_layout_id(db, q, ln.item_id),
                 "design_id": ln.design_id,
                 "plate_type": ln.plate_type,
@@ -1596,7 +1596,7 @@ def update_output_data(db: Session, d: Design, values: dict[str, Any]) -> Design
 
 
 def design_layouts(db: Session, d: Design) -> list[Layout]:
-    """이 디자인의 품목이 들어간 합판 구성 (CIP는 합판 구성 × 디자인 버전마다)."""
+    """이 디자인의 품목이 들어간 판 구성 (CIP는 판 구성 × 디자인 버전마다)."""
     return list(
         db.scalars(
             select(Layout)
@@ -1622,9 +1622,9 @@ def save_cip(
     file_id: int | None = None,
     note: str | None = None,
 ) -> CipData:
-    """CIP 데이터 저장 (판배열 = 합판 구성 × 디자인 버전, 디자인부 출력실)."""
+    """CIP 데이터 저장 (판배열 = 판 구성 × 디자인 버전, 디자인부 출력실)."""
     if layout_id not in {lay.id for lay in design_layouts(db, d)}:
-        raise BusinessError("이 디자인의 품목이 들어간 합판 구성이 아니에요.")
+        raise BusinessError("이 디자인의 품목이 들어간 판 구성이 아니에요.")
     row = cip_of(db, layout_id, d.id)
     if row is None:
         row = CipData(layout_id=layout_id, design_id=d.id)
@@ -1634,18 +1634,18 @@ def save_cip(
         row.file_id = file_id
     row.note = (note or "").strip() or None
     db.flush()
-    audit.record(db, "cip", "design", d.id, summary=f"{d.code} × 합판 구성 #{layout_id} CIP")
+    audit.record(db, "cip", "design", d.id, summary=f"{d.code} × 판 구성 #{layout_id} CIP")
     return row
 
 
 @dataclass
 class OutputData:
     """품목마스터에 보여줄 출력실 현재 값 (변경 검토 2.4·6장 Q5).
-    교정지·별색 = 최신 컨펌 디자인 버전, CIP = 기준 합판 구성 × 그 버전."""
+    교정지·별색 = 최신 컨펌 디자인 버전, CIP = 기준 판 구성 × 그 버전."""
 
     design: Design | None
     cip: CipData | None
-    other_layouts: int  # 기준 합판 구성 외에 CIP가 있는 판 수
+    other_layouts: int  # 기준 판 구성 외에 CIP가 있는 판 수
 
 
 def item_output_data(db: Session, item: Item) -> OutputData:
@@ -1834,7 +1834,7 @@ def _add_bom_children(db: Session, o: SalesOrder, parent: SalesOrderLine) -> Non
         if child.category != "I":
             continue
         same = layout_line_of(lay, child.id) is not None
-        # 합판에 같이 앉았으면 같은 판, 아니면 구성품 조달 방법 (합판은 나중에 고를 수 있다)
+        # 판 구성에 같이 앉았으면 같은 판, 아니면 구성품 조달 방법 (판 구성은 나중에 고를 수 있다)
         supply = "same_sheet" if same else b.supply
         o.lines.append(
             SalesOrderLine(
@@ -1886,7 +1886,7 @@ def update_order_line(
     *,
     approved: bool = False,
 ) -> list[str]:
-    """라인 수정. 1차 확정 뒤에도 생산 확정 전이면 합판 구성·디자인·납기를 고친다 (3.1).
+    """라인 수정. 1차 확정 뒤에도 생산 확정 전이면 판 구성·디자인·납기를 고친다 (3.1).
     납기 확정 뒤 이 칸이 바뀌면 납기 확정을 되돌린다. 생산 확정 뒤에는 수량·납기만, 생산관리
     승인을 받아서 (12/18, approved = 승인한 변경 요청을 반영할 때). 7.8: Job 투입 시트 재계산."""
     if o.status == "cancelled" or line.status == "cancelled":
@@ -1957,7 +1957,7 @@ def update_order_line(
 
 
 def set_plate_type(db: Session, o: SalesOrder, line: SalesOrderLine, plate_type: str) -> list[str]:
-    """판 종류 변경 (v1.4 3.6). 한 Job은 한 종류라 같은 합판 구성 라인을 같이 바꾼다.
+    """판 종류 변경 (v1.4 3.6). 한 Job은 한 종류라 같은 판 구성 라인을 같이 바꾼다.
     확정 뒤에는 소부 시작 전까지만 (생산이 PLATE_TYPE_HOOKS로 작업지시·판재 소요를 고친다)."""
     check_plate_type(plate_type)
     if o.status == "cancelled" or line.status == "cancelled":
@@ -2021,7 +2021,7 @@ def cancel_order_line(
     return out
 
 
-# ---------------------------------------------------------------- 합판 탭·확정 검증 (7.2·7.3)
+# ---------------------------------------------------------------- 판 구성 탭·확정 검증 (7.2·7.3)
 
 
 @dataclass
@@ -2032,7 +2032,7 @@ class JobItem:
 
 @dataclass
 class JobPlan:
-    """수주 확정 시 생길 Job 하나 (같은 합판 구성을 지정한 라인 묶음)."""
+    """수주 확정 시 생길 Job 하나 (같은 판 구성을 지정한 라인 묶음)."""
 
     no: int
     layout: Layout
@@ -2083,7 +2083,7 @@ def check_order(
     db: Session, o: SalesOrder, lines: list[SalesOrderLine] | None = None
 ) -> OrderCheck:
     """생산 확정 검증 (7.3) + 준비 작업 생성 조건. lines를 주지 않으면 생산 확정 전 라인 전부.
-    화면의 '확정 검증'·'합판' 탭과 생산 확정(스케줄잡)이 이 결과를 쓴다.
+    화면의 '확정 검증'·'판 구성' 탭과 생산 확정(스케줄잡)이 이 결과를 쓴다.
     구매해서 파는 완제품은 생산 확정 대상이 아니다 (변경 검토 3.2)."""
     chk = OrderCheck()
     if lines is None:
@@ -2122,7 +2122,7 @@ def check_order(
         if ln.on_hold:
             chk.errors.append(f"{item.code} 보류 중: {ln.hold_reason}")
         if ln.layout_id is None:
-            chk.errors.append(f"{item.code} 합판 구성을 골라 주세요.")
+            chk.errors.append(f"{item.code} 판 구성을 골라 주세요.")
             continue
         groups.setdefault(ln.layout_id, []).append(ln)
 
@@ -2130,37 +2130,35 @@ def check_order(
     for no, (layout_id, glines) in enumerate(groups.items(), start=1):
         lay = db.get(Layout, layout_id)
         assert lay is not None
-        # ① 합판 구성 확정
+        # ① 판 구성 확정
         if lay.status != "confirmed":
-            chk.errors.append(f"합판 구성 {lay.code}이(가) 확정 상태가 아니에요.")
-        # ② 합판 구성 품목 = 수주 라인·구성품
+            chk.errors.append(f"판 구성 {lay.code}이(가) 확정 상태가 아니에요.")
+        # ② 판 구성 품목 = 수주 라인·구성품
         lay_items = {ll.item_id: ll for ll in lay.lines}
         line_items = {ln.item_id for ln in glines}
         for ll in lay.lines:
             if ll.item_id not in line_items:
                 chk.errors.append(
-                    f"합판 구성 {lay.code}의 {ll.item.code}이(가) 수주에 없어요 "
-                    "(구성품 조달 '같은 판' 또는 다른 합판 구성)."
+                    f"판 구성 {lay.code}의 {ll.item.code}이(가) 수주에 없어요 "
+                    "(구성품 조달 '같은 판' 또는 다른 판 구성)."
                 )
         for ln in glines:
             if ln.item_id not in lay_items:
-                chk.errors.append(f"{ln.item.code}이(가) 합판 구성 {lay.code}에 없어요.")
+                chk.errors.append(f"{ln.item.code}이(가) 판 구성 {lay.code}에 없어요.")
         # ③ 시트 자재 같음
         for ln in glines:
             base = ln.item.base_sheet_item_id
             if lay.sheet_item_id and base and base != lay.sheet_item_id:
-                chk.errors.append(
-                    f"{ln.item.code}의 기준 원지·원단이 합판 구성 시트 자재와 달라요."
-                )
+                chk.errors.append(f"{ln.item.code}의 기준 원지·원단이 판 구성 시트 자재와 달라요.")
         # ④ Split 전 공정 같음
         steps = {ln.item_id: _pre_split_steps(db, ln.item_id) for ln in glines}
         if len(set(steps.values())) > 1:
             desc = ", ".join(f"{ln.item.code} {'>'.join(steps[ln.item_id])}" for ln in glines)
-            chk.errors.append(f"합판 구성 {lay.code} 품목의 Split 전 공정이 달라요: {desc}")
+            chk.errors.append(f"판 구성 {lay.code} 품목의 Split 전 공정이 달라요: {desc}")
         # 한 Job은 판 종류 하나 (v1.4 3.6)
         if len({ln.plate_type for ln in glines}) > 1:
             desc = ", ".join(f"{ln.item.code} {ln.plate_type}" for ln in glines)
-            chk.errors.append(f"합판 구성 {lay.code} 라인의 판 종류가 달라요: {desc}")
+            chk.errors.append(f"판 구성 {lay.code} 라인의 판 종류가 달라요: {desc}")
         # 투입 시트·예상 생산 (7.4·7.5)
         valid = [ln for ln in glines if ln.item_id in lay_items]
         if not valid:
@@ -2210,12 +2208,12 @@ def check_order(
             if msg:
                 chk.warnings.append(f"{lay.code}: {msg}")
         # 준비 작업 (7.3 끝 두 줄, 10.1)
-        # 판배열은 목형실이 확정한 합판 구성(①)을 그대로 쓴다: 생산 준비 작업 아님 (12/17)
+        # 판배열은 목형실이 확정한 판 구성(①)을 그대로 쓴다: 생산 준비 작업 아님 (12/17)
         # 판배열에 칸마다 연결된 목형·판 (12/17, n:1): 빈 칸이 있으면 준비 작업.
         # 수지판 조달 = 외주사 직접(원단 외주 인쇄)이면 수지판 칸이 없다
         gaps = tools.missing(db, lay.id, tools.needed(db, [ln.item for ln in valid]))
         if any(k == "MD" for k, _ in gaps):
-            jp.prep.append(("PP03", "이 합판 구성의 목형이 없어요"))
+            jp.prep.append(("PP03", "이 판 구성의 목형이 없어요"))
         foil = [pd.name for k, d in gaps if k == "MT" and d and (pd := db.get(ProcessDetail, d))]
         if foil:
             jp.prep.append(("PP04", f"박·형압판이 없어요 ({', '.join(foil)})"))
@@ -2249,7 +2247,7 @@ def overrun_label(ratio: Decimal) -> str:
 
 
 def bought_product(ln: SalesOrderLine) -> bool:
-    """구매해서 파는 완제품 (조달 = 구매): 합판·생산 확정 없이 영업이 구매 발주한다."""
+    """구매해서 파는 완제품 (조달 = 구매): 판 구성·생산 확정 없이 영업이 구매 발주한다."""
     return ln.demand_kind == "order" and ln.item.category == "F" and ln.item.procurement == "buy"
 
 
@@ -2274,7 +2272,7 @@ def design_done(ln: SalesOrderLine) -> bool:
 
 
 def die_done(ln: SalesOrderLine) -> bool:
-    """목형 확정 단계 끝: 합판 구성 확정 + 목형실 칼사이즈 확정 (12/18)."""
+    """목형 확정 단계 끝: 판 구성 확정 + 목형실 칼사이즈 확정 (12/18)."""
     return (
         ln.layout is not None
         and ln.layout.status == "confirmed"
@@ -2285,7 +2283,7 @@ def die_done(ln: SalesOrderLine) -> bool:
 def line_waiting(ln: SalesOrderLine) -> list[str]:
     """납기 최종 확정·생산 확정을 막는 것: 'design'(디자인 미확정) / 'die'(목형 미확정) (3.1).
     디자인 미확정 = 인쇄 품목인데 컨펌된 디자인이 없거나 인쇄 사양 확정 전.
-    목형 미확정 = 합판 구성이 없거나 확정 전, 또는 칼사이즈 확정 전 (12/18)."""
+    목형 미확정 = 판 구성이 없거나 확정 전, 또는 칼사이즈 확정 전 (12/18)."""
     out: list[str] = []
     if _needs_design(ln) and not design_done(ln):
         out.append("design")
@@ -2328,7 +2326,7 @@ class OrderStep:
 
 
 def order_steps(o: SalesOrder) -> list[OrderStep]:
-    """수주 진행 단계: 1차 확정 → 디자인 확정(디자인실) → 목형 확정(목형실 합판 확정)
+    """수주 진행 단계: 1차 확정 → 디자인 확정(디자인실) → 목형 확정(목형실 판 구성 확정)
     → 납기 확정(영업, 라인별) → 생산 확정(스케줄잡). 라인 기준은 납기 확정·생산 확정 규칙과 같다."""
     act = _active(o)
     confirmed = o.status == "confirmed"
@@ -2525,10 +2523,10 @@ def confirm_due(db: Session, o: SalesOrder, ln: SalesOrderLine) -> None:
     unit = _unit_lines(o, ln)
     waiting = sorted({w for x in unit for w in line_waiting(x)})
     if waiting:
-        labels = {"design": "디자인", "die": "목형(합판 구성)"}
+        labels = {"design": "디자인", "die": "목형(판 구성)"}
         raise BusinessError(
             f"{' · '.join(labels[w] for w in waiting)} 확정 전이라 납기를 확정할 수 없어요.",
-            "디자인 컨펌과 목형실 합판 확정이 끝나면 다시 해 주세요.",
+            "디자인 컨펌과 목형실 판 구성 확정이 끝나면 다시 해 주세요.",
         )
     _set_due(unit)
     audit.record(
@@ -2578,7 +2576,7 @@ def notify_due_ready(
             SalesOrderLine.due_ready_notified_at.is_(None),
         )
     )
-    # 구성품 라인으로 걸려도 상위 라인을 본다 (같은 수주의 그 품목·합판 구성 라인이 있는 수주)
+    # 구성품 라인으로 걸려도 상위 라인을 본다 (같은 수주의 그 품목·판 구성 라인이 있는 수주)
     touched = select(SalesOrderLine.order_id)
     if item_id is not None:
         touched = touched.where(SalesOrderLine.item_id == item_id)
@@ -2757,7 +2755,7 @@ def todo(db: Session, limit: int = 50) -> SalesTodo:
 
 
 def request_layout_id(db: Session, q: Quote, item_id: int) -> int | None:
-    """견적의 디자인 의뢰에 붙은 이 제품의 합판 구성 (단독 제품은 견적 줄에 붙이지 않는다).
+    """견적의 디자인 의뢰에 붙은 이 제품의 판 구성 (독판 제품은 견적 줄에 붙이지 않는다).
     확정된 것 먼저, 중지 빼고."""
     return db.scalar(
         select(Layout.id)
@@ -2774,8 +2772,8 @@ def request_layout_id(db: Session, q: Quote, item_id: int) -> int | None:
 
 
 def attach_layout_to_orders(db: Session, lay: Layout) -> list[SalesOrderLine]:
-    """확정된 합판 구성을 합판 없는 수주 줄에 붙인다 (12/16, 디자인 컨펌 때와 같은 방식).
-    같은 고객, 그 합판에 든 제품, 생산 확정 전, 등록·1차 확정 수주만."""
+    """확정된 판 구성을 판 구성 없는 수주 줄에 붙인다 (12/16, 디자인 컨펌 때와 같은 방식).
+    같은 고객, 그 판 구성에 든 제품, 생산 확정 전, 등록·1차 확정 수주만."""
     item_ids = [ln.item_id for ln in lay.lines]
     if not item_ids:
         return []
@@ -2796,7 +2794,7 @@ def attach_layout_to_orders(db: Session, lay: Layout) -> list[SalesOrderLine]:
     for ln in lines:
         ln.layout = lay  # 관계로 넣어야 이미 읽은 줄에도 바로 보인다
         audit.record(
-            db, "layout", "sales_order", ln.order_id, summary=f"{ln.item.code} 합판 {lay.code}"
+            db, "layout", "sales_order", ln.order_id, summary=f"{ln.item.code} 판 구성 {lay.code}"
         )
     db.flush()
     return lines
@@ -2820,7 +2818,7 @@ if _spec_confirmed not in md.SPEC_CONFIRMED_HOOKS:
 
 
 def layout_sales_users(db: Session, lay: Layout) -> list[int]:
-    """합판 구성을 쓰는 영업 담당: 연결된 디자인 의뢰·견적을 만든 사람."""
+    """판 구성을 쓰는 영업 담당: 연결된 디자인 의뢰·견적을 만든 사람."""
     users: list[int | None] = []
     if lay.request_id:
         req = db.get(DesignRequest, lay.request_id)
@@ -2838,7 +2836,7 @@ def _layout_changed(db: Session, lay: Layout, changes: list[str]) -> None:
         notify.notify(
             db,
             "layout_changed",
-            f"합판 구성 {lay.code}: 목형실이 바꿨어요",
+            f"판 구성 {lay.code}: 목형실이 바꿨어요",
             body=", ".join(changes),
             link=f"/masterdata/layouts/{lay.id}",
             entity="layout",
@@ -2848,7 +2846,7 @@ def _layout_changed(db: Session, lay: Layout, changes: list[str]) -> None:
 
 
 def unacked_layout_changes(db: Session, q: Quote) -> list[Layout]:
-    """견적 화면 알림: 이 견적·이 견적의 의뢰에 연결된 합판 중 영업 확인 전인 목형실 수정."""
+    """견적 화면 알림: 이 견적·이 견적의 의뢰에 연결된 판 구성 중 영업 확인 전인 목형실 수정."""
     req_ids = select(DesignRequest.id).where(DesignRequest.quote_id == q.id)
     line_lays = [ln.layout_id for ln in q.lines if ln.layout_id]
     return list(

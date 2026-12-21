@@ -118,7 +118,7 @@ def test_portal_sabari_split_and_direct_delivery(
 def _work_file(
     c: TestClient, erp: TestClient, db: Session, user: AppUser, os: OutsourceOrder, job: Job
 ) -> int:
-    """목형실이 합판 구성에 판배열 파일을 올리면 외주처 포털 작업 파일로 받고,
+    """목형실이 판 구성에 판배열 파일을 올리면 외주처 포털 작업 파일로 받고,
     다운로드 기록이 남는다 (G5, 12/17). 생산 Job 화면은 내려받기만."""
     erp.headers["X-CSRF-Token"] = csrf_of(erp.get("/").text)
     r = erp.post(

@@ -1,9 +1,9 @@
 """목형 작업 (설계 v1.4 3.5·3.8·3.11).
 
-- 목형(PP03)은 디자인 의뢰의 **확정된 합판 구성**에서 수주 전에 발주한다.
-  발주하면 합판 구성이 잠긴다.
+- 목형(PP03)은 디자인 의뢰의 **확정된 판 구성**에서 수주 전에 발주한다.
+  발주하면 판 구성이 잠긴다.
 - 완료하면 목형 자산(MD)으로 등록한다. 디자인 버전이 올라가도 같은 목형 작업을 쓴다.
-- 수주를 확정할 때 같은 합판 구성의 목형 작업이 있으면 새로 만들지 않고 Job에 연결한다.
+- 수주를 확정할 때 같은 판 구성의 목형 작업이 있으면 새로 만들지 않고 Job에 연결한다.
 - 의뢰가 중지(수주 무산)되면 목형비를 옵션에 따라 처리한다:
   고객 청구 / 회사 부담 / 자산 보유 / 폐기.
 """
@@ -44,7 +44,7 @@ def die_tasks(db: Session, *, request_id: int | None = None, layout_id: int | No
 
 
 def active_die(db: Session, layout_id: int) -> PrepTask | None:
-    """이 합판 구성의 목형 작업 (생략·폐기 처리된 것 제외)."""
+    """이 판 구성의 목형 작업 (생략·폐기 처리된 것 제외)."""
     return next(
         (
             t
@@ -69,15 +69,15 @@ def order_die(
     due_date: date | None = None,
     note: str | None = None,
 ) -> PrepTask:
-    """목형 발주. 의뢰의 확정 합판 구성만. 발주하면 합판 구성이 잠긴다 (조·배치·시트)."""
+    """목형 발주. 의뢰의 확정 판 구성만. 발주하면 판 구성이 잠긴다 (조·배치·시트)."""
     if lay.request_id is None:
         raise BusinessError(
-            "디자인 의뢰에서 만든 합판 구성에서 목형을 발주해요.",
-            "의뢰 화면에서 합판 구성을 만들어 주세요.",
+            "디자인 의뢰에서 만든 판 구성에서 목형을 발주해요.",
+            "의뢰 화면에서 판 구성을 만들어 주세요.",
         )
     req = db.get(DesignRequest, lay.request_id)
     if req is None or req.status not in ("accepted", "done"):
-        raise BusinessError("접수한 디자인 의뢰의 합판 구성에서만 목형을 발주할 수 있어요.")
+        raise BusinessError("접수한 디자인 의뢰의 판 구성에서만 목형을 발주할 수 있어요.")
     if active_die(db, lay.id) is not None:
         raise BusinessError(f"{lay.code}에는 이미 목형 작업이 있어요.")
     if (have := tools.tool(db, lay.id, "MD")) is not None:
@@ -93,7 +93,7 @@ def order_die(
         task_code=DIE,
         request_id=lay.request_id,
         layout_id=lay.id,
-        reason=f"디자인 의뢰 {req.code} 합판 구성 {lay.code} 기준 목형",
+        reason=f"디자인 의뢰 {req.code} 판 구성 {lay.code} 기준 목형",
         status="working",
         due_date=due_date,
         partner_id=partner.id,
@@ -108,7 +108,7 @@ def order_die(
         "order",
         "prep_task",
         task.id,
-        summary=f"{task.code} {partner.name} {cost or 0:,.0f}원 (합판 구성 잠금)",
+        summary=f"{task.code} {partner.name} {cost or 0:,.0f}원 (판 구성 잠금)",
     )
     return task
 
@@ -119,7 +119,7 @@ def complete_die(
     """목형 입고 → 완료, 목형(MD) 등록. 관리번호·보관 위치는 목형실이 넣는다.
     연결된 Job이 있으면 착수 조건이 풀린다."""
     if task.task_code != DIE or task.layout_id is None:
-        raise BusinessError("합판 구성의 목형 작업이 아니에요.")
+        raise BusinessError("판 구성의 목형 작업이 아니에요.")
     if task.status in ("done", "skipped"):
         raise BusinessError("이미 끝난 목형 작업이에요.")
     lay = db.get(Layout, task.layout_id)
@@ -151,7 +151,7 @@ def complete_die(
 
 
 def link_to_job(db: Session, job: Job, why: str) -> PrepTask | None:
-    """수주 확정: 같은 합판 구성의 목형 작업이 아직 Job에 없으면 이 Job에 연결한다."""
+    """수주 확정: 같은 판 구성의 목형 작업이 아직 Job에 없으면 이 Job에 연결한다."""
     task = active_die(db, job.layout_id)
     if task is None or task.job_id is not None:
         return None
@@ -236,7 +236,7 @@ def decide_cost(db: Session, task: PrepTask, option: str | None, note: str | Non
             task.done_at = clock.now()
         lay = db.get(Layout, task.layout_id) if task.layout_id else None
         if lay is not None and lay.status == "confirmed":
-            md.stop_layout(db, lay)  # 목형을 버리면 그 합판 구성도 쓰지 않는다
+            md.stop_layout(db, lay)  # 목형을 버리면 그 판 구성도 쓰지 않는다
     elif option == "charge" and task.asset_id:
         asset = db.get(Asset, task.asset_id)
         if asset is not None:
@@ -265,7 +265,7 @@ def cost_decisions(db: Session, month: str | None = None) -> list[PrepTask]:
 
 
 def _line_layouts(req: DesignRequest) -> list[int]:
-    """의뢰 제품의 견적 줄이 쓰는 합판 (기준 합판 등, 다른 의뢰 것이어도 보이기만)."""
+    """의뢰 제품의 견적 줄이 쓰는 판 구성 (기준 판 구성 등, 다른 의뢰 것이어도 보이기만)."""
     if req.quote is None:
         return []
     ids = {ri.quote_line_id for ri in req.items}
@@ -273,8 +273,8 @@ def _line_layouts(req: DesignRequest) -> list[int]:
 
 
 def summary_for_request(db: Session, req: DesignRequest) -> dict[str, Any]:
-    """의뢰 화면용: 합판 구성별 목형 작업."""
-    # 견적에서 다시 묶어 중지된 임시 합판은 뺀다
+    """의뢰 화면용: 판 구성별 목형 작업."""
+    # 견적에서 다시 묶어 중지된 임시 판 구성은 뺀다
     lays = list(
         db.scalars(
             select(Layout)

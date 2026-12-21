@@ -99,8 +99,8 @@ def test_example_rows_register(db: Session, sheets: dict[str, list[dict[str, Any
             kind = src.get("구분") or src.get("종류")
             if kinds and kind not in kinds:
                 continue
-            # 판배열은 합판 구성을 만든 뒤에 잇는다
-            src = {k: v for k, v in src.items() if k != "처음 만든 판배열"}
+            # 판배열은 판 구성을 만든 뒤에 잇는다
+            src = {k: v for k, v in src.items() if k != "처음 만든 판 구성"}
             named = {rename.get(k, k): v for k, v in src.items()} | extra
             raw = {by_label[k]: v for k, v in named.items() if k in by_label}
             rows.append(Row(n, raw, list(raw.values())))

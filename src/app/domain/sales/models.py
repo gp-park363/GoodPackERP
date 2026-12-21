@@ -69,8 +69,8 @@ class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
 
 
 class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
-    """견적 품목 한 줄 (13.1). 합판·조·배부 비율이 수주·Job까지 이어진다.
-    시트 장·폭 = 산출할 때의 합판 시트, 합판이 없으면 제품 규격 (12/20).
+    """견적 품목 한 줄 (13.1). 판 구성·조·배부 비율이 수주·Job까지 이어진다.
+    시트 장·폭 = 산출할 때의 판 구성 시트, 판 구성이 없으면 제품 규격 (12/20).
     liner_* = 합지 원단 규격 (원지와 다를 수 있다)."""
 
     __tablename__ = "quote_line"
@@ -102,7 +102,7 @@ class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"))
     note: Mapped[str | None] = mapped_column(Text)
     # 산출 기준 (v1.4 3.12): 그때의 사양 차수, 인쇄 사양(confirmed/requested),
-    # 합판 구성(confirmed/draft). 지금과 다르면 '다시 산출해 주세요'
+    # 판 구성(confirmed/draft). 지금과 다르면 '다시 산출해 주세요'
     spec_rev: Mapped[int | None] = mapped_column(Integer)
     print_basis: Mapped[str | None] = mapped_column(Text)
     layout_basis: Mapped[str | None] = mapped_column(Text)
@@ -235,8 +235,8 @@ class Design(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
 
 
 class CipData(IdMixin, AuditMixin, Base):
-    """CIP 데이터 (인쇄기 잉크량, 변경 검토 2.4). 판배열마다 = 합판 구성 × 디자인 버전.
-    재주문에서 합판 구성과 디자인 버전이 같으면 그대로 다시 쓴다. 디자인부 출력실이 관리."""
+    """CIP 데이터 (인쇄기 잉크량, 변경 검토 2.4). 판배열마다 = 판 구성 × 디자인 버전.
+    재주문에서 판 구성과 디자인 버전이 같으면 그대로 다시 쓴다. 디자인부 출력실이 관리."""
 
     __tablename__ = "cip_data"
     __table_args__ = (UniqueConstraint("layout_id", "design_id"),)
@@ -318,7 +318,7 @@ class DesignRequest(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
 
 
 class DesignRequestItem(IdMixin, AuditMixin, Base):
-    """의뢰 제품. 사양은 품목에 있고(사양 차수), 여기에는 합판 요청값과 확인한 차수만 둔다."""
+    """의뢰 제품. 사양은 품목에 있고(사양 차수), 여기에는 판 구성 요청값과 확인한 차수만 둔다."""
 
     __tablename__ = "design_request_item"
     __table_args__ = (
@@ -330,7 +330,7 @@ class DesignRequestItem(IdMixin, AuditMixin, Base):
     seq: Mapped[int] = mapped_column(Integer, default=10)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
     quote_line_id: Mapped[int | None] = mapped_column(ForeignKey("quote_line.id"))
-    # 합판 요청값 (영업 판단, 디자인부가 합판 구성으로 최종 확정)
+    # 판 구성 요청값 (영업 판단, 디자인부가 판 구성으로 최종 확정)
     req_layout: Mapped[str] = mapped_column(Text, default="single")
     req_up: Mapped[int | None] = mapped_column(Integer)
     req_sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
@@ -484,7 +484,7 @@ class DesignReview(IdMixin, AuditMixin, Base):
 
 class SheetChange(IdMixin, AuditMixin, Base):
     """발주 변경 (변경 검토 3.6): 목형실 확정안이 이미 한 원지·원단 발주와 다를 때.
-    열려 있으면 "발주 변경 처리 중" → 합판 확정을 막는다. 담당 영업이 처리를 마치면 풀린다."""
+    열려 있으면 "발주 변경 처리 중" → 판 구성 확정을 막는다. 담당 영업이 처리를 마치면 풀린다."""
 
     __tablename__ = "sheet_change"
     __table_args__ = (CheckConstraint("status IN ('open','done','cancelled')", name="status"),)

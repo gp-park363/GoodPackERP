@@ -75,7 +75,7 @@ def seed_production_demo(db: Session) -> list[str]:
 
 
 def _ensure_sheet_prices(db: Session) -> list[str]:
-    """합판 구성 L00105001201의 시트 자재(원지·원단)에 공급사 단가가 있어야
+    """판 구성 L00105001201의 시트 자재(원지·원단)에 공급사 단가가 있어야
     MRP가 발주서를 만든다."""
     lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
     supplier = db.scalar(select(Partner).where(Partner.code == "V0004"))

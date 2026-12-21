@@ -1,6 +1,6 @@
 """Job·준비 작업 (설계서 7.4·10.1, 개발 계획 M3).
 
-Job은 수주 확정 시 같은 합판 구성을 지정한 라인 묶음마다 하나 생긴다. 항상 수주 1건에 속한다.
+Job은 수주 확정 시 같은 판 구성을 지정한 라인 묶음마다 하나 생긴다. 항상 수주 1건에 속한다.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     __tablename__ = "job"
     __table_args__ = (
         CheckConstraint(f"status IN {JOB_STATUSES}", name="status"),
-        # 수주·합판 구성마다 Job 하나. 분할 납품 후공정 Lot(하위 Job)은 같은 수주·합판을 쓴다
+        # 수주·판 구성마다 Job 하나. 분할 납품 후공정 Lot(하위 Job)은 같은 수주·판 구성을 쓴다
         Index(
             "uq_job_order_layout",
             "order_id",
@@ -89,7 +89,7 @@ class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     # 분할 납품 후공정 Lot (12/18): 인쇄까지 한 모 Job의 하위 Job. 인쇄 뒤 공정만 이 수량으로
     parent_job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)
     lot_no: Mapped[int | None] = mapped_column(Integer)
-    # 부족분 추가 생산 (12/18): 불량으로 모자란 수량을 같은 합판으로 다시 만드는 보충 Job
+    # 부족분 추가 생산 (12/18): 불량으로 모자란 수량을 같은 판 구성으로 다시 만드는 보충 Job
     supplement_of_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)
 
     order: Mapped[SalesOrder] = relationship(lazy="joined")
@@ -111,7 +111,7 @@ class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
 
 
 class JobItem(IdMixin, AuditMixin, Base):
-    """Job 상세: 합판 구성 품목별 필요·예상·초과 수량 (7.4)."""
+    """Job 상세: 판 구성 품목별 필요·예상·초과 수량 (7.4)."""
 
     __tablename__ = "job_item"
     __table_args__ = (CheckConstraint("demand_kind IN ('order','bom')", name="demand_kind"),)
@@ -152,7 +152,7 @@ class JobRouting(IdMixin, AuditMixin, Base):
 class PrepTask(IdMixin, AuditMixin, Base):
     """준비 작업 PP02~05 (10.1). 해당 공정의 착수 조건으로 연결된다 (11.4, M4).
 
-    v1.4 3.8: 목형(PP03)은 디자인 의뢰의 합판 구성에서 수주 전에 시작한다 (Job은 나중에 연결).
+    v1.4 3.8: 목형(PP03)은 디자인 의뢰의 판 구성에서 수주 전에 시작한다 (Job은 나중에 연결).
     수주가 무산되면 목형비를 옵션에 따라 처리한다 (3.11).
     """
 
@@ -187,7 +187,7 @@ class PrepTask(IdMixin, AuditMixin, Base):
     billed_on: Mapped[date | None] = mapped_column(Date, index=True)
     billed_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
     billed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
-    # 예전 판배열(PP02) 파일 이력. 12/17부터 판배열 파일은 합판 구성(layout.file_id)에
+    # 예전 판배열(PP02) 파일 이력. 12/17부터 판배열 파일은 판 구성(layout.file_id)에
     file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
     reason: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="open")

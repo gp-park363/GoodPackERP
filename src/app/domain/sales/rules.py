@@ -47,7 +47,7 @@ SUPPLY = {"same_sheet": "같은 판", "buy": "구매", "make": "별도 생산"}
 
 # 준비 작업 (10.1). 수주 확정 시 Job에 생성된다 (M3에서 Job과 함께 저장).
 PREP_TASKS = {
-    "PP02": "판배열 (이전 방식, 12/17부터 목형실 합판 구성)",
+    "PP02": "판배열 (이전 방식, 12/17부터 목형실 판 구성)",
     "PP03": "목형 제작",
     "PP04": "박·형압판 제작",
     "PP05": "플렉소 수지판 제작",
@@ -67,4 +67,4 @@ REQUEST_STATUS = {
 REQUEST_ACTIVE = ("draft", "submitted", "accepted", "returned")  # 한 제품은 이 상태 의뢰 1건에만
 REQUEST_EDITABLE = ("draft", "returned")  # 영업이 제품을 빼거나 머리글을 고칠 수 있는 상태
 REQUEST_TRACKED = ("submitted", "accepted")  # 사양 변경을 디자인부가 확인해야 하는 상태
-REQ_LAYOUT = {"single": "단독", "gang": "합판"}
+REQ_LAYOUT = {"single": "독판", "gang": "합판"}

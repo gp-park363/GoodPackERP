@@ -1,4 +1,4 @@
-"""견적품 (12/15, 변경 검토 3.9): 코드 없이 견적, 수주 1차 확정 때 코드·품목 확정, 견적 합판."""
+"""견적품 (12/15, 변경 검토 3.9): 코드 없이 견적, 수주 1차 확정 때 코드·품목 확정, 견적 판 구성."""
 
 from decimal import Decimal
 
@@ -162,9 +162,10 @@ def test_order_confirm_choice_new_code_for_spec_change(
 
 
 def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # noqa: F811
-    """② 제품·합판 표에서 합판 묶음 (3.9 R2, 12/15 단계): 같은 글자끼리 임시 코드 합판, 조·부속품.
-    그대로 다시 보내면 그 합판 그대로, 글자를 빼면 단독으로, 안 쓰는 합판은 중지.
-    목형실이 확정하면 정식 합판 코드."""
+    """② 제품·판 구성 표에서 합판 묶음 (3.9 R2, 12/15 단계): 같은 글자끼리 임시 코드
+    판 구성, 조·부속품.
+    그대로 다시 보내면 그 판 구성 그대로, 글자를 빼면 독판으로, 안 쓰는 판 구성은 중지.
+    목형실이 확정하면 정식 판 구성 코드."""
     assert seed_sales_demo(db)
     q = _new_quote(db)
     main = _quote_item(client, db, q, copy=BOX)
@@ -174,7 +175,7 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     db.refresh(q)
     lm, la = (next(ln for ln in q.lines if ln.item_id == i.id) for i in (main, acc))
     page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert "② 제품·합판" in page and f'name="grp-{lm.id}"' in page and "계산하기" in page
+    assert "② 제품·판 구성" in page and f'name="grp-{lm.id}"' in page and "계산하기" in page
     hx = {"HX-Request": "true", "HX-Target": "quote-body"}
     grid = {
         f"up-{lm.id}": "4",
@@ -199,10 +200,10 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     acc_line = next(ll for ll in lay.lines if ll.item_id == acc.id)
     assert acc_line.is_accessory and acc_line.allocation_ratio == 0
     assert sales.quote_groups(db, q) == {lm.id: "A", la.id: "A"}
-    # 그대로 다시 보내면 새 합판을 만들지 않는다
+    # 그대로 다시 보내면 새 판 구성을 만들지 않는다
     r = client.post(f"/sales/quotes/{q.id}/compose", data=grid, headers=hx)
     assert r.status_code == 200 and [x.id for x in sales.quote_layouts(db, q)] == [lay.id]
-    # 부속품을 묶음에서 빼면: 본체만 새 합판, 부속품은 단독, 예전 합판은 중지
+    # 부속품을 묶음에서 빼면: 본체만 새 판 구성, 부속품은 독판, 예전 판 구성은 중지
     grid[f"grp-{la.id}"] = ""
     r = client.post(f"/sales/quotes/{q.id}/compose", data=grid, headers=hx)
     assert r.status_code == 200, r.text[:300]

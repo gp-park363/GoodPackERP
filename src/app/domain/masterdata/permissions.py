@@ -46,7 +46,7 @@ BLANK_CONFIRM = define("masterdata.blank.confirm", "칼사이즈 확정 (목형�
 DESIGN_UNCONFIRM = define(
     "masterdata.design.unconfirm", "인쇄 사양·칼사이즈 확정 해제 전체 (디자인리더)", G
 )
-LAYOUT_EDIT = define("masterdata.layout.edit", "합판 구성 작성·확정 (디자인부)", G)
+LAYOUT_EDIT = define("masterdata.layout.edit", "판 구성 작성·확정 (디자인부)", G)
 ASSET_EDIT = define("masterdata.asset.edit", "금형·판 자산, 인쇄기·설비 등록·수정", G)
 ASSET_PLATE = define("masterdata.asset.plate", "박·수지판 대장 등록·수정 (영업·디자인)", G)
 WAREHOUSE_EDIT = define("masterdata.warehouse.edit", "창고·위치 등록·수정", G)

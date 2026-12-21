@@ -1,4 +1,4 @@
-"""합판 구성 목형실 수정 → 영업 확인 (12/15).
+"""판 구성 목형실 수정 → 영업 확인 (12/15).
 
 목형실은 품목 구성을 바꾸지 못하고 조·칼사이즈·시트 크기만 고친다.
 확정하면 견적·의뢰에서 온 값과 달라진 내용을 남기고 영업에 알린다. 영업은 견적·의뢰에서 확인한다.
@@ -36,7 +36,7 @@ def _item(db: Session, code: str) -> Item:
 
 
 def _solo_layout(db: Session) -> tuple[Quote, Layout]:
-    """견적 → 의뢰: 단독으로 둔 속지에 임시 단독 합판이 생긴다."""
+    """견적 → 의뢰: 독판으로 둔 속지에 임시 독판 구성이 생긴다."""
     seed_demo(db)
     seed_sales_demo(db)
     box, insert = _item(db, BOX), _item(db, INSERT)
@@ -106,7 +106,7 @@ def test_mold_edits_then_sales_ack(client: TestClient, db: Session) -> None:  # 
 
     # 영업: 견적 화면에 알림, 확인하면 사라진다
     page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert "목형실이 합판을 바꿨어요" in page and lay.code in page
+    assert "목형실이 판 구성을 바꿨어요" in page and lay.code in page
     r = client.post(
         f"/masterdata/layouts/{lay.id}/ack-changes",
         data={"next": f"/sales/quotes/{q.id}?step=2"},
@@ -115,7 +115,7 @@ def test_mold_edits_then_sales_ack(client: TestClient, db: Session) -> None:  # 
     assert r.status_code == 303 and r.headers["location"].startswith(f"/sales/quotes/{q.id}")
     db.refresh(lay)
     assert lay.changes_ack_at is not None
-    assert "목형실이 합판을 바꿨어요" not in ok(client, f"/sales/quotes/{q.id}?step=2")
+    assert "목형실이 판 구성을 바꿨어요" not in ok(client, f"/sales/quotes/{q.id}?step=2")
     assert "영업 확인" in ok(client, f"/masterdata/layouts/{lay.id}")
 
     # 확정 뒤 다시 고치면 다시 영업 확인

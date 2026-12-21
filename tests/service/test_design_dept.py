@@ -30,7 +30,7 @@ def test_design_dept_screens_open(client: TestClient, db: Session) -> None:  # n
 
 
 def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
-    """3단 (기준정보 › 품목 › 분류처럼): 디자인 › 디자인·목형·출력 › 하위 메뉴, 디자인 전체 버튼."""
+    """3단 (기준정보 › 품목 대장 › 분류처럼): 디자인 › 디자인·목형·출력 › 하위 메뉴."""
     page = ok(v2, "/design/dies")
     assert '<h1 class="page-title">디자인</h1>' in page
     tabs = page.split('aria-label="디자인 묶음"')[1].split("</nav>")[0]
@@ -59,7 +59,8 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     tabs = md.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
     assert labels == [
-        "품목", "거래처 대장", "공정 대장", "설비 대장", "금형 대장", "자재 단가 대장", "창고 대장",
+        "품목 대장", "거래처 대장", "공정 대장", "설비 대장", "금형 대장", "자재 단가 대장",
+        "창고 대장",
     ]  # fmt: skip
     active = 'class="tab is-active" href="/masterdata/customers" aria-current="true">거래처 대장'
     assert active in md
@@ -67,12 +68,15 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     assert ">고객</a>" in sub and ">협력사</a>" in sub
     prices = ok(v2, "/masterdata/material-prices")
     assert ">자재 구매 단가</a>" in prices and 'aria-label="자재 단가 대장 하위 메뉴"' in prices
-    # 품목 › 분류 하위 메뉴 (12/17): 같은 목록, 주소의 category로 하위 메뉴가 정해진다
+    # 품목 대장 › 분류 하위 메뉴 (12/17): 같은 목록, 주소의 category로 하위 메뉴가 정해진다
     items = ok(v2, "/masterdata/items?category=P")
-    sub = items.split('aria-label="품목 하위 메뉴"')[1].split("</nav>")[0]
+    sub = items.split('aria-label="품목 대장 하위 메뉴"')[1].split("</nav>")[0]
     assert '"/masterdata/items?category=P" aria-current="page">원지</a>' in sub
-    assert ">전체</a>" in sub and ">완제품</a>" in sub and 'name="category" value="P"' in items
+    assert "전체</a>" not in sub and ">완제품</a>" in sub and 'name="category" value="P"' in items
     assert '<h1 class="page-title">기준정보</h1>' in items  # 탭 화면
+    # 전체는 메뉴에서 뺐다 (12/21): 링크로 열면 품목 대장 묶음에 남는다
+    every = ok(v2, "/masterdata/items")
+    assert 'href="/masterdata/items?category=F" aria-current="true">품목 대장</a>' in every
     new = ok(v2, "/masterdata/items/new?category=S")
     assert 'aria-current="page">원단</a>' in new
     eq = ok(v2, "/equipment/logs")

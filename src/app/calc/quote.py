@@ -50,7 +50,7 @@ class ProcessCost:
     unit_price: Decimal
     min_charge: Decimal
     basis: Basis  # 과금 수량: 시트(SHT) / 개(EA) / 판(PLATE) / 매×도수(SHTC) / ㎡(M2)
-    pre_split: bool  # Split 전 공정 → 합판 배부 비율을 곱한다
+    pre_split: bool  # Split 전 공정 → 판 구성 배부 비율을 곱한다
     material_price: Decimal = Decimal(0)  # 원료비 단가
     material_basis: Basis | None = None
 
@@ -63,7 +63,7 @@ class QuoteInput:
     spare_sheets: int
     sheet_price: Decimal  # 시트 1매 단가 (원지: 연 단가 ÷ 500, 원단: 매·㎡ 환산)
     liner_price: Decimal = Decimal(0)  # 합지 원단 1매 단가 (합지 공정이 있을 때)
-    allocation_ratio: Decimal = Decimal(1)  # 합판 시 이 품목의 배부 비율
+    allocation_ratio: Decimal = Decimal(1)  # 판 구성 시 이 품목의 배부 비율
     plates: int = 0
     plate_price: Decimal = Decimal(0)  # 판재 + 소부
     processes: Sequence[ProcessCost] = ()

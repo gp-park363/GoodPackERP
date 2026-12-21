@@ -16,7 +16,7 @@ from app.domain.progress import models as progress_models
 from app.domain.sales import buy as _buy_hooks  # noqa: F401  구매 완제품 입고 → 출하 가능
 from app.domain.sales import models as sales_models
 from app.domain.sales import review as _review_hooks  # noqa: F401  견적 → 수주 디자인 검토 승계
-from app.domain.sales import sheet_change as _sheet_hooks  # noqa: F401  발주 변경 중 합판 확정 막기
+from app.domain.sales import sheet_change as _sheet_hooks  # noqa: F401  발주 변경 중 판 구성 확정 막기
 from app.domain.shipping import models as shipping_models
 
 __all__ = [

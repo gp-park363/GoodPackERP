@@ -44,7 +44,7 @@ def foil(
     db: Session,
     make_user: Callable[..., AppUser],
 ) -> Iterator[tuple[TestClient, OutsourceOrder, Asset]]:
-    """박 후가공 외주를 테스트 외주사 것으로, 그 합판 구성의 박판(사내 보관), 포털 로그인."""
+    """박 후가공 외주를 테스트 외주사 것으로, 그 판 구성의 박판(사내 보관), 포털 로그인."""
     user = make_user(roles=("partner_work",), partner=True)
     job = _job(db)
     wo = _foil_wo(job)

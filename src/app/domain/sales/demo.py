@@ -49,7 +49,7 @@ def _align_insert_routing(db: Session, box: Item, insert: Item) -> bool:
 
 
 def seed_product_demo(db: Session) -> list[str]:
-    """제품 기준정보 쪽: 속지 라우팅 맞춤, 품목 확인, 합판 구성 확정, 디자인 버전.
+    """제품 기준정보 쪽: 속지 라우팅 맞춤, 품목 확인, 판 구성 확정, 디자인 버전.
     견적·수주 없이 기준정보만 넣을 때도 쓴다 (seed-demo --master). 디자인이 있으면 건너뛴다."""
     box = db.scalar(select(Item).where(Item.code == "F001050002300"))
     insert = db.scalar(select(Item).where(Item.code == "I001050005100"))
@@ -63,14 +63,14 @@ def seed_product_demo(db: Session) -> list[str]:
 
     if _align_insert_routing(db, box, insert):
         log.append("속지 공정을 박스 Split 전 공정과 맞춤")
-    # 수주 확정에 쓰려면 품목 확인·합판 구성 확정이 먼저다
+    # 수주 확정에 쓰려면 품목 확인·판 구성 확정이 먼저다
     for it in (box, insert):
         if it.status == "draft" and not it.is_incomplete:
             md.confirm_item(db, it)
             log.append(f"품목 확인 {it.code}")
     if lay.status == "draft":
         md.confirm_layout(db, lay)
-        log.append(f"합판 구성 확정 {lay.code}")
+        log.append(f"판 구성 확정 {lay.code}")
 
     # ---- 디자인: 박스는 2차 시안에서 컨펌, 속지는 시안 발송 후 회신 대기
     due = today + timedelta(days=21)

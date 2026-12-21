@@ -254,7 +254,7 @@ def est_minutes(db: Session, wo: WorkOrder, eq: Equipment | None) -> int | None:
 def blocked_reason(job: Job, *, tentative: bool = False) -> str | None:
     """인쇄 편성·확정 불가 (11.2): Job 보류, 디자인 컨펌 대기.
     tentative=True(작성)면 디자인 미확정 Job도 계획할 수 있고, 확정(confirm)은 컨펌 뒤 (v1.4 3.9).
-    판배열은 목형실이 확정한 합판 구성을 그대로 쓰므로 생산 쪽 관문이 아니다 (12/17)."""
+    판배열은 목형실이 확정한 판 구성을 그대로 쓰므로 생산 쪽 관문이 아니다 (12/17)."""
     why = _job_blocked(job)
     if why:
         return why
@@ -927,7 +927,7 @@ def plate_started_lines(db: Session, lines: list[SalesOrderLine]) -> set[int]:
 
 
 def on_design_swap(db: Session, lines: list[SalesOrderLine], why: str) -> None:
-    """소부 전 디자인 변경: Job 보류 없이 디자인 버전만 바꾼다 (합판 구성·판배열은 그대로).
+    """소부 전 디자인 변경: Job 보류 없이 디자인 버전만 바꾼다 (판 구성·판배열은 그대로).
     새 버전이 컨펌될 때까지 소부·편성 확정은 관문에서 막힌다."""
     job_ids = set(
         db.scalars(select(JobItem.job_id).where(JobItem.order_line_id.in_([ln.id for ln in lines])))

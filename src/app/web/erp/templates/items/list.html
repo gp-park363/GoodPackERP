@@ -12,7 +12,7 @@
 <section class="card">
   <form id="search" class="toolbar" hx-get="/masterdata/items" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
-    {# 분류는 하위 메뉴(품목 › 완제품 등)로 고른다 (12/17). 검색해도 분류는 그대로 #}
+    {# 분류는 하위 메뉴(품목 대장 › 완제품 등)로 고른다 (12/17). 검색해도 분류는 그대로 #}
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·품목명·고객" aria-label="검색">
     <select class="input" name="status" aria-label="상태" style="min-width:0">

@@ -49,7 +49,7 @@ def test_order_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
     page = ok(client, f"/sales/orders/{o.id}")
     assert _current(page) == "디자인 확정" and design_step.count in page
 
-    # 디자인 컨펌 → 목형(합판)은 데모에서 확정돼 있어 납기 확정 차례
+    # 디자인 컨펌 → 목형(판 구성)은 데모에서 확정돼 있어 납기 확정 차례
     d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
     assert d is not None
     client.post(

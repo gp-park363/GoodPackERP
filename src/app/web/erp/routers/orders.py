@@ -61,7 +61,7 @@ ADD_LINE_FIELDS = [
     Field("qty", "수량(EA)", "decimal", required=True),
     Field("unit_price", "단가(원)", "decimal"),
     Field("due_date", "납기", "date", help="비우면 수주 납기"),
-    Field("layout_id", "합판 구성", "ref", ref=LAYOUT, help="비우면 품목의 기준 합판 구성"),
+    Field("layout_id", "판 구성", "ref", ref=LAYOUT, help="비우면 품목의 기준 판 구성"),
     Field("design_id", "디자인 작업", "ref", ref=DESIGN, help="비우면 최신 컨펌 버전"),
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="비우면 기본값"),
     Field(
@@ -75,7 +75,7 @@ LINE_FIELDS = [
     Field("qty", "수량(EA)", "decimal", required=True),
     Field("unit_price", "단가(원)", "decimal"),
     Field("due_date", "납기", "date"),
-    Field("layout_id", "합판 구성", "ref", ref=LAYOUT),
+    Field("layout_id", "판 구성", "ref", ref=LAYOUT),
     Field("design_id", "디자인 작업", "ref", ref=DESIGN),
     Field("supply", "구성품 조달", "choice", choices=rules.SUPPLY, help="구성품 라인만"),
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="소부 시작 전까지"),
@@ -88,7 +88,7 @@ LINE_FIELDS = [
 ]
 TABS = [
     ("lines", "품목"),
-    ("jobs", "합판"),
+    ("jobs", "판 구성"),
     ("check", "확정 검증"),
     ("preorder", "선발주"),
     ("activity", "진행 기록"),
@@ -134,7 +134,8 @@ def _review_tag(db: Session, ln: SalesOrderLine) -> list[str]:
 
 
 def _overrun(db: Session, o: SalesOrder, chk: svc.OrderCheck) -> dict[int, str]:
-    """라인별 "n% 초과" 표시 (변경 검토 3.3): 생산 확정한 라인은 Job, 아니면 예상 (합판 탭 계산)."""
+    """라인별 "n% 초과" 표시 (변경 검토 3.3): 생산 확정한 라인은 Job, 아니면 예상
+    (판 구성 탭 계산)."""
     out = {
         it.line.id: svc.overrun_label(it.plan.overrun_ratio)
         for jp in chk.jobs

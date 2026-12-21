@@ -64,7 +64,7 @@
 
 <section class="card">
   <h2 class="card-title">제품 <span class="chip chip-grey">{{ req.items | length }}개</span></h2>
-  <p class="text-sub">사양은 품목에 있어요. 견적·의뢰 어디서 고쳐도 같은 사양 차수가 올라가요. 합판 여부는 영업이 판단해 요청하고 디자인부가 합판 구성으로 확정해요.</p>
+  <p class="text-sub">사양은 품목에 있어요. 견적·의뢰 어디서 고쳐도 같은 사양 차수가 올라가요. 합판 여부는 영업이 판단해 요청하고 디자인부가 판 구성으로 확정해요.</p>
   {% for ri in req.items %}
   <div class="card mt-16" style="background:var(--grey-50)">
     <div class="between">
@@ -83,9 +83,9 @@
     <h4 class="mt-16">박스 규격·인쇄</h4>
     <dl class="kv">{% for b in briefs[ri.id] %}<div><dt>{{ b.label }}{% if b.chip == "blank" %} {{ blank_chip(ri.item, "/design/blanks/" ~ ri.item.id) }}{% elif b.chip == "print" %} {{ print_chip(ri.item, "/design/print/" ~ ri.item.id) }}{% endif %}</dt><dd>{{ name_code(b.value, b.code, b.href) }}</dd></div>{% endfor %}</dl>
     <p class="text-sub mt-8">품목 사양에서 와요. 고치려면 <a href="/masterdata/items/{{ ri.item.id }}">품목</a>에서 고쳐요 (사양 차수가 올라가요).</p>
-    <h4 class="mt-16">합판 요청</h4>
+    <h4 class="mt-16">판 구성 요청</h4>
     <dl class="kv">{% for f in item_fields %}<div><dt>{{ f.label }}</dt><dd>{% if f.name == "req_sheet_item_id" %}{{ name_code(item_values[ri.id][f.name] or "—", item_values[ri.id].sheet_code) }}{% else %}{{ item_values[ri.id][f.name] or "—" }}{% endif %}</dd></div>{% endfor %}</dl>
-    <p class="text-sub mt-8">{% if req.quote %}의뢰할 때 견적에서 가져온 값이에요. 조·합판 묶음은 <a href="/sales/quotes/{{ req.quote.id }}?step=2">견적 ② 제품·합판</a>에서, 목형실 확인은 아래 합판 구성에서 고쳐요.{% else %}의뢰할 때 제품의 기준 원지·원단에서 가져온 값이에요. 조·시트는 아래 합판 구성에서 정해요.{% endif %}</p>
+    <p class="text-sub mt-8">{% if req.quote %}의뢰할 때 견적에서 가져온 값이에요. 조·합판 묶음은 <a href="/sales/quotes/{{ req.quote.id }}?step=2">견적 ② 제품·판 구성</a>에서, 목형실 확인은 아래 판 구성에서 고쳐요.{% else %}의뢰할 때 제품의 기준 원지·원단에서 가져온 값이에요. 조·시트는 아래 판 구성에서 정해요.{% endif %}</p>
   </div>
   {% endfor %}
 
@@ -95,8 +95,8 @@
 </section>
 
 <section class="card" id="layouts">
-  <h2 class="card-title">합판 구성·목형 <span class="chip chip-grey">{{ dies.layouts | length }}개</span></h2>
-  <p class="text-sub">견적에서 정한 합판이 여기에 연결돼요. 조·칼사이즈·시트는 목형(합판 구성)에서 고치고 확정해요. 목형 발주·입고는 디자인부 목형실 업무(목형 발주)에서 해요. 발주하면 그 합판 구성이 잠겨요 (조·배치·시트는 새 버전으로).</p>
+  <h2 class="card-title">판 구성·목형 <span class="chip chip-grey">{{ dies.layouts | length }}개</span></h2>
+  <p class="text-sub">견적에서 정한 판 구성이 여기에 연결돼요. 조·칼사이즈·시트는 목형(판 구성)에서 고치고 확정해요. 목형 발주·입고는 디자인부 목형실 업무(목형 발주)에서 해요. 발주하면 그 판 구성이 잠겨요 (조·배치·시트는 새 버전으로).</p>
   {% if dies.needs_decision %}
   <div class="notice notice-warn mt-16" role="alert">
     의뢰가 중지됐어요. 발주한 목형 {{ dies.needs_decision | length }}건의 비용 처리를 정해 주세요 (기본: {{ prod_rules.COST_OPTION[default_cost_option] }}).
@@ -104,7 +104,7 @@
   {% endif %}
   {% if dies.layouts %}
   <table class="table mt-16">
-    <thead><tr><th>합판 구성</th><th>상태</th><th>제품·조</th><th>목형</th><th></th></tr></thead>
+    <thead><tr><th>판 구성</th><th>상태</th><th>제품·조</th><th>목형</th><th></th></tr></thead>
     <tbody>
     {% for lay in dies.layouts %}{% set tasks = dies.dies[lay.id] %}
       <tr>
@@ -144,7 +144,7 @@
     </tbody>
   </table>
   {% endif %}
-  {% if not dies.layouts %}<p class="text-sub mt-16">연결된 합판 구성이 없어요. 합판은 견적 ② 제품·합판에서 정해요.</p>{% endif %}
+  {% if not dies.layouts %}<p class="text-sub mt-16">연결된 판 구성이 없어요. 판 구성은 견적 ② 제품·판 구성에서 정해요.</p>{% endif %}
 </section>
 
 <section class="card">

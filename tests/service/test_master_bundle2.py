@@ -69,12 +69,12 @@ def test_output_data_and_cip(demo: Session) -> None:
     assert d.proof_no == "P-2612-01"
     assert lay in sales.design_layouts(demo, d)
     row = sales.save_cip(demo, d, lay.id, "CIP3 A면")
-    assert sales.save_cip(demo, d, lay.id, "CIP3 B면") is row  # 합판 구성 × 버전마다 한 줄
-    with pytest.raises(BusinessError, match="합판 구성이 아니에요"):
+    assert sales.save_cip(demo, d, lay.id, "CIP3 B면") is row  # 판 구성 × 버전마다 한 줄
+    with pytest.raises(BusinessError, match="판 구성이 아니에요"):
         sales.save_cip(demo, d, -1, "x")
 
     box.base_layout_id = lay.id
-    out = sales.item_output_data(demo, box)  # 품목마스터: 최신 버전 × 기준 합판 구성
+    out = sales.item_output_data(demo, box)  # 품목마스터: 최신 버전 × 기준 판 구성
     assert out.design is d and out.cip is row and out.other_layouts == 0
     assert row.data == "CIP3 B면"
 

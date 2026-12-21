@@ -1,4 +1,4 @@
-"""합판 구성 사용률·배부 비율 (설계서 6.1·6.2, 변경 검토 2.6), 세트 조 비율 검증 (6.2).
+"""판 구성 사용률·배부 비율 (설계서 6.1·6.2, 변경 검토 2.6), 세트 조 비율 검증 (6.2).
 
 배부 (12/11): 다른 품목을 함께 앉힐 때만 **조 수 비율**로 나눈다. 같은 판에 앉힌 부속품
 (본체의 구성품)은 조 수를 세지 않고 0, 그 몫은 본체에 들어간다.
@@ -59,7 +59,7 @@ def _ratios(weights: list[Decimal]) -> list[Decimal]:
 
 def analyze(length_mm: int, width_mm: int, lines: Sequence[LayoutLine]) -> LayoutResult:
     if not lines:
-        raise ValueError("합판 구성 상세가 없어요")
+        raise ValueError("판 구성 상세가 없어요")
     if length_mm <= 0 or width_mm <= 0:
         raise ValueError("시트 장·폭은 0보다 커야 해요")
     for ln in lines:
@@ -112,7 +112,7 @@ def analyze(length_mm: int, width_mm: int, lines: Sequence[LayoutLine]) -> Layou
 
 
 def check_set_ratio(parent_up: int, component_up: int, bom_qty: Decimal) -> str | None:
-    """세트 합판: 구성품 조가 '본체 조 × 구성품 개수'와 다르면 경고 문구 (설계서 6.2).
+    """세트 판 구성: 구성품 조가 '본체 조 × 구성품 개수'와 다르면 경고 문구 (설계서 6.2).
 
     예: 박스 2조, 구성품 속지 2EA → 속지는 4조여야 시트마다 세트가 맞는다.
     """

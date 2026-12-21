@@ -13,7 +13,7 @@
 {% set cur = ui_current(request) %}
 {% set menu = cur[0] if cur else none %}
 {% set tab = cur[1] if cur else none %}
-{# 탭 주소에 ?가 있으면(품목 › 완제품 = /masterdata/items?category=F) 목록 주소는 ? 앞 (12/17) #}
+{# 탭 주소에 ?가 있으면(품목 대장 › 완제품 = /masterdata/items?category=F) 목록 주소는 ? 앞 (12/17) #}
 {% set tab_path = tab.href.split("?")[0] if tab else "" %}
 {% set on_tab = tab is not none and request.url.path == tab_path %}
 {# 탭 목록 바로 아래 상세를 전체 화면으로 볼 때: 목록으로 · 패널로 보기 버튼 #}
@@ -41,7 +41,7 @@
     <form class="global-search" action="/search" method="get" role="search">
       {{ icon("search", 18) }}
       <input id="global-search" type="search" name="q" value="{{ search_q | default('') }}"
-        placeholder="품목코드·품목명, 고객, 합판 구성 검색…" aria-label="통합 검색" autocomplete="off">
+        placeholder="품목코드·품목명, 고객, 판 구성 검색…" aria-label="통합 검색" autocomplete="off">
       <kbd>Ctrl K</kbd>
     </form>
     <div class="topbar-right">
@@ -121,8 +121,8 @@
       <div class="v2-tabrow">
       {% set parts = menu.tabs | map(attribute="part") | select | unique | list %}
       {% if parts %}
-      {# 3단 (기준정보 › 품목 › 분류처럼): 대메뉴 › 묶음 탭 › 하위 메뉴 (디자인 › 디자인·목형·출력 › …)
-         묶음 없는 메뉴는 순서대로 단독 탭 (12/17 기준정보: 품목 · 거래처 관리 · 공정 관리 · 설비 대장 …) #}
+      {# 3단 (기준정보 › 품목 대장 › 분류처럼): 대메뉴 › 묶음 탭 › 하위 메뉴 (디자인 › 디자인·목형·출력 › …)
+         묶음 없는 메뉴는 순서대로 단독 탭 (12/17 기준정보: 품목 대장 · 거래처 관리 · 공정 관리 · 설비 대장 …) #}
       {% set cur_part = tab.part if tab else none %}
       <nav class="tabs v2-tabs" aria-label="{{ menu.label }} 묶음">
         {% for t in menu.tabs %}

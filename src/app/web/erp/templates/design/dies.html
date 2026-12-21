@@ -1,18 +1,18 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">발주할 것 {{ board.to_order | length }}건 · 진행 {{ board.tasks | selectattr("status", "ne", "done") | list | length }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">디자인 의뢰에서 확정한 합판 구성마다 목형을 발주해요. 발주하면 합판 구성이 잠기고, 입고하면 목형 대장에 등록돼요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">디자인 의뢰에서 확정한 판 구성마다 목형을 발주해요. 발주하면 판 구성이 잠기고, 입고하면 목형 대장에 등록돼요.</p>{% endblock %}
 {% block content %}
 <section class="card" id="to-order">
-  <h2 class="card-title">발주할 합판 구성 <span class="chip chip-grey">{{ board.to_order | length }}</span></h2>
+  <h2 class="card-title">발주할 판 구성 <span class="chip chip-grey">{{ board.to_order | length }}</span></h2>
   {% if board.to_order %}
   <table class="table mt-16">
-    <thead><tr><th>합판 구성</th><th>디자인 의뢰</th><th>시트</th>{% if can_order %}<th>목형 발주</th>{% endif %}</tr></thead>
+    <thead><tr><th>판 구성</th><th>디자인 의뢰</th><th>시트</th>{% if can_order %}<th>목형 발주</th>{% endif %}</tr></thead>
     <tbody>{% for lay in board.to_order %}{% set req = board.requests.get(lay.request_id) %}<tr>
       <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}</td>
       <td>{% if req %}<a class="text-code" href="/sales/requests/{{ req.id }}">{{ req.code }}</a> {{ req.title or "" }}{% endif %}</td>
       <td class="nowrap">{{ lay.sizes_text }}</td>
       {% if can_order %}<td>
-        <form class="row gap-8" method="post" action="/design/dies/layouts/{{ lay.id }}" hx-confirm="목형을 발주하면 합판 구성이 잠겨요. 발주할까요?"
+        <form class="row gap-8" method="post" action="/design/dies/layouts/{{ lay.id }}" hx-confirm="목형을 발주하면 판 구성이 잠겨요. 발주할까요?"
           x-data='{ p: "", prices: {{ prices.get("lay-%d" % lay.id, {}) | tojson }}, cost: "", typed: false }' x-init="cost = String(prices[''] || '')">
           <select class="input input-s" name="partner_id" aria-label="목형 업체" required x-model="p" @change="if (!typed) cost = String(prices[p] || prices[''] || '')">
             <option value="">목형 업체</option>
@@ -25,21 +25,21 @@
       </td>{% endif %}
     </tr>{% endfor %}</tbody>
   </table>
-  {% else %}<p class="text-sub mt-8">발주할 합판 구성이 없어요. 합판 구성을 확정하면 여기에 보여요.</p>{% endif %}
+  {% else %}<p class="text-sub mt-8">발주할 판 구성이 없어요. 판 구성을 확정하면 여기에 보여요.</p>{% endif %}
 </section>
 
 {% if job_dies %}
 <section class="card mt-24" id="job-dies">
   <h2 class="card-title">생산 확정 Job의 목형 <span class="chip chip-orange">{{ job_dies | length }}</span></h2>
-  <p class="text-sub">의뢰 없이 생산 확정된 합판 구성(재주문 등)에 목형이 없어요. 목형실이 발주해요. 금액은 목형 단가(그 업체 → 공통)로 채워지고 고칠 수 있어요.</p>
+  <p class="text-sub">의뢰 없이 생산 확정된 판 구성(재주문 등)에 목형이 없어요. 목형실이 발주해요. 금액은 목형 단가(그 업체 → 공통)로 채워지고 고칠 수 있어요.</p>
   <table class="table mt-16">
-    <thead><tr><th>준비 작업</th><th>Job · 합판 구성</th><th>시트</th>{% if can_order %}<th>목형 발주</th>{% endif %}</tr></thead>
+    <thead><tr><th>준비 작업</th><th>Job · 판 구성</th><th>시트</th>{% if can_order %}<th>목형 발주</th>{% endif %}</tr></thead>
     <tbody>{% for t in job_dies %}{% set job = jobs.get(t.id) %}<tr>
       <td class="text-code">{{ t.code }}</td>
       <td>{% if job %}<a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a><br><a class="text-sub" href="/masterdata/layouts/{{ job.layout.id }}">{{ job.layout.code }} {{ job.layout.name }}</a>{% endif %}</td>
       <td class="nowrap">{% if job %}{{ job.layout.sizes_text }}{% endif %}</td>
       {% if can_order %}<td>
-        <form class="row gap-8" method="post" action="/design/dies/tasks/{{ t.id }}/order" hx-confirm="목형을 발주할까요? 합판 구성이 잠겨요."
+        <form class="row gap-8" method="post" action="/design/dies/tasks/{{ t.id }}/order" hx-confirm="목형을 발주할까요? 판 구성이 잠겨요."
           x-data='{ p: "", prices: {{ prices.get("task-%d" % t.id, {}) | tojson }}, cost: "", typed: false }' x-init="cost = String(prices[''] || '')">
           <select class="input input-s" name="partner_id" aria-label="목형 업체" required x-model="p" @change="if (!typed) cost = String(prices[p] || prices[''] || '')">
             <option value="">목형 업체</option>
@@ -65,7 +65,7 @@
   </div>
   {% if board.tasks %}
   <table class="table mt-16">
-    <thead><tr><th>목형 작업</th><th>합판 구성</th><th>업체</th><th class="num">목형비</th><th>입고 예정</th><th>상태</th><th></th></tr></thead>
+    <thead><tr><th>목형 작업</th><th>판 구성</th><th>업체</th><th class="num">목형비</th><th>입고 예정</th><th>상태</th><th></th></tr></thead>
     <tbody>{% for t in board.tasks %}{% set lay = board.layouts.get(t.layout_id) %}{% set p = board.partners.get(t.partner_id) %}{% set req = board.requests.get(t.request_id) %}<tr>
       <td class="text-code">{{ t.code }}{% if t.job_id and not req %}<br><span class="text-sub">생산 확정 Job</span>{% endif %}{% if req %}<br><a class="text-sub" href="/sales/requests/{{ req.id }}">{{ req.code }}</a>{% endif %}</td>
       <td>{% if lay %}<a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}{% endif %}</td>

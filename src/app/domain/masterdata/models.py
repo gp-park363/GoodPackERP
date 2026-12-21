@@ -685,11 +685,11 @@ class SheetPrice(IdMixin, AuditMixin, SheetSizeMixin, Base):
     partner: Mapped[Partner] = relationship(lazy="joined")
 
 
-# ---------------------------------------------------------------- 합판 구성
+# ---------------------------------------------------------------- 판 구성
 
 
 class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
-    """합판 구성 (설계서 6장, v1.4 3.5). 디자인부가 작성 → 확정 (→ 중지).
+    """판 구성 (설계서 6장, v1.4 3.5). 디자인부가 작성 → 확정 (→ 중지).
 
     확정 뒤에도 목형을 발주하기 전에는 같은 버전 안에서 고칠 수 있다. 목형을 발주하면 잠긴다.
     """
@@ -706,7 +706,8 @@ class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
     customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
     serial: Mapped[int] = mapped_column(Integer)
     layout_version: Mapped[int] = mapped_column(Integer, default=1)
-    layout_type: Mapped[str] = mapped_column(Text)
+    # 앉힌 품목 수로 정해진다: single 독판, mixed 합판 (12/21)
+    layout_type: Mapped[str] = mapped_column(Text, default="single", server_default="single")
     sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
     liner_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 합지 원단
     sheet_length: Mapped[int] = mapped_column(Integer)
@@ -718,19 +719,19 @@ class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
     status: Mapped[str] = mapped_column(Text, default="draft")
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
-    # 디자인 의뢰에서 만든 합판 구성 (v1.4 3.8). 의뢰 하나에 합판 구성 여러 개 가능
+    # 디자인 의뢰에서 만든 판 구성 (v1.4 3.8). 의뢰 하나에 판 구성 여러 개 가능
     request_id: Mapped[int | None] = mapped_column(
         ForeignKey("design_request.id", use_alter=True, name="fk_layout_request_id_design_request"),
         index=True,
     )
-    # 견적에서 만든 합판 (12/15, 3.9 R2): 코드는 임시, 목형실이 확정할 때 정식 코드가 붙는다
+    # 견적에서 만든 판 구성 (12/15, 3.9 R2): 코드는 임시, 목형실이 확정할 때 정식 코드가 붙는다
     quote_id: Mapped[int | None] = mapped_column(
         ForeignKey("quote.id", use_alter=True, name="fk_layout_quote_id_quote")
     )
     code_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 목형 발주
     locked_reason: Mapped[str | None] = mapped_column(Text)
-    # 판배열 파일 (12/17): 목형실이 합판 구성과 함께 올린다. 생산·외주처는 받아 쓰기만 (G5)
+    # 판배열 파일 (12/17): 목형실이 판 구성과 함께 올린다. 생산·외주처는 받아 쓰기만 (G5)
     file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
     # 목형실 수정 → 영업 확인 (12/15): 처음 고치기 전 값(origin), 확정 때 바뀐 내용(changes)
     origin: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
@@ -752,13 +753,13 @@ class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
 
     @property
     def sheets(self) -> list[tuple[int, SheetSize]]:
-        """이 합판이 쓰는 (원지·원단 품목 id, 규격): 시트 자재, 합지 원단.
+        """이 판 구성이 쓰는 (원지·원단 품목 id, 규격): 시트 자재, 합지 원단.
         소요·발주·재고를 자재마다 자기 규격으로 잡는다."""
         pairs = ((self.sheet_item_id, self.size), (self.liner_item_id, self.liner_size))
         return [(i, size) for i, size in pairs if i]
 
     def size_of(self, item_id: int) -> SheetSize:
-        """이 합판에서 그 자재의 규격."""
+        """이 판 구성에서 그 자재의 규격."""
         return dict(reversed(self.sheets)).get(item_id, NO_SIZE)
 
     @property
@@ -774,7 +775,7 @@ class LayoutLine(IdMixin, AuditMixin, Base):
     seq: Mapped[int] = mapped_column(Integer, default=10)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
     up: Mapped[int] = mapped_column(Integer)  # 조 (한 판에 앉힌 개수)
-    # 부속품 표시 (12/15, 견적 합판): 배부 0, 몫은 본체로. 구성품(같은 판)이 아니어도
+    # 부속품 표시 (12/15, 견적 판 구성): 배부 0, 몫은 본체로. 구성품(같은 판)이 아니어도
     is_accessory: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     piece_area: Mapped[Decimal | None] = mapped_column(AREA)  # 칼사이즈 면적 (사용률 참고)
     occupied_area: Mapped[Decimal | None] = mapped_column(AREA)  # 조 × 칼사이즈 면적
@@ -792,7 +793,7 @@ class LayoutLine(IdMixin, AuditMixin, Base):
 class Asset(IdMixin, AuditMixin, Base):
     """금형·판 (설계서 19장). CTP 판은 들어가지 않는다.
 
-    회계상 자산으로 관리하지 않는다 (변경 검토 2.9): 번호·위치·합판 구성 연결만.
+    회계상 자산으로 관리하지 않는다 (변경 검토 2.9): 번호·위치·판 구성 연결만.
     code = 목형 ID (구분 + 일련 6, 바뀌지 않음). mgmt_no = 관리번호 (목형실, 보관 위치를
     옮기면 바뀜, 폐기 안 된 것끼리 유일). 바뀐 관리번호는 asset_number_log에 남는다."""
 
@@ -833,10 +834,10 @@ class Asset(IdMixin, AuditMixin, Base):
 
 
 class LayoutTool(IdMixin, AuditMixin, Base):
-    """판배열(합판 구성) ↔ 목형·판 (12/17). 판배열 하나에 칸마다 하나: 목형 1, 수지판 1,
-    박·형압판은 후가공 세부 공정(금박·형압 …)마다 1. 같은 목형·판을 여러 판배열이 함께 쓴다
+    """판 구성 ↔ 목형·판 (12/17). 판배열 하나에 칸마다 하나: 목형 1, 수지판 1,
+    박·형압판은 후가공 세부 공정(금박·형압 …)마다 1. 같은 목형·판을 여러 판 구성이 함께 쓴다
     (판배열 n : 목형·판 1, 같은 고객끼리). 새 버전은 연결을 이어받는다.
-    Asset.layout_id는 처음 만든 판배열(참고)이고, 쓰는 곳은 이 표로 찾는다."""
+    Asset.layout_id는 처음 만든 판 구성(참고)이고, 쓰는 곳은 이 표로 찾는다."""
 
     __tablename__ = "layout_tool"
     __table_args__ = (

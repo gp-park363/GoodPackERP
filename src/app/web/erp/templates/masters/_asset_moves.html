@@ -1,5 +1,5 @@
 <section class="card">
-  <h2 class="card-title">쓰는 판배열 {{ detail.using | length }}개</h2>
+  <h2 class="card-title">쓰는 판 구성 {{ detail.using | length }}개</h2>
   {% if detail.using %}
   <ul class="list">
   {% for lay, lt in detail.using %}
@@ -7,8 +7,8 @@
       {% if lt.detail %}<span class="text-sub">{{ lt.detail.name }} 칸</span>{% endif %}</li>
   {% endfor %}
   </ul>
-  {% if obj.status != "disposed" %}<p class="text-sub mt-8">폐기하면 이 판배열들의 칸이 비어서, 다음 생산 확정 때 새로 발주해요.</p>{% endif %}
-  {% else %}<p class="text-sub mt-8">아직 연결된 판배열이 없어요. 판배열(합판 구성) 화면의 목형·판에서 연결해요.</p>{% endif %}
+  {% if obj.status != "disposed" %}<p class="text-sub mt-8">폐기하면 이 판 구성들의 칸이 비어서, 다음 생산 확정 때 새로 발주해요.</p>{% endif %}
+  {% else %}<p class="text-sub mt-8">아직 연결된 판 구성이 없어요. 판 구성 화면의 목형·판에서 연결해요.</p>{% endif %}
 </section>
 <section class="card">
   <div class="between">

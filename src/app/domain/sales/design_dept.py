@@ -1,11 +1,11 @@
 """디자인부 업무 화면 (12/14): 디자인실·목형실·출력실이 품목 정보의 상태를 관리한다.
 
 - 디자인실: 디자인 의뢰·버전·검토와 함께 **인쇄 사양 확정**, 디자인 대장
-- 목형실: 합판 구성과 함께 **칼사이즈 확정**, **목형 발주·입고**, 목형 대장
-- 출력실: 디자인 버전마다 교정지 번호·별색 데이터, 합판 구성 × 디자인 버전마다 CIP
+- 목형실: 판 구성과 함께 **칼사이즈 확정**, **목형 발주·입고**, 목형 대장
+- 출력실: 디자인 버전마다 교정지 번호·별색 데이터, 판 구성 × 디자인 버전마다 CIP
 
-기준정보 품목 화면에서는 상태만 보여 주고 이 화면으로 연결한다. 목형은 합판 구성에 붙어 있으므로
-품목의 목형은 "품목이 들어간 합판 구성 → 그 목형 작업·목형"으로 보여 준다.
+기준정보 품목 화면에서는 상태만 보여 주고 이 화면으로 연결한다. 목형은 판 구성에 붙어 있으므로
+품목의 목형은 "품목이 들어간 판 구성 → 그 목형 작업·목형"으로 보여 준다.
 """
 
 from __future__ import annotations
@@ -62,12 +62,12 @@ def print_queue(db: Session, *, show_all: bool = False) -> list[PrintRow]:
     return sorted(rows, key=lambda r: (r.confirmed, r.item.code))
 
 
-# ================================================================ 목형실: 합판 구성·목형·칼사이즈
+# ================================================================ 목형실: 판 구성·목형·칼사이즈
 
 
 @dataclass
 class LayoutDie:
-    """품목이 들어간 합판 구성 하나와 그 목형 (작업·자산)."""
+    """품목이 들어간 판 구성 하나와 그 목형 (작업·자산)."""
 
     layout: Layout
     up: int
@@ -81,17 +81,17 @@ class LayoutDie:
         if self.task is not None:
             return "입고 완료" if self.task.status == "done" else "발주함"
         if self.layout.status != "confirmed":
-            return "합판 확정 전"
+            return "판 구성 확정 전"
         return "발주 전"
 
 
 def _layout_die(db: Session, lay: Layout, up: int) -> LayoutDie:
-    have = tools.tool(db, lay.id, "MD")  # 판배열 목형 칸 (12/17, 여러 판배열이 함께 쓴다)
+    have = tools.tool(db, lay.id, "MD")  # 판배열 목형 칸 (12/17, 여러 판 구성이 함께 쓴다)
     return LayoutDie(lay, up, die.active_die(db, lay.id), [have] if have else [])
 
 
 def item_layout_dies(db: Session, item: Item) -> list[LayoutDie]:
-    """품목의 목형 = 품목이 들어간 합판 구성마다 목형 작업·목형 (기준 합판 구성 먼저)."""
+    """품목의 목형 = 품목이 들어간 판 구성마다 목형 작업·목형 (기준 판 구성 먼저)."""
     rows = db.execute(
         select(Layout, LayoutLine.up)
         .join(LayoutLine, LayoutLine.layout_id == Layout.id)
@@ -123,15 +123,15 @@ def blank_queue(db: Session, *, show_all: bool = False) -> list[BlankRow]:
 
 @dataclass
 class DieBoard:
-    to_order: list[Layout]  # 확정했고 목형이 아직 없는 의뢰 합판 구성
+    to_order: list[Layout]  # 확정했고 목형이 아직 없는 의뢰 판 구성
     tasks: list[PrepTask]  # 목형 작업 (진행 중 먼저)
     requests: dict[int, DesignRequest]
-    layouts: dict[int, Layout]  # 작업의 합판 구성
+    layouts: dict[int, Layout]  # 작업의 판 구성
     partners: dict[int, Partner]  # 작업의 목형 업체
 
 
 def die_board(db: Session, *, show_done: bool = False) -> DieBoard:
-    """목형 발주 화면: 발주할 합판 구성과 목형 작업."""
+    """목형 발주 화면: 발주할 판 구성과 목형 작업."""
     with_die = {t.layout_id for t in die.die_tasks(db) if t.status != "skipped"}
     with_asset = tools.layout_ids_using_kind(db, "MD")
     to_order = [

@@ -40,8 +40,13 @@ def header(f: Field) -> str:
     return f.label + (" *" if f.required and not f.auto else "")
 
 
+# 이름을 바꾼 칸 (12/21 용어 정리): 예전 양식으로 적은 파일도 받는다
+OLD_HEADERS = {"처음 만든 판배열": "처음 만든 판 구성"}
+
+
 def _clean_header(h: Any) -> str:
-    return str(h or "").replace("*", "").strip()
+    label = str(h or "").replace("*", "").strip()
+    return OLD_HEADERS.get(label, label)
 
 
 def _allowed(db: Session, f: Field) -> str:

@@ -1,7 +1,7 @@
 """Job 화면 (설계서 7.4·10.1·14.4).
 
 Job은 수주 확정 시 생긴다. 여기서는 준비 작업(목형·판 제작)을 처리하고,
-판배열은 목형실이 확정한 합판 구성과 그 판배열 파일을 받아 쓴다 (12/17).
+판배열은 목형실이 확정한 판 구성과 그 판배열 파일을 받아 쓴다 (12/17).
 자재 확약으로 계산된 편성 가능일·예상 완료일과 납기 위험을 본다.
 """
 
@@ -335,7 +335,7 @@ def _download(file_id: int, db: DB, purpose: str) -> Response:
 
 @router.get("/{job_id}/layout-file")
 def layout_file_download(job_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """판배열 파일 (목형실이 합판 구성에 올린 것, 12/17). 생산은 내려받기만."""
+    """판배열 파일 (목형실이 판 구성에 올린 것, 12/17). 생산은 내려받기만."""
     require_perm(auth, perm.JOB_VIEW, perm.PLATE_EDIT)
     job = _job(db, job_id)
     if job.layout.file_id is None:

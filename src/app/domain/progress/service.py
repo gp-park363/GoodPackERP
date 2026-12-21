@@ -269,11 +269,11 @@ def _design_cell(
 def _layout_cell(c: Cell, layouts: list[Layout]) -> None:
     live = [lay for lay in layouts if lay.status != "stopped"]
     if not live:
-        c.state, c.text = "todo", "합판 구성 전"
+        c.state, c.text = "todo", "판 구성 전"
         return
     ok = [lay for lay in live if lay.status == "confirmed"]
     c.state = "done" if len(ok) == len(live) else "doing"
-    c.text = f"합판 확정 {len(ok)}/{len(live)}"
+    c.text = f"판 구성 확정 {len(ok)}/{len(live)}"
     first = next((lay for lay in live if lay.status != "confirmed"), live[0])
     c.url = f"/masterdata/layouts/{first.id}"
 
@@ -365,7 +365,7 @@ def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
     else:
         layouts = {ln.layout.id: ln.layout for ln in st.lines if ln.layout is not None}
         if len(layouts) == 0:
-            m.state, m.text = "doing", "합판 구성 없음"
+            m.state, m.text = "doing", "판 구성 없음"
         else:
             _layout_cell(m, list(layouts.values()))
             if len(st.done) < len(st.lines) and m.state == "done":
@@ -373,7 +373,7 @@ def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
             if any(ln.layout is None for ln in st.lines):
                 m.state, m.text = (
                     "doing",
-                    f"합판 없는 제품 {sum(ln.layout is None for ln in st.lines)}",
+                    f"판 구성 없는 제품 {sum(ln.layout is None for ln in st.lines)}",
                 )
 
     # 수주: 1차 확정 → 납기 확정 → 생산 확정
@@ -520,7 +520,7 @@ def _quote_row(db: Session, q: Quote) -> Row:
     _design_cell(cells["design"], requests, designs)
     if requests and cells["design"].url is None:
         cells["design"].url = f"/sales/requests/{requests[0].id}"
-    # 합판: 의뢰에 붙은 것 + 견적 줄에 지정한 것 (확정된 기존 합판을 쓰는 견적)
+    # 판 구성: 의뢰에 붙은 것 + 견적 줄에 지정한 것 (확정된 기존 판 구성을 쓰는 견적)
     layouts = {lay.id: lay for lay in _layouts_of(db, [r.id for r in requests])}
     for ln in q.lines:
         if ln.layout_id and ln.layout_id not in layouts and (lay := db.get(Layout, ln.layout_id)):
@@ -597,7 +597,7 @@ HINTS: list[tuple[str, str, str, str]] = [
     ("design", "디자인 없음", "sales", "수주 라인에 디자인을 잇거나 디자인 의뢰 (영업 → 수주)"),
     ("design", "보류", "sales", "디자인 변경을 마치고 수주 라인 보류 해제 (영업 → 수주)"),
     ("design", "", "design", "디자인 확정 (디자인 → 디자인 작업)"),
-    ("die", "", "die", "합판 구성을 작성·확정 (디자인 → 합판 구성)"),
+    ("die", "", "die", "판 구성을 작성·확정 (디자인 → 판 구성)"),
     ("order", "1차 확정 전", "sales", "수주 내용을 확인하고 '1차 확정' (영업 → 수주)"),
     ("order", "납기 확정", "sales", "수주 ④ 납기 확정에서 라인별 '납기 확정' (영업 → 수주)"),
     (

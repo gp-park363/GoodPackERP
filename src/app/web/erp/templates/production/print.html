@@ -30,7 +30,7 @@
     <p><span class="stat-label">고객</span><br>{{ job.order.customer.name }}</p>
     <p><span class="stat-label">수주</span><br>{{ job.order.code }}</p>
     <p><span class="stat-label">납기</span><br>{{ job.due_date or "" }}</p>
-    <p><span class="stat-label">합판 구성</span><br>{{ job.layout.code }}</p>
+    <p><span class="stat-label">판 구성</span><br>{{ job.layout.code }}</p>
     <p><span class="stat-label">시트 규격</span><br>{{ job.layout.sizes_text }}</p>
     <p><span class="stat-label">투입 시트</span><br>{{ job.input_sheets | num }}매 (여분 {{ job.spare_sheets }})</p>
     <p><span class="stat-label">판 수</span><br>{{ job.plates }}판</p>

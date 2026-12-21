@@ -1,6 +1,6 @@
-"""견적 화면: 등록 → 품목(합판·조·배부·단가) → 수량 구간별 산출 → 제출 → 수주 전환 (설계서 13장).
+"""견적 화면: 등록 → 품목(판 구성·조·배부·단가) → 수량 구간별 산출 → 제출 → 수주 전환 (설계서 13장).
 
-12/15부터 단계로 진행: ① 고객 → ② 제품·합판 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주 (?step=N).
+12/15부터 단계로 진행: ① 고객 → ② 제품·판 구성 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주 (?step=N).
 """
 
 from decimal import Decimal
@@ -54,7 +54,7 @@ ADD_LINE_FIELDS = [
         ref=PRODUCT,
         help="새 품목이면 기준정보에서 먼저 채번",
     ),
-    Field("layout_id", "합판 구성", "ref", ref=LAYOUT, help="비우면 품목의 기준 합판 구성"),
+    Field("layout_id", "판 구성", "ref", ref=LAYOUT, help="비우면 품목의 기준 판 구성"),
 ]
 LINE_FIELDS = [
     Field("up", "조", "int", required=True),
@@ -154,7 +154,7 @@ def _new_page(
         {
             "page_title": "새 견적",
             "action": "/sales/quotes/new",
-            "desc": "고객을 고르고 만들면 ② 제품·합판 단계로 넘어가요. "
+            "desc": "고객을 고르고 만들면 ② 제품·판 구성 단계로 넘어가요. "
             "수량 구간은 제품마다 기본으로 계산할 수량이에요.",
             "fields": HEADER_FIELDS,
             "values": values or {},
@@ -424,7 +424,8 @@ def compose(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """② 제품·합판 표 반영 (12/15): up-/acc-/grp-/tiers-<줄 id>. 같은 글자끼리 합판, 뒤 ③으로."""
+    """② 제품·판 구성 표 반영 (12/15): up-/acc-/grp-/tiers-<줄 id>. 같은 글자끼리
+    판 구성 하나, 뒤 ③으로."""
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     rows = []
@@ -444,7 +445,9 @@ def compose(
     if not rows:
         raise BusinessError("제품을 먼저 넣어 주세요.")
     made = svc.compose_quote(db, q, rows)
-    toast = "계산했어요" + (f" (합판 {', '.join(lay.code for lay in made)} 지정)" if made else "")
+    toast = "계산했어요" + (
+        f" (판 구성 {', '.join(lay.code for lay in made)} 지정)" if made else ""
+    )
     return _detail(request, db, q, auth, toast=toast, step=3)
 
 
@@ -475,7 +478,7 @@ def refresh_line(
     db: DB,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """다시 산출: 지금 사양·인쇄 사양·합판 구성으로 (v1.4 3.12)."""
+    """다시 산출: 지금 사양·인쇄 사양·판 구성으로 (v1.4 3.12)."""
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     svc.refresh_quote_line(db, q, _line(q, line_id))
@@ -560,6 +563,6 @@ def transition(
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     svc.transition_quote(db, q, action, reason)
-    # 제출하면 ④ 디자인 의뢰로, 다시 작성하면 ② 제품·합판로 (12/15)
+    # 제출하면 ④ 디자인 의뢰로, 다시 작성하면 ② 제품·판 구성으로 (12/15)
     step = {"send": "?step=4", "reopen": "?step=2"}.get(action, "")
     return flash_redirect(f"/sales/quotes/{quote_id}{step}", action)

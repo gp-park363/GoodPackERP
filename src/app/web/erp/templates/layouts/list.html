@@ -1,8 +1,8 @@
 {% extends "layout.html" %}
 {% from "masters/_macros.html" import blank_chip, name_code %}
 {% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
-{% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/masterdata/layouts/new">새 합판 구성</a>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">시트 하나에 여러 품목을 앉힌 구성이에요. 생산이 확인하면 확정돼요.</p>{% endblock %}
+{% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/masterdata/layouts/new">새 판 구성</a>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">시트 한 장에 무엇을 몇 조 앉히는지 정한 구성이에요. 한 품목만 앉히면 독판, 서로 다른 품목을 같이 앉히면 합판이에요. 목형실이 확정해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/masterdata/layouts" hx-target="#results"
@@ -18,7 +18,7 @@
     <p class="text-sub">{{ total | num }}건{% if total > layouts | length %} (최근 {{ layouts | length }}건만){% endif %}</p>
     {% if layouts %}
     <table class="table mt-16">
-      <thead><tr><th>합판 구성</th><th>고객</th><th style="white-space:nowrap">유형</th><th>제품 · 박스 규격 · 칼사이즈(mm)</th><th>시트(mm)</th><th style="white-space:nowrap">의뢰·견적</th><th class="num" style="white-space:nowrap">총 조</th><th class="num">사용률</th><th>상태</th></tr></thead>
+      <thead><tr><th>판 구성</th><th>고객</th><th style="white-space:nowrap">유형</th><th>제품 · 박스 규격 · 칼사이즈(mm)</th><th>시트(mm)</th><th style="white-space:nowrap">의뢰·견적</th><th class="num" style="white-space:nowrap">총 조</th><th class="num">사용률</th><th>상태</th></tr></thead>
       <tbody>
       {% for lay in layouts %}
         <tr{% if lay.status == "stopped" %} class="is-off"{% endif %}>
@@ -36,7 +36,7 @@
       </tbody>
     </table>
     {% else %}
-    <div class="empty-state"><p class="empty-title">{{ "찾는 합판 구성이 없어요" if q else "아직 합판 구성이 없어요" }}</p></div>
+    <div class="empty-state"><p class="empty-title">{{ "찾는 판 구성이 없어요" if q else "아직 판 구성이 없어요" }}</p></div>
     {% endif %}
   {% endblock %}
   </div>

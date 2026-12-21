@@ -126,7 +126,7 @@ def _tell_die_team(db: Session, job: Job) -> None:
         notify.notify(
             db,
             "die.todo",
-            f"목형 할 일: {job.code} 합판 구성 {job.layout.code} 목형 없음",
+            f"목형 할 일: {job.code} 판 구성 {job.layout.code} 목형 없음",
             body="생산 확정된 Job이에요. 목형 발주 화면에서 발주·입고해 주세요 (톰슨 착수 조건).",
             link="/design/dies",
             entity="job",
@@ -178,7 +178,7 @@ RESIN = "PP05"
 
 
 def check_resin_duplicate(db: Session, task: PrepTask, job: Job | None) -> None:
-    """수지판 발주 (변경 검토 2.9, 12/17 영업): 같은 합판 구성에 이미 발주한 수지판이 있으면 막고,
+    """수지판 발주 (변경 검토 2.9, 12/17 영업): 같은 판 구성에 이미 발주한 수지판이 있으면 막고,
     발주하면 다른 발주 권한자에게 알린다 (중복 발주 방지)."""
     layout_id = job.layout_id if job is not None else task.layout_id
     if layout_id is not None:
@@ -195,7 +195,7 @@ def check_resin_duplicate(db: Session, task: PrepTask, job: Job | None) -> None:
         )
         if other is not None:
             raise BusinessError(
-                f"같은 합판 구성의 수지판을 이미 발주했어요: {other.code}",
+                f"같은 판 구성의 수지판을 이미 발주했어요: {other.code}",
                 "그 수지판을 쓰거나, 다시 만들어야 하면 그 작업을 먼저 정리해 주세요.",
             )
     me = current_actor().user_id

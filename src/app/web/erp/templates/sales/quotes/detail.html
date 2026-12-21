@@ -35,7 +35,7 @@
 {% include "sales/quotes/_steps.html" %}
 {% if mold_changes %}
 <div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">
-  <strong>목형실이 합판을 바꿨어요.</strong> 견적 ② 제품·합판의 조를 맞추고 다시 계산한 뒤 확인해 주세요.
+  <strong>목형실이 판 구성을 바꿨어요.</strong> 견적 ② 제품·판 구성의 조를 맞추고 다시 계산한 뒤 확인해 주세요.
   {% for lay in mold_changes %}
   <div class="between mt-8">
     <div><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.name }}</a> <span class="text-sub text-code">({{ lay.code }})</span>: {{ lay.changes | join(", ") }}</div>
@@ -65,13 +65,13 @@
 
 {% elif step == 2 %}
 <section class="card">
-  <h2 class="card-title">② 제품·합판</h2>
-  <p class="text-sub">같이 앉힐 제품은 <strong>합판 묶음</strong>에 같은 글자(A, B…)를 넣어요. 비우면 단독이에요 (제품에 기준 합판이 있으면 그 합판). 부속품은 원지 몫을 본체가 가져가요. 합판 코드는 목형실이 확정할 때 붙어요.</p>
+  <h2 class="card-title">② 제품·판 구성</h2>
+  <p class="text-sub">같이 앉힐 제품은 <strong>합판 묶음</strong>에 같은 글자(A, B…)를 넣어요. 비우면 독판이에요 (제품에 기준 판 구성이 있으면 그 판 구성). 부속품은 원지 몫을 본체가 가져가요. 판 구성 코드는 목형실이 확정할 때 붙어요.</p>
   {% if q.lines %}
   {% set grid_id = "compose-" ~ q.id %}
   <form id="{{ grid_id }}" class="mt-16" hx-post="/sales/quotes/{{ q.id }}/compose" hx-target="#quote-body">
   <table class="table grid-edit">
-    <thead><tr><th>제품</th><th style="white-space:nowrap">지금 합판</th><th class="num">조</th><th>부속품</th><th>합판 묶음</th><th>수량 구간</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>제품</th><th style="white-space:nowrap">지금 판 구성</th><th class="num">조</th><th>부속품</th><th>합판 묶음</th><th>수량 구간</th>{% if editable %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for ln in q.lines %}
       {% set ll = (ln.layout.lines | selectattr("item_id", "equalto", ln.item_id) | first) if ln.layout else none %}
@@ -79,7 +79,7 @@
       <tr>
         <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}" data-no-panel>{{ ln.item.code }}</a> {{ ln.item.name }}
           {% if ln.item.status == "quote" %}<span class="chip chip-orange">{{ "사양 변경" if ln.item.revision_of_id else "새 제품" }}</span>{% endif %}</td>
-        <td style="white-space:nowrap">{% if ln.layout %}<span class="text-code">{{ ln.layout.code }}</span>{% if ln.layout.code_pending %} <span class="chip chip-grey">임시</span>{% endif %}{% else %}<span class="text-sub">단독</span>{% endif %}</td>
+        <td style="white-space:nowrap">{% if ln.layout %}<span class="text-code">{{ ln.layout.code }}</span>{% if ln.layout.code_pending %} <span class="chip chip-grey">임시</span>{% endif %}{% else %}<span class="text-sub">독판</span>{% endif %}</td>
         {% if editable %}
         <td class="num"><input class="input input-s" name="up-{{ ln.id }}" value="{{ ln.up }}" inputmode="numeric" aria-label="{{ ln.item.code }} 조" style="width:64px"></td>
         <td><label class="check"><input type="checkbox" name="acc-{{ ln.id }}"{% if ll and ll.is_accessory %} checked{% endif %}> 부속품</label></td>
@@ -135,7 +135,7 @@
 </div>
 {% endif %}
 {% if not q.lines %}
-<section class="card"><div class="empty-state"><p class="empty-title">계산할 제품이 없어요</p><p class="text-sub">② 제품·합판에서 제품을 넣어 주세요.</p>{{ go(2, "② 제품·합판로") }}</div></section>
+<section class="card"><div class="empty-state"><p class="empty-title">계산할 제품이 없어요</p><p class="text-sub">② 제품·판 구성에서 제품을 넣어 주세요.</p>{{ go(2, "② 제품·판 구성으로") }}</div></section>
 {% endif %}
 {% for ln in q.lines %}
 <section class="card">
@@ -143,7 +143,7 @@
     <h2 class="card-title"><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}</h2>
   </div>
   <p class="meta-row">
-    {% if ln.layout %}<span>합판 <a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a> {{ ln.layout.name }}</span>{% else %}<span>합판 없음(단독)</span>{% endif %}
+    {% if ln.layout %}<span>판 구성 <a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a> {{ ln.layout.name }}</span>{% else %}<span>판 구성 없음(독판)</span>{% endif %}
     <span>{{ ln.up }}조</span>
     <span>시트 규격 {{ ln.sizes_text or "없음" }}</span>
     <span>배부 {{ (ln.allocation_ratio * 100) | round(1) }}%</span>
@@ -181,7 +181,7 @@
   <p class="meta-row text-sub">
     <span>산출 기준: 사양 {{ ln.spec_rev if ln.spec_rev is not none else "—" }}차</span>
     {% if ln.print_basis %}<span>도수 {{ basis_label[ln.print_basis] }}</span>{% endif %}
-    {% if ln.layout_basis %}<span>합판 {{ basis_label[ln.layout_basis] }}</span>{% endif %}
+    {% if ln.layout_basis %}<span>판 구성 {{ basis_label[ln.layout_basis] }}</span>{% endif %}
   </p>
   {% if stale[ln.id] %}
   <div class="notice notice-warn row gap-8 between">{% if q.status == "sent" %}제출 뒤 기준이 바뀌었어요: {{ stale[ln.id] | join(", ") }}. '다시 작성' → 다시 산출 → 제출하면 새 차수로 나가요.{% else %}다시 산출해 주세요: {{ stale[ln.id] | join(", ") }}{% endif %}
@@ -359,7 +359,7 @@
 {% if can_order and q.lines %}
 <section class="card">
   <h2 class="card-title">⑤ 수주</h2>
-  <p class="text-sub">품목마다 수량 구간을 고르면 사양·합판 구성·디자인·단가를 그대로 가져가요. 속지는 구성품으로 자동으로 붙어요.</p>
+  <p class="text-sub">품목마다 수량 구간을 고르면 사양·판 구성·디자인·단가를 그대로 가져가요. 속지는 구성품으로 자동으로 붙어요.</p>
   <form class="form mt-16" method="post" action="/sales/quotes/{{ q.id }}/convert">
     {% for ln in q.lines %}
     <div class="field">

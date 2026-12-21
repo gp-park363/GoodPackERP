@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block page_status %}{% if d.proof_no %}<span class="chip chip-green">교정지 {{ d.proof_no }}</span>{% else %}<span class="chip chip-orange">교정지 번호 없음</span>{% endif %}{% endblock %}
 {% block page_desc %}<p class="page-desc"><a class="text-code" href="/sales/designs/{{ d.id }}">{{ d.code }}</a> {{ d.item.name }}
-  · 교정지 번호·별색 데이터는 디자인 작업마다, CIP 데이터는 판배열(합판 구성 × 디자인 작업)마다 남겨요. 재주문에서 디자인 작업과 합판 구성이 같으면 그대로 다시 써요.</p>{% endblock %}
+  · 교정지 번호·별색 데이터는 디자인 작업마다, CIP 데이터는 판배열(판 구성 × 디자인 작업)마다 남겨요. 재주문에서 디자인 작업과 판 구성이 같으면 그대로 다시 써요.</p>{% endblock %}
 {% block content %}
 <section class="card" id="output-data">
   <h2 class="card-title">출력실 데이터</h2>
@@ -19,10 +19,10 @@
 </section>
 
 <section class="card mt-24" id="cip">
-  <h2 class="card-title">CIP 데이터 <span class="text-sub">합판 구성마다</span></h2>
+  <h2 class="card-title">CIP 데이터 <span class="text-sub">판 구성마다</span></h2>
   {% if cips %}
   <table class="table mt-8">
-    <thead><tr><th>합판 구성</th><th>CIP 데이터</th><th>메모</th>{% if can_output %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>판 구성</th><th>CIP 데이터</th><th>메모</th>{% if can_output %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for lay, row in cips %}
       <tr>
@@ -41,7 +41,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="text-sub mt-8">이 품목이 들어간 합판 구성이 아직 없어요.</p>
+  <p class="text-sub mt-8">이 품목이 들어간 판 구성이 아직 없어요.</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">합판할 품목을 먼저 골라요. 같은 고객, 같은 생산 유형·원지·원단·공정인 제품끼리만 합판할 수 있어요. 만든 뒤에도 품목·조·시트를 고칠 수 있어요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">앉힐 품목을 먼저 골라요. 같은 고객, 같은 생산 유형·원지·원단·공정인 제품끼리만 합판할 수 있어요. 만든 뒤에도 품목·조·시트를 고칠 수 있어요.</p>{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import combo %}
 <section class="card">
@@ -18,7 +18,7 @@
   {% if error %}<div class="notice notice-warn" role="alert">{{ error }}</div>{% endif %}
 
   <section class="card mt-24" id="layout-items">
-    <h2 class="card-title">2. 합판할 품목 <span class="text-sub">{{ customer.code }} {{ customer.name }}</span></h2>
+    <h2 class="card-title">2. 앉힐 품목 <span class="text-sub">{{ customer.code }} {{ customer.name }}</span></h2>
     <p class="text-sub">생산 유형(원지만·원단만·원지+원단)·원지·원단·공정이 같은 묶음 하나에서만 고를 수 있어요. 한 묶음에서 고르면 다른 묶음은 잠겨요. 고른 제품의 구성품은 따로 고르지 않아도 따라 들어가요.</p>
     {% for g in groups %}
     <div class="form-group" data-group="{{ g.dom_id }}">
@@ -48,17 +48,13 @@
   </section>
 
   <section class="card mt-24">
-    <h2 class="card-title">3. 합판 정보</h2>
+    <h2 class="card-title">3. 판 구성 정보</h2>
+    <p class="text-sub">유형은 앉힌 품목으로 정해져요. 한 가지만 앉히면 몇 조든 <strong>독판</strong>, 서로 다른 품목을 둘 이상 앉히면 (박스 + 패딩도) <strong>합판</strong>이에요.</p>
     <div class="form-grid mt-16">
-      <div class="field"><span class="field-label">유형</span>
-        <div class="row gap-16">
-          {% for k, v in rules.LAYOUT_TYPE.items() %}<label class="row gap-8"><input type="radio" name="layout_type" value="{{ k }}"{% if form.get("layout_type") == k %} checked{% endif %}> {{ v }}</label>{% endfor %}
-        </div>
-        <span class="field-help">단독 = 제품 하나 (구성품 포함), 혼재 = 제품 여럿</span></div>
       <div class="field"><span class="field-label">구성품</span>
         <label class="row gap-8"><input type="checkbox" name="include_components"{% if form.get("include_components") == "on" %} checked{% endif %}> 구성품(같은 판)도 함께 넣기</label>
-        <span class="field-help">원지·원단이 다른 구성품은 따로 합판해요</span></div>
-      <div class="field"><label class="field-label" for="f-name">합판 구성명</label>
+        <span class="field-help">원지·원단이 다른 구성품은 판 구성을 따로 만들어요</span></div>
+      <div class="field"><label class="field-label" for="f-name">판 구성명</label>
         <input id="f-name" class="input" name="name" value="{{ form.get('name', '') }}" placeholder="비우면 제품명-구성"></div>
       <div class="field"><label class="field-label" for="f-sheet_length">시트 장(mm)</label>
         <input id="f-sheet_length" class="input" name="sheet_length" inputmode="numeric" value="{{ form.get('sheet_length', '') }}" placeholder="비우면 제품 규격"></div>

@@ -67,14 +67,14 @@ INDEX_NOTES = {
     "디자인": "디자인실 업무",
     "목형": "목형실 업무",
     "출력": "출력실 업무",
-    "/sales/requests": "영업 의뢰 접수, 의뢰 제품·합판 요청값, 디자인 검토 회신",
+    "/sales/requests": "영업 의뢰 접수, 의뢰 제품·판 구성 요청값, 디자인 검토 회신",
     "/sales/designs": "디자인 작업(D01-00), 고객 컨펌",
     "/design/register": "컨펌·확정된 디자인 버전, 컨펌 파일·교정지 번호",
     "/design/print": "인쇄 방식·도수 요청값 → 확정값",
     "/sales/tooling": "박·형압판·수지판 발주·입고 (영업 업무, 추가 역할)",
-    "/masterdata/layouts": "같은 고객·유형·원지·원단·공정끼리 합판, 사용률",
-    "/design/blanks": "칼사이즈 확정, 합판 구성별 목형 상태",
-    "/design/dies": "합판 구성마다 목형 발주·입고",
+    "/masterdata/layouts": "같은 고객·유형·원지·원단·공정끼리 판 구성, 사용률",
+    "/design/blanks": "칼사이즈 확정, 판 구성별 목형 상태",
+    "/design/dies": "판 구성마다 목형 발주·입고",
     "/masterdata/assets": "목형 ID·관리번호·보관 위치",
     "/masterdata/plate-assets": "박·형압판·수지판 ID·관리번호·보관 위치 (영업 업무, 추가 역할)",
     "/production/plates": "인쇄 계획 순서대로 판 필요 시각(인쇄 시작 − 소부 리드타임)순",
@@ -306,11 +306,11 @@ def die_order(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형 발주: 디자인 의뢰의 확정 합판 구성 기준. 발주하면 합판 구성이 잠긴다."""
+    """목형 발주: 디자인 의뢰의 확정 판 구성 기준. 발주하면 판 구성이 잠긴다."""
     require_perm(auth, prod_perm.DIE_ORDER)
     lay = db.get(Layout, layout_id)
     if lay is None:
-        raise NotFoundError("합판 구성을 찾을 수 없어요.")
+        raise NotFoundError("판 구성을 찾을 수 없어요.")
     fields = [
         Field("partner_id", "목형 업체", "ref", required=True, ref=Ref(Partner)),
         Field("cost", "목형비", "decimal"),
@@ -339,7 +339,7 @@ def job_die_order(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """생산 확정 Job의 목형 발주 (의뢰 없이 확정된 합판 구성, 12/17). 목형실."""
+    """생산 확정 Job의 목형 발주 (의뢰 없이 확정된 판 구성, 12/17). 목형실."""
     require_perm(auth, prod_perm.DIE_ORDER)
     task = db.get(PrepTask, task_id)
     if task is None or task.task_code != die.DIE:
@@ -476,7 +476,7 @@ def cip_save(
     note: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """CIP 데이터 (판배열 = 합판 구성 × 디자인 작업, 출력실)."""
+    """CIP 데이터 (판배열 = 판 구성 × 디자인 작업, 출력실)."""
     require_perm(auth, perm.DESIGN_OUTPUT)
     sales_svc.save_cip(db, _design(db, design_id), layout_id, data, note=note)
     return flash_redirect(f"/design/output/{design_id}#cip", "saved")

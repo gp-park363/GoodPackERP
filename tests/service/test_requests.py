@@ -81,7 +81,7 @@ def test_spec_revision_on_spec_change_only(demo: Session) -> None:
     assert set(latest.changes) >= {"length"}
     diff = md.spec_diff(demo, box.id, start, start + 1)
     fields = {f: impacts for f, _a, _b, impacts in diff}
-    assert "length" in fields and "합판·목형" in fields["length"]
+    assert "length" in fields and "판 구성·목형" in fields["length"]
     assert list(fields) == [f for f in fields if f in md.spec_snapshot(box)]
 
 
@@ -246,8 +246,8 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     demo: Session,
     client: TestClient,  # noqa: F811
 ) -> None:
-    """견적에서 정한 합판은 디자인 의뢰에 연결되고(목형 > 합판 구성), 의뢰 화면에 박스 규격·인쇄,
-    합판 구성 화면에 박스 규격·칼사이즈가 보인다 (12/15)."""
+    """견적에서 정한 판 구성은 디자인 의뢰에 연결되고(목형 > 판 구성), 의뢰 화면에 박스 규격·인쇄,
+    판 구성 화면에 박스 규격·칼사이즈가 보인다 (12/15)."""
     q = _new_quote(demo)
     box_ln, ins_ln = _line_of(q, BOX), _line_of(q, INSERT)
     rows = [
@@ -258,7 +258,7 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     assert lay.request_id is None
     req = rq.create_from_quote(demo, q, [box_ln, ins_ln], {"title": "세트", **_due()})
     assert lay.request_id == req.id
-    # 의뢰 뒤에 합판을 다시 묶어도 새 합판이 의뢰에 붙는다
+    # 의뢰 뒤에 판 구성을 다시 묶어도 새 판 구성이 의뢰에 붙는다
     rows[1] = svc.ComposeRow(ins_ln, 3, group="A")
     (lay2,) = svc.compose_quote(demo, q, rows)
     assert lay2.id != lay.id and lay2.request_id == req.id
@@ -278,19 +278,19 @@ def test_quote_layout_goes_to_request_with_box_and_print(
 
 
 def test_solo_line_gets_single_layout_on_request(demo: Session) -> None:
-    """단독 제품도 의뢰 때 단독 합판 구성(임시)을 만든다. 견적 줄은 그대로 (12/15).
-    기준 합판을 쓰는 제품은 그 합판을 의뢰 화면에 같이 보인다."""
+    """독판 제품도 의뢰 때 독판 구성(임시)을 만든다. 견적 줄은 그대로 (12/15).
+    기준 판 구성을 쓰는 제품은 그 판 구성을 의뢰 화면에 같이 보인다."""
     from app.domain.production import die
 
     q = _new_quote(demo)
     box_ln, ins_ln = _line_of(q, BOX), _line_of(q, INSERT)
     box = next(x for x in q.lines if x.id == box_ln)
     ins = next(x for x in q.lines if x.id == ins_ln)
-    assert box.layout is not None and ins.layout is None  # 박스는 기준 합판, 속지는 단독
+    assert box.layout is not None and ins.layout is None  # 박스는 기준 판 구성, 속지는 독판
     before = (ins.layout_id, ins.up, ins.sheet_price)
     req = rq.create_from_quote(demo, q, [box_ln, ins_ln], _due())
     lays = die.summary_for_request(demo, req)["layouts"]
-    assert box.layout in lays and box.layout.request_id != req.id  # 기준 합판은 보이기만
+    assert box.layout in lays and box.layout.request_id != req.id  # 기준 판 구성은 보이기만
     (solo,) = [lay for lay in lays if lay.quote_id == q.id]
     assert solo.layout_type == "single" and solo.code_pending and solo.request_id == req.id
     assert [(ll.item_id, ll.up) for ll in solo.lines] == [(ins.item_id, ins.up)]
@@ -298,11 +298,11 @@ def test_solo_line_gets_single_layout_on_request(demo: Session) -> None:
     assert (solo.sheet_length, solo.sheet_width) == (ri.req_sheet_length, ri.req_sheet_width)
     assert solo.liner_size == (ri.req_liner_length, ri.req_liner_width) == (788, 1091)
     assert (ins.layout_id, ins.up, ins.sheet_price) == before
-    # 그대로 다시 계산하면 그 합판을 둔다
+    # 그대로 다시 계산하면 그 판 구성을 둔다
     svc.compose_quote(demo, q, [svc.ComposeRow(box_ln, box.up), svc.ComposeRow(ins_ln, ins.up)])
     assert solo.status != "stopped"
     assert solo in die.summary_for_request(demo, req)["layouts"]
-    # 묶으면 단독 합판은 중지되고(의뢰 화면에서 빠짐) 묶은 합판이 의뢰에 붙는다
+    # 묶으면 독판 구성은 중지되고(의뢰 화면에서 빠짐) 묶은 합판이 의뢰에 붙는다
     rows = [svc.ComposeRow(box_ln, 2, group="A"), svc.ComposeRow(ins_ln, 2, group="A")]
     (grp,) = svc.compose_quote(demo, q, rows)
     assert solo.status == "stopped" and grp.request_id == req.id
@@ -315,7 +315,7 @@ def test_one_active_request_per_quote(
     client: TestClient,  # noqa: F811
 ) -> None:
     """견적 하나에 진행 중 디자인 의뢰는 하나 (12/15). 더할 제품은 그 의뢰에 연결.
-    의뢰 화면의 합판 요청은 조회만."""
+    의뢰 화면의 판 구성 요청은 조회만."""
     q = _new_quote(demo)
     req = rq.create_from_quote(demo, q, [_line_of(q, BOX)], _due())
     with pytest.raises(BusinessError, match="진행 중인 디자인 의뢰"):
@@ -325,9 +325,9 @@ def test_one_active_request_per_quote(
     assert f"/sales/requests/from-quote/{q.id}" not in page
     rq.link_quote_lines(demo, req, [_line_of(q, INSERT)])
     assert "모두 의뢰에 들어 있어요" in ok(client, f"/sales/quotes/{q.id}?step=4")
-    # 의뢰 화면: 합판 요청은 보기만
+    # 의뢰 화면: 판 구성 요청은 보기만
     page = ok(client, f"/sales/requests/{req.id}")
-    assert "합판 요청 저장" not in page and "합판 요청" in page and "단독" in page
+    assert "판 구성 요청 저장" not in page and "판 구성 요청" in page and "독판" in page
     r = client.post(f"/sales/requests/{req.id}/items/{req.items[0].id}", data={"req_up": "3"})
     assert r.status_code in (404, 405)
     # 중지하면 새로 의뢰할 수 있다

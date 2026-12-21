@@ -33,7 +33,8 @@ def test_item_edit_by_category(client: TestClient, make_user: Callable[..., AppU
     assert sales.get("/masterdata/items/new?category=P").status_code == 200
     assert sales.get("/masterdata/items/new?category=R").status_code == 403
     page = ok(mgmt, "/masterdata/items/new?category=R")
-    assert "category=F" not in page.split("</nav>")[0].split('aria-label="분류"')[-1]
+    cats = page.split('aria-label="분류"')[1].split("</nav>")[0]
+    assert "category=R" in cats and "category=F" not in cats
     assert mgmt.get("/masterdata/items/new?category=F").status_code == 403
     assert mgmt.get("/masterdata/items/new?category=P").status_code == 403
     # 목록의 새 품목 버튼은 고칠 수 있는 분류로

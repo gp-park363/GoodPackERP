@@ -1,9 +1,9 @@
-"""데모 제품 구성 (12/17): 고객 3곳, 원지·원단·원지+원단·싸바리, 합판 구성 3가지 모양.
+"""데모 제품 구성 (12/17): 고객 3곳, 원지·원단·원지+원단·싸바리, 판 구성 3가지 모양.
 
 기준정보 데모(masterdata.demo, 고객 00105 데모 화장품)에 더한다. `seed-demo` 가 기준정보·
 제품 데모에 이어 넣는다. 고객 '데모 식품'이 이미 있으면 아무것도 하지 않는다.
 
-| 고객 | 제품 | 원지·원단 | 코팅 | 후가공 | 합판 구성 |
+| 고객 | 제품 | 원지·원단 | 코팅 | 후가공 | 판 구성 |
 |---|---|---|---|---|---|
 | 데모 화장품 (기존) | 칼라합지박스 + 패딩 | 원지+원단 | 무광 | 실크·은박 | 제품 1 + 패딩 2 |
 | 데모 식품 | 과자 단상자 A·B | 원지 | 유광 | 금박 | 두 제품 각 2 |
@@ -104,13 +104,11 @@ def _layout(
     db: Session, cust: Customer, name: str, size: tuple[int, int], lines: list[tuple[Item, int]]
 ) -> Layout:
     first = lines[0][0]
-    single = len(lines) == 1 or _is_set(db, lines)  # 제품 하나(+ 그 구성품)면 단독
     lay = svc.create_layout(
         db,
         {
             "customer_id": cust.id,
             "name": name,
-            "layout_type": "single" if single else "mixed",
             "sheet_item_id": first.base_sheet_item_id,
             "liner_item_id": first.base_liner_item_id,
             "sheet_length": size[0],
@@ -123,13 +121,6 @@ def _layout(
         svc.add_layout_line(db, lay, it.id, up)
     first.base_layout_id = lay.id
     return lay
-
-
-def _is_set(db: Session, lines: list[tuple[Item, int]]) -> bool:
-    """제품 + 그 구성품(같은 판)이면 단독."""
-    parent = lines[0][0]
-    children = {c.child_item_id for c in svc.components(db, parent.id)}
-    return all(it.id in children for it, _ in lines[1:])
 
 
 def seed_catalog_demo(db: Session) -> list[str]:
@@ -373,7 +364,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         svc.confirm_item(db, it)
     log.append("품목 확인: " + ", ".join(f"{it.code} {it.name}" for it in products))
 
-    # ---- 합판 구성 (판배열)
+    # ---- 판 구성 (판배열)
     lay_snack = _layout(db, food, "과자 단상자 A·B 혼합", (788, 1091), [(snack_a, 2), (snack_b, 2)])
     snack_b.base_layout_id = lay_snack.id
     lay_sauce = _layout(db, food, "무지 소스 단상자 2조", (788, 1091), [(sauce, 2)])
@@ -440,7 +431,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
     svc.recalc_layout(db, sauce_v2)
     svc.confirm_layout(db, sauce_v2)
     log.append(
-        "합판 구성 확정: "
+        "판 구성 확정: "
         + ", ".join(f"{lay.code} {lay.name}" for lay in [*layouts, sauce_v2])
         + f" ({sauce_v2.code}는 {lay_sauce.code}의 목형을 같이 씀)"
     )

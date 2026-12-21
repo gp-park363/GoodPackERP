@@ -70,10 +70,11 @@ NAV: tuple[NavSection, ...] = (
                     # 묶음 (12/17): 거래처·공정·금형·자재 단가 관리. 묶음 없는 메뉴는 단독 탭
                     # 단가: 사내 공정 = 생산관리, 외주·박·수지판 = 영업, 목형 = 목형실
                     # 설비 대장(자재구매)·목형 대장(디자인 › 목형)도 여기에. 같은 화면
-                    # 품목 (12/17): 분류별 하위 메뉴 (같은 목록 화면, 주소의 category로 구분)
-                    NavItem("전체", "/masterdata/items", part="품목"),
+                    # 품목 대장 (12/17, 이름 12/21): 분류별 하위 메뉴 (주소의 category로 구분)
+                    # 12/21 전체 숨김: 탭에는 없고, 지표·현황·검색 링크로 열면 품목 대장
+                    NavItem("품목 전체", "/masterdata/items", part="품목 대장", hidden=True),
                     *(
-                        NavItem(label, f"/masterdata/items?category={c}", part="품목")
+                        NavItem(label, f"/masterdata/items?category={c}", part="품목 대장")
                         for c, label in md_rules.CATEGORIES.items()
                     ),
                     NavItem("고객", "/masterdata/customers", part="거래처 대장"),
@@ -192,7 +193,7 @@ NAV: tuple[NavSection, ...] = (
                         perm="masterdata.asset.plate",
                         part="디자인",
                     ),
-                    NavItem("합판 구성", "/masterdata/layouts", perm=MASTER, part="목형"),
+                    NavItem("판 구성", "/masterdata/layouts", perm=MASTER, part="목형"),
                     NavItem("칼사이즈 확정", "/design/blanks", part="목형"),
                     NavItem("목형 발주", "/design/dies", part="목형"),
                     NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),
@@ -342,7 +343,7 @@ def _score(item: NavItem, path: str, query: Mapping[str, str] | None = None) -> 
     """맞으면 주소 길이(길수록 우선), 안 맞으면 -1. exact 메뉴는 하위 주소에 가장 낮은 순위로 맞는다
     (메뉴에 없는 기준정보 화면 → '기준정보 전체').
 
-    주소에 ?가 있는 메뉴(품목 › 완제품 = /masterdata/items?category=F, 12/17)는 그 값이
+    주소에 ?가 있는 메뉴(품목 대장 › 완제품 = /masterdata/items?category=F, 12/17)는 그 값이
     지금 주소에도 있을 때만 맞고, ? 없는 같은 주소 메뉴보다 앞선다
     (새 품목 /masterdata/items/new?category=F 도)."""
     if "?" in item.href:

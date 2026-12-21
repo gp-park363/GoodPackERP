@@ -134,7 +134,7 @@ def test_s03_offset_four_up(db: Session) -> None:
     assert p.expected_qty % 4 == 0 and p.good_qty == p.expected_qty  # Split 예상 = 시트 × 4
 
 
-# ---- 4. 한 수주 A·B 이종 혼재
+# ---- 4. 한 수주 A·B 이종 합판
 
 
 def test_s04_mixed_layout_jo_allocation(db: Session) -> None:
@@ -146,7 +146,7 @@ def test_s04_mixed_layout_jo_allocation(db: Session) -> None:
     b.design(w, a)
     b.design(w, bb)
     o = b.order(w, [(a, 1000, 300), (bb, 1500, 150)], layout_of={a.id: lay, bb.id: lay})
-    (job,) = b.jobs_of(w, o)  # 같은 합판 → Job 하나
+    (job,) = b.jobs_of(w, o)  # 같은 판 구성 → Job 하나
 
     # 투입 시트 = 두 품목 중 큰 필요 시트
     need = max(-(-1000 // 1), -(-1500 // 2))
@@ -242,10 +242,10 @@ def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
 
 
 def test_s13_line_cancel_of_mixed_job_keeps_job(db: Session) -> None:
-    """두 품목 혼재 Job에서 한 라인만 취소하면 Job은 유지하고 경고만 (재계산은 시나리오 19)."""
+    """두 품목 합판 Job에서 한 라인만 취소하면 Job은 유지하고 경고만 (재계산은 시나리오 19)."""
     w = b.world(db)
-    a = b.product(w, "13-혼재 A", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350))
-    c = b.product(w, "13-혼재 B", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350))
+    a = b.product(w, "13-합판 A", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350))
+    c = b.product(w, "13-합판 B", steps=b.OFFSET_STEPS, sheet_item=w.paper, blank=(300, 350))
     b.confirm(w, a, c)
     lay = b.layout(w, [(a, 2), (c, 2)], sheet_item=w.paper)
     b.design(w, a)
@@ -302,7 +302,7 @@ def test_s02_flexo_reorder_reuses_resin_plate(db: Session) -> None:
     (j2,) = b.jobs_of(w, o2)
     prep2 = {t.task_code for t in j2.prep_tasks}
     assert "PP05" not in prep2 and "PP03" not in prep2  # 수지판·목형 재사용
-    assert "PP02" not in prep2  # 판배열은 합판 구성 그대로 (12/17)
+    assert "PP02" not in prep2  # 판배열은 판 구성 그대로 (12/17)
     finish_job(db, j2)
     sheets2 = mes.result_of(db, planning.wo_of(j2, planning.PRINT)).input_qty  # type: ignore[union-attr, arg-type]
     assert mp.use_count == sheets1 + sheets2  # 누적
@@ -478,7 +478,7 @@ def test_s08_separately_made_insert(db: Session) -> None:
                                "input_process_code": "OP10", "supply": "make"})  # fmt: skip
     b.confirm(w, insert, box)
     lay_box = b.layout(w, [(box, 2)], sheet_item=w.paper)
-    b.layout(w, [(insert, 4)], sheet_item=w.paper, name="속지 합판")
+    b.layout(w, [(insert, 4)], sheet_item=w.paper, name="속지 판 구성")
     b.design(w, box)
     b.design(w, insert)
     _insert_stock(db, insert, 500, "S08-LOT-1")
@@ -513,7 +513,7 @@ def test_s08_separately_made_insert(db: Session) -> None:
     assert mat.available(db, insert.id) == 2000
 
 
-# ---- 10. 재주문 (디자인·합판 구성 동일)
+# ---- 10. 재주문 (디자인·판 구성 동일)
 
 
 def test_s10_reorder_same_layout_and_design(db: Session) -> None:
@@ -526,11 +526,11 @@ def test_s10_reorder_same_layout_and_design(db: Session) -> None:
     line = o2.lines[0]
     assert line.design_id == first_design  # 기존 컨펌 디자인 자동 선택, 재컨펌 없음
     (j2,) = b.jobs_of(w, o2)
-    assert "PP02" not in {t.task_code for t in j2.prep_tasks}  # 판배열 = 합판 구성 (12/17)
+    assert "PP02" not in {t.task_code for t in j2.prep_tasks}  # 판배열 = 판 구성 (12/17)
     assert planning.wo_of(j2, planning.PLATE) is not None  # OP00 소부는 다시
 
 
-# ---- 10-2. 라인별 생산 확정 (변경 검토 3.1·3.2): 합판 구성이 늦은 라인은 나중에 내려간다
+# ---- 10-2. 라인별 생산 확정 (변경 검토 3.1·3.2): 판 구성이 늦은 라인은 나중에 내려간다
 
 
 def test_s10b_lines_released_separately(db: Session) -> None:
@@ -578,7 +578,7 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     assert plate.is_outsourced
     os = mes.os_of(db, plate)
     assert os is not None and os.required_date == job.due_date  # 편성 전: 납기 기준
-    printing = _plan_ready(db, job)  # 외주 소부 관문은 디자인 컨펌만 (판배열 = 합판 구성)
+    printing = _plan_ready(db, job)  # 외주 소부 관문은 디자인 컨펌만 (판배열 = 판 구성)
     if os.status == "draft":  # 외주처 단가가 있으면 이미 자동 발송 (12/17)
         mes.send_os(db, os)
     them = mes.Actor(user_id=None, partner_id=os.partner_id, method="portal")
@@ -640,7 +640,7 @@ def test_s21_design_change_before_plate(db: Session) -> None:
     assert job.items[0].design_id == o.lines[0].design_id
     plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
     assert plan is not None and plan.status == "planned"  # 가편성으로 남는다
-    assert "PP02" not in {t.task_code for t in job.prep_tasks}  # 판배열은 합판 구성 그대로
+    assert "PP02" not in {t.task_code for t in job.prep_tasks}  # 판배열은 판 구성 그대로
     _put(db, printing, p02.id, clock.today() + timedelta(days=1))  # 작성은 된다
     n, skipped = planning.confirm(db)
     assert n == 0 and any("디자인 컨펌 대기" in s for s in skipped)

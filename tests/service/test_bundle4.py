@@ -307,7 +307,7 @@ PAPER = "PMNL350"
 
 
 def _draft_layout_with_preorder(db: Session) -> tuple[SalesOrder, Layout]:
-    """등록 수주의 박스·속지를 새 버전(작성) 합판 구성에 놓고 원지를 선발주한 상태."""
+    """등록 수주의 박스·속지를 새 버전(작성) 판 구성에 놓고 원지를 선발주한 상태."""
     o = db.scalar(select(SalesOrder))
     assert o is not None
     lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))

@@ -95,7 +95,7 @@ def test_change_plate_type_before_plating(m3: Session) -> None:
     order, job = _order(m3), _job(m3)
     line = next(ln for ln in order.lines if ln.layout_id == job.layout_id)
     sales.set_plate_type(m3, order, line, "PS")
-    # 같은 합판 구성(같은 Job) 라인이 모두 바뀐다
+    # 같은 판 구성(같은 Job) 라인이 모두 바뀐다
     assert {ln.plate_type for ln in order.lines if ln.layout_id == job.layout_id} == {"PS"}
     wo = _plate_wo(job)
     assert wo.detail is not None and wo.detail.code == "PS"
@@ -111,7 +111,7 @@ def test_change_plate_type_before_plating(m3: Session) -> None:
 
 
 def test_one_plate_type_per_job(m3: Session) -> None:
-    """한 Job(같은 합판 구성) 라인의 판 종류가 다르면 확정 검증 오류."""
+    """한 Job(같은 판 구성) 라인의 판 종류가 다르면 확정 검증 오류."""
     confirmed = _order(m3)
     box = next(ln for ln in confirmed.lines if ln.demand_kind == "order")
     o = sales.create_order(m3, {"customer_id": confirmed.customer_id})

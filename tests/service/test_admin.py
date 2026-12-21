@@ -313,7 +313,7 @@ def test_admin_screens_and_flow(client: TestClient, db: Session) -> None:
     user = db.scalar(select(AppUser).where(AppUser.login == "lee.d"))
     assert user is not None and svc.user_role_codes(user) == ["design_head"]
     detail = client.get(f"/admin/users/{user.id}").text
-    assert "디자인 팀장" in detail and "합판 구성 작성" in detail
+    assert "디자인 팀장" in detail and "판 구성 작성" in detail
 
     # 오류는 폼에 다시 보여 준다 (아이디 중복)
     r = client.post(

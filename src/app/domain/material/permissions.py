@@ -9,7 +9,7 @@ ORDER_EDIT = define("purchase.order.edit", "발주서 작성·발주·조정 승
 # 전화·메일로 받은 공급사 회신·일정 변경만 대신 넣는다 (12/16, 생산관리). 작성·조정 승인은 안 됨
 REPLY_PROXY = define("purchase.reply.proxy", "공급사 회신·일정 변경 대리 입력 (전화·메일)", G)
 RECEIVE = define("purchase.receive", "입고 처리 (전체)", G)
-PREORDER = define("purchase.preorder", "원지·원단 선발주 (가수주, 합판 미확정 가능, 영업)", G)
+PREORDER = define("purchase.preorder", "원지·원단 선발주 (가수주, 판 구성 미확정 가능, 영업)", G)
 # 원지·원단 / 부자재·부속품 구분 권한 (12/16). 위의 전체 권한은 두 구분 모두
 SHEET_VIEW = define("purchase.sheet.view", "원지·원단 발주·입고 조회", G)
 SHEET_ORDER = define(

@@ -1,4 +1,4 @@
-"""데모 데이터: 설계서 예시(3.2 코드, 구성품, 4.4 라우팅, 6장 합판 구성, 4.5 로스율).
+"""데모 데이터: 설계서 예시(3.2 코드, 구성품, 4.4 라우팅, 6장 판 구성, 4.5 로스율).
 
 `uv run goodpackerp seed-demo` 로 넣는다. 고객 00105가 이미 있으면 아무것도 하지 않는다.
 판정 회의 뒤 기준이 바뀌면 이 파일의 값만 고친다.
@@ -362,14 +362,13 @@ def seed_demo(db: Session) -> list[str]:
         )
     log.append("공정단가표 9줄, 원지·원단 표준 단가 5줄")
 
-    # ---- 합판 구성 L00105001201 (788×1091, 박스 2조 + 속지 4조 → 93.1%)
+    # ---- 판 구성 L00105001201 (788×1091, 박스 2조 + 속지 4조 → 93.1%)
     numbering.ensure_at_least(db, "layout", 11, customer="00105")
     lay = svc.create_layout(
         db,
         {
             "customer_id": cust.id,
             "name": "칼라합지박스 + 속지 세트",
-            "layout_type": "single",  # 박스 + 그 구성품(속지)
             "sheet_item_id": paper.id,
             "liner_item_id": board.id,
             "sheet_length": 788,
@@ -381,7 +380,7 @@ def seed_demo(db: Session) -> list[str]:
     svc.add_layout_line(db, lay, box.id, 2)
     svc.add_layout_line(db, lay, insert.id, 4)
     box.base_layout_id = lay.id
-    log.append(f"합판 구성 {lay.code} 사용률 {lay.utilization}")
+    log.append(f"판 구성 {lay.code} 사용률 {lay.utilization}")
 
     # ---- 창고·목형
     # 창고 하나에 위치 여러 개 (12/14). 공정 완료 재고 창고는 MES가 처음 쓸 때 만든다
@@ -424,7 +423,7 @@ def seed_demo(db: Session) -> list[str]:
         db.add(die)
         db.flush()
         tools.link(db, lay, die)  # 판배열 목형 칸 (12/17)
-    # 박·수지판 대장 (12/17, 영업): 고객 로고 박판. 합판 구성에 안 붙인 범용이라 확정에 영향 없음
+    # 박·수지판 대장 (12/17, 영업): 고객 로고 박판. 판 구성에 안 붙인 범용이라 확정에 영향 없음
     numbering.ensure_at_least(db, "asset", 3, kind="MT")
     if db.scalar(select(Asset.id).where(Asset.code == "MT000003")) is None:
         db.add(

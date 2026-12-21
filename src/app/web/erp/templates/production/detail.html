@@ -4,15 +4,15 @@
 <p class="page-desc">
   <span>수주 <a href="/sales/orders/{{ job.order.id }}?tab=jobs">{{ job.order.code }}</a></span>
   <span>고객 {{ job.order.customer.code }} {{ job.order.customer.name }}</span>
-  <span>합판 구성 <a href="/masterdata/layouts/{{ job.layout.id }}">{{ job.layout.code }}</a> {{ job.layout.name }}</span>
-  <span>판배열 {% if job.layout.file_id %}<a href="/production/jobs/{{ job.id }}/layout-file">파일 받기</a>{% else %}파일 없음{% endif %} <span class="text-sub">(목형실 확정 합판 구성)</span></span>
+  <span>판 구성 <a href="/masterdata/layouts/{{ job.layout.id }}">{{ job.layout.code }}</a> {{ job.layout.name }}</span>
+  <span>판배열 {% if job.layout.file_id %}<a href="/production/jobs/{{ job.id }}/layout-file">파일 받기</a>{% else %}파일 없음{% endif %} <span class="text-sub">(목형실 확정 판 구성)</span></span>
 </p>
 {% endblock %}
 {% block content %}
 {% from "purchase/_macros.html" import line_status, job_status %}
 {% from "production/_plan_macros.html" import plan_text %}
 {% if sup_src %}
-<div class="notice">부족분 추가 생산(보충) Job이에요. 원 Job <a href="/production/jobs/{{ sup_src.id }}">{{ sup_src.code }}</a>과 같은 합판으로 다시 만들어요. {{ job.note or "" }}</div>
+<div class="notice">부족분 추가 생산(보충) Job이에요. 원 Job <a href="/production/jobs/{{ sup_src.id }}">{{ sup_src.code }}</a>과 같은 판 구성으로 다시 만들어요. {{ job.note or "" }}</div>
 {% endif %}
 {% if parent %}
 <div class="notice">분할 납품 후공정 Lot이에요. 모 Job <a href="/production/jobs/{{ parent.id }}">{{ parent.code }}</a>에서 인쇄한 시트로 인쇄 뒤 공정을 진행해요. 모 Job 인쇄가 끝나야 첫 공정을 시작해요.</div>
@@ -78,7 +78,7 @@
 {% endif %}
 {% if sup_lines or sup_jobs or sup_pending %}
 <section class="card" id="supplement">
-  <h2 class="card-title">부족분 추가 생산 <span class="text-sub">불량으로 수주 수량이 모자라면 생산리더 승인을 받아 같은 합판으로 보충 Job을 만들어요</span></h2>
+  <h2 class="card-title">부족분 추가 생산 <span class="text-sub">불량으로 수주 수량이 모자라면 생산리더 승인을 받아 같은 판 구성으로 보충 Job을 만들어요</span></h2>
   {% if sup_pending %}<div class="notice notice-warn mt-8">생산리더 승인 대기: {% for cr in sup_pending %}{{ cr.order_line.item.name if cr.order_line else "" }} {{ cr.payload.qty | int | num }}개 <span class="text-sub">({{ cr.reason or "" }})</span>{{ " · " if not loop.last }}{% endfor %} — <a href="/production/changes">변경 승인</a></div>{% endif %}
   {% if sup_lines %}
   <table class="table table-compact mt-8">

@@ -90,7 +90,7 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
     # 설비 ID (12/17): 목형과 같은 기준, 설비 구분 + 일련 6
     "equipment": NumberFormat("{kind:2}{seq:06d}", "{kind}", label="설비", decision="12/17 확정"),
     "layout": NumberFormat(
-        "L{customer}{seq:04d}{ver:02d}", "L{customer}", label="합판 구성", decision="12/11 확정"
+        "L{customer}{seq:04d}{ver:02d}", "L{customer}", label="판 구성", decision="12/11 확정"
     ),
     # 디자인 버전: 앞 2 = 업체 공급 데이터, 뒤 2 = 내부 수정 (변경 검토 2.7)
     "design": NumberFormat(

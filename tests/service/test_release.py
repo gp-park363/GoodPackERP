@@ -181,7 +181,7 @@ def test_design_change_resets_due(demo: Session) -> None:
     new = sales.new_design_version(demo, _design(demo, f"{BOX}-D01-00"), "문구 수정")
     assert box.design_id == new.id and box.due_confirmed_at is None
     assert sales.line_tags(o, box) == ["due", "design"]
-    # 생산 확정 전 라인은 합판 구성·디자인·납기를 고칠 수 있다
+    # 생산 확정 전 라인은 판 구성·디자인·납기를 고칠 수 있다
     sales.update_order_line(demo, o, box, {"due_date": clock.today() + timedelta(days=30)})
 
 
@@ -269,7 +269,7 @@ def test_web_release_flow(client: TestClient, db: Session) -> None:  # noqa: F81
 
 
 def test_item_spec_confirms_gate_release(demo: Session) -> None:
-    """합판 구성이 확정돼도 품목 칼사이즈(목형실)·인쇄 사양(디자인실) 확정 전이면 생산 확정 안 함
+    """판 구성이 확정돼도 품목 칼사이즈(목형실)·인쇄 사양(디자인실) 확정 전이면 생산 확정 안 함
     (12/18: 무지 소스 단상자가 목형·디자인 확정 전인데 내려간 일)."""
     o = _order(demo)
     _confirm_insert(demo)

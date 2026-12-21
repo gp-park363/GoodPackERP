@@ -1,11 +1,11 @@
 """원지·원단 선발주와 맞춰 보기, 남는 수량 처리 (v1.4 3.10, 2장 결정 34).
 
 가수주(등록 상태 수주)·1차 확정 수주에서 생산 확정 전에 권한자가 원지·원단을 먼저 발주한다.
-합판 구성이 확정되기 전에도 된다.
-    규격·자재 = 확정값(합판 구성 시트 자재) → 없으면 요청값
+판 구성이 확정되기 전에도 된다.
+    규격·자재 = 확정값(판 구성 시트 자재) → 없으면 요청값
                 (의뢰 제품의 희망 원지·원단, 품목 기준 원지)
     수량 = 수주 라인이 고른 견적 수량 구간의 산출 시트 수 → 없으면 직접 입력
-발주 줄에는 "선발주 · 합판 미확정"을 적고, 소요량은 수주에 연결한다 (Job은 비워 둔다).
+발주 줄에는 "선발주 · 판 구성 미확정"을 적고, 소요량은 수주에 연결한다 (Job은 비워 둔다).
 들어온 원지는 그 고객 전용 재고가 된다.
 
 생산 확정 때 Job 투입 시트와 맞춰 본다 (production.create_jobs → reconcile):
@@ -38,7 +38,7 @@ from app.domain.production.models import Job
 from app.domain.sales.models import DesignRequestItem, Quote, QuoteTier, SalesOrder
 
 ZERO = Decimal(0)
-NOTE = "선발주 · 합판 미확정"
+NOTE = "선발주 · 판 구성 미확정"
 LEFTOVER = {"stock": "고객 재고", "loss": "손실 처리"}
 
 
@@ -47,7 +47,7 @@ class Suggestion:
     item: Item
     size: SheetSize  # 비어 있으면 선발주할 때 직접 넣는다
     qty: int | None  # 견적 산출 시트 수 (없으면 직접 입력)
-    source: str  # "합판 구성 확정값" / "의뢰 요청값" / "품목 기준 원지"
+    source: str  # "판 구성 확정값" / "의뢰 요청값" / "품목 기준 원지"
     lines: list[str]  # 근거 수주 라인 품목 코드
 
 
@@ -64,7 +64,7 @@ def _requested_sheet(db: Session, item_id: int) -> DesignRequestItem | None:
 
 
 def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
-    """선발주 기본값: 시트 자재·규격별 수량. 같은 합판 구성 라인은 시트를 같이 써서 한 번만 센다."""
+    """선발주 기본값: 시트 자재·규격별 수량. 같은 판 구성 라인은 시트를 같이 써서 한 번만 센다."""
     groups: dict[
         tuple[str, int], tuple[list[tuple[int, SheetSize]], int | None, str, list[str]]
     ] = {}
@@ -74,11 +74,11 @@ def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
         lay = ln.layout
         if lay is not None and lay.status == "confirmed" and lay.sheet_item_id:
             sheets = lay.sheets
-            source = "합판 구성 확정값"
+            source = "판 구성 확정값"
         else:
             req = _requested_sheet(db, ln.item_id)
             base = ln.item.base_sheet_item_id
-            # 규격: 의뢰 요청값 → 작성 중 합판 구성 → 제품 규격 (원지·원단 각각)
+            # 규격: 의뢰 요청값 → 작성 중 판 구성 → 제품 규격 (원지·원단 각각)
             asked = SheetSize(req.req_sheet_length, req.req_sheet_width) if req else None
             asked_liner = SheetSize(req.req_liner_length, req.req_liner_width) if req else None
             size = asked or (lay.size if lay is not None else None) or ln.item.size
@@ -324,7 +324,7 @@ def reconcile(
         if used == 0 and not final:
             continue
         if used == 0 and _drop_draft_line(db, pre):
-            msgs.append(f"선발주 {code}: 합판 구성 시트 자재·규격과 달라 발주 초안을 지웠어요.")
+            msgs.append(f"선발주 {code}: 판 구성 시트 자재·규격과 달라 발주 초안을 지웠어요.")
             audit.record(
                 db, "preorder_drop", "sales_order", order.id, summary=f"{code} 자재·규격 다름"
             )
@@ -333,7 +333,7 @@ def reconcile(
         pre.matched_at = clock.now()
         if used == 0:
             msgs.append(
-                f"선발주 {code}: 합판 구성 시트 자재·규격과 달라요. 이미 보낸 발주라 "
+                f"선발주 {code}: 판 구성 시트 자재·규격과 달라요. 이미 보낸 발주라 "
                 f"{pre.gross_qty:,.0f}매를 남는 수량({LEFTOVER[default]})으로 둬요."
             )
         elif left > 0:

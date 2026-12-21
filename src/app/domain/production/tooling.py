@@ -213,7 +213,7 @@ def deliveries(db: Session, partner_id: int) -> list[PrepTask]:
     )
 
 
-# 준비 작업 → 박·수지판 대장 구분 (12/17): 입고하면 그 합판 구성의 판으로 등록한다
+# 준비 작업 → 박·수지판 대장 구분 (12/17): 입고하면 그 판 구성의 판으로 등록한다
 ASSET_OF_TASK = {"PP04": "MT", "PP05": "MP"}
 
 
@@ -235,7 +235,7 @@ def _register_plates(db: Session, task: PrepTask, lay: Layout, job: Job | None) 
             kind=kind,
             name=f"{lay.name} {label}" + ("판" if detail else ""),
             customer_id=lay.customer_id,
-            layout_id=lay.id,  # 처음 만든 판배열
+            layout_id=lay.id,  # 처음 만든 판 구성
             process_detail_id=detail_id,
             maker_partner_id=task.partner_id,
             made_on=clock.today(),
@@ -254,7 +254,7 @@ def receive(
     db: Session, task: PrepTask, note: str | None = None, *, partner_id: int | None = None
 ) -> PrepTask:
     """금형 입고 → 준비 작업 완료 (그 공정 착수 조건이 풀린다), 박·수지판 대장에 등록.
-    등록된 판은 같은 합판 구성의 다음 생산 확정 때 다시 준비 작업을 만들지 않는다.
+    등록된 판은 같은 판 구성의 다음 생산 확정 때 다시 준비 작업을 만들지 않는다.
     관리번호·보관 위치는 박·수지판 대장에서 넣는다.
     납품처가 외주처면 그 외주처가 포털에서 수령 확인하고(partner_id), 판은 그 외주처에 있다.
     영업이 사내에서 누르면 대리 입력."""
@@ -310,7 +310,7 @@ def order_job_die(
         "order",
         "prep_task",
         task.id,
-        summary=f"{task.code} {partner.name} {cost:,.0f}원 (합판 구성 잠금)",
+        summary=f"{task.code} {partner.name} {cost:,.0f}원 (판 구성 잠금)",
     )
     return task
 
@@ -373,7 +373,7 @@ DIE_PROCESS = "OP05"  # 톰슨: 목형을 쓰는 공정
 
 
 def die_info(db: Session, job: Job) -> tuple[str, str] | None:
-    """Job 합판 구성의 목형 상태 (톰슨 작업지시에 보인다): (문구, 칩 색). 목형 작업이 없으면 None.
+    """Job 판 구성의 목형 상태 (톰슨 작업지시에 보인다): (문구, 칩 색). 목형 작업이 없으면 None.
 
     목형은 목형실이 관리한다: 생산 확정 때 목형이 없으면 목형실 할 일(목형 발주 화면)로 남고,
     Job에서는 처리하지 않는다."""

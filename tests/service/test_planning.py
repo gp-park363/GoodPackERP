@@ -124,7 +124,7 @@ def test_reorder_moves_plate_list(m4: Session) -> None:
 
 
 def test_blocked_job_cannot_be_planned(m4: Session) -> None:
-    """판배열은 목형실이 확정한 합판 구성 그대로 (12/17): 생산 PP02 없고 관문도 아니다."""
+    """판배열은 목형실이 확정한 판 구성 그대로 (12/17): 생산 PP02 없고 관문도 아니다."""
     job = _job(m4)
     assert "PP02" not in {t.task_code for t in job.prep_tasks}
     assert job.layout.status == "confirmed"

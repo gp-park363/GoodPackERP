@@ -13,7 +13,7 @@
 <a class="btn btn-secondary" href="/masterdata/import">{{ icon("upload", 16) }}엑셀 일괄 등록</a>
 {% endif %}
 {% if can(request, "masterdata.layout.edit") %}
-<a class="btn btn-weak" href="/masterdata/layouts/new">{{ icon("plus", 16) }}합판 구성 작성</a>
+<a class="btn btn-weak" href="/masterdata/layouts/new">{{ icon("plus", 16) }}판 구성 작성</a>
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -38,10 +38,10 @@
   <a class="card kpi" href="/todo">
     <div class="between"><p class="kpi-label">확인 대기</p>{% if o.items_to_confirm + o.layouts_draft %}<span class="chip chip-yellow">확인 필요</span>{% endif %}</div>
     <p class="stat">{{ (o.items_to_confirm + o.layouts_draft) | num }}<span class="stat-unit">건</span></p>
-    <p class="kpi-sub">품목 {{ o.items_to_confirm }}건 · 합판 구성 {{ o.layouts_draft }}건</p>
+    <p class="kpi-sub">품목 {{ o.items_to_confirm }}건 · 판 구성 {{ o.layouts_draft }}건</p>
   </a>
   <a class="card kpi" href="/masterdata/layouts">
-    <div class="between"><p class="kpi-label">합판 구성 확정</p><span class="chip chip-grey">전체 {{ o.layouts_total }}건</span></div>
+    <div class="between"><p class="kpi-label">판 구성 확정</p><span class="chip chip-grey">전체 {{ o.layouts_total }}건</span></div>
     <p class="stat">{{ o.layouts_confirmed | num }}<span class="stat-unit">건</span></p>
     <p class="kpi-sub">확정 평균 사용률 <strong>{{ ((o.avg_utilization * 100) | round(1) ~ "%") if o.avg_utilization is not none else "—" }}</strong></p>
   </a>
@@ -78,13 +78,13 @@
     <div class="alert-list">
       {% for lay in todo.layouts_draft[:3] %}
       <a class="alert alert-yellow" href="/masterdata/layouts/{{ lay.id }}">
-        <div class="between"><strong>합판 구성 확정 대기</strong><span class="text-code">{{ lay.code }}</span></div>
+        <div class="between"><strong>판 구성 확정 대기</strong><span class="text-code">{{ lay.code }}</span></div>
         <span>{{ lay.customer.name }} · {{ lay.name }}</span>
       </a>
       {% endfor %}
       {% for lay, w in warn_layouts %}
       <a class="alert alert-red" href="/masterdata/layouts/{{ lay.id }}">
-        <div class="between"><strong>합판 구성 확인 필요</strong><span class="text-code">{{ lay.code }}</span></div>
+        <div class="between"><strong>판 구성 확인 필요</strong><span class="text-code">{{ lay.code }}</span></div>
         <span>{{ w }}</span>
       </a>
       {% endfor %}
@@ -123,7 +123,7 @@
     <table class="table mt-16">
       <thead><tr><th>일시</th><th>구분</th><th>동작</th><th>내용</th></tr></thead>
       <tbody>
-      {% set ENT = {"item": "품목", "product_component": "구성품", "routing_line": "공정", "layout": "합판 구성", "customer": "고객", "partner": "협력사"} %}
+      {% set ENT = {"item": "품목", "product_component": "구성품", "routing_line": "공정", "layout": "판 구성", "customer": "고객", "partner": "협력사"} %}
       {% set ACT = {"create": "등록", "update": "수정", "delete": "삭제", "confirm": "확인", "revise": "리비전", "copy": "복사", "submit": "확인 요청", "reject": "반려", "stop": "중지", "new_version": "새 버전", "apply_template": "표준 공정 순서", "activate": "다시 사용", "deactivate": "사용 안 함"} %}
       {% for log in changes %}
         <tr>

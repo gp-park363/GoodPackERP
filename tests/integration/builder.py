@@ -1,7 +1,7 @@
 """통합 시나리오용 데이터 빌더: 데모 기준정보(고객 00105·협력사·원지·원단) 위에 제품을 만든다.
 
-시나리오마다 다른 제품(무지 골판지, 플렉소, 이종 혼재, 구매 속지 …)이 필요해서
-품목(생산 타입·기준 원지) → 구성품 → 라우팅 → 합판 구성 → 디자인 컨펌 → 수주 확정을
+시나리오마다 다른 제품(무지 골판지, 플렉소, 이종 합판, 구매 속지 …)이 필요해서
+품목(생산 타입·기준 원지) → 구성품 → 라우팅 → 판 구성 → 디자인 컨펌 → 수주 확정을
 한 번에 만든다.
 """
 
@@ -193,15 +193,13 @@ def layout(
     *,
     sheet_item: Item,
     liner: Item | None = None,
-    layout_type: str | None = None,
-    name: str = "시나리오 합판",
+    name: str = "시나리오 판 구성",
 ) -> Layout:
     lay = md.create_layout(
         w.db,
         {
             "customer_id": w.cust.id,
             "name": name,
-            "layout_type": layout_type or ("single" if len(items) == 1 else "mixed"),
             "sheet_item_id": sheet_item.id,
             "liner_item_id": liner.id if liner else None,
             "sheet_length": SHEET[0],

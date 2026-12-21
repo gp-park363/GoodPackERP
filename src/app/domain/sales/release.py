@@ -1,7 +1,7 @@
-"""생산 확정 (변경 검토 3.2): 디자인 확정 + 목형(합판) 확정 + 납기 최종 확정이 된 라인을 모아
+"""생산 확정 (변경 검토 3.2): 디자인 확정 + 목형(판 구성) 확정 + 납기 최종 확정이 된 라인을 모아
 지금의 확정 검증(check_order)을 돌리고, 통과하면 Job·준비 작업·발주서를 만든다 (훅).
 
-- 실행 단위: 같은 수주에서 같은 합판 구성을 쓰는 라인 + 그 구성품. 한 Job은 한 합판 구성이므로
+- 실행 단위: 같은 수주에서 같은 판 구성을 쓰는 라인 + 그 구성품. 한 Job은 한 판 구성이므로
   하나라도 덜 되면 단위 전체를 대기로 둔다.
 - 상태: released(생산 확정) / failed(세 가지는 됐지만 검증 미통과) / waiting(확정 대기).
 - 미통과는 담당 영업(1차 확정자)에 알린다. 이유가 같으면 처음 한 번만 (6장 Q8).
@@ -36,7 +36,7 @@ def _candidates(o: SalesOrder) -> list[SalesOrderLine]:
 
 
 def units(o: SalesOrder) -> list[list[SalesOrderLine]]:
-    """생산 확정 전 라인을 실행 단위로 묶는다 (구성품 ↔ 상위, 같은 합판 구성)."""
+    """생산 확정 전 라인을 실행 단위로 묶는다 (구성품 ↔ 상위, 같은 판 구성)."""
     lines = _candidates(o)
     parent = {ln.id: ln.id for ln in lines}
 
@@ -179,7 +179,7 @@ def run(
     )
     db.add(r)
     db.flush()
-    svc.notify_due_ready(db)  # 목형실 합판 확정 등으로 준비된 라인 알림 (빠진 것 보충)
+    svc.notify_due_ready(db)  # 목형실 판 구성 확정 등으로 준비된 라인 알림 (빠진 것 보충)
     orders: Iterable[SalesOrder]
     if order is not None:
         orders = [order]

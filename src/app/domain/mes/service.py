@@ -114,7 +114,7 @@ OS_FILE_STATUSES = ("sent", "accepted", "adjust")  # 작업 중인 외주 발주
 
 
 def work_files(db: Session, os: OutsourceOrder) -> list[WorkFile]:
-    """외주처에 전달하는 작업 파일 (G5): 합판 구성의 판배열 파일(목형실이 올림, 12/17)과
+    """외주처에 전달하는 작업 파일 (G5): 판 구성의 판배열 파일(목형실이 올림, 12/17)과
     품목별 디자인 확정 파일. 작업지시서는 포털 화면으로 본다."""
     wo = os_wo(db, os)
     job = job_of(db, wo)
@@ -181,7 +181,7 @@ def consume(
     투입 Lot을 스캔했으면(first) 그 Lot부터 쓴다 (15.2 투입 Lot 스캔).
     고객 전용 재고(선발주 원지)는 그 고객 Job만 쓰고, 그 고객 재고를 먼저 쓴다 (v1.4 3.10).
     외주처 보관 재고(직납 원지·원단)는 그 외주처 실적만 쓰고, 그 외주처 것을 먼저 쓴다 (14.5).
-    원지·원단은 규격(장·폭)이 같은 Lot만 쓴다 (size = 합판 구성에서 그 자재의 규격, 12/20)."""
+    원지·원단은 규격(장·폭)이 같은 Lot만 쓴다 (size = 판 구성에서 그 자재의 규격, 12/20)."""
     if item.category not in SHEET_CATEGORIES:
         size = NO_SIZE
     left = Decimal(qty)
@@ -555,7 +555,7 @@ def assets_for(db: Session, job: Job, wo: WorkOrder) -> list[Asset]:
 def _count_assets(
     db: Session, job: Job, wo: WorkOrder, res: WorkResult, warnings: list[str]
 ) -> None:
-    """합판 구성·품목에 붙은 자산의 사용횟수 (15.2). 박·형압판은 세부 공정(금박·형압 …)도 맞아야."""
+    """판 구성·품목에 붙은 자산의 사용횟수 (15.2). 박·형압판은 세부 공정(금박·형압 …)도 맞아야."""
     hit = ASSET_OF_PROCESS.get(wo.process_code)
     if hit is None or not res.input_qty:
         return
@@ -991,7 +991,7 @@ def send_os(db: Session, os: OutsourceOrder) -> None:
         raise BusinessError("작성 상태 외주 발주만 보낼 수 있어요.")
     wo = os_wo(db, os)
     if wo.process_code in (planning.PLATE, planning.PRINT):
-        # 외주 소부·인쇄 발주 관문: 디자인 컨펌 (판배열은 확정된 합판 구성 그대로, v1.4 3.9)
+        # 외주 소부·인쇄 발주 관문: 디자인 컨펌 (판배열은 확정된 판 구성 그대로, v1.4 3.9)
         job = db.get(Job, wo.job_id)
         assert job is not None
         gate = planning.design_gate(job)

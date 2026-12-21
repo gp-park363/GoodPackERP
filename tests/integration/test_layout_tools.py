@@ -1,5 +1,5 @@
 """판배열 ↔ 목형·판 (12/17): 판배열 하나에 칸마다 하나 (목형, 박·형압 세부 공정마다 박판, 수지판),
-같은 고객의 목형·판을 여러 판배열이 함께 쓴다 (n : 1). 새 버전은 연결을 이어받는다."""
+같은 고객의 목형·판을 여러 판 구성이 함께 쓴다 (n : 1). 새 버전은 연결을 이어받는다."""
 
 from __future__ import annotations
 
@@ -72,8 +72,8 @@ def test_shared_die_across_layouts_and_versions(db: Session) -> None:
     """같은 목형을 여러 판배열이 쓴다. 연결하면 발주 전 목형 준비 작업은 기존 판 사용으로 생략,
     새 버전은 연결을 이어받는다. 다른 고객 것은 못 붙인다."""
     w, box = _setup(db)
-    lay1 = b.layout(w, [(box, 2)], sheet_item=w.paper, name="합판 A")
-    lay2 = b.layout(w, [(box, 2)], sheet_item=w.paper, name="합판 B")
+    lay1 = b.layout(w, [(box, 2)], sheet_item=w.paper, name="판 구성 A")
+    lay2 = b.layout(w, [(box, 2)], sheet_item=w.paper, name="판 구성 B")
     die = _asset(w, "MD")
     tools.link(db, lay1, die)
     (job,) = b.jobs_of(w, b.order(w, [(box, 1000, 900)], layout_of={box.id: lay2}))

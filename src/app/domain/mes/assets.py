@@ -178,7 +178,7 @@ def incoming(db: Session, partner_id: int | None) -> list[AssetMove]:
 
 
 def held(db: Session, partner_id: int, job: Job | None = None) -> list[Asset]:
-    """그 외주처에 있는 금형·판 (반납할 것). job을 주면 그 Job 합판 구성·품목 것만."""
+    """그 외주처에 있는 금형·판 (반납할 것). job을 주면 그 Job 판 구성·품목 것만."""
     stmt = select(Asset).where(Asset.holder_partner_id == partner_id, Asset.status != "disposed")
     if job is not None:  # 그 Job 판배열에 연결된 것
         ids = select(LayoutTool.asset_id).where(LayoutTool.layout_id == job.layout_id)

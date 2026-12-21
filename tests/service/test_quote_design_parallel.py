@@ -37,7 +37,7 @@ def _quote_with_design(
         d.status = "stopped"
     box = db.scalar(select(Item).where(Item.code == BOX))
     assert box is not None
-    if no_base_layout:  # 새 제품: 견적 줄에 합판 없음 → 의뢰에서 단독 합판을 만든다
+    if no_base_layout:  # 새 제품: 견적 줄에 판 구성 없음 → 의뢰에서 독판 구성을 만든다
         box.base_layout_id = None
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     svc.add_quote_line(db, q, box.id, tiers="1000")
@@ -164,7 +164,7 @@ def test_request_layout_goes_to_order(
     db: Session,
     make_user: Callable[..., AppUser],
 ) -> None:
-    """단독 제품 합판은 의뢰에만 붙는다 → 수주 전환 때 가져오고, 목형실 확정 때 합판 없는
+    """독판 제품 판 구성은 의뢰에만 붙는다 → 수주 전환 때 가져오고, 목형실 확정 때 판 구성 없는
     수주 줄에도 붙인다 (12/16)."""
     from app.domain.masterdata import service as md
     from app.domain.masterdata.models import Layout
@@ -178,7 +178,7 @@ def test_request_layout_goes_to_order(
     order = svc.quote_to_order(db, q, {ln.id: ln.tiers[0].id})
     top = next(x for x in order.lines if x.item_id == ln.item_id)
     assert top.layout_id == lay.id
-    top.layout_id = None  # 예전 수주: 합판 없이 들어온 줄
+    top.layout_id = None  # 예전 수주: 판 구성 없이 들어온 줄
     db.flush()
     md.confirm_layout(db, lay)
     db.refresh(top)

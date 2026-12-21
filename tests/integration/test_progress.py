@@ -245,7 +245,7 @@ def test_demo_has_two_or_more_rows_per_customer(db: Session) -> None:
         (r.customer.name, c.stage, c.state, c.text.split(" ")[0]) for r in rows for c in r.cells
     }
     assert ("데모 식품", "quote", "doing", "제출") in texts
-    assert ("데모 식품", "die", "done", "합판") in texts  # 견적 줄에 확정 합판
+    assert ("데모 식품", "die", "done", "판") in texts  # 견적 줄에 확정 판 구성
     assert ("데모 식품", "design", "doing", "의뢰") in texts  # 접수 대기
     assert ("데모 식품", "order", "doing", "1차") in texts
     assert ("데모 전자", "design", "doing", "시안") in texts  # 시안 컨펌 대기

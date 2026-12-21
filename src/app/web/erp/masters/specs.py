@@ -509,7 +509,7 @@ def _tooling_fields(kinds: dict[str, str]) -> list[Field]:
         Field("partner_id", "업체", "ref", ref=OUTSOURCER, in_list=True,
               help="비우면 모든 업체 공통 단가"),
         Field("basis", "기준 수량", "choice", required=True, choices=rules.TOOLING_BASIS,
-              in_list=True, default="fixed", help="시트 ㎡ = 합판 구성 시트 장×폭"),
+              in_list=True, default="fixed", help="시트 ㎡ = 판 구성 시트 장×폭"),
         Field("unit_price", "단가(원)", "decimal", default=0, in_list=True),
         Field("min_charge", "최소 금액(원)", "decimal", default=0, in_list=True),
         Field("lead_time_days", "리드타임(일)", "decimal"),
@@ -702,11 +702,11 @@ def _asset_fields(id_label: str, kinds: dict[str, str] | None) -> list[Field]:
         ),
         Field(
             "layout_id",
-            "처음 만든 판배열",
+            "처음 만든 판 구성",
             "ref",
             ref=LAYOUT,
             readonly_on_edit=True,
-            help="등록하면 그 판배열 칸에 연결돼요. 다른 판배열은 판배열 화면에서 연결해요",
+            help="등록하면 그 판 구성 칸에 연결돼요. 다른 판 구성은 판 구성 화면에서 연결해요",
         ),
         *detail,
         Field("maker_partner_id", "제작처", "ref", ref=PARTNER),
@@ -729,13 +729,13 @@ def _asset_detail(db: Session, asset: Asset) -> dict[str, Any]:
         "where": consign.where(db, asset),
         "moves": consign.history(db, asset),
         "open": consign.open_move(db, asset),
-        "using": tools.layouts_using(db, asset),  # 이 목형·판을 쓰는 판배열 (n : 1)
+        "using": tools.layouts_using(db, asset),  # 이 목형·판을 쓰는 판 구성 (n : 1)
         "numbers": svc.asset_number_log(db, asset.id),  # 관리번호·보관 위치 이력
     }
 
 
 _ASSET_DESC = (
-    "회계상 자산으로 관리하지 않고 번호·위치·합판 구성 연결만 둬요. "
+    "회계상 자산으로 관리하지 않고 번호·위치·판 구성 연결만 둬요. "
     "ID는 구분 + 일련 6 (바뀌지 않음). 관리번호는 보관 위치를 옮기면 바꿔요 "
     "(폐기 안 된 것끼리 유일, 이력 남음). 공정 실적의 투입 시트 수만큼 사용횟수가 쌓여요."
 )
@@ -761,7 +761,7 @@ PLATE_ASSETS = MasterSpec(
     model=Asset,
     edit_perm=perm.ASSET_PLATE,
     description="박·형압판(MT)·플렉소 수지판(MP), 영업이 관리해요 (디자인부는 추가 역할). "
-    "박·수지판 발주 화면에서 입고하면 자동 등록되고, 등록된 합판 구성은 다음 생산 확정 때 "
+    "박·수지판 발주 화면에서 입고하면 자동 등록되고, 등록된 판 구성은 다음 생산 확정 때 "
     "다시 발주하지 않아요. " + _ASSET_DESC,
     search=("code", "name", "mgmt_no", "outsource_no"),
     order_by=("kind", "code"),
@@ -1008,7 +1008,7 @@ _F_PICKS = [
         "조달 방식",
         "choice",
         choices=rules.PROCUREMENT_F,
-        help="비우면 생산. 구매 = 사서 파는 품목 (공정·합판 없음)",
+        help="비우면 생산. 구매 = 사서 파는 품목 (공정·판 구성 없음)",
     ),
     Field(
         "paper_item_id",

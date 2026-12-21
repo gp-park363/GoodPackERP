@@ -290,14 +290,14 @@ def _md_menu(db: Session) -> list[Stat]:
 
 
 def _die_menu(db: Session) -> list[Stat]:
-    """디자인 메뉴의 목형(목형실) (12/14): 합판 작성 중, 목형 발주할 합판, 입고 대기 목형."""
+    """디자인 메뉴의 목형(목형실) (12/14): 판 구성 작성 중, 목형 발주할 판 구성, 입고 대기 목형."""
 
     def build() -> list[Stat]:
         ln, lid = _count_one(db, Layout, Layout.is_active.is_(True), Layout.status == "draft")
         board = design_dept.die_board(db)
         layouts = "/masterdata/layouts"
         return [
-            Stat("합판 작성 중", ln, layouts, (("status", "draft"),), "info",
+            Stat("판 구성 작성 중", ln, layouts, (("status", "draft"),), "info",
                  only=f"{layouts}/{lid}" if lid else None),
             Stat("목형 발주 대기", len(board.to_order), "/design/dies", (), "warn"),
             Stat("목형 입고 대기", len(board.tasks), "/design/dies", (), "info"),
@@ -322,7 +322,8 @@ def _output_menu(db: Session) -> list[Stat]:
 
 
 def _items_tab(db: Session, category: str | None = None) -> list[Stat]:
-    """품목 탭 지표. 분류 하위 메뉴(품목 › 완제품 등, 12/17)면 그 분류만 세고 링크도 그 분류로."""
+    """품목 탭 지표. 분류 하위 메뉴(품목 대장 › 완제품 등, 12/17)면
+    그 분류만 세고 링크도 그 분류로."""
 
     def build() -> list[Stat]:
         # 견적품은 영업 › 견적품에서 본다: 기준정보 품목 목록·지표에서 뺀다 (12/17)
@@ -741,7 +742,7 @@ TAB_STATS: dict[str, TabSpec] = {
     ),
     "/sales/orders": TabSpec(sales_perm.VIEW, {"status": "", "flag": ""}, _orders_tab),
     "/masterdata/items": TabSpec(md_perm.VIEW, {"status": "", "incomplete": ""}, _items_tab),
-    # 품목 › 분류 하위 메뉴 (12/17)
+    # 품목 대장 › 분류 하위 메뉴 (12/17)
     **{
         f"/masterdata/items?category={c}": TabSpec(
             md_perm.VIEW,

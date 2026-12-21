@@ -100,14 +100,14 @@ def test_unconfirmed_design_blocks_order(demo: Session) -> None:
     assert [it.plan.up for it in job.items] == [2, 4]
     assert job.input_sheets == job.items[0].plan.required_sheets + 1  # 여분 1매
     prep = [code for code, _ in job.prep]
-    assert "PP02" not in prep  # 판배열은 목형실 확정 합판 구성 그대로 (12/17)
+    assert "PP02" not in prep  # 판배열은 목형실 확정 판 구성 그대로 (12/17)
     assert "PP03" not in prep  # 목형 MD000012 보유
     assert "PP04" in prep  # 은박(OP03 SILVER) + 박판 없음
     assert md.open_order_usage(demo, o.lines[0].item_id) == [o.code]
 
 
 def test_layout_items_must_match_order(demo: Session) -> None:
-    """7.3 ②: 합판 구성의 속지를 '구매'로 바꾸면 합판 구성 품목과 수주가 달라져 확정 불가."""
+    """7.3 ②: 판 구성의 속지를 '구매'로 바꾸면 판 구성 품목과 수주가 달라져 확정 불가."""
     o = _order(demo)
     svc.reply_proof(demo, _design(demo, "I001050005100"), "confirmed", replied_by="김담당")
     child = next(ln for ln in o.lines if ln.demand_kind == "bom")
