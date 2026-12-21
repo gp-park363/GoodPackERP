@@ -1,7 +1,8 @@
 {% extends "layout.html" %}
 {% block content %}
 <p class="page-desc"><span class="text-code">{{ item.code }}</span></p>
-<section class="card">
+<div class="portal-cols">
+<section class="card col-side">
   <h2 class="card-title">새 데이터 올리기</h2>
   <p class="text-sub mt-8">올리면 새 디자인 버전(앞자리 +1)이 되고 컨펌할 시안으로 올라가요. 인쇄에 쓰려면 컨펌한 뒤 좋은상자 디자인부가 확정해야 해요.</p>
   <form class="form mt-16" method="post" action="/design/items/{{ item.id }}/upload" enctype="multipart/form-data">
@@ -12,6 +13,7 @@
     <button class="btn btn-primary" type="submit">올리기</button>
   </form>
 </section>
+{% if versions %}<div>
 {% for d in versions %}
 <section class="card">
   <div class="between">
@@ -20,13 +22,13 @@
   </div>
   {% if d.change_summary %}<p class="text-sub mt-8">{{ d.change_summary }}</p>{% endif %}
   {% if d.proofs %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>회차</th><th>올린 날</th><th>시안</th><th>회신</th></tr></thead>
     <tbody>
     {% for p in d.proofs %}
-      <tr><td>{{ p.round }}차</td><td>{{ p.sent_on }}</td>
-        <td>{% if p.file_id %}<a href="/design/files/{{ p.file_id }}">내려받기</a>{% endif %}</td>
-        <td>{% if p.result == "confirmed" %}컨펌 {{ p.replied_by or "" }} {{ p.replied_on or "" }}{% elif p.result == "revision" %}수정 요청: {{ p.changes }}{% else %}<span class="text-sub">대기</span>{% endif %}</td></tr>
+      <tr><td class="card-head">{{ p.round }}차</td><td data-label="올린 날">{{ p.sent_on }}</td>
+        <td data-label="시안">{% if p.file_id %}<a href="/design/files/{{ p.file_id }}">내려받기</a>{% endif %}</td>
+        <td data-label="회신">{% if p.result == "confirmed" %}컨펌 {{ p.replied_by or "" }} {{ p.replied_on or "" }}{% elif p.result == "revision" %}수정 요청: {{ p.changes }}{% else %}<span class="text-sub">대기</span>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -43,4 +45,6 @@
   {% if d.status == "fixed" %}<p class="text-sub mt-8">좋은상자가 확정했어요. 이 버전으로 인쇄해요.</p>{% elif d.status == "confirmed" %}<p class="text-sub mt-8">컨펌했어요. 좋은상자 디자인부가 검수 뒤 확정해요.</p>{% endif %}
 </section>
 {% endfor %}
+</div>{% endif %}
+</div>
 {% endblock %}

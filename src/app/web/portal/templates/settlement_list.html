@@ -3,15 +3,15 @@
 <section class="card">
   <p class="text-sub">좋은상자가 확정한 매입·외주 정산서예요. 금액이 다르면 발주 담당자에게 알려 주세요.</p>
   {% if rows %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>정산 월</th><th>구분</th><th class="num">금액</th><th>확정일</th></tr></thead>
     <tbody>
     {% for s in rows %}
       <tr>
-        <td class="nowrap"><a href="/settlements/{{ s.id }}">{{ s.month }}</a></td>
-        <td>{{ kinds[s.kind] }}</td>
-        <td class="num">{{ s.amount | int | num }}원</td>
-        <td class="nowrap">{{ s.confirmed_at | dt("%Y-%m-%d") }}</td>
+        <td class="nowrap card-head"><a class="card-link" href="/settlements/{{ s.id }}">{{ s.month }}</a></td>
+        <td data-label="구분">{{ kinds[s.kind] }}</td>
+        <td class="num" data-label="금액">{{ s.amount | int | num }}원</td>
+        <td class="nowrap" data-label="확정일">{{ s.confirmed_at | dt("%Y-%m-%d") }}</td>
       </tr>
     {% endfor %}
     </tbody>

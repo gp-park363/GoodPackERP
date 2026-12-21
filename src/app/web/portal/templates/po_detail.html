@@ -12,6 +12,8 @@
     <h2 class="card-title">{{ ln.item.name }} {{ ln.size_text }} <span class="text-sub">{{ ln.item.code }}</span></h2>
     <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span>
   </div>
+  <div class="portal-cols">
+  <div>
   <div class="stats mt-16">
     <div><p class="stat-label">발주 수량</p><p class="stat">{{ ln.qty | int | num }}<span class="stat-unit">{{ ln.unit_code }}</span></p></div>
     <div><p class="stat-label">요청 입고일</p><p class="stat">{{ ln.required_date.strftime("%m/%d") if ln.required_date else "-" }}</p></div>
@@ -19,15 +21,15 @@
   </div>
 
   {% if ln.deliveries %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>차수</th><th class="num">수량</th><th>확약 입고일</th><th>상태</th><th></th></tr></thead>
     <tbody>
     {% for d in ln.deliveries %}
       <tr>
-        <td>{{ d.seq }}차</td>
-        <td class="num">{{ d.qty | int | num }}</td>
-        <td class="nowrap">{{ d.confirmed_date }}</td>
-        <td>{{ {"confirmed": "확약", "shipped": "출하 통지", "received": "입고", "cancelled": "취소"}[d.status] }}{% if d.shipped_on %} {{ d.shipped_on }}{% endif %}</td>
+        <td class="card-head">{{ d.seq }}차</td>
+        <td class="num" data-label="수량">{{ d.qty | int | num }}</td>
+        <td class="nowrap" data-label="확약 입고일">{{ d.confirmed_date }}</td>
+        <td data-label="상태">{{ {"confirmed": "확약", "shipped": "출하 통지", "received": "입고", "cancelled": "취소"}[d.status] }}{% if d.shipped_on %} {{ d.shipped_on }}{% endif %}</td>
         <td>
           {% if po.status == "sent" and d.status in ("confirmed", "shipped") %}<a class="btn btn-weak btn-s" href="/po/{{ po.id }}/lines/{{ ln.id }}/deliveries/{{ d.id }}/label" target="_blank">납품 라벨</a>{% endif %}
           {% if po.status == "sent" and d.status == "confirmed" %}
@@ -62,6 +64,8 @@
     </tbody>
   </table>
   {% endif %}
+  {% if ln.status == "adjust" %}<p class="text-sub mt-16">조정 요청을 보냈어요. 구매 담당이 확인하면 알려 드릴게요.</p>{% endif %}
+  </div>
 
   {% if can_reply and po.status == "sent" and ln.status in ("ordered", "received") %}
   <div class="card mt-16" style="background:var(--grey-50)" x-data="{ kind: 'accept' }">
@@ -99,9 +103,8 @@
       <div><button class="btn btn-secondary" type="submit">거절</button></div>
     </form>
   </div>
-  {% elif ln.status == "adjust" %}
-  <p class="text-sub mt-16">조정 요청을 보냈어요. 구매 담당이 확인하면 알려 드릴게요.</p>
   {% endif %}
+  </div>
 </section>
 {% endfor %}
 {% endblock %}

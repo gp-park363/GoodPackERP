@@ -66,10 +66,27 @@
 .portal-content .card .card { padding: var(--sp-16); }
 .portal-content .card { overflow-x: auto; }
 .portal-content .form { max-width: 720px; }  /* 넓은 화면에서 입력칸이 지나치게 길지 않게 */
+.portal-content .table th { white-space: nowrap; }
+/* 상세 (12/21): PC는 왼쪽 내용 · 오른쪽 지금 할 일, 좁으면 한 열로 쌓는다. 한쪽만 있으면 전체 폭 */
+.portal-cols > * + * { margin-top: var(--sp-16); }
+.card > .portal-cols { margin-top: var(--sp-16); }
+.card > .portal-cols > :first-child > .mt-16:first-child { margin-top: 0; }
+@media (min-width: 961px) {
+  .portal-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-24); align-items: start; }
+  .portal-cols > * { min-width: 0; }
+  .portal-cols > * + * { margin-top: 0; }
+  .portal-cols > :only-child { grid-column: 1 / -1; }
+  .portal-cols > .col-side { order: 1; }  /* 앞에 쓴 칸을 오른쪽으로 */
+  .portal-content .card { border: 1px solid var(--grey-200); }
+  .portal-content .card .card { border: 0; }
+}
 @media (max-width: 640px) {
+  .portal-content details.inline-edit > summary { padding: var(--sp-12) 0; }
   .portal-content .stats { grid-template-columns: repeat(2, 1fr); }
-  .portal-content .card { padding-left: 0; padding-right: 0; }
-  .portal-content .card .card { padding: var(--sp-16); }
+  .portal-content .card { padding: var(--sp-16) 0; border-radius: 0; }
+  .portal-content .card + .card, .portal-cols > * + * { margin-top: 0; border-top: 1px solid var(--grey-200); }
+  .portal-content .card > .portal-cols > * + * { margin-top: var(--sp-16); border-top: 0; }
+  .portal-content .card .card { padding: var(--sp-16); border-radius: var(--radius-card); }
   .portal-content .list-row { padding-left: 0; padding-right: 0; }
 }
 

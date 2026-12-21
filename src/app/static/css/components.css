@@ -83,6 +83,7 @@ input, select, textarea, button { font-weight: inherit; }
   border-radius: var(--radius-input); font: inherit; color: var(--grey-900); background: var(--grey-50);
 }
 .input:focus { outline: none; border-color: var(--blue-500); background: #fff; }
+input[type="file"].input { line-height: calc(var(--control-h) - 2px); }  /* 파일 선택: 세로 가운데 (12/21) */
 .field-error { color: var(--red-500); font-size: var(--fs-13); margin: 0; }
 .btn-block { width: 100%; }
 .mt-24 { margin-top: var(--sp-24); }
@@ -145,6 +146,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .seg a, .seg label { padding: var(--sp-8) var(--sp-12); border-radius: 8px; color: var(--grey-600); text-decoration: none; font-weight: var(--fw-semibold); font-size: var(--fs-13); cursor: pointer; }
 .seg a.is-active, .seg input:checked + span { background: #fff; color: var(--grey-900); }
 .seg input { display: none; }
+/* 고르는 칸(라디오)은 글자 둘레까지 칠해 선택한 것이 보이게 */
+.seg label { padding: 0; }
+.seg label span { display: inline-block; padding: var(--sp-8) var(--sp-12); border-radius: 8px; }
 details.inline-edit > summary { cursor: pointer; color: var(--blue-600); font-size: var(--fs-13); list-style: none; }
 details.inline-edit:has(> .menu-pop) { position: relative; }  /* 버튼 아래에 띄운다 (12/15) */
 details.inline-edit > .menu-pop { z-index: 40; text-align: left; }
@@ -377,10 +381,16 @@ a.step:hover { background: var(--grey-200); }
   .table-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .table-cards tr { padding: var(--sp-12) 0; border-bottom: 1px solid var(--grey-200); }
   .table-cards tr:last-child { border-bottom: 0; padding-bottom: 0; }
-  .table.table-cards td { padding: var(--sp-4) 0; border: 0; text-align: left; }
-  .table.table-cards td[data-label] { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-16); text-align: right; }
-  .table.table-cards td[data-label]::before { content: attr(data-label); flex: none; font-family: var(--font-sans); font-size: var(--fs-13); font-weight: var(--fw-semibold); color: var(--grey-500); }
-  .table.table-cards td[data-label] > .input { flex: 0 1 12rem; min-width: 0; text-align: right; }
+  table.table.table-cards td { padding: var(--sp-4) 0; border: 0; text-align: left; white-space: normal; }
+  /* 항목 이름은 왼쪽에 띄운다: 칸 안에 글자·칩·링크가 섞여 있어도 한 덩어리로 오른쪽에 붙는다 */
+  table.table.table-cards td[data-label] { display: flow-root; text-align: right; }
+  .table.table-cards td[data-label]:empty { display: none; }
+  .table.table-cards td[data-label]::before { content: attr(data-label); float: left; margin-right: var(--sp-16); font-family: var(--font-sans); font-size: var(--fs-13); font-weight: var(--fw-semibold); color: var(--grey-500); }
+  .table.table-cards td[data-label] > .input { width: 12rem; max-width: 60%; min-width: 0; text-align: right; }
+  .table.table-cards td[data-label]:has(> .input)::before { line-height: var(--control-h); }
+  /* 카드 어디를 눌러도 열리게: 제목 링크에 card-link */
+  .table-cards tr:has(.card-link) { position: relative; }
+  .table-cards .card-link::after { content: ""; position: absolute; inset: 0; }
   .table-cards .card-head { font-weight: var(--fw-bold); }
   .table-cards .card-form form { margin-top: var(--sp-8); }
   .table-cards .card-form .input { flex: 1 1 7rem; min-width: 0; }

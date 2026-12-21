@@ -4,6 +4,9 @@
   <span>요청 완료일 <strong>{{ os.required_date or "-" }}</strong></span>
   <span>상태 {{ rules.OS_STATUS[os.status] }}</span>
 </p>
+{# PC는 왼쪽 내용 · 오른쪽 지금 할 일, 휴대폰은 이 순서대로 한 열 (12/21) #}
+<div class="portal-cols">
+<div>
 <section class="card">
   <h2 class="card-title">{{ wo.process.name }}{% if wo.detail %} · {{ wo.detail.name }}{% endif %}</h2>
   <div class="stats mt-16">
@@ -54,6 +57,14 @@
 </section>
 {% endif %}
 
+{% if result %}
+<section class="card">
+  <h2 class="card-title">실적</h2>
+  <p class="mt-8">투입 {{ result.input_qty | int | num }} · 양품 <strong>{{ result.good_qty | int | num }}</strong> · 불량 {{ result.defect_qty | int | num }}{% if result.defect_reason %} ({{ rules.DEFECT_REASONS.get(result.defect_reason, result.defect_reason) }}){% endif %}</p>
+</section>
+{% endif %}
+</div>
+{% set todo %}
 {% if stage == "reply" and can_reply %}
 <section class="card">
   <h2 class="card-title">회신</h2>
@@ -70,20 +81,6 @@
     </div>
   </form>
 </section>
-{% elif os.status == "accepted" and can_reply and stage in ("wait", "receive", "work") %}
-<section class="card">
-  <details class="inline-edit"><summary>작업 일정 변경</summary>
-  <form class="form mt-16" method="post" action="/os/{{ os.id }}/reply">
-    <input type="hidden" name="kind" value="change">
-    <div class="form-grid">
-      <label class="field"><span class="field-label">착수 예정</span><input class="input" type="date" name="start_plan" value="{{ os.start_plan or '' }}" required></label>
-      <label class="field"><span class="field-label">완료 예정</span><input class="input" type="date" name="finish_plan" value="{{ os.finish_plan or '' }}" required></label>
-      <label class="field"><span class="field-label">사유 (필수)</span><input class="input" name="reason" required></label>
-    </div>
-    <button class="btn btn-primary btn-s" type="submit">바꾸기</button>
-  </form>
-  </details>
-</section>
 {% endif %}
 
 {% if move and can_result %}
@@ -92,7 +89,7 @@
   <p class="text-sub mt-8">{{ move.from_partner.name if move.from_partner else "좋은상자" }}에서 {{ move.qty | int | num }}{{ move.unit_code }} 보냈어요 ({{ move.shipped_at | dt }}). 받은 수량을 확인해 주세요.</p>
   <form class="form mt-16" method="post" action="/os/{{ os.id }}/receive/{{ move.id }}" enctype="multipart/form-data">
     <div class="form-grid">
-      <label class="field"><span class="field-label">받은 수량</span><input class="input" name="received_qty" value="{{ move.qty | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">받은 수량</span><input class="input" name="received_qty" onfocus="this.select()" value="{{ move.qty | int }}" inputmode="numeric" required></label>
       <label class="field"><span class="field-label">차이 사유 (다를 때)</span><input class="input" name="diff_reason"></label>
       <label class="field"><span class="field-label">사진 (선택: 파손·부족)</span><input class="input" type="file" name="photo" accept="image/*" capture="environment"></label>
     </div>
@@ -107,16 +104,16 @@
   <p class="text-sub mt-8">예상 개체 수 = 완료 시트 × 조. 양품+불량이 예상과 다르면 차이 사유를 넣어 주세요.</p>
   <form class="form mt-16" method="post" action="/os/{{ os.id }}/split">
     <div class="form-grid">
-      <label class="field"><span class="field-label">투입 시트</span><input class="input" name="input_sheets" value="{{ default_input | int }}" inputmode="numeric" required></label>
-      <label class="field"><span class="field-label">완료 시트</span><input class="input" name="done_sheets" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">투입 시트</span><input class="input" name="input_sheets" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">완료 시트</span><input class="input" name="done_sheets" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
     </div>
-    <table class="table mt-16">
+    <table class="table table-cards mt-16">
       <thead><tr><th>품목</th><th class="num">조</th><th class="num">예상 (EA)</th><th>양품 (EA)</th><th>불량 (EA)</th></tr></thead>
       <tbody>
       {% for r in split_rows %}
-        <tr><td>{{ r.ji.item.name }}</td><td class="num">{{ r.ji.up }}</td><td class="num">{{ r.expected | int | num }}</td>
-          <td><input class="input" name="good-{{ r.ji.item_id }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
-          <td><input class="input" name="defect-{{ r.ji.item_id }}" value="0" inputmode="numeric" aria-label="{{ r.ji.item.name }} 불량"></td></tr>
+        <tr><td class="card-head">{{ r.ji.item.name }}</td><td class="num" data-label="조">{{ r.ji.up }}</td><td class="num" data-label="예상 (EA)">{{ r.expected | int | num }}</td>
+          <td data-label="양품 (EA)"><input class="input" onfocus="this.select()" name="good-{{ r.ji.item_id }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
+          <td data-label="불량 (EA)"><input class="input" onfocus="this.select()" name="defect-{{ r.ji.item_id }}" value="0" inputmode="numeric" aria-label="{{ r.ji.item.name }} 불량"></td></tr>
       {% endfor %}
       </tbody>
     </table>
@@ -129,9 +126,9 @@
   <h2 class="card-title">작업 실적</h2>
   <form class="form mt-16" method="post" action="/os/{{ os.id }}/result" enctype="multipart/form-data">
     <div class="form-grid">
-      <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input" name="input_qty" value="{{ default_input | int }}" inputmode="numeric" required></label>
-      <label class="field"><span class="field-label">양품</span><input class="input" name="good_qty" value="{{ default_input | int }}" inputmode="numeric" required></label>
-      <label class="field"><span class="field-label">불량</span><input class="input" name="defect_qty" value="0" inputmode="numeric"></label>
+      <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input" name="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">양품</span><input class="input" name="good_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">불량</span><input class="input" name="defect_qty" onfocus="this.select()" value="0" inputmode="numeric"></label>
       <label class="field"><span class="field-label">불량 사유</span><select class="input" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
       <label class="field"><span class="field-label">불량 사진 (선택)</span><input class="input" type="file" name="photo" accept="image/*" capture="environment"></label>
     </div>
@@ -146,20 +143,18 @@
 {% if split and held %}
 <section class="card">
   <h2 class="card-title">보관 중인 개체 Lot</h2>
-  <table class="table mt-16">
-    <thead><tr><th>개체 Lot</th><th>품목</th><th class="num">양품</th><th>다음</th></tr></thead>
-    <tbody>
-    {% for p, nwo in held %}
-      <tr><td class="text-code">{{ p.code }}</td><td>{{ p.item.name }}</td><td class="num">{{ p.qty | int | num }}</td>
-        <td>{% if nwo and can_ship %}
-          <form class="row gap-8" method="post" action="/os/{{ os.id }}/pieces/{{ p.id }}/ship">
-            <input class="input" name="qty" value="{{ p.qty | int }}" inputmode="numeric" aria-label="보낼 수량" style="width:7rem">
-            <button class="btn btn-secondary btn-s" type="submit">{{ nwo.partner.name if nwo.is_outsourced and nwo.partner else "좋은상자" }}로 출고 ({{ nwo.process.name }})</button>
-          </form>
-        {% elif nwo is none and p.status == "wip" %}출고함 (수령 확인 대기){% else %}완제품 보관{% endif %}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
+  <ul class="list">
+  {% for p, nwo in held %}
+    <li class="list-row"><div style="flex:1"><p class="list-title">{{ p.item.name }} {{ p.qty | int | num }}EA</p>
+      <p class="text-sub"><span class="text-code">{{ p.code }}</span>{% if not (nwo and can_ship) %} · {% if nwo is none and p.status == "wip" %}출고함 (수령 확인 대기){% else %}완제품 보관{% endif %}{% endif %}</p>
+      {% if nwo and can_ship %}
+      <form class="row gap-8 mt-8" method="post" action="/os/{{ os.id }}/pieces/{{ p.id }}/ship">
+        <input class="input" name="qty" value="{{ p.qty | int }}" inputmode="numeric" aria-label="보낼 수량" style="width:7rem">
+        <button class="btn btn-secondary" type="submit">{{ nwo.partner.name if nwo.is_outsourced and nwo.partner else "좋은상자" }}로 출고 ({{ nwo.process.name }})</button>
+      </form>
+      {% endif %}</div></li>
+  {% endfor %}
+  </ul>
 </section>
 {% endif %}
 
@@ -205,10 +200,22 @@
 </section>
 {% endif %}
 
-{% if result %}
+{% if os.status == "accepted" and can_reply and stage in ("wait", "receive", "work") %}
 <section class="card">
-  <h2 class="card-title">실적</h2>
-  <p class="mt-8">투입 {{ result.input_qty | int | num }} · 양품 <strong>{{ result.good_qty | int | num }}</strong> · 불량 {{ result.defect_qty | int | num }}{% if result.defect_reason %} ({{ rules.DEFECT_REASONS.get(result.defect_reason, result.defect_reason) }}){% endif %}</p>
+  <details class="inline-edit"><summary>작업 일정 변경</summary>
+  <form class="form mt-16" method="post" action="/os/{{ os.id }}/reply">
+    <input type="hidden" name="kind" value="change">
+    <div class="form-grid">
+      <label class="field"><span class="field-label">착수 예정</span><input class="input" type="date" name="start_plan" value="{{ os.start_plan or '' }}" required></label>
+      <label class="field"><span class="field-label">완료 예정</span><input class="input" type="date" name="finish_plan" value="{{ os.finish_plan or '' }}" required></label>
+      <label class="field"><span class="field-label">사유 (필수)</span><input class="input" name="reason" required></label>
+    </div>
+    <button class="btn btn-primary btn-s" type="submit">바꾸기</button>
+  </form>
+  </details>
 </section>
 {% endif %}
+{% endset %}
+{% if todo | trim %}<div>{{ todo }}</div>{% endif %}
+</div>
 {% endblock %}

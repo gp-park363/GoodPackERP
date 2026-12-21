@@ -103,6 +103,14 @@ def portal(page: Page) -> Page:
 
 def test_portal_fits_every_width(portal: Page) -> None:
     assert overflowing(portal, PORTAL, PORTAL_PAGES) == []
+    # 상세: 목록마다 첫 건
+    details = []
+    for path in ("/po?view=all", "/os?view=all", "/settlements"):
+        portal.goto(PORTAL + path)
+        link = portal.locator(f"main a[href^='{path.split('?')[0]}/']")
+        if link.count():
+            details.append(link.first.get_attribute("href") or "")
+    assert overflowing(portal, PORTAL, tuple(details)) == []
     portal.set_viewport_size({"width": 1440, "height": 900})
     box = portal.locator("#content").bounding_box()
     assert box is not None and box["width"] == 1080  # PC에서는 넓게

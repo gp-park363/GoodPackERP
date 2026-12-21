@@ -6,16 +6,16 @@
     <a class="{{ 'is-active' if view == 'all' }}" href="/po?view=all">전체</a>
   </div>
   {% if pos %}
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>발주번호</th><th>발주일</th><th>회신 기한</th><th>품목</th><th>상태</th></tr></thead>
     <tbody>
     {% for po in pos %}
       <tr>
-        <td class="text-code"><a href="/po/{{ po.id }}">{{ po.code }}</a></td>
-        <td class="nowrap">{{ po.order_date or "" }}</td>
-        <td class="nowrap">{{ po.reply_due_at | dt if po.reply_due_at else "" }}</td>
-        <td>{% for ln in po.lines %}{{ ln.item.name }} {{ ln.size_text }} <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
-        <td>{{ rules.PO_STATUS[po.status] }}</td>
+        <td class="text-code card-head"><a class="card-link" href="/po/{{ po.id }}">{{ po.code }}</a></td>
+        <td class="nowrap" data-label="발주일">{{ po.order_date or "" }}</td>
+        <td class="nowrap" data-label="회신 기한">{{ po.reply_due_at | dt if po.reply_due_at else "" }}</td>
+        <td data-label="품목">{% for ln in po.lines %}<div>{{ ln.item.name }} {{ ln.size_text }} <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span></div>{% endfor %}</td>
+        <td data-label="상태">{{ rules.PO_STATUS[po.status] }}</td>
       </tr>
     {% endfor %}
     </tbody>
