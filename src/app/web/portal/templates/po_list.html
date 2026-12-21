@@ -2,8 +2,8 @@
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="보기">
-    <a class="btn btn-s {{ 'btn-primary' if view != 'all' else 'btn-secondary' }}" href="/po">진행 중</a>
-    <a class="btn btn-s {{ 'btn-primary' if view == 'all' else 'btn-secondary' }}" href="/po?view=all">전체</a>
+    <a class="{{ 'is-active' if view != 'all' }}" href="/po">진행 중</a>
+    <a class="{{ 'is-active' if view == 'all' }}" href="/po?view=all">전체</a>
   </div>
   {% if pos %}
   <table class="table mt-16">

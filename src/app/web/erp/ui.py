@@ -80,3 +80,37 @@ def current_menu(request: Request) -> tuple[Menu, nav.NavItem | None] | None:
         if item is not None and item in (*m.tabs, *m.actions, *m.hidden):
             return m, item
     return None
+
+
+# ------------------------------------------------------------ 휴대폰 아래쪽 메뉴 (12/21)
+
+
+@dataclass(frozen=True)
+class BottomLink:
+    label: str
+    icon: str
+    href: str
+    active: bool
+
+
+# 이름, 아이콘, 메뉴 주소들 (볼 수 있는 첫 주소로 간다). 권한은 nav.NAV의 그 메뉴를 따른다.
+# 마지막 칸 '전체'(왼쪽 메뉴 열기)는 layout_v2.html에 있다.
+BOTTOM: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("진행 현황", "home", ("/progress",)),
+    ("실적 입력", "factory", ("/mes",)),
+    ("재공·반입", "truck", ("/mes/wip", "/mes/moves")),
+    ("확인할 일", "check", ("/todo",)),
+)
+
+
+def bottom_links(request: Request) -> list[BottomLink]:
+    groups = [g for _, gs in nav.visible_nav(request) for g in gs]
+    seen = {g.href for g in groups if g.href} | {i.href for g in groups for i in g.items}
+    found = nav.active_item(request)
+    here = (found[1].href if found[1] else found[0].href) if found else None
+    out = []
+    for label, icon, hrefs in BOTTOM:
+        ok = [h for h in hrefs if h in seen]
+        if ok:
+            out.append(BottomLink(label, icon, ok[0], here in hrefs))
+    return out

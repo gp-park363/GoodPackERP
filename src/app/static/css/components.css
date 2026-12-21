@@ -363,3 +363,9 @@ a.step:hover { background: var(--grey-200); }
 }
 @media (max-width: 640px) { .env-badge-more { display: none; } }
 .login-switch { text-align: center; }
+
+/* 터치 기기: 입력칸 글자가 16px보다 작으면 아이폰이 누를 때 화면을 확대한다 (12/21) */
+@media (max-width: 960px), (pointer: coarse) {
+  .input, .input-s, textarea.input-note, .search-mini input, .global-search input { font-size: 16px; }
+  .input-xl { font-size: var(--fs-17); }
+}

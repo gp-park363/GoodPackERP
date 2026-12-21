@@ -46,3 +46,4 @@
 /* 기기별 밀도: 같은 토큰, 다른 크기 */
 .layout-mes { --control-h: 56px; }
 .layout-portal { --control-h: 56px; }
+@media (min-width: 961px) { .layout-portal { --control-h: 44px; } }

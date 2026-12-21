@@ -66,10 +66,11 @@
   {% if can_reply and po.status == "sent" and ln.status in ("ordered", "received") %}
   <div class="card mt-16" style="background:var(--grey-50)" x-data="{ kind: 'accept' }">
     <h3>회신</h3>
+    {# name은 품목마다 다르게: 같으면 품목이 여럿일 때 마지막 품목만 선택 표시가 남는다 (12/21) #}
     <div class="seg mt-8" role="radiogroup" aria-label="회신 종류">
-      <label><input type="radio" value="accept" x-model="kind" checked><span>수락</span></label>
-      <label><input type="radio" value="adjust" x-model="kind"><span>조정 요청</span></label>
-      <label><input type="radio" value="reject" x-model="kind"><span>거절</span></label>
+      <label><input type="radio" name="kind-{{ ln.id }}" value="accept" x-model="kind" checked><span>수락</span></label>
+      <label><input type="radio" name="kind-{{ ln.id }}" value="adjust" x-model="kind"><span>조정 요청</span></label>
+      <label><input type="radio" name="kind-{{ ln.id }}" value="reject" x-model="kind"><span>거절</span></label>
     </div>
     <form class="form mt-16" method="post" action="/po/{{ po.id }}/lines/{{ ln.id }}/accept" x-show="kind === 'accept'">
       <p class="text-sub">납품할 날짜와 수량을 넣어 주세요. 나눠서 보내면 여러 줄로 넣어요. 합이 {{ ln.qty | int | num }}{{ ln.unit_code }}이어야 해요.</p>

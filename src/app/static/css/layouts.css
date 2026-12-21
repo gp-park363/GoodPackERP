@@ -50,8 +50,8 @@
 .page-desc { margin: calc(-1 * var(--sp-8)) 0 var(--sp-16); color: var(--grey-600); font-size: var(--fs-13); display: flex; gap: var(--sp-12); flex-wrap: wrap; align-items: center; }
 .erp-content { padding: var(--sp-24) var(--sp-32) var(--sp-40); max-width: calc(1440px + 64px); }
 
-/* 협력사 포털: 휴대폰 한 열 */
-.layout-portal { max-width: 480px; margin: 0 auto; background: #fff; min-height: 100vh; }
+/* 협력사 포털: 휴대폰은 한 열, PC는 1080px까지 (12/21) */
+.layout-portal { max-width: 1080px; margin: 0 auto; background: #fff; min-height: 100vh; }
 .portal-top { padding: var(--sp-24) var(--sp-20) var(--sp-16); }
 .portal-content { padding: 0 var(--sp-20) 96px; }
 .portal-content > .page-title { margin: var(--sp-8) 0 var(--sp-16); }
@@ -60,12 +60,18 @@
 .portal-nav a[aria-current="page"] { color: var(--blue-600); font-weight: var(--fw-bold); }
 .portal-content .table { font-size: var(--fs-13); }
 .portal-content .table th, .portal-content .table td { padding: var(--sp-8); }
-.portal-content .stats { grid-template-columns: repeat(2, 1fr); }
 .portal-content .list-row > a { color: inherit; text-decoration: none; flex: 1; }
 .portal-content .table .input { min-width: 0; width: 100%; padding-left: var(--sp-8); padding-right: var(--sp-8); }
 .portal-content .table td:first-child { white-space: nowrap; }
 .portal-content .card .card { padding: var(--sp-16); }
 .portal-content .card { overflow-x: auto; }
+.portal-content .form { max-width: 720px; }  /* 넓은 화면에서 입력칸이 지나치게 길지 않게 */
+@media (max-width: 640px) {
+  .portal-content .stats { grid-template-columns: repeat(2, 1fr); }
+  .portal-content .card { padding-left: 0; padding-right: 0; }
+  .portal-content .card .card { padding: var(--sp-16); }
+  .portal-content .list-row { padding-left: 0; padding-right: 0; }
+}
 
 /* 출력물 */
 @media print {

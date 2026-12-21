@@ -24,7 +24,13 @@ def error_response(request: Request, err: BusinessError) -> Response:
                 "HX-Reswap": "none",
             },
         )
-    return HTMLResponse(f"<p>{escape(err.display())}</p>", status_code=err.status_code)
+    # viewport가 없으면 휴대폰에서 글자가 아주 작게 나온다 (12/21)
+    return HTMLResponse(
+        '<!doctype html><html lang="ko"><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<p>{escape(err.display())}</p></html>",
+        status_code=err.status_code,
+    )
 
 
 def redirect(request: Request, url: str) -> Response:

@@ -295,3 +295,16 @@ def test_hidden_menu_keeps_its_menu(v2: TestClient) -> None:
         hidden = ok(v2, url)
         assert '<h1 class="page-title">자재구매</h1>' in hidden, url
         assert 'aria-label="전체 하위 메뉴"' not in hidden
+
+
+def test_phone_bottom_menu(v2: TestClient) -> None:
+    """휴대폰 아래쪽 메뉴 (12/21): 지금 화면 표시, 재공·반입은 두 화면을 묶는다."""
+
+    def bottom(path: str) -> str:
+        page = ok(v2, path)
+        return page.split('class="v2-bottomnav"')[1].split("</nav>")[0]
+
+    assert 'is-active" href="/progress"' in bottom("/progress")
+    assert 'is-active" href="/mes"' in bottom("/mes")
+    assert 'is-active" href="/mes/wip"' in bottom("/mes/moves")
+    assert "is-active" not in bottom("/sales/orders") and "전체</button>" in bottom("/sales/orders")
