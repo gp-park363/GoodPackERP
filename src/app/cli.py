@@ -74,7 +74,7 @@ def _seed(db: Any, master: bool) -> list[str]:
     from app.domain.sales.demo import seed_product_demo, seed_sales_demo
 
     log = seed_demo(db)
-    if master:  # 기준정보만: 품목 확인·판 구성 확정·디자인 버전·인쇄기
+    if master:  # 기준정보만: 품목 확정·판 구성 확정·디자인 버전·인쇄기
         log += seed_product_demo(db) + seed_equipment_demo(db)
         return log + seed_catalog_demo(db)  # 고객 3곳·생산 유형·판 구성 모양 (12/17)
     log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·수주가 없으면 넣는다

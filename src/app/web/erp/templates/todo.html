@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">디자인 컨펌·수주 확정처럼 내 차례인 일과, 기준정보 확인·미완 품목이에요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">디자인 컨펌·수주 확정처럼 내 차례인 일과, 판 구성 확정·미완 품목이에요.</p>{% endblock %}
 {% block content %}
 {% macro item_table(items, empty) %}
   {% if items %}
@@ -109,13 +109,8 @@
   {% else %}<div class="empty-state"><p class="empty-title">확정 대기 중인 판 구성이 없어요</p></div>{% endif %}
 </section>
 <section class="card">
-  <div class="row gap-8"><h2 class="card-title">품목 확인 대기</h2><span class="chip chip-blue">{{ lists.items_to_confirm | length }}건</span></div>
-  <p class="text-sub">필수 칸이 다 찬 작성 상태 품목이에요. 확인해야 수주에 쓸 수 있어요.{% if not can_confirm_item %} (확인 권한이 없어요){% endif %}</p>
-  {{ item_table(lists.items_to_confirm, "확인 대기 중인 품목이 없어요") }}
-</section>
-<section class="card">
   <div class="row gap-8"><h2 class="card-title">미완 품목</h2><span class="chip chip-orange">{{ lists.items_incomplete | length }}건</span></div>
-  <p class="text-sub">빈 필수 칸을 채우면 확인할 수 있어요.</p>
+  <p class="text-sub">빈 필수 칸을 채워야 생산 확정할 수 있어요.</p>
   {{ item_table(lists.items_incomplete, "미완 품목이 없어요") }}
 </section>
 {% if lists.equipment %}

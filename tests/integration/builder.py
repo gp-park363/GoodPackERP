@@ -184,7 +184,7 @@ def confirm(w: World, *items: Item) -> None:
         md.refresh_completeness(w.db, it)
         if it.status == "draft":
             assert not it.is_incomplete, f"{it.code} 필수 칸 누락: {it.missing_fields}"
-            md.confirm_item(w.db, it)
+            md.confirm_item_on_order(w.db, it)
 
 
 def layout(

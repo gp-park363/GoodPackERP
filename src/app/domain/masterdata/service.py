@@ -736,8 +736,8 @@ def update_item(
     owner: str | None = None,
 ) -> Item:
     """품목 수정. 완제품·구성품의 사양 칸이 바뀌면 사양 차수를 올린다 (reason = 변경 사유).
-    확인된 품목의 제품명은 권한자만 바꾼다 (can_rename, 변경 검토 2.10). 코드·리비전·디자인 버전은
-    그대로, 이력은 사양 차수·변경 이력에 남는다.
+    수주 확정된 품목의 제품명은 권한자만 바꾼다 (can_rename, 변경 검토 2.10).
+    코드·리비전·디자인 버전은 그대로, 이력은 사양 차수·변경 이력에 남는다.
 
     디자인부가 확정한 묶음(담당 잠금, 12/18)은 그 부서 화면(owner)에서만 바뀐다."""
     if reason_kind and reason_kind not in rules.SPEC_REASON_KIND:
@@ -754,7 +754,8 @@ def update_item(
     if new_name is not None and str(new_name).strip() != item.name:
         if item.status == "confirmed" and not can_rename:
             raise BusinessError(
-                "확인된 품목의 제품명은 권한자만 바꿀 수 있어요.", "영업 팀장에게 요청해 주세요."
+                "수주 확정된 품목의 제품명은 권한자만 바꿀 수 있어요.",
+                "영업 팀장에게 요청해 주세요.",
             )
         values["name"] = str(new_name).strip()
         _check_name_free(db, item, values["name"])
@@ -1099,24 +1100,8 @@ def spec_value(db: Session, field_name: str, value: Any) -> str:
     return str(value)
 
 
-def confirm_item(db: Session, item: Item) -> None:
-    """확인 부서가 확인해야 수주에 쓸 수 있다 (J45). 미완 품목은 확인할 수 없다."""
-    refresh_completeness(db, item)
-    if item.is_incomplete:
-        raise BusinessError(
-            f"미완 항목이 있어 확인할 수 없어요: {item.missing_fields}",
-            "빠진 칸을 채운 뒤 다시 확인해 주세요.",
-        )
-    if item.status == "confirmed":
-        return
-    item.status = "confirmed"
-    item.confirmed_at = clock.now()
-    item.confirmed_by = current_actor().user_id
-    audit.record(db, "confirm", "item", item.id, summary=item.code)
-
-
 def revise_item(db: Session, item: Item) -> Item:
-    """리비전 올리기 (J6~J8): 같은 일련, 리비전 +1. 구성품·라우팅을 복사하고 '작성'으로 시작."""
+    """리비전 올리기 (J6~J8): 같은 일련, 리비전 +1. 구성품·라우팅을 복사한다."""
     if item.category not in ("F", "I") or item.serial is None:
         raise BusinessError("리비전은 완제품·구성품만 올릴 수 있어요.")
     latest = db.scalar(
@@ -2587,10 +2572,9 @@ def new_layout_version(db: Session, lay: Layout) -> Layout:
 @dataclass(frozen=True)
 class Overview:
     items_total: int
-    items_confirmed: int
+    items_complete: int  # 필수 칸이 다 찬 품목
     items_incomplete: int
-    items_to_confirm: int  # 작성 상태 + 미완 아님 → 확인 부서 차례 (J45)
-    by_category: dict[str, tuple[int, int]]  # 분류 → (전체, 확인)
+    by_category: dict[str, tuple[int, int]]  # 분류 → (전체, 필수 칸 다 참)
     layouts_total: int
     layouts_confirmed: int
     layouts_draft: int
@@ -2600,20 +2584,17 @@ class Overview:
 def overview(db: Session) -> Overview:
     active = Item.is_active.is_(True)
     rows = db.execute(
-        select(Item.category, Item.status, Item.is_incomplete, func.count())
+        select(Item.category, Item.is_incomplete, func.count())
         .where(active)
-        .group_by(Item.category, Item.status, Item.is_incomplete)
+        .group_by(Item.category, Item.is_incomplete)
     ).all()
     by_cat = {c: [0, 0] for c in rules.CATEGORIES}
-    incomplete = to_confirm = 0
-    for cat, status, inc, n in rows:
+    for cat, inc, n in rows:
         by_cat[cat][0] += n
-        if status == "confirmed":
+        if not inc:
             by_cat[cat][1] += n
-        if inc:
-            incomplete += n
-        elif status == "draft":
-            to_confirm += n
+    total = sum(v[0] for v in by_cat.values())
+    complete = sum(v[1] for v in by_cat.values())
     lay_rows = dict(
         db.execute(
             select(Layout.status, func.count())
@@ -2623,10 +2604,9 @@ def overview(db: Session) -> Overview:
     )
     avg = db.scalar(select(func.avg(Layout.utilization)).where(Layout.status == "confirmed"))
     return Overview(
-        items_total=sum(v[0] for v in by_cat.values()),
-        items_confirmed=sum(v[1] for v in by_cat.values()),
-        items_incomplete=incomplete,
-        items_to_confirm=to_confirm,
+        items_total=total,
+        items_complete=complete,
+        items_incomplete=total - complete,
         by_category={k: (v[0], v[1]) for k, v in by_cat.items()},
         layouts_total=sum(lay_rows.values()),
         layouts_confirmed=lay_rows.get("confirmed", 0),
@@ -2636,17 +2616,9 @@ def overview(db: Session) -> Overview:
 
 
 def todo_lists(db: Session, limit: int = 50) -> dict[str, list[Any]]:
-    """확인할 일: 확인 대기 품목, 확정 전 판 구성(디자인부), 미완 품목."""
+    """확인할 일: 확정 전 판 구성(디자인부), 미완 품목."""
     active = Item.is_active.is_(True)
     return {
-        "items_to_confirm": list(
-            db.scalars(
-                select(Item)
-                .where(active, Item.status == "draft", Item.is_incomplete.is_(False))
-                .order_by(Item.updated_at.desc())
-                .limit(limit)
-            )
-        ),
         "layouts_draft": list(
             db.scalars(
                 select(Layout)

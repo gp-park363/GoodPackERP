@@ -178,7 +178,7 @@ def test_stats_respect_permission(client: TestClient, make_user) -> None:  # noq
 
 
 MENU_LABELS = {
-    "기준정보": ("미완 품목", "품목 확인 대기"),
+    "기준정보": ("미완 품목",),
     "디자인": (
         "의뢰 접수 대기",
         "판 구성 작성 중",
@@ -193,7 +193,7 @@ MENU_LABELS = {
     "재무": ("미확정 정산", "월 마감"),
 }
 TAB_PAGES = {
-    "/masterdata/items": ("status=draft", "incomplete=true"),
+    "/masterdata/items": ("use=off", "incomplete=true"),
     "/masterdata/layouts": ("status=draft",),
     "/production/jobs": ("view=risk", "view=waiting"),
     "/purchase/orders": ("flag=overdue", "flag=draft"),

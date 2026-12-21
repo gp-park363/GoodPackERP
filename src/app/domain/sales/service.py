@@ -2116,8 +2116,8 @@ def check_order(
                 chk.stock_cover[ln.id] = stock
             if stock >= ln.qty:
                 continue
-        if item.status != "confirmed":
-            chk.errors.append(f"{item.code} 품목이 아직 확인 전이에요 (기준정보 품목 확인).")
+        if item.is_incomplete:  # [확인] 단계 대신 필수 칸을 본다 (12/21)
+            chk.errors.append(f"{item.code} 품목에 빈 필수 칸이 있어요: {item.missing_fields}")
         # ⑦ 디자인 컨펌: 인쇄·후공정이 있는 품목(구성품 속지 포함)
         if needs_design(item):
             if ln.design is None:

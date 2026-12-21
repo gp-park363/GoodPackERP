@@ -72,7 +72,7 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
     status = ok(client, "/status")
     assert "분류별 품목" in status and "확인이 필요해요" in status
     ok(client, "/demo")
-    assert "I001050005100" in ok(client, "/todo")  # 확인 대기 품목
+    assert "품목 확인 대기" not in ok(client, "/todo")  # [확인] 단계 없앰 (12/21)
     found = ok(client, "/search?q=00105")
     assert "F001050002300" in found and "L00105001201" in found
     crumbs = ok(client, "/masterdata/items?category=F")
@@ -286,3 +286,20 @@ def test_list_rows_per_page(client: TestClient, db: Session) -> None:
     assert shown(url) == (20, "20")  # 쿠키로 기억
     assert shown("/masterdata/items")[1] == "20"  # 품목 목록도 같은 값
     client.cookies.delete("gp-rows")
+
+
+def test_item_state_is_use_or_not(client: TestClient, db: Session) -> None:
+    """품목 상태는 사용 / 사용 안 함 둘뿐이다. 등록하면 바로 사용 (12/21)."""
+    item = db.scalar(select(Item).where(Item.code == "I001050005100"))
+    assert item is not None
+    page = f"/masterdata/items/{item.id}"
+    items = "/masterdata/items?category=I"
+    assert "● 사용<" in ok(client, page) and f"{page}/confirm" not in ok(client, page)
+    assert item.code in ok(client, items) and item.code not in ok(client, items + "&use=off")
+
+    r = client.post(f"{page}/active", data={"active": "false"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert "● 사용 안 함<" in ok(client, page)
+    assert item.code not in ok(client, items)
+    assert item.code in ok(client, items + "&use=off")
+    assert item.code in ok(client, items + "&use=all")

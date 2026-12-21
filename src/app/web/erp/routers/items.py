@@ -77,9 +77,8 @@ def list_items(
     db: DB,
     category: str | None = None,
     q: str | None = None,
-    status: str | None = None,
+    use: str = "on",
     incomplete: bool = False,
-    inactive: bool = False,
     page: int = 1,
     size: int | None = None,
     auth: AuthInfo = Depends(current_auth),
@@ -98,12 +97,10 @@ def list_items(
             )
         )
     stmt = stmt.where(Item.status != "quote")  # 견적품은 영업 › 견적품에서 본다 (12/15)
-    if status in rules.ITEM_STATUS:
-        stmt = stmt.where(Item.status == status)
     if incomplete:
         stmt = stmt.where(Item.is_incomplete.is_(True))
-    if not inactive:
-        stmt = stmt.where(Item.is_active.is_(True))
+    if use != "all":  # 사용(기본) / 사용 안 함 / 전체
+        stmt = stmt.where(Item.is_active.is_(use != "off"))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     page, size = max(page, 1), page_size(request, size)
     items = db.scalars(stmt.order_by(Item.code).limit(size).offset((page - 1) * size)).all()
@@ -117,9 +114,8 @@ def list_items(
             "categories": rules.CATEGORIES,
             "category": category or "",
             "q": q or "",
-            "status": status or "",
+            "use": use,
             "incomplete": incomplete,
-            "inactive": inactive,
             "page": page,
             "pages": max((total + size - 1) // size, 1),
             "size": size,
@@ -306,7 +302,6 @@ def _detail(
         "tab": tab,
         "rules": rules,
         "can_edit": auth.can(perm.ITEM_PERM[item.category]),
-        "can_confirm": auth.can(perm.ITEM_CONFIRM),
         "can_routing": auth.can(perm.ROUTING_EDIT),
         "can_adjust": auth.can(perm.ROUTING_ADJUST),
         "adjustable": svc.ROUTING_ADJUSTABLE,
@@ -520,13 +515,6 @@ def change_request(
     require_perm(auth, perm.ITEM_EDIT)
     svc.request_change(db, _item(db, item_id), group, text)
     return flash_redirect(f"/masterdata/items/{item_id}", "change_requested")
-
-
-@router.post("/{item_id}/confirm")
-def confirm(item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    require_perm(auth, perm.ITEM_CONFIRM)
-    svc.confirm_item(db, _item(db, item_id))
-    return flash_redirect(f"/masterdata/items/{item_id}", "confirmed")
 
 
 @router.post("/{item_id}/revise")

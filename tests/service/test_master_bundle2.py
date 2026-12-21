@@ -128,7 +128,7 @@ def test_resin_plate_blocks_duplicate_and_notifies(demo: Session) -> None:
 def test_rename_confirmed_item_needs_permission(demo: Session) -> None:
     box = _item(demo, BOX)
     if box.status != "confirmed":
-        md.confirm_item(demo, box)
+        md.confirm_item_on_order(demo, box)
     with pytest.raises(BusinessError, match="권한자만"):
         md.update_item(demo, box, {"name": "새 이름"}, can_rename=False)
     md.update_item(demo, box, {"name": "새 이름"}, can_rename=True)

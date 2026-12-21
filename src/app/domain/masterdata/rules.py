@@ -173,8 +173,8 @@ MATERIAL_BASIS = {
 TOOLING_KIND = {"die": "목형", "foil": "박·형압판", "resin": "수지판"}
 TOOLING_OF_TASK = {"PP03": "die", "PP04": "foil", "PP05": "resin"}
 TOOLING_BASIS = {"fixed": "건당", "area": "시트 ㎡", "area_color": "시트 ㎡ × 도수"}
-# 견적품 (12/15, 3.9): 견적에서 만든 품목. 임시 코드, 정식 코드는 수주 1차 확정 때
-ITEM_STATUS = {"quote": "견적품", "draft": "작성", "confirmed": "확인"}
+# 품목 상태는 사용 / 사용 안 함 (Item.is_active). 등록하면 바로 사용한다 ([확인] 단계 없앰, 12/21)
+ITEM_USE = {"on": "사용", "off": "사용 안 함"}
 # 판 구성 = 시트 한 장에 앉힌 것 전체 (12/21 용어 정리). 독판 = 품목 한 가지 (조 수는 상관없음),
 # 합판 = 서로 다른 품목 둘 이상 (박스 + 패딩 포함). 앉힌 품목 수로 정해진다 (service.recalc_layout)
 LAYOUT_TYPE = {"single": "독판", "mixed": "합판"}

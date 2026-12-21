@@ -465,7 +465,9 @@ class Item(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
     revision: Mapped[int] = mapped_column(Integer, default=0)
     revision_of_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
 
-    # 등록 → 확인 (J45), 미완 (J4·J25)
+    # 화면에는 보이지 않는 단계 (12/21 [확인] 없앰): quote 견적품(임시 코드, 3.9) / draft 등록 /
+    # confirmed 수주 1차 확정에 쓴 품목 (제품명은 권한자만 변경). 화면의 상태는 is_active.
+    # 미완 = 빈 필수 칸 (J4·J25)
     status: Mapped[str] = mapped_column(Text, default="draft")
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))

@@ -277,13 +277,10 @@ def _md_menu(db: Session) -> list[Stat]:
     def build() -> list[Stat]:
         active = Item.is_active.is_(True) & (Item.status != "quote")  # 견적품 제외 (12/17)
         inc, iid = _count_one(db, Item, active, Item.is_incomplete.is_(True))
-        dn, did = _count_one(db, Item, active, Item.status == "draft")
         items = "/masterdata/items"
         return [
             Stat("미완 품목", inc, items, (("incomplete", "true"),), "warn",
                  only=f"{items}/{iid}" if iid else None),
-            Stat("품목 확인 대기", dn, items, (("status", "draft"),), "info",
-                 only=f"{items}/{did}" if did else None),
         ]  # fmt: skip
 
     return cached("menu.md", build)
@@ -327,18 +324,17 @@ def _items_tab(db: Session, category: str | None = None) -> list[Stat]:
 
     def build() -> list[Stat]:
         # 견적품은 영업 › 견적품에서 본다: 기준정보 품목 목록·지표에서 뺀다 (12/17)
-        active = Item.is_active.is_(True) & (Item.status != "quote")
+        scope = Item.status != "quote"
         if category:
-            active = active & (Item.category == category)
-        n = _by_status(db, Item.status, active)
+            scope = scope & (Item.category == category)
+        on = db.scalar(select(func.count()).where(scope, Item.is_active)) or 0
+        off = db.scalar(select(func.count()).where(scope, Item.is_active.is_(False))) or 0
         p = "/masterdata/items"
         cat: tuple[tuple[str, str], ...] = (("category", category),) if category else ()
-        inc = db.scalar(select(func.count()).where(active, Item.is_incomplete.is_(True))) or 0
-        out = [Stat("전체", sum(n.values()), p, cat)]
-        out += [
-            Stat(lb, n.get(s, 0), p, (*cat, ("status", s)))
-            for s, lb in md_rules.ITEM_STATUS.items()
-            if s != "quote"
+        inc = db.scalar(select(func.count()).where(scope, Item.is_active, Item.is_incomplete)) or 0
+        out = [
+            Stat(md_rules.ITEM_USE["on"], on, p, cat),  # 목록 기본
+            Stat(md_rules.ITEM_USE["off"], off, p, (*cat, ("use", "off"))),
         ]
         out.append(Stat("미완", inc, p, (*cat, ("incomplete", "true")), "warn", "flag"))
         return out
@@ -741,12 +737,12 @@ TAB_STATS: dict[str, TabSpec] = {
         sales_perm.DESIGN_VIEW, {"view": "open", "status": ""}, _designs_tab, sales_perm.DESIGN_EDIT
     ),
     "/sales/orders": TabSpec(sales_perm.VIEW, {"status": "", "flag": ""}, _orders_tab),
-    "/masterdata/items": TabSpec(md_perm.VIEW, {"status": "", "incomplete": ""}, _items_tab),
+    "/masterdata/items": TabSpec(md_perm.VIEW, {"use": "on", "incomplete": ""}, _items_tab),
     # 품목 대장 › 분류 하위 메뉴 (12/17)
     **{
         f"/masterdata/items?category={c}": TabSpec(
             md_perm.VIEW,
-            {"status": "", "incomplete": ""},
+            {"use": "on", "incomplete": ""},
             lambda db, c=c: _items_tab(db, c),
         )
         for c in md_rules.CATEGORIES

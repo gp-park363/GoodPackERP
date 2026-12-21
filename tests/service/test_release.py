@@ -159,9 +159,10 @@ def test_failed_release_notifies_once(demo: Session) -> None:
     o = _order(demo)
     sales.confirm_order(demo, o)
     o.confirmed_by = rep.id
-    _line(o, BOX).item.status = "draft"  # 검증 미통과 (품목 확인 전)
+    item = _line(o, BOX).item  # 검증 미통과 (빈 필수 칸)
+    item.is_incomplete, item.missing_fields = True, "결속단위"
     r = release.run(demo)
-    assert r.failed == 1 and "확인 전" in r.results[0]["reasons"][0]
+    assert r.failed == 1 and "빈 필수 칸" in r.results[0]["reasons"][0]
     release.run(demo)  # 같은 이유는 다시 알리지 않는다 (6장 Q8)
     notes = demo.scalars(
         select(Notification).where(

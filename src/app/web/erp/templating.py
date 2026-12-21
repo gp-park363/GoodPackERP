@@ -32,8 +32,6 @@ def todo_count(request: Request) -> int:
     if auth and auth.can(md_perm.VIEW):
         with SessionLocal() as db:
             o = md_svc.overview(db)
-        if auth.can(md_perm.ITEM_CONFIRM):
-            count += o.items_to_confirm
         if auth.can(md_perm.LAYOUT_EDIT):
             count += o.layouts_draft
     request.state.todo_count = count

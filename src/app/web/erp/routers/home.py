@@ -125,7 +125,6 @@ def todo(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
             "design_alert": lambda d: sales_svc.design_alert(db, d),
             "purchase": mat_svc.todo(db) if auth.can(mat_perm.VIEW) else None,
             "late_jobs": prod_svc.late_jobs(db) if auth.can(prod_perm.JOB_VIEW) else [],
-            "can_confirm_item": auth.can(md_perm.ITEM_CONFIRM),
             "can_confirm_layout": auth.can(md_perm.LAYOUT_EDIT),
             "rules": rules,
         },

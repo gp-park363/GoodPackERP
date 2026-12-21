@@ -361,8 +361,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
     )
     products = [snack_a, snack_b, sauce, gift_pad, gift, outer_s, outer_l, parts, case]
     for it in products:
-        svc.confirm_item(db, it)
-    log.append("품목 확인: " + ", ".join(f"{it.code} {it.name}" for it in products))
+        svc.confirm_item_on_order(db, it)
+    log.append("품목 확정: " + ", ".join(f"{it.code} {it.name}" for it in products))
 
     # ---- 판 구성 (판배열)
     lay_snack = _layout(db, food, "과자 단상자 A·B 혼합", (788, 1091), [(snack_a, 2), (snack_b, 2)])

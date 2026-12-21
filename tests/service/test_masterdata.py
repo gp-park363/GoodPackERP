@@ -65,8 +65,7 @@ def test_auto_number_continues_after_adopted_code(demo: Session) -> None:
 def test_new_item_is_incomplete_until_required_fields(demo: Session) -> None:
     new = svc.create_item(demo, "F", {"name": "미완 박스", "customer_id": customer_id(demo)})
     assert new.is_incomplete and "결속단위" in (new.missing_fields or "")
-    with pytest.raises(BusinessError, match="미완"):
-        svc.confirm_item(demo, new)
+    assert new.is_active  # 등록하면 바로 사용 (12/21)
 
 
 def test_code_fields_needed_to_register(demo: Session) -> None:

@@ -1,8 +1,8 @@
 {% extends "layout.html" %}
 {% block page_status %}
-  {% if item.status == "confirmed" %}<span class="chip chip-green">● 확인</span>{% else %}<span class="chip chip-blue">● 작성</span>{% endif %}
+  {% if item.status != "quote" or not item.is_active %}{% if item.is_active %}<span class="chip chip-green">● {{ rules.ITEM_USE.on }}</span>{% else %}<span class="chip chip-grey">● {{ rules.ITEM_USE.off }}</span>{% endif %}{% endif %}
+  {% if item.status == "quote" %}<span class="chip chip-orange">견적품</span>{% endif %}
   {% if item.is_incomplete %}<span class="chip chip-orange">미완</span>{% endif %}
-  {% if not item.is_active %}<span class="chip chip-grey">사용 안 함</span>{% endif %}
 {% endblock %}
 {% block page_meta %}{% if item.updated_at %}마지막 변경 {{ item.updated_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
@@ -15,9 +15,6 @@
   {% if can_edit %}<a class="btn btn-secondary" href="/masterdata/items/new?category={{ item.category }}&amp;copy={{ item.code }}">복사</a>{% endif %}
   {% if can_edit and item.serial is not none %}
   <form method="post" action="/masterdata/items/{{ item.id }}/revise" hx-confirm="같은 일련으로 리비전 {{ item.revision + 1 }}을 만들어요. 구성품·공정도 복사해요."><button class="btn btn-secondary" type="submit">리비전 만들기</button></form>
-  {% endif %}
-  {% if can_confirm and item.status == "draft" %}
-  <form method="post" action="/masterdata/items/{{ item.id }}/confirm"><button class="btn btn-primary" type="submit"{% if item.is_incomplete %} disabled title="미완 품목은 확인할 수 없어요"{% endif %}>확인</button></form>
   {% endif %}
 {% endblock %}
 {% block page_desc %}
@@ -43,7 +40,7 @@
 {% endblock %}
 {% block content %}
 {% if item.is_incomplete and item.missing_fields %}
-<div class="notice notice-warn" style="margin:0 0 var(--sp-16)">비어 있는 필수 칸: {{ item.missing_fields }}. 채우면 확인할 수 있어요.</div>
+<div class="notice notice-warn" style="margin:0 0 var(--sp-16)">비어 있는 필수 칸: {{ item.missing_fields }}. 생산 확정 전에 채워 주세요.</div>
 {% endif %}
 <section class="card">
   <div id="tab">
