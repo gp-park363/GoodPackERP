@@ -81,7 +81,7 @@
       {% set ll = (ln.layout.lines | selectattr("item_id", "equalto", ln.item_id) | first) if ln.layout else none %}
       {% set tiers_text = ln.tiers | map(attribute="qty") | map("num") | join(" / ") %}
       <tr>
-        <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}" data-no-panel>{{ ln.item.code }}</a> {{ ln.item.name }}
+        <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}
           {% if ln.item.status == "quote" %}<span class="chip chip-orange">{{ "사양 변경" if ln.item.revision_of_id else "새 제품" }}</span>{% endif %}</td>
         <td style="white-space:nowrap">{% if ln.layout %}<span class="text-code">{{ ln.layout.code }}</span>{% if ln.layout.code_pending %} <span class="chip chip-grey">임시</span>{% endif %}{% else %}<span class="text-sub">독판</span>{% endif %}</td>
         {% if editable %}
