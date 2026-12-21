@@ -28,6 +28,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.activity import track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.sheet_size import (
     LINER_PAIR,
@@ -872,3 +873,9 @@ class AssetNumberLog(IdMixin, AuditMixin, Base):
     reason: Mapped[str | None] = mapped_column(Text)
 
     location: Mapped[Location | None] = relationship(lazy="joined")
+
+
+# 판 구성 상태 변경 기록 (12/21): 관리 › 문서 조회 이력용
+from app.domain.masterdata import rules as _rules  # noqa: E402
+
+track_status("layout", _rules.LAYOUT_STATUS)

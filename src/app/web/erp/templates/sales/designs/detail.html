@@ -52,7 +52,7 @@
 {% from "_activity.html" import activity_card with context %}
 {% if quote_lost %}
 <div class="notice notice-error row gap-8 between" role="alert" style="margin:0 0 var(--sp-16)">
-  <span>견적 {{ quote.code }}이 실주됐어요{% if quote.lost_reason %} ({{ quote.lost_reason }}){% endif %}. 디자인 작업을 중지할지 정해 주세요.</span>
+  <span>견적 {{ quote.code }}이 실주됐어요{% if rules.lost_text(quote.lost_kind, quote.lost_reason) %} ({{ rules.lost_text(quote.lost_kind, quote.lost_reason) }}){% endif %}. 디자인 작업을 중지할지 정해 주세요.</span>
   {% if can_edit %}<form method="post" action="/sales/designs/{{ d.id }}/stop" hx-confirm="이 디자인 작업을 중지할까요?"><button class="btn btn-secondary btn-s" type="submit">중지</button></form>{% endif %}
 </div>
 {% endif %}

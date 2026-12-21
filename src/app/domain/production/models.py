@@ -322,3 +322,5 @@ class ChangeRequest(IdMixin, AuditMixin, Base):
 from app.domain.production import rules as _rules  # noqa: E402
 
 track_status("job", _rules.JOB_STATUS)
+track_status("work_order", _rules.WO_STATUS)  # 12/21: 문서 조회 이력용
+track_status("prep_task", _rules.PREP_STATUS)

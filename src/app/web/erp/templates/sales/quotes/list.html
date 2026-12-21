@@ -30,7 +30,7 @@
           <td>{{ x.valid_until or "" }}</td>
           <td>{% for ln in x.lines %}{{ ln.item.name }}{{ ", " if not loop.last }}{% else %}<span class="text-sub">없음</span>{% endfor %}</td>
           {% if can_price %}<td class="num">{{ amounts[x.id] | num if amounts[x.id] is not none else "" }}</td>{% endif %}
-          <td>{{ quote_status(x.status, rules) }}</td>
+          <td>{{ quote_status(x.status, rules) }}{% if x.status == "lost" and x.lost_kind %} <span class="text-sub">{{ rules.LOST_KIND[x.lost_kind] }}</span>{% endif %}</td>
           <td class="nowrap">{% if x.status in ("draft", "sent") %}{% set n = steps_now[x.id] %}<span class="text-sub">{{ "①②③④⑤"[n - 1] }} {{ step_names[n] }}</span>{% endif %}</td>
         </tr>
       {% endfor %}

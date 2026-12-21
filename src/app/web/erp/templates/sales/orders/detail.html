@@ -161,7 +161,7 @@
         <td class="num">{{ ln.qty | num }}{% if overrun.get(ln.id) %}<br><span class="text-sub">{{ overrun[ln.id] }}</span>{% endif %}
           {% for c in pending_lines.get(ln.id, []) %}<br><span class="chip chip-orange" title="{{ c.summary }}">{{ change_kind[c.kind] }} 승인 대기</span>{% endfor %}</td>
         {% if can_price %}<td class="num">{{ ln.unit_price | round(0) | int | num if ln.demand_kind == "order" else "" }}</td><td class="num">{{ ln.amount | num if ln.demand_kind == "order" else "" }}</td>{% endif %}
-        <td class="nowrap">{{ ln.due_date or "" }}</td>
+        <td class="nowrap">{{ ln.due_date or "" }}{% if ln.first_due_date and ln.first_due_date != (ln.due_date or o.due_date) %}<br><span class="text-sub">처음 확정 {{ ln.first_due_date }}</span>{% endif %}</td>
         <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
         <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") or ln.item.finishes %}{{ no_design(ln) }}{% endif %}</td>
         <td>{{ line_status(ln.status, rules) }}{% if ln.short_closed_at %}<br><span class="chip chip-orange" title="{{ ln.short_close_reason or '' }}">부족 마감 {{ shipped_all.get(ln.id, 0) | int | num }}/{{ ln.qty | int | num }}</span>{% endif %}</td>

@@ -558,11 +558,12 @@ def transition(
     action: str,
     db: DB,
     reason: str | None = Form(None),
+    lost_kind: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
-    svc.transition_quote(db, q, action, reason)
+    svc.transition_quote(db, q, action, reason, lost_kind=lost_kind)
     # 제출하면 ④ 디자인 의뢰로, 다시 작성하면 ② 제품·판 구성으로 (12/15)
     step = {"send": "?step=4", "reopen": "?step=2"}.get(action, "")
     return flash_redirect(f"/sales/quotes/{quote_id}{step}", action)

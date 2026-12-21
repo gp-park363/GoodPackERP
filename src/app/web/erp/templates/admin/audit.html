@@ -1,0 +1,53 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">누가 언제 무엇을 바꾸고 어떤 파일을 받았는지 찾아요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/admin/audit" hx-target="#results"
+    hx-trigger="input changed delay:400ms from:input[type=search], change, submit" hx-push-url="true">
+    <select class="input" name="source" aria-label="기록 종류" style="min-width:0">
+      {% for k, v in sources.items() %}<option value="{{ k }}"{% if f.source == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+    <input class="input" type="date" name="start" value="{{ f.start or '' }}" aria-label="시작일" style="min-width:0">
+    <input class="input" type="date" name="end" value="{{ f.end or '' }}" aria-label="종료일" style="min-width:0">
+    <input class="input" type="search" name="who" value="{{ f.who }}" placeholder="사람·협력사" aria-label="사람" style="min-width:0;max-width:160px">
+    <select class="input" name="entity" aria-label="대상" style="min-width:0">
+      <option value="">대상 전체</option>
+      {% for k, v in entities.items() %}<option value="{{ k }}"{% if f.entity == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+    <select class="input" name="action" aria-label="동작" style="min-width:0;max-width:180px">
+      <option value="">동작 전체</option>
+      {% for k, v in actions %}<option value="{{ k }}"{% if f.action == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+    <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="번호·내용·파일 이름" aria-label="내용" style="min-width:0">
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "masters/_macros.html" import pager %}
+    <div class="between">
+      <p class="text-sub">{{ total | num }}건{% if f.entity_id %} · 문서 하나의 기록만 보고 있어요{% endif %}{% if f.source == "files" and (f.entity or f.action) %} · 파일 내려받기에는 대상·동작 조건이 적용되지 않아요{% endif %}</p>
+      {% if total %}<a class="btn btn-secondary btn-s pc-only" href="{{ export_url }}" hx-boost="false" data-no-panel>엑셀 받기{% if total > export_max %} (최근 {{ export_max | num }}건){% endif %}</a>{% endif %}
+    </div>
+    {% if lines %}
+    <table class="table table-cards mt-16">
+      <thead><tr><th>일시</th><th>사람</th><th>{{ "파일" if f.source == "files" else "대상" }}</th><th>{{ "받은 화면" if f.source == "files" else "동작" }}</th><th>{{ "크기" if f.source == "files" else "내용" }}</th><th>IP</th></tr></thead>
+      <tbody>
+      {% for x in lines %}
+        <tr>
+          <td class="card-head nowrap">{{ x.at | dt("%Y-%m-%d %H:%M:%S") }}</td>
+          <td>{{ x.who }}</td>
+          <td>{% if x.doc_url and can_docs %}<a href="{{ x.doc_url }}" data-ui-panel>{{ x.what }}</a>{% else %}{{ x.what }}{% endif %}</td>
+          <td>{{ x.action }}</td>
+          <td>{{ x.summary }}{% if x.changes %}<details><summary class="text-sub">바뀐 값 {{ x.changes | length }}</summary><ul class="text-sub">{% for c in x.changes %}<li>{{ c }}</li>{% endfor %}</ul></details>{% endif %}</td>
+          <td class="text-sub nowrap">{{ x.ip }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ pager(page, pages, "/admin/audit") }}
+    {% else %}
+    <div class="empty-state"><p class="empty-title">조건에 맞는 기록이 없어요</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

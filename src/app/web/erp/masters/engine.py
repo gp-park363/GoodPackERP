@@ -14,6 +14,7 @@ from typing import Any, Literal
 from sqlalchemy import ColumnElement, String, cast, func, inspect, or_, select
 from sqlalchemy.orm import Session
 
+from app.core import audit
 from app.core.errors import BusinessError
 
 Kind = Literal[
@@ -455,20 +456,71 @@ def default_create(db: Session, model: type, values: dict[str, Any]) -> Any:
     return obj
 
 
+# 등록·수정 서비스가 스스로 감사 기록을 남기는 표 (여기서 또 남기지 않는다)
+SELF_AUDITED = {
+    "item", "product_component", "routing_line", "asset", "equipment", "location", "code_value",
+}  # fmt: skip
+
+
+def audit_label(spec: MasterSpec, obj: Any) -> str:
+    """감사 기록에 남길 이름: 코드·이름, 없으면(단가표) 정렬 칸 값."""
+    keys = [k for k in ("code", "name") if hasattr(obj, k)] or list(spec.order_by)
+    out: list[str] = []
+    for k in keys:
+        v = getattr(obj, k, None)
+        if k.endswith("_id"):  # 참조는 번호 대신 코드·이름
+            ref = getattr(obj, k.removesuffix("_id"), None)
+            v = getattr(ref, "name", None) or getattr(ref, "code", None) or v
+        if v not in (None, ""):
+            out.append(str(v))
+    return " ".join([spec.title, *out])
+
+
+def record_change(
+    db: Session, spec: MasterSpec, obj: Any, action: str, before: dict[str, Any] | None = None
+) -> None:
+    """고객·협력사·공정·단가표 등록·수정 기록 (12/21, 관리 › 기록 조회).
+    바뀐 게 없으면 안 남긴다."""
+    after = audit.snapshot(obj)
+    skip = {"updated_at", "updated_by", "version"}
+    if before is not None and all(before.get(k) == v for k, v in after.items() if k not in skip):
+        return
+    audit.record(
+        db,
+        action,
+        spec.model.__tablename__,
+        getattr(obj, "id", None),
+        before=before,
+        after=after,
+        summary=audit_label(spec, obj),
+    )
+
+
 def create_obj(
     db: Session, spec: MasterSpec, values: dict[str, Any], options: dict[str, bool] | None = None
 ) -> Any:
     values = values | spec.fixed
     if spec.create is not None:
-        return spec.create(db, values, options or {})
-    return default_create(db, spec.model, values)
+        obj = spec.create(db, values, options or {})
+    else:
+        obj = default_create(db, spec.model, values)
+    if spec.model.__tablename__ not in SELF_AUDITED:
+        db.flush()
+        record_change(db, spec, obj, "create")
+    return obj
 
 
 def update_obj(db: Session, spec: MasterSpec, obj: Any, values: dict[str, Any]) -> Any:
     values = values | spec.fixed
+    before = audit.snapshot(obj)
     if spec.update is not None:
-        return spec.update(db, obj, values)
-    return default_update(db, obj, values)
+        obj = spec.update(db, obj, values)
+    else:
+        obj = default_update(db, obj, values)
+    if spec.model.__tablename__ not in SELF_AUDITED:
+        db.flush()
+        record_change(db, spec, obj, "update", before)
+    return obj
 
 
 def default_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:

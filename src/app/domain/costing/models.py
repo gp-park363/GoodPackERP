@@ -13,6 +13,7 @@ from decimal import Decimal
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.activity import track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Partner
 
@@ -24,6 +25,7 @@ SETTLEMENT_KIND_LABEL = {
     "outsource": "외주",
 }
 SETTLEMENT_STATUSES = ("draft", "confirmed")
+SETTLEMENT_STATUS_LABEL = {"draft": "작성", "confirmed": "확정"}
 
 
 class Settlement(IdMixin, AuditMixin, VersionMixin, Base):
@@ -111,3 +113,6 @@ class CostSnapshot(IdMixin, Base):
     total: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     fixed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+track_status("settlement", SETTLEMENT_STATUS_LABEL)  # 12/21: 문서 조회 이력용

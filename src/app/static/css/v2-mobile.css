@@ -4,6 +4,8 @@
 
 /* 숨김 기본값: 좁은 화면에서만 보이는 것 */
 .v2-bottomnav, .v2-nav-scrim, .topbar-search, .menu-item.only-phone, .phone-note, .pg-stage { display: none; }
+.theme-v2 .pg-band.has-names .pg-stage { display: block; margin-top: 4px; font-size: 12px; }
+.theme-v2 .pg-band.has-names .pg-dot { vertical-align: top; }
 
 @media (max-width: 960px) {
   .v2-shell, .v2-shell.is-rail { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }

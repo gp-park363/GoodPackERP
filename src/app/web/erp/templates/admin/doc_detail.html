@@ -1,0 +1,98 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% from "progress/_band.html" import band %}
+{% block page_status %}{{ status_chip(doc.status, doc.tone) }}{% endblock %}
+{% block page_meta %}
+{% if doc.party %}<span>{{ doc.party }}</span>{% endif %}{% if doc.note %}<span>{{ doc.note }}</span>{% endif %}
+<span>{% if since.exact %}{{ since.at | dt }}부터 「{{ doc.status }}」 · {{ since.who }}{% else %}마지막 변경 {{ since.at | dt }} · {{ since.who }}{% endif %}</span>
+{% endblock %}
+{% block page_actions %}{% if can_open %}<a class="btn btn-secondary" href="{{ doc.url }}" data-no-panel>원래 화면 열기</a>{% endif %}{% endblock %}
+{% block content %}
+{% macro doc_link(d) %}<a class="text-code" href="{{ d.admin_url }}" data-ui-panel>{{ d.code }}</a>{% if d.note %} <span class="text-sub">{{ d.note }}</span>{% endif %}{% endmacro %}
+<section class="card">
+  <h2 class="card-title">멈춘 이유와 다음 할 일</h2>
+  {% if needs %}
+  <table class="table table-cards mt-16">
+    <thead><tr><th>지금 상황</th><th>할 일</th><th>맡은 곳</th><th>담당자</th></tr></thead>
+    <tbody>
+    {% for n in needs %}
+      <tr>
+        <td class="card-head">{% if n.bad %}{{ status_chip("막힘·지남", "red") }} {% endif %}{{ n.why }}</td>
+        <td>{% if n.url %}<a href="{{ n.url }}" data-ui-panel>{{ n.todo or "열기" }}</a>{% else %}{{ n.todo }}{% endif %}</td>
+        <td>{{ n.dept }}</td>
+        <td{% if n.people | length > 5 %} title="{{ n.people | join(', ') }}"{% endif %}>{{ n.people[:5] | join(", ") }}{% if n.people | length > 5 %} 외 {{ n.people | length - 5 }}명{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-sub">이 문서에서 기다리는 일은 없어요.{% if rows and doc.entity not in ("sales_order", "quote", "design_request") %} 전체 진행은 아래에서 봐요.{% endif %}</p>
+  {% endif %}
+  {% if waiting %}
+  <h3 class="mt-16">생산 확정까지 남은 조건</h3>
+  <ul>{% for w in waiting %}<li>{{ w }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% if rows %}
+<section class="card">
+  <h2 class="card-title">전체 진행{% if row_total > rows | length %} <span class="text-sub">{{ row_total }}건 중 최근 {{ rows | length }}건</span>{% endif %}</h2>
+  {% for row in rows %}
+  <div class="mt-16">
+    <p><a href="{{ row.url }}" data-ui-panel>{{ kind_label[row.kind] }} <span class="text-code">{{ row.code }}</span></a> {{ row.customer.name }}{% if row.due %} <span class="text-sub">납기 {{ row.due }}</span>{% endif %}</p>
+    {{ band(row, state_label, compact=true, names=true) }}
+    {% if doc.entity not in ("sales_order", "quote", "design_request") %}{% for c in row.now %}<p class="text-sub">{{ c.label }}: {{ c.text }} ({{ c.dept }})</p>{% endfor %}{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+<section class="card">
+  <h2 class="card-title">이어진 문서 <span class="chip chip-grey">{{ docs | length }}</span></h2>
+  {% if docs %}
+  <table class="table table-compact mt-16">
+    <thead><tr><th>종류</th><th>번호</th><th>상태</th><th>상대처</th></tr></thead>
+    <tbody>
+    {% for d in docs %}<tr><td>{{ d.kind.label }}</td><td>{{ doc_link(d) }}</td><td>{{ status_chip(d.status, d.tone) }}</td><td>{{ d.party }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="text-sub">이어진 문서가 없어요.</p>{% endif %}
+</section>
+{% if note_to %}
+<section class="card">
+  <h2 class="card-title">답변 남기기</h2>
+  <p class="text-sub">{{ note_to.kind.label }} {{ note_to.code }}의 진행 기록에 남아 담당 부서도 봐요.</p>
+  <form class="form mt-16 on-phone" method="post" action="/admin/docs/{{ doc.key }}/log">
+    <textarea class="input" name="content" rows="2" placeholder="예: 공급사 회신 지연. 오늘 중 전화로 확인하기로 함" aria-label="기록 내용" required></textarea>
+    <div class="row gap-8 mt-8 wrap" style="align-items:center">
+      <select class="input" name="to" aria-label="알릴 곳" style="min-width:0;max-width:220px">
+        <option value="">알리지 않음</option>
+        <optgroup label="부서">{% for k, d in depts.items() %}<option value="dept:{{ k }}">{{ d.label }}</option>{% endfor %}</optgroup>
+        <optgroup label="사람">{% for u in users %}<option value="user:{{ u.id }}">{{ u.name }}</option>{% endfor %}</optgroup>
+      </select>
+      <button class="btn btn-primary" type="submit">남기기</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">이력 <span class="chip chip-grey">{{ history | length }}</span></h2>
+    {% if can_audit %}<a class="text-link" href="/admin/audit?entity={{ doc.entity }}&id={{ doc.obj.id }}" data-no-panel>기록 조회에서 보기</a>{% endif %}
+  </div>
+  {% if history %}
+  <table class="table table-cards mt-16">
+    <thead><tr><th>일시</th><th>사람</th><th>내용</th></tr></thead>
+    <tbody>
+    {% for e in history %}
+      <tr>
+        <td class="card-head nowrap">{{ e.at | dt }}</td>
+        <td class="nowrap">{{ e.who }}</td>
+        <td>{% if e.part %}<span class="text-sub">{{ e.part }}</span> {% endif %}
+          {% if e.log %}{{ e.log.content }}{% if e.log.file %} <span class="text-sub">(파일 {{ e.log.file.original_name }})</span>{% endif %}
+          {% else %}<b>{{ av.action_label(e.audit.entity, e.audit.action) }}</b> <span class="text-sub">{{ e.audit.summary or "" }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="text-sub">남은 기록이 없어요.</p>{% endif %}
+</section>
+{% endblock %}

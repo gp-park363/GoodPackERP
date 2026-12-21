@@ -100,7 +100,7 @@ def test_lost_quote_deactivates_quote_items(client: TestClient, db: Session) -> 
     assert seed_sales_demo(db)
     q = _new_quote(db)
     it = _quote_item(client, db, q)
-    sales.transition_quote(db, q, "lost", "가격")
+    sales.transition_quote(db, q, "lost", lost_kind="price")
     assert it.is_active is False and db.get(Item, it.id) is not None  # 지우지 않는다
     sales.transition_quote(db, q, "reopen")
     assert it.is_active is True

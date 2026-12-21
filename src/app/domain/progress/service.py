@@ -512,14 +512,16 @@ def _quote_row(db: Session, q: Quote) -> Row:
     c.state = "doing" if q.status in ("draft", "sent") else "done"
     c.text = sales_rules.QUOTE_STATUS[q.status]
     if q.status == "lost":
-        c.state, c.text = "na", "실주" + (f": {q.lost_reason}" if q.lost_reason else "")
+        c.state, c.text = "na", "실주"
+        if why := sales_rules.lost_text(q.lost_kind, q.lost_reason):
+            c.text += f" ({why})"
     requests = list(db.scalars(select(DesignRequest).where(DesignRequest.quote_id == q.id)))
     designs = sales_svc.designs_of_quote(db, q)
     _design_cell(cells["design"], requests, designs)
     if requests and cells["design"].url is None:
         cells["design"].url = f"/sales/requests/{requests[0].id}"
     # 판 구성: 의뢰에 붙은 것 + 견적 줄에 지정한 것 (확정된 기존 판 구성을 쓰는 견적)
-    layouts = {lay.id: lay for lay in _layouts_of(db, [r.id for r in requests])}
+    layouts = {lay.id: lay for lay in layouts_of(db, [r.id for r in requests])}
     for ln in q.lines:
         if ln.layout_id and ln.layout_id not in layouts and (lay := db.get(Layout, ln.layout_id)):
             layouts[lay.id] = lay
@@ -551,7 +553,7 @@ def _request_row(db: Session, r: DesignRequest) -> Row:
     _design_cell(cells["design"], [r], designs, need=len(r.items))
     if cells["design"].url is None:
         cells["design"].url = f"/sales/requests/{r.id}"
-    layouts = _layouts_of(db, [r.id])
+    layouts = layouts_of(db, [r.id])
     if layouts:
         _layout_cell(cells["die"], layouts)
     cells["order"].text = "수주 전"
@@ -568,7 +570,7 @@ def _request_row(db: Session, r: DesignRequest) -> Row:
     )
 
 
-def _layouts_of(db: Session, request_ids: list[int]) -> list[Layout]:
+def layouts_of(db: Session, request_ids: list[int]) -> list[Layout]:
     if not request_ids:
         return []
     return list(db.scalars(select(Layout).where(Layout.request_id.in_(request_ids))).unique())

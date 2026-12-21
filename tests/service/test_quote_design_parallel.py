@@ -98,7 +98,7 @@ def test_lost_quote_asks_designer_to_stop(
 ) -> None:
     designer = make_user(roles=("design",))
     q, d = _quote_with_design(db, designer)
-    svc.transition_quote(db, q, "lost", "단가")
+    svc.transition_quote(db, q, "lost", "단가", lost_kind="price")
     assert any("실주" in lg.content for lg in d.logs)
     n = db.scalar(select(Notification).where(Notification.kind == "design.quote_lost"))
     assert n is not None and n.recipient_user_id == designer.id

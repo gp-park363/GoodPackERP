@@ -1,0 +1,41 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">문의받은 문서를 찾아 상태, 멈춘 이유, 담당을 봐요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" method="get" action="/admin/docs">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="문서 번호, 고객 발주 번호, 고객·협력사·제품 이름" aria-label="검색" style="flex:1;max-width:480px" autofocus
+      hx-get="/admin/docs" hx-target="#results" hx-include="#search" hx-trigger="input changed delay:400ms" hx-push-url="false">
+    <select class="input" name="kind" aria-label="문서 종류" style="min-width:0"
+      hx-get="/admin/docs" hx-target="#results" hx-include="#search" hx-trigger="change" hx-push-url="false">
+      <option value="">문서 전체</option>
+      {% for k, v in kinds.items() %}<option value="{{ k }}"{% if kind == k %} selected{% endif %}>{{ v.label }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-secondary" type="submit">찾기</button>
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "components/status_chip.html" import status_chip %}
+    {% if found.docs %}
+    <p class="text-sub">{{ found.docs | length }}건{% if found.more %} · 종류마다 최근 30건까지만 보여요. 더 자세히 넣어 주세요{% endif %}</p>
+    <table class="table table-cards mt-16">
+      <thead><tr><th>종류</th><th>번호</th><th>상태</th><th>상대처</th><th>마지막 변경</th></tr></thead>
+      <tbody>
+      {% for d in found.docs %}
+        <tr>
+          <td>{{ d.kind.label }}</td>
+          <td class="card-head"><a class="text-code" href="{{ d.admin_url }}">{{ d.code }}</a>{% if d.note %} <span class="text-sub">{{ d.note }}</span>{% endif %}</td>
+          <td>{{ status_chip(d.status, d.tone) }}</td>
+          <td>{{ d.party }}</td>
+          <td class="nowrap">{{ d.obj.updated_at | dt }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">{{ "찾는 문서가 없어요" if q else "번호나 이름으로 찾아 주세요" }}</p>
+      {% if q %}<p class="text-sub">작업지시와 준비 작업은 번호와 외주처 이름으로만 찾아요.</p>{% else %}<p class="text-sub">번호 전체를 넣고 찾기를 누르면 그 문서를 바로 열어요.</p>{% endif %}</div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

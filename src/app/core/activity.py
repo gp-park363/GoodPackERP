@@ -4,6 +4,8 @@
   activity_log는 사람이 읽는 진행 기록(메모·상태 변경·컨펌, 파일 첨부)이다.
 - 문서 모델에 ActivityMixin을 붙이면 `.logs`(최근 것부터)가 생긴다.
 - track_status(테이블, 상태 이름표)로 등록한 문서는 status가 바뀔 때 저절로 한 줄 남는다.
+  ActivityMixin이 없는 것(수주 라인·작업지시·준비 작업·판 구성·정산서, 12/21)은 부서 화면에
+  보이지 않고 관리 › 문서 조회의 이력에만 나온다.
 """
 
 from __future__ import annotations
@@ -74,6 +76,7 @@ class ActivityMixin:
 
 
 STATUS_LABELS: dict[str, dict[str, str]] = {}
+STATUS_PREFIX = "상태: "
 
 
 def track_status(table: str, labels: dict[str, str]) -> None:
@@ -117,7 +120,7 @@ def _status_logs(session: Session, _ctx: Any, _instances: Any) -> None:
     user_id = current_actor().user_id
     for obj in list(session.dirty):
         labels = STATUS_LABELS.get(getattr(obj, "__tablename__", ""))
-        if labels is None or not isinstance(obj, ActivityMixin):
+        if labels is None:
             continue
         hist = inspect(obj).attrs.status.history
         if not hist.added or not hist.deleted or hist.added[0] == hist.deleted[0]:
@@ -128,7 +131,7 @@ def _status_logs(session: Session, _ctx: Any, _instances: Any) -> None:
                 entity=obj.__tablename__,  # type: ignore[attr-defined]
                 entity_id=obj.id,  # type: ignore[attr-defined]
                 kind="status",
-                content=f"상태: {labels.get(old, old)} → {labels.get(new, new)}",
+                content=f"{STATUS_PREFIX}{labels.get(old, old)} → {labels.get(new, new)}",
                 created_by=user_id,
                 updated_by=user_id,
             )

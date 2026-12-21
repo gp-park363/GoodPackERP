@@ -933,7 +933,10 @@ def _set_quote_items_active(db: Session, q: Quote, active: bool) -> None:
             audit.record(db, "activate" if active else "deactivate", "item", it.id, summary=it.code)
 
 
-def transition_quote(db: Session, q: Quote, action: str, reason: str | None = None) -> None:
+def transition_quote(
+    db: Session, q: Quote, action: str, reason: str | None = None, *, lost_kind: str | None = None
+) -> None:
+    reason = (reason or "").strip() or None
     match action:
         case "send":
             _quote_editable(q)
@@ -945,7 +948,12 @@ def transition_quote(db: Session, q: Quote, action: str, reason: str | None = No
         case "lost":
             if q.status not in ("draft", "sent"):
                 raise BusinessError("작성·제출 상태 견적만 실주로 바꿀 수 있어요.")
-            q.status, q.lost_reason = "lost", reason
+            if lost_kind not in rules.LOST_KIND:
+                raise BusinessError("실주 사유 구분을 골라 주세요.", "가격·납기·사양·기타 중 하나")
+            if lost_kind == "etc" and not reason:
+                raise BusinessError("기타를 고르면 실주 사유를 적어 주세요.")
+            q.status, q.lost_kind, q.lost_reason = "lost", lost_kind, reason
+            reason = rules.lost_text(lost_kind, reason)
             _set_quote_items_active(db, q, False)  # 견적품은 사용 안 함 (3.9 R6, 지우지 않음)
             _tell_lost_designs(db, q, reason)
         case "reopen":
@@ -1925,6 +1933,8 @@ def update_order_line(
     if line.qty <= 0:
         raise BusinessError("수량은 0보다 커야 해요.")
     line.amount = (line.unit_price * line.qty).quantize(Decimal(1))
+    if "due_date" in changed and o.status == "confirmed" and bought_product(line):
+        _keep_first_due(o, line)  # 납기 없이 1차 확정한 구매품: 처음 넣은 납기
     if changed & {"layout_id", "design_id", "due_date"} and o.status == "confirmed":
         db.flush()
         db.refresh(line)  # 바뀐 layout·design 관계를 다시 읽는다
@@ -2482,11 +2492,14 @@ def confirm_order(
         ln.item.last_order_date = o.order_date
     auto: list[SalesOrderLine] = []
     for ln in lines:
-        if ln.parent_line_id is not None or bought_product(ln):
+        if bought_product(ln):  # 구매품은 납기 확정 단계가 없다: 1차 확정 때 납기가 첫 약속
+            _keep_first_due(o, ln)
+            continue
+        if ln.parent_line_id is not None:
             continue
         unit = _unit_lines(o, ln)
         if (ln.due_date or o.due_date) and not any(line_waiting(x) for x in unit):
-            _set_due(unit)
+            _set_due(o, unit)
             auto.append(ln)
     audit.record(
         db,
@@ -2501,9 +2514,16 @@ def confirm_order(
     return auto
 
 
-def _set_due(lines: list[SalesOrderLine]) -> None:
+def _keep_first_due(o: SalesOrder, ln: SalesOrderLine) -> None:
+    """처음 확정한 납기를 남긴다 (12/21). 이미 있으면 그대로."""
+    if ln.first_due_date is None:
+        ln.first_due_date = ln.due_date or _top(o, ln).due_date or o.due_date
+
+
+def _set_due(o: SalesOrder, lines: list[SalesOrderLine]) -> None:
     now, me = clock.now(), current_actor().user_id
     for x in lines:
+        _keep_first_due(o, x)
         x.due_confirmed_at, x.due_confirmed_by = now, me
         x.release_block = None
 
@@ -2528,7 +2548,7 @@ def confirm_due(db: Session, o: SalesOrder, ln: SalesOrderLine) -> None:
             f"{' · '.join(labels[w] for w in waiting)} 확정 전이라 납기를 확정할 수 없어요.",
             "디자인 컨펌과 목형실 판 구성 확정이 끝나면 다시 해 주세요.",
         )
-    _set_due(unit)
+    _set_due(o, unit)
     audit.record(
         db,
         "due_confirm",

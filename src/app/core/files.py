@@ -100,7 +100,7 @@ class FileDownloadLog(IdMixin, Base):
 
     file_id: Mapped[int] = mapped_column(ForeignKey("file_object.id"), index=True)
     downloaded_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+        DateTime(timezone=True), server_default=func.now(), index=True
     )
     user_id: Mapped[int | None] = mapped_column(BigInteger)
     partner_id: Mapped[int | None] = mapped_column(BigInteger, index=True)

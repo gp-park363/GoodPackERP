@@ -4,6 +4,14 @@
 """
 
 QUOTE_STATUS = {"draft": "작성", "sent": "제출", "won": "수주", "lost": "실주"}
+# 실주 사유 구분 (12/21): 나중에 수주율을 사유별로 보려고 고르게 한다
+LOST_KIND = {"price": "가격", "due": "납기", "spec": "사양", "etc": "기타"}
+
+
+def lost_text(kind: str | None, reason: str | None) -> str:
+    """실주 사유 한 줄: '가격: 타사가 10% 낮음'. 12/21 전 실주는 구분이 없다."""
+    return ": ".join(x for x in (LOST_KIND.get(kind or ""), reason) if x)
+
 
 DESIGN_STATUS = {
     "received": "접수",

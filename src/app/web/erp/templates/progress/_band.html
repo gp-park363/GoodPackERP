@@ -1,6 +1,6 @@
 {# 진행 띠 (12/18): 견적·디자인·목형·수주·자재·생산·출하 7칸. 칸 모양 = 해당 없음/아직/진행 중/완료/막힘, 지연은 테두리 #}
-{% macro band(row, state_label, compact=false) %}
-<ol class="pg-band{{ ' is-compact' if compact }}" aria-label="진행 단계">
+{% macro band(row, state_label, compact=false, names=false) %}
+<ol class="pg-band{{ ' is-compact' if compact }}{{ ' has-names' if names }}" aria-label="진행 단계">
 {% for c in row.cells %}
   <li class="pg-cell is-{{ c.state }}{{ ' is-' ~ c.late if c.late }}"
       title="{{ c.label }} · {{ c.dept }} · {{ state_label[c.state] }}{{ ' · ' ~ c.text if c.text }}{{ ' → ' ~ c.todo if c.todo }}{% if c.deadline %} · 기한 {{ c.deadline }}{% endif %}">

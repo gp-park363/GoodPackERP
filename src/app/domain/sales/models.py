@@ -50,7 +50,12 @@ from app.domain.masterdata.sheet_size import (
 
 class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     __tablename__ = "quote"
-    __table_args__ = (CheckConstraint("status IN ('draft','sent','won','lost')", name="status"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','sent','won','lost')", name="status"),
+        CheckConstraint(
+            "lost_kind IS NULL OR lost_kind IN ('price','due','spec','etc')", name="lost_kind"
+        ),
+    )
 
     code: Mapped[str] = mapped_column(Text, unique=True)  # QT-날짜-일련 (미결 28)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
@@ -58,6 +63,8 @@ class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     valid_until: Mapped[date | None] = mapped_column(Date)
     status: Mapped[str] = mapped_column(Text, default="draft")
     margin_rate: Mapped[Decimal] = mapped_column(RATE)  # 목표 마진율
+    # 실주 사유 구분 (12/21, rules.LOST_KIND)과 자세한 내용. 상태가 실주일 때만 뜻이 있다
+    lost_kind: Mapped[str | None] = mapped_column(Text)
     lost_reason: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
     default_tiers: Mapped[str | None] = mapped_column(Text)  # 수량 구간 기본값 (12/15)
@@ -418,6 +425,8 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     note: Mapped[str | None] = mapped_column(Text)
     due_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     due_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    # 처음 확정한 납기 (12/21). 그 뒤 납기를 바꾸거나 다시 확정해도 그대로 (납기 준수율 기준)
+    first_due_date: Mapped[date | None] = mapped_column(Date)
     # "납기 최종 확정 필요" 알림을 보낸 때 (디자인·목형이 모두 확정된 뒤 한 번)
     due_ready_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
@@ -558,3 +567,4 @@ from app.domain.sales import rules as _rules  # noqa: E402
 track_status("quote", _rules.QUOTE_STATUS)
 track_status("design_request", _rules.REQUEST_STATUS)
 track_status("sales_order", _rules.ORDER_STATUS)
+track_status("sales_order_line", _rules.LINE_STATUS)  # 12/21: 문서 조회 이력용

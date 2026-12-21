@@ -47,5 +47,9 @@ ADMIN_PORTAL_USERS = define(
     "admin.portal_users", "포털 계정 관리 (협력사 계정 생성·변경)", "시스템"
 )
 ADMIN_SETTINGS = define("admin.settings", "운영 설정·번호 형식 관리", "시스템")
+# 12/21 문서·기록 조회. 전 부서 문서가 보이므로 "*.view"(모든 조회) 패턴에 걸리지 않게
+# 코드 끝에 .view를 붙이지 않는다
+ADMIN_DOCS = define("admin.docs", "문서 조회: 모든 문서의 상태·멈춘 이유·담당·이력", "시스템")
+ADMIN_AUDIT = define("admin.audit", "기록 조회: 누가 무엇을 바꿨나, 파일 내려받기", "시스템")
 DATA_PRICE = define("data.price", "단가 보기", "데이터 열")  # 미팅 자료 F: 단가·원가 보기 제한
 DATA_COST = define("data.cost", "원가 보기", "데이터 열")
