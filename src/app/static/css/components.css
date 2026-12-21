@@ -123,6 +123,12 @@ textarea.input-note { display: block; width: 100%; min-height: 32px; padding: 6p
 .grid-edit .check, .grid-edit .btn { white-space: nowrap; }
 .grid-edit td > .input:not(.input-s) { width: 100%; min-width: 0; }
 .grid-edit td:has(> .btn:only-child), .grid-edit td:has(> .check) { width: 1%; }
+.part-more { display: flex; flex-wrap: wrap; gap: var(--sp-8) var(--sp-12); }
+.part-field { display: flex; flex-direction: column; gap: 2px; width: 120px; font-size: var(--fs-13); }
+.part-field.is-wide { flex: 1 1 200px; }
+.part-field.is-time { width: 136px; }
+.part-field .input { width: 100%; min-width: 0; padding: 0 var(--sp-8); }
+.part-view { display: none; }
 .check { display: inline-flex; align-items: center; gap: var(--sp-4); height: var(--control-h); }
 .between { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-16); flex-wrap: wrap; }
 .toolbar { display: flex; gap: var(--sp-8); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-16); }

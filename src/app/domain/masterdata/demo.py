@@ -20,6 +20,8 @@ from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
     Asset,
     Customer,
+    CustomerAddress,
+    CustomerContact,
     Item,
     Location,
     MaterialPrice,
@@ -68,8 +70,24 @@ def seed_demo(db: Session) -> list[str]:
 
     # ---- 거래처 (고객 00105는 코드 예시 그대로, 일련을 올려 둔다)
     numbering.ensure_at_least(db, "customer", 105)
-    cust = Customer(code="00105", name="데모 화장품", contact_name="김담당")
+    cust = Customer(code="00105", name="데모 화장품", closing_day="end")
     db.add(cust)
+    db.flush()
+    db.add(CustomerContact(customer_id=cust.id, name="김담당", duty="발주"))
+    db.add(
+        CustomerAddress(
+            customer_id=cust.id,
+            kind="물류센터",
+            address="경기 화성시 데모로 1",
+            contact_name="이입고",
+            forklift="yes",
+            max_truck_ton=5,
+            lunch_start="12:00",
+            lunch_end="13:00",
+            receive_start="09:00",
+            receive_end="17:00",
+        )
+    )
     partners: dict[str, Partner] = {}  # 데모 코드 → 협력사
     numbering.ensure_at_least(db, "partner", 5)
     for code, name, kind in [

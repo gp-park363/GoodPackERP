@@ -18,6 +18,7 @@ from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from app.core import files, setting
 from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Asset
 from app.domain.material.models import StockLot
 from app.domain.mes import assets as consign
@@ -125,7 +126,7 @@ def os_detail(
     drafts = shipping.direct_drafts(
         db, partner.partner_id, [p.order_line_id for p in held if p.order_line_id]
     )
-    cust = job.order.customer
+    deliver_address, deliver_contact = md.delivery_to(db, job.order.customer)
     return render(
         templates,
         request,
@@ -160,8 +161,8 @@ def os_detail(
             "drafts": drafts,
             # 직납 건은 납품지 주소와 담당자 연락처만 (미결 12)
             "deliver_to": {
-                "address": cust.address,
-                "contact": " ".join(x for x in (cust.contact_name, cust.phone) if x),
+                "address": deliver_address,
+                "contact": deliver_contact,
             },
             "can_reply": auth.can(perm.PORTAL_OS_REPLY),
             "can_result": auth.can(perm.PORTAL_OS_RESULT),

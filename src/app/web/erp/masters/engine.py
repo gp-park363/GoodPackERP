@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core import audit
 from app.core.errors import BusinessError
+from app.domain.masterdata import rules
 
 Kind = Literal[
     "text",
@@ -25,6 +26,7 @@ Kind = Literal[
     "percent",
     "bool",
     "date",
+    "time",  # "HH:MM" 글자로 저장
     "choice",
     "code",
     "ref",
@@ -93,6 +95,7 @@ class MasterSpec:
     update: Callable[[Session, Any, dict[str, Any]], Any] | None = None
     screens: bool = True  # False면 엑셀 일괄 등록만 (전용 화면이 있는 품목·구성품·라우팅)
     has_active: bool = True
+    label_fields: tuple[str, ...] = ()  # 기록 조회에 남길 이름 칸 (비우면 코드·이름)
     description: str | None = None
     group: str = "기준정보"
     import_options: dict[str, str] = field(default_factory=dict)  # 체크박스 옵션 이름 → 설명
@@ -214,6 +217,11 @@ def parse_value(db: Session, f: Field, raw: Any, row: Mapping[str, Any]) -> Any:
                 return date.fromisoformat(s.replace(".", "-").replace("/", "-"))
             except ValueError:
                 raise ValueError(f"{f.label}은(는) 2026-12-04 형식으로 넣어 주세요") from None
+        case "time":
+            try:
+                return rules.hhmm(raw)
+            except ValueError:
+                raise ValueError(f"{f.label}은(는) 09:00처럼 넣어 주세요") from None
         case "choice":
             assert f.choices is not None
             if s in f.choices:
@@ -464,7 +472,8 @@ SELF_AUDITED = {
 
 def audit_label(spec: MasterSpec, obj: Any) -> str:
     """감사 기록에 남길 이름: 코드·이름, 없으면(단가표) 정렬 칸 값."""
-    keys = [k for k in ("code", "name") if hasattr(obj, k)] or list(spec.order_by)
+    keys = list(spec.label_fields) or [k for k in ("code", "name") if hasattr(obj, k)]
+    keys = keys or list(spec.order_by)
     out: list[str] = []
     for k in keys:
         v = getattr(obj, k, None)

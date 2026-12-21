@@ -1,0 +1,18 @@
+{# 고객 하위 정보의 입력 칸 (_customer_part.html). part = specs.customer_part() #}
+{% macro cell(f, v, part, uid, form=none) %}
+{%- set attrs %}id="cp-{{ part.key }}-{{ uid }}-{{ f.name }}" name="{{ f.name }}" aria-label="{{ f.label }}"{% if form %} form="{{ form }}"{% endif %}{% endset -%}
+{%- if f.kind in ("choice", "ref") -%}
+<select class="input" {{ attrs }}><option value="">{{ "고르기" if f.required else "-" }}</option>
+  {%- for code, label in part.options.get(f.name, []) %}<option value="{{ code }}"{% if v == code or v == label %} selected{% endif %}>{{ label }}{% if f.kind == "ref" %} ({{ code }}){% endif %}</option>{% endfor %}</select>
+{%- else -%}
+<input class="input" {{ attrs }} value="{{ v or '' }}"{% if f.kind == "time" %} type="time"{% elif f.kind == "decimal" %} inputmode="decimal"{% endif %}{% if f.help %} placeholder="{{ f.help }}"{% endif %}>
+{%- endif -%}
+{% endmacro %}
+{% macro more_fields(part, values, uid, editable, form=none) %}
+<div class="part-more">
+  {% for f in part.more %}{% set v = values.get(f.name) %}
+  {% if editable %}<label class="part-field{{ ' is-wide' if f.name == 'note' }}{{ ' is-time' if f.kind == 'time' }}"><span class="text-sub">{{ f.label }}</span>{{ cell(f, v, part, uid, form) }}</label>
+  {% elif v %}<span><span class="text-sub">{{ f.label }}</span> {{ v }}</span>{% endif %}
+  {% endfor %}
+</div>
+{% endmacro %}

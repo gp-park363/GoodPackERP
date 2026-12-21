@@ -67,6 +67,9 @@ def ready(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> R
         {
             "page_title": "출하 대기",
             "groups": list(by_order.values()),
+            "addresses": {
+                cid: md.customer_addresses(db, cid) for cid in {r.order.customer_id for r in rows}
+            },
             "today": clock.today(),
             "can_edit": auth.can(perm.EDIT),
         },
@@ -86,11 +89,19 @@ def create(
         for k, v in data.items()
         if k.startswith("qty-") and k.removeprefix("qty-").isdigit()
     }
+    # 고객 납품 주소에서 고른 곳 (12/21). 안 고르면 첫 주소
+    ship_to = None
+    if data.get("address_id"):
+        addrs = md.customer_addresses(db, order.customer_id)
+        ship_to = next((a.address for a in addrs if str(a.id) == data["address_id"]), None)
+        if ship_to is None:
+            raise NotFoundError("납품 주소를 찾을 수 없어요.")
     sh = shipping.create_shipment(
         db,
         order,
         qtys,
         ship_date=_date(data.get("ship_date")),
+        ship_to=ship_to,
         vehicle=(data.get("vehicle") or "").strip() or None,
         note=(data.get("note") or "").strip() or None,
     )
@@ -156,6 +167,10 @@ def detail(
             "page_title": sh.code,
             "sh": sh,
             "order": db.get(SalesOrder, sh.order_id),
+            "delivery": next(
+                (a for a in md.customer_addresses(db, sh.customer_id) if a.address == sh.ship_to),
+                None,
+            ),
             "loaded": sum(1 for p in picks if p.loaded_at),
             "total_picks": len(picks),
             "STATUS": STATUS,

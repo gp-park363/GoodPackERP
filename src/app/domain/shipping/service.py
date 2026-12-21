@@ -19,6 +19,7 @@ from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
 from app.domain.costing import service as costing
+from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, Partner
 from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.material.models import StockLot
@@ -171,7 +172,7 @@ def create_shipment(
         customer_id=order.customer_id,
         ship_date=day,
         status="draft",
-        ship_to=ship_to or order.customer.delivery_place or order.customer.address,
+        ship_to=ship_to or md.delivery_to(db, order.customer)[0],
         vehicle=vehicle,
         note=note,
         direct_partner_id=partner_id,

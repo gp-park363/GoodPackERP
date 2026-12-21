@@ -7,6 +7,8 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, time
+from typing import Any
 
 CATEGORIES: dict[str, str] = {
     "F": "완제품",
@@ -192,11 +194,32 @@ PARTNER_KIND = {
 SUPPLIER_KINDS = ("supply", "both")
 # 고객 세금형태 (12/14): 거래명세서 부가세율
 TAX_TYPE = {"taxable": "과세", "zero": "영세", "exempt": "면세"}
+# 고객 마감일 (12/21 기준정보 회의)
+CLOSING_DAY = {"25": "25일 마감", "end": "말일 마감"}
+FORKLIFT = {"yes": "있음", "no": "없음"}  # 납품 주소의 지게차 유무
 TAX_RATE = {"taxable": 10, "zero": 0, "exempt": 0}  # %
 # 박·수지판 대장 (12/17, 영업): 박·형압판·플렉소 수지판. 목형(MD)은 목형 대장
 PLATE_ASSET_KIND = {"MT": "박·형압판", "MP": "플렉소 수지판"}
 ASSET_OWNER = {"company": "회사", "customer": "고객"}
 ASSET_STATUS = {"active": "사용", "repair": "수리", "disposed": "폐기"}
+
+
+def hhmm(raw: Any) -> str | None:
+    """시각 입력: '9' · '9:00' · '0900' · 엑셀 시각 셀 → '09:00'. 비면 None, 틀리면 ValueError."""
+    if isinstance(raw, time | datetime):
+        return raw.strftime("%H:%M")
+    s = str(raw or "").replace(" ", "")
+    if not s:
+        return None
+    if ":" in s:
+        h, _, m = s.partition(":")
+    elif len(s) > 2:
+        h, m = s[:-2], s[-2:]
+    else:
+        h, m = s, "0"
+    if not (h.isdigit() and m.isdigit() and int(h) < 24 and int(m) < 60):
+        raise ValueError(s)
+    return f"{int(h):02d}:{int(m):02d}"
 
 
 @dataclass(frozen=True)

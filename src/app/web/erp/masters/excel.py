@@ -59,6 +59,8 @@ def _allowed(db: Session, f: Field) -> str:
             return "Y / N"
         case "date":
             return "2026-12-04"
+        case "time":
+            return "09:00"
         case "percent":
             return "% 숫자 (2% → 2)"
         case "ref":
@@ -82,7 +84,7 @@ def template(db: Session, spec: MasterSpec) -> bytes:
         cell.fill = HEADER_FILL
         letter = get_column_letter(i)
         ws.column_dimensions[letter].width = max(12, len(f.label) * 2 + 4)
-        if f.kind in ("text", "textarea", "code", "ref", "choice"):
+        if f.kind in ("text", "textarea", "code", "ref", "choice", "time"):
             for r in range(2, 502):
                 ws.cell(row=r, column=i).number_format = "@"  # 00105 같은 코드가 숫자로 바뀌지 않게
     ws.freeze_panes = "A2"

@@ -6,7 +6,7 @@ from decimal import Decimal as D
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 import app.core.models
@@ -19,7 +19,7 @@ from app.core.errors import BusinessError
 from app.core.notify import Notification
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import Item, Layout, Partner, RoutingLine
+from app.domain.masterdata.models import CustomerAddress, Item, Layout, Partner, RoutingLine
 from app.domain.material import preorder
 from app.domain.sales import review, sheet_change
 from app.domain.sales import service as sales
@@ -622,9 +622,9 @@ def test_customer_trade_terms(
     assert order is not None
     cust = order.customer
     assert cust.tax_type == "taxable"  # 기본 과세
-    # 화면에서 세금형태·세금발행일·결제조건·납품장소를 넣는다
+    # 화면에서 세금형태·세금발행일·결제조건·마감일을 넣는다
     page = as_role("sales").get(f"/masterdata/customers/{cust.id}").text
-    for label in ("세금형태", "세금발행일", "결제조건", "납품장소"):
+    for label in ("세금형태", "세금발행일", "결제조건", "마감일", "납품 주소"):
         assert label in page
     r = as_role("sales").post(
         f"/masterdata/customers/{cust.id}",
@@ -634,13 +634,20 @@ def test_customer_trade_terms(
             "tax_type": "zero",
             "tax_issue": "월말",
             "payment_terms": "익월 말 현금",
-            "delivery_place": "경기 화성 물류센터 3번 도크",
+            "closing_day": "25",
         },
         follow_redirects=False,
     )
     assert r.status_code == 303, r.text
+    assert cust.closing_day == "25"
     assert (cust.tax_type, cust.tax_issue, cust.payment_terms) == ("zero", "월말", "익월 말 현금")
-    # 출하 납품처 기본값은 납품장소
+    # 출하 납품처 기본값은 첫 납품 주소, 없으면 고객 주소
+    db.execute(delete(CustomerAddress).where(CustomerAddress.customer_id == cust.id))
+    cust.address = "서울 본사"
+    assert md.delivery_to(db, cust)[0] == "서울 본사"
+    for address in ("경기 화성 물류센터 3번 도크", "충북 청주 2공장"):
+        db.add(CustomerAddress(customer_id=cust.id, address=address))
+        db.flush()
     sh = shipping.create_shipment(db, order, {line.id: min(qty, line.qty)})
     assert sh.ship_to == "경기 화성 물류센터 3번 도크"
     shipping.load(db, sh)

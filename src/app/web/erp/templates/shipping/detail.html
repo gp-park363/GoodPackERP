@@ -17,6 +17,7 @@
   <span>출하일 <strong>{{ sh.ship_date }}</strong></span>
   {% if sh.vehicle %}<span>차량 {{ sh.vehicle }}</span>{% endif %}
   {% if sh.ship_to %}<span>납품처 {{ sh.ship_to }}</span>{% endif %}
+  {% if delivery and (delivery.contact or delivery.conditions) %}<span>{{ [delivery.contact, delivery.conditions] | select | join(" · ") }}</span>{% endif %}
   {% if sh.direct_partner %}<span>직납 <strong>{{ sh.direct_partner.name }}</strong> → 고객</span>{% endif %}
 </p>
 {% endblock %}

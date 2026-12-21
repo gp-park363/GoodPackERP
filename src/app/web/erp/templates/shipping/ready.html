@@ -26,6 +26,14 @@
       </tbody>
     </table>
     {% if can_edit and rows | selectattr("can_ship", "gt", 0) | list %}
+    {% set addrs = addresses[o.customer_id] %}
+    {% if addrs %}
+    <div class="pc-only" x-data="{ to: '{{ addrs[0].id }}' }">
+      <label class="field"><span class="field-label">납품 주소</span>
+        <select class="input" name="address_id" x-model="to">{% for a in addrs %}<option value="{{ a.id }}">{% if a.kind %}{{ a.kind }} · {% endif %}{{ a.address }}</option>{% endfor %}</select></label>
+      {% for a in addrs %}{% if a.contact or a.conditions %}<p class="text-sub mt-8" x-show="to === '{{ a.id }}'"{% if not loop.first %} x-cloak{% endif %}>{{ [a.contact, a.conditions] | select | join(" · ") }}</p>{% endif %}{% endfor %}
+    </div>
+    {% endif %}
     <div class="row gap-8 pc-only">
       <label class="field"><span class="field-label">출하일</span><input class="input" type="date" name="ship_date" value="{{ today }}"></label>
       <label class="field"><span class="field-label">차량</span><input class="input" name="vehicle" placeholder="예: 5톤 윙바디"></label>

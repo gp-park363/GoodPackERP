@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import clock, numbering
+from app.core.auth.models import AppUser, UserRole
 from app.core.errors import BusinessError
 from app.core.units import Unit
 from app.domain.masterdata import permissions as perm
@@ -20,6 +21,10 @@ from app.domain.masterdata.models import (
     Asset,
     CodeValue,
     Customer,
+    CustomerAccount,
+    CustomerAddress,
+    CustomerContact,
+    CustomerManager,
     Equipment,
     Item,
     Layout,
@@ -42,8 +47,12 @@ from app.web.erp.masters.engine import (
     MasterSpec,
     Ref,
     Upserted,
+    create_obj,
     default_create,
     default_update,
+    find_by_key,
+    form_values,
+    label_value,
 )
 
 # ---------------------------------------------------------------- 참조
@@ -64,6 +73,17 @@ WAREHOUSE = Ref(Warehouse)
 EQUIPMENT = Ref(Equipment)
 LAYOUT = Ref(Layout)
 LOCATION = Ref(Location, key_attr="full_code", label_attr="label")
+
+# 고객 관리 담당: 사내 아이디 (시스템 관리자 빼고)
+STAFF = Ref(
+    AppUser,
+    key_attr="login",
+    where=lambda m: (
+        (m.kind == "internal")
+        & m.is_active.is_(True)
+        & m.id.not_in(select(UserRole.user_id).where(UserRole.role_code == "sysadmin"))
+    ),
+)
 
 NOTE = Field("note", "비고", "textarea")
 
@@ -226,19 +246,199 @@ CODES = MasterSpec(
     ],
 )
 
+# ---- 고객에 딸린 여러 줄 정보 (12/21 기준정보 회의): 고객 상세에서 관리, 엑셀은 표마다 따로
+
+
+def _customer_address_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    return default_create(db, CustomerAddress, svc.check_customer_address(values))
+
+
+def _customer_address_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    return default_update(db, obj, svc.check_customer_address(values, obj))
+
+
+OF_CUSTOMER = Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER)
+
+CUSTOMER_CONTACTS = MasterSpec(
+    key="customer-contacts",
+    title="고객 담당 정보",
+    model=CustomerContact,
+    edit_perm=perm.PARTY_EDIT,
+    screens=False,
+    has_active=False,
+    description="고객마다 여러 명. 같은 고객·이름 줄이 있으면 고쳐요.",
+    order_by=("id",),
+    key_fields=("customer_id", "name"),
+    label_fields=("customer_id", "name"),
+    fields=[
+        OF_CUSTOMER,
+        Field("name", "이름", required=True),
+        Field("duty", "업무", help="예: 발주, 정산"),
+        Field("phone", "전화"),
+        Field("email", "이메일"),
+        Field("note", "비고"),
+    ],
+)
+
+CUSTOMER_ADDRESSES = MasterSpec(
+    key="customer-addresses",
+    title="고객 납품 주소",
+    model=CustomerAddress,
+    edit_perm=perm.PARTY_EDIT,
+    screens=False,
+    has_active=False,
+    description="고객마다 여러 곳. 같은 고객·주소 줄이 있으면 고쳐요.",
+    order_by=("id",),
+    key_fields=("customer_id", "address"),
+    label_fields=("customer_id", "kind", "address"),
+    create=_customer_address_create,
+    update=_customer_address_update,
+    fields=[
+        OF_CUSTOMER,
+        Field("kind", "구분", help="예: 1공장"),
+        Field("address", "주소", required=True),
+        Field("contact_name", "담당"),
+        Field("phone", "전화"),
+        Field("forklift", "지게차", "choice", choices=rules.FORKLIFT),
+        Field("max_truck_ton", "최대 차량(톤)", "decimal"),
+        Field("lunch_start", "점심 시작", "time"),
+        Field("lunch_end", "점심 끝", "time"),
+        Field("receive_start", "입고 가능 시작", "time"),
+        Field("receive_end", "입고 가능 끝", "time"),
+        Field("note", "비고"),
+    ],
+)
+
+CUSTOMER_ACCOUNTS = MasterSpec(
+    key="customer-accounts",
+    title="고객 계좌 정보",
+    model=CustomerAccount,
+    edit_perm=perm.PARTY_EDIT,
+    screens=False,
+    has_active=False,
+    description="고객마다 여러 개. 같은 고객·계좌번호 줄이 있으면 고쳐요.",
+    order_by=("id",),
+    key_fields=("customer_id", "account_no"),
+    label_fields=("customer_id", "bank", "account_no"),
+    fields=[
+        OF_CUSTOMER,
+        Field("bank", "은행", required=True),
+        Field("account_no", "계좌번호", required=True),
+        Field("holder", "예금주"),
+        Field("note", "비고"),
+    ],
+)
+
+CUSTOMER_MANAGERS = MasterSpec(
+    key="customer-managers",
+    title="고객 관리 담당",
+    model=CustomerManager,
+    edit_perm=perm.PARTY_EDIT,
+    screens=False,
+    has_active=False,
+    description="고객을 관리하는 사내 담당. ERP 아이디로 넣어요.",
+    order_by=("id",),
+    key_fields=("customer_id", "user_id"),
+    label_fields=("customer_id", "user_id"),
+    fields=[
+        OF_CUSTOMER,
+        Field("user_id", "담당자 아이디", "ref", required=True, ref=STAFF),
+    ],
+)
+
+CUSTOMER_PARTS: dict[str, MasterSpec] = {
+    "contacts": CUSTOMER_CONTACTS,
+    "addresses": CUSTOMER_ADDRESSES,
+    "accounts": CUSTOMER_ACCOUNTS,
+    "managers": CUSTOMER_MANAGERS,
+}
+_PART_HINT = {"addresses": "맨 위 주소가 출하 납품처 기본값이에요"}
+
+
+def customer_part(db: Session, cust: Customer, key: str) -> dict[str, Any]:
+    """고객 상세의 한 묶음. 납품 주소는 칸이 많아 입고 조건·비고를 둘째 줄에 둔다."""
+    spec = CUSTOMER_PARTS[key]
+    fields = [f for f in spec.form_fields if f.name != "customer_id"]
+    split = 4 if key == "addresses" else len(fields)
+    m: Any = spec.model
+    objs = db.scalars(select(m).where(m.customer_id == cust.id).order_by(m.id)).all()
+    options = {f.name: list((f.choices or {}).items()) for f in fields if f.kind == "choice"}
+    if key == "managers":
+        taken = {o.user_id for o in objs}
+        staff = select(AppUser).where(STAFF.where(AppUser)) if STAFF.where else select(AppUser)
+        options["user_id"] = [
+            (u.login, u.name)
+            for u in db.scalars(staff.order_by(AppUser.name)).unique()
+            if u.id not in taken
+        ]
+    rows = []
+    for o in objs:
+        labels = {f.name: label_value(db, f, getattr(o, f.name)) for f in fields}
+        if key == "managers":  # 이름 먼저, (아이디). 퇴사 등으로 꺼진 아이디도 알아보게
+            off = "" if o.user.is_active else " · 사용 안 함"
+            labels["user_id"] = f"{o.user.name} ({o.user.login}){off}"
+        title = labels[next(f.name for f in fields if f.required)]
+        rows.append(
+            {"id": o.id, "values": form_values(db, spec, o), "labels": labels, "title": title}
+        )
+    return {
+        "key": key,
+        "title": spec.title.removeprefix("고객 "),
+        "hint": _PART_HINT.get(key),
+        "main": fields[:split],
+        "more": fields[split:],
+        "rows": rows,
+        "options": options,
+    }
+
+
+_customer_numbered = _numbered("customer", Customer)
+_FIRST_LINES = ("contact_name", "delivery_place")
+
+
+def _customer_first_lines(db: Session, cust: Customer, given: dict[str, Any]) -> None:
+    """고객 엑셀 양식의 담당자·납품장소 칸 → 담당 정보·납품 주소 한 줄 (같은 것이 있으면 그대로)."""
+    if name := given.get("contact_name"):
+        values = {"customer_id": cust.id, "name": name}
+        if find_by_key(db, CUSTOMER_CONTACTS, values) is None:
+            create_obj(db, CUSTOMER_CONTACTS, values | {"phone": cust.phone})
+    if place := given.get("delivery_place"):
+        values = {"customer_id": cust.id, "address": " ".join(str(place).split())}
+        if find_by_key(db, CUSTOMER_ADDRESSES, values) is None:
+            create_obj(db, CUSTOMER_ADDRESSES, values)
+
+
+def _customer_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    first = {k: values.pop(k, None) for k in _FIRST_LINES}
+    cust = _customer_numbered(db, values, options)
+    _customer_first_lines(db, cust, first)
+    return cust
+
+
+def _customer_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
+    first = {k: values.pop(k, None) for k in _FIRST_LINES}
+    default_update(db, obj, values)
+    _customer_first_lines(db, obj, first)
+    return obj
+
+
 CUSTOMERS = MasterSpec(
     key="customers",
     title="거래처(고객)",
     model=Customer,
     edit_perm=perm.PARTY_EDIT,
-    description="고객 코드는 숫자 4자리 (검토 중). 비우면 자동으로 매겨요.",
+    description="고객 코드는 숫자 4자리 (검토 중). 비우면 자동으로 매겨요. "
+    "담당·납품 주소·계좌·관리 담당은 등록한 뒤 고객 화면에서 여러 개 넣어요.",
     search=("code", "name", "legacy_code", "biz_no"),
-    create=_numbered("customer", Customer),
+    create=_customer_create,
+    update=_customer_update,
+    detail_template="masters/_customer_parts.html",
+    detail_context=lambda db, c: {"parts": [customer_part(db, c, k) for k in CUSTOMER_PARTS]},
     fields=[
         Field("code", "고객 코드", in_list=True, auto=True, readonly_on_edit=True),
         Field("name", "고객명", required=True, in_list=True),
         Field("biz_no", "사업자번호", in_list=True),
-        Field("contact_name", "담당자"),
+        Field("contact_name", "담당자", form=False, help="담당 정보의 한 줄로 들어가요"),
         Field("phone", "전화", in_list=True),
         Field("address", "주소"),
         Field("legacy_code", "현행 고객번호", in_list=True),
@@ -253,7 +453,8 @@ CUSTOMERS = MasterSpec(
         ),
         Field("tax_issue", "세금발행일", help="예: 월말, 납품 시, 매월 15일"),
         Field("payment_terms", "결제조건", help="예: 익월 말 현금, 60일 어음"),
-        Field("delivery_place", "납품장소", "textarea", help="출하 납품처 기본값 (비우면 주소)"),
+        Field("closing_day", "마감일", "choice", choices=rules.CLOSING_DAY, in_list=True),
+        Field("delivery_place", "납품장소", form=False, help="납품 주소의 한 줄로 들어가요"),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
     ],
@@ -1223,6 +1424,7 @@ SPECS: dict[str, MasterSpec] = {
     s.key: s
     for s in [
         CUSTOMERS,
+        *CUSTOMER_PARTS.values(),
         PARTNERS,
         PROCESSES,
         PROCESS_DETAILS,

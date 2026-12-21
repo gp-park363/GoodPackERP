@@ -30,6 +30,8 @@ from app.domain.masterdata.models import (
     AssetNumberLog,
     CodeValue,
     Customer,
+    CustomerAddress,
+    CustomerContact,
     Equipment,
     EquipmentLog,
     EquipmentNumberLog,
@@ -1529,19 +1531,10 @@ def check_shift_times(values: dict[str, Any]) -> dict[str, Any]:
     for key, label in (("day_start", "주간 시작"), ("night_start", "야간 시작")):
         if key not in out:
             continue
-        raw = str(out[key] or "").replace(" ", "")
-        if not raw:
-            out[key] = None
-            continue
-        if ":" in raw:
-            h, _, m = raw.partition(":")
-        elif len(raw) > 2:
-            h, m = raw[:-2], raw[-2:]
-        else:
-            h, m = raw, "0"
-        if not (h.isdigit() and m.isdigit() and int(h) < 24 and int(m) < 60):
-            raise BusinessError(f"{label}은 09:00처럼 넣어 주세요.")
-        out[key] = f"{int(h):02d}:{int(m):02d}"
+        try:
+            out[key] = rules.hhmm(out[key])
+        except ValueError:
+            raise BusinessError(f"{label}은 09:00처럼 넣어 주세요.") from None
     hours = out.get("shift_hours")
     if hours is not None and not 1 <= int(hours) <= 24:
         raise BusinessError("근무 시간은 1~24시간으로 넣어 주세요.")
@@ -3267,6 +3260,52 @@ def vat_of(customer: Customer | None, supply: Decimal) -> tuple[int, Decimal]:
     """거래명세서 세액: 세금형태가 과세면 10%, 영세·면세면 0%. (세율 %, 세액 원)"""
     rate = rules.TAX_RATE.get(customer.tax_type if customer else "taxable", 10)
     return rate, (supply * rate / 100).quantize(Decimal(1))
+
+
+# ====================================================== 고객 납품 주소 (12/21)
+
+
+def customer_addresses(db: Session, customer_id: int) -> list[CustomerAddress]:
+    """먼저 등록한 순. 첫 주소가 출하 납품처 기본값이다."""
+    return list(
+        db.scalars(
+            select(CustomerAddress)
+            .where(CustomerAddress.customer_id == customer_id)
+            .order_by(CustomerAddress.id)
+        )
+    )
+
+
+def delivery_to(db: Session, cust: Customer) -> tuple[str | None, str]:
+    """기본 납품지 (주소, 담당 연락처). 비어 있는 것은 고객 주소·첫 담당·대표 전화로 채운다."""
+    first = next(iter(customer_addresses(db, cust.id)), None)
+    if first is not None and first.contact:
+        return first.address, first.contact
+    person = db.scalar(
+        select(CustomerContact)
+        .where(CustomerContact.customer_id == cust.id)
+        .order_by(CustomerContact.id)
+        .limit(1)
+    )
+    name, phone = (person.name, person.phone or cust.phone) if person else (None, cust.phone)
+    return (
+        first.address if first else cust.address,
+        " ".join(x for x in (name, phone) if x),
+    )
+
+
+def check_customer_address(
+    values: dict[str, Any], obj: CustomerAddress | None = None
+) -> dict[str, Any]:
+    def now(key: str) -> Any:
+        return values.get(key, getattr(obj, key, None))
+
+    if now("max_truck_ton") is not None and not 0 < now("max_truck_ton") < 1000:
+        raise BusinessError("최대 차량 톤수를 확인해 주세요.")
+    # 입고 시간은 밤을 넘길 수 있어 순서를 보지 않는다
+    if now("lunch_start") and now("lunch_end") and now("lunch_start") >= now("lunch_end"):
+        raise BusinessError("점심시간은 끝이 시작보다 늦어야 해요.")
+    return values
 
 
 # ====================================================== 창고 위치 (12/15: 창고 상세에서 관리)

@@ -68,6 +68,8 @@
      placeholder="비우면 자동" if f.auto else "이름으로 검색") }}
   {%- elif f.kind == "date" %}
   <input id="{{ fid }}" class="input" type="date" name="{{ f.name }}" value="{{ v }}">
+  {%- elif f.kind == "time" %}
+  <input id="{{ fid }}" class="input" type="time" name="{{ f.name }}" value="{{ v }}">
   {%- elif f.kind in ("int", "decimal", "percent") %}
   <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}" inputmode="decimal"
     {%- if f.kind == "percent" %} placeholder="%"{% endif %}>

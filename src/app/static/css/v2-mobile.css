@@ -104,6 +104,8 @@
   .theme-v2 .phone-view .input { height: auto; min-height: 32px; padding: 0; border: 0; background: none; appearance: none; color: inherit; opacity: 1; }
   .theme-v2 .phone-view .input::-webkit-calendar-picker-indicator { display: none; }
 
+  .theme-v2 .part-view { display: block; }
+
   .phone-note { display: block; margin: 0 0 var(--sp-12); padding: var(--sp-8) var(--sp-12); border-radius: 8px; background: var(--bg-sub); color: var(--text-secondary); font-size: var(--fs-13); }
   .phone-note.is-view { display: none; }
   :is(.v2-main, .v2-panel):has(form:is([method="post"], [hx-post]):not(.on-phone, .phone-view), .phone-view [type="submit"], .pc-only[data-foot-save], button[hx-post]) .phone-note.is-view { display: block; }

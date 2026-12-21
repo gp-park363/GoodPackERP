@@ -29,6 +29,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.activity import track_status
+from app.core.auth.models import AppUser
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.sheet_size import (
     LINER_PAIR,
@@ -74,22 +75,111 @@ class CodeValue(AuditMixin, Base):
 
 class Customer(IdMixin, AuditMixin, Base):
     __tablename__ = "customer"
-    __table_args__ = (CheckConstraint("tax_type IN ('taxable','zero','exempt')", name="tax_type"),)
+    __table_args__ = (
+        CheckConstraint("tax_type IN ('taxable','zero','exempt')", name="tax_type"),
+        CheckConstraint("closing_day IN ('25','end')", name="closing_day"),
+    )
 
     code: Mapped[str] = mapped_column(Text, unique=True)  # 숫자 4자리 (미결 3, N15)
     name: Mapped[str] = mapped_column(Text)
     biz_no: Mapped[str | None] = mapped_column(Text)
     phone: Mapped[str | None] = mapped_column(Text)
     address: Mapped[str | None] = mapped_column(Text)
-    contact_name: Mapped[str | None] = mapped_column(Text)
     legacy_code: Mapped[str | None] = mapped_column(Text, index=True)  # 현행 고객번호 (N15)
-    # 거래 조건 (12/14): 세금형태(과세·영세·면세), 세금계산서 발행일, 결제조건, 납품장소
+    # 거래 조건 (12/14): 세금형태(과세·영세·면세), 세금계산서 발행일, 결제조건
+    # 담당·납품 주소·계좌·관리 담당은 여러 개라 아래 customer_* 표에 둔다 (12/21 기준정보 회의)
     tax_type: Mapped[str] = mapped_column(Text, default="taxable", server_default="taxable")
     tax_issue: Mapped[str | None] = mapped_column(Text)  # 예: 월말, 납품 시, 매월 15일
     payment_terms: Mapped[str | None] = mapped_column(Text)  # 예: 익월 말 현금, 60일 어음
-    delivery_place: Mapped[str | None] = mapped_column(Text)  # 출하 납품처 기본값
+    closing_day: Mapped[str | None] = mapped_column(Text)  # 마감일: 25일 / 말일 (12/21)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
+
+
+class CustomerContact(IdMixin, AuditMixin, Base):
+    """고객 담당 정보 (12/21). 한 고객에 여러 명, 먼저 등록한 사람이 기본."""
+
+    __tablename__ = "customer_contact"
+
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    name: Mapped[str] = mapped_column(Text)
+    duty: Mapped[str | None] = mapped_column(Text)  # 업무 (예: 발주, 정산, 디자인)
+    phone: Mapped[str | None] = mapped_column(Text)
+    email: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship()
+
+
+class CustomerAddress(IdMixin, AuditMixin, Base):
+    """고객 납품 주소와 입고 조건 (12/21). 먼저 등록한 주소가 출하 납품처 기본값."""
+
+    __tablename__ = "customer_address"
+    __table_args__ = (CheckConstraint("forklift IN ('yes','no')", name="forklift"),)
+
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    kind: Mapped[str | None] = mapped_column(Text)  # 구분 (예: 본사, 1공장, 물류센터)
+    address: Mapped[str] = mapped_column(Text)
+    contact_name: Mapped[str | None] = mapped_column(Text)
+    phone: Mapped[str | None] = mapped_column(Text)
+    forklift: Mapped[str | None] = mapped_column(Text)  # yes / no, 비우면 아직 모름
+    max_truck_ton: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
+    lunch_start: Mapped[str | None] = mapped_column(Text)  # 시각은 "HH:MM"
+    lunch_end: Mapped[str | None] = mapped_column(Text)
+    receive_start: Mapped[str | None] = mapped_column(Text)
+    receive_end: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship()
+
+    @property
+    def contact(self) -> str:
+        return " ".join(x for x in (self.contact_name, self.phone) if x)
+
+    @property
+    def conditions(self) -> str:
+        """입고 조건 한 줄: 지게차 있음 · 최대 5톤 · 점심 12:00~13:00 · 입고 09:00~17:00."""
+        out: list[str] = []
+        if self.forklift:
+            out.append("지게차 있음" if self.forklift == "yes" else "지게차 없음")
+        if self.max_truck_ton is not None:
+            out.append(f"최대 {self.max_truck_ton.normalize():f}톤")
+        for label, a, b in (
+            ("점심", self.lunch_start, self.lunch_end),
+            ("입고", self.receive_start, self.receive_end),
+        ):
+            if a or b:
+                out.append(f"{label} {a or ''}~{b or ''}")
+        if self.note:
+            out.append(self.note)
+        return " · ".join(out)
+
+
+class CustomerAccount(IdMixin, AuditMixin, Base):
+    """고객 계좌 정보 (12/21)."""
+
+    __tablename__ = "customer_account"
+
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    bank: Mapped[str] = mapped_column(Text)
+    account_no: Mapped[str] = mapped_column(Text)
+    holder: Mapped[str | None] = mapped_column(Text)  # 예금주
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship()
+
+
+class CustomerManager(IdMixin, AuditMixin, Base):
+    """고객을 관리하는 사내 담당 (12/21). ERP 아이디에서 고른다."""
+
+    __tablename__ = "customer_manager"
+    __table_args__ = (UniqueConstraint("customer_id", "user_id"),)
+
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), index=True)
+
+    customer: Mapped[Customer] = relationship()
+    user: Mapped[AppUser] = relationship(foreign_keys=[user_id])
 
 
 class Partner(IdMixin, AuditMixin, Base):

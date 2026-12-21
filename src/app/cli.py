@@ -142,7 +142,28 @@ def _reset_demo(master: bool, yes: bool) -> None:
             if t not in KEEP_TABLES and not t.startswith("procrastinate_")
         ]
         # 사람이 직접 넣은 고객(작업자 있음)은 남긴다: 데모 고객 00105는 시스템이 넣는다
-        cols = "code, name, biz_no, phone, address, contact_name, legacy_code, is_active, note"
+        cols = (
+            "code, name, biz_no, phone, address, legacy_code, tax_type, tax_issue, "
+            "payment_terms, closing_day, is_active, note"
+        )
+        # 그 고객의 담당·납품 주소·계좌·관리 담당도 같이 남긴다 (12/21)
+        parts = {
+            "customer_contact": "name, duty, phone, email, note",
+            "customer_address": "kind, address, contact_name, phone, forklift, max_truck_ton, "
+            "lunch_start, lunch_end, receive_start, receive_end, note",
+            "customer_account": "bank, account_no, holder, note",
+            "customer_manager": "user_id",
+        }
+        for t, part_cols in parts.items():
+            db.execute(
+                text(
+                    f"CREATE TEMP TABLE keep_{t} ON COMMIT DROP AS SELECT x.id AS old_id, "
+                    f"c.code AS customer_code, x.{part_cols.replace(', ', ', x.')}, "
+                    f"x.created_by, x.created_at FROM {t} x "
+                    "JOIN customer c ON c.id = x.customer_id "
+                    "WHERE c.created_by IS NOT NULL"
+                )
+            )
         db.execute(
             text(
                 f"CREATE TEMP TABLE keep_customer ON COMMIT DROP AS SELECT {cols}, created_by, "
@@ -164,6 +185,17 @@ def _reset_demo(master: bool, yes: bool) -> None:
             .scalars()
             .all()
         )
+        for t, part_cols in parts.items():
+            db.execute(
+                text(
+                    f"INSERT INTO {t} (customer_id, {part_cols}, created_by, created_at) "
+                    f"SELECT c.id, k.{part_cols.replace(', ', ', k.')}, "
+                    f"k.created_by, k.created_at FROM keep_{t} k "
+                    "JOIN customer c ON c.code = k.customer_code "
+                    "WHERE k.customer_code = ANY(:codes) ORDER BY k.old_id"
+                ),
+                {"codes": list(kept)},
+            )
         for code in kept:
             log.append(f"직접 등록한 고객 {code} 남김")
             if code.isdigit():
