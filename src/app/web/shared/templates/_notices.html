@@ -1,0 +1,11 @@
+{# 받은 알림 목록 (ERP·포털 공용). 누르면 읽음 처리하고 그 건으로 간다.
+   hx-boost·패널을 쓰지 않는다: 화면을 새로 열어야 상단 숫자와 주소의 # 위치가 맞는다 #}
+<ul class="list notice-list">
+{% for n in notices %}
+  <li class="list-row{{ ' is-unread' if not n.read_at }}"><a href="/notifications/{{ n.id }}/open" hx-boost="false" data-no-panel>
+    <p class="list-title">{{ n.title }}</p>
+    {% if n.body %}<p class="text-sub">{{ n.body }}</p>{% endif %}
+    <p class="text-sub">{{ n.created_at | dt }}</p></a>
+    {% if not n.read_at %}<span class="chip chip-blue">안 읽음</span>{% endif %}</li>
+{% endfor %}
+</ul>

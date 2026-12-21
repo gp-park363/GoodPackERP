@@ -16,6 +16,8 @@
   </div>
   {% if auth %}
   <div class="row gap-8">
+    {% set unread_notices = notice_count(request) %}
+    <a class="btn btn-secondary btn-s" href="/notifications" data-notice-user="{{ auth.user_id }}" aria-label="알림, 안 읽음 {{ unread_notices }}건"{% if nav == "notices" %} aria-current="page"{% endif %}>알림 <span class="notice-count" data-notice-count{% if not unread_notices %} hidden{% endif %}>{{ "99+" if unread_notices > 99 else unread_notices }}</span></a>
     <a class="btn btn-secondary btn-s" href="/me"{% if nav == "me" %} aria-current="page"{% endif %}>내 정보</a>
     <form method="post" action="/logout"><button class="btn btn-secondary btn-s" type="submit">로그아웃</button></form>
   </div>

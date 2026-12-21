@@ -110,6 +110,7 @@ PHONE_PAGES = (
     "/progress",
     "/status",
     "/todo",
+    "/notifications",
     "/search",
     "/me",
     "/mes",

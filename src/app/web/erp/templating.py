@@ -23,7 +23,7 @@ WEEKDAYS = "월화수목금토일"
 
 
 def todo_count(request: Request) -> int:
-    """확인할 일 수 (메뉴 배지·알림). 권한 있는 일만 센다. 요청마다 한 번만 읽는다."""
+    """확인할 일 수 (메뉴 배지). 권한 있는 일만 센다. 요청마다 한 번만 읽는다."""
     cached = getattr(request.state, "todo_count", None)
     if cached is not None:
         return cached

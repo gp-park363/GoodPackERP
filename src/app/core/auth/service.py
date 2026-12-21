@@ -260,8 +260,11 @@ def create_session(
     return token
 
 
-def load_session(db: Session, token: str, app: AppName) -> AuthInfo | None:
-    """쿠키 토큰으로 세션을 읽는다. 만료·폐기·비활성 사용자면 None."""
+def load_session(db: Session, token: str, app: AppName, *, touch: bool = True) -> AuthInfo | None:
+    """쿠키 토큰으로 세션을 읽는다. 만료·폐기·비활성 사용자면 None.
+
+    touch=False: 사람이 누른 요청이 아니면(새 알림 확인) 유휴 시간을 늘리지 않는다.
+    """
     row = db.execute(
         select(UserSession, AppUser)
         .join(AppUser, AppUser.id == UserSession.user_id)
@@ -279,7 +282,7 @@ def load_session(db: Session, token: str, app: AppName) -> AuthInfo | None:
         or not user.is_active
     ):
         return None
-    if now - sess.last_seen_at > LAST_SEEN_THROTTLE:
+    if touch and now - sess.last_seen_at > LAST_SEEN_THROTTLE:
         sess.last_seen_at = now
     return AuthInfo(
         session_id=sess.id,

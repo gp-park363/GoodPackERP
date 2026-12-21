@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core import audit, files, notify, numbering, setting, units
 from app.core.auth.service import create_user
+from app.core.config import get_settings
 from app.core.context import Actor, acting_as
 from app.core.db import SessionLocal
 
@@ -174,6 +175,18 @@ class FakeNotifier:
         self.sent.append(n.id)
 
 
+@pytest.fixture
+def barochannel_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    on = get_settings().model_copy(update={"barochannel_url": "http://baro"})
+    monkeypatch.setattr(notify, "get_settings", lambda: on)
+
+
+def test_notify_is_in_app_only_by_default(db: Session) -> None:
+    rows = notify.notify(db, "x", "t", user_ids=[1], partner_ids=[5])
+    assert [(r.channel, r.status) for r in rows] == [("in_app", "sent")] * 2
+
+
+@pytest.mark.usefixtures("barochannel_on")
 def test_notify_creates_in_app_and_barochannel(db: Session) -> None:
     rows = notify.notify(
         db, "po.reply_overdue", "회신이 늦어요", link="/po/1", user_ids=[1, 1], partner_ids=[5]
@@ -190,6 +203,7 @@ def test_notify_creates_in_app_and_barochannel(db: Session) -> None:
     assert baro.status == "sent" and baro.id in fake.sent
 
 
+@pytest.mark.usefixtures("barochannel_on")
 def test_barochannel_not_configured_is_skipped(db: Session) -> None:
     rows = notify.notify(db, "x", "t", user_ids=[1])
     db.flush()
@@ -199,6 +213,7 @@ def test_barochannel_not_configured_is_skipped(db: Session) -> None:
     assert baro.status == "skipped"
 
 
+@pytest.mark.usefixtures("barochannel_on")
 def test_failed_delivery_retries_then_fails(db: Session) -> None:
     rows = notify.notify(db, "x", "t", user_ids=[1])
     db.flush()

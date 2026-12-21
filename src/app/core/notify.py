@@ -1,10 +1,10 @@
-"""알림 (개발 계획 3.5).
+"""알림 (개발 계획 3.5). 기본은 시스템 안 알림이다 (12/21).
 
 - 모든 알림은 notification 테이블에 먼저 쌓는다 (채널마다 한 행).
-- ERP 안 알림·포털 안 알림(in_app)은 행이 곧 알림이라 바로 sent.
-- 바로채널(barochannel)은 pending으로 쌓고 작업 큐가 어댑터로 보낸다.
-  연동 방식(API·웹훅·봇 계정)은 미정(리스크 D4, T3)이라 어댑터만 바꾸면 되게 한다.
-  설정이 없으면 skipped로 남기고 ERP 안 알림은 그대로 동작한다.
+- ERP 안 알림·포털 안 알림(in_app)은 행이 곧 알림이라 바로 sent. 화면은 web/shared/notice_routes.py.
+- 협력사 알림은 회사 단위 한 행이다: 그 협력사의 한 사람이 읽으면 모두 읽음.
+- 바로채널(barochannel)은 선택 기능: GP_BAROCHANNEL_URL이 있을 때만 pending으로 쌓고
+  작업 큐가 어댑터로 보낸다. 연동 방식(D4, T3)이 정해지면 어댑터만 고친다.
 - 나중에 알림톡·SMS를 붙이면 Notifier 구현과 CHANNELS만 추가한다.
 - 누가 받는지(역할·담당 규칙)는 모듈 서비스가 정해서 user_ids/partner_ids로 넘긴다.
 """
@@ -12,10 +12,24 @@
 import json
 import logging
 import urllib.request
-from datetime import datetime
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, Integer, Text, func, select
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ColumnElement,
+    DateTime,
+    Integer,
+    Text,
+    delete,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.core import clock
@@ -120,8 +134,9 @@ def notify(
     user_ids: list[int] | tuple[int, ...] = (),
     partner_ids: list[int] | tuple[int, ...] = (),
 ) -> list[Notification]:
-    """알림을 쌓는다. 내부 사용자: ERP 안 알림 + 바로채널, 협력사: 포털 안 알림."""
+    """알림을 쌓는다. 내부 사용자: ERP 안 알림(+ 연동했으면 바로채널), 협력사: 포털 안 알림."""
     now = clock.now()
+    barochannel = bool(get_settings().barochannel_url)
     common = {
         "kind": kind,
         "title": title,
@@ -137,9 +152,12 @@ def notify(
                 channel="in_app", recipient_user_id=uid, status="sent", sent_at=now, **common
             )
         )
-        rows.append(
-            Notification(channel="barochannel", recipient_user_id=uid, status="pending", **common)
-        )
+        if barochannel:
+            rows.append(
+                Notification(
+                    channel="barochannel", recipient_user_id=uid, status="pending", **common
+                )
+            )
     for pid in dict.fromkeys(partner_ids):
         rows.append(
             Notification(
@@ -182,6 +200,75 @@ def deliver_pending(
     return len(rows)
 
 
-def mark_read(db: Session, notification_id: int) -> None:
-    if (n := db.get(Notification, notification_id)) and n.read_at is None:
+# ---------------------------------------------------------------- 받은 알림 (12/21)
+
+
+@dataclass(frozen=True)
+class Inbox:
+    """받은 알림의 범위: 내부 사용자는 본인 것, 협력사는 그 회사 것."""
+
+    user_id: int | None = None
+    partner_id: int | None = None
+    hide_links: tuple[str, ...] = ()  # 권한이 없어 열 수 없는 화면의 알림은 뺀다 (LIKE 형식)
+
+    def where(self) -> list[ColumnElement[bool]]:
+        if self.partner_id is not None:
+            who = Notification.recipient_partner_id == self.partner_id
+        else:
+            who = Notification.recipient_user_id == self.user_id
+        return [
+            Notification.channel == "in_app",
+            who,
+            *(
+                or_(Notification.link.is_(None), Notification.link.not_like(p))
+                for p in self.hide_links
+            ),
+        ]
+
+
+def received(
+    db: Session, box: Inbox, *, unread_only: bool = False, limit: int = 100
+) -> Sequence[Notification]:
+    """받은 알림, 새것부터."""
+    stmt = select(Notification).where(*box.where())
+    if unread_only:
+        stmt = stmt.where(Notification.read_at.is_(None))
+    return db.scalars(stmt.order_by(Notification.id.desc()).limit(limit)).all()
+
+
+def unread_count(db: Session, box: Inbox, after: int = 0) -> int:
+    """안 읽은 알림 수. after: 이 번호 뒤에 온 것만."""
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(Notification)
+            .where(*box.where(), Notification.read_at.is_(None), Notification.id > after)
+        )
+        or 0
+    )
+
+
+def open_one(db: Session, box: Inbox, notification_id: int) -> Notification | None:
+    """알림을 열면 읽음. 내 것이 아니면 None."""
+    n = db.scalar(select(Notification).where(*box.where(), Notification.id == notification_id))
+    if n is not None and n.read_at is None:
         n.read_at = clock.now()
+    return n
+
+
+def read_all(db: Session, box: Inbox, up_to: int) -> None:
+    """모두 읽음. up_to: 화면에 보인 마지막 번호 (그 사이 새로 온 알림은 남긴다)."""
+    db.execute(
+        update(Notification)
+        .where(*box.where(), Notification.read_at.is_(None), Notification.id <= up_to)
+        .values(read_at=clock.now())
+    )
+
+
+def purge_read(db: Session) -> int:
+    """읽은 지 오래된 알림을 지운다 (notify.keep_days). 안 읽은 알림은 남긴다."""
+    limit = clock.now() - timedelta(days=settings_store.get(db, settings_store.NOTIFY_KEEP_DAYS))
+    gone = db.scalars(
+        delete(Notification).where(Notification.read_at < limit).returning(Notification.id)
+    ).all()
+    return len(gone)

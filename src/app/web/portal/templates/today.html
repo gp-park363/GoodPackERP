@@ -2,6 +2,13 @@
 {% block content %}
 {% set has_po = t and (t.to_reply or t.to_ship) %}
 {% set has_os = o and (o.to_reply or o.to_receive or o.to_work or o.to_ship or o.to_receive_material or asset_in or plate_in) %}
+{% if notices %}
+<section class="card">
+  <div class="between"><h2 class="card-title">새 알림 {{ unread }}건</h2>{% include "_notices_read_all.html" %}</div>
+  {% include "_notices.html" %}
+  {% if unread > notices | length %}<p class="mt-8"><a href="/notifications">나머지 알림 보기</a></p>{% endif %}
+</section>
+{% endif %}
 {% if has_os %}
   {% if asset_in or plate_in %}
   <section class="card">

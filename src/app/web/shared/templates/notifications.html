@@ -1,0 +1,19 @@
+{# 알림 (ERP·포털 공용): layout.html은 각 앱의 것을 쓴다 #}
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+  <div class="between">
+    <nav class="seg" aria-label="알림 보기">
+      <a class="{{ 'is-active' if show == 'unread' }}" href="/notifications"{% if show == "unread" %} aria-current="page"{% endif %}>안 읽음 {{ unread }}</a>
+      <a class="{{ 'is-active' if show == 'all' }}" href="/notifications?show=all"{% if show == "all" %} aria-current="page"{% endif %}>전체</a>
+    </nav>
+    {% if unread and notices %}{% include "_notices_read_all.html" %}{% endif %}
+  </div>
+  {% if notices %}
+  {% include "_notices.html" %}
+  {% if notices | length == limit %}<p class="text-sub mt-16">최근 {{ limit }}건까지 보여요.</p>{% endif %}
+  {% else %}
+  <div class="empty-state"><p class="empty-title">{{ "안 읽은 알림이 없어요" if show == "unread" else "받은 알림이 없어요" }}</p></div>
+  {% endif %}
+</section>
+{% endblock %}

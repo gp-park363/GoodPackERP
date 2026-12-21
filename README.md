@@ -77,6 +77,7 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 
 - 의존 방향: `web → domain(service) → calc / core`
 - 화면은 `web/shared/templating.render()`로 렌더링한다. `HX-Request` 요청이면 지정한 block만 돌려주고, `toast="..."`를 주면 `HX-Trigger`로 토스트를 띄운다.
+- 알림은 `core/notify.notify()`로 쌓으면 받는 사람 화면(ERP·포털 `/notifications`, `web/shared/notice_routes.py`)에 보인다. 바로채널은 `GP_BAROCHANNEL_URL`이 있을 때만 쌓는다.
 - 라우터의 DB 세션은 `web/shared/deps.DB`를 쓴다 (응답 전에 커밋).
 - 프런트 라이브러리·폰트는 저장소에 들어 있다. 버전을 올릴 때만 `scripts/fetch_static.sh`를 실행한다.
 
@@ -205,7 +206,7 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 | 19 | 1차 사내 가공비 산정 | 공정단가표의 사내 줄(외주처 비움) 표준 단가 → `costing.service.inhouse_amount` |
 | 28 | 출하 번호 (`SH-날짜-일련`) | `number_format`의 `shipment` |
 | T6 | 출하·원가·정산·마감 권한 | `role_permission` (`shipping.*`·`costing.*`, 마이그레이션 시드는 제안값) |
-| D4 | 바로채널 연동 방식 | `GP_BAROCHANNEL_URL/TOKEN`, `core/notify.py`의 `BaroChannelNotifier` |
+| D4 | 바로채널 연동 (선택, 기본은 시스템 안 알림) | `GP_BAROCHANNEL_URL/TOKEN`, `core/notify.py`의 `BaroChannelNotifier` |
 
 - 형식·설정 기본값에는 근거 미결 번호(`decision`)가 붙어 있다. 확정되면 기본값과 함께 갱신한다.
 - 테이블 간 연결은 내부 ID로만 하므로, 번호 형식이 바뀌면 `code` 컬럼만 다시 채번하면 된다.

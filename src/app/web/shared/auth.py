@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, Request
+from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -27,6 +28,9 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 PUBLIC_PATHS = ("/login", "/static/", "/healthz")
 # 비밀번호를 바꿔야 하는 계정(첫 로그인·초기화 뒤)이 쓸 수 있는 경로 (12/21)
 PASSWORD_CHANGE_PATHS = ("/me", "/me/password", "/logout")
+# 화면이 1분마다 스스로 부르는 새 알림 확인 (12/21): 유휴 시간을 늘리지 않고, 로그인이 끝났어도
+# 로그인 화면으로 보내지 않는다 (작성 중인 내용이 사라지지 않게)
+POLL_PATH = "/notifications/poll"
 CSRF_EXEMPT = ("/login",)  # 로그인 전에는 세션 토큰이 없다 → Origin 검사 + SameSite 쿠키로 보호
 
 
@@ -64,9 +68,9 @@ def _origin_ok(request: Request) -> bool:
     return urlsplit(origin).netloc == request.headers.get("host")
 
 
-def _load(token: str, app: AppName) -> AuthInfo | None:
+def _load(token: str, app: AppName, touch: bool) -> AuthInfo | None:
     with SessionLocal.begin() as db:
-        return load_session(db, token, app)
+        return load_session(db, token, app, touch=touch)
 
 
 class AuthMiddleware:
@@ -80,13 +84,16 @@ class AuthMiddleware:
             return
         request = Request(scope)
         token = request.cookies.get(cookie_name(self.app_name))
-        auth = await run_in_threadpool(_load, token, self.app_name) if token else None
+        path = scope["path"]
+        polling = path == POLL_PATH
+        auth = await run_in_threadpool(_load, token, self.app_name, not polling) if token else None
         scope.setdefault("state", {})["auth"] = auth
 
-        path = scope["path"]
         response = None
         if request.method not in SAFE_METHODS and not _origin_ok(request):
             response = error_response(request, ForbiddenError("다른 사이트에서 온 요청이에요."))
+        elif polling and (auth is None or auth.must_change_password):
+            response = Response(status_code=401)
         elif auth is None and not _is_public(path):
             if request.method in SAFE_METHODS:
                 target = path + (

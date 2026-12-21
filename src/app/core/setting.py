@@ -10,9 +10,9 @@
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 from sqlalchemy import Text, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
@@ -308,6 +308,13 @@ AFTER_PRINT_LEAD_DAYS = define(
     "확정 필요 (14.4)",
 )
 NOTIFY_MAX_ATTEMPTS = define("notify.max_attempts", int, 3, "알림 발송 재시도 횟수", None)
+NOTIFY_KEEP_DAYS = define(
+    "notify.keep_days",
+    Annotated[int, Field(ge=1)],
+    90,
+    "읽은 알림 보관 기간(일), 지나면 지움",
+    "12/21 기본",
+)
 
 
 # ------------------------------------------------------------ 회사 정보 (거래명세서·청구서·견적서)

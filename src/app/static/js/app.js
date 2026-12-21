@@ -1,13 +1,16 @@
 // 공통 토스트: 서버가 HX-Trigger: {"toast": {"message": "...", "tone": "error"}} 를 보내면 표시한다.
+// href가 있으면(새 알림) 누를 수 있는 토스트로 조금 더 오래 보인다.
 document.addEventListener("toast", (e) => {
   const region = document.getElementById("toast-region");
   if (!region) return;
-  const el = document.createElement("div");
+  const href = e.detail.href;
+  const el = document.createElement(href ? "a" : "div");
+  if (href) { el.href = href; el.dataset.noPanel = ""; }
   el.className = "toast" + (e.detail.tone === "error" ? " toast-error" : "");
   el.setAttribute("role", e.detail.tone === "error" ? "alert" : "status");
   el.textContent = e.detail.message;
   region.appendChild(el);
-  setTimeout(() => el.remove(), e.detail.tone === "error" ? 4000 : 2600);
+  setTimeout(() => el.remove(), href ? 7000 : e.detail.tone === "error" ? 4000 : 2600);
 });
 
 // 4xx 응답도 HX-Trigger(토스트)를 처리하도록 한다. 본문 교체는 HX-Reswap: none으로 막는다.
@@ -32,6 +35,39 @@ function showFlash() {
 }
 document.addEventListener("DOMContentLoaded", showFlash);
 document.addEventListener("htmx:afterSettle", showFlash);
+
+// 새 알림 확인 (12/21): 보고 있는 화면만 1분마다 안 읽은 수를 맞추고, 그 사이 온 알림을 토스트로 띄운다.
+// 어디까지 띄웠는지는 브라우저에 기억해 창이 여럿이어도 한 번만 뜬다. 실패하면 조용히 다음에 다시 한다.
+let noticeAt = 0;
+async function checkNotices() {
+  const bell = document.querySelector("[data-notice-user]");
+  if (!bell || document.hidden) return;
+  noticeAt = Date.now();
+  const key = `gp-notice-${bell.dataset.noticeUser}`;
+  const seen = localStorage.getItem(key);
+  try {
+    const res = await fetch("/notifications/poll" + (seen === null ? "" : `?after=${seen}`));
+    if (!res.ok) return;
+    const n = await res.json();
+    const already = localStorage.getItem(key) !== seen; // 다른 창이 먼저 띄웠다
+    localStorage.setItem(key, n.last);
+    document.querySelectorAll("[data-notice-user]").forEach((a) => {
+      a.setAttribute("aria-label", `알림, 안 읽음 ${n.unread}건`);
+      const count = a.querySelector("[data-notice-count]");
+      count.textContent = n.unread > 99 ? "99+" : n.unread;
+      count.hidden = !n.unread;
+    });
+    if (!n.fresh || already) return;
+    const one = n.fresh === 1;
+    document.dispatchEvent(new CustomEvent("toast", { detail: {
+      message: one ? n.title : `새 알림이 ${n.fresh}건 있어요`,
+      href: one ? `/notifications/${n.id}/open` : "/notifications",
+    } }));
+  } catch { /* 연결이 끊겼으면 다음 확인 때 */ }
+}
+document.addEventListener("DOMContentLoaded", checkNotices);
+setInterval(checkNotices, 60000);
+document.addEventListener("visibilitychange", () => { if (Date.now() - noticeAt > 60000) checkNotices(); });
 
 // Ctrl+K / ⌘K → 통합 검색
 document.addEventListener("keydown", (e) => {

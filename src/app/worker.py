@@ -21,12 +21,23 @@ def ping() -> str:
 @app.periodic(cron="* * * * *")
 @app.task(name="notify.deliver_pending", queueing_lock="notify.deliver_pending")
 def deliver_notifications(timestamp: int) -> int:
-    """1분마다 대기 중인 바로채널 알림을 보낸다."""
+    """1분마다 대기 중인 바로채널 알림을 보낸다 (연동했을 때만 쌓인다)."""
     from app.core.db import SessionLocal
     from app.core.notify import deliver_pending
 
     with SessionLocal.begin() as db:
         return deliver_pending(db)
+
+
+@app.periodic(cron="0 4 * * *")
+@app.task(name="notify.purge_read", queueing_lock="notify.purge_read")
+def purge_notifications(timestamp: int) -> int:
+    """매일 04:00 읽은 지 오래된 알림을 지운다 (notify.keep_days, 기본 90일)."""
+    from app.core.db import SessionLocal
+    from app.core.notify import purge_read
+
+    with SessionLocal.begin() as db:
+        return purge_read(db)
 
 
 @app.periodic(cron="0 8 * * *")

@@ -22,7 +22,7 @@ PORTAL = os.environ.get("GP_E2E_PORTAL_URL", "http://127.0.0.1:8200")
 PORTAL_LOGIN = "e2e-partner"
 WIDTHS = (390, 820, 1440)
 ERP_PAGES = (
-    "/progress", "/", "/todo", "/search?q=a", "/me",
+    "/progress", "/", "/todo", "/notifications?show=all", "/search?q=a", "/me",
     "/mes", "/mes/wip", "/mes/moves", "/production/plates", "/production/assign",
     "/production/jobs", "/production/plan", "/production/work-orders", "/production/changes",
     "/sales/quotes", "/sales/orders", "/sales/requests", "/sales/designs", "/sales/release",
@@ -32,7 +32,14 @@ ERP_PAGES = (
     "/masterdata", "/masterdata/items?category=F", "/masterdata/customers",
     "/masterdata/process-rates", "/masterdata/layouts", "/admin/users", "/admin/settings",
 )  # fmt: skip
-PORTAL_PAGES = ("/", "/po", "/os", "/settlements", "/me")  # 디자인은 고객 디자인팀만
+PORTAL_PAGES = (
+    "/",
+    "/po",
+    "/os",
+    "/settlements",
+    "/notifications",
+    "/me",
+)  # 디자인은 고객 디자인팀만
 
 
 def overflowing(page: Page, base: str, paths: tuple[str, ...]) -> list[str]:
