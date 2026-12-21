@@ -55,6 +55,7 @@
           <span class="user-text"><strong>{{ auth.name }}</strong><small>{{ auth.login }}</small></span>
         </button>
         <div class="menu-pop" x-show="open" x-cloak>
+          <a class="menu-item" href="/me">내 정보</a>
           <form method="post" action="/logout"><button class="menu-item" type="submit">로그아웃</button></form>
         </div>
       </div>

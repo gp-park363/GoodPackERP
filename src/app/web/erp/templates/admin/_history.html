@@ -6,7 +6,8 @@
     <tr>
       <td>{{ h.occurred_at | dt }}</td>
       <td>{{ {"create": "등록", "update": "수정", "set_permissions": "권한 변경", "set_roles": "역할 변경",
-              "activate": "다시 사용", "deactivate": "사용 안 함", "reset_password": "비밀번호 변경",
+              "activate": "다시 사용", "deactivate": "사용 안 함", "reset_password": "비밀번호 변경 (관리자)",
+              "change_password": "비밀번호 변경 (본인)", "password_change_failed": "비밀번호 변경 실패",
               "login_denied": "로그인 거부"}.get(h.action, h.action) }}</td>
       <td class="text-sub">
         {%- if h.action == "set_permissions" -%}

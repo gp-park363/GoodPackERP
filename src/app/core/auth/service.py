@@ -3,7 +3,7 @@
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 from argon2 import PasswordHasher
@@ -175,6 +175,35 @@ def users_with_role(db: Session, role_code: str) -> list[int]:
 # ------------------------------------------------------------ 로그인
 
 
+def _check_locked(user: AppUser, now: datetime) -> None:
+    if user.locked_until and user.locked_until > now:
+        minutes = int((user.locked_until - now).total_seconds() // 60) + 1
+        raise LoginError(
+            "로그인 실패가 많아 잠시 잠겼어요.",
+            f"{minutes}분 뒤 다시 시도하거나 담당자에게 문의해 주세요.",
+        )
+
+
+def _count_failure(db: Session, user: AppUser, app: AppName, now: datetime) -> None:
+    """비밀번호가 틀린 횟수를 세고, 한도를 넘으면 잠근다."""
+    user.failed_login_count += 1
+    # 두 앱 모두 외부에서 접속한다 (ERP 모바일 사용, 12/16). 잠금 해제는 관리 → 사용자
+    if app == "portal":
+        max_key, lock_key = (
+            settings_store.PORTAL_LOGIN_MAX_FAILURES,
+            settings_store.PORTAL_LOCK_MINUTES,
+        )
+    else:
+        max_key, lock_key = (
+            settings_store.ERP_LOGIN_MAX_FAILURES,
+            settings_store.ERP_LOCK_MINUTES,
+        )
+    if user.failed_login_count >= settings_store.get(db, max_key):
+        minutes = settings_store.get(db, lock_key)
+        user.locked_until = now + timedelta(minutes=minutes)
+        user.failed_login_count = 0
+
+
 def authenticate(db: Session, login: str, password: str, app: AppName, ip: str | None) -> AppUser:
     """실패하면 LoginError.
 
@@ -187,29 +216,9 @@ def authenticate(db: Session, login: str, password: str, app: AppName, ip: str |
         raise generic
     now = clock.now()
     with acting_as(Actor(user_id=user.id, partner_id=user.partner_id, ip=ip)):
-        if user.locked_until and user.locked_until > now:
-            minutes = int((user.locked_until - now).total_seconds() // 60) + 1
-            raise LoginError(
-                "로그인 실패가 많아 잠시 잠겼어요.",
-                f"{minutes}분 뒤 다시 시도하거나 담당자에게 문의해 주세요.",
-            )
+        _check_locked(user, now)
         if not _verify(user.password_hash, password):
-            user.failed_login_count += 1
-            # 두 앱 모두 외부에서 접속한다 (ERP 모바일 사용, 12/16). 잠금 해제는 관리 → 사용자
-            if app == "portal":
-                max_key, lock_key = (
-                    settings_store.PORTAL_LOGIN_MAX_FAILURES,
-                    settings_store.PORTAL_LOCK_MINUTES,
-                )
-            else:
-                max_key, lock_key = (
-                    settings_store.ERP_LOGIN_MAX_FAILURES,
-                    settings_store.ERP_LOCK_MINUTES,
-                )
-            if user.failed_login_count >= settings_store.get(db, max_key):
-                minutes = settings_store.get(db, lock_key)
-                user.locked_until = now + timedelta(minutes=minutes)
-                user.failed_login_count = 0
+            _count_failure(db, user, app, now)
             audit.record(db, "login_failed", "app_user", user.id, summary=app)
             raise generic
         if not user.is_active or user.kind != APP_USER_KIND[app]:
@@ -291,10 +300,43 @@ def revoke_session(db: Session, session_id: int) -> None:
     )
 
 
-def revoke_user_sessions(db: Session, user_id: int) -> None:
-    """비밀번호 변경·사용자 비활성화 시 모든 세션을 끊는다."""
-    db.execute(
-        update(UserSession)
-        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
-        .values(revoked_at=func.now())
+def revoke_user_sessions(db: Session, user_id: int, *, keep: int | None = None) -> None:
+    """비밀번호 변경·사용자 비활성화 시 모든 세션을 끊는다. keep: 남길 세션(지금 쓰는 화면)."""
+    stmt = update(UserSession).where(
+        UserSession.user_id == user_id, UserSession.revoked_at.is_(None)
     )
+    if keep is not None:
+        stmt = stmt.where(UserSession.id != keep)
+    db.execute(stmt.values(revoked_at=func.now()))
+
+
+def change_own_password(
+    db: Session,
+    user: AppUser,
+    current: str,
+    new: str,
+    confirm: str,
+    *,
+    app: AppName,
+    session_id: int,
+) -> None:
+    """본인이 비밀번호를 바꾼다 (내 정보). 지금 화면만 두고 다른 로그인은 끊는다.
+
+    현재 비밀번호가 틀리면 로그인 실패와 똑같이 세고 잠근다. authenticate처럼 호출한 쪽이
+    예외를 잡고 커밋해야 실패 횟수가 남는다.
+    """
+    now = clock.now()
+    _check_locked(user, now)
+    if not _verify(user.password_hash, current):
+        _count_failure(db, user, app, now)
+        audit.record(db, "password_change_failed", "app_user", user.id, summary=app)
+        raise BusinessError("현재 비밀번호가 맞지 않아요.")
+    if new != confirm:
+        raise BusinessError("새 비밀번호가 서로 달라요.")
+    if new == current:
+        raise BusinessError("지금과 다른 비밀번호를 넣어 주세요.")
+    user.password_hash = hash_password(new)
+    user.failed_login_count = 0
+    user.locked_until = None
+    revoke_user_sessions(db, user.id, keep=session_id)
+    audit.record(db, "change_password", "app_user", user.id, summary=user.login)

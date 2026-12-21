@@ -15,7 +15,10 @@
     </nav>{% endif %}
   </div>
   {% if auth %}
-  <form method="post" action="/logout"><button class="btn btn-secondary btn-s" type="submit">로그아웃</button></form>
+  <div class="row gap-8">
+    <a class="btn btn-secondary btn-s" href="/me"{% if nav == "me" %} aria-current="page"{% endif %}>내 정보</a>
+    <form method="post" action="/logout"><button class="btn btn-secondary btn-s" type="submit">로그아웃</button></form>
+  </div>
   {% endif %}
 </header>
 <main id="content" class="portal-content">

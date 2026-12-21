@@ -1,0 +1,46 @@
+{# 내 정보 (ERP·포털 공용): layout.html은 각 앱의 것을 쓴다 #}
+{% extends "layout.html" %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">계정</h2>
+  <dl class="kv">
+    <div><dt>아이디</dt><dd>{{ user.login }}</dd></div>
+    <div><dt>이름</dt><dd>{{ user.name }}</dd></div>
+    {% if partner %}<div><dt>소속</dt><dd>{{ partner.name }}</dd></div>{% endif %}
+    {% if user.kind == "internal" %}<div><dt>사원번호</dt><dd>{{ user.employee_no or "—" }}</dd></div>{% endif %}
+    {% if user.process_codes %}<div><dt>담당 공정</dt><dd>{{ user.process_codes }}</dd></div>{% endif %}
+    <div><dt>역할</dt><dd>{{ roles | join(", ") or "—" }}</dd></div>
+    <div><dt>마지막 로그인</dt><dd>{{ user.last_login_at | dt or "—" }}</dd></div>
+  </dl>
+  <p class="text-sub mt-16">연락처와 비밀번호만 직접 바꿀 수 있어요. 나머지는 {{ "좋은상자 담당자" if partner else "시스템 관리자" }}에게 요청해 주세요.</p>
+</section>
+
+<section class="card">
+  <h2 class="card-title">연락처</h2>
+  <form class="form-grid mt-16" method="post" action="/me">
+    <div class="field"><label class="field-label" for="me-phone">휴대폰</label>
+      <input id="me-phone" class="input" type="tel" name="phone" value="{{ contact.phone }}" autocomplete="tel"></div>
+    <div class="field"><label class="field-label" for="me-email">이메일</label>
+      <input id="me-email" class="input" type="email" name="email" value="{{ contact.email }}" autocomplete="email"></div>
+    {% if contact_error %}<p class="field-error field-wide" role="alert">{{ contact_error }}</p>{% endif %}
+    <div class="field-wide"><button class="btn btn-primary" type="submit">연락처 저장</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="card-title">비밀번호 바꾸기</h2>
+  <p class="text-sub">바꾸면 다른 기기의 로그인은 모두 끊겨요.</p>
+  <form class="form-grid mt-16" method="post" action="/me/password">
+    {# 브라우저 비밀번호 저장이 어느 계정인지 알 수 있게 #}
+    <input type="text" name="username" value="{{ user.login }}" autocomplete="username" hidden>
+    <div class="field"><label class="field-label" for="me-cur">현재 비밀번호 <span class="req">*</span></label>
+      <input id="me-cur" class="input" type="password" name="current" autocomplete="current-password" required></div>
+    <div class="field"><label class="field-label" for="me-new">새 비밀번호 ({{ min_length }}자 이상) <span class="req">*</span></label>
+      <input id="me-new" class="input" type="password" name="password" minlength="{{ min_length }}" autocomplete="new-password" required></div>
+    <div class="field"><label class="field-label" for="me-new2">새 비밀번호 확인 <span class="req">*</span></label>
+      <input id="me-new2" class="input" type="password" name="confirm" minlength="{{ min_length }}" autocomplete="new-password" required></div>
+    {% if password_error %}<p class="field-error field-wide" role="alert">{{ password_error }}</p>{% endif %}
+    <div class="field-wide"><button class="btn btn-primary" type="submit">비밀번호 바꾸기</button></div>
+  </form>
+</section>
+{% endblock %}

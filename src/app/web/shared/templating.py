@@ -83,6 +83,7 @@ FLASH_MESSAGES = {
     "activated": "다시 사용해요",
     "deactivated": "사용 안 함으로 바꿨어요",
     "password_reset": "비밀번호를 바꿨어요. 로그인 중인 화면은 모두 끊겼어요",
+    "password_changed": "비밀번호를 바꿨어요. 다른 기기의 로그인은 끊겼어요",
     "submit": "생산 확인을 요청했어요",
     "confirm": "확정했어요",
     "reject": "반려했어요",
