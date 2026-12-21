@@ -88,7 +88,9 @@ migrations/    Alembic (모델은 app/core/models.py에서 모아 등록)
 - 권한 검사: 라우터 `Depends(require(권한코드))`, 템플릿 `{% if can(request, "data.price") %}`.
 - 권한 코드는 `core/auth/permissions.py`에서 모듈마다 정의하고, 역할에 주는 것은 DB `role_permission`(패턴 `sales.*`, `*` 가능).
 - 포털 라우터는 `Depends(partner_context)`로 받은 `PartnerContext`를 서비스 함수에 넘겨 협력사 범위를 강제한다.
-- 로그인 실패 잠금은 포털에만 적용한다. 요청 수 제한은 Caddy에서 한다(T2 후).
+- 로그인 실패 잠금은 내부 ERP와 포털 모두 적용한다 (횟수·시간은 운영 설정에서 따로). 요청 수 제한은 아직 없다 (T3).
+- 내 정보 `/me` (`web/shared/me_routes.py`, 두 앱 공용): 권한 없이 로그인만 하면 본인 휴대폰·이메일·비밀번호를 바꾼다. 비밀번호를 바꾸면 지금 세션만 남긴다.
+- 첫 로그인 비밀번호 변경: `app_user.must_change_password`가 켜진 계정은 `AuthMiddleware`가 `PASSWORD_CHANGE_PATHS` 밖의 요청을 `/me`로 보낸다. 관리 화면의 계정 등록·비밀번호 변경이 켜고(자기 것은 제외), 본인이 바꾸면 꺼진다. `create-user` 명령은 켜지 않는다.
 
 ## 기준정보 (M1)
 
