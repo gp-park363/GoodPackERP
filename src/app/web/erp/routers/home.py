@@ -3,7 +3,7 @@
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Design, Quote, SalesOrder
 from app.web.erp import home_sample as sample
 from app.web.erp import stats
+from app.web.erp.landing import landing
 from app.web.erp.routers.masters import require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -51,8 +52,12 @@ def ui_tab_stats(
 
 
 @router.get("/", response_class=HTMLResponse)
-def home(request: Request) -> Response:
+def home(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
     """대시보드 › 통합 현황 (샘플). 지표가 결정되면 home_sample의 값을 실제 집계로 바꾼다."""
+    # 로그인이 남은 휴대폰에서 접속 주소를 바로 연 현장 사용자는 실적 입력으로 (12/21).
+    # 화면 안에서 눌러 온 것(Referer 있음)은 그대로 연다
+    if "referer" not in request.headers and landing(request, db, auth.user_id) == "/mes":
+        return RedirectResponse("/mes", status_code=303)
     months = sample.SAMPLE["months"]
     return render(
         templates,

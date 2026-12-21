@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import audit, clock, files
+from app.core.auth.models import AppUser
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
@@ -93,21 +94,35 @@ def ready_work(db: Session) -> list[WorkOrder]:
 
 @router.get("/mes")
 def mes_home(
-    request: Request, db: DB, code: str | None = None, auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    db: DB,
+    code: str | None = None,
+    view: str = "",
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
+    """실적 첫 화면. 담당 공정이 있는 사용자는 그 공정부터, view=all이면 전체 (12/21)."""
     require_perm(auth, prod_perm.FLOOR_VIEW)
     if code:
         wo = mes.wo_by_code(db, code)
         if mes.is_split(wo):
             return RedirectResponse(f"/mes/split/{wo.job_id}", status_code=303)
         return RedirectResponse(f"/mes/wo/{wo.id}", status_code=303)
+    user = db.get(AppUser, auth.user_id)
+    procs = planning.user_processes(user.process_codes if user else None)
+    ready = ready_work(db)
+    mine = [w for w in ready if w.process_code in procs]
+    show_all = view == "all" or not procs
     return render(
         templates,
         request,
         "mes/home.html",
         {
             "page_title": "공정 실적",
-            "ready": ready_work(db),
+            "ready": ready if show_all else mine,
+            "show_all": show_all,
+            "has_mine": bool(procs),
+            "counts": (len(mine), len(ready)),
+            "job_of": lambda w: mes.job_of(db, w),
             "rules": rules,
             "is_split": mes.is_split,
             "holder": lambda w: mes.holder(db, w),

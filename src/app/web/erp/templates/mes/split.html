@@ -5,13 +5,13 @@
 {% if pieces %}
 <section class="card">
   <h2 class="card-title">개체 Lot</h2>
-  <table class="table mt-16">
+  <table class="table table-cards mt-16">
     <thead><tr><th>개체 Lot</th><th>품목</th><th class="num">조</th><th class="num">예상</th><th class="num">양품</th><th class="num">불량</th><th>상태</th><th>다음</th></tr></thead>
     <tbody>
     {% for p in pieces %}
-      <tr><td class="text-code">{{ p.code }}</td><td>{{ p.item.name }}</td><td class="num">{{ p.up }}</td><td class="num">{{ p.expected_qty | int | num }}</td><td class="num">{{ p.good_qty | int | num }}</td><td class="num">{{ p.defect_qty | int | num }}</td>
-        <td>{{ rules.PIECE_STATUS[p.status] }}</td>
-        <td>{% set nxt = job.work_orders | selectattr("piece_lot_id", "equalto", p.id) | selectattr("status", "equalto", "waiting") | first %}{% if nxt %}<a href="/mes/wo/{{ nxt.id }}">{{ nxt.process.name }}</a>{% elif p.status == "stocked" %}재고 입고{% endif %}{% if p.holder_partner %} · {{ p.holder_partner.name }} 보관{% endif %}</td></tr>
+      <tr><td class="text-code card-head">{{ p.code }}</td><td data-label="품목">{{ p.item.name }}</td><td class="num" data-label="조">{{ p.up }}</td><td class="num" data-label="예상">{{ p.expected_qty | int | num }}</td><td class="num" data-label="양품">{{ p.good_qty | int | num }}</td><td class="num" data-label="불량">{{ p.defect_qty | int | num }}</td>
+        <td data-label="상태">{{ rules.PIECE_STATUS[p.status] }}</td>
+        <td data-label="다음">{% set nxt = job.work_orders | selectattr("piece_lot_id", "equalto", p.id) | selectattr("status", "equalto", "waiting") | first %}{% if nxt %}<a href="/mes/wo/{{ nxt.id }}">{{ nxt.process.name }}</a>{% elif p.status == "stocked" %}재고 입고{% endif %}{% if p.holder_partner %} · {{ p.holder_partner.name }} 보관{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -21,19 +21,19 @@
 <section class="card">
   <form class="form" method="post" action="/mes/split/{{ job.id }}">
     <div class="form-grid mes-inputs">
-      <label class="field"><span class="field-label">투입 시트 (재공 {{ wip | int | num }}매)</span><input class="input input-xl" name="input_sheets" value="{{ wip | int }}" inputmode="numeric" required></label>
-      <label class="field"><span class="field-label">완료 시트</span><input class="input input-xl" name="done_sheets" value="{{ done_sheets | int }}" inputmode="numeric" required
+      <label class="field"><span class="field-label">투입 시트 (재공 {{ wip | int | num }}매)</span><input class="input input-xl" name="input_sheets" onfocus="this.select()" value="{{ wip | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">완료 시트</span><input class="input input-xl" name="done_sheets" onfocus="this.select()" value="{{ done_sheets | int }}" inputmode="numeric" required
         hx-get="/mes/split/{{ job.id }}" hx-trigger="input changed delay:400ms" hx-target="#split-rows" hx-vals='js:{done: event.target.value}'></label>
     </div>
     <div id="split-rows">
     {% block rows %}
-    <table class="table mt-16">
+    <table class="table table-cards mt-16">
       <thead><tr><th>품목</th><th class="num">조</th><th class="num">예상 개체 수</th><th>양품 (EA)</th><th>불량 (EA)</th></tr></thead>
       <tbody>
       {% for r in rows %}
-        <tr><td><span class="text-code">{{ r.ji.item.code }}</span> {{ r.ji.item.name }}</td><td class="num">{{ r.ji.up }}</td><td class="num"><strong>{{ r.expected | int | num }}</strong></td>
-          <td><input class="input" name="good-{{ r.ji.item_id }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
-          <td><input class="input" name="defect-{{ r.ji.item_id }}" value="0" inputmode="numeric" aria-label="{{ r.ji.item.name }} 불량"></td></tr>
+        <tr><td class="card-head"><span class="text-code">{{ r.ji.item.code }}</span> {{ r.ji.item.name }}</td><td class="num" data-label="조">{{ r.ji.up }}</td><td class="num" data-label="예상 개체 수"><strong>{{ r.expected | int | num }}</strong></td>
+          <td data-label="양품 (EA)"><input class="input" onfocus="this.select()" name="good-{{ r.ji.item_id }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
+          <td data-label="불량 (EA)"><input class="input" onfocus="this.select()" name="defect-{{ r.ji.item_id }}" value="0" inputmode="numeric" aria-label="{{ r.ji.item.name }} 불량"></td></tr>
       {% endfor %}
       </tbody>
     </table>
@@ -41,7 +41,7 @@
     </div>
     <label class="field"><span class="field-label">차이 사유 (양품+불량 ≠ 예상일 때)</span><input class="input" name="diff_reason"></label>
     {% if outsourced %}<input type="hidden" name="proxy" value="1"><p class="text-sub">{{ split_wo.process.name }} Split은 {{ split_wo.partner.name if split_wo.partner else "외주사" }}가 포털에서 넣어요. 여기서 넣으면 대리 입력으로 남아요.</p>{% endif %}
-    <div><button class="btn btn-primary btn-l" type="submit">Split 확정</button></div>
+    <div><button class="btn btn-primary btn-l" type="submit" data-foot-save>Split 확정</button></div>
   </form>
 </section>
 {% else %}

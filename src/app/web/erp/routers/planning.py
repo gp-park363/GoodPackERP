@@ -393,5 +393,6 @@ def print_job(
             "rules": rules,
             "mat_rules": mat_rules,
             "printed_at": clock.now(),
+            "qr_base": str(request.base_url).rstrip("/"),  # 지금 접속한 주소 (테스트 서버면 그쪽)
         },
     )

@@ -369,3 +369,20 @@ a.step:hover { background: var(--grey-200); }
   .input, .input-s, textarea.input-note, .search-mini input, .global-search input { font-size: 16px; }
   .input-xl { font-size: var(--fs-17); }
 }
+
+/* 휴대폰에서 표를 카드 목록으로 (12/21): <table class="table table-cards">, 칸마다 data-label="항목 이름".
+   제목 칸은 card-head, 입력 폼 칸은 card-form. ERP·포털 공용 */
+@media (max-width: 640px) {
+  .table-cards, .table-cards tbody, .table-cards tr, .table-cards td { display: block; }
+  .table-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .table-cards tr { padding: var(--sp-12) 0; border-bottom: 1px solid var(--grey-200); }
+  .table-cards tr:last-child { border-bottom: 0; padding-bottom: 0; }
+  .table.table-cards td { padding: var(--sp-4) 0; border: 0; text-align: left; }
+  .table.table-cards td[data-label] { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-16); text-align: right; }
+  .table.table-cards td[data-label]::before { content: attr(data-label); flex: none; font-family: var(--font-sans); font-size: var(--fs-13); font-weight: var(--fw-semibold); color: var(--grey-500); }
+  .table.table-cards td[data-label] > .input { flex: 0 1 12rem; min-width: 0; text-align: right; }
+  .table-cards .card-head { font-weight: var(--fw-bold); }
+  .table-cards .card-form form { margin-top: var(--sp-8); }
+  .table-cards .card-form .input { flex: 1 1 7rem; min-width: 0; }
+  .table-cards .card-form .btn { flex: 1 1 100%; height: 48px; font-size: var(--fs-15); }
+}

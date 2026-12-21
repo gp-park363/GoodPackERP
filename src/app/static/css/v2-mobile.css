@@ -34,7 +34,7 @@
 }
 
 @media (max-width: 640px) {
-  .v2-shell { --foot-h: calc(56px + env(safe-area-inset-bottom)); }
+  .v2-shell { --foot-h: calc(56px + env(safe-area-inset-bottom)); --control-h: 44px; }
 
   .v2-topbar .global-search, .v2-topbar .brand-tag, .v2-topbar .topbar-help, .v2-topbar [data-ui-theme].icon-btn { display: none; }
   .topbar-search { display: inline-flex; }
@@ -64,6 +64,8 @@
   .theme-v2 .input { max-width: 100%; }
   .theme-v2 .scan-form .input { min-width: 0; }
   .theme-v2 .plate-row { grid-template-columns: minmax(0, 1fr); }
+  .theme-v2 .plate-actions .btn { flex: 1; }
+  .theme-v2 .table-cards tbody tr:hover td { background: none; }
   .theme-v2 .btn-s { height: 40px; }
   .theme-v2 .kpi-grid { grid-template-columns: minmax(0, 1fr); }
 
@@ -77,6 +79,11 @@
   .v2-modal { padding: 0; grid-template-rows: minmax(0, 1fr); }
   .modal-box { width: 100%; height: 100%; max-height: none; border-radius: 0; }
   .page-foot { bottom: var(--foot-h); }
+  /* 저장·확정은 누르기 쉽게 남은 폭을 다 쓴다 */
+  .page-foot .foot-main { flex: 1; flex-wrap: nowrap; }
+  .page-foot [data-foot-slot] { flex: 1; }
+  .page-foot [data-foot-slot] .btn { flex: 1; font-size: var(--fs-15); }
+  .page-foot .foot-main .btn { height: 48px; }
 
   /* 아래쪽 메뉴 (web/erp/ui.py BOTTOM) */
   .v2-bottomnav {

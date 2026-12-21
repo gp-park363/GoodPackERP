@@ -21,11 +21,14 @@ from app.core.auth.service import (
 from app.core.errors import BusinessError
 from app.domain.masterdata.models import Partner
 from app.web.shared.auth import current_auth
+from app.web.shared.auth_routes import Landing, home_landing
 from app.web.shared.deps import DB
 from app.web.shared.templating import render
 
 
-def make_me_router(app: AppName, templates: Jinja2Blocks, landing: str = "/") -> APIRouter:
+def make_me_router(
+    app: AppName, templates: Jinja2Blocks, landing: Landing = home_landing
+) -> APIRouter:
     router = APIRouter()
 
     def page(
@@ -107,8 +110,7 @@ def make_me_router(app: AppName, templates: Jinja2Blocks, landing: str = "/") ->
         except BusinessError as e:
             db.commit()  # 실패 횟수·잠금·감사 로그는 남긴다
             return page(request, db, auth, password_error=e.display())
-        return RedirectResponse(
-            f"{landing if first else '/me'}?msg=password_changed", status_code=303
-        )
+        to = landing(request, db, user.id) if first else "/me"
+        return RedirectResponse(f"{to}?msg=password_changed", status_code=303)
 
     return router

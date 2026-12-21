@@ -38,6 +38,9 @@
 .theme-v2 .table tr.is-warn td { background: var(--warn-bg); }
 .theme-v2 .table a { color: var(--blue-500); }
 
+/* 목록 줄 전체가 링크: 밑줄 없이, 줄 어디를 눌러도 */
+.theme-v2 .list-row > a { flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+
 /* 상태 배지: 글자 · 배경 · 라인 3색 */
 .theme-v2 .chip { box-shadow: inset 0 0 0 1px transparent; }
 .theme-v2 .chip-blue { background: var(--info-bg); color: var(--info-fg); box-shadow: inset 0 0 0 1px var(--info-line); }

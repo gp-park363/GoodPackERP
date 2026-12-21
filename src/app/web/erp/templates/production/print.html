@@ -13,9 +13,13 @@
     .doc-title { font-size: 26px; font-weight: var(--fw-bold); }
     .doc-meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 16px; margin: 16px 0; }
     .doc-meta p { margin: 0; }
-    .sign { width: 90px; }
-    .bc-job svg { height: 12mm; width: 60mm; display: block; }
-    .bc-wo svg { height: 8mm; width: 42mm; display: block; }
+    .sign { width: 64px; }
+    .wo-table th, .wo-table td { padding: 4px 6px; font-size: 12px; word-break: keep-all; }
+    .wo-table .text-code, .wo-table .num, .wo-table th { white-space: nowrap; font-size: 11px; }
+    /* 바코드 폭은 CSS로 줄이지 않는다: 오른쪽이 잘려 스캔이 안 된다 (12/21). 줄 폭은 barcode()의 선 굵기로 */
+    .bc-job svg, .bc-wo svg { display: block; }
+    .wo-table .qr-cell { width: 20mm; padding: 1mm; } .qr-cell svg { display: block; width: 18mm; height: 18mm; }
+    .table tr { break-inside: avoid; }
     .no-print { margin-bottom: 16px; }
     @media print { .no-print { display: none; } body { padding: 0; } }
   </style>
@@ -41,12 +45,14 @@
     <thead><tr><th>품목</th><th class="num">조</th><th class="num">필요 수량</th><th class="num">예상 생산</th><th>디자인</th></tr></thead>
     <tbody>{% for ji in job.items %}<tr><td>{{ ji.item.code }} {{ ji.item.name }}</td><td class="num">{{ ji.up }}</td><td class="num">{{ ji.required_qty | int | num }}</td><td class="num">{{ ji.expected_qty | int | num }}</td><td>{{ ji.design.code if ji.design else "" }}</td></tr>{% endfor %}</tbody>
   </table>
-  <table class="table mt-24">
-    <thead><tr><th>작업지시</th><th>공정</th><th>구분</th><th class="num">계획 수량</th><th>착수 조건</th><th class="sign">작업자</th><th class="sign">완료</th></tr></thead>
+  <table class="table wo-table mt-24">
+    <thead><tr><th>휴대폰</th><th>작업지시</th><th>공정</th><th>구분</th><th class="num">계획 수량</th><th>착수 조건</th><th class="sign">작업자</th><th class="sign">완료</th></tr></thead>
     <tbody>
     {% for w in job.work_orders %}
       <tr>
-        <td class="text-code"><div class="bc-wo">{{ barcode(w.code, 7) }}</div>{{ w.code }}</td>
+        {# 휴대폰 기본 카메라로 비추면 실적 화면이 열린다. 외주 공정은 외주사가 포털에서 넣는다 (12/21) #}
+        <td class="qr-cell">{% if not w.is_outsourced %}{{ qr(qr_base ~ "/mes?code=" ~ (w.code | urlencode), w.code ~ " 실적 화면") }}{% endif %}</td>
+        <td class="text-code"><div class="bc-wo">{{ barcode(w.code, 7, 0.21) }}</div>{{ w.code }}</td>
         <td>{{ w.process_code }} {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
         <td>{% if w.is_outsourced %}외주 {{ w.partner.name if w.partner else "" }}{% else %}사내{% endif %}</td>
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
@@ -56,6 +62,7 @@
     {% endfor %}
     </tbody>
   </table>
-  <p class="text-sub mt-16">Split 뒤 공정(싸바리·조립·포장)은 탈지 후 개체 Lot별 작업지시로 이어져요 (M5).</p>
+  <p class="text-sub mt-16">QR을 휴대폰 카메라로 비추면 그 공정의 실적 화면이 열려요. 바코드는 스캐너용이에요.</p>
+  <p class="text-sub">Split 뒤 공정(싸바리·조립·포장)은 탈지 후 개체 Lot별 작업지시로 이어져요 (M5).</p>
 </body>
 </html>

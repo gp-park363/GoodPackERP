@@ -1,8 +1,11 @@
 """로그인·로그아웃 화면 (내부 ERP·포털 공용)."""
 
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
 from jinja2_fragments.fastapi import Jinja2Blocks
+from sqlalchemy.orm import Session
 
 from app.core.auth.service import (
     AppName,
@@ -16,6 +19,13 @@ from app.web.shared.auth import _client_ip, cookie_name, current_auth, set_sessi
 from app.web.shared.deps import DB
 from app.web.shared.responses import redirect
 from app.web.shared.templating import render
+
+# 앱의 첫 화면 주소: (요청, DB, 사용자 ID) → 주소. ERP는 기기·역할에 따라 다르다 (12/21)
+Landing = Callable[[Request, Session, int], str]
+
+
+def home_landing(_request: Request, _db: Session, _user_id: int) -> str:
+    return "/"
 
 
 def _safe_next(next_: str | None, landing: str = "/") -> str:
@@ -33,7 +43,7 @@ def _safe_next(next_: str | None, landing: str = "/") -> str:
 
 
 def make_auth_router(
-    app: AppName, templates: Jinja2Blocks, app_title: str, landing: str = "/"
+    app: AppName, templates: Jinja2Blocks, app_title: str, landing: Landing = home_landing
 ) -> APIRouter:
     router = APIRouter()
 
@@ -62,9 +72,10 @@ def make_auth_router(
         )
 
     @router.get("/login")
-    def login_form(request: Request, next: str | None = None) -> Response:
-        if getattr(request.state, "auth", None):
-            return redirect(request, _safe_next(next, landing))
+    def login_form(request: Request, db: DB, next: str | None = None) -> Response:
+        auth: AuthInfo | None = getattr(request.state, "auth", None)
+        if auth:
+            return redirect(request, _safe_next(next, landing(request, db, auth.user_id)))
         return page(request, next_=_safe_next(next))
 
     @router.post("/login")
@@ -84,7 +95,7 @@ def make_auth_router(
                 request, error=e.display(), login=login, next_=_safe_next(next), status_code=422
             )
         token = create_session(db, user, app, ip, request.headers.get("user-agent"))
-        response = redirect(request, _safe_next(next, landing))
+        response = redirect(request, _safe_next(next, landing(request, db, user.id)))
         set_session_cookie(response, app, token)
         return response
 

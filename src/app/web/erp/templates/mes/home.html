@@ -1,26 +1,34 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">작업지시서 바코드를 스캔하거나 번호를 넣어요. 아래는 지금 사내에서 바로 할 수 있는 작업이에요 (앞 공정 완료 + 재공 사내).</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">작업지시서 바코드를 스캔하거나 번호를 넣어요. 휴대폰은 카메라로 작업지시서의 QR을 비추면 바로 열려요. 아래는 지금 사내에서 바로 할 수 있는 작업이에요 (앞 공정 완료 + 재공 사내).</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form class="scan-form" method="get" action="/mes">
-    <input class="input input-xl" name="code" placeholder="작업지시 번호 스캔 (예: SO-…-J01-060)" aria-label="작업지시 번호" autofocus autocomplete="off">
+    <input class="input input-xl" name="code" placeholder="작업지시 번호 스캔 (예: SO-…-J01-060)" aria-label="작업지시 번호"{% if not is_phone(request) %} autofocus{% endif %} autocomplete="off">
     <button class="btn btn-primary btn-l" type="submit">열기</button>
   </form>
 </section>
 <section class="card">
   <h2 class="card-title">지금 할 수 있는 작업 <span class="chip chip-grey">{{ ready | length }}</span></h2>
+  {% if has_mine %}
+  <div class="seg seg-keep mt-16" role="group" aria-label="공정 범위">
+    <a class="{{ 'is-active' if not show_all }}" href="/mes"{% if not show_all %} aria-current="true"{% endif %}>내 담당 공정 {{ counts[0] }}</a>
+    <a class="{{ 'is-active' if show_all }}" href="/mes?view=all"{% if show_all %} aria-current="true"{% endif %}>전체 공정 {{ counts[1] }}</a>
+  </div>
+  {% endif %}
   {% if ready %}
   <ul class="list mt-16">
-  {% for w in ready %}
+  {% for w in ready %}{% set job = job_of(w) %}
     <li class="list-row">
       <a href="{{ '/mes/split/' ~ w.job_id if is_split(w) else '/mes/wo/' ~ w.id }}">
         <p class="list-title"><span class="text-code">{{ w.code }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</p>
-        <p class="text-sub">계획 {{ w.planned_qty | int | num }}{{ w.unit_code }}</p>
+        <p class="text-sub">{{ job.order.customer.name }} · 계획 {{ w.planned_qty | int | num }}{{ w.unit_code }}{% if job.due_date %} · 납기 {{ job.due_date.strftime("%m/%d") }}{% endif %}</p>
       </a>
       <span class="chip chip-blue">{{ "Split" if is_split(w) else "실적" }}</span>
     </li>
   {% endfor %}
   </ul>
+  {% elif not show_all and counts[1] %}
+  <div class="empty-state"><p class="empty-title">담당 공정에는 지금 할 작업이 없어요</p><p class="text-sub">다른 공정에 {{ counts[1] }}건 있어요. <a href="/mes?view=all">전체 공정 보기</a></p></div>
   {% else %}
   <div class="empty-state"><p class="empty-title">지금 바로 할 작업이 없어요</p><p class="text-sub">외주에 나가 있거나 앞 공정이 끝나지 않았어요. <a href="/mes/wip">재공 현황</a>을 보세요.</p></div>
   {% endif %}

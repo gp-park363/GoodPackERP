@@ -30,9 +30,9 @@
   {% if startable is not none %}<p class="text-sub mt-16">착수 가능 수량 <strong>{{ startable | int | num }}EA</strong> (본체·구성품 가용 재고 기준)</p>{% endif %}
   <form class="form mt-16" method="post" action="/mes/wo/{{ wo.id }}">
     <div class="form-grid mes-inputs">
-      <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input input-xl" name="input_qty" value="{{ default_input | int }}" inputmode="numeric" required></label>
-      <label class="field"><span class="field-label">양품</span><input class="input input-xl" name="good_qty" value="{{ default_input | int }}" inputmode="numeric" required></label>
-      <label class="field"><span class="field-label">불량</span><input class="input input-xl" name="defect_qty" value="0" inputmode="numeric"></label>
+      <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input input-xl" name="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">양품</span><input class="input input-xl" name="good_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">불량</span><input class="input input-xl" name="defect_qty" onfocus="this.select()" value="0" inputmode="numeric"></label>
       <label class="field"><span class="field-label">불량 사유</span>
         <select class="input input-xl" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
       {% if equipments %}<label class="field"><span class="field-label">설비</span>
@@ -42,7 +42,7 @@
       <textarea class="input" name="lot_nos" rows="2" placeholder="자재 Lot 바코드를 스캔하세요 (여러 개면 줄마다)" aria-label="투입 Lot 스캔"></textarea>
       <span class="text-sub">스캔한 Lot부터 차감하고, 다른 자재 Lot이면 막아요. 비워 두면 먼저 들어온 순으로 차감해요.</span></label>{% endif %}
     {% if wo.is_outsourced %}<input type="hidden" name="proxy" value="1"><p class="text-sub">외주사 대신 넣어요 (대리 입력으로 남아요).</p>{% endif %}
-    <div><button class="btn btn-primary btn-l" type="submit">실적 확정</button></div>
+    <div><button class="btn btn-primary btn-l" type="submit" data-foot-save>실적 확정</button></div>
   </form>
   {% endif %}
 </section>
