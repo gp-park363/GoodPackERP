@@ -341,7 +341,7 @@
       {% set next_seq = (lines | map(attribute="seq") | max + 10) if lines else 10 %}
       <tfoot class="grid-add">
         <tr><th colspan="7">공정 추가</th></tr>
-        <tr x-data="{ p: {{ (nv.get('process_code') or '') | tojson | forceescape }}, d: {{ details_by_process | tojson | forceescape }} }">
+        <tr data-live="d" x-data="{ p: {{ (nv.get('process_code') or '') | tojson | forceescape }}, d: {{ details_by_process | tojson | forceescape }} }">
           <td><input class="input input-s" form="rt-add" name="seq" value="{{ nv.get('seq') or next_seq }}" inputmode="numeric" aria-label="순번"><input type="hidden" form="rt-add" name="grid" value="1"></td>
           <td>
             <select class="input input-s" form="rt-add" name="process_code" x-model="p" aria-label="공정" style="min-width:9rem">

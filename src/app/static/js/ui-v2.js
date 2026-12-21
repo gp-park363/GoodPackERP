@@ -15,6 +15,7 @@
   let stack = [];
   let current = null; // 지금 패널 화면 주소
   let goingBack = false;
+  let modalUrl = null; // 지금 팝업 화면 주소
 
   const isOpen = (el) => el && !el.hidden;
   const sync = () => {
@@ -116,6 +117,7 @@
     const el = modal();
     if (!el || !window.htmx) return false;
     show(el);
+    modalUrl = cleanUrl(href);
     htmx.ajax("GET", href, { source: el, target: el, swap: "innerHTML", headers: { [FRAME]: "modal" } });
     return true;
   }
@@ -286,6 +288,9 @@
   // 패널 안에서 다른 화면으로 옮겨 가면 주소도 맞춘다 (새로고침·공유 시 같은 화면)
   document.addEventListener("htmx:afterSwap", (e) => {
     const t = e.detail.target;
+    // 팝업 안에서 다시 조회하면(판 구성의 고객 고르기 등) 그 주소가 지금 팝업 화면이다
+    if (t && t.id === "gp-modal" && e.detail.requestConfig.verb === "get" && e.detail.xhr.responseURL)
+      modalUrl = cleanUrl(e.detail.xhr.responseURL);
     if (!t || t.id !== "gp-panel" || !e.detail.xhr.responseURL) return;
     const url = cleanUrl(e.detail.xhr.responseURL);
     remember(url);
@@ -373,6 +378,106 @@
   document.addEventListener("DOMContentLoaded", () => setTimeout(openFromQuery, 0));
   document.addEventListener("htmx:afterSettle", (e) => {
     if (e.detail.target === document.body) openFromQuery();
+  });
+
+  // 다른 창에서 기준정보를 등록하고 돌아오면 열려 있던 화면의 고르기 목록만 새로 읽는다 (12/21).
+  // 같은 주소를 다시 불러와 목록(검색 고르기·선택 칸·여러 개 선택·단가표)만 바꾸고, 입력하던 값은 그대로 둔다.
+  const LISTS = ".combo, .multi-pick, select, [data-live]";
+  const formUrl = (f) => (f && (f.getAttribute("hx-post") || (f.getAttribute("method") === "post" && f.getAttribute("action")))) || "";
+  function liveLists(root) {
+    const found = new Map(); // 같은 칸을 찾는 열쇠 → 칸
+    const seen = {};
+    root.querySelectorAll(LISTS).forEach((el) => {
+      const field = el.matches("select") ? el : el.querySelector("input[type=hidden], select, input");
+      const form = field && field.form;
+      // 조회 조건의 선택 칸은 보지 않는다
+      if (el.matches("select") && !formUrl(form) && !el.hasAttribute("hx-post")) return;
+      const kind = el.matches("select") ? "select" : el.matches(".combo") ? "combo" : el.matches(".multi-pick") ? "multi" : "data";
+      const key = [kind, formUrl(form), el.getAttribute("hx-post") || "", field ? field.name : ""].join("|");
+      seen[key] = (seen[key] || 0) + 1;
+      found.set(`${key}|${seen[key]}`, el);
+    });
+    return found;
+  }
+  const optionKey = (sel) => [...sel.options].map((o) => `${o.value}=${o.text.trim()}`).join("\n");
+  function updateSelect(el, fresh) {
+    if (el.multiple || el.querySelector("template") || optionKey(el) === optionKey(fresh)) return;
+    const value = el.value;
+    const picked = el.selectedOptions[0];
+    el.innerHTML = fresh.innerHTML;
+    el.value = value;
+    if (picked && el.value !== value) { // 고른 값이 새 목록에 없어도 말없이 바뀌지 않게
+      el.append(picked);
+      el.value = value;
+    }
+  }
+  function updateCombo(el, fresh) {
+    if (el.dataset.options === fresh.dataset.options) return;
+    const data = Alpine.$data(el);
+    const opts = JSON.parse(fresh.dataset.options || "[]");
+    const codes = new Set(opts.map((o) => o[0]));
+    const kept = data.opts.filter((o) => (data.multi ? data.picked.includes(o[0]) : o[0] === data.value) && !codes.has(o[0]));
+    el.dataset.options = fresh.dataset.options;
+    data.opts = [...opts, ...kept];
+    // 목록에 없어 글자로만 남아 있던 이름이 이제 등록됐으면 그 항목을 고른 것으로 본다
+    if (!data.multi && data.text.trim() && !data.opts.some((o) => o[0] === data.value)) {
+      const hit = data.opts.filter((o) => o[1] === data.text.trim());
+      if (hit.length === 1) data.set(hit[0][0]);
+    }
+  }
+  function updateMulti(el, fresh) {
+    const have = new Set([...el.querySelectorAll("input[type=checkbox]")].map((x) => x.value));
+    fresh.querySelectorAll("input[type=checkbox]").forEach((x) => {
+      if (have.has(x.value)) return;
+      x.checked = false;
+      el.querySelectorAll(":scope > .text-sub").forEach((none) => none.remove()); // '고를 …이 없어요'
+      el.append(document.importNode(x.closest("label"), true));
+    });
+  }
+  // data-live="prices": x-data 가운데 서버 자료인 칸 이름. 입력 상태(고른 값·직접 입력)는 두고 이것만 바꾼다
+  function updateData(el, fresh) {
+    const next = Alpine.evaluate(el, fresh.getAttribute("x-data"));
+    const data = Alpine.$data(el);
+    el.dataset.live.split(" ").forEach((name) => { data[name] = next[name]; });
+  }
+  async function refreshLists(root, urlOf, frameName) {
+    if (!root || !liveLists(root).size) return;
+    const url = urlOf();
+    try {
+      const res = await fetch(url, { cache: "no-store", headers: frameName ? { [FRAME]: frameName } : {} });
+      if (!res.ok || res.redirected) return; // 로그인이 풀렸거나 없어진 화면
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      if (urlOf() !== url || !root.isConnected) return; // 그 사이 다른 화면으로 갔다
+      const fresh = liveLists(frameName ? doc.body : doc.querySelector(".v2-main") || doc.body);
+      liveLists(root).forEach((el, key) => {
+        const other = fresh.get(key);
+        if (!other) return;
+        if (el.matches("select")) updateSelect(el, other);
+        else if (el.matches(".combo")) updateCombo(el, other);
+        else if (el.matches(".multi-pick")) updateMulti(el, other);
+        else updateData(el, other);
+      });
+    } catch { /* 연결이 끊겼으면 다음에 돌아올 때 */ }
+  }
+  let wasAway = false;
+  let refreshing = false;
+  async function onReturn() {
+    if (!wasAway || refreshing || document.hidden || !window.Alpine) return;
+    wasAway = false;
+    refreshing = true;
+    const here = () => location.pathname + location.search;
+    const jobs = [];
+    if (isOpen(modal())) jobs.push(refreshLists(modal(), () => modalUrl, "modal"));
+    if (isOpen(panel())) jobs.push(refreshLists(panel(), () => current, "panel"));
+    else jobs.push(refreshLists($(".v2-main"), here));
+    await Promise.all(jobs);
+    refreshing = false;
+  }
+  window.addEventListener("blur", () => { wasAway = true; });
+  window.addEventListener("focus", onReturn);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) wasAway = true;
+    else onReturn();
   });
 
   document.addEventListener("keydown", (e) => {

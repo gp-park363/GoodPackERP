@@ -3,7 +3,7 @@
 {% block content %}
 {% from "purchase/_item_select.html" import item_select %}
 {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
-<form class="card" method="post" action="{{ action }}" x-data='{ rows: {{ row_count }}, partner: {{ (values.get("partner_id") or "") | tojson }}, prices: {{ prices | tojson }} }'>
+<form class="card" method="post" action="{{ action }}" data-live="prices" x-data='{ rows: {{ row_count }}, partner: {{ (values.get("partner_id") or "") | tojson }}, prices: {{ prices | tojson }} }'>
   <div class="form-grid">
     <label class="field"><span class="field-label">공급사 <span class="req">*</span></span>
       <select class="input" name="partner_id" required x-model="partner">

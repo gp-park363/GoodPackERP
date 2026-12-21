@@ -18,7 +18,7 @@
         {% if t.status == "open" and can[t.task_code] %}
         <td colspan="3">
           <form id="order-{{ t.id }}" class="row gap-8" method="post" action="/sales/tooling/{{ t.id }}/order"
-            x-data='{ p: "", prices: {{ prices.get(t.id, {}) | tojson }}, cost: "", typed: false }'
+            data-live="prices" x-data='{ p: "", prices: {{ prices.get(t.id, {}) | tojson }}, cost: "", typed: false }'
             x-init="cost = String(prices[''] ?? '')">
             <select class="input input-s" name="partner_id" aria-label="업체" required x-model="p" @change="if (!typed) cost = String(prices[p] ?? prices[''] ?? '')">
               <option value="">업체</option>
