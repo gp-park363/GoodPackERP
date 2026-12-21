@@ -432,6 +432,25 @@ def ship_to_text(partner: Partner | None) -> str:
     return f"외주처 직납: {partner.name}" + (f" ({partner.address})" if partner.address else "")
 
 
+def _quote_supplier_price(db: Session, r: Requirement) -> tuple[int, Decimal] | None:
+    """원지·원단: 수주의 견적에서 영업이 적용한 공급사·단가 (선발주와 같은 기준, 12/21).
+
+    견적 줄에는 공급사를 두지 않으므로 같은 규격 표준 단가 중 매당 단가가 같은 공급사로 본다.
+    공급사를 알 수 없으면 None → 싼 표준 단가 (supplier_price)."""
+    if r.item.category not in SHEET_CATEGORIES:
+        return None
+    from app.domain.material import preorder  # 순환 import: preorder가 이 모듈을 쓴다
+
+    order = db.get(SalesOrder, r.order_id)
+    if order is None or order.quote_id is None:
+        return None
+    bases = preorder.price_bases(db, order, r.item, r.size)
+    b = bases[0] if bases else None
+    if b is None or b.source != "견적 산출" or b.partner is None:
+        return None
+    return b.partner.id, b.price
+
+
 def draft_purchase_orders(
     db: Session,
     reqs: Iterable[Requirement],
@@ -446,7 +465,11 @@ def draft_purchase_orders(
     for r in reqs:
         if r.action != "purchase" or r.net_qty <= 0:
             continue
-        sp = (chosen or {}).get(r.id) or supplier_price(db, r.item, size=r.size)
+        sp = (
+            (chosen or {}).get(r.id)
+            or _quote_supplier_price(db, r)
+            or supplier_price(db, r.item, size=r.size)
+        )
         if sp is None:
             continue
         sheet = r.item.category in ("P", "S")

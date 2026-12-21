@@ -384,3 +384,45 @@ def test_liner_size_differs_from_paper(demo: Session) -> None:
     assert po_line is not None and po_line.size == big
     assert po_line.unit_price == opts[0].per_sheet.quantize(D("0.0001"))
     assert _receive(demo, more).size == big
+
+
+def test_release_po_follows_quote_supplier(demo: Session) -> None:
+    """생산 확정 발주 초안도 견적에서 적용한 공급사·단가를 따른다 (12/21, 변경 검토 7.11).
+    견적 단가와 같은 공급사가 없으면 싼 표준 단가."""
+    from app.domain.masterdata.models import Partner, SheetPrice
+    from app.domain.sales.models import QuoteLine
+
+    o = _order(demo)
+    paper = _item(demo, PAPER)
+    ql = demo.scalar(
+        select(QuoteLine).where(
+            QuoteLine.quote_id == o.quote_id, QuoteLine.sheet_item_id == paper.id
+        )
+    )
+    assert ql is not None and ql.size == SIZE
+    cheap = md.sheet_price_options(demo, paper, SIZE)[0]
+    other = demo.scalar(
+        select(Partner).where(Partner.kind.in_(("supply", "both")), Partner.id != cheap.partner.id)
+    )
+    assert other is not None
+    demo.add(  # 더 비싼 공급사 표준 단가 → 영업이 견적에서 이 공급사를 적용
+        SheetPrice(
+            partner_id=other.id,
+            category="P",
+            paper_type=paper.paper_type,
+            gsm=paper.gsm,
+            sheet_length=SIZE.length,
+            sheet_width=SIZE.width,
+            price_unit="SHT",
+            unit_price=cheap.per_sheet + 20,
+        )
+    )
+    demo.flush()
+    ql.sheet_price = cheap.per_sheet + 20
+    demo.flush()
+    job = _confirm(demo, o)
+    (req,) = _sheet_reqs(demo, job, PAPER)
+    line = demo.get(PurchaseOrderLine, req.po_line_id)
+    assert line is not None and line.unit_price == cheap.per_sheet + 20
+    po = demo.get(PurchaseOrder, line.po_id)
+    assert po is not None and po.partner_id == other.id
