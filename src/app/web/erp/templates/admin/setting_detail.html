@@ -1,0 +1,67 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% block page_status %}{{ status_chip("변경됨", "blue") if changed else status_chip("기본값") }}{% endblock %}
+{% block page_desc %}<p class="page-desc"><span class="text-code">{{ d.key }}</span>{% if d.decision %}<span>근거 {{ d.decision }}</span>{% endif %}</p>{% endblock %}
+{% block content %}
+{% set confirm = ("바꾸면 모든 사용자에게 바로 적용돼요. " ~ h.caution) | trim %}
+<section class="card">
+  <h2 class="card-title">값</h2>
+  <form class="phone-view form-grid mt-16" method="post" action="/admin/settings/{{ d.key }}" hx-confirm="{{ confirm }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    {% if kind == "map" %}
+      {% for code, label in h.choices.items() %}
+      <div class="field"><label class="field-label" for="v-{{ code }}">{{ label }}</label>
+        <input id="v-{{ code }}" class="input" type="number" min="{{ h.lo }}" name="value.{{ code }}" value="{{ value.get(code, '') }}"></div>
+      {% endfor %}
+    {% elif kind == "multi" %}
+      <div class="field field-wide"><span class="field-label">고르기</span>
+        <div class="row" style="flex-wrap:wrap; gap:4px 20px">
+          {% for code, label in h.choices.items() %}
+          <label class="check"><input type="checkbox" name="value" value="{{ code }}"{% if code in picked %} checked{% endif %}> {{ label }}</label>
+          {% endfor %}
+        </div></div>
+    {% else %}
+      <div class="field field-wide"><label class="field-label" for="v">값{% if h.required %} <span class="req">*</span>{% endif %}</label>
+        {% if kind in ("choice", "bool") %}
+        <select id="v" class="input" name="value">
+          {% for code, label in ({"on": "켬", "off": "끔"} if kind == "bool" else h.choices).items() %}
+          <option value="{{ code }}"{% if code == (("on" if value else "off") if kind == "bool" else value) %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% elif kind == "number" %}
+        <input id="v" class="input" type="number" step="any" min="{{ h.lo }}"{% if h.hi is not none %} max="{{ h.hi }}"{% endif %} name="value" value="{{ '' if value is none else value }}"{% if h.required %} required{% endif %}>
+        {% else %}
+        <input id="v" class="input" type="{{ 'time' if kind == 'time' else 'text' }}" name="value" value="{{ value }}"{% if h.required %} required{% endif %}>
+        {% endif %}</div>
+    {% endif %}
+    {% if h.help %}<p class="field-help field-wide">{{ h.help }}</p>{% endif %}
+    <p class="text-sub field-wide">기본값: {{ show(d, d.default) }}</p>
+    <div class="field field-wide pc-only"><label class="field-label" for="note">바꾸는 사유 <span class="req">*</span></label>
+      <input id="note" class="input" name="note" placeholder="예: 12/30 영업 설명회에서 결정" required></div>
+    <div class="field-wide row gap-8">
+      <button class="btn btn-primary" type="submit" name="action" value="save" data-foot-save>저장</button>
+      {% if changed %}<button class="btn btn-secondary" type="submit" name="action" value="reset" formnovalidate>기본값으로 되돌리기</button>{% endif %}
+    </div>
+  </form>
+</section>
+<section class="card">
+  <h2 class="card-title">변경 이력</h2>
+  {% if history %}
+  <table class="table table-compact mt-16">
+    <thead><tr><th>일시</th><th>바꾼 사람</th><th>내용</th><th>사유</th></tr></thead>
+    <tbody>
+    {% for x in history %}
+      <tr>
+        <td>{{ x.occurred_at | dt }}</td>
+        <td>{{ names.get(x.actor_user_id, "—") }}</td>
+        <td>{{ show(d, x.after["from"]) }} → {{ show(d, x.after["value"]) }}{% if x.after.default %} <span class="text-sub">(기본값)</span>{% endif %}</td>
+        <td>{{ x.after.note }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">변경 이력이 없어요</p></div>
+  {% endif %}
+</section>
+{% endblock %}

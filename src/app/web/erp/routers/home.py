@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.auth.permissions import ADMIN_SETTINGS
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError
 from app.domain.masterdata import permissions as md_perm
@@ -25,7 +26,7 @@ from app.web.erp import stats
 from app.web.erp.landing import landing
 from app.web.erp.routers.masters import require_perm
 from app.web.erp.templating import templates
-from app.web.shared.auth import current_auth
+from app.web.shared.auth import current_auth, require
 from app.web.shared.deps import DB
 from app.web.shared.templating import render
 
@@ -51,13 +52,20 @@ def ui_tab_stats(
     return templates.TemplateResponse(request, "_ui_stats.html", {"kind": "tab", "stats": rows})
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/")
 def home(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """대시보드 › 통합 현황 (샘플). 지표가 결정되면 home_sample의 값을 실제 집계로 바꾼다."""
-    # 로그인이 남은 휴대폰에서 접속 주소를 바로 연 현장 사용자는 실적 입력으로 (12/21).
-    # 화면 안에서 눌러 온 것(Referer 있음)은 그대로 연다
-    if "referer" not in request.headers and landing(request, db, auth.user_id) == "/mes":
-        return RedirectResponse("/mes", status_code=303)
+    """접속 주소: 진행 현황으로. 로그인이 남은 현장 사용자의 휴대폰은 실적 입력으로 (12/21).
+
+    화면 안에서 눌러 온 것(Referer 있음)은 늘 진행 현황."""
+    to = "/progress" if "referer" in request.headers else landing(request, db, auth.user_id)
+    return RedirectResponse(to, status_code=303)
+
+
+@router.get("/demo/dashboard", response_class=HTMLResponse)
+def sample_dashboard(
+    request: Request, _auth: AuthInfo = Depends(require(ADMIN_SETTINGS))
+) -> Response:
+    """옛 통합 현황 (샘플 값). 12/21 메뉴에서 빼고 화면 견본으로만 남긴다."""
     months = sample.SAMPLE["months"]
     return render(
         templates,

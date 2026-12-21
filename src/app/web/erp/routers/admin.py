@@ -1,4 +1,4 @@
-"""시스템 관리: 운영 설정·번호 형식(조회), 사용자·역할·권한 관리 (설계 v1.4 개정안 3.13)."""
+"""시스템 관리: 운영 설정, 번호 형식(조회), 사용자·역할·권한 관리 (설계 v1.4 개정안 3.13)."""
 
 from typing import Any
 
@@ -8,10 +8,12 @@ from sqlalchemy import select
 
 from app.core import numbering, setting
 from app.core.auth import admin as svc
+from app.core.auth.models import AppUser
 from app.core.auth.permissions import ADMIN_PORTAL_USERS, ADMIN_SETTINGS, ADMIN_USERS
 from app.core.auth.service import AuthInfo, ForbiddenError
-from app.core.errors import BusinessError, NotFoundError
+from app.core.errors import BusinessError, ConflictError, NotFoundError
 from app.domain.masterdata.models import Partner
+from app.web.erp import setting_form
 from app.web.erp.routers.masters import flash_redirect
 from app.web.erp.templating import templates
 from app.web.shared.auth import require
@@ -67,10 +69,68 @@ def settings_page(
         "admin/settings.html",
         {
             "page_title": "운영 설정",
-            "settings": setting.all_values(db),
+            "groups": setting_form.grouped(db),
+            "show": setting_form.show,
             "formats": numbering.current_formats(db),
         },
     )
+
+
+def _setting(key: str) -> setting.SettingDef[Any]:
+    if key not in setting.REGISTRY:
+        raise NotFoundError("없는 설정이에요.")
+    return setting.REGISTRY[key]
+
+
+@router.get("/settings/{key}", response_class=HTMLResponse)
+def setting_page(
+    request: Request,
+    key: str,
+    db: DB,
+    _auth: AuthInfo = Depends(require(ADMIN_SETTINGS)),
+) -> Response:
+    d = _setting(key)
+    value = setting.get(db, d)
+    logs = setting.history(db, d)
+    actors = {h.actor_user_id for h in logs if h.actor_user_id}
+    names = db.scalars(select(AppUser).where(AppUser.id.in_(actors)))
+    return render(
+        templates,
+        request,
+        "admin/setting_detail.html",
+        {
+            "page_title": d.label,
+            "d": d,
+            "h": setting_form.hint(d),
+            "kind": setting_form.kind(d),
+            "value": value,
+            "token": setting_form.token(d, value),
+            "changed": db.get(setting.SettingRow, key) is not None,
+            "picked": setting_form.split(value) if isinstance(value, str) else [],
+            "show": setting_form.show,
+            "history": logs,
+            "names": {u.id: u.name for u in names},
+        },
+    )
+
+
+@router.post("/settings/{key}")
+async def change_setting(
+    request: Request,
+    key: str,
+    db: DB,
+    _auth: AuthInfo = Depends(require(ADMIN_SETTINGS)),
+) -> Response:
+    d = _setting(key)
+    form = await request.form()
+    note = str(form.get("note") or "")
+    if form.get("token") != setting_form.token(d, setting.get(db, d)):
+        raise ConflictError("그 사이 다른 사람이 이 설정을 바꿨어요.", "새로 고쳐 확인해 주세요.")
+    if form.get("action") == "reset":
+        setting.change(db, d, d.default, note, to_default=True)
+    else:
+        setting.change(db, d, setting_form.parse(d, form), note)
+    return flash_redirect(f"/admin/settings/{key}", "saved")
 
 
 # ================================================================ 역할

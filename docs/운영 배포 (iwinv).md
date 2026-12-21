@@ -103,7 +103,7 @@ docker compose -f compose.prod.yaml exec erp-web goodpackerp create-user admin �
 - `https://IP:8443` ERP 로그인을 PC와 휴대폰(데이터 통신) 양쪽에서 확인.
 - `https://IP` 포털 로그인 화면 확인.
 - 운영에는 **데모 데이터를 넣지 않는다** (`seed-demo`, `reset-demo`는 운영에서 막혀 있다). 기준정보는 엑셀 일괄 등록으로 이관.
-- 운영 설정 `company.*`(회사 정보)를 관리 화면에서 확인.
+- 운영 설정 `company.*`(회사 정보)를 관리 › 운영 설정 화면에서 입력.
 
 ## 4. 업데이트
 

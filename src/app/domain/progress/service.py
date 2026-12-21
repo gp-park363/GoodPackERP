@@ -48,9 +48,7 @@ STAGE_DAYS: setting.SettingDef[dict[str, int]] = setting.define(
     "progress.stage_days",
     dict[str, int],
     {"design": 14, "die": 10, "order": 7, "material": 5, "production": 1, "ship": 0},
-    "진행 현황 지연 기준: 단계마다 납기 며칠 전까지 끝나야 하는가 "
-    "(design 디자인 확정, die 목형 확정, order 생산 확정, material 자재 입고, "
-    "production 생산 완료, ship 출하)",
+    "진행 현황 지연 기준: 단계마다 납기 며칠 전까지 끝나야 하는가",
     "12/18 기본안 (전사 진행 현황 검토 5장)",
 )
 WARN_DAYS: setting.SettingDef[int] = setting.define(

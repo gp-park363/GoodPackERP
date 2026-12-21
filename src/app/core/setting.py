@@ -17,7 +17,9 @@ from sqlalchemy import Text, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from app.core import audit
 from app.core.db import AuditMixin, Base
+from app.core.errors import BusinessError
 
 
 class SettingRow(AuditMixin, Base):
@@ -74,6 +76,50 @@ def reset(db: Session, d: SettingDef[Any]) -> None:
     """DB 값을 지워 기본값으로 되돌린다."""
     if row := db.get(SettingRow, d.key):
         db.delete(row)
+
+
+def dump(d: SettingDef[Any], value: Any) -> Any:
+    """저장·비교용 JSON 값."""
+    return d.adapter.dump_python(value, mode="json")
+
+
+def change[T](
+    db: Session, d: SettingDef[T], value: T, note: str, *, to_default: bool = False
+) -> None:
+    """관리 화면에서 바꾸기 (12/21): 사유 필수, 감사 기록(누가·이전 → 새 값·사유)."""
+    note = note.strip()
+    if not note:
+        raise BusinessError("바꾸는 사유를 넣어 주세요.")
+    before = dump(d, get(db, d))
+    if to_default:
+        if db.get(SettingRow, d.key) is None:
+            raise BusinessError("이미 기본값이에요.")
+        reset(db, d)
+        value = d.default
+    else:
+        if dump(d, d.adapter.validate_python(value)) == before:
+            raise BusinessError("바뀐 값이 없어요.")
+        set_value(db, d, value, note)
+    db.flush()
+    audit.record(
+        db,
+        "reset" if to_default else "update",
+        "setting",
+        summary=d.key,  # 키가 글자라 entity_id 대신 여기에 둔다
+        # before를 따로 주면 같은 값이 빠지므로 한 묶음으로 남긴다
+        after={"from": before, "value": dump(d, value), "note": note, "default": to_default},
+    )
+
+
+def history(db: Session, d: SettingDef[Any], limit: int = 50) -> list[audit.AuditLog]:
+    return list(
+        db.scalars(
+            select(audit.AuditLog)
+            .where(audit.AuditLog.entity == "setting", audit.AuditLog.summary == d.key)
+            .order_by(audit.AuditLog.id.desc())
+            .limit(limit)
+        )
+    )
 
 
 def all_values(db: Session) -> list[tuple[SettingDef[Any], Any, bool]]:

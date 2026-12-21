@@ -46,13 +46,13 @@ NAV: tuple[NavSection, ...] = (
     NavSection(
         "작업 영역",
         (
-            # 12/18: 진행 현황을 첫 탭으로 (로그인 첫 화면), 샘플 대시보드는 통합 현황
+            # 12/18: 진행 현황을 첫 탭으로 (로그인 첫 화면).
+            # 12/21: 통합 현황(샘플 값)은 뺌. 실제 집계로 만드는 경영 현황이 대신한다
             NavGroup(
                 "대시보드",
                 "home",
                 items=(
                     NavItem("진행 현황", "/progress"),
-                    NavItem("통합 현황", "/", exact=True),
                     NavItem("기준정보 현황", "/status"),
                 ),
             ),

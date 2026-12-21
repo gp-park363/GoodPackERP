@@ -1,27 +1,28 @@
 {% extends "layout.html" %}
-{% block content %}
 {% from "components/status_chip.html" import status_chip %}
+{% block page_desc %}<p class="page-desc">항목을 누르면 값을 바꿀 수 있어요. 바꾸면 바로 적용되고 이력이 남아요.</p>{% endblock %}
+{% block content %}
+{% for group, rows in groups %}
 <section class="card">
-  <h2 class="card-title">운영 규칙값</h2>
-  <p class="text-sub">결정 전 값은 설계서 제안값이에요. 결정되면 바꿔요. (변경 화면은 준비 중이에요)</p>
+  <h2 class="card-title">{{ group }}</h2>
   <table class="table mt-16">
-    <thead><tr><th>항목</th><th>키</th><th class="num">값</th><th>근거</th><th>상태</th></tr></thead>
+    <thead><tr><th style="width:45%">항목</th><th>값</th><th>근거</th><th style="width:90px">상태</th></tr></thead>
     <tbody>
-    {% for d, value, changed in settings %}
+    {% for d, value, changed in rows %}
       <tr>
-        <td>{{ d.label }}</td>
-        <td class="text-code">{{ d.key }}</td>
-        <td class="num">{{ value }}</td>
-        <td>{{ d.decision or "" }}</td>
+        <td><a href="/admin/settings/{{ d.key }}">{{ d.label }}</a></td>
+        <td>{{ show(d, value) }}</td>
+        <td class="text-sub">{{ d.decision or "" }}</td>
         <td>{{ status_chip("변경됨", "blue") if changed else status_chip("기본값") }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
 </section>
+{% endfor %}
 <section class="card">
   <h2 class="card-title">번호 형식</h2>
-  <p class="text-sub">기준 코드는 12/30, 업무 번호는 모듈별로 확정해요.</p>
+  <p class="text-sub">이미 나간 번호와 어긋날 수 있어 화면에서는 보기만 해요.</p>
   <table class="table mt-16">
     <thead><tr><th>구분</th><th>형식</th><th>일련 단위</th><th>근거</th></tr></thead>
     <tbody>

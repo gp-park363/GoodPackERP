@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% from "components/icon.html" import icon %}
-{# 샘플 대시보드 (plan/화면구성.png). 값은 web/erp/home_sample.py, 결정되면 실제 집계로 교체 #}
+{# 샘플 대시보드 (plan/화면구성.png). 값은 web/erp/home_sample.py, 12/21 메뉴에서 빼고 /demo/dashboard에만 남김. 경영 현황을 만들면 지운다 #}
 {% block page_meta %}{{ icon("clock", 14) }} 실시간 동기화: <strong class="text-strong">{{ s.synced_at }}</strong>{% endblock %}
 {% block page_status %}
 <span class="chip chip-{{ s.status[1] }}">● {{ s.status[0] }}</span>

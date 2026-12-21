@@ -43,9 +43,9 @@ def test_floor_phone_opening_address_goes_to_results(make_user: Callable[..., Ap
     login(c, make_user(roles=("floor",)))
     r = c.get("/", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/mes"
-    # 화면 안에서 통합 현황을 누르면 그대로 연다
+    # 화면 안에서 로고를 누르면 진행 현황 (12/21 통합 현황은 메뉴에서 뺌)
     r = c.get("/", headers={"referer": "http://testserver/progress"}, follow_redirects=False)
-    assert r.status_code == 200
+    assert r.status_code == 303 and r.headers["location"] == "/progress"
 
 
 def test_qr_link_survives_login() -> None:

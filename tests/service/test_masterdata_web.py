@@ -67,7 +67,7 @@ def ok(c: TestClient, url: str) -> str:
 
 
 def test_every_screen_opens(client: TestClient, db: Session) -> None:
-    home = ok(client, "/")  # 샘플 대시보드 (home_sample.py)
+    home = ok(client, "/demo/dashboard")  # 샘플 대시보드 (home_sample.py), 12/21 메뉴에서 뺌
     assert "통합 경영 운영" in home and "샘플 데이터" in home and "SO-20261126-001" in home
     status = ok(client, "/status")
     assert "분류별 품목" in status and "확인이 필요해요" in status
