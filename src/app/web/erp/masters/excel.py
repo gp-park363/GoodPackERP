@@ -6,18 +6,20 @@
 """
 
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
+from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessError
 from app.core.numbering import NumberingError
 from app.domain.masterdata import rules
+from app.domain.masterdata.models import Customer, Item
 from app.web.erp.masters.engine import (
     Field,
     FieldErrors,
@@ -27,7 +29,9 @@ from app.web.erp.masters.engine import (
     create_obj,
     detail_options,
     find_by_key,
+    ident,
     parse_row,
+    ref_label,
     update_obj,
 )
 
@@ -143,11 +147,24 @@ def read_rows(spec: MasterSpec, data: bytes) -> tuple[list[str], list[Row]]:
 
 
 @dataclass
+class Match:
+    """이름이 같은 다른 항목 (12/22): 검증 결과에서 내용을 나란히 보고 고른다."""
+
+    code: str
+    name: str
+    detail: str  # 고객·규격·태그·상태 등
+    url: str | None = None
+    row: int | None = None  # 같은 파일의 앞 행에서 등록한 것이면 그 행 번호
+
+
+@dataclass
 class RowResult:
     row: Row
     action: str | None  # create / update
     code: str | None
     error: str | None
+    name: str | None = None  # 올린 이름 (이름 칸이 있는 기준정보)
+    matches: list[Match] = field(default_factory=list)
 
 
 def _blank(v: Any) -> bool:
@@ -171,30 +188,131 @@ def _apply(db: Session, spec: MasterSpec, row: Row, options: dict[str, bool]) ->
     return "create", obj
 
 
+# 이름이 같아도 이 칸이 다르면 다른 항목으로 본다 (같은 고객 안·같은 창고 안 …)
+MATCH_SCOPE = ("customer_id", "warehouse_id", "process_code", "type")
+MAX_MATCHES = 5
+
+
+def _match_values(db: Session, spec: MasterSpec, row: Row) -> dict[str, Any] | None:
+    """이름과 범위 칸만 변환한다. 이름 칸이 없거나 변환이 안 되면 None."""
+    if not hasattr(spec.model, "name"):
+        return None
+    fields = [f for f in spec.excel_fields if f.name == "name" or f.name in MATCH_SCOPE]
+    if not any(f.name == "name" for f in fields):
+        return None
+    try:
+        values = parse_row(db, spec, row.raw, fields, partial=True)
+    except FieldErrors:
+        return None
+    name = values.get("name")
+    return values if isinstance(name, str) and name.strip() else None
+
+
+def _describe(db: Session, spec: MasterSpec, obj: Any) -> str:
+    """비교용 내용 한 줄."""
+    parts: list[str] = []
+    if isinstance(obj, Item):
+        if obj.customer_id and (c := db.get(Customer, obj.customer_id)):
+            parts.append(f"고객 {c.name}")
+        size = [obj.length, obj.width, obj.height]
+        if any(v is not None for v in size):
+            parts.append("×".join(f"{v:g}" if v is not None else "?" for v in size))
+        parts.extend(rules.tags_of(obj))
+        if obj.is_incomplete:
+            parts.append("미완")
+    else:
+        for f in spec.list_fields:
+            if f.name in ("code", "name"):
+                continue
+            text = ref_label(db, f, getattr(obj, f.name, None))
+            if text not in ("", None, "—"):
+                parts.append(f"{f.label} {text}")
+    if getattr(obj, "is_active", True) is False:
+        parts.append("사용 안 함")
+    return " · ".join(str(p) for p in parts)
+
+
+def _url(spec: MasterSpec, obj: Any) -> str | None:
+    if isinstance(obj, Item):
+        return f"/masterdata/items/{obj.id}"
+    if isinstance(obj, Customer):
+        return f"/masterdata/customers/{obj.code}"
+    return f"/masterdata/{spec.key}/{ident(obj)}" if spec.screens else None
+
+
+def _matches(
+    db: Session,
+    spec: MasterSpec,
+    values: dict[str, Any],
+    exclude: Any,
+    made: dict[tuple[Any, ...], int],
+) -> list[Match]:
+    """같은 이름(대소문자·앞뒤 빈칸 무시)의 다른 항목. 같은 파일 앞 행에서 만든 것은 행 번호로."""
+    m = spec.model
+    name = values["name"].strip().lower()
+    q = select(m).where(func.lower(func.trim(m.name)) == name)
+    for col in MATCH_SCOPE:
+        if values.get(col) is not None and hasattr(m, col):
+            q = q.where(getattr(m, col) == values[col])
+    if m is Item and spec.key.startswith("items-"):
+        q = q.where(Item.category == spec.key.removeprefix("items-"))
+    if spec.scope is not None:
+        q = q.where(spec.scope(m))
+    out: list[Match] = []
+    for obj in db.scalars(q.limit(MAX_MATCHES + 1)):
+        if obj is exclude:
+            continue
+        key = (type(obj), *(inspect(obj).identity or ()))
+        out.append(
+            Match(
+                code=str(getattr(obj, "code", "") or ""),
+                name=obj.name,
+                detail=_describe(db, spec, obj),
+                url=None if key in made else _url(spec, obj),
+                row=made.get(key),
+            )
+        )
+    return out[:MAX_MATCHES]
+
+
 def run_import(
     db: Session, spec: MasterSpec, rows: list[Row], options: dict[str, bool]
 ) -> list[RowResult]:
     results: list[RowResult] = []
+    made: dict[tuple[Any, ...], int] = {}  # 이 파일에서 새로 등록한 항목 → 행 번호
     for row in rows:
         sp = db.begin_nested()
+        obj: Any = None
         try:
             action, obj = _apply(db, spec, row, options)
             db.flush()
             sp.commit()
-            results.append(RowResult(row, action, str(getattr(obj, "code", "") or ""), None))
+            result = RowResult(row, action, str(getattr(obj, "code", "") or ""), None)
+            if action == "create":
+                made[(type(obj), *(inspect(obj).identity or ()))] = row.number
         except FieldErrors as e:
             sp.rollback()
-            results.append(RowResult(row, None, None, "; ".join(e.errors.values())))
+            result = RowResult(row, None, None, "; ".join(e.errors.values()))
         except (BusinessError, NumberingError) as e:
             sp.rollback()
             msg = e.display() if isinstance(e, BusinessError) else str(e)
-            results.append(RowResult(row, None, None, msg))
+            result = RowResult(row, None, None, msg)
         except IntegrityError as e:
             sp.rollback()
-            results.append(
-                RowResult(row, None, None, f"저장할 수 없어요 (중복·참조 오류): {e.orig}")
-            )
+            result = RowResult(row, None, None, f"저장할 수 없어요 (중복·참조 오류): {e.orig}")
+        if (values := _match_values(db, spec, row)) is not None:
+            result.name = values["name"].strip()
+            result.matches = _matches(db, spec, values, obj if result.error is None else None, made)
+        results.append(result)
     return results
+
+
+def _match_text(r: RowResult) -> str:
+    return "\n".join(
+        f"{f'이 파일 {m.row}행' if m.row else m.code} {m.name}"
+        + (f" ({m.detail})" if m.detail else "")
+        for m in r.matches
+    )
 
 
 def error_workbook(headers: list[str], results: list[RowResult]) -> bytes:
@@ -202,14 +320,15 @@ def error_workbook(headers: list[str], results: list[RowResult]) -> bytes:
     ws = wb.active
     assert ws is not None
     ws.title = "오류"
-    ws.append(["행", "오류", *headers])
+    ws.append(["행", "오류", "이름이 같은 항목", *headers])
     for c in ws[1]:
         c.font = Font(bold=True)
     for r in results:
         if r.error:
-            ws.append([r.row.number, r.error, *r.row.cells])
+            ws.append([r.row.number, r.error, _match_text(r), *r.row.cells])
             ws.cell(row=ws.max_row, column=2).fill = ERROR_FILL
     ws.column_dimensions["B"].width = 60
+    ws.column_dimensions["C"].width = 50
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

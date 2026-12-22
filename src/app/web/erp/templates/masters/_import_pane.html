@@ -1,5 +1,18 @@
 {# 엑셀 일괄 등록 진행 칸 (12/22). 일괄 등록 화면의 오른쪽 칸, 항목 화면·오른쪽 패널에서 같이 쓴다.
    올리기·등록은 이 칸(#import-pane)만 바꾼다. 결과는 해당 기준정보 화면(home)에서 확인한다. #}
+{% macro match_item(m) %}{% if m.row %}<span class="chip chip-orange">이 파일 {{ m.row }}행</span>{% elif m.url %}<a class="text-code" href="{{ m.url }}" target="_blank" hx-boost="false">{{ m.code }}</a>{% else %}<span class="text-code">{{ m.code }}</span>{% endif %} {{ m.name }}{% if m.detail %} <span class="text-sub">· {{ m.detail }}</span>{% endif %}{% endmacro %}
+{% macro match_list(r) %}
+{% if r.matches %}
+<div class="import-matches">
+  <p class="text-sub">이름이 같은 항목{% if r.name %} 「{{ r.name }}」{% endif %}</p>
+  <ul>
+    {% for m in r.matches %}
+    <li>{{ match_item(m) }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endmacro %}
 <div id="import-pane" class="import-pane" data-ui-dirty>
   <section class="card">
     <div class="row gap-8 import-pane-head">
@@ -38,13 +51,26 @@
       <div><p class="stat-label">수정</p><p class="stat">{{ result.summary['update'] | num }}<span class="stat-unit">행</span></p></div>
       <div><p class="stat-label">오류</p><p class="stat">{{ result.summary['error'] | num }}<span class="stat-unit">행</span></p></div>
     </div>
+    {% if result.checks %}
+    <div class="notice notice-warn mt-16">이름이 같은 항목이 있는 행이 {{ result.checks | length | num }}개예요. 같은 것이면 기존 항목을 쓰고, 다른 것이면 그대로 등록해도 돼요.</div>
+    <table class="table mt-16">
+      <thead><tr><th class="num">행</th><th>올린 이름</th><th>처리</th><th>이름이 같은 항목</th></tr></thead>
+      <tbody>
+      {% for r in result.checks %}
+        <tr><td class="num">{{ r.row.number }}</td><td>{{ r.name }}</td>
+          <td>{{ "새로 등록" if r.action == "create" else "수정" }}{% if r.code and r.action == "update" %}<br><span class="text-code text-sub">({{ r.code }})</span>{% endif %}</td>
+          <td>{% for m in r.matches %}<div>{{ match_item(m) }}</div>{% endfor %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
     {% if result.errors %}
     <div class="notice notice-error">오류가 있으면 아무것도 등록하지 않아요. 고친 뒤 다시 올려 주세요.</div>
     <table class="table mt-16">
       <thead><tr><th class="num">행</th><th>코드</th><th>오류</th></tr></thead>
       <tbody>
       {% for r in result.errors %}
-        <tr><td class="num">{{ r.row.number }}</td><td class="text-code">{{ r.code or "" }}</td><td>{{ r.error }}</td></tr>
+        <tr><td class="num">{{ r.row.number }}</td><td class="text-code">{{ r.code or "" }}</td><td>{{ r.error }}{{ match_list(r) }}</td></tr>
       {% endfor %}
       </tbody>
     </table>

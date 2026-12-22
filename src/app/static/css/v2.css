@@ -346,3 +346,5 @@ body.v2-locked { overflow: hidden; }
   .theme-v2 .import-split { grid-template-columns: minmax(0, 1fr); }
   .theme-v2 .import-picker { position: static; max-height: none; }
 }
+.theme-v2 .import-matches { margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--bg-sub); border-radius: 4px; }
+.theme-v2 .import-matches ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }

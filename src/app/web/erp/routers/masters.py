@@ -361,6 +361,8 @@ def _import_result(
                 "options": options,
                 "summary": _summary(results),
                 "errors": [r for r in results if r.error][:200],
+                # 오류는 아니지만 이름이 같은 항목이 있는 행: 내용을 보고 확인한다 (12/22)
+                "checks": [r for r in results if not r.error and r.matches][:200],
                 "confirmed": confirmed,
             },
         },

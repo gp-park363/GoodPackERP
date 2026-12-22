@@ -249,6 +249,50 @@ def test_excel_import_pane_only(client: TestClient) -> None:
     assert 'href="/masterdata/items?category=F"' in r.text
 
 
+def test_excel_same_name_shows_matches(client: TestClient, db: Session) -> None:
+    """이름이 같은 항목이 있으면 검증 결과에 그 내용을 보여준다 (12/22)."""
+    from app.web.erp.masters.excel import Row, run_import
+
+    old = db.scalars(select(Customer).order_by(Customer.code)).first()
+    assert old is not None
+    rows = [
+        Row(2, {"code": None, "name": f" {old.name.upper()} "}, []),  # 기존 고객과 같은 이름
+        Row(3, {"code": None, "name": "엑셀 같은 이름"}, []),
+        Row(4, {"code": None, "name": "엑셀 같은 이름"}, []),  # 같은 파일 3행과 같은 이름
+    ]
+    first, second, third = run_import(db, SPECS["customers"], rows, {})
+    assert [m.code for m in first.matches] == [old.code]
+    assert first.matches[0].url == f"/masterdata/customers/{old.code}"
+    assert second.matches == []
+    assert [m.row for m in third.matches] == [3] and third.matches[0].url is None
+
+    tpl = load_workbook(
+        io.BytesIO(client.get("/masterdata/customers/import/template.xlsx").content)
+    )
+    header = [c.value for c in tpl.worksheets[0][1]]
+    name_col = next(i for i, h in enumerate(header) if str(h).startswith("고객명"))
+    line: list[object] = [None] * len(header)
+    line[name_col] = old.name
+    r = client.post(
+        "/masterdata/customers/import", files={"upload": ("c.xlsx", _xlsx([header, line]))}
+    )
+    assert "이름이 같은 항목이 있는 행이 1개예요" in r.text
+    assert f'href="/masterdata/customers/{old.code}"' in r.text
+
+    # 품목: 같은 분류·같은 고객의 같은 품목명이면 고객·규격·태그를 함께 보여준다
+    item = db.scalars(
+        select(Item).where(Item.category == "F", Item.customer_id.is_not(None))
+    ).first()
+    assert item is not None
+    cust = db.get(Customer, item.customer_id)
+    assert cust is not None
+    raw = {"name": item.name, "customer_id": cust.code}
+    [res] = run_import(db, SPECS["items-F"], [Row(2, raw, [])], {})
+    found = [m for m in res.matches if m.code == item.code]
+    assert found and f"고객 {cust.name}" in found[0].detail
+    assert found[0].url == f"/masterdata/items/{item.id}"
+
+
 def test_excel_blank_active_is_not_no(client: TestClient, db: Session) -> None:
     """「사용」을 비우면 등록은 사용(Y), 수정은 그대로 둔다 (12/20)."""
     from app.web.erp.masters.excel import Row, run_import
