@@ -229,9 +229,10 @@
       const inFrame = a.closest("#gp-panel, #gp-modal");
       let opened = false;
       // 패널 안에서 자기 hx-target이 있는 양식·표 속 링크(견적의 제품 등): 그대로 두면 htmx가 화면 전체를
-      // 그 칸에 끼워 넣는다 → 패널 화면을 바꾸고 '이전 화면'으로 돌아오게 한다 (12/21)
+      // 그 칸에 끼워 넣는다 → 패널 화면을 바꾸고 '이전 화면'으로 돌아오게 한다 (12/21).
+      // data-ui-panel 링크(고객 하위 정보의 엑셀 일괄 등록 등)도 같게 (12/22)
       const holder = a.closest("[hx-target]");
-      if (inFrame && inFrame.id === "gp-panel" && holder !== inFrame && holder !== a && detailShape(url.pathname)) {
+      if (inFrame && inFrame.id === "gp-panel" && holder !== inFrame && holder !== a && (detailShape(url.pathname) || a.hasAttribute("data-ui-panel"))) {
         e.preventDefault();
         e.stopPropagation();
         window.gpGuard(inFrame).then((ok) => { if (ok) openPanel(url.pathname + url.search, false); });

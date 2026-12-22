@@ -3,7 +3,7 @@
 {% block page_actions %}
 {% if can_edit %}
 {% set new_cat = category if category in edit_categories else edit_categories[0] %}
-<a class="btn btn-secondary" href="/masterdata/import?key=items-{{ new_cat }}">엑셀 일괄 등록</a>
+<a class="btn btn-secondary" href="/masterdata/items-{{ new_cat }}/import" data-ui-panel>엑셀 일괄 등록</a>
 <a id="new-item" class="btn btn-primary" href="/masterdata/items/new?category={{ new_cat }}">새 품목</a>
 {% endif %}
 {% endblock %}
