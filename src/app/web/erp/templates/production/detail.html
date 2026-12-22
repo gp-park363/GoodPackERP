@@ -1,14 +1,16 @@
 {% extends "layout.html" %}
 {% block page_status %}{% from "purchase/_macros.html" import job_status %}{{ job_status(job.status, rules) }}{% if risk %} <span class="chip chip-{{ risk_labels[risk][1] }}">{{ risk_labels[risk][0] }}</span>{% endif %}{% endblock %}
-{% block page_desc %}
+{% block page_desc %}{% from "production/_job_macros.html" import job_products, job_who %}
 <p class="page-desc">
   <span>수주 <a href="/sales/orders/{{ job.order.id }}?tab=jobs">{{ job.order.code }}</a></span>
   <span>고객 {{ job.order.customer.code }} {{ job.order.customer.name }}</span>
+  <span>제품 {{ job_products(job, 3) }}</span>
   <span>판 구성 <a href="/masterdata/layouts/{{ job.layout.id }}">{{ job.layout.code }}</a> {{ job.layout.name }}</span>
   <span>판배열 {% if job.layout.file_id %}<a href="/production/jobs/{{ job.id }}/layout-file">파일 받기</a>{% else %}파일 없음{% endif %} <span class="text-sub">(목형실 확정 판 구성)</span></span>
 </p>
 {% endblock %}
 {% block content %}
+{% from "production/_job_macros.html" import job_products, job_who %}
 {% from "purchase/_macros.html" import line_status, job_status %}
 {% from "production/_plan_macros.html" import plan_text %}
 {% if sup_src %}

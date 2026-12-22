@@ -1,6 +1,7 @@
 {% extends "layout.html" %}
 {% block page_desc %}<p class="page-desc">작업지시서 바코드를 스캔하거나 번호를 넣어요. 휴대폰은 카메라로 작업지시서의 QR을 비추면 바로 열려요. 아래는 지금 사내에서 바로 할 수 있는 작업이에요 (앞 공정 완료 + 재공 사내).</p>{% endblock %}
 {% block content %}
+{% from "production/_job_macros.html" import job_products, job_who %}
 <section class="card">
   <form class="scan-form" method="get" action="/mes">
     <input class="input input-xl" name="code" placeholder="작업지시 번호 스캔 (예: SO-…-J01-060)" aria-label="작업지시 번호"{% if not is_phone(request) %} autofocus{% endif %} autocomplete="off">
@@ -21,7 +22,8 @@
     <li class="list-row">
       <a href="{{ '/mes/split/' ~ w.job_id if is_split(w) else '/mes/wo/' ~ w.id }}">
         <p class="list-title"><span class="text-code">{{ w.code }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</p>
-        <p class="text-sub">{{ job.order.customer.name }} · 계획 {{ w.planned_qty | int | num }}{{ w.unit_code }}{% if job.due_date %} · 납기 {{ job.due_date.strftime("%m/%d") }}{% endif %}</p>
+        <p>{{ job.order.customer.name }} · {{ job_products(job, 1) }}</p>
+        <p class="text-sub">계획 {{ w.planned_qty | int | num }}{{ w.unit_code }}{% if job.due_date %} · 납기 {{ job.due_date.strftime("%m/%d") }}{% endif %}</p>
       </a>
       <span class="chip chip-blue">{{ "Split" if is_split(w) else "실적" }}</span>
     </li>

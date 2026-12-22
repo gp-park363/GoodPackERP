@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.core import clock, files
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
-from app.domain.masterdata.models import Partner
+from app.domain.masterdata.models import Customer, Item, Partner
 from app.domain.material import rules as mat_rules
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrderLine
@@ -26,7 +26,7 @@ from app.domain.mes import permissions as mes_perm
 from app.domain.production import changes, lots, planning, rules, supplement, tooling
 from app.domain.production import permissions as perm
 from app.domain.production import service as prod
-from app.domain.production.models import JOB_ENDED, Job, PrepTask, WorkOrder, WorkPlan
+from app.domain.production.models import JOB_ENDED, Job, JobItem, PrepTask, WorkOrder, WorkPlan
 from app.domain.sales import rules as sales_rules
 from app.domain.sales.models import DeliveryCall, SalesOrder, SalesOrderLine
 from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
@@ -74,7 +74,21 @@ def list_jobs(
     stmt = select(Job).join(SalesOrder)
     if q:
         like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Job.code.ilike(like), SalesOrder.customer_po.ilike(like)))
+        # 고객·제품으로도 찾는다 (12/22)
+        by_item = (
+            select(JobItem.job_id)
+            .join(Item, Item.id == JobItem.item_id)
+            .where(or_(Item.name.ilike(like), Item.code.ilike(like)))
+        )
+        by_customer = select(Customer.id).where(Customer.name.ilike(like))
+        stmt = stmt.where(
+            or_(
+                Job.code.ilike(like),
+                SalesOrder.customer_po.ilike(like),
+                SalesOrder.customer_id.in_(by_customer),
+                Job.id.in_(by_item),
+            )
+        )
     if view != "all":
         stmt = stmt.where(Job.status.notin_(("split", "closed")))
     jobs = list(db.scalars(stmt.order_by(Job.due_date.nulls_last(), Job.code).limit(300)).unique())

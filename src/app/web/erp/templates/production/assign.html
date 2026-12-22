@@ -1,8 +1,9 @@
 {% extends "layout.html" %}
 {% block page_desc %}<p class="page-desc">생산관리가 확정한 작업계획(오늘 야간 · 내일 주간)에 기계와 순서를 정해요. 담당 공정만 바꿀 수 있어요. 예정 시작은 근무조 시작 + 같은 기계 앞 작업 시간이에요.</p>{% endblock %}
 {% block content %}
+{% from "production/_job_macros.html" import job_products, job_who %}
 <div id="assign-list">
-{% block list %}
+{% block list %}{% from "production/_job_macros.html" import job_products, job_who %}
 <section class="card">
   {% if no_process %}
   <div class="empty-state"><p class="empty-title">담당 공정이 없어요</p><p class="text-sub">시스템 관리자에게 사용자 화면에서 담당 공정을 넣어 달라고 해 주세요.</p></div>
@@ -24,13 +25,13 @@
     </p>
     {% if g.rows %}
     <table class="table">
-      <thead><tr><th class="num">순서</th><th>작업지시</th><th>Job · 거래처</th><th class="num">수량</th><th class="num">예상</th><th>예정 시작</th><th>상태</th>{% if can_edit %}<th>기계</th><th></th>{% endif %}</tr></thead>
+      <thead><tr><th class="num">순서</th><th>작업지시</th><th>Job · 고객·제품</th><th class="num">수량</th><th class="num">예상</th><th>예정 시작</th><th>상태</th>{% if can_edit %}<th>기계</th><th></th>{% endif %}</tr></thead>
       <tbody>
       {% for p, at, mins in g.rows %}{% set wo = p.work_order %}
         <tr>
           <td class="num">{{ p.seq if g.equipment else "" }}</td>
           <td class="text-code"><a href="/mes/wo/{{ wo.id }}">{{ wo.code }}</a>{% if wo.urgent %} <span class="chip chip-red">긴급</span>{% endif %}</td>
-          <td><a class="text-code" href="/production/jobs/{{ wo.job_id }}">{{ jobs[wo.job_id].code }}</a><br><span class="text-sub">{{ jobs[wo.job_id].order.customer.name }}</span></td>
+          <td><a class="text-code" href="/production/jobs/{{ wo.job_id }}">{{ jobs[wo.job_id].code }}</a><br>{{ job_who(jobs[wo.job_id]) }}</td>
           <td class="num">{{ wo.planned_qty | int | num }}{{ wo.unit_code }}</td>
           <td class="num">{% if mins %}{{ mins | num }}분{% endif %}</td>
           <td class="nowrap">{{ at.strftime("%H:%M") if at else "" }}</td>

@@ -7,8 +7,9 @@
 {% endblock %}
 {% block page_desc %}<p class="page-desc">공정별로 작업을 오늘 야간 · 내일 주간에 넣어요 (소부는 인쇄 계획을 따라 출력실이 해요). 고르면 바로 저장되고, 다 정한 뒤 [확정]을 누르면 한 번에 확정돼요. 기계는 비워 둬도 돼요: 확정되면 생산현장 공정 팀장이 기계 배정에서 정해요.</p>{% endblock %}
 {% block content %}
+{% from "production/_job_macros.html" import job_products, job_who %}
 <div id="plan-list">
-{% block list %}
+{% block list %}{% from "production/_job_macros.html" import job_products, job_who %}
 {% from "production/_plan_macros.html" import signal_chip %}
 <section class="card">
   <div class="toolbar plan-head">
@@ -35,12 +36,12 @@
   </div>
   {% if rows %}
   <table class="table">
-    <thead><tr><th>작업지시</th><th>Job · 거래처</th><th>납기</th><th class="num">수량</th><th class="num">예상</th><th>자재</th><th>근무조</th><th>기계 (선택)</th><th>상태</th><th>확인</th></tr></thead>
+    <thead><tr><th>작업지시</th><th>Job · 고객·제품</th><th>납기</th><th class="num">수량</th><th class="num">예상</th><th>자재</th><th>근무조</th><th>기계 (선택)</th><th>상태</th><th>확인</th></tr></thead>
     <tbody>
     {% for c in rows %}{% set p = c.plan %}{% set locked = not can_edit or (p and p.status not in ("planned", "confirmed")) %}
       <tr{% if not locked %} hx-post="/production/plan/wo/{{ c.wo.id }}" hx-trigger="change" hx-include="this" hx-vals='{"view": "{{ view }}"}' hx-target="#plan-list"{% endif %}{% if not p %} class="is-muted-row"{% endif %}>
         <td class="text-code"><a href="/mes/wo/{{ c.wo.id }}">{{ c.wo.code }}</a>{% if c.wo.urgent %} <span class="chip chip-red">긴급</span>{% endif %}</td>
-        <td><a class="text-code" href="/production/jobs/{{ c.job.id }}">{{ c.job.code }}</a><br><span class="text-sub">{{ c.job.order.customer.name }}</span></td>
+        <td><a class="text-code" href="/production/jobs/{{ c.job.id }}">{{ c.job.code }}</a><br>{{ job_who(c.job) }}</td>
         <td class="nowrap">{{ c.job.due_date.strftime("%m/%d") if c.job.due_date else "" }}</td>
         <td class="num">{{ c.wo.planned_qty | int | num }}{{ c.wo.unit_code }}</td>
         <td class="num">{% if c.minutes %}{{ c.minutes | num }}분{% endif %}</td>

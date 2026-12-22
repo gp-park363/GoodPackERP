@@ -3,6 +3,7 @@
 {% block page_status %}<span class="chip chip-grey">{{ oss | length | num }}건</span>{% endblock %}
 {% block page_desc %}<p class="page-desc">생산 확정 때 외주 공정마다 외주 발주가 생겨요. 영업이 관리하는 외주처 단가가 있으면 바로 외주사 포털로 보내고, 없으면(일반 공정단가·단가 없음) 작성으로 남아요: 단가 확인 후 발주해 주세요. 금액 = MAX(기본비 + 단가 × 과금 수량, 최소 정산).</p>{% endblock %}
 {% block content %}
+{% from "production/_job_macros.html" import job_products, job_who %}
 {% set STAGE = {"reply": "회신 대기", "receive": "재공 수령 대기", "work": "외주 작업 중", "ship": "출고 대기", "done": "완료", "wait": "앞 공정 대기"} %}
 <section class="card">
   <div class="toolbar">
@@ -13,14 +14,14 @@
   </div>
   {% if oss %}
   <table class="table table-cards">
-    <thead><tr><th>외주 발주</th><th>외주사</th><th>공정</th><th>Job·Lot</th><th class="num">수량</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>요청 완료일</th><th>회신 일정</th><th>상태</th><th>단계</th></tr></thead>
+    <thead><tr><th>외주 발주</th><th>외주사</th><th>공정</th><th>Job·Lot · 고객·제품</th><th class="num">수량</th>{% if can_price %}<th class="num">금액</th>{% endif %}<th>요청 완료일</th><th>회신 일정</th><th>상태</th><th>단계</th></tr></thead>
     <tbody>
     {% for o in oss %}{% set w = wos[o.id] %}
       <tr{% if o.status == "cancelled" %} class="is-off"{% endif %}>
         <td class="card-head text-code"><a class="card-link" href="/outsource/orders/{{ o.id }}">{{ o.code }}</a></td>
         <td><span class="text-code">{{ o.partner.code }}</span> {{ o.partner.name }}</td>
         <td>{{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
-        <td class="text-code">{{ w.code }}</td>
+        <td><span class="text-code">{{ w.code }}</span>{% set oj = jobs.get(w.job_id) %}{% if oj %}<br>{{ job_who(oj) }}{% endif %}</td>
         <td class="num">{{ o.qty | int | num }}{{ o.unit_code }}</td>
         {% if can_price %}<td class="num">{{ o.amount | int | num }}{% if o.status == "draft" and o.price_source in ("general", "none") %}<br><span class="chip chip-orange">{{ "일반 단가" if o.price_source == "general" else "단가 없음" }}</span>{% endif %}</td>{% endif %}
         <td class="nowrap">{{ o.required_date or "" }}</td>

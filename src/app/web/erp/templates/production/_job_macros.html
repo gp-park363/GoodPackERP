@@ -1,0 +1,16 @@
+{# 생산 화면 공통 (12/22): Job을 고객·제품으로 알아보게. 제품 = 「이름 수량」(코드 없음, 진행 현황과 같은 모양).
+   수주 품목(구성품 빼고)을 앞 2개까지, 나머지는 「외 n」에 마우스를 올리면 전체. 수주 품목이 없으면(구성품만) 전부. #}
+{% macro job_products(job, max=2) -%}
+{%- set tops = job.items | selectattr("demand_kind", "equalto", "order") | list -%}
+{%- set rows = tops or job.items -%}
+{%- for ji in rows[:max] -%}
+<span class="pg-prod job-prod"><span class="pg-name" title="{{ ji.item.name }}">{{ ji.item.name }}</span> <span class="pg-qty">{{ ji.required_qty | num }}{{ ji.item.base_unit }}</span>
+{%- if loop.last and rows | length > max %} <span class="pg-more" tabindex="0" title="{% for x in rows %}{{ x.item.name }} {{ x.required_qty | num }}{{ x.item.base_unit }}{{ '&#10;' | safe if not loop.last }}{% endfor %}">외 {{ rows | length - max }}</span>{% endif %}</span>
+{%- if not loop.last %}<br>{% endif -%}
+{%- endfor -%}
+{%- endmacro %}
+
+{# 고객 + 제품 한 칸 (Job 번호 아래 등) #}
+{% macro job_who(job, max=2) -%}
+<span class="text-sub">{{ job.order.customer.name }}</span><br>{{ job_products(job, max) }}
+{%- endmacro %}

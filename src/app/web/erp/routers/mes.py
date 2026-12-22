@@ -427,7 +427,9 @@ def os_list(
         {
             "page_title": "외주 발주",
             "oss": oss,
-            "wos": {o.id: mes.os_wo(db, o) for o in oss},
+            "wos": (wos := {o.id: mes.os_wo(db, o) for o in oss}),
+            # 고객·제품으로 알아보게 (12/22)
+            "jobs": {w.job_id: db.get(Job, w.job_id) for w in wos.values()},
             "stage": {o.id: mes.os_stage(db, o) for o in oss},
             "view": view,
             "rules": rules,

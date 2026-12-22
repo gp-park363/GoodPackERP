@@ -1,10 +1,11 @@
 {% extends "layout.html" %}
 {% block page_desc %}<p class="page-desc">진행 중인 Job의 공정별 양품과 재공 위치예요. Split 전은 매, 뒤는 개체 Lot별 EA (7.6).</p>{% endblock %}
 {% block content %}
+{% from "production/_job_macros.html" import job_products, job_who %}
 {% for j in jobs %}
 <section class="card">
   <div class="between">
-    <h2 class="card-title"><a href="/production/jobs/{{ j.id }}">{{ j.code }}</a> <span class="text-sub">{{ j.order.customer.name }} · 납기 {{ j.due_date or "-" }}</span></h2>
+    <h2 class="card-title"><a href="/production/jobs/{{ j.id }}">{{ j.code }}</a> <span class="text-sub">{{ j.order.customer.name }} · {{ job_products(j) }} · 납기 {{ j.due_date or "-" }}</span></h2>
     {% set mv = open_move(j) %}
     <span>{% if j.status == "split" %}<span class="chip chip-green">Split 완료</span>{% else %}재공 <strong>{{ (j.wip_qty or 0) | int | num }}매</strong> · {{ "사내" if j.wip_partner_id is none else "외주처" }}{% if mv %} <span class="chip chip-yellow">이동 중 → {{ mv.to_partner.name if mv.to_partner else "사내" }}</span>{% endif %}{% endif %}</span>
   </div>

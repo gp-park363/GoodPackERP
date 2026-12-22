@@ -1,14 +1,16 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-{{ 'green' if wo.status == 'done' else 'grey' }}">{{ prod_rules.WO_STATUS[wo.status] }}</span>{% if wo.is_outsourced %} <span class="chip chip-yellow">외주 {{ wo.partner.name if wo.partner else "" }}</span>{% endif %}{% endblock %}
-{% block page_desc %}
+{% block page_desc %}{% from "production/_job_macros.html" import job_products, job_who %}
 <p class="page-desc">
   <span><strong>{{ wo.process.name }}</strong>{% if wo.detail %} · {{ wo.detail.name }}{% endif %}</span>
   <span>Job <a href="/production/jobs/{{ job.id }}">{{ job.code }}</a></span>
+  <span>{{ job.order.customer.name }} · {{ job_products(job, 3) }}</span>
   {% if piece %}<span>개체 Lot {{ piece.code }} ({{ piece.item.name }} {{ piece.qty | int | num }}EA)</span>{% endif %}
   <span>재공 위치 {{ "사내" if holder_id is none else "외주처" }}</span>
 </p>
 {% endblock %}
 {% block content %}
+{% from "production/_job_macros.html" import job_products, job_who %}
 <div class="mes-grid">
 <section class="card">
   {% set res = results[wo.id] %}
