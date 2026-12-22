@@ -291,6 +291,8 @@
       history.replaceState({ ...history.state, gpPanel: url }, "", url);
     }
     if (verb !== "get" && (t.id === "gp-panel" || t.id === "gp-modal")) dirty = true;
+    // 패널 안에서 칸만 바꾸는 처리(엑셀 일괄 등록 등, data-ui-dirty)도 닫을 때 목록을 새로 읽는다 (12/22)
+    if (verb !== "get" && t.matches && t.matches("[data-ui-dirty]") && t.closest("#gp-panel, #gp-modal")) dirty = true;
     // 팝업에서 저장 → 서버가 상세로 보냄(리다이렉트) → 팝업을 닫고 그 상세를 패널로 연다
     if (t.id === "gp-modal" && verb !== "get" && xhr.responseURL) {
       const to = new URL(xhr.responseURL);

@@ -1,12 +1,25 @@
 {% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">왼쪽에서 올릴 항목을 고르면 오른쪽에서 양식 내려받기 → 올리기 → 검증 → 등록을 이어서 해요. 등록한 내용은 해당 기준정보 화면에서 확인해요.</p>{% endblock %}
 {% block content %}
-<section class="card">
-  <h2 class="card-title">무엇을 올릴까요?</h2>
-  <p class="text-sub">양식을 내려받아 채운 뒤 올리면, 먼저 검증하고 오류가 없을 때만 한꺼번에 등록해요.</p>
-  <div class="tile-grid">
-    {% for s in specs %}
-    <a class="tile" href="/masterdata/{{ s.key }}/import"><strong>{{ s.title }}</strong>{% if s.description %}<span class="text-sub">{{ s.description }}</span>{% endif %}</a>
+<div class="import-split">
+  <nav class="card import-picker" aria-label="일괄 등록 항목">
+    {% for part, specs in groups %}
+    <p class="import-part">{{ part }}</p>
+    <ul>
+      {% for s in specs %}
+      <li><a class="import-pick{{ ' is-active' if spec and spec.key == s.key }}" href="/masterdata/import?key={{ s.key }}"
+        hx-get="/masterdata/{{ s.key }}/import" hx-target="#import-pane" hx-swap="outerHTML" hx-push-url="/masterdata/import?key={{ s.key }}"
+        hx-on::after-request="document.querySelectorAll('.import-pick').forEach(t => t.classList.toggle('is-active', t === this))"
+        {% if s.description %}title="{{ s.description }}"{% endif %}>{{ s.title }}</a></li>
+      {% endfor %}
+    </ul>
     {% endfor %}
+  </nav>
+  {% if spec %}{% include "masters/_import_pane.html" %}
+  {% else %}
+  <div id="import-pane" class="import-pane">
+    <section class="card"><div class="empty-state"><p class="empty-title">왼쪽에서 올릴 항목을 골라요</p><p class="text-sub">고른 항목의 양식 내려받기·올리기·검증·등록이 이 자리에 펼쳐져요.</p></div></section>
   </div>
-</section>
+  {% endif %}
+</div>
 {% endblock %}

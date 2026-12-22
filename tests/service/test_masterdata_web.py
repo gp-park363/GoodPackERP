@@ -78,9 +78,12 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
     crumbs = ok(client, "/masterdata/items?category=F")
     assert 'aria-current="page"' in crumbs  # 왼쪽 메뉴 '품목' 선택 표시
     ok(client, "/masterdata")
-    ok(client, "/masterdata/import")
+    picker = ok(client, "/masterdata/import")
+    assert "왼쪽에서 올릴 항목을 골라요" in picker and "거래처 대장" in picker
     for key, spec in SPECS.items():
         ok(client, f"/masterdata/{key}/import")
+        assert f'hx-get="/masterdata/{key}/import"' in picker  # 왼쪽 목록에서 고른다
+        assert 'id="import-pane"' in ok(client, f"/masterdata/import?key={key}")
         assert client.get(f"/masterdata/{key}/import/template.xlsx").status_code == 200
         if spec.screens and key != "codes":  # 코드표는 전용 화면 (test_code_table)
             listing = ok(client, f"/masterdata/{key}")
@@ -234,6 +237,16 @@ def test_excel_import_validates_then_registers(client: TestClient, db: Session) 
     r = client.post("/masterdata/customers/import/confirm", data={"file_id": file_id.group(1)})
     assert r.status_code == 200 and "등록 완료" in r.text
     assert db.scalar(select(Customer).where(Customer.name == "엑셀 고객 2")) is not None
+    assert 'href="/masterdata/customers"' in r.text  # 결과는 해당 기준정보 화면에서 확인
+
+
+def test_excel_import_pane_only(client: TestClient) -> None:
+    """일괄 등록 화면 오른쪽 칸을 바꾸는 요청은 그 칸만 그린다 (12/22)."""
+    h = {"HX-Request": "true", "HX-Target": "import-pane"}
+    r = client.get("/masterdata/items-F/import", headers=h)
+    assert r.status_code == 200
+    assert r.text.lstrip().startswith('<div id="import-pane"') and "<html" not in r.text
+    assert 'href="/masterdata/items?category=F"' in r.text
 
 
 def test_excel_blank_active_is_not_no(client: TestClient, db: Session) -> None:

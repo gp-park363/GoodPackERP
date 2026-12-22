@@ -58,7 +58,8 @@ def test_v2_shell_menu_title_tabs(v2: TestClient) -> None:
     assert 'class="tab" href="/masterdata/import"' not in md
     # 화면에 같은 이름 버튼(이 기준정보의 엑셀 등록)이 있으면 메뉴 버튼은 뺀다
     assert md.count(">엑셀 일괄 등록<") == 1
-    assert 'href="/masterdata/import">엑셀 일괄 등록' in ok(v2, "/masterdata/items")
+    # 품목 목록의 엑셀 일괄 등록은 일괄 등록 화면에서 그 분류를 고른 채로 연다 (12/22)
+    assert 'href="/masterdata/import?key=items-' in ok(v2, "/masterdata/items")
 
 
 def test_v2_every_menu_opens(v2: TestClient) -> None:

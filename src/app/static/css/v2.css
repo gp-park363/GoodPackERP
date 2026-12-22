@@ -325,3 +325,24 @@ body.v2-locked { overflow: hidden; }
 .theme-v2 .pg-prod > * { flex: none; }
 .theme-v2 .pg-prod > .pg-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .theme-v2 .pg-prod > .pg-qty, .theme-v2 .pg-prod > .pg-more { margin-left: 4px; }
+/* 엑셀 일괄 등록 (12/22): 왼쪽 항목 고르기 · 오른쪽 진행 칸 */
+.theme-v2 .import-split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--sp-16); align-items: start; }
+.theme-v2 .import-picker { position: sticky; top: var(--sp-16); max-height: calc(100vh - 200px); overflow-y: auto; padding: var(--sp-12); }
+.theme-v2 .import-picker ul { list-style: none; margin: 0 0 var(--sp-8); padding: 0; }
+.theme-v2 .import-part { margin: var(--sp-8) var(--sp-8) 4px; font-size: var(--fs-13); font-weight: 600; color: var(--text-muted); }
+.theme-v2 .import-part:first-child { margin-top: 0; }
+.theme-v2 .import-pick { display: block; padding: 6px var(--sp-8); border-radius: 6px; color: var(--text-primary); text-decoration: none; }
+.theme-v2 .import-pick:hover { background: var(--bg-sub); }
+.theme-v2 .import-pick.is-active { background: var(--blue-50); color: var(--blue-500); font-weight: 600; }
+.theme-v2 .import-pane > .card + .card { margin-top: var(--sp-16); }
+.theme-v2 .import-pane-head { justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.theme-v2 .import-steps { list-style: none; display: flex; gap: var(--sp-16); flex-wrap: wrap; margin: var(--sp-12) 0 0; padding: 0; font-size: var(--fs-13); color: var(--text-muted); }
+.theme-v2 .import-steps li { display: flex; align-items: center; gap: 6px; }
+.theme-v2 .import-steps span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--bg-sub); border: 1px solid var(--line); font-size: 11px; }
+.theme-v2 .import-steps .is-now { color: var(--blue-500); font-weight: 600; }
+.theme-v2 .import-steps .is-now span { background: var(--blue-500); border-color: var(--blue-500); color: #fff; }
+.theme-v2 .import-steps .is-done span { background: var(--blue-50); border-color: var(--blue-50); color: var(--blue-500); }
+@media (max-width: 960px) {
+  .theme-v2 .import-split { grid-template-columns: minmax(0, 1fr); }
+  .theme-v2 .import-picker { position: static; max-height: none; }
+}

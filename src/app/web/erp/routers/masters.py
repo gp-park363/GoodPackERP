@@ -100,15 +100,81 @@ def index(request: Request, auth: AuthInfo = Depends(current_auth)) -> Response:
     )
 
 
+# 엑셀 일괄 등록 화면의 묶음: 기준정보 메뉴의 대장 이름과 같게 (12/22)
+IMPORT_PARTS = (
+    "품목 대장",
+    "거래처 대장",
+    "공정 대장",
+    "설비 대장",
+    "금형 대장",
+    "자재 단가 대장",
+    "창고 대장",
+    "기타",
+)
+_PART_OF = {
+    "customers": "거래처 대장",
+    "customer-contacts": "거래처 대장",
+    "customer-addresses": "거래처 대장",
+    "customer-accounts": "거래처 대장",
+    "customer-managers": "거래처 대장",
+    "partners": "거래처 대장",
+    "processes": "공정 대장",
+    "process-details": "공정 대장",
+    "routing-templates": "공정 대장",
+    "process-materials": "공정 대장",
+    "process-rates": "공정 대장",
+    "outsource-rates": "공정 대장",
+    "equipment": "설비 대장",
+    "assets": "금형 대장",
+    "plate-assets": "금형 대장",
+    "die-rates": "금형 대장",
+    "plate-tool-rates": "금형 대장",
+    "sheet-prices": "자재 단가 대장",
+    "material-prices": "자재 단가 대장",
+    "warehouses": "창고 대장",
+    "locations": "창고 대장",
+    "components": "품목 대장",
+    "routing": "품목 대장",
+}
+
+
+def import_part(spec: MasterSpec) -> str:
+    if spec.key.startswith("items-"):
+        return "품목 대장"
+    return _PART_OF.get(spec.key, "기타")
+
+
+def import_home(spec: MasterSpec) -> str:
+    """등록 결과를 확인할 기준정보 화면 (전용 화면이 있는 품목·고객 하위 정보는 그 화면)."""
+    if spec.key.startswith("items-"):
+        return f"/masterdata/items?category={spec.key.removeprefix('items-')}"
+    if spec.key in ("components", "routing"):
+        return "/masterdata/items"
+    if spec.key.startswith("customer-"):
+        return "/masterdata/customers"
+    return f"/masterdata/{spec.key}"
+
+
 @router.get("/import")
-def import_index(request: Request, auth: AuthInfo = Depends(current_auth)) -> Response:
+def import_index(
+    request: Request, key: str | None = None, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """왼쪽에서 항목을 고르면 오른쪽에서 양식 내려받기 → 올리기 → 검증 → 등록 (12/22)."""
     require_perm(auth, "masterdata.view")
     specs = [s for s in SPECS.values() if auth.can(s.edit_perm)]
+    groups = [(p, [s for s in specs if import_part(s) == p]) for p in IMPORT_PARTS]
+    spec = next((s for s in specs if s.key == key), None)
     return render(
         templates,
         request,
         "masters/import_index.html",
-        {"page_title": "엑셀 일괄 등록", "specs": specs},
+        {
+            "page_title": "엑셀 일괄 등록",
+            "groups": [(p, ss) for p, ss in groups if ss],
+            "spec": spec,
+            "home": import_home(spec) if spec else None,
+            "result": None,
+        },
     )
 
 
@@ -178,8 +244,19 @@ def import_page(request: Request, key: str, auth: AuthInfo = Depends(current_aut
         templates,
         request,
         "masters/import.html",
-        {"page_title": f"{spec.title} 엑셀 일괄 등록", "spec": spec, "result": None},
+        {
+            "page_title": f"{spec.title} 엑셀 일괄 등록",
+            "spec": spec,
+            "home": import_home(spec),
+            "result": None,
+        },
+        block=_import_block(request),
     )
+
+
+def _import_block(request: Request) -> str:
+    """엑셀 일괄 등록 화면의 오른쪽 칸(#import-pane)만 바꾸는 요청이면 그 칸만 그린다."""
+    return "pane" if request.headers.get("HX-Target") == "import-pane" else "content"
 
 
 @router.get("/{key}/import/template.xlsx")
@@ -278,6 +355,7 @@ def _import_result(
         {
             "page_title": f"{spec.title} 엑셀 일괄 등록",
             "spec": spec,
+            "home": import_home(spec),
             "result": {
                 "file_id": file_id,
                 "options": options,
@@ -286,6 +364,7 @@ def _import_result(
                 "confirmed": confirmed,
             },
         },
+        block=_import_block(request),
         toast=f"{len(results)}건을 등록했어요" if confirmed else None,
     )
 
