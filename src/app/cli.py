@@ -5,6 +5,7 @@ uv run goodpackerp create-user <아이디> <이름> --role sysadmin [--partner-i
 uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 00105 …) + 견적·디자인·수주
 uv run goodpackerp seed-demo --master   # 기준정보만 (견적·수주·생산·외주·발주 없음)
 uv run goodpackerp reset-demo --master --yes   # 개발 DB를 비우고 데모 다시 (계정·역할은 남김)
+uv run goodpackerp reset-sales --yes   # 영업부터 진행된 데이터만 비우기 (기준정보·계정은 남김)
 """
 
 import argparse
@@ -220,6 +221,23 @@ def _reset_demo(master: bool, yes: bool) -> None:
     print("\n".join(log))
 
 
+def _reset_sales(yes: bool) -> None:
+    """영업부터 진행된 데이터만 비운다 (12/22). 기준정보·판 구성·금형 대장·계정은 남긴다."""
+    from app.core.config import get_settings
+    from app.core.db import SessionLocal
+    from app.domain.reset import clear_sales_data
+
+    if get_settings().env not in ("dev", "demo", "staging"):
+        sys.exit("개발·시연·테스트 서버에서만 쓸 수 있어요 (GP_ENV).")
+    if not yes:
+        sys.exit(
+            "견적·디자인·수주·생산·발주·재고·출하·정산 데이터를 지워요. 맞으면 --yes 를 붙여요."
+        )
+    with SessionLocal.begin() as db:
+        log = clear_sales_data(db)
+    print("\n".join(log))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="goodpackerp")
     sub = parser.add_subparsers(dest="cmd")
@@ -239,6 +257,11 @@ def main() -> None:
     rd = sub.add_parser("reset-demo", help="개발 DB를 비우고 데모 다시 넣기 (계정·역할은 남김)")
     rd.add_argument("--master", action="store_true", help="기준정보만 (견적·수주·생산 없음)")
     rd.add_argument("--yes", action="store_true", help="지우는 것에 동의")
+    rs = sub.add_parser(
+        "reset-sales",
+        help="영업부터 진행된 데이터만 비우기 (기준정보·판 구성·금형 대장·계정은 남김)",
+    )
+    rs.add_argument("--yes", action="store_true", help="지우는 것에 동의")
 
     args = parser.parse_args()
     cmd = args.cmd or "erp"  # 인자 없이 실행하면 내부 ERP
@@ -253,3 +276,5 @@ def main() -> None:
             _seed_demo(args.master)
         case "reset-demo":
             _reset_demo(args.master, args.yes)
+        case "reset-sales":
+            _reset_sales(args.yes)
