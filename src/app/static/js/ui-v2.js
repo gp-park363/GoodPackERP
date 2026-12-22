@@ -4,6 +4,20 @@
 (() => {
   if (window.gpUiV2) return; // hx-boost 이동마다 body의 script가 다시 실행된다 → 한 번만
   window.gpUiV2 = true;
+  // 패널을 연 채 새로고침 (12/22): 주소는 상세라 서버가 전체 화면으로 그린다. 기록에 남은 아래 화면
+  // (gpList)으로 바꿔 읽고 그 위에 패널을 다시 연다 (openFromQuery). 화면을 그리기 전에 옮긴다
+  const was = history.state;
+  if (was && was.gpPanel) {
+    const now = location.pathname + location.search;
+    if (was.gpList && was.gpPanel === now && was.gpList !== now) {
+      const back = new URL(was.gpList, location.href);
+      back.searchParams.set("panel", now);
+      sessionStorage.setItem("gp-reopen", now);
+      location.replace(back.pathname + back.search);
+      return;
+    }
+    history.replaceState(null, "", location.href); // 되살릴 수 없는 패널 기록은 지운다
+  }
   const FRAME = "X-GP-Frame";
   const $ = (sel) => document.querySelector(sel);
   const panel = () => $("#gp-panel");
@@ -310,6 +324,12 @@
     if (first) first.scrollTop = 0;
   });
 
+  // 본문(패널 아래 화면)이 지금 어느 주소의 화면인가. htmx가 화면을 바꿀 때마다 맞춘다 (12/22)
+  const here = () => location.pathname + location.search;
+  let shown = here();
+  ["htmx:pushedIntoHistory", "htmx:replacedInHistory", "htmx:historyRestore"].forEach((name) =>
+    document.addEventListener(name, (e) => { if (e.detail && e.detail.path) shown = cleanUrl(e.detail.path); }));
+
   // 뒤로·앞으로: 패널 열고 닫기. capture로 htmx 기록 복원(window.onpopstate)보다 먼저 처리한다
   window.addEventListener("popstate", (e) => {
     if (!shell()) return;
@@ -321,6 +341,10 @@
       hide(modal());
       hide(panel());
       afterClose();
+    } else if (!(e.state && e.state.htmx) && here() !== shown) {
+      // htmx가 되살릴 수 없는 기록(새로고침 전 목록 등): 주소만 바뀌고 화면이 그대로 남지 않게 새로 읽는다
+      e.stopImmediatePropagation();
+      location.reload();
     }
   }, true);
 
@@ -379,9 +403,18 @@
     const target = url.searchParams.get("panel");
     if (!target) return;
     url.searchParams.delete("panel");
-    history.replaceState(history.state, "", url.pathname + url.search);
-    if (target.startsWith("/") && !target.startsWith("//") && isDetail(new URL(target, location.href)))
-      openPanel(target);
+    const list = url.pathname + url.search;
+    history.replaceState(history.state, "", list);
+    shown = list;
+    if (!target.startsWith("/") || target.startsWith("//")) return;
+    // 새로고침으로 다시 여는 패널: 이 목록에서 연 다른 메뉴 상세(견적의 품목 등)도 열고, 기록은 원래처럼
+    // 한 칸 (패널 상세 주소 · 아래 화면). 닫으면 앞 기록으로 돌아간다
+    const reopen = sessionStorage.getItem("gp-reopen") === target;
+    sessionStorage.removeItem("gp-reopen");
+    if (reopen && detailShape(new URL(target, location.href).pathname)) {
+      openPanel(target, false);
+      history.replaceState({ gpPanel: target, gpList: list }, "", target);
+    } else if (isDetail(new URL(target, location.href))) openPanel(target);
   }
   // 이 스크립트는 body 안에서 htmx(defer)보다 먼저 실행된다 → htmx 초기화 뒤에 연다
   document.addEventListener("DOMContentLoaded", () => setTimeout(openFromQuery, 0));

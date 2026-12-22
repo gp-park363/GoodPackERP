@@ -61,3 +61,46 @@ def test_quote_product_link_opens_item(logged_in: Page, base_url: str) -> None:
     panel.locator(".panel-foot").get_by_role("button", name="닫기").click()
     expect(panel).to_be_hidden()
     expect(page).to_have_url(quote_url)
+
+
+def test_reload_keeps_panel(logged_in: Page, base_url: str) -> None:
+    """오른쪽 패널을 연 채 새로고침하면 목록 위 패널 그대로 (12/22).
+    닫으면 목록, 뒤로 가도 다시 열리지 않는다."""
+    page = logged_in
+    page.goto(base_url + "/sales/quotes")
+    panel = open_detail(page, page.get_by_role("link", name=re.compile(r"^QT-\d{8}-\d{3}$")))
+    title = panel.locator(".panel-title").inner_text()
+    quote_url = page.url
+    page.reload()
+    expect(panel.locator(".panel-title")).to_have_text(title)
+    expect(page).to_have_url(quote_url)
+    expect(
+        page.locator("main table a[href^='/sales/quotes/']").first
+    ).to_be_visible()  # 아래는 목록
+
+    # 패널 안 다른 상세(품목)로 옮긴 뒤 새로고침해도 그 패널, '이전 화면' 기록은 없어진다
+    panel.locator("a[href*='step=2']").first.click()
+    link = panel.locator("#quote-body form table a[href^='/masterdata/items/']").first
+    item_url = base_url + (link.get_attribute("href") or "")
+    link.click()
+    expect(page).to_have_url(item_url)
+    page.reload()
+    expect(panel.locator("nav.tabs")).to_be_visible()
+    expect(page).to_have_url(item_url)
+    panel.locator(".panel-foot").get_by_role("button", name="닫기").click()
+    expect(panel).to_be_hidden()
+    expect(page).to_have_url(base_url + "/sales/quotes")
+    expect(page.locator("main table a[href^='/sales/quotes/']").first).to_be_visible()
+    page.go_back()
+    page.wait_for_timeout(300)
+    expect(panel).to_be_hidden()
+
+    # 전체 화면 견적에서 연 품목 패널도: 새로고침하면 견적 위 패널
+    page.goto(quote_url + "?step=2")
+    page.locator("#quote-body form table a[href^='/masterdata/items/']").first.click()
+    expect(page).to_have_url(item_url)
+    page.reload()
+    expect(panel.locator("nav.tabs")).to_be_visible()
+    expect(page.locator("main #quote-body")).to_be_visible()
+    panel.locator(".panel-foot").get_by_role("button", name="닫기").click()
+    expect(page).to_have_url(quote_url + "?step=2")
