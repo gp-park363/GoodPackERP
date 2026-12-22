@@ -336,13 +336,13 @@ CUSTOMER_MANAGERS = MasterSpec(
     edit_perm=perm.PARTY_EDIT,
     screens=False,
     has_active=False,
-    description="고객을 관리하는 사내 담당. ERP 아이디로 넣어요.",
+    description="고객을 관리하는 사내 담당. ERP 아이디나 이름으로 넣어요.",
     order_by=("id",),
     key_fields=("customer_id", "user_id"),
     label_fields=("customer_id", "user_id"),
     fields=[
         OF_CUSTOMER,
-        Field("user_id", "담당자 아이디", "ref", required=True, ref=STAFF),
+        Field("user_id", "관리 담당", "ref", required=True, ref=STAFF, help="ERP 아이디나 이름"),
     ],
 )
 
@@ -383,6 +383,7 @@ def customer_part(db: Session, cust: Customer, key: str) -> dict[str, Any]:
         )
     return {
         "key": key,
+        "spec_key": spec.key,
         "title": spec.title.removeprefix("고객 "),
         "hint": _PART_HINT.get(key),
         "main": fields[:split],

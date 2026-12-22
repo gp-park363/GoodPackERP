@@ -12,7 +12,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import app.core.models  # noqa: F401
-from app.domain.masterdata.models import Asset, Item, Location, SheetPrice, Warehouse
+from app.core.auth.service import create_user
+from app.domain.masterdata.models import (
+    Asset,
+    Customer,
+    CustomerAddress,
+    CustomerManager,
+    Item,
+    Location,
+    SheetPrice,
+    Warehouse,
+)
 from app.web.erp.masters.excel import Row, run_import
 from app.web.erp.masters.specs import SPECS
 
@@ -26,6 +36,7 @@ EXTRA = {
     "품목마스터": {"구분", "현행 공정 순서", "외주 공정과 외주처"},
     "부자재_부속품": {"구분"},
     "협력사_목록": {"담당 공정·자재", "이메일"},
+    "고객_관리담당": {"비고"},
     "금형_판_마스터": {"구분"},
 }
 PLATES = ("박·형압판", "플렉소 수지판")
@@ -33,6 +44,10 @@ PLATES = ("박·형압판", "플렉소 수지판")
 Step = tuple[str, str, tuple[str, ...], dict[str, str], dict[str, Any]]
 STEPS: list[Step] = [
     ("고객_목록", "customers", (), {}, {}),
+    ("고객_담당", "customer-contacts", (), {}, {}),
+    ("고객_납품주소", "customer-addresses", (), {}, {}),
+    ("고객_계좌", "customer-accounts", (), {}, {}),
+    ("고객_관리담당", "customer-managers", (), {}, {}),
     ("협력사_목록", "partners", (), {}, {}),
     ("인쇄기_설비", "equipment", (), {}, {}),
     ("원지단가표", "items-P", (), {"지종(원지)": "지종", "평량(원지)": "평량"}, {}),
@@ -90,6 +105,7 @@ def test_example_rows_register(db: Session, sheets: dict[str, list[dict[str, Any
         db.add(wh)
         db.flush()
     db.add(Location(warehouse_id=wh.id, code="A01"))
+    create_user(db, "example-manager", "김영업", "example-password-1")  # 관리 담당 예시
     db.flush()
     for sheet, key, kinds, rename, extra in STEPS:
         spec = SPECS[key]
@@ -115,3 +131,14 @@ def test_example_rows_register(db: Session, sheets: dict[str, list[dict[str, Any
         select(SheetPrice).where(SheetPrice.gsm == 350, SheetPrice.sheet_length == 788)
     )
     assert db.scalars(select(Asset).where(Asset.mgmt_no == "A-012")).one().kind == "MD"
+    # 고객 하위 정보 (12/22): 마감일, 납품 주소 입고 조건, 관리 담당은 이름으로
+    cust = db.scalars(select(Customer).where(Customer.name == "예시식품")).one()
+    assert cust.closing_day == "end"
+    q = select(CustomerAddress).where(CustomerAddress.customer_id == cust.id)
+    place, addr = db.scalars(q.order_by(CustomerAddress.id)).all()  # 고객_목록 납품장소가 먼저
+    assert (place.address, addr.kind) == ("(납품장소)", "1공장")
+    assert (addr.forklift, addr.lunch_start, addr.receive_end) == ("yes", "12:00", "17:00")
+    manager = db.scalars(
+        select(CustomerManager).where(CustomerManager.customer_id == cust.id)
+    ).one()
+    assert manager.user.login == "example-manager"

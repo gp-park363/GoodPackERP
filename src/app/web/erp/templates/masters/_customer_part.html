@@ -10,7 +10,10 @@
 <section class="card" id="{{ box }}" hx-target="#{{ box }}" hx-swap="outerHTML">
   <div class="between">
     <h2 class="card-title">{{ part.title }}{% if part.rows %} <span class="text-sub">{{ part.rows | length }}</span>{% endif %}</h2>
-    {% if part.hint %}<span class="text-sub">{{ part.hint }}</span>{% endif %}
+    <div class="row gap-8">
+      {% if part.hint %}<span class="text-sub">{{ part.hint }}</span>{% endif %}
+      {% if edit %}<a class="btn btn-secondary btn-s pc-only" href="/masterdata/{{ part.spec_key }}/import" hx-boost="false">엑셀 일괄 등록</a>{% endif %}
+    </div>
   </div>
   {% if edit %}<form id="{{ box }}-add" hx-post="{{ base }}"></form>{% endif %}
   {# 휴대폰: 입력 칸 대신 읽기용 목록 #}
