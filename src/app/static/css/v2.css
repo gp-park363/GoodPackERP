@@ -348,3 +348,6 @@ body.v2-locked { overflow: hidden; }
 }
 .theme-v2 .import-matches { margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--bg-sub); border-radius: 4px; }
 .theme-v2 .import-matches ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+
+/* 화면 자동 갱신 (12/22): 상태 칸 감싸개는 배치에 끼지 않는다 */
+.page-status, [data-live] { display: contents; }

@@ -66,3 +66,23 @@ def test_production_screens_with_full_demo(
     for path in paths:
         page = ok(client, path)
         assert any(n in page for n in names), path
+
+
+def test_start_condition_follows_wo_status(
+    client: TestClient,  # noqa: F811
+    db: Session,
+) -> None:
+    """완료·작업 중 작업지시는 '착수 가능' 대신 그 상태를, 화면은 자동 갱신 (12/22)."""
+    import re
+
+    _o, job, _box = _order(db)
+    first, second = job.work_orders[0], job.work_orders[1]
+    first.status, second.status = "done", "working"
+    db.flush()
+    for path in ("/production/work-orders", f"/production/jobs/{job.id}"):
+        page = ok(client, path)
+        assert "data-live=" in page and "data-page-status" in page, path
+        row = re.search(rf"{first.code}.*?</tr>", page, re.S)
+        assert row and "착수 가능" not in row.group(0) and "완료" in row.group(0), path
+        row = re.search(rf"{second.code}.*?</tr>", page, re.S)
+        assert row and "착수함" in row.group(0), path

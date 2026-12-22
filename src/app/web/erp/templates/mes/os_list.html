@@ -3,6 +3,7 @@
 {% block page_status %}<span class="chip chip-grey">{{ oss | length | num }}건</span>{% endblock %}
 {% block page_desc %}<p class="page-desc">생산 확정 때 외주 공정마다 외주 발주가 생겨요. 영업이 관리하는 외주처 단가가 있으면 바로 외주사 포털로 보내고, 없으면(일반 공정단가·단가 없음) 작성으로 남아요: 단가 확인 후 발주해 주세요. 금액 = MAX(기본비 + 단가 × 과금 수량, 최소 정산).</p>{% endblock %}
 {% block content %}
+<div data-live="mes-os_list" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 {% from "production/_job_macros.html" import job_products, job_who %}
 {% set STAGE = {"reply": "회신 대기", "receive": "재공 수령 대기", "work": "외주 작업 중", "ship": "출고 대기", "done": "완료", "wait": "앞 공정 대기"} %}
 <section class="card">
@@ -36,4 +37,5 @@
   <div class="empty-state"><p class="empty-title">외주 발주가 없어요</p></div>
   {% endif %}
 </section>
+</div>
 {% endblock %}

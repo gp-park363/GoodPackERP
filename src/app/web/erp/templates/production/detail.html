@@ -10,7 +10,8 @@
 </p>
 {% endblock %}
 {% block content %}
-{% from "production/_job_macros.html" import job_products, job_who %}
+<div data-live="production-detail" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
+{% from "production/_job_macros.html" import job_products, job_who, start_cond %}
 {% from "purchase/_macros.html" import line_status, job_status %}
 {% from "production/_plan_macros.html" import plan_text %}
 {% if sup_src %}
@@ -229,7 +230,7 @@
           </details>{% endif %}</td>
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
         <td>{{ rules.WO_STATUS[w.status] }}{% if plans.get(w.id) %} · {{ plan_text(plans[w.id], rules) }}{% endif %}</td>
-        <td>{% if unmet[w.id] %}{% for u in unmet[w.id] %}<span class="chip chip-red">{{ u }}</span> {% endfor %}{% else %}<span class="chip chip-green">착수 가능</span>{% endif %}</td>
+        <td data-label="착수 조건">{{ start_cond(w, unmet[w.id]) }}</td>
         {% if can_remake %}<td>{% if w.process_code == "OP00" and w.status == "done" %}
           <details class="inline-edit"><summary>재소부</summary>
             <form class="row gap-8 mt-8" method="post" action="/production/plates/{{ w.id }}">
@@ -249,4 +250,5 @@
 
 {% from "_activity.html" import activity_card with context %}
 {{ activity_card(job) }}
+</div>
 {% endblock %}

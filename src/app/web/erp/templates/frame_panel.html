@@ -6,7 +6,7 @@
   <div class="panel-kicker">
     <button class="btn btn-secondary btn-s" type="button" data-ui-panel-back hidden>{{ icon("back", 14) }}이전 화면</button>
     {% if cur %}<span class="chip chip-blue">{{ (cur[1] or cur[0]).label }}</span>{% endif %}
-    {% block page_status %}{% endblock %}
+    <span class="page-status" data-page-status>{% block page_status %}{% endblock %}</span>
   </div>
   {% set title_is_code = page_title and (page_title | regex_replace("[가-힣]", "")) == page_title %}
   <h2 class="panel-title{{ ' is-code' if title_is_code }}">{{ page_title }}</h2>

@@ -2,7 +2,8 @@
 {% block page_status %}<span class="chip chip-grey">{{ wos | length | num }}건</span>{% endblock %}
 {% block page_desc %}<p class="page-desc">Job 확정 공정 줄마다 작업지시가 있어요. 번호 = Job 번호 + 공정 순번. 착수 조건이 안 된 것은 빨간 표시예요.</p>{% endblock %}
 {% block content %}
-{% from "production/_job_macros.html" import job_products, job_who %}
+<div data-live="production-work_orders" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
+{% from "production/_job_macros.html" import job_products, job_who, start_cond %}
 {% from "production/_plan_macros.html" import plan_text %}
 <section class="card">
   <form class="toolbar" method="get" action="/production/work-orders">
@@ -25,7 +26,7 @@
         <td class="nowrap">{{ j.due_date or "" }}</td>
         <td class="nowrap">{% set p = plans.get(w.id) %}{% if p %}{{ plan_text(p, rules) }}{% endif %}</td>
         <td>{{ rules.WO_STATUS[w.status] }}{% if w.urgent %} <span class="chip chip-red">긴급</span>{% endif %}</td>
-        <td>{% if unmet[w.id] %}{% for u in unmet[w.id] %}<span class="chip chip-red">{{ u }}</span> {% endfor %}{% else %}<span class="chip chip-green">착수 가능</span>{% endif %}</td>
+        <td data-label="착수 조건">{{ start_cond(w, unmet[w.id]) }}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -34,4 +35,5 @@
   <div class="empty-state"><p class="empty-title">작업지시가 없어요</p><p class="text-sub">수주를 확정하면 Job과 함께 생겨요.</p></div>
   {% endif %}
 </section>
+</div>
 {% endblock %}

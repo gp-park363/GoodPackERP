@@ -14,3 +14,13 @@
 {% macro job_who(job, max=2) -%}
 <span class="text-sub">{{ job.order.customer.name }}</span><br>{{ job_products(job, max) }}
 {%- endmacro %}
+
+{# 착수 조건 칸 (12/22): 이미 시작했거나 끝난 작업지시는 '착수 가능' 대신 지금 상태를 보인다 #}
+{% macro start_cond(w, unmet) -%}
+{%- if w.status == "done" -%}<span class="text-sub">완료</span>
+{%- elif w.status == "cancelled" -%}<span class="text-sub">취소</span>
+{%- elif w.status == "working" -%}<span class="chip chip-blue">착수함</span>
+{%- elif unmet -%}{% for u in unmet %}<span class="chip chip-red">{{ u }}</span> {% endfor %}
+{%- else -%}<span class="chip chip-green">착수 가능</span>
+{%- endif -%}
+{%- endmacro %}

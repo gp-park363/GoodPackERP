@@ -10,6 +10,7 @@
 </p>
 {% endblock %}
 {% block content %}
+<div data-live="mes-wo" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 {% from "production/_job_macros.html" import job_products, job_who %}
 <div class="mes-grid">
 <section class="card">
@@ -59,5 +60,6 @@
   {% endfor %}
   </ol>
 </section>
+</div>
 </div>
 {% endblock %}

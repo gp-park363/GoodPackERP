@@ -1,6 +1,7 @@
 {% extends "layout.html" %}
 {% block page_desc %}<p class="page-desc">생산관리가 확정한 작업계획(오늘 야간 · 내일 주간)에 기계와 순서를 정해요. 담당 공정만 바꿀 수 있어요. 예정 시작은 근무조 시작 + 같은 기계 앞 작업 시간이에요.</p>{% endblock %}
 {% block content %}
+<div data-live="production-assign" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 {% from "production/_job_macros.html" import job_products, job_who %}
 <div id="assign-list">
 {% block list %}{% from "production/_job_macros.html" import job_products, job_who %}
@@ -60,5 +61,6 @@
   {% endif %}
 </section>
 {% endblock %}
+</div>
 </div>
 {% endblock %}

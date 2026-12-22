@@ -306,3 +306,59 @@ document.addEventListener("click", (e) => {
   keep.push(el.dataset.announce);
   localStorage.setItem(ANNOUNCE_KEY, JSON.stringify(keep));
 });
+
+// 화면 자동 갱신 (12/22): data-live 영역(생산 화면 등)은 보이는 동안 30초마다, 다른 창에서 돌아오면 바로
+// 같은 주소를 다시 읽어 그 영역과 위쪽 상태 칸만 바꾼다. 입력 중이면(칸에 커서·고친 폼·펼친 입력·확인 창·
+// 처리 중 요청·글자 선택) 바꾸지 않고 다음 차례로 미룬다.
+(() => {
+  const EVERY = 30000;
+  function busy(area) {
+    if (window.gpDirty(area)) return true;
+    const a = document.activeElement;
+    if (a && a !== document.body && area.contains(a) && a.matches("input, select, textarea, [contenteditable]")) return true;
+    if (area.querySelector("details[open], .htmx-request")) return true;
+    if (document.querySelector("dialog.confirm-dialog[open]")) return true;
+    const sel = window.getSelection && window.getSelection();
+    return !!(sel && String(sel).trim() && sel.anchorNode && area.contains(sel.anchorNode));
+  }
+  function visible(area) {
+    const frame = area.closest("#gp-panel, #gp-modal");
+    if (frame && frame.hidden) return false;
+    return !area.closest("[hidden]");
+  }
+  async function refresh(area) {
+    if (!area.isConnected || busy(area) || !visible(area)) return;
+    // 본문은 지금 주소(검색·필터로 바뀐 것 포함), 패널·팝업은 그 화면을 연 주소
+    const frame = area.closest("#gp-panel, #gp-modal");
+    const url = new URL((frame && area.dataset.liveUrl) || location.href, location.href);
+    url.searchParams.delete("msg");
+    const headers = { "X-GP-Live": "1" }; // 보통 화면 그대로 (부분 응답 아님)
+    if (frame) headers["X-GP-Frame"] = frame.id === "gp-panel" ? "panel" : "modal";
+    let html;
+    try {
+      const res = await fetch(url.pathname + url.search, { headers, credentials: "same-origin" });
+      if (!res.ok || res.redirected) return;
+      html = await res.text();
+    } catch (_) {
+      return; // 연결이 끊기면 다음 차례에
+    }
+    if (!area.isConnected || busy(area)) return;
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const fresh = doc.querySelector(`[data-live="${CSS.escape(area.dataset.live)}"]`);
+    if (!fresh) return;
+    const next = document.importNode(fresh, true);
+    area.replaceWith(next);
+    const scope = frame || document;
+    const status = scope.querySelector("[data-page-status]");
+    const newStatus = doc.querySelector("[data-page-status]");
+    if (status && newStatus) status.innerHTML = newStatus.innerHTML;
+    if (window.htmx) htmx.process(next);
+    next.dispatchEvent(new CustomEvent("htmx:afterSwap", {
+      bubbles: true, detail: { target: next, elt: next, requestConfig: { verb: "get" }, xhr: {} },
+    }));
+  }
+  const all = () => document.querySelectorAll("[data-live]").forEach(refresh);
+  setInterval(() => { if (document.visibilityState === "visible") all(); }, EVERY);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") all(); });
+  window.gpLiveRefresh = all;
+})();

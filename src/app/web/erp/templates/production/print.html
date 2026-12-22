@@ -56,7 +56,7 @@
         <td>{{ w.process_code }} {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}</td>
         <td>{% if w.is_outsourced %}외주 {{ w.partner.name if w.partner else "" }}{% else %}사내{% endif %}</td>
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
-        <td>{{ unmet[w.id] | join(", ") if unmet[w.id] else "착수 가능" }}</td>
+        <td>{{ {"done": "완료", "cancelled": "취소", "working": "착수함"}.get(w.status) or (unmet[w.id] | join(", ") if unmet[w.id] else "착수 가능") }}</td>
         <td></td><td></td>
       </tr>
     {% endfor %}

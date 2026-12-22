@@ -5,6 +5,7 @@
 {% endblock %}
 {% block page_desc %}<p class="page-desc">확정된 인쇄 작업계획을 따라 위에서부터 처리해요. 필요 시각 = 인쇄 예정 시작 − 소부 리드타임. 재소부는 맨 위에 올라와요. PS판은 필름 출력을 먼저 끝내요.</p>{% endblock %}
 {% block content %}
+<div data-live="production-plates" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 {% from "production/_job_macros.html" import job_products, job_who %}
 {% from "production/_plan_macros.html" import signal_chip, plan_text %}
 {% if rows %}
@@ -38,4 +39,5 @@
 {% else %}
 <section class="card"><div class="empty-state"><p class="empty-title">소부할 판이 없어요</p><p class="text-sub">인쇄 작업계획을 확정하면 여기에 올라와요.</p></div></section>
 {% endif %}
+</div>
 {% endblock %}

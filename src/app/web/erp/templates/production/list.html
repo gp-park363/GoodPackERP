@@ -2,6 +2,7 @@
 {% block page_status %}<span class="chip chip-grey">{{ jobs | length | num }}건</span>{% endblock %}
 {% block page_desc %}<p class="page-desc">수주 확정 때 같은 판 구성 라인끼리 Job이 생겨요. 편성 가능일 = 시트 자재가 다 들어오는 날 + 준비 여유예요.</p>{% endblock %}
 {% block content %}
+<div data-live="production-list" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/production/jobs" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
@@ -44,4 +45,5 @@
   {% endblock %}
   </div>
 </section>
+</div>
 {% endblock %}

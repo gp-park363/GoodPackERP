@@ -111,7 +111,7 @@
           {% set title_text = menu.label if on_tab else page_title %}
           <h1 class="page-title{{ ' is-code' if title_text and (title_text | regex_replace("[가-힣]", "")) == title_text }}">{{ title_text }}</h1>
           {% set tab_stats = on_tab and ui_has_tab_stats(tab.href) %}
-          {% if not tab_stats %}{% block page_status %}{% endblock %}{% endif %}
+          {% if not tab_stats %}<span class="page-status" data-page-status>{% block page_status %}{% endblock %}</span>{% endif %}
           {% if menu and ui_has_menu_stats(menu.label) %}
           <div class="menu-stats" aria-label="{{ menu.label }} 처리할 일" hx-get="/ui/stats/menu?m={{ menu.label | urlencode }}" hx-trigger="load" hx-swap="innerHTML"></div>
           {% endif %}

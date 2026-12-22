@@ -7,6 +7,7 @@
 {% endblock %}
 {% block page_desc %}<p class="page-desc">공정별로 작업을 오늘 야간 · 내일 주간에 넣어요 (소부는 인쇄 계획을 따라 출력실이 해요). 고르면 바로 저장되고, 다 정한 뒤 [확정]을 누르면 한 번에 확정돼요. 기계는 비워 둬도 돼요: 확정되면 생산현장 공정 팀장이 기계 배정에서 정해요.</p>{% endblock %}
 {% block content %}
+<div data-live="production-plan" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 {% from "production/_job_macros.html" import job_products, job_who %}
 <div id="plan-list">
 {% block list %}{% from "production/_job_macros.html" import job_products, job_who %}
@@ -81,5 +82,6 @@
   <p class="text-sub mt-16">근무조 시작: 주간 09:00 · 야간 20:00, 근무 8시간 (공정별로 기준정보 공정에서 바꿀 수 있어요). 확정한 계획의 근무조를 바꾸면 다시 확정 전으로 돌아가요. 자재 신호는 원지·원단만 봐요 (회색 = 회신 대기 · 노랑 = 확약 · 녹색 = 입고 · 빨강 = 확약일 지남). 부자재·부속품은 확약·재고가 없어도 계획·확정할 수 있어요.</p>
 </section>
 {% endblock %}
+</div>
 </div>
 {% endblock %}

@@ -1,6 +1,7 @@
 {% extends "layout.html" %}
 {% block page_desc %}<p class="page-desc">진행 중인 Job의 공정별 양품과 재공 위치예요. Split 전은 매, 뒤는 개체 Lot별 EA (7.6).</p>{% endblock %}
 {% block content %}
+<div data-live="mes-wip" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 {% from "production/_job_macros.html" import job_products, job_who %}
 {% for j in jobs %}
 <section class="card">
@@ -26,4 +27,5 @@
 {% else %}
 <section class="card"><div class="empty-state"><p class="empty-title">진행 중인 Job이 없어요</p></div></section>
 {% endfor %}
+</div>
 {% endblock %}
