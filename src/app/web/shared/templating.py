@@ -57,6 +57,8 @@ def make_templates(app_templates: Path) -> Jinja2Blocks:
     env.globals["item_tags"] = tags_of  # 품목 태그 (변경 검토 2.2)
     env.globals["asset_v"] = _asset_version
     env.globals["announcements"] = _announcements  # 공지 띠 (_announce.html)
+    # 바로채널 바로가기 메뉴 (설정이 있을 때만)
+    env.globals["barochannel_sso_on"] = lambda: get_settings().barochannel_sso_on
     settings = get_settings()
     env.globals["server_env"] = settings.env  # staging이면 화면 테두리·표시 (base.html)
     env.filters["regex_replace"] = lambda v, pat, rep="": re.sub(pat, rep, str(v))
@@ -105,6 +107,7 @@ FLASH_MESSAGES = {
     "deactivated": "사용 안 함으로 바꿨어요",
     "password_reset": "비밀번호를 바꿨어요. 로그인 중인 화면은 모두 끊겼어요",
     "password_changed": "비밀번호를 바꿨어요. 다른 기기의 로그인은 끊겼어요",
+    "baro_no_email": "바로채널로 가려면 이메일을 먼저 저장해 주세요 (바로채널 계정과 같은 이메일)",
     "submit": "생산 확인을 요청했어요",
     "confirm": "확정했어요",
     "reject": "반려했어요",

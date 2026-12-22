@@ -42,6 +42,15 @@ class Settings(BaseSettings):
     # 바로채널 연동 (리스크 D4: 연동 방식 2주차 확인)
     barochannel_url: str | None = None
     barochannel_token: SecretStr | None = None
+    # 바로채널 바로가기 (링크 로그인, 12/22 plan/sso_integration_guide.md).
+    # 주소는 바로채널 화면 주소(https://…), 키는 바로채널 BARO_ERP_SSO_SECRET과 같은 값.
+    # 둘 다 있어야 메뉴에 보인다. 본인 계정으로 들어가기만 하므로 테스트 서버에서도 쓸 수 있다
+    barochannel_web_url: str | None = None
+    barochannel_sso_secret: SecretStr | None = None
+
+    @property
+    def barochannel_sso_on(self) -> bool:
+        return bool(self.barochannel_web_url and self.barochannel_sso_secret)
 
     @model_validator(mode="after")
     def _check_prod(self) -> Settings:

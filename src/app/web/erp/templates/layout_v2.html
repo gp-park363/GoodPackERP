@@ -59,6 +59,7 @@
         </button>
         <div class="menu-pop" x-show="open" x-cloak>
           <a class="menu-item" href="/me">내 정보</a>
+          {% if barochannel_sso_on() %}<a class="menu-item" href="/go/barochannel" target="_blank" rel="noopener" @click="open = false">바로채널</a>{% endif %}
           <button class="menu-item only-phone" type="button" data-ui-theme @click="open = false">밝게·어둡게 보기</button>
           <form method="post" action="/logout"><button class="menu-item" type="submit">로그아웃</button></form>
         </div>
