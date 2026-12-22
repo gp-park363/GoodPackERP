@@ -122,3 +122,36 @@ def test_output_data_in_output_menu(client: TestClient, db: Session) -> None:  #
     assert r.status_code == 303
     assert "CIP3 A면" in ok(client, f"/design/output/{d.id}")
     assert f'href="/design/output/{d.id}"' in ok(client, "/design/output?view=all")
+
+
+def test_register_design_file_upload(client: TestClient, db: Session) -> None:  # noqa: F811
+    """디자인 대장에서 디자인 파일(원본 데이터)을 올리고 바꾼다 (12/22). 컨펌본과 따로."""
+    from app.domain.sales import rules as sales_rules
+    from app.domain.sales.models import Design
+
+    assert seed_sales_demo(db)
+    d = db.scalars(select(Design).where(Design.status.in_(sales_rules.DESIGN_USABLE))).first()
+    assert d is not None and d.design_file_id is None
+    page = ok(client, "/design/register")
+    assert f'action="/design/register/{d.id}/file"' in page
+
+    r = client.post(
+        f"/design/register/{d.id}/file",
+        files={"file": ("box.ai", b"%!PS-Adobe", "application/postscript")},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    db.refresh(d)
+    first = d.design_file_id
+    assert first is not None and first != d.confirmed_file_id
+    r = client.get(f"/sales/designs/{d.id}/files/{first}")
+    assert r.status_code == 200 and r.content == b"%!PS-Adobe"
+    assert "box.ai" in ok(client, f"/sales/designs/{d.id}")
+
+    r = client.post(
+        f"/design/register/{d.id}/file",
+        files={"file": ("box-v2.ai", b"v2", "application/postscript")},
+        follow_redirects=False,
+    )
+    db.refresh(d)
+    assert r.status_code == 303 and d.design_file_id not in (None, first)

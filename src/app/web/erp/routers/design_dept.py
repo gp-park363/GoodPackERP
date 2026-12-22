@@ -5,11 +5,12 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import files
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as md_perm
@@ -401,9 +402,27 @@ def register(
             "view": view,
             "rules": md_rules,
             "sales_rules": sales_rules,
+            "can_upload": auth.can(perm.DESIGN_EDIT),
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
+
+
+@router.post("/register/{design_id}/file")
+def register_file(
+    design_id: int,
+    db: DB,
+    file: UploadFile | None = File(None),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """디자인 대장: 디자인 파일(원본 데이터) 올리기·바꾸기 (12/22). 디자인 작업 권한."""
+    require_perm(auth, perm.DESIGN_EDIT)
+    d = _design(db, design_id)
+    if file is None or not file.filename:
+        raise BusinessError("파일을 골라 주세요.")
+    obj = files.store(db, file.file, file.filename, "design", file.content_type)
+    sales_svc.set_design_file(db, d, obj)
+    return flash_redirect("/design/register", "design_file")
 
 
 # ================================================================ 출력실: 출력 데이터

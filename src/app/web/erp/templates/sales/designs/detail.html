@@ -81,6 +81,7 @@
     <div><dt>컨펌한 고객 담당자</dt><dd>{{ d.confirmed_by_name or "—" }}</dd></div>
     <div><dt>컨펌 일시</dt><dd>{{ d.confirmed_at | dt }}</dd></div>
     <div><dt>컨펌본</dt><dd>{% if d.confirmed_file_id and files.get(d.confirmed_file_id) %}<a href="/sales/designs/{{ d.id }}/files/{{ d.confirmed_file_id }}" hx-boost="false">{{ files[d.confirmed_file_id].original_name }}</a>{% else %}<span class="text-sub">파일 없음</span>{% endif %}</dd></div>
+    <div><dt>디자인 파일</dt><dd>{% if d.design_file_id and files.get(d.design_file_id) %}<a href="/sales/designs/{{ d.id }}/files/{{ d.design_file_id }}" hx-boost="false">{{ files[d.design_file_id].original_name }}</a>{% else %}<span class="text-sub">없음 (디자인 대장에서 올려요)</span>{% endif %}</dd></div>
   </dl>
   {% elif can_customer_confirm %}
   <form class="form mt-16" method="post" action="/sales/designs/{{ d.id }}/confirm" enctype="multipart/form-data">

@@ -227,6 +227,8 @@ class Design(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by_name: Mapped[str | None] = mapped_column(Text)  # 고객 담당자
     confirmed_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
+    # 디자인 파일 (원본 데이터, 12/22): 디자인 대장에서 디자인부가 올린다. 컨펌본과 따로
+    design_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
     fixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
 

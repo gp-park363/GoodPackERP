@@ -1424,6 +1424,21 @@ def fix_design(db: Session, d: Design, fee: Decimal | None = None) -> None:
         )
 
 
+def set_design_file(db: Session, d: Design, file: FileObject) -> None:
+    """디자인 파일 (원본 데이터, 12/22): 디자인 대장에서 올린다. 새로 올리면 바꾼다.
+    확정 뒤에도 올린다 (대장 기록용). 중지된 버전은 못 올린다."""
+    if d.status == "stopped":
+        raise BusinessError("중지된 디자인 버전이에요.")
+    replaced = d.design_file_id is not None
+    d.design_file_id = file.id
+    audit.record(
+        db, "design_file", "design", d.id, summary=f"{d.code} 디자인 파일 {file.original_name}"
+    )
+    add_design_log(
+        db, d, f"디자인 파일 {'바꿈' if replaced else '올림'}", kind="status", file=file
+    )
+
+
 def set_design_fee(db: Session, d: Design, fee: Decimal) -> None:
     """디자인비 금액 (디자인, 12/16): 작업 중에도 남긴다. 확정 때 이 값이 기본값."""
     if d.status in ("fixed", "stopped"):
