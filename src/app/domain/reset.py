@@ -20,6 +20,20 @@ from app.core.db import Base
 from app.core.files import FileDownloadLog, FileObject, get_storage
 from app.core.notify import Notification
 from app.core.numbering import NumberSequence
+from app.domain.masterdata.models import (
+    Asset,
+    AssetNumberLog,
+    Item,
+    ItemUnitConversion,
+    Layout,
+    LayoutLine,
+    LayoutTool,
+    MaterialPrice,
+    ProcessMaterial,
+    ProductComponent,
+    RoutingLine,
+    SpecRevision,
+)
 
 # 지우는 업무 모듈 (영업 → 생산 → 자재 → 현장 → 출하 → 정산)
 MODULES = (
@@ -33,6 +47,8 @@ MODULES = (
 )
 # 채번: 지우는 문서의 번호는 처음부터 (stock_lot·piece_lot 번호 = lot·piece_lot)
 EXTRA_SCOPES = ("lot",)
+# 완제품·구성품 (clear_products)
+PRODUCT_CATEGORIES = ("F", "I")
 
 
 def _sorted() -> list[Table]:
@@ -107,6 +123,80 @@ def clear_sales_data(db: Session) -> list[str]:
         log.append(f"번호 {n}개 처음부터")
 
     # 5) 아무 데도 안 쓰는 첨부 파일 (DB 행 + 저장 파일)
+    _clear_orphan_files(db, log)
+    return log
+
+
+def clear_products(db: Session) -> list[str]:
+    """완제품·구성품과 그 디자인·판 구성·목형까지 비운다 (12/22). 영업 데이터를 먼저 비운다.
+    원지·자재 품목, 고객·협력사·설비·단가는 남긴다. 박·수지판(MT·MP) 대장은 남기고 연결만 비운다."""
+    log = clear_sales_data(db)
+    log = [line for line in log if not line.startswith("남은 첨부 파일")]
+    item_ids = list(db.scalars(select(Item.id).where(Item.category.in_(PRODUCT_CATEGORIES))))
+    layout_ids = list(db.scalars(select(Layout.id)))
+    die_ids = list(db.scalars(select(Asset.id).where(Asset.kind == "MD")))
+
+    # 남는 쪽의 연결 비우기
+    _run(db, update(Item).values(base_layout_id=None))
+    _run(db, update(Item).where(Item.revision_of_id.in_(item_ids)).values(revision_of_id=None))
+    _run(db, update(RoutingLine).where(RoutingLine.asset_id.in_(die_ids)).values(asset_id=None))
+    n = _run(
+        db,
+        update(Asset)
+        .where(Asset.kind != "MD", (Asset.layout_id.is_not(None)) | Asset.item_id.in_(item_ids))
+        .values(layout_id=None, item_id=None),
+    )
+    if n:
+        log.append(f"박·수지판 대장 {n}건은 남기고 판 구성·품목 연결만 비움")
+
+    # 목형 → 판 구성 → 품목 순으로 지운다 (목형이 판 구성을 가리킨다)
+    steps: list[tuple[str, Any]] = [
+        ("판 구성 금형 연결", delete(LayoutTool)),
+        ("목형 관리번호 이력", delete(AssetNumberLog).where(AssetNumberLog.asset_id.in_(die_ids))),
+        ("목형 대장", delete(Asset).where(Asset.id.in_(die_ids))),
+        ("판 구성 품목", delete(LayoutLine)),
+        ("판 구성", delete(Layout)),
+        (
+            "구성품 연결",
+            delete(ProductComponent).where(
+                ProductComponent.parent_item_id.in_(item_ids)
+                | ProductComponent.child_item_id.in_(item_ids)
+            ),
+        ),
+        ("품목 라우팅", delete(RoutingLine).where(RoutingLine.item_id.in_(item_ids))),
+        ("사양 차수", delete(SpecRevision).where(SpecRevision.item_id.in_(item_ids))),
+        ("단위 환산", delete(ItemUnitConversion).where(ItemUnitConversion.item_id.in_(item_ids))),
+        ("자재 단가", delete(MaterialPrice).where(MaterialPrice.item_id.in_(item_ids))),
+        ("공정 자재", delete(ProcessMaterial).where(ProcessMaterial.item_id.in_(item_ids))),
+        ("완제품·구성품", delete(Item).where(Item.id.in_(item_ids))),
+    ]
+    for label, stmt in steps:
+        n = _run(db, stmt)
+        if n:
+            log.append(f"{label} {n}건")
+
+    # 그 품목·판 구성·목형의 진행 기록·알림·기록, 번호는 처음부터
+    gone = {"item": item_ids, "layout": layout_ids, "asset": die_ids}
+    for model in (ActivityLog, Notification, AuditLog):
+        for entity, ids in gone.items():
+            _run(db, delete(model).where(model.entity == entity, model.entity_id.in_(ids)))
+    scopes = [f"item.{c}" for c in PRODUCT_CATEGORIES]
+    n = _run(
+        db,
+        delete(NumberSequence).where(
+            NumberSequence.scope.in_(scopes)
+            | (NumberSequence.scope == "layout")
+            | ((NumberSequence.scope == "asset") & (NumberSequence.key == "MD"))
+        ),
+    )
+    if n:
+        log.append(f"품목·판 구성·목형 번호 {n}개 처음부터")
+    _clear_orphan_files(db, log)
+    return log
+
+
+def _clear_orphan_files(db: Session, log: list[str]) -> None:
+    """아무 데도 안 쓰는 첨부 파일 (DB 행 + 저장 파일은 커밋 뒤)."""
     db.flush()
     used: set[int] = set()
     for t in _sorted():
@@ -120,11 +210,9 @@ def clear_sales_data(db: Session) -> list[str]:
         db.execute(delete(FileObject).where(FileObject.id.in_(ids)))
         log.append(f"첨부 파일 {len(orphans)}개")
     db.flush()
-    keys = [f.storage_key for f in orphans]
     remaining = db.scalar(select(func.count()).select_from(FileObject)) or 0
     log.append(f"남은 첨부 파일 {remaining}개")
-    _delete_files_after_commit(db, keys)
-    return log
+    _delete_files_after_commit(db, [f.storage_key for f in orphans])
 
 
 def _delete_files_after_commit(db: Session, keys: list[str]) -> None:

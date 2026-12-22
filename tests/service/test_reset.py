@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.cli import _seed
 from app.core.numbering import NumberSequence
 from app.domain.masterdata.models import Asset, Customer, Item, Layout, Partner
-from app.domain.reset import clear_sales_data, sales_tables
+from app.domain.reset import clear_products, clear_sales_data, sales_tables
 from app.domain.sales.models import Design, Quote, SalesOrder
 from tests.service.test_masterdata_web import client  # noqa: F401  같은 픽스처
 
@@ -68,3 +68,35 @@ def test_screens_open_after_clear(client, db: Session) -> None:  # noqa: F811
     assert item is not None
     ok(client, f"/masterdata/items/{item.id}")
     ok(client, f"/design/blanks/{item.id}")
+
+
+def test_clear_products_keeps_materials(client, db: Session) -> None:  # noqa: F811
+    """완제품·구성품·판 구성·목형까지 (12/22). 원지·자재·고객·협력사, 박·수지판 대장은 남긴다."""
+    from tests.service.test_masterdata_web import ok
+
+    _seed(db, master=False)
+    db.flush()
+    materials = db.scalar(
+        select(func.count()).select_from(Item).where(Item.category.not_in(("F", "I")))
+    )
+    plates = db.scalar(select(func.count()).select_from(Asset).where(Asset.kind != "MD"))
+    kept = {m: _count(db, m) for m in (Customer, Partner)}
+    assert materials and _count(db, Layout)
+
+    clear_products(db)
+    db.flush()
+
+    assert _count(db, Item) == materials and _count(db, Layout) == 0
+    assert db.scalar(select(func.count()).select_from(Asset).where(Asset.kind == "MD")) == 0
+    assert db.scalar(select(func.count()).select_from(Asset)) == plates
+    assert {m: _count(db, m) for m in kept} == kept
+    for path in (
+        "/masterdata/items",
+        "/masterdata/layouts",
+        "/masterdata/assets",
+        "/design/dies",
+        "/masterdata/plate-assets",
+        "/sales/quotes",
+        "/design/blanks",
+    ):
+        ok(client, path)
