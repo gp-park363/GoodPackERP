@@ -3,7 +3,7 @@
 {% block page_meta %}{% if lay.confirmed_at %}확정 {{ lay.confirmed_at | dt }}{% endif %}{% if lay.locked_at %} · 잠금 {{ lay.locked_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if lay.status == "draft" and can_edit %}
-  <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm"{% if lay.code_pending %} hx-confirm="확정하면 정식 판 구성 코드가 붙어요."{% endif %}><button class="btn btn-primary" type="submit">{{ "확인·코드 확정" if lay.code_pending else "확정" }}</button></form>
+  <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm" hx-confirm="{{ "확정하면 정식 판 구성 코드가 붙고, " if lay.code_pending else "확정하면 " }}품목의 칼사이즈도 함께 확정돼요. 확정할까요?"><button class="btn btn-primary" type="submit">{{ "확인·코드 확정" if lay.code_pending else "확정" }}</button></form>
   {% endif %}
   {% if lay.status == "confirmed" and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/stop" hx-confirm="중지하면 새 작업에 쓸 수 없어요."><button class="btn btn-secondary" type="submit">중지</button></form>

@@ -2257,6 +2257,7 @@ def update_layout_blank(
         allow_duplicate=True,
         reason=f"판 구성 {lay.code}에서 목형실 수정",
         reason_kind="design",
+        owner="blank",  # 목형실 = 칼사이즈 담당. 고치면 확정이 풀리고 판 구성 확정 때 다시 확정 (12/22)
     )
     others = db.scalars(
         select(Layout)
@@ -2482,6 +2483,21 @@ def confirm_layout(db: Session, lay: Layout) -> None:
     for check in LAYOUT_CONFIRM_CHECKS:
         if why := check(db, lay):
             raise BusinessError(why)
+    # 판 구성 확정 = 그 품목들의 칼사이즈도 확정 (디자인 확정 → 인쇄 사양 확정처럼, 12/22)
+    to_blank = list(
+        {
+            ln.item_id: ln.item
+            for ln in lay.lines
+            if ln.item.category in rules.SPEC_CATEGORIES and not ln.item.blank_confirmed_at
+        }.values()
+    )
+    if missing := [
+        it.code for it in to_blank if not all(getattr(it, f) for f in rules.BLANK_FIELDS)
+    ]:
+        raise BusinessError(
+            f"칼사이즈 장·폭이 없는 품목이 있어요: {', '.join(missing)}",
+            "칼사이즈를 넣은 뒤 판 구성을 확정해 주세요. 확정하면 칼사이즈도 함께 확정돼요.",
+        )
     if lay.code_pending:  # 견적 판 구성: 목형실 확정 때 정식 코드 (3.9 R2)
         temp = lay.code
         lay.code, serial = numbering.allocate(db, "layout", customer=lay.customer.code, ver=1)
@@ -2492,6 +2508,8 @@ def confirm_layout(db: Session, lay: Layout) -> None:
     lay.confirmed_at = clock.now()
     lay.confirmed_by = current_actor().user_id
     audit.record(db, "confirm", "layout", lay.id, summary=lay.code)
+    for it in to_blank:
+        confirm_blank(db, it, reason=f"판 구성 {lay.code} 확정")
     _refresh_changes(db, lay)
     db.flush()
     for hook in LAYOUT_CONFIRMED_HOOKS:

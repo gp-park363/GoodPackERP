@@ -74,6 +74,7 @@ def test_spec_revision_on_spec_change_only(demo: Session) -> None:
         {"length": (box.length or 0) + 5, "front_colors": 2},
         reason="고객이 크기 변경 요청",
         reason_kind="customer",
+        owner="blank",  # 데모 박스는 판 구성 확정으로 칼사이즈 확정 → 목형실이 고친다
     )
     assert box.spec_rev == start + 1
     (latest, *_) = md.spec_revisions(demo, box.id)
@@ -166,7 +167,9 @@ def test_submit_accept_track_spec_changes(demo: Session) -> None:
     with pytest.raises(BusinessError, match="작성·보완"):
         rq.remove_item(demo, req, ri)  # 접수 뒤에는 빼지 못한다
 
-    md.update_item(demo, box, {"height": (box.height or 0) + 10}, reason="높이 변경")
+    md.update_item(
+        demo, box, {"height": (box.height or 0) + 10}, reason="높이 변경", owner="blank"
+    )
     assert rq.item_unacked(ri) == 1 and rq.unacked(req) == 1
     assert rq.acknowledge(demo, req) == 1 and rq.unacked(req) == 0
 

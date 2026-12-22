@@ -93,6 +93,7 @@ def test_mold_edits_then_sales_ack(client: TestClient, db: Session) -> None:  # 
 
     # 확정하면 바뀐 내용을 남기고 영업에 알린다
     md.confirm_layout(db, lay)
+    assert ln.item.blank_confirmed_at is not None  # 판 구성 확정 = 칼사이즈도 확정 (12/22)
     changes = lay.changes or []
     assert any(f"조 {up0} → {up0 + 1}" in c for c in changes)
     assert any("칼사이즈" in c and "300.5×200" in c for c in changes)
