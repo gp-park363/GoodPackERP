@@ -23,6 +23,7 @@
   </div>
   {% endif %}
 </header>
+{% if auth %}{% with app = "portal" %}{% include "_announce.html" %}{% endwith %}{% endif %}
 <main id="content" class="portal-content">
   <h1 class="page-title">{{ page_title }}</h1>
   {% block content %}{% endblock %}

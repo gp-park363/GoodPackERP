@@ -1,0 +1,21 @@
+{# 공지 띠 (core/announce.py, 12/22). app = erp | portal, login = 로그인 화면.
+   닫은 공지는 app.js가 숨긴다 (처음엔 hidden). 고정 공지(data-pinned)는 닫아도 기억하지 않는다 #}
+{% set anns = announcements(request, app, login | default(false)) %}
+{% if anns %}
+<div class="announce-list" aria-label="공지">
+  {% for a in anns %}
+  <div class="announce{{ ' announce-warn' if a.tone == 'warn' }}" role="{{ 'alert' if a.tone == 'warn' else 'status' }}" data-announce="{{ a.id }}-{{ a.updated_at.timestamp() | int }}"{% if a.pinned %} data-pinned{% endif %} hidden>
+    <span class="announce-tag">{{ "주의" if a.tone == "warn" else "공지" }}</span>
+    {% if a.body %}
+    <details class="announce-text">
+      <summary><strong>{{ a.title }}</strong> <span class="announce-more">자세히</span></summary>
+      <p class="announce-body">{{ a.body }}</p>
+    </details>
+    {% else %}
+    <strong class="announce-text">{{ a.title }}</strong>
+    {% endif %}
+    <button class="announce-close" type="button" data-announce-close aria-label="이 공지 닫기" title="{{ '닫기 (고정 공지라 다음 화면에서 다시 보여요)' if a.pinned else '닫기' }}">×</button>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}

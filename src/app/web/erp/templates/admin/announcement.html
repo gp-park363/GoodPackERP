@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% block page_status %}{% if state %}{{ status_chip(state, "green" if state == "게시 중" else ("blue" if state == "예정" else "grey")) }}{% endif %}{% endblock %}
+{% block page_meta %}{% if a and a.updated_at %}마지막 변경 {{ a.updated_at | dt }}{% endif %}{% endblock %}
+{% block page_actions %}
+  {% if a and state != "끝남" %}
+  <form method="post" action="/admin/announcements/{{ a.id }}/end" hx-confirm="이 공지를 지금 내릴까요? 모든 화면에서 바로 사라져요."><button class="btn btn-secondary" type="submit">지금 내리기</button></form>
+  {% endif %}
+{% endblock %}
+{% block page_desc %}<p class="page-desc">게시 기간 동안 화면 위쪽 띠로 보여요. 띠에는 제목이 보이고, 내용은 [자세히]를 눌러 펼쳐요. 사용자가 닫으면 그 브라우저에서는 다시 안 보여요 (고정 공지는 다시 보여요).</p>{% endblock %}
+{% block content %}
+{% set err = errors %}
+<section class="card">
+  {% if err %}<div class="notice notice-error" role="alert">입력한 값을 확인해 주세요.</div>{% endif %}
+  <form class="form-grid mt-16" method="post" action="{{ action }}">
+    <div class="field"><label class="field-label" for="an-app">보일 곳 <span class="req">*</span></label>
+      <select id="an-app" class="input" name="app">
+        {% for k, label in apps.items() %}<option value="{{ k }}"{% if values.app == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <label class="check mt-8"><input type="checkbox" name="show_on_login"{% if values.show_on_login %} checked{% endif %}> 로그인 화면에도</label>
+      <p class="field-help">고른 곳의 로그인 화면에도 보여요. 로그인 전이라 누구나 보니 내부 내용은 적지 마세요</p>
+      {% if err.app %}<p class="field-error">{{ err.app }}</p>{% endif %}</div>
+    <div class="field"><label class="field-label" for="an-tone">구분</label>
+      <select id="an-tone" class="input" name="tone">
+        {% for k, label in tones.items() %}<option value="{{ k }}"{% if values.tone == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <p class="field-help">주의는 노란 띠로 위쪽에 보여요</p>
+      <label class="check mt-8"><input type="checkbox" name="pinned"{% if values.pinned %} checked{% endif %}> 고정</label>
+      <p class="field-help">사용자가 닫아도 다음 화면에서 다시 보여요. 게시 기간 동안 (끝을 비우면 내릴 때까지) 맨 위에 보여요</p>
+      {% if err.tone %}<p class="field-error">{{ err.tone }}</p>{% endif %}</div>
+    <div class="field field-wide"><label class="field-label" for="an-title">제목 <span class="req">*</span></label>
+      <input id="an-title" class="input" name="title" value="{{ values.title or '' }}" maxlength="100" required placeholder="예: 12/24(목) 18:00~19:00 시스템 점검, 그동안 ERP·포털을 쓸 수 없어요">
+      {% if err.title %}<p class="field-error">{{ err.title }}</p>{% endif %}</div>
+    <div class="field field-wide"><label class="field-label" for="an-body">내용</label>
+      <textarea id="an-body" class="input" name="body" rows="4" placeholder="필요하면 자세한 내용을 적어요 (띠에서 [자세히]로 펼쳐 봐요)">{{ values.body or '' }}</textarea></div>
+    <div class="field"><label class="field-label" for="an-start">시작</label>
+      <input id="an-start" class="input" type="datetime-local" name="starts_at" value="{{ values.starts_at or '' }}">
+      <p class="field-help">비우면 지금부터</p>
+      {% if err.starts_at %}<p class="field-error">{{ err.starts_at }}</p>{% endif %}</div>
+    <div class="field"><label class="field-label" for="an-end">끝</label>
+      <input id="an-end" class="input" type="datetime-local" name="ends_at" value="{{ values.ends_at or '' }}">
+      <p class="field-help">비우면 [지금 내리기]를 누를 때까지</p>
+      {% if err.ends_at %}<p class="field-error">{{ err.ends_at }}</p>{% endif %}</div>
+    <div class="field-wide"><button class="btn btn-primary" type="submit" data-foot-save>{{ "저장" if a else "등록" }}</button></div>
+  </form>
+</section>
+{% endblock %}

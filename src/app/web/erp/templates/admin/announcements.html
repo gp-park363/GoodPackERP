@@ -1,0 +1,26 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% block page_actions %}<a class="btn btn-primary" href="/admin/announcements/new">새 공지</a>{% endblock %}
+{% block page_desc %}<p class="page-desc">점검·배포 예고 같은 알림을 화면 위쪽 띠로 보여요. 게시 기간에만 보이고, 사용자가 닫으면 그 브라우저에서는 다시 안 보여요 (고치면 다시 보이고, 고정 공지는 다음 화면에서 다시 보여요). 로그인 화면에도 보일 수 있어요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  {% if rows %}
+  <table class="table table-cards">
+    <thead><tr><th>제목</th><th>보일 곳</th><th>구분</th><th>게시 기간</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for a, st in rows %}
+      <tr{% if st == "끝남" %} class="is-off"{% endif %}>
+        <td class="card-head"><a class="card-link" href="/admin/announcements/{{ a.id }}">{{ a.title }}</a>{% if a.pinned %} {{ status_chip("고정", "blue") }}{% endif %}</td>
+        <td>{{ apps[a.app] }}{% if a.show_on_login %}<br><span class="text-sub">+ 로그인 화면</span>{% endif %}</td>
+        <td>{{ status_chip(tones[a.tone], "orange") if a.tone == "warn" else tones[a.tone] }}</td>
+        <td class="nowrap">{{ a.starts_at | dt }} ~ {{ (a.ends_at | dt) if a.ends_at else "내릴 때까지" }}</td>
+        <td>{{ status_chip(st, "green" if st == "게시 중" else ("blue" if st == "예정" else "grey")) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">아직 공지가 없어요</p><p class="text-sub">[새 공지]로 점검·배포 예고를 올려 주세요.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

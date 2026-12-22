@@ -2,6 +2,7 @@
 {% set app_name = app_title %}
 {% block body_class %}layout-login{% endblock %}
 {% block body %}
+{% with login = true %}{% include "_announce.html" %}{% endwith %}
 <main class="login-card">
   <img class="brand-logo login-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="144" height="45">
   <h1 class="login-title">{{ app_title }}</h1>

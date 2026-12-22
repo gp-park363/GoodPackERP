@@ -280,3 +280,29 @@ window.poSuggest = (prices, partner, item) => {
   if (std !== undefined) return [std, "기준 단가 (다른 공급사)"];
   return ["", item ? "단가 없음" : ""];
 };
+
+// 공지 띠 (12/22, _announce.html): 닫은 공지는 이 브라우저에 기억해 다시 안 보인다.
+// 열쇠에 수정 시각이 들어 있어 관리자가 고치면 다시 보인다. hx-boost 이동은 body를 바꾸므로 다시 본다.
+// 고정 공지(data-pinned)는 닫으면 이 화면에서만 숨기고 기억하지 않는다 → 다음 화면에서 다시 보인다
+const ANNOUNCE_KEY = "gp-announce-closed";
+function closedAnnounces() {
+  try { return JSON.parse(localStorage.getItem(ANNOUNCE_KEY) || "[]"); } catch { return []; }
+}
+function showAnnounces() {
+  const closed = new Set(closedAnnounces());
+  document.querySelectorAll("[data-announce]").forEach((el) => { el.hidden = !("pinned" in el.dataset) && closed.has(el.dataset.announce); });
+}
+document.addEventListener("DOMContentLoaded", showAnnounces);
+document.addEventListener("htmx:afterSettle", (e) => { if (e.detail.target === document.body) showAnnounces(); });
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest && e.target.closest("[data-announce-close]");
+  if (!btn) return;
+  const el = btn.closest("[data-announce]");
+  el.hidden = true;
+  if ("pinned" in el.dataset) return;
+  const live = new Set([...document.querySelectorAll("[data-announce]")].map((x) => x.dataset.announce));
+  // 지금 화면에 없는 지난 공지는 기억에서 뺀다 (쌓이지 않게)
+  const keep = closedAnnounces().filter((k) => live.has(k));
+  keep.push(el.dataset.announce);
+  localStorage.setItem(ANNOUNCE_KEY, JSON.stringify(keep));
+});

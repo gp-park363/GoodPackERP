@@ -57,6 +57,7 @@ ENTITY: dict[str, str] = {
     "app_user": "사용자",
     "role": "역할",
     "setting": "운영 설정",
+    "announcement": "공지",
     "audit_log": "기록 조회",
 }
 
@@ -73,6 +74,7 @@ ACTION: dict[str, str] = {
     "receive": "받음",
     "ship": "출고",
     "done": "완료",
+    "end": "내림",
     "start": "시작",
     "hold": "보류",
     "release": "생산 확정",

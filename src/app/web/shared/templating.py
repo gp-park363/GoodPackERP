@@ -14,8 +14,10 @@ from fastapi import Request
 from fastapi.responses import Response
 from jinja2_fragments.fastapi import Jinja2Blocks
 
+from app.core import announce
 from app.core.clock import to_local
 from app.core.config import BASE_DIR, get_settings
+from app.core.db import SessionLocal
 from app.domain.masterdata.rules import tags_of
 from app.web.shared.barcode import barcode_svg, qr_svg
 from app.web.shared.device import is_phone
@@ -54,11 +56,26 @@ def make_templates(app_templates: Path) -> Jinja2Blocks:
     env.globals["is_phone"] = is_phone
     env.globals["item_tags"] = tags_of  # 품목 태그 (변경 검토 2.2)
     env.globals["asset_v"] = _asset_version
+    env.globals["announcements"] = _announcements  # 공지 띠 (_announce.html)
     settings = get_settings()
     env.globals["server_env"] = settings.env  # staging이면 화면 테두리·표시 (base.html)
     env.filters["regex_replace"] = lambda v, pat, rep="": re.sub(pat, rep, str(v))
     env.filters["dt"] = lambda v, fmt="%Y-%m-%d %H:%M": to_local(v).strftime(fmt) if v else ""
     return templates
+
+
+def _announcements(request: Request, app: str, login: bool = False) -> list[Any]:
+    """지금 보일 공지. 업무 화면은 로그인했을 때만, 로그인 화면은 '로그인 화면에도' 공지만.
+    요청마다 한 번만 읽는다."""
+    if not login and getattr(request.state, "auth", None) is None:
+        return []
+    cached: list[Any] | None = getattr(request.state, "announcements", None)
+    if cached is None:
+        with SessionLocal() as db:
+            cached = announce.current(db, app, login=login)
+            db.expunge_all()
+        request.state.announcements = cached
+    return cached
 
 
 def _can(request: Request, code: str) -> bool:
@@ -70,6 +87,7 @@ def _can(request: Request, code: str) -> bool:
 FLASH_MESSAGES = {
     "created": "등록했어요",
     "saved": "저장했어요",
+    "announce_ended": "공지를 내렸어요",
     "confirmed": "확인했어요",
     "print_confirmed": "인쇄 사양을 확정했어요",
     "change_requested": "변경 요청을 보냈어요",

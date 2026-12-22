@@ -3,7 +3,7 @@
 모듈별 models.py를 만들면 아래에 추가한다.
 """
 
-from app.core import activity, audit, files, notify, numbering, setting, units
+from app.core import activity, announce, audit, files, notify, numbering, setting, units
 from app.core.auth import models as auth_models
 from app.core.db import Base
 from app.domain.costing import models as costing_models
@@ -22,6 +22,7 @@ from app.domain.shipping import models as shipping_models
 __all__ = [
     "Base",
     "activity",
+    "announce",
     "audit",
     "auth_models",
     "costing_models",

@@ -411,3 +411,23 @@ a.step:hover { background: var(--grey-200); }
   .table-cards .card-form .input { flex: 1 1 7rem; min-width: 0; }
   .table-cards .card-form .btn { flex: 1 1 100%; height: 48px; font-size: var(--fs-15); }
 }
+
+/* 공지 띠 (12/22, _announce.html): ERP는 본문 위, 포털은 머리 아래. 주의는 노랑 */
+.announce-list { display: flex; flex-direction: column; }
+.announce { display: flex; align-items: flex-start; gap: 10px; padding: 9px 16px 9px 20px; font-size: var(--fs-14, 14px);
+  background: var(--info-bg, #F0F9FF); color: var(--info-fg, #0369A1); border-bottom: 1px solid var(--info-line, #BAE6FD); }
+.announce[hidden] { display: none; }
+.announce-warn { background: var(--warn-bg, #FFFBEB); color: var(--warn-fg, #B45309); border-bottom-color: var(--warn-line, #FDE68A); }
+.announce-tag { flex: none; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; line-height: 18px; margin-top: 1px; }
+.announce-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 22px; }
+.announce-text summary { cursor: pointer; list-style: none; }
+.announce-text summary::-webkit-details-marker { display: none; }
+.announce-more { font-size: 12px; text-decoration: underline; margin-left: 4px; white-space: nowrap; }
+.announce-text[open] .announce-more { display: none; }
+.announce-body { margin: 4px 0 2px; white-space: pre-line; font-weight: 400; }
+.announce-close { flex: none; border: 0; background: transparent; color: inherit; font-size: 20px; line-height: 22px; width: 28px; height: 24px; border-radius: 6px; cursor: pointer; }
+.announce-close:hover { background: rgba(0, 0, 0, .06); }
+.layout-portal .announce-list { margin: 0 var(--sp-20, 20px) var(--sp-16, 16px); border-radius: 10px; overflow: hidden; }
+.layout-login:has(.announce-list) { align-content: center; row-gap: var(--sp-16, 16px); grid-template-columns: minmax(0, 400px); justify-content: center; }
+.layout-login .announce-list { width: 100%; max-width: 400px; border-radius: 10px; overflow: hidden; }
+.layout-login .announce { padding-left: 14px; padding-right: 10px; }
