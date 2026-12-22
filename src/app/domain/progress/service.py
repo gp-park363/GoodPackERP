@@ -372,6 +372,11 @@ def _load(db: Session, order_ids: list[int]) -> _OrderData:
     return data
 
 
+def _pending(pl: PurchaseOrderLine) -> list[Any]:
+    """아직 안 들어온 납품 일정 (확약·출하 통지)."""
+    return [d for d in pl.deliveries if d.status in ("confirmed", "shipped")]
+
+
 def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
     cells = _cells()
     act = [ln for ln in o.lines if ln.status != "cancelled"]
@@ -477,16 +482,26 @@ def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
         else:
             mat.state, mat.text = "todo", ""
     else:
-        got = [pl for pl in pls if pl.status == "done"]
+        # 덜 들어왔는데 더 올 일정이 없는 줄(수량 부족·불합격)도 들어온 것으로 센다 (12/22)
+        short = [pl for pl in pls if pl.status == "partial" and not _pending(pl)]
+        got = [pl for pl in pls if pl.status == "done"] + short
         mat.url = f"/purchase/orders/{pls[0].po_id}" if pls else "/purchase/orders"
         if not_ordered:
             mat.state, mat.text = "doing", f"발주 전 {len(not_ordered)}"
         elif len(got) == len(pls):
             mat.state, mat.text = "done", f"입고 {len(got)}/{len(pls)}"
+            if short:
+                mat.text += f" · 덜 들어옴 {len(short)}"
         else:
             mat.state = "doing"
-            wait = [pl for pl in pls if pl.status != "done"]
-            dates = [pl.adjust_date or pl.required_date for pl in wait]
+            wait = [pl for pl in pls if pl not in got]
+            # 예정일 = 남은 납품 일정의 확약일 (없으면 조정·필요일)
+            dates = [
+                min((d.confirmed_date for d in _pending(pl)), default=None)
+                or pl.adjust_date
+                or pl.required_date
+                for pl in wait
+            ]
             nxt = min((x for x in dates if x), default=None)
             mat.text = f"입고 {len(got)}/{len(pls)}" + (f" · {nxt:%m/%d} 예정" if nxt else "")
             bad = next((pl for pl in wait if pl.status in ("rejected", "adjust")), None)

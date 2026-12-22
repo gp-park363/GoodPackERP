@@ -1145,6 +1145,42 @@ def write_off_leftover(db: Session, req: Requirement) -> Decimal:
 # ================================================================ 편성 가능일 (14.4)
 
 
+def received_qty(r: Requirement, line: PurchaseOrderLine) -> Decimal:
+    """이 소요량에 들어온 수량: 재고 충당 + 그 발주 줄에 입고된 수량."""
+    got = sum((d.received_qty or ZERO for d in line.deliveries if d.status == "received"), ZERO)
+    return r.allocated_qty + got
+
+
+def received_enough(r: Requirement, line: PurchaseOrderLine, job: Job | None = None) -> bool:
+    """입고로 이 소요량이 끝났는가 (12/22: 창고에 들어왔는데 '미입고'로 남던 것).
+
+    - 들어온 수량이 총소요 이상이면 끝 (발주 수량을 늘렸거나 남은 일정이 있어도).
+    - 덜 들어왔는데 더 올 일정이 없으면(수량 부족·불합격으로 '부분 입고'로 끝남) 들어온 만큼으로
+      진행한다. 모자란 수량은 작업계획에 경고로 보인다 (sheet_short).
+      재납품 일정을 넣으면 다시 기다린다."""
+    if received_qty(r, line) >= r.gross_qty:
+        return True
+    pending = [d for d in line.deliveries if d.status in ("confirmed", "shipped")]
+    return not pending and line.status == "partial"
+
+
+def sheet_short(db: Session, job: Job) -> list[tuple[Item, Decimal]]:
+    """덜 들어온 채로 끝난 시트 자재: (자재, 모자란 수량). 작업계획 경고용 (12/22)."""
+    out: list[tuple[Item, Decimal]] = []
+    for r in db.scalars(
+        select(Requirement).where(
+            Requirement.job_id == job.id, Requirement.kind.in_(PLAN_GATE_KINDS)
+        )
+    ):
+        line = db.get(PurchaseOrderLine, r.po_line_id) if r.po_line_id else None
+        if line is None or r.net_qty <= 0 or not received_enough(r, line, job):
+            continue
+        short = r.gross_qty - received_qty(r, line)
+        if short > 0:
+            out.append((r.item, short))
+    return out
+
+
 def _covered_on(r: Requirement, line: PurchaseOrderLine | None, today: date) -> date | None:
     """Job 투입 시트를 채우는 날 (분할 납품이면 누적이 총소요에 닿는 날). 확약이 모자라면 None."""
     if r.net_qty <= 0:
@@ -1177,6 +1213,10 @@ def refresh_job_dates(db: Session, job: Job) -> None:
         )
     ):
         line = db.get(PurchaseOrderLine, r.po_line_id) if r.po_line_id else None
+        if line is not None and r.net_qty > 0 and received_enough(r, line, job):
+            got = [d.received_on for d in line.deliveries if d.status == "received"]
+            dates.append(max((d for d in got if d), default=today))  # 들어온 날 (12/22)
+            continue
         dates.append(_covered_on(r, line, today))
     if not dates or any(d is None for d in dates):
         job.ready_date = job.expected_done = None
@@ -1212,6 +1252,8 @@ def sheet_status(db: Session, job: Job, today: date | None = None) -> tuple[str,
         line = db.get(PurchaseOrderLine, r.po_line_id) if r.po_line_id else None
         if line is not None and line.status == "done":
             continue
+        if line is not None and received_enough(r, line, job):
+            continue  # 이 Job 몫은 들어왔다 (발주 줄은 덜 찼어도, 12/22)
         covered = _covered_on(r, line, today)
         if covered is None:
             return "waiting", None

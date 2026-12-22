@@ -323,6 +323,8 @@ def _warnings(db: Session, card: Card, today: date) -> list[str]:
     if card.wo.process_code == PRINT:
         if design_pending(card.job):
             out.append("디자인 미확정 (작성만)")
+        for item, short in material.sheet_short(db, card.job):  # 덜 들어온 채 끝남 (12/22)
+            out.append(f"{item.name} {short:,.0f}{item.base_unit} 덜 들어옴")
         if card.signal == "waiting":
             out.append("자재 회신 대기")
         elif card.signal == "late":
