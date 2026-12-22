@@ -23,12 +23,14 @@ from app.core.auth.models import AppUser
 from app.domain.costing.models import MonthClose
 from app.domain.costing.period import month_of
 from app.domain.masterdata import permissions as md_perm
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import Layout
 from app.domain.material import permissions as mat_perm
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement
 from app.domain.mes.models import OutsourceOrder
+from app.domain.production import die
 from app.domain.production import permissions as prod_perm
-from app.domain.production.models import Job, WorkOrder
+from app.domain.production.models import Job, PrepTask, WorkOrder
 from app.domain.sales import permissions as sales_perm
 from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
@@ -253,18 +255,32 @@ def _design_cell(
         c.text = "의뢰 작성 중" if draft.status == "draft" else "의뢰 접수 대기"
         c.url = f"/sales/requests/{draft.id}"
         return
+    if not live:  # 의뢰 접수됨, 디자인 작업 시작 전 (12/22: '확정 0/0' 대신)
+        c.state, c.text = "doing", "디자인 작업 시작 전"
+        c.url = f"/sales/requests/{reqs[0].id}" if reqs else None
+        return
     ok = [d for d in live if d.status in sales_rules.DESIGN_USABLE]
     total = max(len(live), need or 0)
-    if live and len(ok) == total:
+    # 고객 컨펌 뒤 디자인 확정(인쇄 사양 확정)까지 해야 끝 (수주 ② 디자인 확정과 같은 기준)
+    unfixed = [d for d in ok if d.item.print_confirmed_at is None]
+    if len(ok) == total and not unfixed:
         c.state, c.text = "done", f"확정 {len(ok)}/{total}"
         return
     c.state = "doing"
+    if len(ok) == total:
+        c.text, c.url = f"디자인 확정 전 {len(unfixed)}", f"/sales/designs/{unfixed[0].id}"
+        return
     c.text = _design_text(live) or f"확정 {len(ok)}/{total}"
     first = next((d for d in live if d.status not in sales_rules.DESIGN_USABLE), None)
     c.url = f"/sales/designs/{first.id}" if first else None
 
 
-def _layout_cell(c: Cell, layouts: list[Layout]) -> None:
+def _layout_cell(
+    db: Session, c: Cell, layouts: list[Layout], job_dies: dict[int, PrepTask] | None = None
+) -> None:
+    """목형 칸: 판 구성 확정 → 칼사이즈 확정 → 목형 발주 → 입고 (12/22).
+    목형은 디자인 의뢰의 판 구성(목형 발주 화면에 올라오는 것)과 생산 확정 Job의 목형 작업만 본다.
+    목형이 이미 연결된 판 구성, 목형 작업이 없는 기존 판 구성은 판 구성 확정이면 끝."""
     live = [lay for lay in layouts if lay.status != "stopped"]
     if not live:
         c.state, c.text = "todo", "판 구성 전"
@@ -274,6 +290,32 @@ def _layout_cell(c: Cell, layouts: list[Layout]) -> None:
     c.text = f"판 구성 확정 {len(ok)}/{len(live)}"
     first = next((lay for lay in live if lay.status != "confirmed"), live[0])
     c.url = f"/masterdata/layouts/{first.id}"
+    if c.state != "done":
+        return
+    blank = [ln.item for lay in live for ln in lay.lines if ln.item.blank_confirmed_at is None]
+    if blank:
+        c.state, c.text = "doing", f"칼사이즈 확정 전 {len({it.id for it in blank})}"
+        c.url = f"/design/blanks/{blank[0].id}"
+        return
+    to_order: list[Layout] = []
+    ordered: list[PrepTask] = []
+    arrived = 0
+    for lay in live:
+        task = (job_dies or {}).get(lay.id) or die.active_die(db, lay.id)
+        if tools.tool(db, lay.id, "MD") is not None or (task and task.status == "done"):
+            arrived += 1
+        elif task is not None and task.status == "working":
+            ordered.append(task)
+        elif task is not None or lay.request_id is not None:
+            to_order.append(lay)  # 생산 확정 Job의 목형 작업(발주 전) 또는 의뢰 판 구성
+    if to_order:
+        c.state, c.text, c.url = "doing", f"목형 발주 전 {len(to_order)}", "/design/dies"
+    elif ordered:
+        due = min((t.due_date for t in ordered if t.due_date), default=None)
+        c.state, c.url = "doing", "/design/dies"
+        c.text = f"목형 입고 대기 {len(ordered)}" + (f" · {due:%m/%d} 예정" if due else "")
+    elif arrived:
+        c.text += " · 목형 있음"
 
 
 @dataclass
@@ -284,6 +326,7 @@ class _OrderData:
     reqs: dict[int, list[Requirement]] = field(default_factory=lambda: defaultdict(list))
     po_lines: dict[int, list[PurchaseOrderLine]] = field(default_factory=lambda: defaultdict(list))
     shipments: dict[int, list[Shipment]] = field(default_factory=lambda: defaultdict(list))
+    dies: dict[int, list[PrepTask]] = field(default_factory=lambda: defaultdict(list))  # Job별
 
 
 def _load(db: Session, order_ids: list[int]) -> _OrderData:
@@ -317,6 +360,15 @@ def _load(db: Session, order_ids: list[int]) -> _OrderData:
             data.po_lines[oid].append(pl)
     for s in db.scalars(select(Shipment).where(Shipment.order_id.in_(order_ids))).unique():
         data.shipments[s.order_id].append(s)
+    if job_order:
+        for t in db.scalars(
+            select(PrepTask).where(
+                PrepTask.job_id.in_(job_order),
+                PrepTask.task_code == die.DIE,
+                PrepTask.status != "skipped",
+            )
+        ):
+            data.dies[t.job_id].append(t)  # type: ignore[index]
     return data
 
 
@@ -345,8 +397,21 @@ def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
             d.state = "done"
         else:
             d.state = "doing"
+            missing = [ln.item for ln in st.lines if ln.design is None]
+            unfixed = [
+                ln
+                for ln in st.lines
+                if ln.design is not None
+                and ln.design.status in sales_rules.DESIGN_USABLE
+                and ln.item.print_confirmed_at is None
+            ]
             d.text = _design_text(designs) or (
-                "디자인 없음" if len(designs) < len(st.lines) else d.text
+                f"디자인 없음: {missing[0].name}"
+                + (f" 외 {len(missing) - 1}" if len(missing) > 1 else "")
+                if missing
+                else f"디자인 확정 전 {len(unfixed)}"
+                if unfixed
+                else d.text
             )
             first = next((x for x in designs if x.status not in sales_rules.DESIGN_USABLE), None)
             d.url = f"/sales/designs/{first.id}" if first else f"/sales/orders/{o.id}"
@@ -365,7 +430,13 @@ def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
         if len(layouts) == 0:
             m.state, m.text = "doing", "판 구성 없음"
         else:
-            _layout_cell(m, list(layouts.values()))
+            job_dies = {
+                t.layout_id or j.layout_id: t
+                for j in data.jobs[o.id]
+                if j.status != "cancelled"
+                for t in data.dies.get(j.id, [])
+            }
+            _layout_cell(db, m, list(layouts.values()), job_dies)
             if len(st.done) < len(st.lines) and m.state == "done":
                 m.state = "doing"
             if any(ln.layout is None for ln in st.lines):
@@ -526,7 +597,7 @@ def _quote_row(db: Session, q: Quote) -> Row:
         if ln.layout_id and ln.layout_id not in layouts and (lay := db.get(Layout, ln.layout_id)):
             layouts[lay.id] = lay
     if layouts:
-        _layout_cell(cells["die"], list(layouts.values()))
+        _layout_cell(db, cells["die"], list(layouts.values()))
     cells["order"].text = "수주 전"
     due = min((r.due_date for r in requests if r.due_date), default=None)
     return Row(
@@ -555,7 +626,7 @@ def _request_row(db: Session, r: DesignRequest) -> Row:
         cells["design"].url = f"/sales/requests/{r.id}"
     layouts = layouts_of(db, [r.id])
     if layouts:
-        _layout_cell(cells["die"], layouts)
+        _layout_cell(db, cells["die"], layouts)
     cells["order"].text = "수주 전"
     return Row(
         kind="request",
@@ -596,7 +667,17 @@ HINTS: list[tuple[str, str, str, str]] = [
     ("design", "시안 컨펌 대기", "sales", "고객 컨펌을 받아 디자인 작업에 '컨펌' 기록"),
     ("design", "디자인 없음", "sales", "수주 라인에 디자인을 잇거나 디자인 의뢰 (영업 → 수주)"),
     ("design", "보류", "sales", "디자인 변경을 마치고 수주 라인 보류 해제 (영업 → 수주)"),
+    (
+        "design",
+        "디자인 작업 시작 전",
+        "design",
+        "담당자를 정해 디자인 작업 시작 (디자인 → 디자인 의뢰)",
+    ),
+    ("design", "디자인 확정 전", "design", "디자인 확정으로 인쇄 사양 확정 (디자인 → 디자인 작업)"),
     ("design", "", "design", "디자인 확정 (디자인 → 디자인 작업)"),
+    ("die", "칼사이즈 확정 전", "die", "칼사이즈 확정 (디자인 → 칼사이즈 확정)"),
+    ("die", "목형 발주 전", "die", "목형 업체·목형비를 넣어 발주 (디자인 → 목형 발주)"),
+    ("die", "목형 입고 대기", "die", "목형이 들어오면 입고 처리 (디자인 → 목형 발주)"),
     ("die", "", "die", "판 구성을 작성·확정 (디자인 → 판 구성)"),
     ("order", "1차 확정 전", "sales", "수주 내용을 확인하고 '1차 확정' (영업 → 수주)"),
     ("order", "납기 확정", "sales", "수주 ④ 납기 확정에서 라인별 '납기 확정' (영업 → 수주)"),

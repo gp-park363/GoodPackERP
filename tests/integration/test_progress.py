@@ -52,11 +52,12 @@ def test_order_row_from_release_to_shipment(db: Session) -> None:
     assert row is not None
     cells = _cells(row)
     assert cells["quote"][0] == "na" and cells["design"] == ("na", "인쇄 없음")
-    assert cells["die"][0] == "done" and cells["order"] == ("done", "생산 확정")
+    # 생산 확정 때 생긴 Job 목형 작업이 발주 전이면 목형실 차례 (12/22)
+    assert cells["die"] == ("doing", "목형 발주 전 1") and cells["order"] == ("done", "생산 확정")
     assert cells["material"][0] == "doing"  # 원단 발주, 입고 전
     assert cells["production"][0] == "doing" and cells["production"][1].startswith("공정 0/")
     assert cells["ship"][0] == "todo"
-    assert set(row.now_depts) == {"purchase", "production"}
+    assert set(row.now_depts) == {"die", "purchase", "production"}
 
     hints = {c.stage: (c.dept_key, c.todo) for c in row.now}
     assert hints["material"][0] == "purchase" and "입고 처리" in hints["material"][1]
@@ -111,6 +112,7 @@ def test_board_screen_and_log(
     activity.add(db, job, "인쇄기 점검으로 반나절 밀림")
     html = ok(client, "/progress")
     assert o.code in html and "진행 현황" in html
+    assert 'id="pg-refresh"' in html and 'hx-target="#results"' in html  # 열린 화면 자동 갱신
     ln = o.lines[0]
     qty = f'<span class="pg-qty">{ln.qty:,.0f}{ln.item.base_unit}</span>'
     assert qty in html  # 수주 수량
@@ -276,3 +278,61 @@ def test_board_more_products_tooltip(client: TestClient, db: Session) -> None:  
     # 목록은 두 줄, 둘째 줄 끝에 「외 1」
     assert f">{boxes[1].name}</span>" in html and f"({boxes[1].code})" not in html
     assert f">{boxes[2].name}</span>" not in html
+
+
+def test_preorder_cells_follow_each_step(db: Session) -> None:
+    """견적 → 의뢰 접수 → 디자인 → 디자인 확정 → 판 구성·칼사이즈 → 목형 발주·입고 (12/22)."""
+    from datetime import timedelta
+
+    from app.core.auth.service import create_user
+    from app.domain.masterdata import service as md
+    from app.domain.masterdata.demo import seed_demo
+    from app.domain.masterdata.models import Item, Layout, Partner
+    from app.domain.production import die
+    from app.domain.sales import request as rq
+
+    seed_demo(db)
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    ins = db.scalar(select(Item).where(Item.code == "I001050005100"))
+    assert box is not None and ins is not None
+    q = sales.create_quote(db, {"customer_id": box.customer_id})
+    l1 = sales.add_quote_line(db, q, box.id, tiers="1000")
+    l2 = sales.add_quote_line(db, q, ins.id, tiers="1000")
+    sales.transition_quote(db, q, "send")
+    r = rq.create_from_quote(db, q, [l1.id, l2.id], {"due_date": clock.today() + timedelta(30)})
+
+    def cell(stage: str) -> tuple[str, str]:
+        db.flush()
+        db.expire_all()
+        row = pg.get_row(db, "quote", q.id)
+        assert row is not None
+        return _cells(row)[stage]
+
+    assert cell("design") == ("doing", "의뢰 접수 대기")
+    rq.accept(db, r)
+    assert cell("design") == ("doing", "디자인 작업 시작 전")  # '확정 0/0'이던 것
+    u = create_user(db, "pg-designer", "디자이너", "test-password-1", roles=("design",))
+    designs = rq.start_design_work(db, r, u.id)
+    for d in designs:
+        sales.send_proof(db, d)
+        sales.reply_proof(db, d, "confirmed", replied_by="고객")
+    assert cell("design") == ("doing", "디자인 확정 전 2")  # 컨펌 뒤 인쇄 사양 확정까지
+    for d in designs:
+        sales.fix_design(db, d)
+    assert cell("design") == ("done", "확정 2/2")
+
+    (lay,) = pg.layouts_of(db, [r.id])  # 속지 독판 (의뢰 판 구성 = 목형 발주 대상)
+    base = db.get(Layout, l1.layout_id)
+    assert base is not None
+    if base.status == "draft":
+        md.confirm_layout(db, base)
+    assert cell("die")[1].startswith("판 구성 확정 1/2")
+    md.confirm_layout(db, lay)
+    assert cell("die") == ("doing", "목형 발주 전 1")
+    partner = db.scalars(select(Partner).where(Partner.kind.in_(("outsource", "both")))).first()
+    assert partner is not None
+    task = die.order_die(db, lay, partner_id=partner.id, cost=D(100000))
+    assert cell("die") == ("doing", "목형 입고 대기 1")
+    die.complete_die(db, task)
+    state, text = cell("die")
+    assert state == "done" and text.endswith("목형 있음")

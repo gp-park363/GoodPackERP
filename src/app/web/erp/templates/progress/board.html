@@ -28,6 +28,10 @@
       {% endfor %}
     </div>
   </form>
+  {# 각 단계가 진행되면 바로 보이게 (12/22): 화면에 보이는 동안 1분마다, 창으로 돌아오면 바로 목록만 다시 읽는다.
+     목록 안 링크가 target을 물려받지 않게 따로 둔 숨은 칸에서 부른다 #}
+  <div id="pg-refresh" hidden hx-get="/progress" hx-include="#search" hx-target="#results" hx-swap="innerHTML"
+    hx-trigger="every 60s [document.visibilityState === 'visible'], visibilitychange from:document [document.visibilityState === 'visible']"></div>
   <div id="results">
   {% block results %}
   {% from "progress/_band.html" import band %}{# 필터를 바꾸면 이 부분만 다시 그린다 #}
