@@ -42,8 +42,6 @@
   .topbar-search { display: inline-flex; }
   .menu-item.only-phone { display: block; }
   .topbar-right { gap: 0; }
-  .topbar-baro { width: 36px; padding: 0; justify-content: center; background: none; }
-  .topbar-baro-label { display: none; }
   .v2-topbar .user-chip { padding: var(--sp-4); }
 
   /* 제목: 위치 표시·대메뉴 지표는 빼고 바로 본문이 보이게 */
