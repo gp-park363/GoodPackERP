@@ -18,6 +18,8 @@
 {% endblock %}
 {% block content %}
 {% from "purchase/_macros.html" import line_status, job_status, schedule_inputs %}
+{% from "purchase/_diff.html" import diff_card %}
+{{ diff_card(diffs, can_diff, diff_text, po_base=base, today=today, show_po=false) }}
 {% for ln in po.lines %}
 <section class="card">
   <div class="between">
@@ -55,10 +57,18 @@
         <td class="num">{{ d.qty | int | num }}</td>
         <td class="nowrap">{{ d.confirmed_date }}{% if d.confirmed_date > d.first_confirmed_date %} <span class="chip chip-orange">+{{ (d.confirmed_date - d.first_confirmed_date).days }}일</span>{% endif %}</td>
         <td class="nowrap text-sub">{{ d.first_confirmed_date }}</td>
-        <td>{{ {"confirmed": "확약", "shipped": "출하", "received": "입고", "cancelled": "취소"}[d.status] }}</td>
+        <td>{% set dk = {"requested": "orange", "returned": "red", "cancelled": "grey"} %}<span class="chip chip-{{ dk.get(d.status, 'grey') }}">{{ rules.DELIVERY_STATUS.get(d.status, d.status) }}</span>
+          {% if d.request_of_id %}<br><span class="text-sub">{{ "재납품" if ln.deliveries | selectattr("id", "equalto", d.request_of_id) | selectattr("status", "equalto", "returned") | list else "추가" }} 요청</span>{% endif %}
+          {% if d.diff_action %}<br><span class="chip chip-{{ 'orange' if d.diff_action == 'open' else 'grey' }}">{{ rules.DIFF_ACTION[d.diff_action] }}</span> <span class="text-sub">{{ diff_text(d, ln.unit_code) }}{% if d.diff_note %} · {{ d.diff_note }}{% endif %}</span>{% endif %}</td>
         <td class="text-sub">{% if d.shipped_on %}출하 {{ d.shipped_on }} {{ d.ship_qty | int | num }}{% if d.vehicle %} · {{ d.vehicle }}{% endif %}{% endif %}{% if d.received_on %} 입고 {{ d.received_on }} {{ d.received_qty | int | num }}{% endif %}</td>
         {% if can_proxy and po.status == "sent" %}<td>
-          {% if d.status != "received" %}
+          {% if d.status == "requested" %}
+          <form class="row gap-8" method="post" action="/purchase/orders/{{ po.id }}/deliveries/{{ d.id }}/confirm">
+            <input class="input" type="date" name="on" value="{{ d.confirmed_date }}" aria-label="공급사 확약일" required>
+            <select class="input" name="method" aria-label="받은 수단" style="min-width:0">{% for k, v in rules.REPLY_METHOD.items() if k != "portal" %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+            <button class="btn btn-primary btn-s" type="submit">확약 대리 입력</button>
+          </form>
+          {% elif d.status in ("confirmed", "shipped") %}
           <details class="inline-edit"><summary>일정 변경</summary>
             <form class="form mt-16" method="post" action="/purchase/orders/{{ po.id }}/deliveries/{{ d.id }}/change">
               <div class="form-grid">

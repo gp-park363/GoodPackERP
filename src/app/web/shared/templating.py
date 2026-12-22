@@ -169,6 +169,10 @@ FLASH_MESSAGES = {
     "adjust_approved": "조정을 받아들여 확약했어요",
     "schedule_late": "일정을 바꿨어요. 납기 위험 Job이 있어요",
     "received": "입고했어요. 자재 Lot을 만들었어요",
+    "received_diff": "입고했어요. 수량이 달라요: 아래에서 종료·추가 요청·반려를 골라요",
+    "receipt_closed": "들어온 만큼으로 끝냈어요",
+    "receipt_more": "남은 수량을 공급사에 추가 요청했어요. 확약하면 입고 예정에 보여요",
+    "receipt_returned": "입고를 반려하고 같은 수량을 다시 요청했어요",
     "shipped": "출하 통지를 보냈어요",
     # MES·외주 (M5)
     "result": "실적을 확정했어요",

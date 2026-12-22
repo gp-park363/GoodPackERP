@@ -22,7 +22,7 @@ from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata.models import Location, Partner
 from app.domain.masterdata.rules import COMPONENT_CATEGORIES
 from app.domain.masterdata.sheet_size import SHEET_CATEGORIES
-from app.domain.material import manual, rules
+from app.domain.material import manual, receipt_diff, rules
 from app.domain.material import permissions as perm
 from app.domain.material import service as mat
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine
@@ -64,6 +64,11 @@ def can_order_group(auth: AuthInfo, group: str | None) -> bool:
 def can_receive_line(auth: AuthInfo, line: PurchaseOrderLine) -> bool:
     group = manual.group_of(line.item)
     return auth.can(perm.RECEIVE) or (group is not None and auth.can(perm.GROUP_PERMS[group][2]))
+
+
+def can_diff_line(auth: AuthInfo, line: PurchaseOrderLine) -> bool:
+    """입고 수량 차이 처리 (12/22): 그 줄 구분의 발주 권한 또는 입고 권한."""
+    return can_order_group(auth, manual.group_of(line.item)) or can_receive_line(auth, line)
 
 
 def can_view_po(auth: AuthInfo, po: PurchaseOrder) -> bool:
@@ -524,6 +529,10 @@ def _detail(
             "removable": {ln.id for ln in po.lines if manual.is_manual(db, ln)},
             "can_price": auth.can(DATA_PRICE),
             "base": base,
+            # 입고 수량 차이 처리 (12/22)
+            "diffs": receipt_diff.open_diffs(db, po_id=po.id),
+            "can_diff": lambda ln: can_diff_line(auth, ln),
+            "diff_text": receipt_diff.diff_text,
             "logs": list(
                 db.scalars(
                     select(audit.AuditLog)
@@ -735,8 +744,76 @@ def receiving(
             "scan_done": found is not None and found.status == "received",
             "components": COMPONENT_CATEGORIES,
             "code_of": lambda d: mat.delivery_code(db, d),
+            # 입고 수량 차이 처리 (12/22)
+            "diffs": [
+                r
+                for r in receipt_diff.open_diffs(db)
+                if manual.line_in_group(r.line, group) and can_view_po(auth, r.po)
+            ]
+            if not scan.strip()
+            else [],
+            "can_diff": lambda ln: can_diff_line(auth, ln),
+            "diff_text": receipt_diff.diff_text,
         },
     )
+
+
+@router.post("/deliveries/{delivery_id}/diff")
+def receipt_diff_action(
+    request: Request,
+    delivery_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """입고 수량 차이 처리 (12/22): action = close(종료) / more(추가 요청) / return(반려)."""
+    d = db.get(Delivery, delivery_id)
+    line = db.get(PurchaseOrderLine, d.line_id) if d else None
+    if d is None or line is None:
+        raise NotFoundError("납품 일정을 찾을 수 없어요.")
+    if not can_diff_line(auth, line):
+        require_perm(auth, perm.ORDER_EDIT, perm.RECEIVE)  # 권한 없음 응답
+    po = _po(db, line.po_id)
+    actor = mat.Actor(auth.user_id)
+    want = _date(data.get("want"), "희망일")
+    match data.get("action"):
+        case "close":
+            receipt_diff.close(db, po, line, d, actor, data.get("note"))
+            msg = "receipt_closed"
+        case "more":
+            receipt_diff.request_more(
+                db, po, line, d, actor, qty=_dec(data.get("qty"), "요청 수량"), want=want,
+                note=data.get("note"),
+            )  # fmt: skip
+            msg = "receipt_more"
+        case "return":
+            receipt_diff.return_delivery(db, po, line, d, actor, data.get("reason"), want=want)
+            msg = "receipt_returned"
+        case _:
+            raise BusinessError("처리 방법을 골라 주세요.")
+    ref = request.headers.get("referer") or ""
+    back = _receiving_back(request) if "/receiving" in ref else _back(request, po.id)
+    return flash_redirect(back, msg)
+
+
+@router.post("/orders/{po_id}/deliveries/{delivery_id}/confirm")
+def proxy_confirm_requested(
+    request: Request,
+    po_id: int,
+    delivery_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """추가·재납품 요청에 공급사 확약일을 대신 넣는다 (전화·메일, 12/22)."""
+    po = _proxy_po(auth, db, po_id)
+    d = db.get(Delivery, delivery_id)
+    line = next((ln for ln in po.lines if d is not None and ln.id == d.line_id), None)
+    if d is None or line is None:
+        raise NotFoundError("납품 일정을 찾을 수 없어요.")
+    actor = mat.Actor(auth.user_id, method=_method(data), is_proxy=True)
+    receipt_diff.confirm_requested(db, po, line, d, _date(data.get("on"), "확약일"), actor)
+    return flash_redirect(_back(request, po_id), "replied")
 
 
 @router.post("/receiving/line/{line_id}")
@@ -810,4 +887,6 @@ def receive(
         reject_reason=str(data.get("reject_reason") or "") or None,
         maker=str(data.get("maker") or "") or None,
     )
-    return flash_redirect(_receiving_back(request), "received")
+    # 수량이 다르면 아래 '입고 수량 차이 처리'에서 종료·추가 요청·반려 (12/22)
+    msg = "received_diff" if d.diff_action == "open" else "received"
+    return flash_redirect(_receiving_back(request), msg)

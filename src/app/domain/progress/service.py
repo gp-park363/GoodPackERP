@@ -26,6 +26,8 @@ from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import tools
 from app.domain.masterdata.models import Layout
 from app.domain.material import permissions as mat_perm
+from app.domain.material import rules as mat_rules
+from app.domain.material import service as mat_svc
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement
 from app.domain.mes.models import OutsourceOrder
 from app.domain.production import die
@@ -374,7 +376,7 @@ def _load(db: Session, order_ids: list[int]) -> _OrderData:
 
 def _pending(pl: PurchaseOrderLine) -> list[Any]:
     """아직 안 들어온 납품 일정 (확약·출하 통지)."""
-    return [d for d in pl.deliveries if d.status in ("confirmed", "shipped")]
+    return [d for d in pl.deliveries if d.status in mat_rules.PENDING_DELIVERY]
 
 
 def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
@@ -483,8 +485,14 @@ def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
             mat.state, mat.text = "todo", ""
     else:
         # 덜 들어왔는데 더 올 일정이 없는 줄(수량 부족·불합격)도 들어온 것으로 센다 (12/22)
-        short = [pl for pl in pls if pl.status == "partial" and not _pending(pl)]
-        got = [pl for pl in pls if pl.status == "done"] + short
+        short = [
+            pl
+            for pl in pls
+            if pl.status in ("partial", "done")
+            and not _pending(pl)
+            and mat_svc.received_total(pl) < pl.qty
+        ]
+        got = [pl for pl in pls if pl.status == "done" or pl in short]
         mat.url = f"/purchase/orders/{pls[0].po_id}" if pls else "/purchase/orders"
         if not_ordered:
             mat.state, mat.text = "doing", f"발주 전 {len(not_ordered)}"

@@ -1,0 +1,51 @@
+{# 입고 수량 차이 처리 (12/22): 종료 · 추가 요청 · 반려. 입고 화면과 발주서 화면에서 같이 쓴다.
+   rows = [OpenDiff(po, line, delivery)], can_diff(line) = 처리 권한, diff_text(d, unit) #}
+{% macro diff_card(rows, can_diff, diff_text, po_base="/purchase/orders", today=none, show_po=true) %}
+{% if rows %}
+<section class="card" id="receipt-diffs">
+  <h2 class="card-title">입고 수량 차이 처리 <span class="chip chip-orange">{{ rows | length }}</span></h2>
+  <p class="text-sub">납품 일정 수량과 다르게 입고한 건이에요. <strong>종료</strong> = 들어온 만큼으로 끝내기, <strong>추가 요청</strong> = 모자란 수량을 같은 발주로 다시 요청 (공급사 확약 → 출하 → 입고), <strong>반려</strong> = 이번 입고 전체 거부 (자재를 쓰기 전에만, 같은 수량을 다시 요청).</p>
+  <table class="table table-cards mt-16">
+    <thead><tr>{% if show_po %}<th>발주</th>{% endif %}<th>품목</th><th class="num">일정 → 입고</th><th>차이</th><th>처리</th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set d, ln, po = r.delivery, r.line, r.po %}{% set short = (d.received_qty or 0) < d.qty %}
+      <tr>
+        {% if show_po %}<td class="card-head text-code"><a href="{{ po_base }}/{{ po.id }}">{{ po.code }}</a> {{ d.seq }}차<br><span class="text-sub">{{ po.partner.name }}</span></td>{% endif %}
+        <td>{{ ln.item.name }} <strong class="nowrap">{{ ln.size_text }}</strong>{% if not show_po %} <span class="text-sub">{{ d.seq }}차</span>{% endif %}</td>
+        <td class="num nowrap" data-label="일정 → 입고">{{ d.qty | int | num }} → <strong>{{ (d.received_qty or 0) | int | num }}</strong>{{ ln.unit_code }}<br><span class="text-sub">{{ d.received_on }}</span></td>
+        <td data-label="차이"><span class="chip chip-{{ 'orange' if short else 'blue' }}">{{ diff_text(d, ln.unit_code) }}</span>
+          {% if d.reject_qty %}<br><span class="text-sub">불합격 {{ d.reject_qty | int | num }}: {{ d.reject_reason }}</span>{% endif %}
+          {% if d.diff_reason %}<br><span class="text-sub">{{ d.diff_reason }}</span>{% endif %}</td>
+        <td class="card-form">{% if can_diff(ln) %}
+          <div class="row gap-8" style="flex-wrap:wrap">
+          <form method="post" action="/purchase/deliveries/{{ d.id }}/diff" hx-confirm="들어온 만큼으로 끝낼까요?{{ ' 모자란 수량은 더 받지 않아요.' if short else '' }}">
+            <input type="hidden" name="action" value="close"><button class="btn btn-secondary btn-s" type="submit">종료</button>
+          </form>
+          {% if short %}
+          <details class="inline-edit"><summary class="btn btn-primary btn-s">추가 요청</summary>
+            <form class="row gap-8 mt-8" method="post" action="/purchase/deliveries/{{ d.id }}/diff">
+              <input type="hidden" name="action" value="more">
+              <input class="input" name="qty" value="{{ (d.qty - (d.received_qty or 0)) | int }}" inputmode="decimal" aria-label="추가 요청 수량" style="width:6rem">
+              <input class="input" type="date" name="want" value="{{ ln.required_date or today or '' }}" aria-label="희망 입고일">
+              <input class="input" name="note" placeholder="메모 (선택)" aria-label="메모">
+              <button class="btn btn-primary btn-s" type="submit">공급사에 요청</button>
+            </form>
+          </details>
+          {% endif %}
+          <details class="inline-edit"><summary class="btn btn-weak btn-s">반려</summary>
+            <form class="row gap-8 mt-8" method="post" action="/purchase/deliveries/{{ d.id }}/diff" hx-confirm="이번 입고 {{ (d.received_qty or 0) | int | num }}{{ ln.unit_code }}를 모두 반려하고 {{ d.qty | int | num }}{{ ln.unit_code }}를 다시 요청할까요? 입고한 자재 Lot이 없어져요.">
+              <input type="hidden" name="action" value="return">
+              <input class="input" name="reason" placeholder="반려 사유 (필수)" aria-label="반려 사유" required>
+              <input class="input" type="date" name="want" value="{{ ln.required_date or today or '' }}" aria-label="다시 받을 희망일">
+              <button class="btn btn-secondary btn-s" type="submit">반려하고 다시 요청</button>
+            </form>
+          </details>
+          </div>
+        {% else %}<span class="text-sub">발주 담당이 처리해요</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endmacro %}

@@ -14,7 +14,7 @@
         <td class="text-code card-head"><a class="card-link" href="/po/{{ po.id }}">{{ po.code }}</a></td>
         <td class="nowrap" data-label="발주일">{{ po.order_date or "" }}</td>
         <td class="nowrap" data-label="회신 기한">{{ po.reply_due_at | dt if po.reply_due_at else "" }}</td>
-        <td data-label="품목">{% for ln in po.lines %}<div>{{ ln.item.name }} {{ ln.size_text }} <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span></div>{% endfor %}</td>
+        <td data-label="품목">{% for ln in po.lines %}<div>{{ ln.item.name }} {{ ln.size_text }} <span class="chip chip-grey">{{ rules.LINE_STATUS[ln.status] }}</span>{% if ln.deliveries | selectattr("status", "equalto", "requested") | list %} <span class="chip chip-orange">확약 요청</span>{% endif %}</div>{% endfor %}</td>
         <td data-label="상태">{{ rules.PO_STATUS[po.status] }}</td>
       </tr>
     {% endfor %}

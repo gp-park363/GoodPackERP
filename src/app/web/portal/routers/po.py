@@ -14,7 +14,7 @@ from app.core import clock, setting
 from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.material import permissions as perm
-from app.domain.material import rules
+from app.domain.material import receipt_diff, rules
 from app.domain.material import service as mat
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine
 from app.web.portal.templating import templates
@@ -131,7 +131,7 @@ def delivery_label(
     _need(auth, perm.PORTAL_PO_VIEW)
     po, line = _scope(db, po_id, line_id, partner)
     d = _delivery(line, delivery_id)
-    if po.status != "sent" or d.status == "cancelled":
+    if po.status != "sent" or d.status not in ("confirmed", "shipped", "received"):
         raise BusinessError("라벨을 출력할 수 있는 납품 일정이 아니에요.")
     return templates.TemplateResponse(
         request,
@@ -218,6 +218,26 @@ def change(
         _actor(partner),
     )
     return _back(po_id, "saved")
+
+
+@router.post("/{po_id}/lines/{line_id}/deliveries/{delivery_id}/confirm")
+def confirm_request(
+    po_id: int,
+    line_id: int,
+    delivery_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    partner: PartnerContext = Depends(partner_context),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """추가 납품·재납품 요청에 납품 날짜 확약 (12/22). 확약 뒤는 출하 통지 → 입고."""
+    _need(auth, perm.PORTAL_PO_REPLY)
+    po, line = _scope(db, po_id, line_id, partner)
+    d = _delivery(line, delivery_id)
+    receipt_diff.confirm_requested(
+        db, po, line, d, _date(data.get("on"), "확약일"), _actor(partner)
+    )
+    return _back(po_id, "replied")
 
 
 @router.post("/{po_id}/lines/{line_id}/deliveries/{delivery_id}/ship")

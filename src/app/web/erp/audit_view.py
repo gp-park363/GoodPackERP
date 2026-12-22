@@ -198,6 +198,9 @@ ACTION: dict[str, str] = {
     "reset_password": "비밀번호 변경 (관리자)",
     "set_roles": "역할 변경",
     "set_permissions": "권한 변경",
+    "receipt_close": "입고 차이 종료",
+    "receipt_more": "추가 납품 요청",
+    "receipt_return": "입고 반려",
     "reset": "기본값으로",
     "export": "엑셀 받기",
 }

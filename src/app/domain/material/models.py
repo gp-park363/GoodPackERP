@@ -111,7 +111,14 @@ class Delivery(IdMixin, AuditMixin, Base):
     __tablename__ = "po_delivery"
     __table_args__ = (
         UniqueConstraint("line_id", "seq"),
-        CheckConstraint("status IN ('confirmed','shipped','received','cancelled')", name="status"),
+        CheckConstraint(
+            "status IN ('requested','confirmed','shipped','received','returned','cancelled')",
+            name="status",
+        ),
+        CheckConstraint(
+            "diff_action IS NULL OR diff_action IN ('open','closed','more','returned')",
+            name="diff_action",
+        ),
     )
 
     line_id: Mapped[int] = mapped_column(ForeignKey("purchase_order_line.id"), index=True)
@@ -132,6 +139,10 @@ class Delivery(IdMixin, AuditMixin, Base):
     # 입고 검사 (구매 구성품): 불합격 수량은 Lot에 넣지 않고 공급사 반품·재납품 대상
     reject_qty: Mapped[Decimal | None] = mapped_column(QTY)
     reject_reason: Mapped[str | None] = mapped_column(Text)
+    # 입고 수량 차이 처리 (12/22): open(처리 필요) → closed(종료)·more(추가 요청)·returned(반려)
+    diff_action: Mapped[str | None] = mapped_column(Text)
+    diff_note: Mapped[str | None] = mapped_column(Text)
+    request_of_id: Mapped[int | None] = mapped_column(ForeignKey("po_delivery.id"))  # 요청 원인
 
 
 class PoReply(IdMixin, Base):
@@ -140,7 +151,9 @@ class PoReply(IdMixin, Base):
     __tablename__ = "po_reply"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('accept','adjust','reject','change','ship','approve_adjust')", name="kind"
+            "kind IN ('accept','adjust','reject','change','ship','approve_adjust',"
+            "'close','more','return','confirm_more')",
+            name="kind",
         ),
         CheckConstraint("method IN ('portal','phone','mail','messenger')", name="method"),
     )

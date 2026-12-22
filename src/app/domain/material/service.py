@@ -814,7 +814,7 @@ def change_schedule(
     _check_scope(po, actor)
     if not reason:
         raise BusinessError("일정 변경 사유를 넣어 주세요.")
-    if delivery not in line.deliveries or delivery.status == "received":
+    if delivery not in line.deliveries or delivery.status not in ("confirmed", "shipped"):
         raise BusinessError("바꿀 수 있는 납품 일정이 아니에요.")
     old = delivery.confirmed_date
     delivery.confirmed_date = new_date
@@ -907,6 +907,36 @@ def find_delivery(db: Session, code: str) -> Delivery | None:
     )
 
 
+def received_total(line: PurchaseOrderLine) -> Decimal:
+    """발주 줄에 실제로 들어온 수량 (반려·취소 빼고)."""
+    return sum((d.received_qty or ZERO for d in line.deliveries if d.status == "received"), ZERO)
+
+
+def refresh_line_status(po: PurchaseOrder, line: PurchaseOrderLine) -> None:
+    """입고·차이 처리 뒤 발주 줄·발주서 상태 (12/22).
+
+    입고 완료 = 발주 수량만큼 들어왔거나, 차이를 '종료'해 더 받을 것이 없을 때.
+    덜 들어왔고 처리 전이거나 일정 없이 나눠 받는 중이면 부분 입고."""
+    if line.status in ("draft", "cancelled", "rejected", "adjust"):
+        return
+    got = received_total(line)
+    pending = [d for d in line.deliveries if d.status in rules.PENDING_DELIVERY]
+    opened = any(d.diff_action == "open" for d in line.deliveries)
+    closed = any(d.diff_action == "closed" for d in line.deliveries)
+    if got >= line.qty or (closed and not pending and not opened and got > 0):
+        line.status = "done"
+    elif got > 0:
+        line.status = "partial"
+    elif any(d.status == "shipped" for d in pending):
+        line.status = "shipped"
+    elif pending:
+        line.status = "confirmed"
+    if all(ln.status in ("done", "cancelled", "rejected") for ln in po.lines):
+        po.status = "closed"
+    elif po.status == "closed":
+        po.status = "sent"  # 반려로 다시 받을 것이 생겼다
+
+
 def receive(
     db: Session,
     delivery: Delivery,
@@ -996,10 +1026,9 @@ def receive(
     db.flush()
     if pre is not None:
         write_off_leftover(db, pre)
-    got = sum((d.received_qty or ZERO) for d in line.deliveries)
-    line.status = "done" if got >= line.qty else "partial"
-    if all(ln.status in ("done", "cancelled", "rejected") for ln in po.lines):
-        po.status = "closed"
+    # 납품 일정 수량과 다르게 받으면 차이 처리 필요 (12/22: 종료·추가 요청·반려)
+    delivery.diff_action = "open" if passed != delivery.qty else None
+    refresh_line_status(po, line)
     db.flush()
     audit.record(
         db,
@@ -1160,8 +1189,8 @@ def received_enough(r: Requirement, line: PurchaseOrderLine, job: Job | None = N
       재납품 일정을 넣으면 다시 기다린다."""
     if received_qty(r, line) >= r.gross_qty:
         return True
-    pending = [d for d in line.deliveries if d.status in ("confirmed", "shipped")]
-    return not pending and line.status == "partial"
+    pending = [d for d in line.deliveries if d.status in rules.PENDING_DELIVERY]
+    return not pending and line.status in ("partial", "done")
 
 
 def sheet_short(db: Session, job: Job) -> list[tuple[Item, Decimal]]:
@@ -1189,6 +1218,8 @@ def _covered_on(r: Requirement, line: PurchaseOrderLine | None, today: date) -> 
         return None
     have = r.allocated_qty
     for d in sorted(line.deliveries, key=lambda x: x.received_on or x.confirmed_date):
+        if d.status not in ("received", "confirmed", "shipped"):
+            continue  # 취소·반려, 공급사 확약 전 요청은 아직 아니다 (12/22)
         have += d.received_qty if d.status == "received" and d.received_qty else d.qty
         if have >= r.gross_qty:
             return d.received_on or d.confirmed_date
@@ -1257,7 +1288,9 @@ def sheet_status(db: Session, job: Job, today: date | None = None) -> tuple[str,
         covered = _covered_on(r, line, today)
         if covered is None:
             return "waiting", None
-        pending = [d for d in (line.deliveries if line else []) if d.status != "received"]
+        pending = [
+            d for d in (line.deliveries if line else []) if d.status in ("confirmed", "shipped")
+        ]
         if any(d.confirmed_date < today for d in pending):
             state = "late"
         elif state != "late":

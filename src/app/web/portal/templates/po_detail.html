@@ -29,9 +29,18 @@
         <td class="card-head">{{ d.seq }}차</td>
         <td class="num" data-label="수량">{{ d.qty | int | num }}</td>
         <td class="nowrap" data-label="확약 입고일">{{ d.confirmed_date }}</td>
-        <td data-label="상태">{{ {"confirmed": "확약", "shipped": "출하 통지", "received": "입고", "cancelled": "취소"}[d.status] }}{% if d.shipped_on %} {{ d.shipped_on }}{% endif %}</td>
+        <td data-label="상태">{% if d.status == "requested" %}<span class="chip chip-orange">{{ rules.DELIVERY_STATUS[d.status] }}</span>{% else %}{{ rules.DELIVERY_STATUS.get(d.status, d.status) }}{% endif %}{% if d.shipped_on %} {{ d.shipped_on }}{% endif %}
+          {% if d.received_on %}<br><span class="text-sub">입고 {{ d.received_on }} {{ (d.received_qty or 0) | int | num }}</span>{% endif %}
+          {% if d.status == "returned" %}<br><span class="text-sub">반려: {{ d.diff_note }}</span>{% elif d.diff_action == "more" %}<br><span class="text-sub">덜 들어와 추가 요청</span>{% elif d.diff_action == "closed" %}<br><span class="text-sub">들어온 만큼으로 종료</span>{% endif %}
+          {% if d.request_of_id %}<br><span class="text-sub">추가·재납품 요청 (희망 {{ d.first_confirmed_date }})</span>{% endif %}</td>
         <td>
           {% if po.status == "sent" and d.status in ("confirmed", "shipped") %}<a class="btn btn-weak btn-s" href="/po/{{ po.id }}/lines/{{ ln.id }}/deliveries/{{ d.id }}/label" target="_blank">납품 라벨</a>{% endif %}
+          {% if po.status == "sent" and d.status == "requested" and can_reply %}
+          <form class="row gap-8" method="post" action="/po/{{ po.id }}/lines/{{ ln.id }}/deliveries/{{ d.id }}/confirm">
+            <input class="input" type="date" name="on" value="{{ d.confirmed_date }}" aria-label="납품 확약일" required>
+            <button class="btn btn-primary btn-s" type="submit">이 날짜로 확약</button>
+          </form>
+          {% endif %}
           {% if po.status == "sent" and d.status == "confirmed" %}
           {% if can_ship %}
           <details class="inline-edit"><summary>출하 통지</summary>

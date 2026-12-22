@@ -24,6 +24,28 @@ REPLY_KIND = {
     "change": "일정 변경",
     "ship": "출하 통지",
     "approve_adjust": "조정 승인",
+    # 입고 수량 차이 처리 (12/22)
+    "close": "차이 종료",
+    "more": "추가 요청",
+    "return": "입고 반려",
+    "confirm_more": "요청 확약",
+}
+# 납품 일정 상태 (12/22: 요청 = 추가·재납품 요청, 공급사 확약 대기 / 반려 = 입고 거부)
+DELIVERY_STATUS = {
+    "requested": "확약 요청",
+    "confirmed": "확약",
+    "shipped": "출하 통지",
+    "received": "입고",
+    "returned": "반려",
+    "cancelled": "취소",
+}
+PENDING_DELIVERY = ("requested", "confirmed", "shipped")  # 아직 안 들어온 납품 일정
+# 입고 수량이 납품 일정 수량과 다를 때 처리 (12/22)
+DIFF_ACTION = {
+    "open": "차이 처리 필요",
+    "closed": "종료",
+    "more": "추가 요청",
+    "returned": "반려",
 }
 REPLY_METHOD = {"portal": "포털", "phone": "전화", "mail": "메일", "messenger": "메신저"}
 
