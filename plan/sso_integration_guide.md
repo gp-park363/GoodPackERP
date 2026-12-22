@@ -63,6 +63,7 @@ Python
 import hashlib, hmac, secrets, time
 from urllib.parse import urlencode
 
+
 def barochannel_link(base: str, secret: str, email: str, next_path: str = "") -> str:
     ts = str(int(time.time()))
     nonce = secrets.token_urlsafe(24)
