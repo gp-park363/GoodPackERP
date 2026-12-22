@@ -50,6 +50,8 @@
       <button class="icon-btn" type="button" data-ui-theme aria-label="밝게·어둡게 보기" title="밝게·어둡게 보기">{{ icon("moon", 20, "theme-icon-moon") }}{{ icon("sun", 20, "theme-icon-sun") }}</button>
       {% if auth %}
       {% set unread_notices = notice_count(request) %}
+      {# 바로채널 바로가기 (12/22): 늘 보이게 위쪽 바에, PC는 글자까지 #}
+      {% if barochannel_sso_on() %}<a class="topbar-baro" href="/go/barochannel" target="_blank" rel="noopener" aria-label="바로채널 열기 (새 탭)" title="바로채널 열기 (새 탭)">{{ icon("chat", 20) }}<span class="topbar-baro-label">바로채널</span></a>{% endif %}
       <a class="icon-btn" href="/notifications" data-notice-user="{{ auth.user_id }}" aria-label="알림, 안 읽음 {{ unread_notices }}건" title="알림">{{ icon("bell", 20) }}<span class="notice-count" data-notice-count{% if not unread_notices %} hidden{% endif %}>{{ "99+" if unread_notices > 99 else unread_notices }}</span></a>
       <a class="icon-btn topbar-help" href="/masterdata" aria-label="도움말: 기준정보 전체">{{ icon("help", 20) }}</a>
       <div class="user-menu" x-data="{ open: false }" @click.outside="open = false">
@@ -59,7 +61,6 @@
         </button>
         <div class="menu-pop" x-show="open" x-cloak>
           <a class="menu-item" href="/me">내 정보</a>
-          {% if barochannel_sso_on() %}<a class="menu-item" href="/go/barochannel" target="_blank" rel="noopener" @click="open = false">바로채널</a>{% endif %}
           <button class="menu-item only-phone" type="button" data-ui-theme @click="open = false">밝게·어둡게 보기</button>
           <form method="post" action="/logout"><button class="menu-item" type="submit">로그아웃</button></form>
         </div>

@@ -10,6 +10,12 @@
   border: 0; border-radius: 10px; background: none; color: var(--grey-600); cursor: pointer;
 }
 .icon-btn:hover { background: var(--grey-100); color: var(--grey-900); }
+/* 바로채널 바로가기: 아이콘 + 글자 (휴대폰은 아이콘만, v2-mobile.css) */
+.topbar-baro {
+  display: inline-flex; align-items: center; gap: var(--sp-4); height: 36px; padding: 0 var(--sp-12) 0 var(--sp-8);
+  border-radius: 10px; color: var(--blue-500); background: var(--blue-50); font-size: 14px; font-weight: var(--fw-bold); text-decoration: none;
+}
+.topbar-baro:hover { filter: brightness(0.96); }
 .icon-btn .dot { position: absolute; top: 7px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--red-500); border: 2px solid #fff; box-sizing: content-box; }
 .erp-brand { display: flex; align-items: center; gap: var(--sp-8); text-decoration: none; }
 .brand-logo { display: block; height: auto; }

@@ -41,7 +41,7 @@ def test_go_redirects_with_signed_link(
 ) -> None:
     app = portal_app if partner else erp_app
     client = signed_in(app, make_user(partner=partner), "me@goodpack.test")
-    assert 'href="/go/barochannel"' in client.get("/me").text  # 메뉴에 보인다
+    assert 'href="/go/barochannel"' in client.get("/me").text  # 위쪽 바에 보인다
     r = client.get("/go/barochannel?next=//evil.com", follow_redirects=False)
     assert r.status_code == 302 and r.headers["cache-control"] == "no-store"
     loc = urlsplit(r.headers["location"])
@@ -56,7 +56,12 @@ def test_go_without_email(make_user: Callable[..., AppUser], sso_on: None) -> No
     assert r.status_code == 303 and r.headers["location"] == "/me?msg=baro_no_email"
 
 
-def test_go_off_without_settings(make_user: Callable[..., AppUser]) -> None:
+def test_go_off_without_settings(
+    make_user: Callable[..., AppUser], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    off = Settings(barochannel_web_url=None, barochannel_sso_secret=None)
+    monkeypatch.setattr(go_routes, "get_settings", lambda: off)
+    monkeypatch.setattr(templating, "get_settings", lambda: off)
     client = signed_in(erp_app, make_user(), "me@goodpack.test")
     assert 'href="/go/barochannel"' not in client.get("/me").text
     assert client.get("/go/barochannel", follow_redirects=False).status_code == 404
