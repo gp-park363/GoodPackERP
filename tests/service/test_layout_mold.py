@@ -128,3 +128,52 @@ def test_no_changes_no_notice(db: Session) -> None:
     q, lay = _solo_layout(db)
     md.confirm_layout(db, lay)
     assert lay.changes is None and svc.unacked_layout_changes(db, q) == []
+
+
+def test_quote_shows_changes_and_reopen_after_design_and_mold(
+    client: TestClient,  # noqa: F811
+    db: Session,
+) -> None:
+    """디자인·목형에서 고쳐 확정하면 (12/22): 제출 견적 어느 단계에서나 맨 위에 바뀐 내용과
+    '다시 작성', 다시 작성하면 ③ 계산으로, '모두 다시 산출'하면 알림이 사라진다."""
+    from datetime import timedelta
+
+    from app.core import clock
+    from app.core.auth.service import create_user
+    from app.domain.progress import service as pg
+
+    seed_demo(db)
+    box, insert = _item(db, BOX), _item(db, INSERT)
+    q = svc.create_quote(db, {"customer_id": box.customer_id})
+    l1 = svc.add_quote_line(db, q, box.id, tiers="1000")
+    l2 = svc.add_quote_line(db, q, insert.id, tiers="1000")
+    svc.transition_quote(db, q, "send")
+    r = rq.create_from_quote(db, q, [l1.id, l2.id], {"due_date": clock.today() + timedelta(30)})
+    rq.accept(db, r)
+    u = create_user(db, "dz-q", "디자이너", "test-password-1", roles=("design",))
+    for d in rq.start_design_work(db, r, u.id):
+        d.front_colors = (d.front_colors or 0) + 1  # 디자인에서 도수를 바꿔 확정
+        svc.send_proof(db, d)
+        svc.reply_proof(db, d, "confirmed", replied_by="고객")
+        svc.fix_design(db, d)
+    (lay,) = pg.layouts_of(db, [r.id])
+    md.update_layout_blank(db, lay, lay.lines[0], "301", "201")  # 목형실 칼사이즈 변경
+    md.confirm_layout(db, lay)
+    db.flush()
+
+    for step in ("", "?step=2", "?step=4"):
+        page = ok(client, f"/sales/quotes/{q.id}{step}")
+        assert 'id="quote-stale"' in page and "디자인·목형에서 바뀐 내용" in page
+        assert (
+            f'action="/sales/quotes/{q.id}/reopen"' in page
+            and "목형실이 판 구성을 바꿨어요" in page
+        )
+    r = client.post(f"/sales/quotes/{q.id}/reopen", follow_redirects=False)
+    assert r.status_code == 303 and "step=3" in r.headers["location"]
+    page = ok(client, f"/sales/quotes/{q.id}?step=3")
+    assert "모두 다시 산출" in page and f"/sales/quotes/{q.id}/lines/{l1.id}/refresh" in page
+    r = client.post(f"/sales/quotes/{q.id}/refresh", headers=HX)
+    assert r.status_code == 200
+    db.expire_all()
+    assert not any(svc.stale_reasons(ln) for ln in q.lines)
+    assert 'id="quote-stale"' not in ok(client, f"/sales/quotes/{q.id}?step=3")

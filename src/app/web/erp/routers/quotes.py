@@ -485,6 +485,21 @@ def refresh_line(
     return _detail(request, db, q, auth, toast="다시 산출했어요", step=3)
 
 
+@router.post("/{quote_id}/refresh")
+def refresh_all(
+    request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """모두 다시 산출 (12/22): 기준이 바뀐 줄만 지금 사양·인쇄 사양·판 구성으로."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    n = 0
+    for ln in q.lines:
+        if svc.stale_reasons(ln):
+            svc.refresh_quote_line(db, q, ln)
+            n += 1
+    return _detail(request, db, q, auth, toast=f"{n}줄 다시 산출했어요", step=3)
+
+
 @router.post("/{quote_id}/lines/{line_id}/sheet-price")
 def apply_sheet_price(
     request: Request,
@@ -566,4 +581,6 @@ def transition(
     svc.transition_quote(db, q, action, reason, lost_kind=lost_kind)
     # 제출하면 ④ 디자인 의뢰로, 다시 작성하면 ② 제품·판 구성으로 (12/15)
     step = {"send": "?step=4", "reopen": "?step=2"}.get(action, "")
+    if action == "reopen" and any(svc.stale_reasons(ln) for ln in q.lines):
+        step = "?step=3"  # 디자인·목형에서 바뀐 줄이 있으면 다시 산출할 ③ 계산으로 (12/22)
     return flash_redirect(f"/sales/quotes/{quote_id}{step}", action)

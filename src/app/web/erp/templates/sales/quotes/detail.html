@@ -37,9 +37,25 @@
 <a class="btn {{ 'btn-primary' if primary else 'btn-secondary' }}" href="/sales/quotes/{{ q.id }}?step={{ n }}" hx-get="/sales/quotes/{{ q.id }}?step={{ n }}" hx-target="#quote-body" hx-push-url="true">{{ label }}</a>
 {%- endmacro %}
 {% include "sales/quotes/_steps.html" %}
+{# 디자인·목형에서 바뀐 기준 (12/22): 어느 단계에서 열어도 맨 위에, 다음 할 일 버튼과 함께 #}
+{% set stale_lines = [] %}{% for ln in q.lines if stale[ln.id] %}{% set _ = stale_lines.append(ln) %}{% endfor %}
+{% if stale_lines %}
+<div class="notice notice-warn" role="alert" id="quote-stale" style="margin:0 0 var(--sp-16)">
+  <div class="between gap-8">
+    <strong>{{ "제출 뒤 " if q.status == "sent" else "" }}디자인·목형에서 바뀐 내용이 있어요. 견적을 다시 계산해 주세요.</strong>
+    {% if can_edit and q.status == "sent" %}
+    <form method="post" action="/sales/quotes/{{ q.id }}/reopen" hx-confirm="견적을 작성 상태로 되돌려요. 다시 산출하고 제출하면 새 차수로 나가요."><button class="btn btn-primary btn-s" type="submit">다시 작성</button></form>
+    {% elif can_edit and q.status == "draft" %}
+    <button class="btn btn-primary btn-s" hx-post="/sales/quotes/{{ q.id }}/refresh" hx-target="#quote-body">모두 다시 산출</button>
+    {% endif %}
+  </div>
+  {% for ln in stale_lines %}<div class="mt-8">{{ ln.item.name }} <span class="text-sub text-code">({{ ln.item.code }})</span>: {{ stale[ln.id] | join(", ") }}</div>{% endfor %}
+  {% if q.status == "sent" %}<p class="text-sub mt-8">'다시 작성' → ③ 계산에서 다시 산출 → 제출하면 새 차수로 나가요.</p>{% endif %}
+</div>
+{% endif %}
 {% if mold_changes %}
 <div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">
-  <strong>목형실이 판 구성을 바꿨어요.</strong> 견적 ② 제품·판 구성의 조를 맞추고 다시 계산한 뒤 확인해 주세요.
+  <strong>목형실이 판 구성을 바꿨어요.</strong> 견적 ② 제품·판 구성의 조를 맞추고 다시 계산한 뒤 확인해 주세요.{% if q.status == "sent" %} 제출한 견적이라 먼저 '다시 작성'을 눌러요.{% endif %}
   {% for lay in mold_changes %}
   <div class="between mt-8">
     <div><a href="/masterdata/layouts/{{ lay.id }}">{{ lay.name }}</a> <span class="text-sub text-code">({{ lay.code }})</span>: {{ lay.changes | join(", ") }}</div>
@@ -189,7 +205,8 @@
   </p>
   {% if stale[ln.id] %}
   <div class="notice notice-warn row gap-8 between">{% if q.status == "sent" %}제출 뒤 기준이 바뀌었어요: {{ stale[ln.id] | join(", ") }}. '다시 작성' → 다시 산출 → 제출하면 새 차수로 나가요.{% else %}다시 산출해 주세요: {{ stale[ln.id] | join(", ") }}{% endif %}
-    {% if editable %}<button class="btn btn-primary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/refresh" hx-target="#quote-body">다시 산출</button>{% endif %}
+    {% if editable %}<button class="btn btn-primary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/refresh" hx-target="#quote-body">다시 산출</button>
+    {% elif can_edit and q.status == "sent" %}<form method="post" action="/sales/quotes/{{ q.id }}/reopen"><button class="btn btn-primary btn-s" type="submit">다시 작성</button></form>{% endif %}
   </div>
   {% endif %}
 
