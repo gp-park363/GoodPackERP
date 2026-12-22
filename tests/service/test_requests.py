@@ -167,9 +167,7 @@ def test_submit_accept_track_spec_changes(demo: Session) -> None:
     with pytest.raises(BusinessError, match="작성·보완"):
         rq.remove_item(demo, req, ri)  # 접수 뒤에는 빼지 못한다
 
-    md.update_item(
-        demo, box, {"height": (box.height or 0) + 10}, reason="높이 변경", owner="blank"
-    )
+    md.update_item(demo, box, {"height": (box.height or 0) + 10}, reason="높이 변경", owner="blank")
     assert rq.item_unacked(ri) == 1 and rq.unacked(req) == 1
     assert rq.acknowledge(demo, req) == 1 and rq.unacked(req) == 0
 

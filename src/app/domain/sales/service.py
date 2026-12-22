@@ -1434,9 +1434,7 @@ def set_design_file(db: Session, d: Design, file: FileObject) -> None:
     audit.record(
         db, "design_file", "design", d.id, summary=f"{d.code} 디자인 파일 {file.original_name}"
     )
-    add_design_log(
-        db, d, f"디자인 파일 {'바꿈' if replaced else '올림'}", kind="status", file=file
-    )
+    add_design_log(db, d, f"디자인 파일 {'바꿈' if replaced else '올림'}", kind="status", file=file)
 
 
 def set_design_fee(db: Session, d: Design, fee: Decimal) -> None:

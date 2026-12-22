@@ -2257,7 +2257,7 @@ def update_layout_blank(
         allow_duplicate=True,
         reason=f"판 구성 {lay.code}에서 목형실 수정",
         reason_kind="design",
-        owner="blank",  # 목형실 = 칼사이즈 담당. 고치면 확정이 풀리고 판 구성 확정 때 다시 확정 (12/22)
+        owner="blank",  # 목형실 = 칼사이즈 담당. 고치면 확정 풀림 → 판 구성 확정 때 다시 (12/22)
     )
     others = db.scalars(
         select(Layout)

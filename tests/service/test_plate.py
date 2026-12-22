@@ -196,6 +196,7 @@ def test_web_plate_type_change_and_ps_film(m4: TestClient, db: Session) -> None:
     assert m4.post(url, data={"status": "working"}, follow_redirects=False).status_code == 303
     plates = ok(m4, "/production/plates")
     assert "필름 출력 전" in plates and f"{url}/film" in plates
+    assert f"{wo.code} 필름 출력을 완료로 할까요?" in plates  # 진행 버튼은 확인 창 (12/22)
     assert m4.post(f"{url}/film", follow_redirects=False).status_code == 303
     assert wo.film_done_at is not None
     assert "필름 출력 완료" in ok(m4, "/production/plates")

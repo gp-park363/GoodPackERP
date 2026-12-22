@@ -130,6 +130,7 @@ ACTION: dict[str, str] = {
     "blank_confirm": "칼사이즈 확정",
     "unconfirm_print": "인쇄 사양 확정 해제",
     "unconfirm_blank": "칼사이즈 확정 해제",
+    "design_file": "디자인 파일 올림",
     "generate": "공정 자동 생성",
     "apply_template": "공정 틀 적용",
     **{f"equipment_{k}": v for k, v in EQUIPMENT_LOG_KIND.items()},

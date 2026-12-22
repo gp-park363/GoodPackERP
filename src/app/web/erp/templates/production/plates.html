@@ -24,10 +24,10 @@
       {% if r.wo.note %}<p class="text-sub">{{ r.wo.note }}</p>{% endif %}
     </div>
     {% if can_edit and not r.preview %}
-    <form class="plate-actions on-phone" method="post" action="/production/plates/{{ r.wo.id }}">
-      {% if r.wo.status == "waiting" %}<button class="btn btn-primary btn-l" name="status" value="working" type="submit">소부 시작</button>{% endif %}
-      {% if r.wo.status in ("working", "remake") and needs_film(r.wo) and not r.wo.film_done_at %}<button class="btn btn-primary btn-l" formaction="/production/plates/{{ r.wo.id }}/film" type="submit">필름 출력 완료</button>
-      {% elif r.wo.status in ("working", "remake") %}<button class="btn btn-primary btn-l" name="status" value="done" type="submit">완료 (인쇄기 전달)</button>{% endif %}
+    <form class="plate-actions on-phone" method="post" action="/production/plates/{{ r.wo.id }}" hx-confirm="{{ r.wo.code }} 진행 상태를 바꿀까요?">
+      {% if r.wo.status == "waiting" %}<button class="btn btn-primary btn-l" name="status" value="working" type="submit" data-confirm="{{ r.wo.code }} 소부를 시작할까요?{% if r.material in ('waiting', 'late') %} 자재가 늦어요 — 먼저 소부하지 않는 게 좋아요.{% endif %}">소부 시작</button>{% endif %}
+      {% if r.wo.status in ("working", "remake") and needs_film(r.wo) and not r.wo.film_done_at %}<button class="btn btn-primary btn-l" formaction="/production/plates/{{ r.wo.id }}/film" type="submit" data-confirm="{{ r.wo.code }} 필름 출력을 완료로 할까요?">필름 출력 완료</button>
+      {% elif r.wo.status in ("working", "remake") %}<button class="btn btn-primary btn-l" name="status" value="done" type="submit" data-confirm="{{ r.wo.code }} 소부를 완료하고 인쇄기에 전달할까요?">완료 (인쇄기 전달)</button>{% endif %}
     </form>
     {% endif %}
   </li>
