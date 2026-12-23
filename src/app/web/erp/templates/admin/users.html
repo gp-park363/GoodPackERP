@@ -28,19 +28,19 @@
     {% if users %}
     {# 역할·상태만 너비를 정하고 나머지 열은 남는 너비를 똑같이 나눈다 (12/23) #}
     <table class="table" style="table-layout:fixed">
-      <thead><tr><th>이름</th><th>아이디</th><th>이메일</th><th>구분</th><th>부서</th><th class="col-pc" style="width:360px">역할</th><th>마지막 로그인</th><th style="width:110px">상태</th></tr></thead>
+      <thead><tr><th>이름</th><th>아이디</th><th class="col-pc">이메일</th><th>구분</th><th>부서</th><th class="col-pc" style="width:360px">역할</th><th class="col-pc">마지막 로그인</th><th style="width:110px">상태</th></tr></thead>
       <tbody>
       {% for u in users %}
         <tr{% if not u.is_active %} class="is-off"{% endif %}>
           <td><a href="/admin/users/{{ u.id }}">{{ u.name }}</a></td>
           <td class="text-code">{{ u.login }}</td>
-          <td style="overflow-wrap:anywhere">{{ u.email or "" }}</td>
+          <td class="col-pc" style="overflow-wrap:anywhere">{{ u.email or "" }}</td>
           <td>{{ kinds[u.kind] }}</td>
           <td>{{ u.department or "" }}</td>
           {# 리더 역할은 파란 칩으로 앞에 (12/23) #}
           <td class="col-pc">{% for ur in u.roles if role_groups_of.get(ur.role_code) == "리더" %}<span class="chip chip-blue">{{ role_names.get(ur.role_code, ur.role_code) }}</span> {% endfor -%}
             {% for ur in u.roles if role_groups_of.get(ur.role_code) != "리더" %}<span class="chip chip-grey">{{ role_names.get(ur.role_code, ur.role_code) }}</span> {% endfor %}</td>
-          <td>{{ u.last_login_at | dt if u.last_login_at else "" }}</td>
+          <td class="col-pc">{{ u.last_login_at | dt if u.last_login_at else "" }}</td>
           <td>{{ status_chip("사용", "green") if u.is_active else status_chip("사용 안 함") }}</td>
         </tr>
       {% endfor %}
