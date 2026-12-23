@@ -16,6 +16,7 @@
     <div><dt>시트 규격</dt><dd>{{ job.layout.sizes_text }}</dd></div>
     <div><dt>투입 시트</dt><dd>{{ job.input_sheets | num }}매 <span class="text-sub">(여분 {{ job.spare_sheets }})</span></dd></div>
     <div><dt>판 수</dt><dd>{{ job.plates }}판</dd></div>
+    {% if row.die %}<div><dt>목형 관리번호</dt><dd><span class="chip chip-{{ row.die.tone }}">{{ row.die.text }}</span>{% if row.die.name %} <span class="text-sub">{{ row.die.name }}</span>{% endif %}</dd></div>{% endif %}
   </dl>
   <p class="row gap-8 wrap mt-8">
     <a class="btn btn-secondary btn-sm" href="/production/jobs/{{ job.id }}" data-ui-panel>Job 화면</a>

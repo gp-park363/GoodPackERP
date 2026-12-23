@@ -19,11 +19,12 @@ from sqlalchemy.orm import Session
 
 from app.core import audit, clock
 from app.core.errors import BusinessError
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import Customer, Item, RoutingLine
-from app.domain.masterdata.service import box_size_text, print_text
+from app.domain.masterdata.service import blank_size_text, box_size_text, print_text
 from app.domain.mes import rules as mes_rules
 from app.domain.mes.models import OutsourceOrder, PieceLot, WorkResult
-from app.domain.production import planning, rules
+from app.domain.production import planning, rules, tooling
 from app.domain.production.models import Job, JobItem, WorkOrder, WorkPlan
 from app.domain.sales.models import SalesOrder
 
@@ -113,6 +114,16 @@ class Spec:
     qty: Decimal
     box: str
     printing: str
+    blank: str = ""  # 칼선(칼사이즈) 장×폭 mm
+
+
+@dataclass
+class Die:
+    """판 구성의 목형: 관리번호(없으면 자산 코드), 목형이 아직 없으면 상태 글."""
+
+    text: str
+    tone: str  # 칩 색
+    name: str = ""
 
 
 @dataclass
@@ -120,6 +131,7 @@ class JobRow:
     job: Job
     steps: list[Step]
     specs: list[Spec]
+    die: Die | None = None
 
     @property
     def url(self) -> str:
@@ -344,13 +356,32 @@ def _specs(job: Job) -> list[Spec]:
     """수주 품목(구성품 빼고), 없으면 전부. 생산 화면 job_products와 같은 순서."""
     items = [ji for ji in job.items if ji.demand_kind == "order"] or list(job.items)
     return [
-        Spec(ji.item, ji.required_qty, box_size_text(ji.item), print_text(ji.item)) for ji in items
+        Spec(
+            ji.item,
+            ji.required_qty,
+            box_size_text(ji.item),
+            print_text(ji.item),
+            blank_size_text(ji.item),
+        )
+        for ji in items
     ]
+
+
+def _die(db: Session, job: Job) -> Die | None:
+    """목형 관리번호 (목형은 판 구성마다, 목형실 관리). 톰슨 공정이 없으면 없음."""
+    asset = tools.tool(db, job.layout_id, "MD")
+    if asset is not None:
+        return Die(asset.mgmt_no or asset.code, "green", asset.name)
+    info = tooling.die_info(db, job)
+    if info is None:
+        return None
+    text, tone = info
+    return Die(text.removeprefix("목형 "), tone)
 
 
 def rows_of(db: Session, jobs: list[Job]) -> list[JobRow]:
     data = _load(db, jobs)
-    return [JobRow(j, _steps(db, j, data), _specs(j)) for j in jobs]
+    return [JobRow(j, _steps(db, j, data), _specs(j), _die(db, j)) for j in jobs]
 
 
 # ------------------------------------------------------------------ 목록

@@ -61,6 +61,10 @@ def test_board_shows_jobs_in_process_order(m4: TestClient, db: Session) -> None:
     assert spec.item.name in page
     if box_size_text(spec.item):
         assert f"{box_size_text(spec.item)} mm" in page
+    # 칼선(칼사이즈)·목형 관리번호 (12/23)
+    assert "칼선 " in page
+    if row.die:
+        assert f"목형 {row.die.text}" in page
     # 생산관리 메뉴의 첫 탭
     assert 'href="/production/progress"' in page
 
@@ -141,3 +145,26 @@ def test_panel_notes_and_log(
     assert 'name="note"' not in ok(floor, f"/production/progress/{job.id}")
     denied = floor.post(f"/production/progress/{job.id}/wo/{wo.id}/note", data={"note": "x"})
     assert denied.status_code == 403
+
+
+def test_die_mgmt_no(m4: TestClient, db: Session) -> None:
+    """목형이 판 구성에 연결돼 있으면 관리번호 (12/23)."""
+    from app.core import numbering
+    from app.domain.masterdata import tools
+    from app.domain.masterdata.models import Asset
+
+    job = _job(db)
+    die = Asset(
+        code=numbering.next_number(db, "asset", kind="MD"),
+        kind="MD",
+        name="주니 합판 목형",
+        mgmt_no="D-0458",
+        customer_id=job.order.customer_id,
+        status="active",
+    )
+    db.add(die)
+    db.flush()
+    tools.link(db, job.layout, die)
+    assert svc.row_of(db, job).die == svc.Die("D-0458", "green", "주니 합판 목형")
+    assert "목형 D-0458" in ok(m4, "/production/progress")
+    assert "D-0458" in ok(m4, f"/production/progress/{job.id}")

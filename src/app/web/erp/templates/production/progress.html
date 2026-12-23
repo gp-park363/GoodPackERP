@@ -31,7 +31,8 @@
     <tr class="pg-row pp-row{{ ' is-done' if r.done }}">
       <td class="nowrap pp-job"><span class="pp-customer">{{ r.job.order.customer.name }}</span><br><a class="text-code pp-job-code" href="{{ r.url }}" data-ui-panel>{{ r.job.code }}</a>{% if r.job.status == "hold" %}<br><span class="chip chip-red">보류</span>{% elif r.job.parent_job_id %}<br><span class="chip chip-grey">후공정 Lot</span>{% elif r.job.supplement_of_id %}<br><span class="chip chip-grey">보충</span>{% endif %}</td>
       <td class="pp-spec">{% for s in r.specs[:2] %}<div class="pp-spec-row"><div class="pg-prod"><span class="pg-name" title="{{ s.item.name }}">{{ s.item.name }}</span> <span class="pg-qty">{{ s.qty | num }}{{ s.item.base_unit }}</span>{% if loop.last and r.specs | length > 2 %} <span class="pg-more" tabindex="0" title="{% for x in r.specs %}{{ x.item.name }} {{ x.qty | num }}{{ x.item.base_unit }}{{ '&#10;' | safe if not loop.last }}{% endfor %}">외 {{ r.specs | length - 2 }}</span>{% endif %}</div>
-        <div class="text-sub pp-spec-line">{{ s.box ~ " mm" if s.box else "규격 —" }} · {{ s.printing or "인쇄 —" }}</div></div>{% endfor %}</td>
+        <div class="text-sub pp-spec-line">{{ s.box ~ " mm" if s.box else "규격 —" }} · 칼선 {{ s.blank or "—" }} · {{ s.printing or "인쇄 —" }}</div></div>{% endfor %}
+        {% if r.die %}<div class="pp-die" style="margin-top:4px"><span class="chip chip-{{ r.die.tone }}" title="{{ r.die.name }}">목형 {{ r.die.text }}</span></div>{% endif %}</td>
       <td><a class="pg-link" href="{{ r.url }}" data-ui-panel>{{ pband(r, state_label) }}</a>
         {% set noted = r.steps | selectattr("notes") | list %}
         {% if noted %}<ul class="pp-notes">{% for s in noted %}<li><b>{{ s.name }}</b> {{ s.notes | join(" / ") }}</li>{% endfor %}</ul>{% endif %}</td>
@@ -42,7 +43,7 @@
   {% endmacro %}
     {% if rows %}
     <div class="pg-scroll"><table class="table pg-table pp-table">
-      <thead><tr><th>Job</th><th>제품 · 박스 규격 · 인쇄</th><th>공정 (순서대로) · 비고</th><th>납기</th><th>지금 공정</th></tr></thead>
+      <thead><tr><th>Job</th><th>제품 · 박스 규격 · 칼선 · 인쇄 · 목형</th><th>공정 (순서대로) · 비고</th><th>납기</th><th>지금 공정</th></tr></thead>
       {% if groups %}
         {% for g in groups %}
         <tbody class="pg-group">
