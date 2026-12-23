@@ -1,0 +1,45 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">근무조 하나를 골라 공정마다 기계별로 배정된 작업과 부하(예상 시간 / 근무 시간)를 한눈에 봐요. 작성 중인 계획도 보여요. 기계·순서는 기계 배정 화면에서, 근무조는 작업계획 화면에서 정해요.</p>{% endblock %}
+{% block content %}
+<div data-live="production-board" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+{% from "production/_job_macros.html" import job_products %}
+<section class="card">
+  <div class="toolbar">
+    <nav class="seg seg-keep" aria-label="근무조">
+      {% for key, label in choices %}<a href="/production/board?slot={{ key }}" class="{{ 'is-active' if key == slot }}"{% if key == slot %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+    </nav>
+  </div>
+</section>
+{% set tones = {"planned": "grey", "confirmed": "blue", "running": "orange", "done": "green"} %}
+<div class="board-grid">
+{% for v in views %}
+<section class="card">
+  <h2 class="card-title between"><span>{{ v.process.name }} <span class="text-code text-sub">{{ v.process.code }}</span></span>
+    <span class="text-sub">{{ v.groups | map(attribute="rows") | map("length") | sum }}건</span></h2>
+  {% if not v.groups %}<p class="text-sub mt-8">등록된 기계가 없어요.</p>{% endif %}
+  {% for g in v.groups %}
+  <div class="board-machine mt-16">
+    <p class="between">
+      <span>{% if g.equipment %}<strong>{{ g.equipment.label }}</strong>{% if g.equipment.status != "running" %} <span class="chip chip-{{ 'red' if g.equipment.status == 'broken' else 'yellow' }}">{{ {"broken": "고장", "maintenance": "점검·수리 중"}[g.equipment.status] }}</span>{% endif %}{% else %}<strong>기계 미정</strong>{% endif %}</span>
+      {% if g.equipment %}<span class="text-sub nowrap">{{ g.minutes | num }}분 / {{ g.limit | num }}분{% if g.unknown %} · 시간 모름 {{ g.unknown }}{% endif %}{% if g.overtime %} <span class="chip chip-red">+{{ g.overtime | num }}분</span>{% endif %}</span>{% endif %}
+    </p>
+    {% if g.equipment and g.limit %}{% set pct = [100 * g.minutes // g.limit, 100] | min %}
+    <div class="meter mt-8" role="img" aria-label="{{ g.equipment.label }} 부하 {{ 100 * g.minutes // g.limit }}%"><span style="width:{{ pct }}%" class="{{ 'is-over' if g.overtime else '' }}"></span></div>
+    {% endif %}
+    {% if g.rows %}
+    <ol class="board-list mt-8">
+      {% for p, at, mins in g.rows %}{% set wo = p.work_order %}{% set t = done[wo.id] %}
+      <li><a class="text-code" href="/mes/wo/{{ wo.id }}">{{ wo.code }}</a>{% if wo.urgent %} <span class="chip chip-red">긴급</span>{% endif %}
+        <span class="chip chip-{{ tones[p.status] }}">{{ rules.PLAN_STATUS[p.status] }}</span>
+        <span class="text-sub">{{ job_products(jobs[wo.job_id], 1) }} · {{ wo.planned_qty | int | num }}{{ wo.unit_code }}{% if at %} · {{ at.strftime("%H:%M") }}{% endif %}{% if mins %} · {{ mins | num }}분{% endif %}{% if t %} · 양품 {{ t.good_qty | int | num }}{% endif %}</span></li>
+      {% endfor %}
+    </ol>
+    {% elif g.equipment %}<p class="text-sub mt-8">배정된 작업이 없어요.</p>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endfor %}
+</div>
+{% if not views %}<section class="card"><div class="empty-state"><p class="empty-title">작업계획 공정이 없어요</p></div></section>{% endif %}
+</div>
+{% endblock %}

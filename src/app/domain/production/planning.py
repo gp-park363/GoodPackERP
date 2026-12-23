@@ -684,9 +684,15 @@ class ShiftView:
 
 
 def assign_view(
-    db: Session, process_codes: list[str], today: date | None = None
+    db: Session,
+    process_codes: list[str],
+    today: date | None = None,
+    *,
+    at: list[tuple[date, str]] | None = None,
+    statuses: tuple[str, ...] = ("confirmed", "running", "done"),
 ) -> list[ShiftView]:
-    """공정 팀장 화면: 담당 공정 × (오늘 야간·내일 주간)의 확정 계획, 기계별 묶음."""
+    """공정 팀장 화면: 담당 공정 × (오늘 야간·내일 주간)의 확정 계획, 기계별 묶음.
+    at·statuses: 기계별 배정 현황판(12/23)은 고른 근무조 하나, 작성 중 계획까지."""
     today = today or clock.today()
     out = []
     for code in process_codes:
@@ -695,13 +701,13 @@ def assign_view(
             continue
         machines = equipments(db, code)
         limit = shift_minutes(db, code)
-        for d, shift in slots(today):
+        for d, shift in at or slots(today):
             groups = []
             for eq in [None, *machines]:
                 plans = [
                     p
                     for p in group_plans(db, d, shift, code, eq.id if eq else None)
-                    if p.status in ("confirmed", "running", "done")
+                    if p.status in statuses
                 ]
                 if eq is not None or plans:
                     rows: list[tuple[WorkPlan, datetime | None, int | None]] = (
@@ -712,6 +718,39 @@ def assign_view(
                     groups.append(MachineGroup(eq, rows, mins, unknown, limit))
             out.append(ShiftView(d, shift, slot_label(d, shift, today), proc, groups))
     return out
+
+
+def plan_list(
+    db: Session,
+    start: date,
+    end: date,
+    *,
+    process_code: str | None = None,
+    status: str | None = None,
+) -> list[WorkPlan]:
+    """작업계획 목록 (12/23): 기간 안의 계획, 날짜·근무조(주간 → 야간)·공정·기계·순서순."""
+    stmt = (
+        select(WorkPlan)
+        .join(WorkOrder, WorkOrder.id == WorkPlan.work_order_id)
+        .where(WorkPlan.plan_date >= start, WorkPlan.plan_date <= end)
+    )
+    if process_code:
+        stmt = stmt.where(WorkOrder.process_code == process_code)
+    if status:
+        stmt = stmt.where(WorkPlan.status == status)
+    plans = list(db.scalars(stmt).unique())
+    order = {DAY: 0, NIGHT: 1}
+    return sorted(
+        plans,
+        key=lambda p: (
+            p.plan_date,
+            order.get(p.shift, 2),
+            p.work_order.process_code,
+            p.equipment.code if p.equipment else "",
+            p.seq or 0,
+            p.id,
+        ),
+    )
 
 
 # ================================================================ 소부 작업 목록 (11.3)

@@ -250,6 +250,14 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 #plan-list select.input-s, #assign-list select.input-s { width: auto; min-width: 96px; }
 tr.is-muted-row td { color: var(--grey-600); }
 .assign-group { margin-top: var(--sp-12); }
+/* 기계별 배정 현황판 · 작업계획 목록 (12/23) */
+.board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: var(--sp-16); align-items: start; }
+.board-grid > .card { margin: 0; }
+.board-list { margin: 0; padding-left: var(--sp-20); display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-13); }
+.meter { height: 6px; border-radius: var(--radius-chip); background: var(--grey-100); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--blue-500); }
+.meter > span.is-over { background: var(--red-500); }
+tr.table-group th { background: var(--grey-50); text-align: left; font-weight: var(--fw-bold); }
 
 /* 소부 작업 목록 (태블릿) */
 .plate-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-12); }

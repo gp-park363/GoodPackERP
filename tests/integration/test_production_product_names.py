@@ -79,7 +79,7 @@ def test_start_condition_follows_wo_status(
     first, second = job.work_orders[0], job.work_orders[1]
     first.status, second.status = "done", "working"
     db.flush()
-    for path in ("/production/work-orders", f"/production/jobs/{job.id}"):
+    for path in ("/production/work-orders?view=all", f"/production/jobs/{job.id}"):
         page = ok(client, path)
         assert "data-live=" in page and "data-page-status" in page, path
         row = re.search(rf"{first.code}.*?</tr>", page, re.S)

@@ -1,0 +1,48 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ plans | length | num }}건</span>{% endblock %}
+{% block page_actions %}<a class="btn btn-secondary" href="/production/plan">작업계획 작성</a>{% endblock %}
+{% block page_desc %}<p class="page-desc">기간 안의 작업계획을 날짜·근무조(주간 → 야간)·공정·기계·순서대로 보여요. 작성·확정 전 계획도 같이 보고, 진행·완료는 실적 합계를 함께 보여요. 계획을 넣고 바꾸는 것은 작업계획 화면에서 해요.</p>{% endblock %}
+{% block content %}
+<div data-live="production-plan_list" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+{% from "production/_job_macros.html" import job_who %}
+<section class="card">
+  <form class="toolbar row gap-8" method="get" action="/production/plan/list" style="flex-wrap:wrap">
+    <label class="field"><span class="field-label">시작</span><input class="input" type="date" name="start" value="{{ start }}"></label>
+    <label class="field"><span class="field-label">끝</span><input class="input" type="date" name="end" value="{{ end }}"></label>
+    <label class="field"><span class="field-label">공정</span><select class="input" name="process" style="min-width:0">
+      <option value="">모든 공정</option>
+      {% for p in procs %}<option value="{{ p.code }}"{% if process == p.code %} selected{% endif %}>{{ p.name }} ({{ p.code }})</option>{% endfor %}
+    </select></label>
+    <label class="field"><span class="field-label">상태</span><select class="input" name="status" style="min-width:0">
+      <option value="">모든 상태</option>
+      {% for k, v in rules.PLAN_STATUS.items() %}<option value="{{ k }}"{% if status == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select></label>
+    <button class="btn btn-secondary" type="submit" style="align-self:flex-end">보기</button>
+  </form>
+  {% if plans %}
+  <table class="table table-cards mt-16">
+    <thead><tr><th>근무조</th><th>공정</th><th>기계 · 순서</th><th>작업지시</th><th>고객·제품</th><th class="num">계획 수량</th><th class="num">실적 (양품)</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for p in plans %}{% set wo = p.work_order %}{% set t = done[wo.id] %}
+      {% if loop.first or loop.previtem.plan_date != p.plan_date or loop.previtem.shift != p.shift %}
+      <tr class="table-group"><th colspan="8">{{ label(p) }} <span class="text-sub">{{ p.plan_date.strftime("%m/%d") }}</span></th></tr>
+      {% endif %}
+      <tr>
+        <td class="nowrap" data-label="근무조">{{ p.plan_date.strftime("%m/%d") }} {{ rules.SHIFT[p.shift] }}</td>
+        <td data-label="공정">{{ wo.process.name }}{% if wo.detail %} · {{ wo.detail.name }}{% endif %}</td>
+        <td data-label="기계 · 순서">{% if p.equipment %}{{ p.equipment.label }} · {{ p.seq }}번{% else %}<span class="text-sub">기계 미정</span>{% endif %}</td>
+        <td class="card-head text-code"><a class="card-link" href="/mes/wo/{{ wo.id }}">{{ wo.code }}</a>{% if wo.urgent %} <span class="chip chip-red">긴급</span>{% endif %}</td>
+        <td data-label="고객·제품">{{ job_who(jobs[wo.job_id]) }}</td>
+        <td class="num" data-label="계획 수량">{{ wo.planned_qty | int | num }}{{ wo.unit_code }}</td>
+        <td class="num" data-label="실적">{% if t %}{{ t.good_qty | int | num }}{% if t.count > 1 %} <span class="text-sub">({{ t.count }}번)</span>{% endif %}{% else %}<span class="text-sub">-</span>{% endif %}</td>
+        <td data-label="상태">{% set tone = {"planned": "grey", "confirmed": "blue", "running": "orange", "done": "green"}[p.status] %}<span class="chip chip-{{ tone }}">{{ rules.PLAN_STATUS[p.status] }}</span>{% if wo.status == "working" and p.status != "running" %} <span class="chip chip-orange">작업 중</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">이 기간에 작업계획이 없어요</p><p class="text-sub">작업계획 화면에서 오늘 야간·내일 주간 근무조에 넣어요.</p></div>
+  {% endif %}
+</section>
+</div>
+{% endblock %}

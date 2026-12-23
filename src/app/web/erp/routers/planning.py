@@ -5,6 +5,7 @@
 기계 배정 (생산현장 공정 팀장): 확정된 계획을 근무조 × 기계로 묶어 보여 주고 기계·순서를 정한다.
 """
 
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -17,6 +18,7 @@ from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.material import rules as mat_rules
+from app.domain.mes import service as mes
 from app.domain.production import permissions as perm
 from app.domain.production import planning, rules
 from app.domain.production.models import Job, WorkOrder, WorkPlan
@@ -177,6 +179,99 @@ def plan_confirm(
     return _plan_page(request, db, auth, data.get("process"), data.get("view"), toast=msg)
 
 
+# ================================================================ 작업계획 목록·배정 현황판 (12/23)
+
+
+def _day(value: str | None, default: date) -> date:
+    try:
+        return date.fromisoformat(value) if value else default
+    except ValueError:
+        return default
+
+
+@router.get("/plan/list")
+def plan_list_page(
+    request: Request,
+    db: DB,
+    start: str | None = None,
+    end: str | None = None,
+    process: str = "",
+    status: str = "",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """작업계획 목록: 기간·공정·상태로 거른 계획 (작성·확정·진행·완료)과 실적."""
+    require_perm(auth, perm.JOB_VIEW, perm.FLOOR_VIEW)
+    today = clock.today()
+    d0 = _day(start, today - timedelta(days=1))
+    d1 = _day(end, today + timedelta(days=1))
+    if d1 < d0:
+        d0, d1 = d1, d0
+    status = status if status in rules.PLAN_STATUS else ""
+    plans = planning.plan_list(db, d0, d1, process_code=process or None, status=status or None)
+    return render(
+        templates,
+        request,
+        "production/plan_list.html",
+        {
+            "page_title": "작업계획 목록",
+            "plans": plans,
+            "start": d0,
+            "end": d1,
+            "process": process,
+            "status": status,
+            "procs": planning.plan_processes(db),
+            "jobs": {p.work_order.job_id: db.get(Job, p.work_order.job_id) for p in plans},
+            "done": {p.work_order_id: mes.totals(db, p.work_order) for p in plans},
+            "label": lambda p: planning.slot_label(p.plan_date, p.shift, today),
+            "rules": rules,
+        },
+    )
+
+
+@router.get("/board")
+def board(
+    request: Request, db: DB, slot: str | None = None, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """기계별 배정 현황판: 근무조 하나의 공정 전체 × 기계별 작업·부하 (작성 중 계획 포함)."""
+    require_perm(auth, perm.JOB_VIEW, perm.FLOOR_VIEW, perm.EQUIPMENT_ASSIGN)
+    today = clock.today()
+    choices = [(today - timedelta(days=1), planning.NIGHT), *planning.slots(today)]
+    try:
+        picked = planning.parse_slot(slot) if slot else None
+    except BusinessError:
+        picked = None  # 잘못된 주소면 기본(오늘 야간)
+    at = picked if picked else choices[1]
+    codes = [p.code for p in planning.plan_processes(db)]
+    views = planning.assign_view(
+        db, codes, today, at=[at], statuses=("planned", "confirmed", "running", "done")
+    )
+    return render(
+        templates,
+        request,
+        "production/board.html",
+        {
+            "page_title": "기계별 배정 현황판",
+            "views": views,
+            "slot": planning.slot_key(*at),
+            "choices": [(planning.slot_key(*c), planning.slot_label(*c, today)) for c in choices],
+            "at_label": planning.slot_label(*at, today),
+            "jobs": {
+                p.work_order.job_id: db.get(Job, p.work_order.job_id)
+                for v in views
+                for g in v.groups
+                for p, _, _ in g.rows
+            },
+            "done": {
+                p.work_order_id: mes.totals(db, p.work_order)
+                for v in views
+                for g in v.groups
+                for p, _, _ in g.rows
+            },
+            "rules": rules,
+        },
+    )
+
+
 # ================================================================ 기계 배정 (공정 팀장)
 
 
@@ -330,22 +425,66 @@ def plate_film(wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
 # ================================================================ 작업지시
 
 
+# 작업지시 상태 보기 (12/23): 진행 중 = 대기 + 작업 중
+WO_VIEWS = {
+    "": "진행 중",
+    "waiting": "대기",
+    "blocked": "착수 조건 미충족",
+    "working": "작업 중",
+    "done": "완료",
+    "all": "전체",
+}
+
+
+def _wo_view(w: WorkOrder, view: str, unmet: list[str]) -> bool:
+    match view:
+        case "":
+            return w.status in ("waiting", "working", "remake")
+        case "waiting":
+            return w.status in ("waiting", "remake")
+        case "blocked":
+            return w.status in ("waiting", "remake") and bool(unmet)
+        case "all":
+            return True
+        case _:
+            return w.status == view
+
+
 @router.get("/work-orders")
 def work_orders(
     request: Request,
     db: DB,
     process: str | None = None,
+    view: str = "",
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
+    """작업지시: 상태 보기(진행 중·대기·착수 미충족·작업 중·완료·전체)와 공정별 건수 (12/23)."""
     require_perm(auth, perm.JOB_VIEW)
+    view = view if view in WO_VIEWS else ""
     stmt = (
         select(WorkOrder)
         .join(Job)
         .where(planning.job_live(), WorkOrder.status != "cancelled")  # Split 뒤 공정도 (12/23)
     )
-    if process:
-        stmt = stmt.where(WorkOrder.process_code == process)
-    wos = list(db.scalars(stmt.order_by(Job.due_date.nulls_last(), WorkOrder.code)).unique())
+    every = list(db.scalars(stmt.order_by(Job.due_date.nulls_last(), WorkOrder.code)).unique())
+    unmet = {
+        w.id: planning.start_conditions(db, w) if w.status in ("waiting", "remake") else []
+        for w in every
+    }
+    in_view = [w for w in every if _wo_view(w, view, unmet[w.id])]
+    view_counts = {
+        v: sum(
+            1
+            for w in every
+            if (not process or w.process_code == process) and _wo_view(w, v, unmet[w.id])
+        )
+        for v in WO_VIEWS
+    }
+    by_process: dict[tuple[str, str], int] = {}
+    for w in in_view:
+        key = (w.process_code, w.process.name)
+        by_process[key] = by_process.get(key, 0) + 1
+    wos = [w for w in in_view if not process or w.process_code == process]
     jobs = {w.job_id: db.get(Job, w.job_id) for w in wos}
     return render(
         templates,
@@ -355,7 +494,11 @@ def work_orders(
             "page_title": "작업지시",
             "wos": wos,
             "jobs": jobs,
-            "unmet": {w.id: planning.start_conditions(db, w) for w in wos},
+            "unmet": unmet,
+            "view": view,
+            "views": WO_VIEWS,
+            "view_counts": view_counts,
+            "by_process": sorted(by_process.items()),
             "plans": {
                 p.work_order_id: p
                 for p in db.scalars(
@@ -363,7 +506,6 @@ def work_orders(
                 ).unique()
             },
             "process": process or "",
-            "processes": sorted({(w.process_code, w.process.name) for w in wos}),
             "rules": rules,
         },
     )

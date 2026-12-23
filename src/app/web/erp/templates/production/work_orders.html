@@ -1,17 +1,23 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ wos | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">Job 확정 공정 줄마다 작업지시가 있어요. 번호 = Job 번호 + 공정 순번. 착수 조건이 안 된 것은 빨간 표시예요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">Job 확정 공정 줄마다 작업지시가 있어요. 번호 = Job 번호 + 공정 순번. 상태별로 보고, 공정 칩을 누르면 그 공정만 봐요. 착수 조건이 안 된 것은 빨간 표시예요.</p>{% endblock %}
 {% block content %}
 <div data-live="production-work_orders" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 {% from "production/_job_macros.html" import job_products, job_who, start_cond %}
 {% from "production/_plan_macros.html" import plan_text %}
 <section class="card">
-  <form class="toolbar" method="get" action="/production/work-orders">
-    <select class="input" name="process" aria-label="공정" style="min-width:0" onchange="this.form.requestSubmit()">
-      <option value="">모든 공정</option>
-      {% for code, name in processes %}<option value="{{ code }}"{% if process == code %} selected{% endif %}>{{ name }} ({{ code }})</option>{% endfor %}
-    </select>
-  </form>
+  {% set q = "&process=" ~ process if process else "" %}
+  <div class="toolbar">
+    <nav class="seg seg-keep" aria-label="상태">
+      {% for v, label in views.items() %}<a href="/production/work-orders?view={{ v }}{{ q }}" class="{{ 'is-active' if view == v }}"{% if view == v %} aria-current="true"{% endif %}>{{ label }} <span class="chip chip-{{ 'red' if v == 'blocked' and view_counts[v] else 'grey' }}">{{ view_counts[v] | num }}</span></a>{% endfor %}
+    </nav>
+  </div>
+  {% if by_process %}
+  <div class="row gap-8 mt-8" style="flex-wrap:wrap" aria-label="공정별 건수">
+    <a class="chip {{ 'chip-blue' if not process else 'chip-grey' }}" href="/production/work-orders?view={{ view }}">모든 공정 {{ by_process | sum(attribute="1") | num }}</a>
+    {% for (code, name), n in by_process %}<a class="chip {{ 'chip-blue' if process == code else 'chip-grey' }}" href="/production/work-orders?view={{ view }}&process={{ code }}">{{ name }} {{ n | num }}</a>{% endfor %}
+  </div>
+  {% endif %}
   {% if wos %}
   <table class="table table-cards">
     <thead><tr><th>작업지시</th><th>고객·제품</th><th>공정</th><th>구분</th><th class="num">계획 수량</th><th>납기</th><th>작업계획</th><th>상태</th><th>착수 조건</th></tr></thead>
@@ -25,14 +31,14 @@
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
         <td class="nowrap">{{ j.due_date or "" }}</td>
         <td class="nowrap">{% set p = plans.get(w.id) %}{% if p %}{{ plan_text(p, rules) }}{% endif %}</td>
-        <td>{{ rules.WO_STATUS[w.status] }}{% if w.urgent %} <span class="chip chip-red">긴급</span>{% endif %}</td>
+        <td>{% set tone = {"working": "blue", "done": "green"}.get(w.status, "grey") %}<span class="chip chip-{{ tone }}">{{ rules.WO_STATUS[w.status] }}</span>{% if w.urgent %} <span class="chip chip-red">긴급</span>{% endif %}</td>
         <td data-label="착수 조건">{{ start_cond(w, unmet[w.id]) }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   {% else %}
-  <div class="empty-state"><p class="empty-title">작업지시가 없어요</p><p class="text-sub">수주를 확정하면 Job과 함께 생겨요.</p></div>
+  <div class="empty-state"><p class="empty-title">{{ views[view] }} 작업지시가 없어요</p><p class="text-sub">수주를 확정하면 Job과 함께 생겨요.</p></div>
   {% endif %}
 </section>
 </div>

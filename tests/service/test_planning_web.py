@@ -217,3 +217,40 @@ def test_plate_tablet_flow(m4: TestClient, db: Session) -> None:
     )
     assert r.status_code == 303 and plate.urgent
     assert "긴급 재소부" in ok(m4, "/production/plates")
+
+
+# ======================================== 12/23 계획 목록·배정 현황판·작업지시 보기
+
+
+def test_plan_list_and_board(m4: TestClient, db: Session) -> None:
+    plans = list(db.scalars(select(WorkPlan)).unique())
+    assert plans
+    p = plans[0]
+    wo = p.work_order
+    page = ok(m4, "/production/plan/list")
+    assert "작업계획 목록" in page and wo.code in page
+    assert planning.slot_label(p.plan_date, p.shift) in page
+    page = ok(m4, f"/production/plan/list?process={wo.process_code}&status={p.status}")
+    assert wo.code in page
+    far = (clock.today() + timedelta(days=30)).isoformat()
+    assert wo.code not in ok(m4, f"/production/plan/list?start={far}&end={far}")
+    # 기간을 거꾸로 넣어도 바로잡는다
+    page = ok(m4, f"/production/plan/list?start={far}&end={clock.today().isoformat()}")
+    assert wo.code in page or p.plan_date < clock.today()
+
+    board = ok(m4, f"/production/board?slot={planning.slot_key(p.plan_date, p.shift)}")
+    assert "기계별 배정 현황판" in board and wo.code in board and wo.process.name in board
+    assert "분 /" in board  # 기계별 부하
+    assert ok(m4, "/production/board")
+    ok(m4, "/production/board?slot=bad")  # 잘못된 근무조
+
+
+def test_work_order_views(m4: TestClient, db: Session) -> None:
+    job = _job(db)
+    page = ok(m4, "/production/work-orders")
+    assert "진행 중" in page and "착수 조건 미충족" in page and "공정별 건수" in page
+    wo = job.work_orders[0]
+    assert wo.code in ok(m4, f"/production/work-orders?process={wo.process_code}")
+    assert wo.code not in ok(m4, "/production/work-orders?view=done")
+    assert wo.code in ok(m4, "/production/work-orders?view=all")
+    ok(m4, "/production/work-orders?view=nope")

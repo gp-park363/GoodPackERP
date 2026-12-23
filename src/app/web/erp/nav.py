@@ -212,6 +212,9 @@ NAV: tuple[NavSection, ...] = (
                 items=(
                     NavItem("Job", "/production/jobs", perm="production.job.view"),
                     NavItem("작업계획", "/production/plan", perm="production.job.view"),
+                    # 12/23: 계획 목록(기간·공정·상태) · 공정 전체 기계별 배정 현황판
+                    NavItem("계획 목록", "/production/plan/list", perm="production.job.view"),
+                    NavItem("배정 현황판", "/production/board", perm="production.job.view"),
                     NavItem("작업지시", "/production/work-orders", perm="production.job.view"),
                     NavItem("변경 승인", "/production/changes", perm="production.job.view"),
                     # 생산 확정 수동 실행 (12/18): 생산리더 (영업 조회 없이)
