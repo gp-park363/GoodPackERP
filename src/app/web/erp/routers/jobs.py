@@ -90,7 +90,7 @@ def list_jobs(
             )
         )
     if view != "all":
-        stmt = stmt.where(Job.status.notin_(("split", "closed")))
+        stmt = stmt.where(planning.job_live())  # Split 뒤 품목별 공정이 남은 Job도 (12/23)
     jobs = list(db.scalars(stmt.order_by(Job.due_date.nulls_last(), Job.code).limit(300)).unique())
     risks = {j.id: job_risk(j) for j in jobs}
     if view == "risk":

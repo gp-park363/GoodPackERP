@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, exists, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.calc import ceil_int
 from app.core import audit, clock, notify, numbering, setting
@@ -61,6 +61,16 @@ def create_work_orders(db: Session, job: Job) -> list[WorkOrder]:
         )
     db.flush()
     return list(job.work_orders)
+
+
+def job_live() -> ColumnElement[bool]:
+    """진행 중 Job 조건 (12/23): 끝나지 않은 Job, 또는 Split했어도 품목별 공정(Split 뒤 개체
+    작업지시)이 남은 Job. Job 상태 split = 시트 공정이 끝났다는 뜻이지 Job이 끝난 게 아니다."""
+    w = aliased(WorkOrder)
+    pending = exists().where(
+        w.job_id == Job.id, w.piece_lot_id.is_not(None), w.status.in_(("waiting", "working"))
+    )
+    return or_(Job.status.notin_(JOB_ENDED), and_(Job.status == "split", pending))
 
 
 def ensure_work_orders(db: Session) -> int:
@@ -269,8 +279,8 @@ def _job_blocked(job: Job) -> str | None:
         return f"Job 보류 ({job.hold_reason or '사유 없음'})"
     if job.status == "cancelled":
         return "취소된 Job"
-    if job.status in ("split", "closed"):
-        return "종료된 Job"
+    if job.status == "closed":
+        return "종료된 Job"  # split은 Split 뒤 품목별 공정이 남아 있을 수 있다 (12/23)
     return None
 
 
@@ -386,7 +396,7 @@ def plannable(db: Session, process_code: str | None = None) -> list[WorkOrder]:
             WorkOrder.process_code != PLATE,
             WorkOrder.is_outsourced.is_(False),
             WorkOrder.status.in_(("waiting", "working")),
-            Job.status.notin_(JOB_ENDED),
+            job_live(),  # Split 뒤 품목별 공정도 (12/23)
         )
     )
     if process_code:

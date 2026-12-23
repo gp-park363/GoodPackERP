@@ -189,3 +189,20 @@ def test_split_wo_link_opens_split_screen(client: TestClient, db: Session) -> No
     r = client.get(f"/mes/wo/{swo.id}", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == f"/mes/split/{job.id}"
     assert "Split" in ok(client, f"/mes/split/{job.id}")
+
+
+def test_post_split_work_shows_in_plan_and_lists(client: TestClient, db: Session) -> None:  # noqa: F811
+    """Split 뒤 품목별 공정(접착·조립)도 작업계획·작업지시·진행 중 Job에 나온다 (12/23)."""
+    _, last = _to_last(db)  # 조립만 남김 (Job 상태 = split)
+    job = mes.job_of(db, last)
+    assert job.status == "split"
+    assert last in planning.plannable(db, last.process_code)
+    assert planning.plan_blocked(db, last) is None
+    assert last.code in ok(client, "/production/work-orders")
+    assert last.code in ok(client, f"/production/plan?process={last.process_code}")
+    assert job.code in ok(client, "/production/jobs")
+    # 품목별 공정까지 다 끝나면 빠진다
+    mes.record_result(db, last, ME, input_qty=last.planned_qty, good_qty=D(0),
+                      defect_qty=last.planned_qty, defect_reason="print")  # fmt: skip
+    assert last not in planning.plannable(db)
+    assert job.code not in ok(client, "/production/jobs")

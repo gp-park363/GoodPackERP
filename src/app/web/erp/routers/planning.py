@@ -76,7 +76,8 @@ def _plan_page(
                 WorkOrder.process_code != planning.PLATE,
                 WorkOrder.is_outsourced.is_(False),
                 WorkOrder.status.in_(("waiting", "working")),
-                Job.status.notin_(("split", "closed", "hold", "cancelled")),
+                Job.status != "hold",
+                planning.job_live(),  # Split 뒤 품목별 공정도 (12/23)
             )
             .group_by(WorkOrder.process_code)
         ).all()
@@ -340,7 +341,7 @@ def work_orders(
     stmt = (
         select(WorkOrder)
         .join(Job)
-        .where(Job.status.notin_(("split", "closed")), WorkOrder.status != "cancelled")
+        .where(planning.job_live(), WorkOrder.status != "cancelled")  # Split 뒤 공정도 (12/23)
     )
     if process:
         stmt = stmt.where(WorkOrder.process_code == process)

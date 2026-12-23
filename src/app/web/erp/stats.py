@@ -366,7 +366,7 @@ def _job_risks(db: Session) -> dict[str, list[int]]:
         stmt = (
             select(Job)
             .join(SalesOrder)
-            .where(Job.status.notin_(("split", "closed")))
+            .where(planning.job_live())
             .order_by(Job.due_date.nulls_last(), Job.code)
             .limit(300)
         )
@@ -460,7 +460,9 @@ def _jobs_tab(db: Session) -> list[Stat]:
         p = "/production/jobs"
         risks = _job_risks(db)
         out = [
-            Stat("진행 중", sum(v for s, v in n.items() if s not in ("split", "closed")), p),
+            Stat(
+                "진행 중", db.scalar(select(func.count(Job.id)).where(planning.job_live())) or 0, p
+            ),
             Stat("전체", sum(n.values()), p, (("view", "all"),)),
         ]
         out += [
