@@ -12,14 +12,14 @@
   </div>
   <div class="wip-steps mt-16">
   {% for w in j.work_orders if not w.piece_lot_id %}{% set r = results[w.id] %}
-    <div class="wip-step{% if w.status == 'done' %} is-done{% endif %}"><p class="text-sub">{{ "%03d" | format(w.routing_seq) }} {{ w.process.name }}{% if w.detail %}·{{ w.detail.name }}{% endif %}</p><p><strong>{{ r.good_qty | int | num if r else "-" }}</strong>{% if w.is_outsourced %} <span class="chip chip-grey">외주</span>{% endif %}</p></div>
+    <div class="wip-step{% if w.status == 'done' %} is-done{% endif %}"><p class="text-sub">{{ "%03d" | format(w.routing_seq) }} {{ w.process.name }}{% if w.detail %}·{{ w.detail.name }}{% endif %}</p><p><strong>{{ r.good_qty | int | num if r else "-" }}</strong>{% if w.status == "working" %} <span class="chip chip-blue">작업 중</span>{% endif %}{% if w.is_outsourced %} <span class="chip chip-grey">외주</span>{% endif %}</p></div>
   {% endfor %}
   </div>
   {% for p in pieces[j.id] %}
   <div class="wip-steps mt-8">
     <div class="wip-step wip-piece"><p class="text-code">{{ p.code }}</p><p>{{ p.item.name }} {{ p.qty | int | num }}EA · {{ rules.PIECE_STATUS[p.status] }}</p></div>
     {% for w in j.work_orders if w.piece_lot_id == p.id %}{% set r = results[w.id] %}
-      <div class="wip-step{% if w.status == 'done' %} is-done{% endif %}"><p class="text-sub">{{ "%03d" | format(w.routing_seq) }} {{ w.process.name }}</p><p><strong>{{ r.good_qty | int | num if r else "-" }}</strong></p></div>
+      <div class="wip-step{% if w.status == 'done' %} is-done{% endif %}"><p class="text-sub">{{ "%03d" | format(w.routing_seq) }} {{ w.process.name }}</p><p><strong>{{ r.good_qty | int | num if r else "-" }}</strong>{% if w.status == "working" %} <span class="chip chip-blue">작업 중</span>{% endif %}</p></div>
     {% endfor %}
   </div>
   {% endfor %}

@@ -12,7 +12,7 @@
     {% for p in pieces %}
       <tr><td class="text-code card-head">{{ p.code }}</td><td data-label="품목">{{ p.item.name }}</td><td class="num" data-label="조">{{ p.up }}</td><td class="num" data-label="예상">{{ p.expected_qty | int | num }}</td><td class="num" data-label="양품">{{ p.good_qty | int | num }}</td><td class="num" data-label="불량">{{ p.defect_qty | int | num }}</td>
         <td data-label="상태">{{ rules.PIECE_STATUS[p.status] }}</td>
-        <td data-label="다음">{% set nxt = job.work_orders | selectattr("piece_lot_id", "equalto", p.id) | selectattr("status", "equalto", "waiting") | first %}{% if nxt %}<a href="/mes/wo/{{ nxt.id }}">{{ nxt.process.name }}</a>{% elif p.status == "stocked" %}재고 입고{% endif %}{% if p.holder_partner %} · {{ p.holder_partner.name }} 보관{% endif %}</td></tr>
+        <td data-label="다음">{% set nxt = job.work_orders | selectattr("piece_lot_id", "equalto", p.id) | selectattr("status", "in", ["waiting", "working"]) | first %}{% if nxt %}<a href="/mes/wo/{{ nxt.id }}">{{ nxt.process.name }}</a>{% elif p.status == "stocked" %}재고 입고{% endif %}{% if p.holder_partner %} · {{ p.holder_partner.name }} 보관{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

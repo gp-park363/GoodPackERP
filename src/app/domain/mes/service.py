@@ -92,6 +92,45 @@ def result_of(db: Session, wo: WorkOrder) -> WorkResult | None:
     )
 
 
+def results_of(db: Session, wo: WorkOrder) -> list[WorkResult]:
+    """작업지시의 실적 전부, 넣은 순 (사내 공정은 교대·일자별로 나눠 넣는다, 12/23)."""
+    return list(
+        db.scalars(
+            select(WorkResult).where(WorkResult.work_order_id == wo.id).order_by(WorkResult.id)
+        )
+    )
+
+
+@dataclass(frozen=True)
+class Totals:
+    """작업지시 실적 합계 (나눠 넣은 실적을 더한 것)."""
+
+    input_qty: Decimal
+    good_qty: Decimal
+    defect_qty: Decimal
+    count: int
+
+
+def totals_of(results: Sequence[WorkResult]) -> Totals | None:
+    if not results:
+        return None
+    return Totals(
+        sum((r.input_qty for r in results), ZERO),
+        sum((r.good_qty for r in results), ZERO),
+        sum((r.defect_qty for r in results), ZERO),
+        len(results),
+    )
+
+
+def totals(db: Session, wo: WorkOrder) -> Totals | None:
+    return totals_of(results_of(db, wo))
+
+
+def can_split_entry(wo: WorkOrder) -> bool:
+    """실적을 나눠 넣을 수 있는 작업지시: 사내 공정 (외주·Split·소부는 한 번에)."""
+    return not wo.is_outsourced and not is_split(wo) and wo.process_code != planning.PLATE
+
+
 def holder(db: Session, wo: WorkOrder) -> int | None:
     """재공이 있는 외주처 (None = 사내)."""
     piece = piece_of(db, wo)
@@ -313,7 +352,8 @@ def startable_qty(db: Session, wo: WorkOrder) -> Decimal | None:
     piece = piece_of(db, wo)
     if piece is None:
         return None
-    qty = piece.qty
+    done = totals(db, wo) if wo.status == "working" else None  # 나눠 넣은 실적이 쓴 몫
+    qty = max(piece.qty - (done.good_qty if done else ZERO), ZERO)
     for b in db.scalars(
         select(ProductComponent).where(
             ProductComponent.parent_item_id == piece.item_id,
@@ -396,14 +436,23 @@ def record_result(
     note: str | None = None,
     lot_nos: Iterable[str] = (),
     photo_file_id: int | None = None,
+    close: bool = True,
 ) -> tuple[WorkResult, list[str]]:
     """실적 확정 → 작업지시 완료, 재공 수량 갱신, 자재·구성품 차감, 자산 사용횟수 누적.
 
+    close=False = 중간 실적 (12/23): 교대·일자별로 나눠 넣는다. 자재·구성품 차감과 자산
+    사용횟수는 넣을 때마다, 재공 수량·다음 공정은 마감(close=True) 때 실적 합계로.
+    마감은 마지막 몫과 함께, 또는 이미 넣은 실적만으로(수량 0) 한다.
+
     lot_nos: 투입 자재 Lot 바코드 스캔 (선택). 그 Lot부터 차감하고 자재가 맞는지 확인한다."""
     _check_flow(db, wo, actor)
+    if not close and not can_split_entry(wo):
+        raise BusinessError("외주·Split·소부 실적은 한 번에 넣어요.")
     scanned = scanned_lots(db, lot_nos, wo.partner_id if wo.is_outsourced else None)
     period.ensure_open(db, clock.today(), "실적 입력")
-    if min(input_qty, good_qty, defect_qty) < 0 or input_qty <= 0:
+    prior = results_of(db, wo)
+    close_only = close and bool(prior) and input_qty == good_qty == defect_qty == 0
+    if min(input_qty, good_qty, defect_qty) < 0 or (input_qty <= 0 and not close_only):
         raise BusinessError("수량을 확인해 주세요.")
     if good_qty + defect_qty > input_qty:
         raise BusinessError("양품 + 불량이 투입보다 많아요.")
@@ -433,18 +482,39 @@ def record_result(
     )
     db.add(res)
     db.flush()
-    wo.status, wo.done_at = "done", now
     wo.started_at = wo.started_at or res.started_at
     plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id))
+    warnings: list[str] = []
+    if not close:  # 중간 실적: 이번 몫만 차감, 작업지시는 작업 중
+        wo.status = "working"
+        if plan is not None and plan.status in ("planned", "confirmed"):
+            plan.status = "running"
+        if piece is None:
+            _after_sheet_result(db, job, wo, res, warnings, scanned)
+        else:
+            _after_piece_result(db, job, piece, wo, res, warnings, scanned)
+        total = totals_of([*prior, res])
+        assert total is not None
+        audit.record(
+            db,
+            "result_part",
+            "work_order",
+            wo.id,
+            summary=f"{wo.code} 중간 실적 {total.count}번째 투입 {input_qty:,.0f} "
+            f"양품 {good_qty:,.0f} 불량 {defect_qty:,.0f} (누계 양품 {total.good_qty:,.0f})",
+        )
+        return res, warnings
+    wo.status, wo.done_at = "done", now
     if plan is not None:  # 작업계획 완료 (모든 공정, 12/16)
         plan.status = "done"
-    warnings: list[str] = []
     if wo.is_outsourced:
         finish_os(db, wo)
+    total = totals_of([*prior, res])
+    assert total is not None
     if piece is None:
-        _after_sheet_result(db, job, wo, res, warnings, scanned)
+        _after_sheet_result(db, job, wo, res, warnings, scanned, wip=total.good_qty)
     else:
-        _after_piece_result(db, job, piece, wo, res, warnings, scanned)
+        _after_piece_result(db, job, piece, wo, res, warnings, scanned, done=total.good_qty)
     from app.domain.production import lots  # 분할 납품: 인쇄 양품 맞춤, 모두 투입되면 모 Job 종료
 
     if job.parent_job_id is None:
@@ -456,10 +526,49 @@ def record_result(
         "result",
         "work_order",
         wo.id,
-        summary=f"{wo.code} 투입 {input_qty:,.0f} 양품 {good_qty:,.0f} 불량 {defect_qty:,.0f}"
+        summary=f"{wo.code} 투입 {total.input_qty:,.0f} 양품 {total.good_qty:,.0f} "
+        f"불량 {total.defect_qty:,.0f}"
+        + (f" (실적 {total.count}번 합계)" if total.count > 1 else "")
         + (" (대리)" if actor.is_proxy else ""),
     )
     return res, warnings
+
+
+def undo_part(db: Session, wo: WorkOrder, actor: Actor) -> WorkResult:
+    """마감 전 마지막 중간 실적 취소 (12/23): 차감한 자재·구성품을 그 Lot에 되돌리고
+    자산 사용횟수를 빼고 실적을 지운다."""
+    if wo.status != "working" or not can_split_entry(wo):
+        raise BusinessError("마감 전 중간 실적만 취소할 수 있어요.")
+    if actor.partner_id is not None:
+        raise NotFoundError("작업지시를 찾을 수 없어요.")
+    period.ensure_open(db, clock.today(), "실적 취소")
+    results = results_of(db, wo)
+    if not results:
+        raise BusinessError("취소할 실적이 없어요.")
+    res = results[-1]
+    for u in db.scalars(select(LotUsage).where(LotUsage.result_id == res.id)):
+        if u.kind == "consume" and u.stock_lot_id is not None:
+            lot = db.get(StockLot, u.stock_lot_id)
+            if lot is not None:
+                lot.qty += u.qty
+        db.delete(u)
+    hit = ASSET_OF_PROCESS.get(wo.process_code)
+    if hit is not None and res.input_qty:
+        for a in assets_for(db, job_of(db, wo), wo):
+            a.use_count = max((a.use_count or 0) - int(res.input_qty), 0)
+    summary = (
+        f"{wo.code} 중간 실적 취소 투입 {res.input_qty:,.0f} 양품 {res.good_qty:,.0f} "
+        f"불량 {res.defect_qty:,.0f}"
+    )
+    db.delete(res)
+    db.flush()
+    if len(results) == 1:  # 남은 실적이 없으면 다시 대기
+        wo.status, wo.started_at = "waiting", None
+        plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id))
+        if plan is not None and plan.status == "running":
+            plan.status = "confirmed"
+    audit.record(db, "result_undo", "work_order", wo.id, summary=summary)
+    return res
 
 
 def _after_sheet_result(
@@ -469,7 +578,9 @@ def _after_sheet_result(
     res: WorkResult,
     warnings: list[str],
     scanned: Sequence[StockLot] = (),
+    wip: Decimal | None = None,
 ) -> None:
+    """시트 공정 실적 뒤. wip = 마감 때 실적 합계 양품 (중간 실적이면 None: 재공은 그대로)."""
     if job.status in ("created", "preparing", "ready"):
         job.status = "running"
         for ji in job.items:
@@ -479,11 +590,12 @@ def _after_sheet_result(
     if wo.process_code == planning.PLATE:
         _consume_all(db, res, needs, warnings, scanned)
         return
-    job.wip_qty = res.good_qty  # Job Lot 재공 = 이 공정 양품 (7.6)
-    if wo.process_code == planning.PRINT:
-        plate = planning.wo_of(job, planning.PLATE)
-        if plate is not None:
-            plate.note = "인쇄 완료: 판 폐기"  # 기본은 OP01 완료 시 폐기 (11.3)
+    if wip is not None:
+        job.wip_qty = wip  # Job Lot 재공 = 이 공정 양품 합계 (7.6)
+        if wo.process_code == planning.PRINT:
+            plate = planning.wo_of(job, planning.PLATE)
+            if plate is not None:
+                plate.note = "인쇄 완료: 판 폐기"  # 기본은 OP01 완료 시 폐기 (11.3)
     _consume_all(db, res, needs, warnings, scanned)
     _count_assets(db, job, wo, res, warnings)
 
@@ -574,8 +686,11 @@ def _after_piece_result(
     res: WorkResult,
     warnings: list[str],
     scanned: Sequence[StockLot] = (),
+    done: Decimal | None = None,
 ) -> None:
-    piece.qty = res.good_qty
+    """개체 공정 실적 뒤. done = 마감 때 실적 합계 양품 (중간 실적이면 None)."""
+    if done is not None:
+        piece.qty = done
     _consume_all(db, res, material_needs(db, wo, res.input_qty, res.good_qty), warnings, scanned)
     db.add(
         LotUsage(
@@ -583,7 +698,7 @@ def _after_piece_result(
             kind="consume",
         )
     )  # fmt: skip
-    if next_wo(db, wo) is None:
+    if done is not None and next_wo(db, wo) is None:
         _finish_piece(db, piece, res, wo)
 
 

@@ -279,12 +279,23 @@ def record_packing(
     note: str | None = None,
     lot_nos: list[str] | None = None,
 ) -> tuple[WorkResult, list[str]]:
-    """마지막 공정(접착·조립) 실적 + 포장 정보: 파렛트 줄로 양품을 계산해 실적을 넣고,
-    파렛트를 남기고, 파렛트 재고를 뺀다."""
+    """마지막 공정(접착·조립) 실적 마감 + 포장 정보: 파렛트 줄로 양품을 계산해 실적을 넣고,
+    파렛트를 남기고, 파렛트 재고를 뺀다.
+
+    중간 실적을 나눠 넣었으면(12/23) 파렛트는 전체 양품을 담는다.
+    이번 몫 = 파렛트 합계 − 넣은 양품."""
     if not needs_pack(db, wo):
         raise BusinessError("포장 정보를 넣는 공정이 아니에요.", "사내 마지막 공정에서 넣어요.")
     pts = check_rows(db, rows)
-    good = Decimal(sum(r.qty_each * r.count for r in rows))
+    packed = Decimal(sum(r.qty_each * r.count for r in rows))
+    done = mes.totals(db, wo)
+    before = done.good_qty if done else ZERO
+    good = packed - before
+    if good < 0:
+        raise BusinessError(
+            f"파렛트 합계 {packed:,.0f}EA가 이미 넣은 양품 {before:,.0f}EA보다 적어요.",
+            "파렛트는 이 공정 양품 전체를 담아요.",
+        )
     res, warnings = mes.record_result(
         db,
         wo,

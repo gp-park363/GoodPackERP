@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_status %}<span class="chip chip-{{ 'green' if wo.status == 'done' else 'grey' }}">{{ prod_rules.WO_STATUS[wo.status] }}</span>{% if wo.is_outsourced %} <span class="chip chip-yellow">외주 {{ wo.partner.name if wo.partner else "" }}</span>{% endif %}{% endblock %}
+{% block page_status %}<span class="chip chip-{{ 'green' if wo.status == 'done' else ('blue' if wo.status == 'working' else 'grey') }}">{{ prod_rules.WO_STATUS[wo.status] }}</span>{% if wo.is_outsourced %} <span class="chip chip-yellow">외주 {{ wo.partner.name if wo.partner else "" }}</span>{% endif %}{% endblock %}
 {% block page_desc %}{% from "production/_job_macros.html" import job_products, job_who %}
 <p class="page-desc">
   <span><strong>{{ wo.process.name }}</strong>{% if wo.detail %} · {{ wo.detail.name }}{% endif %}</span>
@@ -14,27 +14,9 @@
 <div data-live="mes-wo" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 {% from "production/_job_macros.html" import job_products, job_who %}
 <div class="mes-grid">
-<section class="card">
-  {% set res = results[wo.id] %}
-  {% if res %}
-  <h2 class="card-title">실적 (확정)</h2>
-  <div class="stats mt-16">
-    <div><p class="stat-label">투입</p><p class="stat">{{ res.input_qty | int | num }}</p></div>
-    <div><p class="stat-label">양품</p><p class="stat">{{ res.good_qty | int | num }}</p></div>
-    <div><p class="stat-label">불량</p><p class="stat">{{ res.defect_qty | int | num }}</p></div>
-  </div>
-  {{ pack.pallet_table(pallets) }}
-  <p class="text-sub mt-16">{{ res.ended_at | dt }}{% if res.defect_reason %} · {{ rules.DEFECT_REASONS.get(res.defect_reason, res.defect_reason) }}{% endif %}{% if res.is_proxy %} · 대리 입력{% endif %}{% if res.partner_id %} · 외주사 입력{% endif %}{% if res.photo_file_id %} · <a href="/mes/wo/{{ wo.id }}/photo" target="_blank">불량 사진</a>{% endif %}</p>
-  {% elif wo.is_outsourced and not can_proxy %}
-  <div class="empty-state"><p class="empty-title">외주 공정이에요</p><p class="text-sub">외주사가 포털에서 실적을 넣어요.</p></div>
-  {% elif can_edit or (wo.is_outsourced and can_proxy) %}
-  <h2 class="card-title">실적 입력</h2>
-  {% if die_info %}<p class="mt-16"><span class="chip chip-{{ die_info[1] }}">{{ die_info[0] }}</span></p>{% endif %}
-  {% if unmet %}<div class="notice notice-warn mt-16">착수 조건: {{ unmet | join(", ") }}</div>{% endif %}
-  {% if plate_gap %}<div class="notice notice-warn mt-16">{{ plate_gap }}</div>{% endif %}
-  {% if startable is not none %}<p class="text-sub mt-16">착수 가능 수량 <strong>{{ startable | int | num }}EA</strong> (본체·구성품 가용 재고 기준)</p>{% endif %}
-  {% if is_pack %}{{ pack.pack_script() }}{{ pack.result_form(wo, default_input, pack_defaults, pallet_types, pallet_stock, equipments, rules) }}{% else %}
+{% macro result_inputs(part_only) %}
   <form class="form mt-16 on-phone" method="post" action="/mes/wo/{{ wo.id }}">
+    {% if part_only %}<input type="hidden" name="part" value="1">{% endif %}
     <div class="form-grid mes-inputs">
       <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input input-xl" name="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
       <label class="field"><span class="field-label">양품</span><input class="input input-xl" name="good_qty" data-auto-defect="defect_qty" data-total-from="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
@@ -43,14 +25,62 @@
         <select class="input input-xl" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
       {% if equipments %}<label class="field"><span class="field-label">설비</span>
         <select class="input input-xl" name="equipment_id">{% for e in equipments %}<option value="{{ e.id }}">{{ e.label }}</option>{% endfor %}</select></label>{% endif %}
+      {% if can_split_entry %}<label class="field"><span class="field-label">메모 (근무조 등, 선택)</span><input class="input input-xl" name="note" placeholder="예: 야간조"></label>{% endif %}
     </div>
     {% if input_items %}<label class="field mt-16"><span class="field-label">투입 Lot 스캔 (선택): {% for i in input_items %}{{ i.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
       <textarea class="input" name="lot_nos" rows="2" placeholder="자재 Lot 바코드를 스캔하세요 (여러 개면 줄마다)" aria-label="투입 Lot 스캔"></textarea>
       <span class="text-sub">스캔한 Lot부터 차감하고, 다른 자재 Lot이면 막아요. 비워 두면 먼저 들어온 순으로 차감해요.</span></label>{% endif %}
     {% if wo.is_outsourced %}<input type="hidden" name="proxy" value="1"><p class="text-sub">외주사 대신 넣어요 (대리 입력으로 남아요).</p>{% endif %}
-    <div><button class="btn btn-primary btn-l" type="submit" data-foot-save>실적 확정</button></div>
+    <div class="row gap-8">
+      {% if part_only %}<button class="btn btn-secondary btn-l" type="submit">중간 실적 저장</button>
+      {% elif can_split_entry %}<button class="btn btn-primary btn-l" type="submit" data-foot-save>실적 확정·마감</button><button class="btn btn-secondary btn-l" type="submit" name="part" value="1">중간 실적 저장</button>
+      {% else %}<button class="btn btn-primary btn-l" type="submit" data-foot-save>실적 확정</button>{% endif %}
+    </div>
+    {% if can_split_entry and not part_only %}<p class="text-sub mt-8">교대·일자별로 나눠 넣으려면 <strong>중간 실적 저장</strong>, 이 공정이 다 끝났으면 <strong>실적 확정·마감</strong>이에요. 마감해야 다음 공정으로 넘어가요.</p>{% endif %}
   </form>
+{% endmacro %}
+{% macro entry_table(editable) %}{% if entries | length > 1 or (entries and wo.status != "done") %}
+  <table class="table table-cards mt-16">
+    <thead><tr><th>입력</th><th class="num">투입</th><th class="num">양품</th><th class="num">불량</th><th>메모</th></tr></thead>
+    <tbody>
+    {% for e in entries %}
+      <tr><td class="card-head">{{ loop.index }}번째 · {{ e.ended_at | dt }}</td><td class="num" data-label="투입">{{ e.input_qty | int | num }}</td><td class="num" data-label="양품">{{ e.good_qty | int | num }}</td><td class="num" data-label="불량">{{ e.defect_qty | int | num }}{% if e.defect_reason %} <span class="text-sub">{{ rules.DEFECT_REASONS.get(e.defect_reason, e.defect_reason) }}</span>{% endif %}</td><td data-label="메모">{{ e.note or "" }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th>합계</th><th class="num">{{ done.input_qty | int | num }}</th><th class="num">{{ done.good_qty | int | num }}</th><th class="num">{{ done.defect_qty | int | num }}</th><th></th></tr></tfoot>
+  </table>
+  {% if editable %}<form class="mt-8" method="post" action="/mes/wo/{{ wo.id }}/undo" hx-confirm="마지막 중간 실적(양품 {{ entries[-1].good_qty | int | num }})을 취소할까요? 차감한 자재는 재고로 돌아가요."><button class="btn btn-weak btn-s" type="submit">마지막 중간 실적 취소</button></form>{% endif %}
+{% endif %}{% endmacro %}
+<section class="card">
+  {% if wo.status == "done" and done %}
+  <h2 class="card-title">실적 (확정){% if done.count > 1 %} <span class="chip chip-grey">{{ done.count }}번 나눠 넣음</span>{% endif %}</h2>
+  <div class="stats mt-16">
+    <div><p class="stat-label">투입</p><p class="stat">{{ done.input_qty | int | num }}</p></div>
+    <div><p class="stat-label">양품</p><p class="stat">{{ done.good_qty | int | num }}</p></div>
+    <div><p class="stat-label">불량</p><p class="stat">{{ done.defect_qty | int | num }}</p></div>
+  </div>
+  {{ entry_table(False) }}
+  {{ pack.pallet_table(pallets) }}
+  <p class="text-sub mt-16">{{ last.ended_at | dt }}{% if last.defect_reason %} · {{ rules.DEFECT_REASONS.get(last.defect_reason, last.defect_reason) }}{% endif %}{% if last.is_proxy %} · 대리 입력{% endif %}{% if last.partner_id %} · 외주사 입력{% endif %}{% if last.photo_file_id %} · <a href="/mes/wo/{{ wo.id }}/photo" target="_blank">불량 사진</a>{% endif %}</p>
+  {% elif wo.is_outsourced and not can_proxy %}
+  <div class="empty-state"><p class="empty-title">외주 공정이에요</p><p class="text-sub">외주사가 포털에서 실적을 넣어요.</p></div>
+  {% elif can_edit or (wo.is_outsourced and can_proxy) %}
+  <h2 class="card-title">실적 입력{% if done %} <span class="chip chip-blue">작업 중 · {{ done.count }}번 넣음</span>{% endif %}</h2>
+  {% if done %}
+  <p class="text-sub mt-8">이 공정 수량 {{ expected | int | num }} 중 넣은 투입 <strong>{{ done.input_qty | int | num }}</strong> · 양품 <strong>{{ done.good_qty | int | num }}</strong> · 불량 {{ done.defect_qty | int | num }}. 남은 투입 {{ default_input | int | num }}.</p>
+  {{ entry_table(can_edit) }}
+  {% if not is_pack and can_edit %}<form class="mt-8" method="post" action="/mes/wo/{{ wo.id }}/close" hx-confirm="넣은 실적 합계(양품 {{ done.good_qty | int | num }})로 마감할까요? 마감하면 다음 공정으로 넘어가요."><button class="btn btn-secondary" type="submit">더 넣지 않고 마감</button></form>{% endif %}
   {% endif %}
+  {% if die_info %}<p class="mt-16"><span class="chip chip-{{ die_info[1] }}">{{ die_info[0] }}</span></p>{% endif %}
+  {% if unmet %}<div class="notice notice-warn mt-16">착수 조건: {{ unmet | join(", ") }}</div>{% endif %}
+  {% if plate_gap %}<div class="notice notice-warn mt-16">{{ plate_gap }}</div>{% endif %}
+  {% if startable is not none %}<p class="text-sub mt-16">착수 가능 수량 <strong>{{ startable | int | num }}EA</strong> (본체·구성품 가용 재고 기준{% if done %}, 넣은 양품 뺌{% endif %})</p>{% endif %}
+  {% if is_pack %}
+    {% if can_split_entry %}<details class="mt-16"{% if done %} open{% endif %}><summary><strong>중간 실적</strong> (교대·일자별, 포장 전)</summary>{{ result_inputs(True) }}</details>{% endif %}
+    <h3 class="card-title mt-16">마감 · 포장 정보</h3>
+    {% if done %}<p class="text-sub">파렛트에는 앞서 넣은 양품 {{ done.good_qty | int | num }}EA까지 <strong>이 공정 양품 전체</strong>를 넣어요. 불량은 이번에 더 나온 것만 넣어요.</p>{% endif %}
+    {{ pack.pack_script() }}{{ pack.result_form(wo, pack_target, pack_defaults, pallet_types, pallet_stock, equipments, rules) }}
+  {% else %}{{ result_inputs(False) }}{% endif %}
   {% endif %}
 </section>
 <section class="card">

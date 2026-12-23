@@ -25,7 +25,7 @@ from app.domain.mes import assets as consign
 from app.domain.mes import packing, rules
 from app.domain.mes import permissions as perm
 from app.domain.mes import service as mes
-from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot, WorkResult
+from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot
 from app.domain.production import permissions as prod_perm
 from app.domain.production import planning, tooling
 from app.domain.production import rules as prod_rules
@@ -110,7 +110,7 @@ def ready_work(db: Session) -> list[WorkOrder]:
         select(WorkOrder)
         .join(Job)
         .where(
-            WorkOrder.status == "waiting",
+            WorkOrder.status.in_(("waiting", "working")),
             WorkOrder.is_outsourced.is_(False),
             Job.status.notin_(("hold", "closed")),
         )
@@ -174,11 +174,15 @@ def _wo_page(
 ) -> Response:
     job = mes.job_of(db, wo)
     flow = mes.chain(db, wo)
-    results = {w.id: mes.result_of(db, w) for w in flow}
+    results = {w.id: mes.totals(db, w) for w in flow}  # 나눠 넣은 실적 합계 (12/23)
+    entries = mes.results_of(db, wo)
+    done = mes.totals_of(entries)
     piece = mes.piece_of(db, wo)
     # 포장 정보 (12/23 수정): 사내 마지막 공정 실적에서
-    is_pack = packing.needs_pack(db, wo) and wo.status == "waiting"
+    is_pack = packing.needs_pack(db, wo) and wo.status in ("waiting", "working")
     pallets = packing.pallets_of(db, wo.id)
+    expected = mes.input_qty(db, wo)
+    left = max(expected - done.input_qty, Decimal(0)) if done else expected
     return render(
         templates,
         request,
@@ -190,7 +194,14 @@ def _wo_page(
             "piece": piece,
             "flow": flow,
             "results": results,
-            "default_input": mes.input_qty(db, wo),
+            "entries": entries,
+            "done": done,
+            "last": entries[-1] if entries else None,
+            "expected": expected,
+            "default_input": left,
+            # 포장 화면 목표 = 이 공정 전체 수량 − 앞서 넣은 불량 (파렛트는 전체 양품을 담는다)
+            "pack_target": expected - (done.defect_qty if done else Decimal(0)),
+            "can_split_entry": mes.can_split_entry(wo),
             "startable": mes.startable_qty(db, wo),
             "input_items": mes.input_items(db, wo),
             "unmet": planning.start_conditions(db, wo) if wo.piece_lot_id is None else [],
@@ -247,7 +258,8 @@ def wo_result(
     wo = _wo(db, wo_id)
     require_perm(auth, perm.OS_EDIT if wo.is_outsourced else perm.RESULT_EDIT)
     eq = str(data.get("equipment_id") or "")
-    if packing.needs_pack(db, wo):  # 마지막 공정 = 실적 + 포장 정보 (12/23)
+    part = data.get("part") == "1"  # 중간 실적 (12/23): 교대·일자별로 나눠 넣기
+    if packing.needs_pack(db, wo) and not part:  # 마지막 공정 마감 = 실적 + 포장 정보 (12/23)
         _, warnings = packing.record_packing(
             db,
             wo,
@@ -271,7 +283,10 @@ def wo_result(
         equipment_id=int(eq) if eq.isdigit() else None,
         note=(data.get("note") or "").strip() or None,
         lot_nos=mes.parse_lot_nos(data.get("lot_nos")),
+        close=not part,
     )
+    if part:
+        return flash_redirect(f"/mes/wo/{wo.id}", "result_part_warn" if warnings else "result_part")
     nxt = mes.next_wo(db, wo)
     msg = "result_warn" if warnings else "result"
     if nxt is not None and not nxt.is_outsourced and mes.holder(db, nxt) is None:
@@ -279,6 +294,31 @@ def wo_result(
             return flash_redirect(f"/mes/split/{wo.job_id}", msg)
         return flash_redirect(f"/mes/wo/{nxt.id}", msg)
     return flash_redirect("/mes", msg)
+
+
+@router.post("/mes/wo/{wo_id}/close")
+def wo_close(wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """넣은 중간 실적만으로 마감 (12/23): 더 넣을 수량 없이 다음 공정으로."""
+    require_perm(auth, perm.RESULT_EDIT)
+    wo = _wo(db, wo_id)
+    if packing.needs_pack(db, wo):
+        raise BusinessError("마지막 공정은 포장 정보와 함께 마감해요.")
+    _, warnings = mes.record_result(db, wo, _actor(auth), input_qty=Decimal(0), good_qty=Decimal(0))
+    msg = "result_warn" if warnings else "result"
+    nxt = mes.next_wo(db, wo)
+    if nxt is not None and not nxt.is_outsourced and mes.holder(db, nxt) is None:
+        if mes.is_split(nxt):
+            return flash_redirect(f"/mes/split/{wo.job_id}", msg)
+        return flash_redirect(f"/mes/wo/{nxt.id}", msg)
+    return flash_redirect("/mes", msg)
+
+
+@router.post("/mes/wo/{wo_id}/undo")
+def wo_undo(wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """마감 전 마지막 중간 실적 취소 (12/23)."""
+    require_perm(auth, perm.RESULT_EDIT)
+    mes.undo_part(db, _wo(db, wo_id), _actor(auth))
+    return flash_redirect(f"/mes/wo/{wo_id}", "result_undone")
 
 
 # ================================================================ Split
@@ -464,10 +504,10 @@ def wip(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Res
         ).unique()
     )
     pieces = {j.id: list(db.scalars(select(PieceLot).where(PieceLot.job_id == j.id))) for j in jobs}
-    results: dict[int, WorkResult | None] = {}
+    results: dict[int, mes.Totals | None] = {}
     for j in jobs:
         for w in j.work_orders:
-            results[w.id] = mes.result_of(db, w)
+            results[w.id] = mes.totals(db, w)  # 나눠 넣은 실적 합계 (12/23)
     return render(
         templates,
         request,
