@@ -41,7 +41,7 @@
     <tfoot class="grid-add">
       <tr><th colspan="6">{{ types[code_type] }} 코드 추가</th></tr>
       <tr>
-        <td><input class="input input-s" form="code-add" name="code" aria-label="새 코드" placeholder="영문·숫자"></td>
+        <td><input class="input input-s" form="code-add" name="code" aria-label="새 코드" placeholder="{{ '%d자리, 모자라면 뒤에 0'|format(code_width) if code_width else '영문·숫자' }}"></td>
         <td><input class="input" form="code-add" name="name" aria-label="새 이름" placeholder="이름"></td>
         <td><input class="input input-s" form="code-add" name="sort_order" value="{{ (rows | map(attribute='sort_order') | max + 10) if rows else 10 }}" inputmode="numeric" aria-label="새 정렬"></td>
         <td><input class="input" form="code-add" name="note" aria-label="새 비고"></td>

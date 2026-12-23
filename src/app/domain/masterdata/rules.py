@@ -123,6 +123,18 @@ CODE_TYPES: dict[str, str] = {
     "equipment_kind": "설비 구분",
 }
 
+# 코드표 값이 들어가는 번호 형식 자리 (번호 형식 scope, 형식 안 이름). 형식에 자리수가 있으면
+# ({mix:3}) 코드표에 넣을 때 모자란 자리를 뒤에 0으로 채운다 (12/23)
+CODE_NUMBER_FIELD: dict[str, tuple[str, str]] = {
+    "paper_type": ("item.P", "paper"),
+    "mix": ("item.S", "mix"),
+    "flute": ("item.S", "flute"),
+    "r_category": ("item.R", "category"),
+    "a_category": ("item.A", "category"),
+    "asset_kind": ("asset", "kind"),
+    "equipment_kind": ("equipment", "kind"),
+}
+
 # 품목 칸 → 코드표 종류
 FIELD_CODE_TYPE: dict[str, dict[str, str]] = {
     "P": {"paper_type": "paper_type"},

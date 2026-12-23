@@ -87,6 +87,27 @@ def _get[T](db: Session, model: type[T], id_: Any, what: str) -> T:
     return obj
 
 
+def code_width(db: Session, code_type: str) -> int | None:
+    """코드표 종류의 코드 자리수: 그 코드가 들어가는 번호 형식 자리수 (없으면 None)."""
+    if (where := rules.CODE_NUMBER_FIELD.get(code_type)) is None:
+        return None
+    return numbering.text_width(numbering.get_format(db, where[0]), where[1])
+
+
+def pad_code(db: Session, code_type: str, code: str) -> str:
+    """코드표 코드 맞추기 (12/23): 자리수가 모자라면 뒤에 0을 채운다 (S1 → S10).
+    넘치면 품목 코드를 만들 수 없으니 막는다."""
+    width = code_width(db, code_type)
+    if width is None or len(code) == width:
+        return code
+    if len(code) > width:
+        raise BusinessError(
+            f"{rules.CODE_TYPES.get(code_type, code_type)} 코드는 {width}자리예요: {code}",
+            f"{width}자리 이하로 넣어 주세요. 모자란 자리는 뒤에 0을 채워요.",
+        )
+    return code.ljust(width, "0")
+
+
 def _check_code_values(db: Session, category: str, values: dict[str, Any]) -> None:
     for fld, ctype in rules.FIELD_CODE_TYPE[category].items():
         v = values.get(fld)

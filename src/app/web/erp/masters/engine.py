@@ -93,6 +93,8 @@ class MasterSpec:
     # 훅: create(db, values, options) / update(db, obj, values). 없으면 기본 저장.
     create: Callable[[Session, dict[str, Any], dict[str, bool]], Any] | None = None
     update: Callable[[Session, Any, dict[str, Any]], Any] | None = None
+    # 값 맞추기 (예: 코드표 코드 자리수, 12/23). 엑셀은 같은 키 찾기 전에, 등록은 저장 전에
+    normalize: Callable[[Session, dict[str, Any]], dict[str, Any]] | None = None
     screens: bool = True  # False면 엑셀 일괄 등록만 (전용 화면이 있는 품목·구성품·라우팅)
     has_active: bool = True
     label_fields: tuple[str, ...] = ()  # 기록 조회에 남길 이름 칸 (비우면 코드·이름)
@@ -236,6 +238,11 @@ def parse_value(db: Session, f: Field, raw: Any, row: Mapping[str, Any]) -> Any:
             if m := _NAME_CODE.match(s):  # '이름 (코드)'
                 s = m.group(2).strip()
             cv = db.get(CodeValue, (f.code_type, s.upper()))
+            if cv is None and f.code_type:  # 자리수가 모자란 코드 (S1 → S10, 12/23)
+                from app.domain.masterdata.service import code_width
+
+                if (w := code_width(db, f.code_type)) and len(s) < w:
+                    cv = db.get(CodeValue, (f.code_type, s.upper().ljust(w, "0")))
             if cv is None:  # 이름으로 친 경우 (12/15)
                 cv = db.scalars(
                     select(CodeValue).where(CodeValue.type == f.code_type, CodeValue.name == s)
@@ -509,6 +516,8 @@ def create_obj(
     db: Session, spec: MasterSpec, values: dict[str, Any], options: dict[str, bool] | None = None
 ) -> Any:
     values = values | spec.fixed
+    if spec.normalize is not None:
+        values = spec.normalize(db, values)
     if spec.create is not None:
         obj = spec.create(db, values, options or {})
     else:

@@ -177,6 +177,8 @@ def _apply(db: Session, spec: MasterSpec, row: Row, options: dict[str, bool]) ->
     blank = {f.name for f in fields if f.kind == "bool" and _blank(row.raw.get(f.name))}
     given = {k: v for k, v in row.raw.items() if k not in blank}
     partial = parse_row(db, spec, given, fields, partial=True)
+    if spec.normalize is not None:
+        partial = spec.normalize(db, partial)
     existing = find_by_key(db, spec, partial) if spec.key_fields else None
     if existing is not None:
         return "update", update_obj(db, spec, existing, partial)

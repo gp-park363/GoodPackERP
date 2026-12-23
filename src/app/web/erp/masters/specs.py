@@ -214,6 +214,15 @@ def _template_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
 
 # ---------------------------------------------------------------- 일반 마스터
 
+
+def _code_normalize(db: Session, values: dict[str, Any]) -> dict[str, Any]:
+    """코드표 코드: 번호 형식 자리수보다 짧으면 뒤에 0을 채운다 (12/23)."""
+    if values.get("type") and isinstance(values.get("code"), str):
+        code = values["code"].strip().upper()
+        values = values | {"code": svc.pad_code(db, values["type"], code)}
+    return values
+
+
 CODES = MasterSpec(
     key="codes",
     title="코드표",
@@ -223,6 +232,7 @@ CODES = MasterSpec(
     search=("code", "name", "type"),
     order_by=("type", "sort_order", "code"),
     key_fields=("type", "code"),
+    normalize=_code_normalize,
     fields=[
         Field(
             "type",
@@ -239,7 +249,7 @@ CODES = MasterSpec(
             required=True,
             in_list=True,
             readonly_on_edit=True,
-            help="영문 대문자·숫자 (N2)",
+            help="영문 대문자·숫자 (N2). 자리수가 모자라면 뒤에 0을 채워요 (지종 S1 → S10)",
         ),
         Field("name", "이름", required=True, in_list=True),
         Field("sort_order", "정렬", "int", default=0),

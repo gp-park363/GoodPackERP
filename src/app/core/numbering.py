@@ -167,6 +167,14 @@ SPEC_LABELS: list[tuple[str, str]] = [
 ]
 
 
+def text_width(fmt: NumberFormat, name: str) -> int | None:
+    """형식 안 글자 칸의 자리수 ({mix:3} → 3). 자리수를 정하지 않았으면 None."""
+    for _, n, spec, _ in Formatter().parse(fmt.pattern):
+        if n == name and spec and spec.isdigit():
+            return int(spec)
+    return None
+
+
 def field_labels(fmt: NumberFormat) -> list[tuple[str, str]]:
     """형식에 쓰인 {이름}과 뜻 (형식에 나온 순서)."""
     seen: list[str] = []
@@ -362,5 +370,6 @@ __all__ = [
     "parse",
     "render",
     "set_format",
+    "text_width",
     "validate",
 ]

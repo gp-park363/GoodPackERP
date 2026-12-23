@@ -16,6 +16,7 @@ from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules
+from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import CodeValue
 from app.web.erp.masters.specs import CODES, SPECS
 from app.web.erp.routers.masters import require_perm
@@ -72,6 +73,7 @@ def _page(
             "types": rules.CODE_TYPES,
             "code_type": code_type,
             "rows": _rows(db, code_type),
+            "code_width": svc.code_width(db, code_type),
             "counts": dict(
                 db.execute(select(CodeValue.type, func.count()).group_by(CodeValue.type)).all()
             ),
@@ -123,6 +125,7 @@ def add_code(
     name = str(data.get("name") or "").strip()
     if not CODE_RE.match(code):
         raise BusinessError("코드는 영문 대문자·숫자로 넣어 주세요.")
+    code = svc.pad_code(db, code_type, code)  # 자리수가 모자라면 뒤에 0 (12/23)
     if not name:
         raise BusinessError("이름을 넣어 주세요.")
     if db.get(CodeValue, (code_type, code)) is not None:
