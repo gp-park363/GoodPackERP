@@ -1,0 +1,38 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}규격</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">원지·원단 재고를 품목·규격(장×폭)별로 보여요. 사내 재고에는 선발주로 들어온 고객 전용 재고가 들어 있고, 외주처 직납 재고는 따로 보여요. 입고 예정은 공급사가 확약·출하 통지한 수량이에요 (확약 대기는 추가·재납품 요청).</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form class="row gap-8" method="get" action="/purchase/sheets/stock">
+    <input class="input" name="q" value="{{ q }}" placeholder="품목 이름·코드" aria-label="품목 찾기" style="max-width:20rem">
+    <button class="btn btn-secondary btn-s" type="submit">찾기</button>
+    {% if q %}<a class="btn btn-weak btn-s" href="/purchase/sheets/stock">전체 보기</a>{% endif %}
+  </form>
+</section>
+<section class="card">
+  {% if rows %}
+  <table class="table table-cards">
+    <thead><tr><th>품목</th><th>규격</th><th class="num">사내 재고</th><th class="num">고객 전용</th><th class="num">외주처 보관</th><th class="num">입고 예정</th><th class="num">확약 대기</th><th>Lot</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="card-head">{{ r.item.name }}<br><span class="text-code text-sub">({{ r.item.code }})</span></td>
+        <td data-label="규격"><strong class="nowrap">{{ r.size.text or "-" }}</strong></td>
+        <td class="num" data-label="사내 재고"><strong>{{ r.on_hand | int | num }}</strong>{{ r.item.base_unit }}</td>
+        <td class="num" data-label="고객 전용">{% if r.customer %}{{ r.customer | int | num }}{% else %}<span class="text-sub">-</span>{% endif %}</td>
+        <td class="num" data-label="외주처 보관">{% if r.at_partner %}{{ r.at_partner | int | num }}{% else %}<span class="text-sub">-</span>{% endif %}</td>
+        <td class="num nowrap" data-label="입고 예정">{% if r.incoming %}{{ r.incoming | int | num }}{% if r.next_date %}<br><span class="text-sub">{{ r.next_date.strftime("%m/%d") }}부터</span>{% endif %}{% else %}<span class="text-sub">-</span>{% endif %}</td>
+        <td class="num" data-label="확약 대기">{% if r.requested %}<span class="chip chip-orange">{{ r.requested | int | num }}</span>{% else %}<span class="text-sub">-</span>{% endif %}</td>
+        <td data-label="Lot">{% if r.lots %}
+          <details class="inline-edit"><summary class="text-sub">{{ r.lots | length }}개</summary>
+            <ul class="mt-8">{% for lot in r.lots %}<li><span class="text-code">{{ lot.lot_no }}</span> {{ lot.qty | int | num }} <span class="text-sub">{{ lot.received_on or "" }}{% if lot.holder_partner %} · {{ lot.holder_partner.name }} 보관{% elif lot.location %} · {{ lot.location.label }}{% endif %}{% if lot.customer_id %} · 고객 전용{% endif %}{% if lot.maker %} · {{ lot.maker }}{% endif %}</span></li>{% endfor %}</ul>
+          </details>{% else %}<span class="text-sub">-</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">{{ "찾는 원지·원단이 없어요" if q else "원지·원단 재고가 없어요" }}</p></div>
+  {% endif %}
+</section>
+{% endblock %}

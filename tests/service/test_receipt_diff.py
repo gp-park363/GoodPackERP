@@ -225,8 +225,41 @@ def test_inspection_reject_any_item(client: TestClient, db: Session) -> None:  #
     assert lot.qty == 85 and d.reject_qty == 15 and d.diff_action == "open"
 
 
-def test_sheet_receiving_in_production_menu() -> None:
+def test_menus_sheets_in_production_pallets_in_shipping() -> None:
+    """12/23: 원지·원단(발주·입고·재고)은 생산관리, 파렛트 재고는 출하."""
     from app.web.erp.nav import NAV
 
-    group = next(g for s in NAV for g in s.groups if g.label == "생산관리")
-    assert any(i.href == "/purchase/sheets/receiving" for i in group.items)
+    groups = {g.label: g for s in NAV for g in s.groups}
+    sheets = [i for i in groups["생산관리"].items if i.part == "원지·원단"]
+    assert [i.href for i in sheets] == [
+        "/purchase/sheets",
+        "/purchase/sheets/receiving",
+        "/purchase/sheets/stock",
+    ]
+    assert not any(i.href.startswith("/purchase/sheets") for i in groups["자재구매"].items)
+    assert any(i.href == "/production/pallets" for i in groups["출하"].items)
+    assert not any(i.href == "/production/pallets" for i in groups["생산관리"].items)
+
+
+def test_sheet_stock_screen(client: TestClient, db: Session) -> None:  # noqa: F811
+    from app.domain.masterdata.models import Item
+
+    paper = db.scalar(select(Item).where(Item.category == "P").limit(1))
+    assert paper is not None
+    for no, qty, cust in (("T-SH-1", 500, False), ("T-SH-2", 200, True)):
+        db.add(StockLot(lot_no=no, item_id=paper.id, qty=D(qty), sheet_length=1000,
+                        sheet_width=700, received_on=clock.today(),
+                        customer_id=None))  # fmt: skip
+        if cust:  # 고객 전용 표시는 customer_id
+            from app.domain.masterdata.models import Customer
+
+            c = db.scalar(select(Customer).limit(1))
+            db.flush()
+            lot = db.scalar(select(StockLot).where(StockLot.lot_no == no))
+            assert lot is not None and c is not None
+            lot.customer_id = c.id
+    db.flush()
+    row = next(r for r in mat.sheet_stock(db, paper.code) if r.size.text == "1000×700")
+    assert (row.on_hand, row.customer, row.at_partner) == (700, 200, 0)
+    page = ok(client, f"/purchase/sheets/stock?q={paper.code}")
+    assert "원지·원단 재고" in page and "1000×700" in page and "T-SH-2" in page

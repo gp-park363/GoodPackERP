@@ -217,19 +217,23 @@ NAV: tuple[NavSection, ...] = (
                     # 생산 확정 수동 실행 (12/18): 생산리더 (영업 조회 없이)
                     NavItem("생산 확정", "/sales/release", perm="sales.order.release"),
                     NavItem("외주 발주", "/outsource/orders", perm="outsource.view"),
-                    # 원지·원단 입고는 생산관리 일 (12/23): 자재구매와 같은 화면
+                    NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
+                    # 원지·원단은 생산관리가 발주·입고·재고 관리 (12/23, 자재구매에서 옮김)
                     NavItem(
-                        "원지·원단 입고",
+                        "발주", "/purchase/sheets", perm=("purchase.view", SHEET), part="원지·원단"
+                    ),
+                    NavItem(
+                        "입고",
                         "/purchase/sheets/receiving",
                         perm=("purchase.view", SHEET),
+                        part="원지·원단",
                     ),
-                    # 파렛트 (12/23): 포장 사용은 실적에서, 입고·출고·조정은 여기서
                     NavItem(
-                        "파렛트 재고",
-                        "/production/pallets",
-                        perm=("production.job.view", "production.pallet.edit"),
+                        "재고",
+                        "/purchase/sheets/stock",
+                        perm=("purchase.view", SHEET),
+                        part="원지·원단",
                     ),
-                    NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
                 ),
             ),
             NavGroup(
@@ -250,30 +254,27 @@ NAV: tuple[NavSection, ...] = (
             NavGroup(
                 "출하",
                 "truck",
-                perm="shipping.view",
                 items=(
                     # 묶음 (12/17): 출하 관리 · 재고 관리
-                    NavItem("출하 대기", "/shipping", part="출하 관리"),
-                    NavItem("출하", "/shipping/shipments", part="출하 관리"),
-                    NavItem("재고 조회", "/inventory", part="재고 관리"),
-                    NavItem("재고 이동", "/stock", part="재고 관리"),
+                    NavItem("출하 대기", "/shipping", perm="shipping.view", part="출하 관리"),
+                    NavItem("출하", "/shipping/shipments", perm="shipping.view", part="출하 관리"),
+                    NavItem("재고 조회", "/inventory", perm="shipping.view", part="재고 관리"),
+                    NavItem("재고 이동", "/stock", perm="shipping.view", part="재고 관리"),
+                    # 파렛트 (12/23 출하로 옮김): 포장 사용은 실적에서, 입고·출고·조정은 여기서
+                    NavItem(
+                        "파렛트 재고",
+                        "/production/pallets",
+                        perm=("shipping.view", "production.pallet.edit"),
+                        part="재고 관리",
+                    ),
                 ),
             ),
             NavGroup(
                 "자재구매",
                 "cart",
-                perm=("purchase.view", SHEET, SUB),
-                # 원지·원단 / 부자재·부속품 구분 관리 (12/16). 전체는 전체 조회 권한만
+                perm=("purchase.view", SUB),
+                # 부자재·부속품 (12/16). 원지·원단은 12/23 생산관리로 옮김. 전체는 전체 조회 권한만
                 items=(
-                    NavItem(
-                        "발주", "/purchase/sheets", perm=("purchase.view", SHEET), part="원지·원단"
-                    ),
-                    NavItem(
-                        "입고",
-                        "/purchase/sheets/receiving",
-                        perm=("purchase.view", SHEET),
-                        part="원지·원단",
-                    ),
                     NavItem(
                         "발주", "/purchase/subs", perm=("purchase.view", SUB), part="부자재·부속품"
                     ),

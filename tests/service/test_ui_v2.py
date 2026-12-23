@@ -291,9 +291,13 @@ def test_design_register(v2: TestClient, db: Session) -> None:
 
 def test_hidden_menu_keeps_its_menu(v2: TestClient) -> None:
     """12/17 자재구매 › 전체는 탭에서 숨김. 지표·알림·발주서 링크로 열면 자재구매 안에서 열린다."""
-    page = ok(v2, "/purchase/sheets")
+    page = ok(v2, "/purchase/subs")
     tabs = page.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     assert ">전체</a>" not in tabs and ">설비</a>" in tabs
+    # 원지·원단은 생산관리 안 묶음 (12/23)
+    sheets = ok(v2, "/purchase/sheets/stock")
+    assert '<h1 class="page-title">생산관리</h1>' in sheets
+    assert 'aria-label="원지·원단 하위 메뉴"' in sheets
     for url in ("/purchase/orders", "/purchase/receiving"):
         hidden = ok(v2, url)
         assert '<h1 class="page-title">자재구매</h1>' in hidden, url

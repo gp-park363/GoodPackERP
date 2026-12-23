@@ -1389,6 +1389,72 @@ def jobs_of_line(db: Session, line_id: int) -> list[Job]:
     )
 
 
+@dataclass
+class SheetStockRow:
+    """원지·원단 재고 한 줄 = 품목 + 규격 (장×폭, 12/20)."""
+
+    item: Item
+    size: SheetSize
+    on_hand: Decimal = ZERO  # 사내 재고 (고객 전용 포함)
+    customer: Decimal = ZERO  # 그 중 고객 전용 (선발주)
+    at_partner: Decimal = ZERO  # 외주처 보관 (직납)
+    incoming: Decimal = ZERO  # 입고 예정 (확약·출하 통지)
+    requested: Decimal = ZERO  # 공급사 확약 대기 (추가·재납품 요청)
+    next_date: date | None = None  # 가장 이른 입고 예정일
+    lots: list[StockLot] | None = None
+
+
+def sheet_stock(db: Session, q: str | None = None) -> list[SheetStockRow]:
+    """원지·원단 재고 (12/23 생산관리): 품목·규격별 사내·고객 전용·외주처 보관 재고와 입고 예정."""
+    rows: dict[tuple[int, SheetSize], SheetStockRow] = {}
+
+    def row(item: Item, size: SheetSize) -> SheetStockRow:
+        r = rows.get((item.id, size))
+        if r is None:
+            r = rows[item.id, size] = SheetStockRow(item, size, lots=[])
+        return r
+
+    like = f"%{q.strip()}%" if q and q.strip() else None
+    stmt = (
+        select(StockLot)
+        .join(Item, StockLot.item_id == Item.id)
+        .where(StockLot.qty > 0, Item.category.in_(SHEET_CATEGORIES))
+    )
+    if like:
+        stmt = stmt.where(Item.name.ilike(like) | Item.code.ilike(like))
+    for lot in db.scalars(stmt.order_by(StockLot.received_on.nulls_last(), StockLot.id)):
+        r = row(lot.item, lot.size)
+        assert r.lots is not None
+        r.lots.append(lot)
+        if lot.holder_partner_id is not None:
+            r.at_partner += lot.qty
+        else:
+            r.on_hand += lot.qty
+            if lot.customer_id is not None:
+                r.customer += lot.qty
+    stmt2 = (
+        select(Delivery, PurchaseOrderLine)
+        .join(PurchaseOrderLine, Delivery.line_id == PurchaseOrderLine.id)
+        .join(Item, PurchaseOrderLine.item_id == Item.id)
+        .where(
+            Item.category.in_(SHEET_CATEGORIES),
+            Delivery.status.in_(rules.PENDING_DELIVERY),
+            PurchaseOrderLine.status.notin_(("draft", "cancelled", "rejected")),
+        )
+    )
+    if like:
+        stmt2 = stmt2.where(Item.name.ilike(like) | Item.code.ilike(like))
+    for d, ln in db.execute(stmt2).all():
+        r = row(ln.item, ln.size)
+        if d.status == "requested":
+            r.requested += d.qty
+            continue
+        r.incoming += d.ship_qty or d.qty
+        if r.next_date is None or d.confirmed_date < r.next_date:
+            r.next_date = d.confirmed_date
+    return sorted(rows.values(), key=lambda r: (r.item.code, r.size.length or 0, r.size.width or 0))
+
+
 def recent_lots(db: Session, limit: int = 30) -> list[StockLot]:
     return list(db.scalars(select(StockLot).order_by(StockLot.id.desc()).limit(limit)))
 

@@ -406,6 +406,24 @@ def group_pos(
     )
 
 
+@router.get("/sheets/stock")
+def sheet_stock(
+    request: Request, db: DB, q: str = "", auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """원지·원단 재고 (12/23, 생산관리): 품목·규격별 재고·고객 전용·외주처 보관·입고 예정."""
+    require_perm(auth, perm.VIEW, perm.SHEET_VIEW)
+    return render(
+        templates,
+        request,
+        "purchase/sheet_stock.html",
+        {
+            "page_title": "원지·원단 재고",
+            "rows": mat.sheet_stock(db, q),
+            "q": q.strip(),
+        },
+    )
+
+
 @router.get("/subs/stock")
 def sub_stock(
     request: Request, db: DB, short: bool = False, auth: AuthInfo = Depends(current_auth)
