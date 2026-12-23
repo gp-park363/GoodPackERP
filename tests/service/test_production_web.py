@@ -261,3 +261,36 @@ def test_wo_outsource_change_screens(
     assert not db.get(WorkOrder, wo.id).is_outsourced  # type: ignore[union-attr]
     if old is not None:
         assert db.get(OutsourceOrder, old.id).status == "cancelled"  # type: ignore[union-attr]
+
+
+def test_outsource_detail_change_request(
+    m3: TestClient, db: Session, make_user: Callable[..., AppUser]
+) -> None:
+    """외주 발주 화면에서 외주처 변경·자체 생산 요청 → 그 화면으로 돌아와 승인 대기 표시 (12/23)."""
+    from app.domain.mes import service as mes
+    from app.domain.production import changes
+    from tests.service.test_masterdata_web import login_as
+
+    job = db.scalar(select(Job))
+    assert job is not None
+    wo = next(w for w in job.work_orders if w.process_code == "OP02" and w.is_outsourced)
+    os = mes.os_of(db, wo)
+    assert os is not None
+    planner = login_as(("planning",), make_user)
+    page = ok(planner, f"/outsource/orders/{os.id}")
+    assert "외주처 변경 · 자체 생산으로 돌리기" in page and "자체 생산 (사내)" in page
+    r = planner.post(
+        f"/production/jobs/{job.id}/wo/{wo.id}/outsource",
+        data={"target": "inhouse", "reason": "사내 여유", "back": f"/outsource/orders/{os.id}"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/outsource/orders/{os.id}")
+    assert any(c.kind == "wo_outsource" for c in changes.pending(db, order_id=job.order_id))
+    assert "작업처 변경 영업 승인 대기" in ok(planner, f"/outsource/orders/{os.id}")
+    # 자체 생산 공정은 Job 화면에서 '외주로 돌리기'
+    inhouse = next(
+        w for w in job.work_orders
+        if not w.is_outsourced and w.status == "waiting" and not mes.is_split(w)
+        and w.process.outsourcable
+    )  # fmt: skip
+    assert f"/wo/{inhouse.id}/outsource" in ok(planner, f"/production/jobs/{job.id}")

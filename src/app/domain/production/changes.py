@@ -34,7 +34,7 @@ from app.domain.masterdata.models import (
     RoutingLine,
 )
 from app.domain.production import permissions as perm
-from app.domain.production.models import ChangeRequest, Job, JobItem, WorkOrder
+from app.domain.production.models import ChangeRequest, Job, JobItem, WorkOrder, WorkPlan
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder, SalesOrderLine
 
@@ -407,15 +407,22 @@ def _cost_preview(db: Session, item: Item, line: RoutingLine, values: dict[str, 
 
 
 def _wo_check(db: Session, wo: WorkOrder, is_outsourced: bool, partner_id: int | None) -> Any:
-    """외주 변경 조건: 외주 작업지시, 착수 전, 자재가 외주처로 나가기 전. 바뀌는 게 있어야 한다.
-    돌려주는 값 = 지금 외주 발주 (없으면 None)."""
+    """작업처 변경 조건: 착수 전, 자재가 외주처로 나가기 전. 바뀌는 게 있어야 한다.
+    외주 → 자체 생산·다른 외주처, 자체 생산 → 외주 (12/23). Split 공정은 바꾸지 않는다.
+    사내 작업은 작업계획이 진행·완료면 안 된다. 돌려주는 값 = 지금 외주 발주 (없으면 None)."""
     from app.domain.mes import service as mes
     from app.domain.mes.models import LotMove
 
-    if not wo.is_outsourced:
-        raise BusinessError("외주 작업지시만 바꿀 수 있어요.")
     if wo.status != "waiting":
         raise BusinessError("착수 전 작업지시만 바꿀 수 있어요.")
+    if mes.is_split(wo):
+        raise BusinessError("Split 공정(탈지·싸바리)은 작업처를 바꿀 수 없어요.")
+    if not wo.is_outsourced:
+        if not is_outsourced:
+            raise BusinessError("이미 자체 생산이에요.")
+        plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == wo.id))
+        if plan is not None and plan.status not in ("planned", "confirmed"):
+            raise BusinessError("작업계획이 이미 진행 중이에요.")
     os = mes.os_of(db, wo)
     if os is not None:
         if os.status == "done":
@@ -440,6 +447,8 @@ def _wo_check(db: Session, wo: WorkOrder, is_outsourced: bool, partner_id: int |
             raise BusinessError(f"{partner.name}은(는) 외주처로 등록되어 있지 않아요.")
         if partner.id == wo.partner_id:
             raise BusinessError("지금과 같은 외주처예요.")
+        if not proc.outsourcable:
+            raise BusinessError(f"{proc.name} 공정은 외주로 할 수 없어요.")
     elif not proc.inhouse_capable:
         raise BusinessError(f"{proc.name} 공정은 외주로만 할 수 있어요.")
     return os
@@ -453,7 +462,8 @@ def request_wo_outsource(
     partner_id: int | None,
     reason: str | None = None,
 ) -> ChangeRequest:
-    """생산관리: 외주로 나간 공정을 자체 생산으로 돌리거나 업체를 바꾼다 → 영업 승인 (12/18)."""
+    """생산관리: 외주로 나간 공정을 자체 생산으로 돌리거나 업체를 바꾸고, 자체 생산을 외주로
+    돌린다(12/23) → 영업 승인 (12/18)."""
     _wo_check(db, wo, is_outsourced, partner_id)
     if not _reason(reason):
         raise BusinessError("바꾸는 사유를 넣어 주세요.")
@@ -465,7 +475,7 @@ def request_wo_outsource(
                 "이미 승인 대기 중인 변경 요청이 있어요.",
                 "기다리거나, 요청을 철회하고 다시 요청해 주세요.",
             )
-    old = f"외주 {wo.partner.name}" if wo.partner else "외주"
+    old = (f"외주 {wo.partner.name}" if wo.partner else "외주") if wo.is_outsourced else "자체 생산"
     new = "자체 생산"
     if is_outsourced:
         partner = db.get(Partner, partner_id)
@@ -505,6 +515,11 @@ def _apply_wo_outsource(db: Session, v: dict[str, Any]) -> list[str]:
     is_out, partner_id = bool(v["is_outsourced"]), v.get("partner_id")
     os = _wo_check(db, wo, is_out, partner_id)
     out: list[str] = []
+    if is_out and not wo.is_outsourced:  # 자체 생산 → 외주: 작업계획에서 뺀다 (12/23)
+        from app.domain.production import planning
+
+        if planning.unplan_quiet(db, wo):
+            out.append("작업계획에서 뺐어요")
     if os is not None:
         sent = os.status != "draft"
         os.status = "cancelled"

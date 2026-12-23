@@ -560,6 +560,15 @@ def unplan(db: Session, wo: WorkOrder) -> None:
 unplace = unplan  # 예전 이름 (보류·취소 처리에서)
 
 
+def unplan_quiet(db: Session, wo: WorkOrder) -> bool:
+    """작성·확정 계획이 있으면 뺀다 (작업처를 외주로 바꿀 때, 12/23). 뺐으면 True."""
+    plan = _plan(db, wo)
+    if plan is None or plan.status not in ACTIVE_PLAN:
+        return False
+    unplan(db, wo)
+    return True
+
+
 def confirm(db: Session, today: date | None = None) -> tuple[int, list[str]]:
     """작성한 계획(오늘 야간·내일 주간)을 한 번에 확정한다. 계획 불가 Job은 건너뛴다.
     확정되면 현장(공정 팀장)·소부 목록에 보인다."""

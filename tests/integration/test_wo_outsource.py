@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import clock
 from app.core.errors import BusinessError
 from app.domain.mes import service as mes
 from app.domain.mes.models import OutsourceOrder
@@ -88,7 +89,33 @@ def test_blocked_after_start(db: Session) -> None:
         changes.request_wo_outsource(db, wo, is_outsourced=False, partner_id=None, reason="x")
     wo.status = "waiting"
     inhouse = next(x for x in _job.work_orders if x.process_code == "OP01")
-    with pytest.raises(BusinessError, match="외주 작업지시만"):
+    with pytest.raises(BusinessError, match="이미 자체 생산"):
+        changes.request_wo_outsource(db, inhouse, is_outsourced=False, partner_id=None, reason="x")
+    split = next(x for x in _job.work_orders if x.process_code == "OP06")
+    with pytest.raises(BusinessError, match="Split"):
         changes.request_wo_outsource(
-            db, inhouse, is_outsourced=True, partner_id=w.partner("V0005").id, reason="x"
+            db, split, is_outsourced=True, partner_id=w.partner("V0005").id, reason="x"
         )
+
+
+def test_inhouse_to_outsource(db: Session) -> None:
+    """자체 생산 → 외주 (12/23): 영업 승인 때 작업계획에서 빼고 외주 발주를 만든다."""
+    from app.domain.production.models import WorkPlan
+
+    w, job, _ = _coating_wo(db)
+    die = next(x for x in job.work_orders if x.process_code == "OP05")
+    assert not die.is_outsourced and mes.os_of(db, die) is None
+    db.add(WorkPlan(work_order_id=die.id, plan_date=clock.today(), shift="night"))
+    db.flush()
+    cr = changes.request_wo_outsource(
+        db, die, is_outsourced=True, partner_id=w.partner("V0005").id, reason="톰슨기 고장"
+    )
+    assert "자체 생산 → 외주" in cr.summary and changes.side_of(cr) == "sales"
+    msgs = changes.approve(db, cr)
+    assert die.is_outsourced and die.partner_id == w.partner("V0005").id
+    os = mes.os_of(db, die)
+    assert os is not None and os.partner_id == w.partner("V0005").id
+    assert db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == die.id)) is None
+    assert any("작업계획에서 뺐어요" in m for m in msgs) and any(os.code in m for m in msgs)
+    jr = next(r for r in job.routing if r.seq == die.routing_seq)
+    assert jr.is_outsourced and jr.partner_id == die.partner_id

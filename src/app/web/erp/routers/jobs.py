@@ -23,6 +23,7 @@ from app.domain.material import rules as mat_rules
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrderLine
 from app.domain.mes import permissions as mes_perm
+from app.domain.mes import service as mes_svc
 from app.domain.production import changes, lots, planning, rules, supplement, tooling
 from app.domain.production import permissions as perm
 from app.domain.production import service as prod
@@ -152,6 +153,7 @@ def job_detail(
             and job.status not in ("closed", "cancelled"),
             "os_pending": changes.pending_wo(db, job),
             "os_partners": _os_partners(db),
+            "is_split": mes_svc.is_split,
             # 분할 납품 (12/18)
             **_split_ctx(db, job, auth),
             **_supplement_ctx(db, job, auth),
@@ -309,7 +311,8 @@ def request_os_change(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """생산관리: 외주로 나간 공정을 자체 생산으로 돌리거나 업체를 바꾼다 → 영업 승인 (12/18)."""
+    """생산관리: 외주로 나간 공정을 자체 생산으로 돌리거나 업체를 바꾸고, 자체 생산을 외주로
+    돌린다 → 영업 승인 (12/18, 12/23). back = 외주 발주 화면에서 요청했으면 그 화면으로."""
     require_perm(auth, mes_perm.OS_EDIT)
     wo = db.get(WorkOrder, wo_id)
     if wo is None or wo.job_id != job_id:
@@ -328,7 +331,9 @@ def request_os_change(
             partner_id=partner.id if partner else None,
             reason=data.get("reason"),
         )
-    return flash_redirect(f"/production/jobs/{job_id}", "os_change_requested")
+    back = str(data.get("back") or "")
+    to = back if back.startswith("/outsource/orders/") else f"/production/jobs/{job_id}"
+    return flash_redirect(to, "os_change_requested")
 
 
 def _task(db: DB, job_id: int, task_id: int) -> PrepTask:

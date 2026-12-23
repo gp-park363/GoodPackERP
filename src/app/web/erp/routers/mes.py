@@ -26,8 +26,8 @@ from app.domain.mes import packing, rules
 from app.domain.mes import permissions as perm
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot
+from app.domain.production import changes, planning, tooling
 from app.domain.production import permissions as prod_perm
-from app.domain.production import planning, tooling
 from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, WorkOrder
 from app.web.erp.routers.masters import flash_redirect, require_perm
@@ -618,6 +618,17 @@ def os_detail(
             "can_edit": auth.can(perm.OS_EDIT),
             "can_price": auth.can(DATA_PRICE),
             "price_sources": mes.PRICE_SOURCE,
+            # 작업처 변경 (12/23): 외주처 바꾸기·자체 생산으로 → 영업 승인
+            "os_pending": changes.pending_wo(db, job).get(wo.id),
+            "os_partners": [
+                p
+                for p in db.scalars(
+                    select(Partner)
+                    .where(Partner.kind.in_(("outsource", "both")), Partner.is_active.is_(True))
+                    .order_by(Partner.name)
+                )
+                if p.id != wo.partner_id
+            ],
         },
     )
 

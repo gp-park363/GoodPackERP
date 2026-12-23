@@ -17,6 +17,23 @@
 </p>
 {% endblock %}
 {% block content %}
+{% if os_pending %}<div class="notice notice-warn">작업처 변경 영업 승인 대기: {{ os_pending.summary.split(": ", 1)[-1] }}{% if os_pending.reason %} <span class="text-sub">({{ os_pending.reason }})</span>{% endif %}</div>
+{% elif can_edit and wo.status == "waiting" and os.status not in ("done", "cancelled") %}
+<section class="card">
+  {# 작업처 변경 (12/23): 외주처 바꾸기 · 자체 생산으로 → 영업(수주 담당) 승인 뒤 반영 #}
+  <details class="inline-edit"><summary><strong>외주처 변경 · 자체 생산으로 돌리기</strong> <span class="text-sub">착수 전, 자재가 나가기 전에만</span></summary>
+    <form class="row gap-8 mt-8" method="post" action="/production/jobs/{{ job.id }}/wo/{{ wo.id }}/outsource" hx-confirm="영업(수주 담당)에 승인을 요청해요. 승인되면 이 외주 발주는 취소{{ '되고 외주처에 알려요' if os.status != 'draft' else '돼요' }}.">
+      <input type="hidden" name="back" value="/outsource/orders/{{ os.id }}">
+      <select class="input input-s" name="target" aria-label="바꿀 작업처" required>
+        {% if wo.process.inhouse_capable %}<option value="inhouse">자체 생산 (사내)</option>{% endif %}
+        {% for p in os_partners %}<option value="{{ p.code }}">외주 · {{ p.name }}</option>{% endfor %}
+      </select>
+      <input class="input input-s" name="reason" placeholder="사유 (예: 외주처 일정 지연)" required aria-label="사유">
+      <button class="btn btn-primary btn-s" type="submit">승인 요청</button>
+    </form>
+  </details>
+</section>
+{% endif %}
 <section class="card">
   <h2 class="card-title">{{ wo.process.name }}{% if wo.detail %} · {{ wo.detail.name }}{% endif %}</h2>
   <div class="stats mt-16">
