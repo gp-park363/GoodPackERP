@@ -403,3 +403,17 @@ document.addEventListener("click", (e) => {
     });
   }, true);
 })();
+
+// 포털 다크 모드 (12/23): 위 바의 달·해 버튼. 쿠키 gp-theme은 ERP와 같다.
+// html 클래스는 hx-boost 이동에도 남으므로, 화면이 바뀔 때 포털 화면인지·쿠키를 보고 다시 맞춘다 (로그인 화면은 밝게).
+function syncPortalTheme() {
+  const dark = /(?:^|;\s*)gp-theme=dark(?:;|$)/.test(document.cookie);
+  document.documentElement.classList.toggle("portal-dark", dark && !!document.querySelector(".portal-top"));
+}
+document.addEventListener("htmx:afterSettle", (e) => { if (e.detail.target === document.body) syncPortalTheme(); });
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-portal-theme]")) return;
+  const dark = !document.documentElement.classList.contains("portal-dark");
+  document.cookie = `gp-theme=${dark ? "dark" : "light"}; path=/; max-age=31536000; samesite=lax`;
+  syncPortalTheme();
+});

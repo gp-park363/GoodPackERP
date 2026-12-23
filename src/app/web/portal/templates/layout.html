@@ -1,10 +1,16 @@
 {% extends "base.html" %}
 {% set app_name = "좋은상자 협력사 포털" %}
+{% from "components/icon.html" import icon %}
 {% block body_class %}layout-portal{% endblock %}
+{# 다크 모드 (12/23): 처음 열 때는 서버가 html에 붙이고, hx-boost 이동은 app.js가 쿠키를 보고 맞춘다 #}
+{% block html_attrs %}{% if request.cookies.get("gp-theme") == "dark" %} class="portal-dark"{% endif %}{% endblock %}
 {% block body %}
+{# head가 아니라 body에 둔다: 로그인 뒤 hx-boost 이동은 head를 다시 읽지 않는다 #}
+<link rel="stylesheet" href="{{ url_for('static', path='css/portal-dark.css') }}?v={{ asset_v('css/portal-dark.css') }}">
 <header class="portal-top">
   <div class="row gap-8">
-    <img class="brand-logo" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="96" height="30">
+    <img class="brand-logo logo-light" src="{{ url_for('static', path='img/logo.png') }}" alt="(주)좋은상자" width="96" height="30">
+    <img class="brand-logo logo-dark" src="{{ url_for('static', path='img/logo-white.png') }}" alt="(주)좋은상자" width="96" height="30">
     {% if server_env == "staging" %}<span class="env-badge" role="note">테스트 서버<span class="env-badge-more"> · 실제 업무 데이터가 아니에요</span></span>{% endif %}
     {% if auth %}<nav class="portal-nav" aria-label="포털 메뉴">
       <a href="/"{% if nav == "today" %} aria-current="page"{% endif %}>오늘 할 일</a>
@@ -14,15 +20,16 @@
       {% if auth.can("portal.settlement") %}<a href="/settlements"{% if nav == "settle" %} aria-current="page"{% endif %}>정산</a>{% endif %}
     </nav>{% endif %}
   </div>
-  {% if auth %}
   <div class="row gap-8">
+    <button class="btn btn-secondary btn-s portal-theme" type="button" data-portal-theme aria-label="밝게·어둡게 보기" title="밝게·어둡게 보기">{{ icon("moon", 18, "portal-theme-moon") }}{{ icon("sun", 18, "portal-theme-sun") }}</button>
+  {% if auth %}
     {% set unread_notices = notice_count(request) %}
     <a class="btn btn-secondary btn-s" href="/notifications" data-notice-user="{{ auth.user_id }}" aria-label="알림, 안 읽음 {{ unread_notices }}건"{% if nav == "notices" %} aria-current="page"{% endif %}>알림 <span class="notice-count" data-notice-count{% if not unread_notices %} hidden{% endif %}>{{ "99+" if unread_notices > 99 else unread_notices }}</span></a>
     {% if barochannel_sso_on() %}<a class="btn btn-weak btn-s" href="/go/barochannel" target="_blank" rel="noopener" title="바로채널 열기 (새 탭)">바로채널</a>{% endif %}
     <a class="btn btn-secondary btn-s" href="/me"{% if nav == "me" %} aria-current="page"{% endif %}>내 정보</a>
     <form method="post" action="/logout"><button class="btn btn-secondary btn-s" type="submit">로그아웃</button></form>
-  </div>
   {% endif %}
+  </div>
 </header>
 {% if auth %}{% with app = "portal" %}{% include "_announce.html" %}{% endwith %}{% endif %}
 <main id="content" class="portal-content">
