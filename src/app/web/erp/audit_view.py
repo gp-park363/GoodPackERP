@@ -209,6 +209,7 @@ ACTION: dict[str, str] = {
     "receipt_close": "입고 차이 종료",
     "receipt_more": "추가 납품 요청",
     "receipt_return": "입고 반려",
+    "receipt_refuse": "입고 전량 거부",
     "reset": "기본값으로",
     "export": "엑셀 받기",
 }

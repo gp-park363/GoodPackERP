@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core import audit, clock, notify
 from app.core.errors import BusinessError
+from app.domain.costing import period
 from app.domain.material import rules
 from app.domain.material import service as mat
 from app.domain.material.models import (
@@ -194,6 +195,63 @@ def _lot_unused(db: Session, lot: StockLot, received: Decimal) -> bool:
     return not moved and not used and lot.qty == received
 
 
+def returnable(db: Session, d: Delivery) -> bool:
+    """반려할 수 있는 입고: 입고됐고 차이 처리(종료·추가 요청) 전, Lot을 쓰거나 옮기기 전."""
+    if d.status != "received" or d.diff_action not in (None, "open"):
+        return False
+    lots = list(db.scalars(select(StockLot).where(StockLot.delivery_id == d.id)))
+    received = d.received_qty or ZERO
+    return bool(lots) and all(_lot_unused(db, lot, received) for lot in lots)
+
+
+def refuse(
+    db: Session,
+    po: PurchaseOrder,
+    line: PurchaseOrderLine,
+    d: Delivery,
+    actor: mat.Actor,
+    reason: str | None,
+    *,
+    want: date | None = None,
+) -> Delivery:
+    """전량 거부 (12/23): 들어온 물건을 입고하지 않고 그대로 돌려보낸다. Lot은 생기지 않고,
+    같은 수량을 다시 요청한다 (공급사 확약 → 출하 → 입고)."""
+    if d not in line.deliveries or d.status not in ("confirmed", "shipped"):
+        raise BusinessError("입고 예정인 납품만 거부할 수 있어요.")
+    reason = (reason or "").strip() or None
+    if not reason:
+        raise BusinessError("거부 사유를 넣어 주세요.")
+    period.ensure_open(db, clock.today(), "입고 거부")
+    d.status, d.received_qty, d.received_on = "returned", ZERO, clock.today()
+    d.diff_action, d.diff_note = "returned", reason
+    new = _request(db, line, d, d.qty, want)
+    unit = line.unit_code
+    mat._history(
+        line,
+        actor,
+        "return",  # 이력 구분은 입고 반려 (요약에 전량 거부)
+        f"{d.seq}차 {d.qty:,.0f}{unit} 전량 거부 → {new.seq}차 다시 요청",
+        reason,
+    )
+    audit.record(
+        db,
+        "receipt_refuse",
+        "purchase_order",
+        po.id,
+        summary=f"{po.code} {mat.coded(line)} {d.seq}차 전량 거부: {reason}",
+    )
+    _tell_supplier(
+        db,
+        po,
+        "po.return",
+        f"입고 거부 {po.code}",
+        f"{mat.named(line)} {d.qty:,.0f}{unit} 전량 거부: {reason}. "
+        "다시 납품할 날짜를 확약해 주세요.",
+    )
+    _after(db, po, line)
+    return new
+
+
 def return_delivery(
     db: Session,
     po: PurchaseOrder,
@@ -204,8 +262,13 @@ def return_delivery(
     *,
     want: date | None = None,
 ) -> Delivery:
-    """반려: 이번 입고 전체를 거부한다. Lot을 지우고 같은 수량(일정 수량)을 다시 요청한다."""
-    _open(d)
+    """반려: 이번 입고 전체를 거부한다. Lot을 지우고 같은 수량(일정 수량)을 다시 요청한다.
+    수량 차이가 있을 때뿐 아니라, 수량대로 들어왔어도 품질 문제면 쓰기 전에 반려한다 (12/23)."""
+    if not returnable(db, d):
+        raise BusinessError(
+            "이 입고는 반려할 수 없어요.",
+            "이미 차이를 처리(종료·추가 요청)했거나, 자재를 쓰거나 옮긴 뒤예요.",
+        )
     reason = (reason or "").strip() or None
     if not reason:
         raise BusinessError("반려 사유를 넣어 주세요.")

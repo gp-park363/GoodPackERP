@@ -173,6 +173,7 @@ FLASH_MESSAGES = {
     "receipt_closed": "들어온 만큼으로 끝냈어요",
     "receipt_more": "남은 수량을 공급사에 추가 요청했어요. 확약하면 입고 예정에 보여요",
     "receipt_returned": "입고를 반려하고 같은 수량을 다시 요청했어요",
+    "receipt_refused": "전량 거부했어요. 같은 수량을 공급사에 다시 요청했어요",
     "shipped": "출하 통지를 보냈어요",
     # MES·외주 (M5)
     "result": "실적을 확정했어요",

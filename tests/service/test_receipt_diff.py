@@ -168,3 +168,65 @@ def test_portal_confirms_requested_delivery(
         assert f"/deliveries/{new.id}/ship" in c.get(f"/po/{po.id}").text
     finally:
         portal_app.dependency_overrides.pop(get_db, None)
+
+
+# ======================================== 12/23 입고 상태: 반려·전량 거부·불합격
+
+
+def test_return_after_full_receipt(client: TestClient, db: Session) -> None:  # noqa: F811
+    """수량대로 들어왔어도 품질 문제면 쓰기 전에 반려한다."""
+    po = _sent_sub_po(db)
+    ln, d = _confirmed(db, po)
+    mat.receive(db, d, D(100), None)
+    db.flush()
+    assert d.diff_action is None and ln.status == "done" and receipt_diff.returnable(db, d)
+    page = ok(client, "/purchase/subs/receiving")
+    assert "반려 사유 (필수" in page
+    r = client.post(f"/purchase/deliveries/{d.id}/diff",
+                    data={"action": "return", "reason": "인쇄 번짐"},
+                    headers={"referer": "http://testserver/purchase/subs/receiving"},
+                    follow_redirects=False)  # fmt: skip
+    assert r.status_code == 303 and "msg=receipt_returned" in r.headers["location"]
+    assert d.status == "returned" and mat.received_total(ln) == 0
+    assert ln.status == "confirmed" and po.status == "sent"
+    assert not receipt_diff.returnable(db, d)
+
+
+def test_refuse_whole_delivery(client: TestClient, db: Session) -> None:  # noqa: F811
+    """전량 거부: 입고하지 않고 돌려보냄, Lot 없이 같은 수량을 다시 요청."""
+    po = _sent_sub_po(db)
+    ln, d = _confirmed(db, po)
+    page = ok(client, "/purchase/subs/receiving")
+    assert "전량 거부" in page
+    with pytest.raises(BusinessError, match="사유"):
+        receipt_diff.refuse(db, po, ln, d, ME, " ")
+    r = client.post(f"/purchase/deliveries/{d.id}/diff",
+                    data={"action": "refuse", "reason": "젖은 채로 옴"},
+                    headers={"referer": "http://testserver/purchase/subs/receiving"},
+                    follow_redirects=False)  # fmt: skip
+    assert r.status_code == 303 and "msg=receipt_refused" in r.headers["location"]
+    db.flush()
+    assert d.status == "returned" and d.diff_note == "젖은 채로 옴"
+    assert db.scalar(select(StockLot).where(StockLot.delivery_id == d.id)) is None
+    new = next(x for x in ln.deliveries if x.request_of_id == d.id)
+    assert new.qty == d.qty and new.status == "requested"
+    assert d not in mat.expected_receipts(db) and ln.status == "confirmed"
+    assert any("전량 거부" in rp.summary for rp in ln.replies)
+    with pytest.raises(BusinessError, match="입고 예정인"):
+        receipt_diff.refuse(db, po, ln, d, ME, "또")
+
+
+def test_inspection_reject_any_item(client: TestClient, db: Session) -> None:  # noqa: F811
+    """입고 검사 불합격은 구성품만이 아니라 모든 품목 (원지·원단 포함)."""
+    po = _sent_sub_po(db)
+    _, d = _confirmed(db, po)
+    assert 'name="reject_qty"' in ok(client, "/purchase/subs/receiving")
+    lot = mat.receive(db, d, D(100), None, reject_qty=D(15), reject_reason="찢어짐")
+    assert lot.qty == 85 and d.reject_qty == 15 and d.diff_action == "open"
+
+
+def test_sheet_receiving_in_production_menu() -> None:
+    from app.web.erp.nav import NAV
+
+    group = next(g for s in NAV for g in s.groups if g.label == "생산관리")
+    assert any(i.href == "/purchase/sheets/receiving" for i in group.items)

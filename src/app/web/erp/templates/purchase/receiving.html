@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% from "purchase/_diff.html" import diff_card %}
 {% block page_status %}<span class="chip chip-grey">입고 예정 {{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">확약·출하 통지된 납품 일정이에요. 부자재·부속품은 일정 없이도 아래에서 바로 입고해요. 입고하면 자재 Lot이 생기고 (구매 구성품은 검사 불합격 수량을 빼고) Job 편성 가능일이 다시 계산돼요. 외주처 직납은 외주처가 포털에서 수령 확인해요 (전화로 받았으면 대리 입력).</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">확약·출하 통지된 납품 일정이에요. 부자재·부속품은 일정 없이도 아래에서 바로 입고해요. 입고하면 자재 Lot이 생기고 (입고 검사 불합격 수량은 빼고) Job 편성 가능일이 다시 계산돼요. 받지 않고 돌려보내면 <strong>전량 거부</strong>, 입고한 뒤 품질 문제가 보이면 쓰기 전에 최근 입고 Lot에서 <strong>반려</strong>해요 (둘 다 같은 수량을 다시 요청). 외주처 직납은 외주처가 포털에서 수령 확인해요 (전화로 받았으면 대리 입력).</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form class="row gap-8" method="get" action="{{ here }}">
@@ -42,13 +42,22 @@
             </select>
             <input class="input" type="date" name="received_on" value="{{ today }}" aria-label="입고일">
             {% if ln.item.category in sheet_cats %}<input class="input" name="maker" placeholder="제조사 (선택)" aria-label="제조사" style="width:8rem">{% endif %}
-            {% if ln.item.category in components %}
+            {# 입고 검사 불합격 (12/23: 원지·원단 등 모든 품목) #}
             <input class="input" name="reject_qty" x-model="r" placeholder="불합격" inputmode="decimal" aria-label="입고 검사 불합격 수량" style="width:6rem">
             <input class="input" name="reject_reason" placeholder="불합격 사유" aria-label="불합격 사유">
-            {% endif %}
             <button class="btn btn-primary btn-s" type="submit">입고</button>
             <span class="chip" x-show="diff !== 0" x-cloak :class="diff < 0 ? 'chip-orange' : 'chip-blue'" role="status" x-text="'발주 일정보다 ' + Math.abs(diff).toLocaleString() + (diff < 0 ? ' 적음' : ' 많음') + ' → 입고 후 차이 처리'"></span>
           </form>
+          {% if can_diff(ln) %}
+          <details class="inline-edit mt-8"><summary class="text-sub">전량 거부 (입고하지 않고 돌려보냄)</summary>
+            <form class="row gap-8 mt-8" method="post" action="/purchase/deliveries/{{ d.id }}/diff" hx-confirm="{{ ln.item.name }} {{ d.qty | int | num }}{{ ln.unit_code }}을 입고하지 않고 돌려보낼까요? 같은 수량을 공급사에 다시 요청해요.">
+              <input type="hidden" name="action" value="refuse">
+              <input class="input" name="reason" placeholder="거부 사유 (필수)" aria-label="거부 사유" required>
+              <input class="input" type="date" name="want" value="{{ ln.required_date or today }}" aria-label="다시 받을 희망일">
+              <button class="btn btn-danger btn-s" type="submit">전량 거부</button>
+            </form>
+          </details>
+          {% endif %}
         </td>{% endif %}
       </tr>
     {% endfor %}
@@ -92,8 +101,17 @@
 <section class="card">
   <h2 class="card-title">최근 입고 Lot</h2>
   <table class="table table-compact mt-16">
-    <thead><tr><th>Lot</th><th>품목</th><th class="num">수량</th><th>입고일</th><th>위치</th><th>공급사 Lot</th><th>제조사</th></tr></thead>
-    <tbody>{% for lot in lots %}<tr><td class="text-code">{{ lot.lot_no }}</td><td>{{ lot.item.code }} {{ lot.item.name }} {{ lot.size_text }}</td><td class="num">{{ lot.qty | int | num }}</td><td>{{ lot.received_on or "" }}</td><td>{{ lot.holder_partner.name ~ " 보관" if lot.holder_partner else (lot.location.label if lot.location else "") }}</td><td>{{ lot.supplier_lot or "" }}</td><td>{{ lot.maker or "" }}</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>Lot</th><th>품목</th><th class="num">수량</th><th>입고일</th><th>위치</th><th>공급사 Lot</th><th>제조사</th>{% if returnable %}<th>반려</th>{% endif %}</tr></thead>
+    <tbody>{% for lot in lots %}<tr><td class="text-code">{{ lot.lot_no }}</td><td>{{ lot.item.code }} {{ lot.item.name }} {{ lot.size_text }}</td><td class="num">{{ lot.qty | int | num }}</td><td>{{ lot.received_on or "" }}</td><td>{{ lot.holder_partner.name ~ " 보관" if lot.holder_partner else (lot.location.label if lot.location else "") }}</td><td>{{ lot.supplier_lot or "" }}</td><td>{{ lot.maker or "" }}</td>
+      {% if returnable %}<td>{% if lot.id in returnable %}{% set d, ln = returnable[lot.id] %}
+        <details class="inline-edit"><summary class="text-sub">반려</summary>
+          <form class="row gap-8 mt-8" method="post" action="/purchase/deliveries/{{ d.id }}/diff" hx-confirm="{{ lot.lot_no }} {{ lot.qty | int | num }}{{ ln.unit_code }} 입고를 반려할까요? Lot을 지우고 {{ d.qty | int | num }}{{ ln.unit_code }}을 공급사에 다시 요청해요.">
+            <input type="hidden" name="action" value="return">
+            <input class="input" name="reason" placeholder="반려 사유 (필수, 예: 품질 불량)" aria-label="반려 사유" required>
+            <input class="input" type="date" name="want" value="{{ ln.required_date or today }}" aria-label="다시 받을 희망일">
+            <button class="btn btn-danger btn-s" type="submit">반려</button>
+          </form>
+        </details>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody>
   </table>
 </section>
 {% endif %}

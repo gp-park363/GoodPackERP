@@ -754,6 +754,16 @@ def receiving(
             else [],
             "can_diff": lambda ln: can_diff_line(auth, ln),
             "diff_text": receipt_diff.diff_text,
+            # 입고 뒤 반려 (12/23): 최근 입고 Lot 중 쓰기 전인 것
+            "returnable": {
+                lot.id: (d, ln)
+                for lot in mat.recent_lots(db)
+                if lot.delivery_id
+                and (d := db.get(Delivery, lot.delivery_id)) is not None
+                and (ln := db.get(PurchaseOrderLine, d.line_id)) is not None
+                and can_diff_line(auth, ln)
+                and receipt_diff.returnable(db, d)
+            },
         },
     )
 
@@ -766,7 +776,9 @@ def receipt_diff_action(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """입고 수량 차이 처리 (12/22): action = close(종료) / more(추가 요청) / return(반려)."""
+    """입고 수량 차이 처리 (12/22): action = close(종료) / more(추가 요청) / return(반려).
+    refuse(전량 거부, 12/23) = 입고 예정 납품을 받지 않고 돌려보냄. return은 수량대로 들어온
+    입고도 쓰기 전이면 반려한다 (품질)."""
     d = db.get(Delivery, delivery_id)
     line = db.get(PurchaseOrderLine, d.line_id) if d else None
     if d is None or line is None:
@@ -789,6 +801,9 @@ def receipt_diff_action(
         case "return":
             receipt_diff.return_delivery(db, po, line, d, actor, data.get("reason"), want=want)
             msg = "receipt_returned"
+        case "refuse":  # 전량 거부: 입고하지 않고 돌려보냄 (12/23)
+            receipt_diff.refuse(db, po, line, d, actor, data.get("reason"), want=want)
+            msg = "receipt_refused"
         case _:
             raise BusinessError("처리 방법을 골라 주세요.")
     ref = request.headers.get("referer") or ""

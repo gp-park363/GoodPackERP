@@ -217,6 +217,12 @@ NAV: tuple[NavSection, ...] = (
                     # 생산 확정 수동 실행 (12/18): 생산리더 (영업 조회 없이)
                     NavItem("생산 확정", "/sales/release", perm="sales.order.release"),
                     NavItem("외주 발주", "/outsource/orders", perm="outsource.view"),
+                    # 원지·원단 입고는 생산관리 일 (12/23): 자재구매와 같은 화면
+                    NavItem(
+                        "원지·원단 입고",
+                        "/purchase/sheets/receiving",
+                        perm=("purchase.view", SHEET),
+                    ),
                     # 파렛트 (12/23): 포장 사용은 실적에서, 입고·출고·조정은 여기서
                     NavItem(
                         "파렛트 재고",
