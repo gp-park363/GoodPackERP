@@ -1,0 +1,36 @@
+{# 생산 진행 패널의 공정 표 (12/23): 공정 순서대로 상태·계획·실적·비고. 비고 저장하면 이 부분만 다시 그린다 #}
+{% from "production/_progress_band.html" import pband %}
+<section class="card" id="pp-steps">
+  <h2 class="card-title">공정 <span class="chip chip-grey">{{ row.doing_count[0] }}/{{ row.doing_count[1] }} 완료</span></h2>
+  {{ pband(row, state_label, compact=true) }}
+  <div class="pg-scroll mt-16"><table class="table pp-steps">
+    <thead><tr><th>공정</th><th>상태</th><th class="num">실적 / 계획</th><th>비고</th></tr></thead>
+    <tbody>
+    {% for s in row.steps %}{% for ln in s.lines %}
+      {% set w = ln.wo %}
+      <tr class="pg-step is-{{ ln.state }}">
+        <td><b>{{ s.name }}</b>{% if ln.piece %} <span class="text-sub">{{ ln.piece.item.name }}</span>{% endif %}
+          <br><span class="text-code text-sub">{{ w.code }}</span>
+          <br><span class="text-sub">{% if w.is_outsourced %}외주 {{ w.partner.name if w.partner else "" }}{% if ln.os %} · <span class="text-code">{{ ln.os.code }}</span>{% endif %}{% else %}사내{% endif %}</span></td>
+        <td><span class="chip {{ state_chip[ln.state] }}">{{ state_label[ln.state] }}</span>
+          {% if ln.text %}<br><span class="{{ 'text-danger' if ln.state == 'blocked' else 'text-sub' }}">{{ ln.text }}</span>{% endif %}
+          {% if ln.plan and ln.state != "done" %}<br><span class="text-sub">계획 {{ ln.plan.plan_date.strftime("%m/%d") }} {{ rules.SHIFT[ln.plan.shift] }}{% if ln.plan.equipment %} · {{ ln.plan.equipment.label }}{% endif %}</span>{% endif %}
+          {% if w.done_at %}<br><span class="text-sub">완료 {{ w.done_at | dt }}</span>{% endif %}</td>
+        <td class="num nowrap">{{ (ln.good or 0) | int | num }} / {{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
+        <td class="pp-note-cell">
+          {% if ln.item_note %}<p class="text-sub" title="품목 공정 비고 (기준정보 › 품목 라우팅)">품목: {{ ln.item_note }}</p>{% endif %}
+          {% if can_note %}
+          <form class="pp-note-form phone-view" hx-post="/production/progress/{{ job.id }}/wo/{{ w.id }}/note" hx-target="#pp-steps" hx-swap="outerHTML">
+            <input class="input" name="note" value="{{ w.note or '' }}" maxlength="{{ note_max }}" placeholder="작업 비고" aria-label="{{ s.name }} 작업 비고">
+            <button class="btn btn-secondary btn-sm" type="submit">저장</button>
+          </form>
+          {% elif w.note %}<p>{{ w.note }}</p>
+          {% elif not ln.item_note %}<span class="text-sub">—</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}{% endfor %}
+    </tbody>
+  </table></div>
+  {% if not row.steps %}<div class="empty-state"><p class="empty-title">작업지시가 아직 없어요</p><p class="text-sub">분할 납품 확인 대기면 생산관리가 확인한 뒤 생겨요.</p></div>{% endif %}
+  <p class="text-sub mt-8">품목 비고는 품목 라우팅(기준정보)에서, 작업 비고는 여기서 고쳐요. 작업 비고는 실적 입력·작업지시 화면에도 보여요.</p>
+</section>

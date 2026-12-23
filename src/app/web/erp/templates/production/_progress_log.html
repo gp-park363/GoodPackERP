@@ -1,0 +1,35 @@
+{# 생산 진행 패널의 Job 기록 (12/23): Job에 남기고 고른 곳에 알린다 #}
+<section class="card" id="pp-log">
+  <h2 class="card-title">Job 기록 <span class="chip chip-grey">{{ logs | length }}</span></h2>
+  <form class="form mt-8 on-phone" hx-post="/production/progress/{{ job.id }}/log" hx-target="#pp-log" hx-swap="outerHTML">
+    <textarea class="input" name="content" rows="2" placeholder="예: 코팅 외주처 입고가 하루 늦어짐" aria-label="기록 내용"></textarea>
+    <div class="row gap-8 mt-8 wrap" style="align-items:center">
+      <select class="input" name="to" aria-label="알릴 곳" style="min-width:0;max-width:220px">
+        <option value="">알리지 않음</option>
+        <optgroup label="부서">
+          {% for k, d in depts.items() %}<option value="dept:{{ k }}">{{ d.label }}</option>{% endfor %}
+        </optgroup>
+        <optgroup label="사람">
+          {% for u in users %}<option value="user:{{ u.id }}">{{ u.name }}</option>{% endfor %}
+        </optgroup>
+      </select>
+      <button class="btn btn-primary" type="submit">남기기</button>
+    </div>
+  </form>
+  {% if logs %}
+  <ul class="pg-logs mt-16">
+  {% for lg in logs %}
+    <li class="pg-log is-{{ lg.kind }}">
+      <div class="pg-log-head">
+        <span class="nowrap">{{ lg.created_at | dt }}</span>
+        <b>{{ lg.author.name if lg.author else "시스템" }}</b>
+        {% if lg.kind == "status" %}<span class="chip chip-grey">상태</span>{% endif %}
+      </div>
+      <div class="pg-log-body">{{ lg.content }}</div>
+    </li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">아직 기록이 없어요</p></div>
+  {% endif %}
+</section>

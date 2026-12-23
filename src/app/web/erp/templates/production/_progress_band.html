@@ -1,0 +1,20 @@
+{# 생산 진행 띠 (12/23): 그 Job의 공정을 라우팅 순서대로. 칸 이름 = 공정 (Job마다 공정이 달라 머리줄 대신 칸 아래에).
+   칸 모양 = 아직 / 착수 대기(테두리) / 작업 중 / 완료 / 막힘 #}
+{% macro pband(row, state_label, compact=false) %}
+<ol class="pg-band pp-band{{ ' is-compact' if compact }}" aria-label="공정 진행">
+{% for s in row.steps %}
+  <li class="pg-cell is-{{ s.state }}"
+      title="{{ s.name }}{{ ' (외주)' if s.outsourced }} · {{ state_label[s.state] }}{{ ' · ' ~ s.text if s.text }}{% for n in s.notes %}&#10;비고: {{ n }}{% endfor %}">
+    <span class="pg-dot" aria-hidden="true">{{ "✓" if s.state == "done" else ("!" if s.state == "blocked" else "") }}</span>
+    <span class="pp-name">{{ s.name }}{% if s.outsourced %}<small class="pp-os">외주</small>{% endif %}{% if s.notes %}<small class="pp-has-note" aria-label="비고 있음">✎</small>{% endif %}</span>
+    {% if not compact and s.text and s.state != "done" %}<span class="pg-text">{{ s.text }}</span>{% endif %}
+    <span class="sr-only">{{ state_label[s.state] }}</span>
+  </li>
+{% endfor %}
+</ol>
+{% endmacro %}
+
+{# 납기 칸: 06/30 + D-n #}
+{% macro due(row) -%}
+{% if row.job.due_date %}{{ row.job.due_date.strftime("%m/%d") }}{% set d = row.d_day %}<br><span class="{{ 'text-danger' if d < 0 or row.late else ('text-warn' if d <= 3 else 'text-sub') }}">{{ "D-" ~ d if d > 0 else ("D-day" if d == 0 else "D+" ~ (-d)) }}</span>{% else %}<span class="text-sub">—</span>{% endif %}
+{%- endmacro %}

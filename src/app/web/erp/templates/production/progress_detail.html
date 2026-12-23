@@ -1,0 +1,39 @@
+{% extends "layout.html" %}
+{% from "production/_progress_band.html" import pband %}
+{% block page_status %}<span class="chip chip-grey">{{ rules.JOB_STATUS[job.status] }}</span>{% if row.done %} <span class="chip chip-green">공정 완료</span>{% elif row.blocked %} <span class="chip chip-red">막힘</span>{% elif row.late %} <span class="chip chip-orange">지연</span>{% endif %}{% endblock %}
+{% block page_meta %}
+<span>{{ job.order.customer.name }}</span>
+<span>수주 {{ job.order.code }}</span>
+{% if job.due_date %}<span>납기 {{ job.due_date }}{% if not row.done %} ({{ "D-" ~ row.d_day if row.d_day > 0 else ("D-day" if row.d_day == 0 else "D+" ~ (-row.d_day)) }}){% endif %}</span>{% endif %}
+{% if job.expected_done %}<span>예상 완료 {{ job.expected_done }}</span>{% endif %}
+{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">Job</h2>
+  {% if job.status == "hold" %}<p class="text-danger">보류: {{ job.hold_reason or "사유 없음" }}</p>{% endif %}
+  <dl class="pp-facts">
+    <div><dt>판 구성</dt><dd class="text-code">{{ job.layout.code }}</dd></div>
+    <div><dt>시트 규격</dt><dd>{{ job.layout.sizes_text }}</dd></div>
+    <div><dt>투입 시트</dt><dd>{{ job.input_sheets | num }}매 <span class="text-sub">(여분 {{ job.spare_sheets }})</span></dd></div>
+    <div><dt>판 수</dt><dd>{{ job.plates }}판</dd></div>
+  </dl>
+  <p class="row gap-8 wrap mt-8">
+    <a class="btn btn-secondary btn-sm" href="/production/jobs/{{ job.id }}" data-ui-panel>Job 화면</a>
+    <a class="btn btn-secondary btn-sm" href="/production/jobs/{{ job.id }}/print" target="_blank" hx-boost="false">작업지시서</a>
+    <a class="btn btn-secondary btn-sm" href="/progress?panel=/progress/order-{{ job.order_id }}">전사 진행 현황</a>
+  </p>
+</section>
+{% include "production/_progress_steps.html" %}
+<section class="card">
+  <h2 class="card-title">제품 사양 <span class="chip chip-grey">{{ briefs | length }}</span></h2>
+  {% for s, brief in briefs %}
+  <div class="pp-brief{{ ' mt-16' if not loop.first }}">
+    <p><b>{{ s.item.name }}</b><br><span class="text-code text-sub">({{ s.item.code }})</span> <span class="pg-qty">{{ s.qty | num }}{{ s.item.base_unit }}</span></p>
+    <dl class="pp-facts">
+      {% for b in brief %}<div><dt>{{ b.label }}</dt><dd>{{ b.value }}{% if b.code %} <span class="text-code text-sub">({{ b.code }})</span>{% endif %}</dd></div>{% endfor %}
+    </dl>
+  </div>
+  {% endfor %}
+</section>
+{% include "production/_progress_log.html" %}
+{% endblock %}

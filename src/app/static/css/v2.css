@@ -325,6 +325,29 @@ body.v2-locked { overflow: hidden; }
 .theme-v2 .pg-prod > * { flex: none; }
 .theme-v2 .pg-prod > .pg-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .theme-v2 .pg-prod > .pg-qty, .theme-v2 .pg-prod > .pg-more { margin-left: 4px; }
+/* 생산관리 › 진행 현황 (12/23): 칸 = 그 Job의 공정 (이름을 칸 아래에), 착수 대기는 파란 테두리 */
+.theme-v2 .pg-cell.is-ready .pg-dot { border-color: var(--blue-600); background: var(--info-bg); }
+.theme-v2 .pp-name { display: block; margin-top: 4px; font-size: 12px; line-height: 1.3; color: var(--text-primary); overflow-wrap: anywhere; }
+.theme-v2 .pg-cell.is-done .pp-name, .theme-v2 .pg-cell.is-todo .pp-name { color: var(--text-secondary); font-weight: normal; }
+.theme-v2 .pg-cell:is(.is-doing, .is-ready, .is-blocked) .pp-name { font-weight: var(--fw-semibold); }
+.theme-v2 .pp-os { display: block; font-size: 11px; color: var(--text-muted); }
+.theme-v2 .pp-has-note { margin-left: 2px; color: var(--warn-fg); }
+.theme-v2 .pp-spec-row + .pp-spec-row { margin-top: 6px; }
+.theme-v2 .pp-spec-line { font-size: 12px; white-space: nowrap; }
+.theme-v2 .pp-notes { list-style: none; margin: 6px 0 0; padding: 6px 8px; display: grid; gap: 2px; font-size: 12px; background: var(--bg-sub); border-radius: 6px; max-width: 640px; }
+.theme-v2 .pp-notes b { font-weight: var(--fw-semibold); margin-right: 4px; }
+.theme-v2 .pp-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 8px 0 0; }
+.theme-v2 .pp-facts dt { font-size: 12px; color: var(--text-secondary); }
+.theme-v2 .pp-facts dd { margin: 2px 0 0; }
+.theme-v2 .pp-steps td { vertical-align: top; }
+.theme-v2 .pp-note-cell { min-width: 220px; }
+.theme-v2 .pp-note-cell p { margin: 0 0 4px; white-space: pre-wrap; }
+.theme-v2 .pp-note-form { display: flex; gap: 6px; }
+.theme-v2 .pp-note-form .input { flex: 1; min-width: 0; }
+@media (max-width: 960px) {
+  .theme-v2 .pp-band .pp-name { font-size: 10px; }
+  .theme-v2 .pp-os, .theme-v2 .pp-spec-line { white-space: normal; }
+}
 /* 엑셀 일괄 등록 (12/22): 왼쪽 항목 고르기 · 오른쪽 진행 칸 */
 .theme-v2 .import-split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--sp-16); align-items: start; }
 .theme-v2 .import-picker { position: sticky; top: var(--sp-16); max-height: calc(100vh - 200px); overflow-y: auto; padding: var(--sp-12); }

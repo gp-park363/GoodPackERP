@@ -117,6 +117,7 @@ PHONE_PAGES = (
     "/sales/orders",
     "/sales/changes",
     "/production/jobs",
+    "/production/progress",
     "/production/work-orders",
     "/production/changes",
     "/production/plates",

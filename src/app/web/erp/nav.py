@@ -210,8 +210,10 @@ NAV: tuple[NavSection, ...] = (
                 "생산관리",
                 "calendar",
                 items=(
-                    # 12/23 순서: Job · 작업(계획·지시) · 현황(현황판·목록) · 외주 발주 · 원지·원단
-                    # · 변경 승인 · 생산 확정. 사내 공정 단가는 기준정보에서
+                    # 12/23 순서: 진행 현황 · Job · 작업(계획·지시) · 현황(현황판·목록) · 외주 발주
+                    # · 원지·원단 · 변경 승인 · 생산 확정. 사내 공정 단가는 기준정보에서
+                    # 진행 현황 (12/23): Job을 공정 순서대로 + 박스 규격·인쇄·공정 비고
+                    NavItem("진행 현황", "/production/progress", perm="production.job.view"),
                     NavItem("Job", "/production/jobs", perm="production.job.view"),
                     NavItem("계획", "/production/plan", perm="production.job.view", part="작업"),
                     NavItem(
