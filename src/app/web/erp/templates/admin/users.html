@@ -26,14 +26,15 @@
   <div id="results">
   {% block results %}
     {% if users %}
-    <table class="table">
-      <thead><tr><th>이름</th><th>아이디</th><th>이메일</th><th>구분</th><th>부서</th><th style="width:360px">역할</th><th>마지막 로그인</th><th>상태</th></tr></thead>
+    {# 역할·상태만 너비를 정하고 나머지 열은 남는 너비를 똑같이 나눈다 (12/23) #}
+    <table class="table" style="table-layout:fixed">
+      <thead><tr><th>이름</th><th>아이디</th><th>이메일</th><th>구분</th><th>부서</th><th style="width:360px">역할</th><th>마지막 로그인</th><th style="width:110px">상태</th></tr></thead>
       <tbody>
       {% for u in users %}
         <tr{% if not u.is_active %} class="is-off"{% endif %}>
           <td><a href="/admin/users/{{ u.id }}">{{ u.name }}</a></td>
           <td class="text-code">{{ u.login }}</td>
-          <td>{{ u.email or "" }}</td>
+          <td style="overflow-wrap:anywhere">{{ u.email or "" }}</td>
           <td>{{ kinds[u.kind] }}</td>
           <td>{{ u.department or "" }}</td>
           {# 리더 역할은 파란 칩으로 앞에 (12/23) #}
