@@ -25,7 +25,7 @@ from app.domain.sales.demo import seed_sales_demo
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
 BOX, INSERT = "F001050002300", "I001050005100"
-AFTER_SPLIT = {"OP07", "OP08", "OP10"}
+AFTER_SPLIT = {"OP07", "OP10"}
 
 
 # ================================================================ 순수 계산
@@ -52,15 +52,16 @@ PRE = ("OP00", "OP01")  # 세부 공정 기본값이 있는 공정 (판 종류, 
 
 
 def test_suggest_routing_options() -> None:
-    assert _suggest(PAPER) == ["OP00", "OP01·OFFSET", "OP05", "OP06", "OP07", "OP08"]
+    assert _suggest(PAPER) == ["OP00", "OP01·OFFSET", "OP05", "OP06", "OP07"]
     assert _suggest(PAPER, coatings=["MATTE"], finishes=["SILK", "GOLD"]) == [
         "OP00", "OP01·OFFSET", "OP02·MATTE", "OP03·SILK", "OP03·GOLD",
-        "OP05", "OP06", "OP07", "OP08",
+        "OP05", "OP06", "OP07",
     ]  # fmt: skip
-    assert _suggest(PAPER, print_method="none") == ["OP05", "OP06", "OP07", "OP08"]
+    assert _suggest(PAPER, print_method="none") == ["OP05", "OP06", "OP07"]
     # 무지만 소부·인쇄를 뺀다 (12/15): 플렉소도 기본은 소부 포함, 필요 없으면 라우팅에서 지운다
     assert _suggest(PAPER, print_method="flexo")[:2] == ["OP00", "OP01·FLEXO"]
-    assert _suggest(PAPER, assembly=True)[-2:] == ["OP10", "OP08"]  # 조립은 포장 앞
+    # 조립은 끝에, 포장은 공정이 아니다 (12/23: 예전 표준 순서에 남은 포장도 뺀다)
+    assert _suggest(PAPER, assembly=True)[-2:] == ["OP07", "OP10"]
     # Split 뒤 제외
     assert _suggest(PAPER, component=True) == ["OP00", "OP01·OFFSET", "OP05", "OP06"]
 
@@ -68,7 +69,7 @@ def test_suggest_routing_options() -> None:
 def test_suggest_routing_outsourced_print() -> None:
     """원단 타입: 인쇄 외주. 기본 라우팅은 소부부터 (12/15), 외주 표시는 인쇄에."""
     board = _suggest("OP00>OP01>OP05>OP06>OP07>OP08", "OP01")
-    assert board == ["OP00", "OP01·OFFSET!", "OP05", "OP06", "OP07", "OP08"]
+    assert board == ["OP00", "OP01·OFFSET!", "OP05", "OP06", "OP07"]
     assert routing_calc.parse_outsourced("OP01, op09:V0004") == {"OP01": None, "OP09": "V0004"}
 
 
@@ -166,7 +167,7 @@ def test_generate_routing_from_spec(demo: Session) -> None:
     # 원지+원단 템플릿 + 무광 코팅 + 실크·은박 + 구성품 조립(OP10)
     assert codes == [
         "OP00·CTP", "OP01·OFFSET", "OP02·MATTE", "OP03·SILK", "OP03·SILVER",
-        "OP04", "OP05", "OP06", "OP07·M1", "OP10", "OP08",  # 접착 = 기본 단면 (12/18)
+        "OP04", "OP05", "OP06", "OP07·M1", "OP10",  # 접착 = 기본 단면 (12/18)
     ]  # fmt: skip
     ins = md.generate_routing(demo, insert, replace=True)
     # 박스와 같은 판: 탈지까지 같은 공정 (코팅·후가공·합지)
@@ -324,20 +325,20 @@ def test_default_routing_on_save(demo: Session) -> None:
         ]
 
     printed = {"print_method": "offset", "front_colors": 4}
-    # 원지만: 소부·인쇄·톰슨·탈지·접착, 원단만은 인쇄부터 (포장은 끝)
+    # 원지만: 소부·인쇄·톰슨·탈지·접착, 원단만은 인쇄부터 (포장은 공정이 아니다, 12/23)
     # 소부 기본 CTP (12/16), 접착 기본 단면 M1 (12/18)
-    base = ["OP00·CTP", "OP01·OFFSET", "OP05", "OP06", "OP07·M1", "OP08"]
+    base = ["OP00·CTP", "OP01·OFFSET", "OP05", "OP06", "OP07·M1"]
     assert make("원지만", paper_item_id=paper, **printed) == base
     assert make("원단만", board_item_id=board, **printed) == base[1:]  # 원단은 인쇄부터
     # 원지+원단: 합지 포함
     assert make("합지", paper_item_id=paper, board_item_id=board, **printed) == [
-        "OP00·CTP", "OP01·OFFSET", "OP04", "OP05", "OP06", "OP07·M1", "OP08",
+        "OP00·CTP", "OP01·OFFSET", "OP04", "OP05", "OP06", "OP07·M1",
     ]  # fmt: skip
     # 무지: 소부·인쇄 빼기
     assert make("무지", paper_item_id=paper, print_method="none") == base[2:]
     # 싸바리: 접착 대신 싸바리
     assert make("싸바리", paper_item_id=paper, sabari=True, **printed) == [
-        "OP00·CTP", "OP01·OFFSET", "OP05", "OP06", "OP09", "OP08",
+        "OP00·CTP", "OP01·OFFSET", "OP05", "OP06", "OP09",
     ]  # fmt: skip
     # 가공 정보는 고른 순서대로 코팅 → 후가공
     got = make(

@@ -20,8 +20,7 @@ from tests.integration import builder as b
 pytestmark = pytest.mark.db
 
 TWO_FOILS: list[b.Step] = [("OP01", None, None), ("OP03", "GOLD", None), ("OP03", "PRESS", None),
-                           ("OP05", None, None), ("OP06", None, None),
-                           ("OP08", None, None)]  # fmt: skip
+                           ("OP05", None, None), ("OP06", None, None)]  # fmt: skip
 
 
 def _asset(w: b.World, kind: str, *, customer_id: int | None = None) -> Asset:

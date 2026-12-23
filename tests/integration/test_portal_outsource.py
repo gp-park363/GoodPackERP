@@ -30,7 +30,7 @@ from app.domain.shipping.models import Shipment
 from app.web.erp.main import app as erp_app
 from app.web.portal.main import app as portal_app
 from tests.integration import builder as b
-from tests.integration.test_scenarios import SABARI_DIRECT, _sabari
+from tests.integration.test_scenarios import SABARI, _sabari
 from tests.service.test_auth import csrf_of, login
 
 pytestmark = pytest.mark.db
@@ -66,10 +66,10 @@ def test_portal_sabari_split_and_direct_delivery(
     erp = TestClient(erp_app)
     login(erp, make_user(roles=("sysadmin",)))
     w = b.world(db)
-    box, lay = _sabari(w, "15-싸바리박스 (포털)", SABARI_DIRECT)
+    box, lay = _sabari(w, "15-싸바리박스 (포털)", SABARI)
     for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == box.id)):
-        if ln.process_code in ("OP09", "OP08"):
-            ln.partner_id = user.partner_id  # 로그인한 외주사가 싸바리·포장 외주처
+        if ln.process_code == "OP09":
+            ln.partner_id = user.partner_id  # 로그인한 외주사가 싸바리 외주처
     o = b.order(w, [(box, 1000, 2500)], layout_of={box.id: lay})
     (job,) = b.jobs_of(w, o)
     swo = mes.split_wo(job)
@@ -178,19 +178,8 @@ def _portal_flow(
     assert r.status_code == 303
     piece = db.scalar(select(PieceLot).where(PieceLot.job_id == job.id))
     assert piece is not None and piece.holder_partner_id == user.partner_id
-    # 마지막 공정은 항상 포장 (12/23): 같은 외주처가 포장 실적까지 넣어야 완제품 재고
-    assert not db.scalar(select(StockLot).where(StockLot.lot_no == piece.code))
-    pack = next(w for w in job.work_orders if w.piece_lot_id == piece.id)
-    pack_os = mes.os_of(db, pack)
-    assert pack.process_code == "OP08" and pack_os is not None
-    if pack_os.status == "draft":  # 단가가 없으면 사내가 확인하고 보낸다
-        mes.send_os(db, pack_os)
-    qty = str(int(piece.qty))
-    r = c.post(f"/os/{pack_os.id}/result", data={"input_qty": qty, "good_qty": qty},
-               follow_redirects=False)  # fmt: skip
-    assert r.status_code == 303 and pack.status == "done"
     lot = db.scalar(select(StockLot).where(StockLot.lot_no == piece.code))
-    assert lot is not None and lot.holder_partner_id == user.partner_id
+    assert lot is not None
 
     page = c.get(f"/os/{os.id}").text
     assert "고객 직납" in page and "직납 출고" in page

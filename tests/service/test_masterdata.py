@@ -144,7 +144,7 @@ def test_revision_copies_components_and_routing(demo: Session) -> None:
     assert rev.code == "F001050002301" and rev.status == "draft"
     count = lambda model, col, id_: len(demo.scalars(select(model).where(col == id_)).all())  # noqa: E731
     assert count(ProductComponent, ProductComponent.parent_item_id, rev.id) == 2
-    assert count(RoutingLine, RoutingLine.item_id, rev.id) == 11
+    assert count(RoutingLine, RoutingLine.item_id, rev.id) == 10  # 포장은 공정이 아니다 (12/23)
 
 
 def _link(db: Session, parent: Item, child: Item, **extra: object) -> ProductComponent:
@@ -199,9 +199,9 @@ def test_routing_rules(demo: Session, values: dict, message: str) -> None:
         svc.add_routing_line(demo, item(demo, "I001050005100"), {"seq": 500, **values})
 
 
-@pytest.mark.parametrize("code", ["OP06", "OP08"])
+@pytest.mark.parametrize("code", ["OP06", "OP07"])
 def test_split_and_pack_can_be_outsourced(demo: Session, code: str) -> None:
-    """탈지·포장도 외주 가능 (12/15)."""
+    """탈지·접착도 외주 가능 (12/15). 포장은 공정이 아니다 (12/23)."""
     partner = demo.scalar(select(Partner).where(Partner.kind.in_(("outsource", "both"))))
     assert partner is not None
     ln = svc.add_routing_line(
@@ -210,6 +210,14 @@ def test_split_and_pack_can_be_outsourced(demo: Session, code: str) -> None:
         {"seq": 500, "process_code": code, "is_outsourced": True, "partner_id": partner.id},
     )
     assert ln.is_outsourced and ln.partner_id == partner.id
+
+
+def test_pack_is_not_a_process(demo: Session) -> None:
+    """포장은 공정으로 넣지 않는다 (12/23): 마지막 공정 실적에서 포장 정보를 넣는다."""
+    with pytest.raises(BusinessError, match="포장은 공정으로"):
+        svc.add_routing_line(
+            demo, item(demo, "I001050005100"), {"seq": 500, "process_code": "OP08"}
+        )
 
 
 def test_missing_detail_makes_item_incomplete(demo: Session) -> None:

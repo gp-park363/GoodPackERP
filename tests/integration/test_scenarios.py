@@ -20,11 +20,20 @@ from app.domain.costing import service as costing
 from app.domain.costing.demo import _receive_materials, finish_job
 from app.domain.masterdata import service as md
 from app.domain.masterdata import tools
-from app.domain.masterdata.models import Asset, Equipment, Item, Layout, MaterialPrice, ProcessRate
+from app.domain.masterdata.models import (
+    Asset,
+    Equipment,
+    Item,
+    Layout,
+    MaterialPrice,
+    PalletType,
+    ProcessRate,
+)
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
+from app.domain.mes import packing
 from app.domain.mes import service as mes
-from app.domain.mes.models import LotMove, LotUsage, PieceLot
+from app.domain.mes.models import LotUsage, PieceLot
 from app.domain.production import planning
 from app.domain.production import service as prod
 from app.domain.production.models import WorkOrder, WorkPlan
@@ -38,8 +47,9 @@ pytestmark = pytest.mark.db
 
 D = Decimal
 ME = mes.Actor(user_id=None)
-CORR_PLAIN: list[b.Step] = [("OP05", None, None), ("OP06", None, None), ("OP07", None, None),
-                            ("OP08", None, None)]  # fmt: skip
+CORR_PLAIN: list[b.Step] = [
+    ("OP05", None, None), ("OP06", None, None), ("OP07", None, None),
+]  # fmt: skip
 
 
 def _codes(job) -> list[str]:
@@ -262,7 +272,7 @@ def test_s13_line_cancel_of_mixed_job_keeps_job(db: Session) -> None:
 
 
 FLEXO: list[b.Step] = [("OP01", None, None), ("OP05", None, None), ("OP06", None, None),
-                       ("OP07", None, None), ("OP08", None, None)]  # fmt: skip
+                       ("OP07", None, None)]  # fmt: skip
 
 
 def _asset(w: b.World, code: str, kind: str, lay, detail: str | None = None) -> Asset:
@@ -413,7 +423,7 @@ def test_s07_bought_insert_assembly(db: Session) -> None:
     )  # fmt: skip
     db.add(MaterialPrice(item_id=insert.id, partner_id=w.partner("V0004").id, price_unit="EA",
                          unit_price=D(35)))  # fmt: skip
-    steps = [*b.OFFSET_STEPS[:-1], ("OP10", None, None), ("OP08", None, None)]
+    steps = [*b.OFFSET_STEPS, ("OP10", None, None)]
     box = b.product(w, "7-박스 (구매 속지 조립)", steps=steps, sheet_item=w.paper)
     b.component(w, box, insert, "2", "OP10")
     b.confirm(w, insert, box)
@@ -472,7 +482,7 @@ def test_s08_separately_made_insert(db: Session) -> None:
     w = b.world(db)
     insert = b.product(w, "8-별도 속지", category="I", steps=b.OFFSET_STEPS[:4],
                        sheet_item=w.paper, blank=(200, 250))  # fmt: skip
-    steps = [*b.OFFSET_STEPS[:-1], ("OP10", None, None), ("OP08", None, None)]
+    steps = [*b.OFFSET_STEPS, ("OP10", None, None)]
     box = b.product(w, "8-박스 (별도 속지 조립)", steps=steps, sheet_item=w.paper)
     md.add_component(db, box, {"child_item_id": insert.id, "qty": D(2),
                                "input_process_code": "OP10", "supply": "make"})  # fmt: skip
@@ -688,8 +698,6 @@ def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
 # ---- 15. 싸바리 외주 직납 (외주사 포털 Split, 직납 인수 증빙)
 
 SABARI: list[b.Step] = [("OP00", None, None), ("OP01", None, None), ("OP09", None, "V0005")]
-# 마지막 공정은 항상 포장 (12/23): 고객 직납이면 싸바리 외주처가 포장까지 한다
-SABARI_DIRECT: list[b.Step] = [*SABARI, ("OP08", None, "V0005")]
 
 
 def _sabari(w: b.World, name: str, steps: list[b.Step]) -> tuple[Item, Layout]:
@@ -706,7 +714,7 @@ def test_s15_sabari_direct_delivery(db: Session) -> None:
     sab = w.partner("V0005")
     db.add(ProcessRate(process_code="OP09", partner_id=sab.id, unit_code="SHT", base_fee=D(0),
                        unit_price=D(300), min_charge=D(0)))  # fmt: skip
-    box, lay = _sabari(w, "15-싸바리박스 (직납)", SABARI_DIRECT)
+    box, lay = _sabari(w, "15-싸바리박스 (직납)", SABARI)
     o = b.order(w, [(box, 1000, 2500)], layout_of={box.id: lay})
     (job,) = b.jobs_of(w, o)
     swo = mes.split_wo(job)
@@ -723,7 +731,7 @@ def test_s15_sabari_direct_delivery(db: Session) -> None:
     assert res is not None and res.partner_id == sab.id and not res.is_proxy
     assert os.status == "done" and job.status == "split" and job.wip_partner_id is None
     p = _piece(db, job, box)
-    assert p.holder_partner_id == sab.id and p.status == "done"  # 외주처가 포장까지
+    assert p.holder_partner_id == sab.id and p.status == "stocked"  # Split 후 공정 없음
     lot = db.scalar(select(StockLot).where(StockLot.lot_no == p.code))
     assert lot is not None and lot.holder_partner_id == sab.id and lot.qty == p.qty
     assert mes.os_stage(db, os) == "deliver"
@@ -754,22 +762,26 @@ def test_s15_sabari_direct_delivery(db: Session) -> None:
     assert cost.element_total("outsource") > 0  # 싸바리 외주비 (Split 전 Job 원가)
 
 
-def test_s15_sabari_then_inhouse_packing(db: Session) -> None:
-    """표준 라우팅(… → OP09 → OP08): 외주처 Split 뒤 개체 Lot을 사내로 보내 포장한다."""
+def test_s15_sabari_pallets_out_to_partner(db: Session) -> None:
+    """싸바리로 끝나면 포장 정보를 넣지 않는다 (12/23). 파렛트는 파렛트 재고에서 그 외주처로
+    출고하고 용도(외주 공정용)를 표시한다."""
     w = b.world(db)
     sab = w.partner("V0005")
-    box, lay = _sabari(w, "15-싸바리박스 (사내 포장)", [*SABARI, ("OP08", None, None)])
+    box, lay = _sabari(w, "15-싸바리박스 (파렛트 출고)", SABARI)
     o = b.order(w, [(box, 800, 2500)], layout_of={box.id: lay})
     (job,) = b.jobs_of(w, o)
     finish_job(db, job)
     p = _piece(db, job, box)
-    back = db.scalar(select(LotMove).where(LotMove.piece_lot_id == p.id))
-    assert back is not None and back.from_partner_id == sab.id and back.to_kind == "inhouse"
-    assert back.status == "received" and p.holder_partner_id is None
-    pack = next(wo for wo in job.work_orders if wo.piece_lot_id == p.id)
-    assert pack.process_code == "OP08" and pack.status == "done"
-    lot = db.scalar(select(StockLot).where(StockLot.lot_no == p.code))
-    assert lot is not None and lot.holder_partner_id is None  # 사내 재고 → 일반 출하
+    assert p.holder_partner_id == sab.id and p.status == "stocked"
+    assert packing.pending(db, job.id) == []  # 외주 Split: 포장 정보 없음
+    pt = PalletType(code="T-SAB", name="KCC 목재", kind="KCC")
+    db.add(pt)
+    db.flush()
+    packing.add_move(db, pt.id, "in", 10)
+    with pytest.raises(BusinessError, match="받는 외주처"):
+        packing.add_move(db, pt.id, "out", 4, purpose="outsource")
+    mv = packing.add_move(db, pt.id, "out", 4, purpose="outsource", partner_id=sab.id)
+    assert mv.purpose == "outsource" and packing.stock(db)[pt.id] == 6
 
 
 # ---- 16. 공급사 → 외주 인쇄소 직납 → 코팅 외주 직송

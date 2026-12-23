@@ -177,9 +177,9 @@ def test_full_flow_to_finished_lot(m5: Session) -> None:
     s_box, s_ins = pieces
     assert s_ins.status == "stocked" and mat.on_hand(m5, ins.item_id) == 3870  # 속지 재고 입고
     piece_wos = [w for w in job.work_orders if w.piece_lot_id == s_box.id]
-    assert [w.code for w in piece_wos] == [f"{s_box.code}-090", f"{s_box.code}-100",
-                                           f"{s_box.code}-110"]  # fmt: skip
-    glue, assemble, pack = piece_wos
+    # 포장은 공정이 아니다 (12/23): 조립이 마지막 공정 (그 실적에서 포장 정보)
+    assert [w.code for w in piece_wos] == [f"{s_box.code}-090", f"{s_box.code}-100"]
+    glue, assemble = piece_wos
     mes.record_result(m5, glue, ME, input_qty=D(1930), good_qty=D(1925), defect_qty=D(5),
                       defect_reason="glue")  # fmt: skip
     # 조립: 착수 가능 = MIN(본체 1,925, 속지 3,870 ÷ 2 = 1,935)
@@ -188,7 +188,6 @@ def test_full_flow_to_finished_lot(m5: Session) -> None:
     assert mat.on_hand(m5, ins.item_id) == 3870 - 2 * 1925  # 속지 투입 차감
     used = m5.scalars(select(LotUsage).where(LotUsage.item_id == ins.item_id)).all()
     assert any(u.kind == "consume" and u.qty == 3850 for u in used)  # Lot 추적
-    mes.record_result(m5, pack, ME, input_qty=D(1925), good_qty=D(1925))
     fg = m5.scalar(select(StockLot).where(StockLot.lot_no == s_box.code))
     assert fg is not None and fg.qty == 1925 and s_box.status == "done"
     line = next(ji.order_line for ji in job.items if ji.item_id == box.item_id)

@@ -237,8 +237,7 @@ def seed_demo(db: Session) -> list[str]:
         ("OP05", None, None),
         ("OP06", None, None),
         ("OP07", None, None),
-        ("OP10", None, None),
-        ("OP08", None, None),
+        ("OP10", None, None),  # 포장은 공정이 아니다 (12/23): 조립 실적에서 포장 정보
     ]
     svc.clear_routing(db, box)  # 기본 라우팅 대신 예시 라우팅 (외주처 포함)
     svc.clear_routing(db, insert)
@@ -267,7 +266,7 @@ def seed_demo(db: Session) -> list[str]:
                 "partner_id": partners[partner].id if partner else None,
             },
         )
-    log.append("공정: 박스 11줄, 속지 8줄 (Split 전 공정은 박스와 같음)")
+    log.append("공정: 박스 10줄, 속지 8줄 (Split 전 공정은 박스와 같음)")
 
     # ---- 공정단가표 (4.5 로스율 예시: OP01 2%, OP02 1%, OP05 1.5%, OP06 0.5%)
     for proc, unit, loss, base, price in [
@@ -278,7 +277,6 @@ def seed_demo(db: Session) -> list[str]:
         ("OP06", "SHT", "0.005", 0, 5),
         ("OP07", "EA", "0.005", 10000, 20),  # 단면접착 (기본). 삼면접착은 아래
         ("OP10", "EA", None, 0, 10),
-        ("OP08", "EA", None, 0, 5),
     ]:
         # 소부 = CTP판, 인쇄 = 오프셋 (사내 인쇄기, 12/17), 접착 = 단면접착 (12/18)
         detail = {"OP00": "CTP", "OP01": "OFFSET", "OP07": "M1"}.get(proc)
@@ -423,7 +421,7 @@ def seed_demo(db: Session) -> list[str]:
             if have is None:
                 db.add(locs[f"{wcode}-{code}"])
     db.flush()
-    # 파렛트 종류 (12/23): 포장 실적에서 고른다
+    # 파렛트 종류 (12/23): 마지막 공정 포장 정보에서 고른다
     for pcode, pname, kind, mat, size in (
         ("PLT-KCC", "KCC 목재 1100×1100", "KCC", "wood", (1100, 1100, 150)),
         ("PLT-PL", "플라스틱 1100×1100", "자사", "plastic", (1100, 1100, 150)),

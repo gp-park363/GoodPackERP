@@ -36,5 +36,15 @@
   <div class="empty-state"><p class="empty-title">지금 바로 할 작업이 없어요</p><p class="text-sub">외주에 나가 있거나 앞 공정이 끝나지 않았어요. <a href="/mes/wip">재공 현황</a>을 보세요.</p></div>
   {% endif %}
 </section>
+{% if to_pack %}{# 탈지가 마지막 공정인 품목 (12/23) #}
+<section class="card">
+  <h2 class="card-title">포장 정보 입력 대기 <span class="chip chip-orange">{{ to_pack | length }}</span></h2>
+  <ul class="list mt-16">
+  {% for p in to_pack %}
+    <li><a href="/mes/split/{{ p.job_id }}"><span class="text-code">{{ p.code }}</span> {{ p.item.name }} {{ p.qty | int | num }}EA</a> <span class="chip chip-blue">탈지 · 포장 정보</span></li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
 </div>
 {% endblock %}

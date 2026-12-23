@@ -1,8 +1,8 @@
-"""포장 실적·파렛트 (12/23): 마지막 공정은 항상 포장, 파렛트마다 박스 입수·박스 수·파렛트·장폭고,
-파렛트 재고(입고·출고·포장 사용·조정)."""
+"""포장 정보·파렛트 (12/23 수정): 포장은 공정이 아니다. 마지막 공정(탈지·접착·조립) 실적에서
+파렛트마다 박스 입수·박스 수·파렛트·장폭고를 넣는다. 외주로 끝나면(싸바리) 넣지 않고 파렛트를
+외주처로 출고(용도 표시)한다."""
 
 from decimal import Decimal as D
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,14 +12,13 @@ from sqlalchemy.orm import Session
 import app.core.models  # noqa: F401
 from app.core.errors import BusinessError
 from app.domain.costing.demo import finish_job
-from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
-from app.domain.masterdata.models import Item, PalletType, RoutingLine
+from app.domain.masterdata.models import Item, PalletType, Partner
 from app.domain.material.models import StockLot
 from app.domain.mes import packing
 from app.domain.mes import service as mes
-from app.domain.mes.models import PackPallet, PalletMove
+from app.domain.mes.models import PackPallet, PalletMove, PieceLot
 from app.domain.production.demo import seed_production_demo
 from app.domain.production.models import Job, WorkOrder
 from app.domain.production.plan_demo import seed_planning_demo
@@ -43,18 +42,39 @@ def _pallet(db: Session, code: str = "T-PLT", stock: int = 10) -> PalletType:
     return pt
 
 
-def _to_pack(db: Session) -> tuple[Job, WorkOrder]:
-    """데모 Job을 포장 직전까지 (조립까지 실적)."""
+def _job(db: Session) -> Job:
     if not db.scalar(select(Job.id)):
         assert seed_sales_demo(db)
         assert seed_production_demo(db)
         assert seed_planning_demo(db)
     job = db.scalar(select(Job))
     assert job is not None
-    finish_job(db, job, stop_before_pack=True)
-    pack = next(w for w in job.work_orders if w.process_code == "OP08" and w.piece_lot_id)
-    assert pack.status == "waiting"
-    return job, pack
+    return job
+
+
+def _to_last(db: Session) -> tuple[Job, WorkOrder]:
+    """데모 Job(박스: … 탈지 → 접착 → 조립)을 마지막 공정(조립) 직전까지."""
+    job = _job(db)
+    finish_job(db, job, stop_before_last=True)
+    last = next(
+        w for w in job.work_orders
+        if w.piece_lot_id and w.status == "waiting" and mes.next_wo(db, w) is None
+    )  # fmt: skip
+    assert last.process_code == "OP10"
+    return job, last
+
+
+def _split_last(db: Session) -> tuple[Job, PieceLot]:
+    """박스 라우팅을 탈지에서 끝나게 하고 Split까지: 품목별 포장 정보 대기."""
+    job = _job(db)
+    box = next(ji.item for ji in job.items if ji.demand_kind == "order")
+    for ln in md.routing_lines(db, box.id):
+        if ln.process.after_split:
+            db.delete(ln)
+    db.flush()
+    finish_job(db, job)
+    piece = next(p for p in db.scalars(select(PieceLot)) if p.item_id == box.id)
+    return job, piece
 
 
 @pytest.fixture
@@ -63,63 +83,91 @@ def seeded(db: Session) -> Session:
     return db
 
 
-def test_packing_records_pallets_and_uses_stock(seeded: Session) -> None:
+def test_last_process_takes_pack_info(seeded: Session) -> None:
     db = seeded
     pt = _pallet(db)
-    _, pack = _to_pack(db)
-    qty = int(mes.input_qty(db, pack))
+    job, last = _to_last(db)
+    glue = next(w for w in job.work_orders if w.piece_lot_id and w.process_code == "OP07")
+    assert packing.needs_pack(db, last) and not packing.needs_pack(db, glue)
+    qty = int(mes.input_qty(db, last))
     full, rest = divmod(qty, 50 * 12)
     rows = [
         Row(pt.id, box_qty=50, boxes=12, length=1100, width=1100, height=1450, count=full),
         Row(pt.id, box_qty=50, boxes=rest // 50, loose=rest % 50, length=1100, width=1100,
             height=900),
     ]  # fmt: skip
-    res, warnings = packing.record_packing(db, pack, ME, rows)
-    assert warnings == []
-    assert res.good_qty == qty and res.input_qty == qty and pack.status == "done"
-    pallets = packing.pallets_of(db, pack.id)
-    piece = mes.piece_of(db, pack)
+    res, warnings = packing.record_packing(db, last, ME, rows)
+    assert not [w for w in warnings if "파렛트" in w]  # (조립 자재 경고는 따로)
+    assert res.good_qty == qty and res.input_qty == qty and last.status == "done"
+    piece = mes.piece_of(db, last)
     assert piece is not None
+    pallets = packing.piece_pallets(db, piece.id)
     assert [p.code for p in pallets] == [f"{piece.code}-P{i:02d}" for i in range(1, full + 2)]
     assert pallets[0].qty == 600 and pallets[-1].qty == rest
     assert pallets[-1].size_text.endswith("900")
     assert packing.stock(db)[pt.id] == 10 - (full + 1)
     use = db.scalar(select(PalletMove).where(PalletMove.kind == "use"))
-    assert use is not None and use.qty == full + 1 and use.work_order_id == pack.id
+    assert use is not None and use.qty == full + 1 and use.work_order_id == last.id
     fg = db.scalar(select(StockLot).where(StockLot.lot_no == piece.code))
     assert fg is not None and fg.qty == qty  # 완제품 재고
-    s = packing.summary(pallets)
-    assert s is not None and s.pallets == full + 1 and s.qty == qty
+    assert piece.status == "done"
 
 
-def test_packing_validation_and_stock_warning(seeded: Session) -> None:
+def test_pack_validation_and_stock_warning(seeded: Session) -> None:
     db = seeded
     pt = _pallet(db, stock=0)
-    job, pack = _to_pack(db)
+    job, last = _to_last(db)
     with pytest.raises(BusinessError, match="한 줄 이상"):
-        packing.record_packing(db, pack, ME, [])
+        packing.record_packing(db, last, ME, [])
     with pytest.raises(BusinessError, match="어떤 파렛트"):
-        packing.record_packing(db, pack, ME, [Row(None, 50, 10, 1100, 1100, 1000)])
+        packing.record_packing(db, last, ME, [Row(None, 50, 10, 1100, 1100, 1000)])
     with pytest.raises(BusinessError, match="장·폭·고"):
-        packing.record_packing(db, pack, ME, [Row(pt.id, 50, 10, 1100, 1100, None)])
+        packing.record_packing(db, last, ME, [Row(pt.id, 50, 10, 1100, 1100, None)])
     with pytest.raises(BusinessError, match="박스 입수"):
-        packing.record_packing(db, pack, ME, [Row(pt.id, 0, 10, 1100, 1100, 1000)])
-    glue = next(w for w in job.work_orders if w.process_code == "OP07")
-    with pytest.raises(BusinessError, match="포장 공정"):
-        packing.record_packing(db, glue, ME, [Row(pt.id, 50, 10, 1100, 1100, 1000)])
+        packing.record_packing(db, last, ME, [Row(pt.id, 0, 10, 1100, 1100, 1000)])
+    printing = next(w for w in job.work_orders if w.process_code == "OP01")
+    with pytest.raises(BusinessError, match="포장 정보를 넣는 공정이 아니에요"):
+        packing.record_packing(db, printing, ME, [Row(pt.id, 50, 10, 1100, 1100, 1000)])
     # 파렛트 재고가 없어도 실적은 들어가고 경고만 (입고를 나중에 넣을 수 있게)
     _, warnings = packing.record_packing(
-        db, pack, ME, [Row(pt.id, 10, 5, 1100, 1100, 800)], defect_qty=D(3), defect_reason="damage"
+        db, last, ME, [Row(pt.id, 10, 5, 1100, 1100, 800)], defect_qty=D(3), defect_reason="damage"
     )
     assert any("재고가 -1개" in w for w in warnings)
-    res = mes.result_of(db, pack)
+    res = mes.result_of(db, last)
     assert res is not None and res.good_qty == 50 and res.input_qty == 53
 
 
-def test_pallet_moves(seeded: Session) -> None:
+def test_split_last_pack_per_item(seeded: Session) -> None:
+    """탈지가 마지막 공정: Split 뒤 품목별 포장 정보 (파렛트 합계 = 양품). 투입 속지는 없음."""
+    db = seeded
+    pt = _pallet(db)
+    job, piece = _split_last(db)
+    assert piece.status == "stocked"
+    assert packing.pending(db, job.id) == [piece]  # 박스만 (속지는 구성품 소요)
+    qty = int(piece.qty)
+    with pytest.raises(BusinessError, match="양품"):
+        packing.pack_piece(db, piece, [Row(pt.id, qty - 1, 1, 1100, 1100, 1000)])
+    warnings = packing.pack_piece(db, piece, [Row(pt.id, qty, 1, 1100, 1100, 1000)])
+    assert warnings == []
+    (p,) = packing.piece_pallets(db, piece.id)
+    assert p.code == f"{piece.code}-P01" and p.qty == qty
+    assert packing.pending(db, job.id) == []
+    with pytest.raises(BusinessError, match="포장 정보를 넣을 품목이 아니에요"):
+        packing.pack_piece(db, piece, [Row(pt.id, qty, 1, 1100, 1100, 1000)])
+
+
+def test_pallet_moves_and_out_purpose(seeded: Session) -> None:
     db = seeded
     pt = _pallet(db, stock=20)
-    packing.add_move(db, pt.id, "out", 5)
+    with pytest.raises(BusinessError, match="출고 용도"):
+        packing.add_move(db, pt.id, "out", 5)
+    with pytest.raises(BusinessError, match="받는 외주처"):
+        packing.add_move(db, pt.id, "out", 5, purpose="outsource")
+    sab = db.scalar(select(Partner).where(Partner.kind.in_(("outsource", "both"))))
+    assert sab is not None
+    mv = packing.add_move(db, pt.id, "out", 5, purpose="outsource", partner_id=sab.id)
+    assert mv.purpose == "outsource"
+    packing.add_move(db, pt.id, "out", 1, purpose="customer")
     with pytest.raises(BusinessError, match="조정 사유"):
         packing.add_move(db, pt.id, "adjust", -2)
     packing.add_move(db, pt.id, "adjust", -2, note="실사")
@@ -127,42 +175,24 @@ def test_pallet_moves(seeded: Session) -> None:
         packing.add_move(db, pt.id, "in", 0)
     with pytest.raises(BusinessError, match="입고·출고·조정"):
         packing.add_move(db, pt.id, "use", 1)
-    assert packing.stock(db)[pt.id] == 13
-    assert [packing.signed_qty(m) for m in packing.moves(db, pt.id)] == [-2, -5, 20]
+    assert packing.add_move(db, pt.id, "in", 1, purpose="customer").purpose is None
+    assert packing.stock(db)[pt.id] == 20 - 5 - 1 - 2 + 1
 
 
-def test_post_split_always_ends_with_pack(seeded: Session) -> None:
-    db = seeded
-    insert = db.scalar(select(Item).where(Item.category == "I"))
-    assert insert is not None
-    # 속지를 따로 팔면(수주 품목) 라우팅이 탈지에서 끝나도 탈지 > 포장
-    order = SimpleNamespace(demand_kind="order", item_id=insert.id)
-    steps = mes._post_split_steps(db, order, [])  # type: ignore[arg-type]
-    assert [s.process_code for s in steps] == ["OP08"]
-    # 상위 제품에 투입되는 속지(구성품 소요)는 포장 없이 재고 → 박스와 같이 포장
-    bom = SimpleNamespace(demand_kind="bom", item_id=insert.id)
-    assert mes._post_split_steps(db, bom, []) == []  # type: ignore[arg-type]
-
-
-def test_routing_must_end_with_pack(seeded: Session) -> None:
+def test_routing_last_process_rule(seeded: Session) -> None:
     db = seeded
     box = next(
         i for i in db.scalars(select(Item).where(Item.category == "F"))
         if md.routing_lines(db, i.id)
     )  # fmt: skip
-    assert not md.routing_state(db, box.id).pack_missing
-    last = md.routing_lines(db, box.id)[-1]
-    assert last.process_code == "OP08"
-    md.delete_routing_line(db, last)
-    assert md.routing_state(db, box.id).pack_missing
-    assert "마지막 공정 포장" in (box.missing_fields or "")
-    # 구성품은 탈지에서 끝나도 된다
-    assert not md_rules.RoutingState(True, False, pack_missing=False).pack_missing
-    insert = db.scalar(select(Item).where(Item.category == "I"))
-    assert insert is not None
-    lines = db.scalars(select(RoutingLine).where(RoutingLine.item_id == insert.id)).all()
-    if lines:
-        assert not md.routing_state(db, insert.id).pack_missing
+    assert md.routing_lines(db, box.id)[-1].process_code == "OP10"
+    assert not md.routing_state(db, box.id).bad_last
+    for ln in md.routing_lines(db, box.id):
+        if ln.process_code in ("OP06", "OP07", "OP10"):
+            md.delete_routing_line(db, ln)
+    assert md.routing_lines(db, box.id)[-1].process_code == "OP05"
+    assert md.routing_state(db, box.id).bad_last
+    assert "마지막 공정" in (box.missing_fields or "")
 
 
 def test_pallet_rows_form_parsing() -> None:
@@ -175,31 +205,46 @@ def test_pallet_rows_form_parsing() -> None:
     assert rows == [Row(3, 50, 12, 1100, 1100, 1450, loose=0, count=4)]
 
 
-def test_pack_screen_and_pallet_page(client: TestClient, db: Session) -> None:  # noqa: F811
+def _row(pt: PalletType, box_qty: int) -> dict[str, str]:
+    return {
+        "p-0-pallet": str(pt.id), "p-0-count": "1", "p-0-box_qty": str(box_qty), "p-0-boxes": "1",
+        "p-0-length": "1100", "p-0-width": "1100", "p-0-height": "1200",
+    }  # fmt: skip
+
+
+def test_last_process_screen(client: TestClient, db: Session) -> None:  # noqa: F811
     pt = _pallet(db, stock=3)
-    _, pack = _to_pack(db)
-    page = ok(client, f"/mes/wo/{pack.id}")
-    assert "포장 실적 확정" in page and "파렛트 줄 추가" in page
-    qty = int(mes.input_qty(db, pack))
-    r = client.post(
-        f"/mes/wo/{pack.id}",
-        data={
-            "p-0-pallet": str(pt.id), "p-0-count": "1", "p-0-box_qty": str(qty), "p-0-boxes": "1",
-            "p-0-length": "1100", "p-0-width": "1100", "p-0-height": "1200",
-        },
-        follow_redirects=False,
-    )  # fmt: skip
+    _, last = _to_last(db)
+    page = ok(client, f"/mes/wo/{last.id}")
+    assert "실적·포장 확정" in page and "파렛트 줄 추가" in page
+    qty = int(mes.input_qty(db, last))
+    r = client.post(f"/mes/wo/{last.id}", data=_row(pt, qty), follow_redirects=False)
     assert r.status_code == 303 and "packed" in r.headers["location"]
-    done = ok(client, f"/mes/wo/{pack.id}")
-    assert "포장 파렛트" in done and "1,100×1,100×1,200" in done
-    assert db.scalar(select(PackPallet).where(PackPallet.work_order_id == pack.id))
+    done = ok(client, f"/mes/wo/{last.id}")
+    assert "포장 정보" in done and "1,100×1,100×1,200" in done
+    assert db.scalar(select(PackPallet).where(PackPallet.work_order_id == last.id))
     stock_page = ok(client, "/production/pallets")
-    assert pt.name in stock_page and "포장 사용" in stock_page
+    assert pt.name in stock_page and "포장 사용" in stock_page and "외주 공정용" in stock_page
     r = client.post(
         "/production/pallets",
-        data={"pallet_type_id": str(pt.id), "kind": "in", "qty": "5"},
+        data={"pallet_type_id": str(pt.id), "kind": "out", "qty": "1", "purpose": "customer"},
         follow_redirects=False,
     )
     assert r.status_code == 303
-    assert packing.stock(db)[pt.id] == 3 - 1 + 5
+    assert packing.stock(db)[pt.id] == 3 - 1 - 1
     ok(client, f"/masterdata/pallets/{pt.id}")
+
+
+def test_split_pack_screen(client: TestClient, db: Session) -> None:  # noqa: F811
+    pt = _pallet(db, stock=3)
+    job, piece = _split_last(db)
+    assert "포장 정보 입력 대기" in ok(client, "/mes")
+    page = ok(client, f"/mes/split/{job.id}")
+    assert "포장 정보 입력" in page and "포장 정보 확정" in page
+    r = client.post(
+        f"/mes/split/{job.id}/pack/{piece.id}", data=_row(pt, int(piece.qty)),
+        follow_redirects=False,
+    )  # fmt: skip
+    assert r.status_code == 303 and "packed" in r.headers["location"]
+    assert packing.piece_pallets(db, piece.id)
+    assert "포장 정보 확정" not in ok(client, f"/mes/split/{job.id}")

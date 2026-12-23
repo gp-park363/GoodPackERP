@@ -164,7 +164,7 @@ ACTION: dict[str, str] = {
     "working": "작업 시작",
     "remake": "재소부",
     "result": "실적 입력",
-    "pack": "포장 실적",
+    "pack": "포장 정보",
     "pallet_in": "파렛트 입고",
     "pallet_out": "파렛트 출고",
     "pallet_adjust": "파렛트 조정",

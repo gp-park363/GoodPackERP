@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ kinds | length | num }}종</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">파렛트 종류별 재고예요. 재고 = 입고 − 출고 − 포장 사용 ± 조정. 포장 사용은 포장 실적에서 저절로 빠지고, 입고(구매·렌탈·회수)·출고(반납·이동)·조정(실사 차이)은 여기서 넣어요. 종류는 기준정보 › 파렛트에서 등록해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">파렛트 종류별 재고예요. 재고 = 입고 − 출고 − 포장 사용 ± 조정. 포장 사용은 마지막 공정(탈지·접착·조립)에서 포장 정보를 넣으면 저절로 빠져요. 싸바리처럼 외주처가 포장하는 공정은 여기서 그 외주처로 <strong>출고</strong>하고 용도(외주 공정용·고객 납품용)를 골라요. 입고(구매·렌탈·회수)·조정(실사 차이)도 여기서 넣어요. 종류는 기준정보 › 파렛트에서 등록해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   {% if kinds %}
@@ -26,17 +26,21 @@
 {% if can_edit and kinds %}
 <section class="card">
   <h2 class="card-title">입고 · 출고 · 조정</h2>
-  <form class="row gap-8 mt-16" method="post" action="/production/pallets" style="flex-wrap:wrap">
+  <form class="row gap-8 mt-16" method="post" action="/production/pallets" style="flex-wrap:wrap" x-data="{ kind: 'in' }">
     <select class="input" name="pallet_type_id" aria-label="파렛트" required style="min-width:0">
       {% for k in kinds if k.is_active %}<option value="{{ k.id }}"{% if k.id == type_id %} selected{% endif %}>{{ k.name }}</option>{% endfor %}
     </select>
-    <select class="input" name="kind" aria-label="구분" style="min-width:0">
+    <select class="input" name="kind" aria-label="구분" style="min-width:0" x-model="kind">
       <option value="in">입고</option><option value="out">출고</option><option value="adjust">조정 (±)</option>
+    </select>
+    <select class="input" name="purpose" aria-label="출고 용도" style="min-width:0" x-show="kind === 'out'" x-cloak :required="kind === 'out'" :disabled="kind !== 'out'">
+      <option value="">출고 용도</option>
+      {% for k, v in PURPOSE.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
     </select>
     <input class="input" name="qty" inputmode="numeric" placeholder="수량 (조정은 줄이면 −)" aria-label="수량" required style="width:11rem">
     <input class="input" type="date" name="moved_on" value="{{ today }}" aria-label="날짜">
     <select class="input" name="partner_id" aria-label="거래처 (선택)" style="min-width:0;max-width:14rem">
-      <option value="">거래처 (선택)</option>
+      <option value="" x-text="kind === 'out' ? '받는 곳 (외주 공정용은 필수)' : '거래처 (선택)'">거래처 (선택)</option>
       {% for p in partners %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
     </select>
     <input class="input" name="note" placeholder="비고 (조정은 사유 필수)" aria-label="비고">
@@ -57,7 +61,7 @@
       <tr>
         <td class="nowrap card-head">{{ mv.moved_on }}</td>
         <td data-label="파렛트">{{ mv.pallet_type.name }}</td>
-        <td data-label="구분">{{ MOVE_KIND[mv.kind] }}</td>
+        <td data-label="구분">{{ MOVE_KIND[mv.kind] }}{% if mv.purpose %} <span class="chip chip-{{ 'yellow' if mv.purpose == 'outsource' else 'grey' }}">{{ PURPOSE[mv.purpose] }}</span>{% endif %}</td>
         <td class="num" data-label="수량">{{ "+" if q > 0 else "−" }}{{ (q | abs) | num }}</td>
         <td data-label="거래처">{{ mv.partner.name if mv.partner else "" }}</td>
         <td class="text-sub" data-label="비고">{{ mv.note or "" }}</td>

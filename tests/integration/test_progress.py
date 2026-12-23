@@ -25,8 +25,7 @@ from tests.service.test_masterdata_web import client, login_as, ok  # noqa: F401
 
 pytestmark = pytest.mark.db
 D = Decimal
-CORR: list[b.Step] = [("OP05", None, None), ("OP06", None, None), ("OP07", None, None),
-                      ("OP08", None, None)]  # fmt: skip
+CORR: list[b.Step] = [("OP05", None, None), ("OP06", None, None), ("OP07", None, None)]  # fmt: skip
 
 
 def _cells(row: pg.Row) -> dict[str, tuple[str, str]]:

@@ -208,18 +208,18 @@ def routing_state(db: Session, item_id: int | None) -> rules.RoutingState:
     lines = db.scalars(
         select(RoutingLine).where(RoutingLine.item_id == item_id).order_by(RoutingLine.seq)
     ).all()
-    item = db.get(Item, item_id)
-    # 마지막 공정은 항상 포장 (12/23). 구성품(속지)은 탈지에서 끝나도 된다 (단독 판매면 Split 때
-    # 포장을 붙이고, 상위 제품에 투입되면 박스와 같이 포장). Split 뒤 공정이 있으면 끝은 포장
-    ends_other = bool(lines) and lines[-1].process_code != rules.PACK_PROCESS
-    post = any(ln.process.after_split for ln in lines)
+    # 마지막 공정은 탈지·접착·조립·싸바리 (12/23). 포장은 공정이 아니다 (마지막 공정 실적에서 입력)
+    bad_last = bool(lines) and (
+        lines[-1].process_code not in rules.LAST_PROCESSES
+        or any(ln.process_code == rules.PACK_PROCESS for ln in lines)
+    )
     return rules.RoutingState(
         has_lines=bool(lines),
         missing_detail=any(
             ln.process.requires_detail and ln.process_detail_id is None for ln in lines
         ),
         missing_partner=any(ln.is_outsourced and ln.partner_id is None for ln in lines),
-        pack_missing=ends_other and (post or (item is not None and item.category == "F")),
+        bad_last=bad_last,
     )
 
 
@@ -1341,6 +1341,11 @@ def _check_routing(db: Session, item: Item, values: dict[str, Any], line_id: int
     if item.category not in ("F", "I"):
         raise BusinessError("공정은 완제품·구성품에만 만들 수 있어요.")
     proc = _get(db, Process, values["process_code"], "공정")
+    if proc.code == rules.PACK_PROCESS:  # 12/23
+        raise BusinessError(
+            "포장은 공정으로 넣지 않아요.",
+            "마지막 공정(탈지·접착·조립) 실적에서 포장 정보를 넣어요.",
+        )
     detail_id = values.get("process_detail_id")
     if detail_id:
         detail = _get(db, ProcessDetail, detail_id, "세부 공정")

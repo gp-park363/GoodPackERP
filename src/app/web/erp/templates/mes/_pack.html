@@ -1,0 +1,151 @@
+{# 포장 정보 (12/23 수정): 포장은 공정이 아니다. 사내 마지막 공정(접착·조립) 실적, 또는 탈지가 마지막이면
+   Split 뒤 품목별로 파렛트 줄마다 파렛트 종류·박스 입수·박스 수·낱개·파렛트 수·포장된 장폭고를 넣는다.
+   박스 입수·파렛트당 박스 수 기본값 = 제품 정보(결속단위 EA/속·파레트 적재수 속). #}
+
+{% macro pack_script() %}
+<script>
+function packForm(types, target, boxQty, perPallet) {
+  let seq = 0;
+  const one = types.length === 1 ? types[0] : null;
+  const row = (count, boxes, loose) => ({
+    key: ++seq, pallet: one ? one.id : "", count, box_qty: boxQty || "", boxes, loose,
+    length: one ? one.length : "", width: one ? one.width : "", height: "",
+  });
+  const rows = [];
+  if (boxQty && perPallet && target) {
+    const full = Math.floor(target / (boxQty * perPallet));
+    const rest = target - full * boxQty * perPallet;
+    if (full) rows.push(row(full, perPallet, 0));
+    if (rest) rows.push(row(1, Math.floor(rest / boxQty), rest % boxQty));
+  }
+  if (!rows.length) rows.push(row(1, perPallet || "", 0));
+  return {
+    types, target, rows, defect: 0,
+    rowQty(r) { return ((+r.boxes || 0) * (+r.box_qty || 0) + (+r.loose || 0)) * (+r.count || 0); },
+    good() { return this.rows.reduce((s, r) => s + this.rowQty(r), 0); },
+    pallets() { return this.rows.reduce((s, r) => s + (+r.count || 0), 0); },
+    boxes() { return this.rows.reduce((s, r) => s + (+r.boxes || 0) * (+r.count || 0), 0); },
+    fill(r) {
+      const t = this.types.find((x) => String(x.id) === String(r.pallet));
+      if (t && !r.length) r.length = t.length || "";
+      if (t && !r.width) r.width = t.width || "";
+    },
+    add() {
+      const last = this.rows[this.rows.length - 1];
+      const r = row(1, last ? last.boxes : perPallet || "", 0);
+      if (last) Object.assign(r, { pallet: last.pallet, box_qty: last.box_qty, length: last.length, width: last.width, height: last.height });
+      this.rows.push(r);
+    },
+  };
+}
+</script>
+{% endmacro %}
+
+{% macro pallet_types_js(pallet_types, pallet_stock) %}{% set out = [] %}{% for t in pallet_types %}{% set _ = out.append({"id": t.id, "name": t.name, "length": t.length, "width": t.width, "stock": pallet_stock.get(t.id, 0)}) %}{% endfor %}{{ out | tojson }}{% endmacro %}
+
+{# 마지막 공정(접착·조립) 실적 + 포장 정보: 양품 = 파렛트 합계, 불량은 따로 #}
+{% macro result_form(wo, target, defaults, pallet_types, pallet_stock, equipments, rules) %}
+<form class="form mt-16 on-phone" data-live-hold method="post" action="/mes/wo/{{ wo.id }}"
+  x-data='packForm({{ pallet_types_js(pallet_types, pallet_stock) | trim }}, {{ target | int }}, {{ defaults[0] or 0 }}, {{ defaults[1] or 0 }})'>
+  <p class="text-sub">마지막 공정이에요. 실적과 함께 <strong>포장 정보</strong>를 넣어요 (양품 = 파렛트 합계). 이번 공정 수량 <strong>{{ target | int | num }}EA</strong>{% if defaults[0] %} · 제품 정보: 한 박스 {{ defaults[0] | num }}개{% endif %}{% if defaults[1] %}, 파렛트당 {{ defaults[1] | num }}박스{% endif %}.
+    같은 구성 파렛트는 한 줄에 <strong>파렛트 수</strong>로 묶고, 끝수 파렛트는 다음 줄에 넣어요.</p>
+  {{ _no_types(pallet_types) }}
+  <table class="table mt-16 grid-edit pack-rows">
+    <thead><tr><th>파렛트</th><th class="num">파렛트 수</th><th class="num">박스 입수 (EA)</th><th class="num">박스 수 / 파렛트</th><th class="num">낱개</th><th>포장 장 × 폭 × 고 (mm)</th><th class="num">수량</th><th></th></tr></thead>
+    <tbody>
+      <template x-for="(r, i) in rows" :key="r.key">
+        <tr>
+          <td data-label="파렛트"><select class="input" :name="'p-' + i + '-pallet'" x-model="r.pallet" @change="fill(r)" aria-label="파렛트 종류" required>
+            <option value="">고르기</option>
+            <template x-for="t in types" :key="t.id"><option :value="t.id" x-text="t.name + ' (재고 ' + t.stock.toLocaleString() + ')'" :selected="String(t.id) === String(r.pallet)"></option></template>
+          </select></td>
+          <td class="num" data-label="파렛트 수"><input class="input input-s" :name="'p-' + i + '-count'" x-model.number="r.count" inputmode="numeric" aria-label="파렛트 수" onfocus="this.select()"></td>
+          <td class="num" data-label="박스 입수"><input class="input input-s" :name="'p-' + i + '-box_qty'" x-model.number="r.box_qty" inputmode="numeric" aria-label="박스 입수 (한 박스에 몇 개)" onfocus="this.select()" required></td>
+          <td class="num" data-label="박스 수"><input class="input input-s" :name="'p-' + i + '-boxes'" x-model.number="r.boxes" inputmode="numeric" aria-label="파렛트당 박스 수" onfocus="this.select()"></td>
+          <td class="num" data-label="낱개"><input class="input input-s" :name="'p-' + i + '-loose'" x-model.number="r.loose" inputmode="numeric" aria-label="낱개" onfocus="this.select()"></td>
+          <td data-label="장×폭×고"><div class="row gap-8" style="flex-wrap:nowrap">
+            <input class="input input-s" :name="'p-' + i + '-length'" x-model.number="r.length" inputmode="numeric" placeholder="장" aria-label="포장 장 (mm)" required>
+            <input class="input input-s" :name="'p-' + i + '-width'" x-model.number="r.width" inputmode="numeric" placeholder="폭" aria-label="포장 폭 (mm)" required>
+            <input class="input input-s" :name="'p-' + i + '-height'" x-model.number="r.height" inputmode="numeric" placeholder="고" aria-label="포장 고 (mm)" required>
+          </div></td>
+          <td class="num nowrap" data-label="수량"><strong x-text="rowQty(r).toLocaleString()"></strong></td>
+          <td><button class="btn btn-weak btn-s" type="button" @click="rows.splice(i, 1)" x-show="rows.length > 1">빼기</button></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  <div class="row gap-8 mt-8"><button class="btn btn-secondary btn-s" type="button" @click="add()">파렛트 줄 추가</button></div>
+  <div class="form-grid mes-inputs mt-16">
+    <label class="field"><span class="field-label">불량 (EA)</span><input class="input input-xl" name="defect_qty" x-model.number="defect" onfocus="this.select()" inputmode="numeric"></label>
+    <label class="field"><span class="field-label">불량 사유</span>
+      <select class="input input-xl" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+    {% if equipments %}<label class="field"><span class="field-label">설비</span>
+      <select class="input input-xl" name="equipment_id">{% for e in equipments %}<option value="{{ e.id }}">{{ e.label }}</option>{% endfor %}</select></label>{% endif %}
+  </div>
+  {{ _stats(True) }}
+  <p class="mt-8" x-show="good() + (defect || 0) !== target" x-cloak><span class="chip chip-orange" x-text="'이번 공정 수량 ' + target.toLocaleString() + 'EA와 ' + Math.abs(good() + (defect || 0) - target).toLocaleString() + ' 차이'"></span></p>
+  <div class="mt-16"><button class="btn btn-primary btn-l" type="submit" data-foot-save>실적·포장 확정</button></div>
+</form>
+{% endmacro %}
+
+{# 탈지가 마지막 공정: Split 뒤 품목(개체 Lot)별 포장 정보. 파렛트 합계 = 그 품목 양품 #}
+{% macro piece_form(job, piece, defaults, pallet_types, pallet_stock) %}
+<form class="form mt-16" data-live-hold method="post" action="/mes/split/{{ job.id }}/pack/{{ piece.id }}"
+  x-data='packForm({{ pallet_types_js(pallet_types, pallet_stock) | trim }}, {{ piece.qty | int }}, {{ defaults[0] or 0 }}, {{ defaults[1] or 0 }})'>
+  <p class="text-sub"><strong>{{ piece.item.name }}</strong> {{ piece.code }} · 양품 <strong>{{ piece.qty | int | num }}EA</strong>{% if defaults[0] %} · 제품 정보: 한 박스 {{ defaults[0] | num }}개{% endif %}{% if defaults[1] %}, 파렛트당 {{ defaults[1] | num }}박스{% endif %}</p>
+  {{ _no_types(pallet_types) }}
+  <table class="table mt-16 grid-edit pack-rows">
+    <thead><tr><th>파렛트</th><th class="num">파렛트 수</th><th class="num">박스 입수 (EA)</th><th class="num">박스 수 / 파렛트</th><th class="num">낱개</th><th>포장 장 × 폭 × 고 (mm)</th><th class="num">수량</th><th></th></tr></thead>
+    <tbody>
+      <template x-for="(r, i) in rows" :key="r.key">
+        <tr>
+          <td data-label="파렛트"><select class="input" :name="'p-' + i + '-pallet'" x-model="r.pallet" @change="fill(r)" aria-label="파렛트 종류" required>
+            <option value="">고르기</option>
+            <template x-for="t in types" :key="t.id"><option :value="t.id" x-text="t.name + ' (재고 ' + t.stock.toLocaleString() + ')'" :selected="String(t.id) === String(r.pallet)"></option></template>
+          </select></td>
+          <td class="num" data-label="파렛트 수"><input class="input input-s" :name="'p-' + i + '-count'" x-model.number="r.count" inputmode="numeric" aria-label="파렛트 수" onfocus="this.select()"></td>
+          <td class="num" data-label="박스 입수"><input class="input input-s" :name="'p-' + i + '-box_qty'" x-model.number="r.box_qty" inputmode="numeric" aria-label="박스 입수 (한 박스에 몇 개)" onfocus="this.select()" required></td>
+          <td class="num" data-label="박스 수"><input class="input input-s" :name="'p-' + i + '-boxes'" x-model.number="r.boxes" inputmode="numeric" aria-label="파렛트당 박스 수" onfocus="this.select()"></td>
+          <td class="num" data-label="낱개"><input class="input input-s" :name="'p-' + i + '-loose'" x-model.number="r.loose" inputmode="numeric" aria-label="낱개" onfocus="this.select()"></td>
+          <td data-label="장×폭×고"><div class="row gap-8" style="flex-wrap:nowrap">
+            <input class="input input-s" :name="'p-' + i + '-length'" x-model.number="r.length" inputmode="numeric" placeholder="장" aria-label="포장 장 (mm)" required>
+            <input class="input input-s" :name="'p-' + i + '-width'" x-model.number="r.width" inputmode="numeric" placeholder="폭" aria-label="포장 폭 (mm)" required>
+            <input class="input input-s" :name="'p-' + i + '-height'" x-model.number="r.height" inputmode="numeric" placeholder="고" aria-label="포장 고 (mm)" required>
+          </div></td>
+          <td class="num nowrap" data-label="수량"><strong x-text="rowQty(r).toLocaleString()"></strong></td>
+          <td><button class="btn btn-weak btn-s" type="button" @click="rows.splice(i, 1)" x-show="rows.length > 1">빼기</button></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  <div class="row gap-8 mt-8"><button class="btn btn-secondary btn-s" type="button" @click="add()">파렛트 줄 추가</button></div>
+  {{ _stats(False) }}
+  <p class="mt-8" x-show="good() !== target" x-cloak><span class="chip chip-orange" x-text="'양품 ' + target.toLocaleString() + 'EA와 ' + Math.abs(good() - target).toLocaleString() + ' 차이: 합계가 같아야 해요'"></span></p>
+  <div class="mt-16"><button class="btn btn-primary" type="submit">포장 정보 확정</button></div>
+</form>
+{% endmacro %}
+
+{% macro _no_types(pallet_types) %}{% if not pallet_types %}<div class="notice notice-warn mt-16">등록된 파렛트가 없어요. 기준정보 › 파렛트에서 먼저 등록해 주세요.</div>{% endif %}{% endmacro %}
+
+{% macro _stats(with_defect) %}
+  <div class="stats mt-16" role="status">
+    <div><p class="stat-label">파렛트</p><p class="stat" x-text="pallets().toLocaleString()"></p></div>
+    <div><p class="stat-label">박스</p><p class="stat" x-text="boxes().toLocaleString()"></p></div>
+    <div><p class="stat-label">양품 (EA)</p><p class="stat" x-text="good().toLocaleString()"></p></div>
+    {% if with_defect %}<div><p class="stat-label">투입 = 양품 + 불량</p><p class="stat" x-text="(good() + (defect || 0)).toLocaleString()"></p></div>{% endif %}
+  </div>
+{% endmacro %}
+
+{# 넣은 포장 정보 (파렛트 목록) #}
+{% macro pallet_table(pallets) %}{% if pallets %}
+  {% set boxes = pallets | sum(attribute="boxes") %}{% set loose = pallets | sum(attribute="loose") %}
+  <h3 class="card-title mt-16">포장 정보 <span class="chip chip-grey">파렛트 {{ pallets | length | num }}개 · {{ boxes | num }}박스{% if loose %} + 낱개 {{ loose | num }}{% endif %} · {{ (pallets | sum(attribute="qty")) | int | num }}EA</span></h3>
+  <table class="table mt-8">
+    <thead><tr><th>파렛트 번호</th><th>파렛트</th><th class="num">입수</th><th class="num">박스</th><th class="num">낱개</th><th class="num">수량</th><th>장×폭×고 (mm)</th></tr></thead>
+    <tbody>
+    {% for p in pallets %}
+      <tr><td class="text-code card-head">{{ p.code }}</td><td data-label="파렛트">{{ p.pallet_type.name }}</td><td class="num" data-label="입수">{{ p.box_qty | num }}</td><td class="num" data-label="박스">{{ p.boxes | num }}</td><td class="num" data-label="낱개">{{ p.loose | num }}</td><td class="num" data-label="수량">{{ p.qty | int | num }}</td><td class="nowrap" data-label="장×폭×고">{{ p.size_text }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% endif %}{% endmacro %}

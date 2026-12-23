@@ -642,22 +642,13 @@ class PostStep:
 
 
 def _post_split_steps(db: Session, ji: JobItem, post: list[RoutingLine]) -> list[PostStep]:
-    """Split 뒤 공정 (12/23: 마지막 공정은 항상 포장).
-
-    - 수주 품목(order): 마지막이 포장이 아니면 포장(사내)을 붙인다. 속지를 따로 팔면 탈지 > 포장.
-    - 구성품 소요(bom): 상위 제품의 접착·조립에 투입돼 박스와 같이 포장되므로 포장을 뺀다
-      (남은 공정이 없으면 재고 입고 → 상위 제품 공정에서 투입)."""
-    steps = [
+    """Split 뒤 공정. 포장은 공정이 아니다 (12/23): 예전 라우팅에 남은 포장 줄은 뺀다.
+    포장 정보는 마지막 공정(접착·조립) 실적에서, 탈지가 마지막이면 Split 뒤 품목별로 넣는다."""
+    return [
         PostStep(ln.seq, ln.process_code, ln.process_detail_id, ln.is_outsourced, ln.partner_id)
         for ln in post
+        if ln.process_code != rules.PACK
     ]
-    if ji.demand_kind == "bom":
-        return [s for s in steps if s.process_code != rules.PACK]
-    if steps and steps[-1].process_code == rules.PACK:
-        return steps
-    last = db.scalar(select(func.max(RoutingLine.seq)).where(RoutingLine.item_id == ji.item_id))
-    seq = max([s.seq for s in steps] + [last or 0]) + 10
-    return [*steps, PostStep(seq, rules.PACK, md.default_detail_id(db, rules.PACK, None))]
 
 
 def split(

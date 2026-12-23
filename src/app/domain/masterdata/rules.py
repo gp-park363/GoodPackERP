@@ -74,7 +74,7 @@ FIELD_LABELS: dict[str, str] = {
     "routing": "기본 공정",
     "routing_detail": "세부 공정",
     "routing_partner": "공정 외주처",
-    "routing_pack": "마지막 공정 포장",
+    "routing_last": "마지막 공정 (탈지·접착·조립·싸바리)",
 }
 
 CODE_FIELDS: dict[str, tuple[str, ...]] = {
@@ -181,7 +181,9 @@ ITEM_USE = {"on": "사용", "off": "사용 안 함"}
 LAYOUT_TYPE = {"single": "독판", "mixed": "합판"}
 # 합판할 제품끼리 같아야 하는 공정: 이 공정(탈지)까지. 그 뒤(접착·조립·포장)는 달라도 된다 (12/14)
 LAYOUT_SAME_UNTIL = "OP06"
-PACK_PROCESS = "OP08"  # 마지막 공정은 항상 포장 (12/23)
+# 포장은 공정이 아니다 (12/23): 마지막 공정 실적에서 포장 정보를 넣는다. 마지막 공정은 이 중 하나
+PACK_PROCESS = "OP08"
+LAST_PROCESSES = {"OP06": "탈지", "OP07": "접착", "OP10": "조립", "OP09": "싸바리"}
 LAYOUT_STATUS = {
     "draft": "작성",
     "confirmed": "확정",
@@ -229,7 +231,7 @@ class RoutingState:
     has_lines: bool
     missing_detail: bool
     missing_partner: bool = False
-    pack_missing: bool = False  # 마지막 공정이 포장이 아님 (12/23)
+    bad_last: bool = False  # 마지막 공정이 탈지·접착·조립·싸바리가 아님, 포장 줄이 있음 (12/23)
 
 
 def missing_fields(category: str, values: dict[str, object], routing: RoutingState) -> list[str]:
@@ -255,8 +257,8 @@ def missing_fields(category: str, values: dict[str, object], routing: RoutingSta
             missing.append("routing_detail")
         if routing.has_lines and routing.missing_partner:
             missing.append("routing_partner")
-        if routing.has_lines and routing.pack_missing:
-            missing.append("routing_pack")
+        if routing.has_lines and routing.bad_last:
+            missing.append("routing_last")
     return missing
 
 

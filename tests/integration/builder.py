@@ -42,7 +42,6 @@ OFFSET_STEPS: list[Step] = [
     ("OP05", None, None),
     ("OP06", None, None),
     ("OP07", None, None),
-    ("OP08", None, None),
 ]
 
 

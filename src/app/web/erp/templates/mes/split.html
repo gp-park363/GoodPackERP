@@ -2,6 +2,7 @@
 {% block page_status %}{% if job.status == "split" %}<span class="chip chip-green">Split 완료</span>{% endif %}{% endblock %}
 {% block page_desc %}<p class="page-desc">탈지(OP06) 또는 싸바리(OP09) 외주 입고에서 Job Lot(시트)을 품목별 개체 Lot(EA)으로 나눠요. 예상 개체 수 = 완료 시트 × 조. 양품+불량이 예상과 다르면 차이 사유를 넣어요 (8장).</p>{% endblock %}
 {% block content %}
+{% import "mes/_pack.html" as pack %}
 {% if pieces %}
 <section class="card">
   <h2 class="card-title">개체 Lot</h2>
@@ -16,7 +17,18 @@
     </tbody>
   </table>
   {% if pieces[0].diff_reason or pieces[-1].diff_reason %}<p class="text-sub mt-16">차이 사유: {{ pieces[0].diff_reason or pieces[-1].diff_reason }}</p>{% endif %}
+  {% for p in pieces %}{% if piece_pallets[p.id] %}<div class="mt-16"><p class="text-sub">{{ p.code }} {{ p.item.name }}</p>{{ pack.pallet_table(piece_pallets[p.id]) }}</div>{% endif %}{% endfor %}
 </section>
+{# 탈지가 마지막 공정인 품목 (12/23): Split 뒤 품목별 포장 정보. 박스에 투입되는 속지는 넣지 않는다 #}
+{% if to_pack %}
+<section class="card">
+  <h2 class="card-title">포장 정보 입력 <span class="chip chip-orange">{{ to_pack | length }}품목 대기</span></h2>
+  <p class="text-sub">탈지가 마지막 공정인 품목이에요. 파렛트 합계가 양품과 같아야 해요.</p>
+  {% if can_pack %}{{ pack.pack_script() }}
+  {% for p in to_pack %}{{ pack.piece_form(job, p, pack_defaults(p.item), pallet_types, pallet_stock) }}{% endfor %}
+  {% else %}<p class="text-sub mt-16">실적 입력 권한이 있는 사람이 넣어요.</p>{% endif %}
+</section>
+{% endif %}
 {% elif can_edit and split_wo %}
 <section class="card">
   <form class="form on-phone" method="post" action="/mes/split/{{ job.id }}">

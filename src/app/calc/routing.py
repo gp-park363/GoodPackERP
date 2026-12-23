@@ -7,7 +7,8 @@
 - 인쇄 세부 공정은 인쇄 방식: 오프셋 OFFSET / 플렉소 FLEXO (12/17).
 - 코팅을 고르면 코팅(OP02)에 그 세부 공정, 없으면 뺀다.
 - 후가공은 고른 세부 공정마다 OP03 한 줄, 없으면 뺀다.
-- 조립에 들어가는 구성품이 있으면 조립(OP10)을 포장 앞에 넣는다.
+- 조립에 들어가는 구성품이 있으면 조립(OP10)을 끝에 넣는다.
+- 포장(OP08)은 공정이 아니다 (12/23): 마지막 공정(탈지·접착·조립) 실적에서 포장 정보를 넣는다.
 - 구성품(속지·인서트)은 Split 뒤 공정(접착·조립·포장)을 뺀다. 상위 제품 쪽에서 한다.
 """
 
@@ -74,8 +75,10 @@ def suggest(
             continue
         if code == ASSEMBLY and not assembly:
             continue
-        if code == PACKING and assembly and ASSEMBLY not in steps:  # 조립은 포장 앞
-            out.append(Step(ASSEMBLY, None, ASSEMBLY in outsourced, outsourced.get(ASSEMBLY)))
+        if code == PACKING:  # 예전 표준 순서에 남은 포장: 조립이 있어야 하면 그 자리에 조립
+            if assembly and not component and ASSEMBLY not in steps:
+                out.append(Step(ASSEMBLY, None, ASSEMBLY in outsourced, outsourced.get(ASSEMBLY)))
+            continue
         out.append(Step(code, None, ext, partner))
     if assembly and not component and not any(s.process_code == ASSEMBLY for s in out):
         out.append(Step(ASSEMBLY))

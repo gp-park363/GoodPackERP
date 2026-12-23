@@ -164,6 +164,7 @@ def mes_home(
             "rules": rules,
             "is_split": mes.is_split,
             "holder": lambda w: mes.holder(db, w),
+            "to_pack": packing.pending(db),
         },
     )
 
@@ -175,8 +176,9 @@ def _wo_page(
     flow = mes.chain(db, wo)
     results = {w.id: mes.result_of(db, w) for w in flow}
     piece = mes.piece_of(db, wo)
-    is_pack = packing.is_pack(wo)
-    pallets = packing.pallets_of(db, wo.id) if is_pack else []
+    # 포장 정보 (12/23 수정): 사내 마지막 공정 실적에서
+    is_pack = packing.needs_pack(db, wo) and wo.status == "waiting"
+    pallets = packing.pallets_of(db, wo.id)
     return render(
         templates,
         request,
@@ -222,7 +224,6 @@ def _wo_page(
             "pallet_stock": packing.stock(db) if is_pack else {},
             "pack_defaults": packing.defaults(piece.item) if is_pack and piece else (None, None),
             "pallets": pallets,
-            "pack_summary": packing.summary(pallets),
         },
         status_code=status_code,
     )
@@ -246,7 +247,7 @@ def wo_result(
     wo = _wo(db, wo_id)
     require_perm(auth, perm.OS_EDIT if wo.is_outsourced else perm.RESULT_EDIT)
     eq = str(data.get("equipment_id") or "")
-    if packing.is_pack(wo):  # 포장 (12/23): 파렛트마다 박스 입수·박스 수·파렛트·장폭고
+    if packing.needs_pack(db, wo):  # 마지막 공정 = 실적 + 포장 정보 (12/23)
         _, warnings = packing.record_packing(
             db,
             wo,
@@ -312,6 +313,13 @@ def split_page(
             "rows": mes.split_preview(db, job, done_sheets),
             "pieces": pieces,
             "split_wo": swo,
+            # 탈지가 마지막 공정인 품목: Split 뒤 품목별 포장 정보 (12/23)
+            "to_pack": packing.pending(db, job.id),
+            "piece_pallets": {p.id: packing.piece_pallets(db, p.id) for p in pieces},
+            "pallet_types": packing.types(db),
+            "pallet_stock": packing.stock(db),
+            "pack_defaults": packing.defaults,
+            "can_pack": auth.can(perm.RESULT_EDIT),
             # 외주처 Split(싸바리)은 외주사가 포털에서. 사내는 외주 담당의 대리 입력만
             "can_edit": auth.can(perm.OS_EDIT if outsourced else perm.RESULT_EDIT),
             "outsourced": outsourced,
@@ -350,6 +358,23 @@ def split(
         diff_reason=(data.get("diff_reason") or "").strip() or None,
     )
     return flash_redirect(f"/mes/split/{job_id}", "split")
+
+
+@router.post("/mes/split/{job_id}/pack/{piece_id}")
+def split_pack(
+    job_id: int,
+    piece_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """탈지가 마지막 공정인 품목의 포장 정보 (12/23)."""
+    require_perm(auth, perm.RESULT_EDIT)
+    piece = db.get(PieceLot, piece_id)
+    if piece is None or piece.job_id != job_id:
+        raise NotFoundError("개체 Lot을 찾을 수 없어요.")
+    warnings = packing.pack_piece(db, piece, pallet_rows(data))
+    return flash_redirect(f"/mes/split/{job_id}", "packed_warn" if warnings else "packed")
 
 
 # ================================================================ 사내 반입·수량 차이
@@ -662,7 +687,7 @@ def result_photo(wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> 
 def pallet_stock(
     request: Request, db: DB, type: int | None = None, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """파렛트 종류별 재고와 입출고. 포장 사용은 포장 실적에서 저절로 빠진다."""
+    """파렛트 종류별 재고와 입출고. 포장 사용은 포장 정보에서 저절로 빠진다."""
     require_perm(auth, prod_perm.JOB_VIEW, prod_perm.FLOOR_VIEW, perm.PALLET_EDIT)
     kinds = packing.types(db, active_only=False)
     return render(
@@ -682,6 +707,7 @@ def pallet_stock(
                 )
             ),
             "MOVE_KIND": packing.MOVE_KIND,
+            "PURPOSE": packing.PURPOSE,
             "signed": packing.signed_qty,
             "today": clock.today(),
             "can_edit": auth.can(perm.PALLET_EDIT),
@@ -706,6 +732,6 @@ def pallet_move(
     partner = _int(data.get("partner_id"), "거래처")
     packing.add_move(
         db, tid, str(data.get("kind") or ""), qty, on=day, partner_id=partner,
-        note=data.get("note"),
+        note=data.get("note"), purpose=str(data.get("purpose") or "") or None,
     )  # fmt: skip
     return flash_redirect(f"/production/pallets?type={tid}", "pallet_moved")

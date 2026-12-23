@@ -303,7 +303,8 @@ PALLET_MATERIALS = {"wood": "목재", "plastic": "플라스틱", "paper": "종�
 
 
 class PalletType(IdMixin, AuditMixin, Base):
-    """파렛트 종류 (12/23): 포장 실적에서 고르고, 종류별로 입고·포장 사용·출고 수량을 관리한다."""
+    """파렛트 종류 (12/23): 마지막 공정 포장 정보에서 고르고,
+    종류별로 입고·포장 사용·출고 수량을 관리한다."""
 
     __tablename__ = "pallet_type"
     __table_args__ = (

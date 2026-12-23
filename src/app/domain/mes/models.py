@@ -202,13 +202,17 @@ PALLET_MOVE_KINDS = ("in", "out", "use", "adjust")
 class PalletMove(IdMixin, AuditMixin, Base):
     """파렛트 입출고 (12/23). 재고 = 입고 − 출고 − 포장 사용 ± 조정.
 
-    in(입고: 구매·렌탈·회수) / out(출고: 반납·이동) / use(포장 사용, 포장 실적에서 저절로) /
-    adjust(조정: 실사 차이, 음수 가능)."""
+    in(입고: 구매·렌탈·회수) / out(출고: 용도 = 고객 납품용·외주 공정용·반납·기타) /
+    use(포장 사용: 마지막 공정 포장 정보에서 저절로) / adjust(조정: 실사 차이, 음수 가능)."""
 
     __tablename__ = "pallet_move"
     __table_args__ = (
         CheckConstraint(f"kind IN {PALLET_MOVE_KINDS}", name="kind"),
         CheckConstraint("kind = 'adjust' OR qty > 0", name="qty"),
+        CheckConstraint(
+            "purpose IS NULL OR purpose IN ('customer','outsource','return','etc')",
+            name="purpose",
+        ),
     )
 
     pallet_type_id: Mapped[int] = mapped_column(ForeignKey("pallet_type.id"), index=True)
@@ -216,6 +220,8 @@ class PalletMove(IdMixin, AuditMixin, Base):
     kind: Mapped[str] = mapped_column(Text)
     qty: Mapped[int] = mapped_column()
     partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))  # 어디서·어디로
+    # 출고 용도 (12/23): 고객 납품용·외주 공정용(싸바리 등 외주처가 포장)·반납·기타
+    purpose: Mapped[str | None] = mapped_column(Text)
     work_order_id: Mapped[int | None] = mapped_column(ForeignKey("work_order.id"), index=True)
     note: Mapped[str | None] = mapped_column(Text)
 
@@ -224,14 +230,15 @@ class PalletMove(IdMixin, AuditMixin, Base):
 
 
 class PackPallet(IdMixin, AuditMixin, Base):
-    """포장 실적의 파렛트 하나 (12/23): 박스 입수·박스 수·낱개, 쓴 파렛트, 포장된 장·폭·고.
-    번호 = 개체 Lot 번호 + -P01…"""
+    """포장 파렛트 하나 (12/23): 박스 입수·박스 수·낱개, 쓴 파렛트, 포장된 장·폭·고.
+    마지막 공정(접착·조립) 실적 또는 탈지(Split) 뒤 품목별로 넣는다. 번호 = 개체 Lot 번호 + -P01…"""
 
     __tablename__ = "pack_pallet"
 
     code: Mapped[str] = mapped_column(Text, unique=True)
     work_order_id: Mapped[int] = mapped_column(ForeignKey("work_order.id"), index=True)
     result_id: Mapped[int] = mapped_column(ForeignKey("work_result.id"), index=True)
+    piece_lot_id: Mapped[int | None] = mapped_column(ForeignKey("piece_lot.id"), index=True)
     seq: Mapped[int] = mapped_column()
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
     pallet_type_id: Mapped[int] = mapped_column(ForeignKey("pallet_type.id"))

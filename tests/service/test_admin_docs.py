@@ -42,7 +42,7 @@ def make_order(db: Session) -> tuple[SalesOrder, Job]:
     w = b.world(db)
     bd = b.sheet(w, "S", "문서조회 원단", 900, flute="BD")
     steps: list[b.Step] = [
-        ("OP05", None, None), ("OP06", None, None), ("OP07", None, None), ("OP08", None, None),
+        ("OP05", None, None), ("OP06", None, None), ("OP07", None, None),
     ]  # fmt: skip
     box = b.product(
         w, "문서조회 상자", steps=steps, sheet_item=bd, print_method="none", blank=(700, 1000)

@@ -87,9 +87,9 @@ def _outsource_step(db: Session, wo: WorkOrder, *, first: bool) -> None:
     mes.ship(db, wo, them)
 
 
-def finish_job(db: Session, job: Job, *, stop_before_pack: bool = False) -> None:
+def finish_job(db: Session, job: Job, *, stop_before_last: bool = False) -> None:
     """데모·테스트용: Job 하나를 포장 완료까지 진행한다 (외주 발주는 모두 발주·수락).
-    stop_before_pack=True면 포장 실적은 넣지 않는다 (포장 파렛트 입력 테스트, 12/23)."""
+    stop_before_last=True면 마지막 공정 실적(포장 정보와 같이 넣는다)은 넣지 않는다 (12/23)."""
     _receive_materials(db, job)
     _plan(db, job)
     for wo in job.work_orders:
@@ -131,7 +131,7 @@ def finish_job(db: Session, job: Job, *, stop_before_pack: bool = False) -> None
     pieces = mes.split(db, job, who, input_sheets=sheets, done_sheets=sheets, rows=rows)
     for p in pieces:
         for wo in [w for w in job.work_orders if w.piece_lot_id == p.id]:
-            if stop_before_pack and wo.process_code == "OP08":
+            if stop_before_last and mes.next_wo(db, wo) is None:
                 continue
             if p.holder_partner_id is not None and not wo.is_outsourced:  # 사내 반입
                 mv = mes.ship(db, wo, who)

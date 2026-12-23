@@ -1,9 +1,13 @@
-"""포장 실적과 파렛트 (12/23).
+"""포장 정보와 파렛트 (12/23).
 
-- 마지막 공정은 항상 포장(OP08): 탈지 > 포장, 접착 > 포장, 조립 > 포장.
-- 포장 실적은 다 끝난 뒤 한 번에 넣는다: 파렛트마다 박스 입수(EA/박스)·박스 수·낱개,
-  쓴 파렛트 종류, 포장된 장·폭·고. 양품 = 박스 수 × 입수 + 낱개의 합 (불량은 따로).
-- 박스 입수·파렛트당 박스 수의 기본값은 제품 정보(결속단위 EA/속·파레트 적재수 속).
+- 포장은 공정이 아니다 (12/23 수정). 마지막 공정에서 포장 정보를 최종 입력한다.
+  · 접착·조립이 마지막(사내): 그 실적 화면에서 파렛트마다 입력, 양품 = 파렛트 합계.
+  · 탈지가 마지막(사내): Split 뒤 품목별(개체 Lot)로 입력, 파렛트 합계 = 그 품목 양품.
+  · 상위 박스에 투입되는 속지(구성품 소요)는 입력하지 않는다 (박스와 같이 포장).
+  · 외주로 끝나는 공정(싸바리 등)은 입력하지 않는다. 파렛트는 파렛트 재고에서 그 외주처로
+    출고(용도: 외주 공정용·고객 납품용)한다.
+- 파렛트마다 박스 입수(EA/박스)·박스 수·낱개, 쓴 파렛트 종류, 포장된 장·폭·고.
+  박스 입수·파렛트당 박스 수 기본값은 제품 정보(결속단위 EA/속·파레트 적재수 속).
 - 쓴 파렛트는 종류별로 재고에서 빠진다(포장 사용). 입고·출고·조정은 파렛트 재고 화면에서.
 """
 
@@ -21,19 +25,40 @@ from app.core import audit, clock
 from app.core.errors import BusinessError
 from app.domain.masterdata.models import Item, PalletType, Partner
 from app.domain.mes import service as mes
-from app.domain.mes.models import PackPallet, PalletMove, WorkResult
-from app.domain.production.models import WorkOrder
+from app.domain.mes.models import PackPallet, PalletMove, PieceLot, WorkResult
+from app.domain.production.models import Job, JobItem, WorkOrder
 
 PACK = "OP08"
 ZERO = Decimal(0)
 
 MOVE_KIND = {"in": "입고", "out": "출고", "use": "포장 사용", "adjust": "조정"}
+# 출고 용도 (12/23): 외주처가 포장하는 공정(싸바리 등)에는 파렛트를 출고만 한다
+PURPOSE = {"customer": "고객 납품용", "outsource": "외주 공정용", "return": "반납", "etc": "기타"}
 # 재고에 더하는 부호 (조정은 수량 자체가 ±)
 _SIGN = {"in": 1, "out": -1, "use": -1, "adjust": 1}
 
 
-def is_pack(wo: WorkOrder) -> bool:
-    return wo.process_code == PACK
+def is_sold(db: Session, piece: PieceLot) -> bool:
+    """수주 품목인가 (상위 박스에 투입되는 구성품 소요가 아닌가)."""
+    ji = db.scalar(
+        select(JobItem).where(
+            JobItem.job_id == piece.job_id,
+            JobItem.item_id == piece.item_id,
+            JobItem.order_line_id == piece.order_line_id,
+        )
+    )
+    return ji is None or ji.demand_kind != "bom"
+
+
+def needs_pack(db: Session, wo: WorkOrder) -> bool:
+    """이 작업지시 실적에서 포장 정보를 넣는가: 사내 마지막 공정(Split 뒤)이고 수주 품목.
+    예전 라우팅으로 만든 포장(OP08) 작업지시도 그 화면에서 넣는다."""
+    if wo.is_outsourced:
+        return False
+    if wo.process_code == PACK:
+        return True
+    piece = mes.piece_of(db, wo)
+    return piece is not None and mes.next_wo(db, wo) is None and is_sold(db, piece)
 
 
 # ================================================================ 파렛트 재고
@@ -74,8 +99,9 @@ def add_move(
     on: date | None = None,
     partner_id: int | None = None,
     note: str | None = None,
+    purpose: str | None = None,
 ) -> PalletMove:
-    """입고·출고·조정 (포장 사용은 포장 실적에서만)."""
+    """입고·출고·조정 (포장 사용은 포장 정보 입력에서만). 출고는 용도를 받는다."""
     if kind not in ("in", "out", "adjust"):
         raise BusinessError("입고·출고·조정 중에서 골라 주세요.")
     pt = db.get(PalletType, pallet_type_id)
@@ -91,12 +117,21 @@ def add_move(
         raise BusinessError("수량은 0보다 커야 해요.")
     if partner_id is not None and db.get(Partner, partner_id) is None:
         raise BusinessError("거래처를 다시 골라 주세요.")
+    purpose = purpose or None
+    if kind == "out":
+        if purpose not in PURPOSE:
+            raise BusinessError("출고 용도를 골라 주세요 (고객 납품용·외주 공정용·반납·기타).")
+        if purpose == "outsource" and partner_id is None:
+            raise BusinessError("외주 공정용 출고는 받는 외주처를 골라 주세요.")
+    else:
+        purpose = None
     mv = PalletMove(
         pallet_type_id=pt.id,
         moved_on=on or clock.today(),
         kind=kind,
         qty=qty,
         partner_id=partner_id,
+        purpose=purpose,
         note=note,
     )
     db.add(mv)
@@ -107,7 +142,8 @@ def add_move(
         "pallet_type",
         pt.id,
         summary=f"{pt.code} {pt.name} {MOVE_KIND[kind]} {qty:+,}" if kind == "adjust"
-        else f"{pt.code} {pt.name} {MOVE_KIND[kind]} {qty:,}",
+        else f"{pt.code} {pt.name} {MOVE_KIND[kind]} {qty:,}"
+        + (f" ({PURPOSE[purpose]})" if purpose else ""),
     )  # fmt: skip
     return mv
 
@@ -116,7 +152,7 @@ def signed_qty(mv: PalletMove) -> int:
     return _SIGN[mv.kind] * mv.qty
 
 
-# ================================================================ 포장 실적
+# ================================================================ 포장 정보 (마지막 공정)
 
 
 @dataclass
@@ -165,6 +201,72 @@ def check_rows(db: Session, rows: list[PalletRow]) -> dict[int, PalletType]:
     return found
 
 
+def _save_pallets(
+    db: Session,
+    wo: WorkOrder,
+    res: WorkResult,
+    piece: PieceLot | None,
+    rows: list[PalletRow],
+    pts: dict[int, PalletType],
+) -> list[str]:
+    """파렛트를 남기고 쓴 파렛트를 재고에서 뺀다. 경고(재고 부족)를 돌려준다."""
+    base = piece.code if piece is not None else wo.code
+    item_id = piece.item_id if piece is not None else mes.job_of(db, wo).items[0].item_id
+    seq = len(pallets_of(db, wo.id, piece.id if piece else None))
+    used: Counter[int] = Counter()
+    for r in rows:
+        for _ in range(r.count):
+            seq += 1
+            db.add(
+                PackPallet(
+                    code=f"{base}-P{seq:02d}",
+                    work_order_id=wo.id,
+                    result_id=res.id,
+                    piece_lot_id=piece.id if piece else None,
+                    seq=seq,
+                    item_id=item_id,
+                    pallet_type_id=r.pallet_type_id,
+                    box_qty=r.box_qty,
+                    boxes=r.boxes,
+                    loose=r.loose,
+                    qty=Decimal(r.qty_each),
+                    length=r.length,
+                    width=r.width,
+                    height=r.height,
+                )
+            )
+        used[r.pallet_type_id or 0] += r.count
+    warnings: list[str] = []
+    before = stock(db)
+    for tid, n in used.items():
+        db.add(
+            PalletMove(
+                pallet_type_id=tid,
+                moved_on=clock.today(),
+                kind="use",
+                qty=n,
+                work_order_id=wo.id,
+                note=f"{base} 포장",
+            )
+        )
+        left = before.get(tid, 0) - n
+        if left < 0:
+            warnings.append(
+                f"파렛트 {pts[tid].name} 재고가 {left:,}개예요. 파렛트 재고에서 입고를 넣어 주세요"
+            )
+    db.flush()
+    audit.record(
+        db,
+        "pack",
+        "work_order",
+        wo.id,
+        summary=f"{base} 파렛트 {sum(used.values())}개 "
+        + ", ".join(f"{pts[t].name} {n}" for t, n in used.items())
+        + f" · {sum(r.qty_each * r.count for r in rows):,}EA",
+    )
+    return warnings
+
+
 def record_packing(
     db: Session,
     wo: WorkOrder,
@@ -177,10 +279,10 @@ def record_packing(
     note: str | None = None,
     lot_nos: list[str] | None = None,
 ) -> tuple[WorkResult, list[str]]:
-    """포장 실적 확정: 파렛트 줄로 양품을 계산해 실적을 넣고, 파렛트를 남기고,
-    파렛트 재고를 뺀다."""
-    if not is_pack(wo):
-        raise BusinessError("포장 공정 작업지시가 아니에요.")
+    """마지막 공정(접착·조립) 실적 + 포장 정보: 파렛트 줄로 양품을 계산해 실적을 넣고,
+    파렛트를 남기고, 파렛트 재고를 뺀다."""
+    if not needs_pack(db, wo):
+        raise BusinessError("포장 정보를 넣는 공정이 아니에요.", "사내 마지막 공정에서 넣어요.")
     pts = check_rows(db, rows)
     good = Decimal(sum(r.qty_each * r.count for r in rows))
     res, warnings = mes.record_result(
@@ -195,69 +297,68 @@ def record_packing(
         note=note,
         lot_nos=lot_nos or (),
     )
-    piece = mes.piece_of(db, wo)
-    base = piece.code if piece is not None else wo.code
-    item_id = piece.item_id if piece is not None else mes.job_of(db, wo).items[0].item_id
-    seq = 0
-    used: Counter[int] = Counter()
-    for r in rows:
-        for _ in range(r.count):
-            seq += 1
-            db.add(
-                PackPallet(
-                    code=f"{base}-P{seq:02d}",
-                    work_order_id=wo.id,
-                    result_id=res.id,
-                    seq=seq,
-                    item_id=item_id,
-                    pallet_type_id=r.pallet_type_id,
-                    box_qty=r.box_qty,
-                    boxes=r.boxes,
-                    loose=r.loose,
-                    qty=Decimal(r.qty_each),
-                    length=r.length,
-                    width=r.width,
-                    height=r.height,
-                )
-            )
-        used[r.pallet_type_id or 0] += r.count
-    # 사외(외주처) 포장은 외주처 파렛트라 우리 재고를 빼지 않는다
-    if not wo.is_outsourced:
-        before = stock(db)
-        for tid, n in used.items():
-            db.add(
-                PalletMove(
-                    pallet_type_id=tid,
-                    moved_on=clock.today(),
-                    kind="use",
-                    qty=n,
-                    work_order_id=wo.id,
-                    note=f"{wo.code} 포장",
-                )
-            )
-            left = before.get(tid, 0) - n
-            if left < 0:
-                warnings.append(
-                    f"파렛트 {pts[tid].name} 재고가 {left:,}개예요. "
-                    "파렛트 재고에서 입고를 넣어 주세요"
-                )
-    db.flush()
-    audit.record(
-        db,
-        "pack",
-        "work_order",
-        wo.id,
-        summary=f"{wo.code} 파렛트 {seq}개 "
-        + ", ".join(f"{pts[t].name} {n}" for t, n in used.items())
-        + f" · {good:,.0f}EA",
-    )
+    warnings += _save_pallets(db, wo, res, mes.piece_of(db, wo), rows, pts)
     return res, warnings
 
 
-def pallets_of(db: Session, wo_id: int) -> list[PackPallet]:
+# ---------------------------------------------------------------- 탈지가 마지막 공정
+
+
+def _job(db: Session, piece: PieceLot) -> Job:
+    job = db.get(Job, piece.job_id)
+    assert job is not None
+    return job
+
+
+def awaiting_pack(db: Session, piece: PieceLot) -> bool:
+    """탈지(사내 Split)로 끝난 수주 품목인데 포장 정보가 아직 없다."""
+    if piece.status != "stocked" or piece.holder_partner_id is not None:
+        return False
+    swo = mes.split_wo(_job(db, piece))
+    if swo is None or swo.is_outsourced or not is_sold(db, piece):
+        return False
+    return not db.scalar(select(PackPallet.id).where(PackPallet.piece_lot_id == piece.id))
+
+
+def pending(db: Session, job_id: int | None = None) -> list[PieceLot]:
+    """포장 정보 입력 대기 (탈지가 마지막 공정인 품목)."""
+    stmt = select(PieceLot).where(
+        PieceLot.status == "stocked", PieceLot.holder_partner_id.is_(None)
+    )
+    if job_id is not None:
+        stmt = stmt.where(PieceLot.job_id == job_id)
+    return [p for p in db.scalars(stmt.order_by(PieceLot.id)) if awaiting_pack(db, p)]
+
+
+def pack_piece(db: Session, piece: PieceLot, rows: list[PalletRow]) -> list[str]:
+    """탈지가 마지막 공정: Split 뒤 품목별 포장 정보. 파렛트 합계 = 그 품목 양품."""
+    if not awaiting_pack(db, piece):
+        raise BusinessError("포장 정보를 넣을 품목이 아니에요.", "이미 넣었거나 뒤 공정이 있어요.")
+    pts = check_rows(db, rows)
+    total = sum(r.qty_each * r.count for r in rows)
+    if total != piece.qty:
+        raise BusinessError(
+            f"파렛트 합계 {total:,}EA가 양품 {piece.qty:,.0f}EA와 달라요.",
+            "박스 수·낱개를 확인해 주세요.",
+        )
+    job = _job(db, piece)
+    swo = mes.split_wo(job)
+    res = mes.result_of(db, swo) if swo else None
+    assert swo is not None and res is not None
+    return _save_pallets(db, swo, res, piece, rows, pts)
+
+
+def pallets_of(db: Session, wo_id: int, piece_id: int | None = None) -> list[PackPallet]:
+    stmt = select(PackPallet).where(PackPallet.work_order_id == wo_id)
+    if piece_id is not None:
+        stmt = stmt.where(PackPallet.piece_lot_id == piece_id)
+    return list(db.scalars(stmt.order_by(PackPallet.seq)))
+
+
+def piece_pallets(db: Session, piece_id: int) -> list[PackPallet]:
     return list(
         db.scalars(
-            select(PackPallet).where(PackPallet.work_order_id == wo_id).order_by(PackPallet.seq)
+            select(PackPallet).where(PackPallet.piece_lot_id == piece_id).order_by(PackPallet.seq)
         )
     )
 

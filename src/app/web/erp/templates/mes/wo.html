@@ -10,6 +10,7 @@
 </p>
 {% endblock %}
 {% block content %}
+{% import "mes/_pack.html" as pack %}
 <div data-live="mes-wo" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">{# 진행되면 바로 보이게 (12/22, app.js) #}
 {% from "production/_job_macros.html" import job_products, job_who %}
 <div class="mes-grid">
@@ -22,17 +23,7 @@
     <div><p class="stat-label">양품</p><p class="stat">{{ res.good_qty | int | num }}</p></div>
     <div><p class="stat-label">불량</p><p class="stat">{{ res.defect_qty | int | num }}</p></div>
   </div>
-  {% if pallets %}{% set ps = pack_summary %}
-  <h3 class="card-title mt-16">포장 파렛트 <span class="chip chip-grey">{{ ps.pallets | num }}개 · {{ ps.boxes | num }}박스{% if ps.loose %} + 낱개 {{ ps.loose | num }}{% endif %} · {{ ps.qty | int | num }}EA</span></h3>
-  <table class="table mt-8">
-    <thead><tr><th>파렛트 번호</th><th>파렛트</th><th class="num">입수</th><th class="num">박스</th><th class="num">낱개</th><th class="num">수량</th><th>장×폭×고 (mm)</th></tr></thead>
-    <tbody>
-    {% for p in pallets %}
-      <tr><td class="text-code card-head">{{ p.code }}</td><td data-label="파렛트">{{ p.pallet_type.name }}</td><td class="num" data-label="입수">{{ p.box_qty | num }}</td><td class="num" data-label="박스">{{ p.boxes | num }}</td><td class="num" data-label="낱개">{{ p.loose | num }}</td><td class="num" data-label="수량">{{ p.qty | int | num }}</td><td class="nowrap" data-label="장×폭×고">{{ p.size_text }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
+  {{ pack.pallet_table(pallets) }}
   <p class="text-sub mt-16">{{ res.ended_at | dt }}{% if res.defect_reason %} · {{ rules.DEFECT_REASONS.get(res.defect_reason, res.defect_reason) }}{% endif %}{% if res.is_proxy %} · 대리 입력{% endif %}{% if res.partner_id %} · 외주사 입력{% endif %}{% if res.photo_file_id %} · <a href="/mes/wo/{{ wo.id }}/photo" target="_blank">불량 사진</a>{% endif %}</p>
   {% elif wo.is_outsourced and not can_proxy %}
   <div class="empty-state"><p class="empty-title">외주 공정이에요</p><p class="text-sub">외주사가 포털에서 실적을 넣어요.</p></div>
@@ -42,7 +33,7 @@
   {% if unmet %}<div class="notice notice-warn mt-16">착수 조건: {{ unmet | join(", ") }}</div>{% endif %}
   {% if plate_gap %}<div class="notice notice-warn mt-16">{{ plate_gap }}</div>{% endif %}
   {% if startable is not none %}<p class="text-sub mt-16">착수 가능 수량 <strong>{{ startable | int | num }}EA</strong> (본체·구성품 가용 재고 기준)</p>{% endif %}
-  {% if is_pack %}{% include "mes/_pack_form.html" %}{% else %}
+  {% if is_pack %}{{ pack.pack_script() }}{{ pack.result_form(wo, default_input, pack_defaults, pallet_types, pallet_stock, equipments, rules) }}{% else %}
   <form class="form mt-16 on-phone" method="post" action="/mes/wo/{{ wo.id }}">
     <div class="form-grid mes-inputs">
       <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input input-xl" name="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
