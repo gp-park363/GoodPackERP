@@ -52,6 +52,11 @@ def test_board_shows_jobs_in_process_order(m4: TestClient, db: Session) -> None:
     assert f'href="/production/progress/{job.id}"' in page
     for n in names:
         assert n in page
+    # 외주 공정은 칸 아래에 외주처 (12/23)
+    for s in row.steps:
+        if s.partners:
+            assert f"외주 {s.partners[0]}" in page
+    assert any(s.partners for s in row.steps), "데모 Job에 외주 공정이 있어야 한다"
     spec = row.specs[0]
     assert spec.item.name in page
     if box_size_text(spec.item):

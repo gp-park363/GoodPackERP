@@ -37,7 +37,7 @@
         {% if noted %}<ul class="pp-notes">{% for s in noted %}<li><b>{{ s.name }}</b> {{ s.notes | join(" / ") }}</li>{% endfor %}</ul>{% endif %}</td>
       <td class="nowrap">{{ due(r) }}</td>
       <td class="pg-turn">{% if r.done %}<span class="chip chip-green">공정 완료</span>
-        {% else %}{% for s in r.now %}<span class="chip {{ 'chip-red' if s.state == 'blocked' else 'chip-blue' }}" title="{{ s.text }}">{{ s.name }}</span> {% endfor %}{% endif %}</td>
+        {% else %}{% for s in r.now %}<span class="chip {{ 'chip-red' if s.state == 'blocked' else 'chip-blue' }}" title="{{ s.text }}">{{ s.name }}{% if s.partners %} · {{ s.partners[0] }}{% if s.partners | length > 1 %} 외 {{ s.partners | length - 1 }}{% endif %}{% endif %}</span> {% endfor %}{% endif %}</td>
     </tr>
   {% endmacro %}
     {% if rows %}

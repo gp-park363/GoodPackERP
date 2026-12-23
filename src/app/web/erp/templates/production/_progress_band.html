@@ -4,9 +4,9 @@
 <ol class="pg-band pp-band{{ ' is-compact' if compact }}" aria-label="공정 진행">
 {% for s in row.steps %}
   <li class="pg-cell is-{{ s.state }}"
-      title="{{ s.name }}{{ ' (외주)' if s.outsourced }} · {{ state_label[s.state] }}{{ ' · ' ~ s.text if s.text }}{% for n in s.notes %}&#10;비고: {{ n }}{% endfor %}">
+      title="{{ s.name }}{{ ' (' ~ s.partner_text ~ (': ' ~ s.partners | join(', ') if s.partners | length > 1 else '') ~ ')' if s.partner_text }} · {{ state_label[s.state] }}{{ ' · ' ~ s.text if s.text }}{% for n in s.notes %}&#10;비고: {{ n }}{% endfor %}">
     <span class="pg-dot" aria-hidden="true">{{ "✓" if s.state == "done" else ("!" if s.state == "blocked" else "") }}</span>
-    <span class="pp-name">{{ s.name }}{% if s.outsourced %}<small class="pp-os">외주</small>{% endif %}{% if s.notes %}<small class="pp-has-note" aria-label="비고 있음">✎</small>{% endif %}</span>
+    <span class="pp-name">{{ s.name }}{% if s.partner_text %}<small class="pp-os">{{ s.partner_text }}</small>{% endif %}{% if s.notes %}<small class="pp-has-note" aria-label="비고 있음">✎</small>{% endif %}</span>
     {% if not compact and s.text and s.state != "done" %}<span class="pg-text">{{ s.text }}</span>{% endif %}
     <span class="sr-only">{{ state_label[s.state] }}</span>
   </li>

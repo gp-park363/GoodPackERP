@@ -77,6 +77,22 @@ class Step:
         return all(ln.wo.is_outsourced for ln in self.lines)
 
     @property
+    def partners(self) -> list[str]:
+        """외주처 이름 (Split 뒤 Lot마다 다르면 여럿, 외주처 미정은 뺀다)."""
+        names = [ln.wo.partner.name for ln in self.lines if ln.wo.is_outsourced and ln.wo.partner]
+        return list(dict.fromkeys(names))
+
+    @property
+    def partner_text(self) -> str:
+        """칸 아래 외주 표시: 「외주 A코팅」, 외주처가 둘 이상이면 「외주 A코팅 외 1」."""
+        if not any(ln.wo.is_outsourced for ln in self.lines):
+            return ""
+        p = self.partners
+        if not p:
+            return "외주 (외주처 미정)"
+        return "외주 " + p[0] + (f" 외 {len(p) - 1}" if len(p) > 1 else "")
+
+    @property
     def notes(self) -> list[str]:
         """품목 비고 → 작업 비고 순, 같은 글은 한 번."""
         out: list[str] = []
