@@ -296,7 +296,9 @@ def _detail(
 def request_detail(
     request: Request, request_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.DESIGN_VIEW)
+    # 의뢰를 쓴 영업(보완 요청 알림)·목형비 결정 권한자(리더)도 링크로 연다 (12/23).
+    # 목록은 디자인 조회
+    require_perm(auth, perm.DESIGN_VIEW, perm.REQUEST_EDIT, prod_perm.COST_DECIDE)
     return _detail(request, db, _request(db, request_id), auth)
 
 

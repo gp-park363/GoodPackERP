@@ -1058,21 +1058,27 @@ def create_outsource_orders(db: Session, job: Job) -> list[OutsourceOrder]:
         if why:
             held.append(f"{os.code} {wo.process.name}: {why}")
     if held:
-        ids = sorted(
-            set(users_with_permission(db, "outsource.edit"))
-            | set(users_with_permission(db, "masterdata.rate.outsource", explicit=True))
-        )
-        if ids:
-            notify.notify(
-                db,
-                "os.draft",
-                f"외주 발주 확인 필요 {job.code}",
-                body="자동으로 보내지 못했어요. 단가 확인 후 보내 주세요.\n" + "\n".join(held),
-                link="/outsource/orders?status=draft",
-                entity="job",
-                entity_id=job.id,
-                user_ids=ids,
-            )
+        # 외주 발주 담당은 임시 저장 목록으로, 외주 단가 담당(영업)은 외주 발주를 못 여니
+        # 공정 대장으로 (12/23)
+        senders = set(users_with_permission(db, "outsource.edit"))
+        rate_perm = "masterdata.rate.outsource"
+        raters = set(users_with_permission(db, rate_perm, explicit=True)) - senders
+        body = "자동으로 보내지 못했어요. 단가 확인 후 보내 주세요.\n" + "\n".join(held)
+        for ids, link in (
+            (senders, "/outsource/orders?status=draft"),
+            (raters, "/masterdata/outsource-rates"),
+        ):
+            if ids:
+                notify.notify(
+                    db,
+                    "os.draft",
+                    f"외주 발주 확인 필요 {job.code}",
+                    body=body,
+                    link=link,
+                    entity="job",
+                    entity_id=job.id,
+                    user_ids=sorted(ids),
+                )
     return made
 
 

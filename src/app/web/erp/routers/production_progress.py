@@ -9,7 +9,8 @@ from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
 
 from app.core import activity, notify
-from app.core.auth.service import AuthInfo, ForbiddenError
+from app.core.auth import permissions
+from app.core.auth.service import AuthInfo, ForbiddenError, user_permissions
 from app.core.errors import NotFoundError
 from app.domain.masterdata.models import Customer, Process
 from app.domain.masterdata.service import item_brief
@@ -167,17 +168,26 @@ def add_log(
     log = activity.add(db, job, content)
     toast = "기록을 남겼어요."
     user_ids = [u for u in company.recipients(db, [t for t in to if t]) if u != auth.user_id]
-    if user_ids:
-        notify.notify(
-            db,
-            "progress_note",
-            f"[생산 진행] {job.order.customer.name} {job.code}",
-            body=log.content,
-            link=f"/production/progress?panel=/production/progress/{job.id}",
-            entity="job",
-            entity_id=job.id,
-            user_ids=user_ids,
-        )
+    # 생산 진행 현황을 못 여는 사람(출하·경리 등)은 전사 진행 현황의 그 수주로 (12/23)
+    can_open = [
+        u for u in user_ids if any(permissions.has(user_permissions(db, u), c) for c in VIEW_PERMS)
+    ]
+    others = [u for u in user_ids if u not in can_open]
+    for ids, link in (
+        (can_open, f"/production/progress?panel=/production/progress/{job.id}"),
+        (others, f"/progress?panel=/progress/order-{job.order_id}"),
+    ):
+        if ids:
+            notify.notify(
+                db,
+                "progress_note",
+                f"[생산 진행] {job.order.customer.name} {job.code}",
+                body=log.content,
+                link=link,
+                entity="job",
+                entity_id=job.id,
+                user_ids=ids,
+            )
         toast = f"기록을 남기고 {len(user_ids)}명에게 알렸어요."
     db.flush()
     db.expire(job, ["logs"])

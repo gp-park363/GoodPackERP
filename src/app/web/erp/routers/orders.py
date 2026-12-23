@@ -460,8 +460,9 @@ def order_detail(
     step: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    # 상세는 디자인 조회로도 (링크), 생산 확정 실행 권한(생산리더)으로도 (12/18)
-    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW, perm.ORDER_RELEASE)
+    # 상세는 디자인 조회로도 (링크), 생산 확정 실행 권한(생산리더)으로도 (12/18).
+    # 생산관리도 (12/23): 컨펌 기한·변경 결과 알림이 수주로 간다. 목록은 여전히 영업 조회
+    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW, perm.ORDER_RELEASE, prod_perm.PLAN_EDIT)
     return _detail(request, db, _order(db, order_id), auth, tab, step=step)
 
 

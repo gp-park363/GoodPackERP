@@ -271,7 +271,8 @@ def _detail(
 def design_detail(
     request: Request, design_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.DESIGN_VIEW)
+    # 컨펌 기록·확정(영업)도 연다: 확정 버튼이 이 화면에 있고 디자인비·팀 알림이 여기로 온다 (12/23)
+    require_perm(auth, perm.DESIGN_VIEW, perm.DESIGN_CONFIRM)
     return _detail(request, db, _design(db, design_id), auth)
 
 
@@ -384,7 +385,7 @@ def new_version(
 def download(
     design_id: int, file_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.DESIGN_VIEW)
+    require_perm(auth, perm.DESIGN_VIEW, perm.DESIGN_CONFIRM)
     d = _design(db, design_id)
     if file_id not in _file_ids(d):
         raise NotFoundError("이 디자인의 시안 파일이 아니에요.")
