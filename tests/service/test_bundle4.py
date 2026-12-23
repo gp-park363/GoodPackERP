@@ -456,6 +456,54 @@ def test_invoice_free_qty_and_charges(
     assert f"{int(sh.supply + vat):,}" in inv  # 합계 = 공급가액 + 세액 (무상 공급액 제외)
 
 
+def test_invoice_follows_actual_ship_qty(
+    shippable: tuple[SalesOrderLine, D], db: Session, as_role: Callable[..., TestClient]
+) -> None:
+    """거래명세서는 실제 출하 수량 기준 (12/23): 남은 수량까지 납품, 넘는 몫 무상."""
+    from app.domain.shipping import service as shipping
+
+    line, made = shippable
+    order = db.get(SalesOrder, line.order_id)
+    assert order is not None
+    # 수주보다 50 더 만들었다: 기본값은 수주 수량이 아니라 그 라인 몫 재고 전부
+    line.qty = made - 50
+    r = next(r for r in shipping.ready_lines(db) if r.line.id == line.id)
+    assert r.made == made and r.remaining == made - 50 and r.can_ship == made
+    page = as_role("shipping").get("/shipping").text
+    assert f'name="qty-{line.id}" value="{int(made)}"' in page
+
+    sh = shipping.create_shipment(db, order, {line.id: r.can_ship})
+    sl = sh.lines[0]
+    assert (sl.qty, sl.free_qty) == (made - 50, D(50))
+    shipping.load(db, sh)
+    # 실제로는 20 덜 실었다: 무상만 줄고, 적재 표시는 그대로
+    shipping.set_qty(db, sh, sl.id, made - 20)
+    assert (sl.qty, sl.free_qty) == (made - 50, D(30))
+    assert sum(p.qty for p in sl.picks) == made - 20
+    assert all(p.loaded_at for p in sl.picks)
+    # 수주보다 적게 나가면 무상 없이 그 수량만 납품, 금액도 그 수량으로
+    c = as_role("shipping")
+    res = c.post(
+        f"/shipping/shipments/{sh.id}/qty",
+        data={"line_id": str(sl.id), "qty": str(int(made - 80))},
+        follow_redirects=False,
+    )
+    assert res.status_code == 303
+    db.expire_all()
+    sl = shipping.get(db, sh.id).lines[0]
+    assert (sl.qty, sl.free_qty) == (made - 80, D(0))
+    assert sl.amount == (sl.qty * sl.unit_price).quantize(D(1))
+    with pytest.raises(BusinessError, match="출하 수량을"):
+        shipping.set_qty(db, sh, sl.id, D(0))
+    with pytest.raises(BusinessError, match="모자라요"):
+        shipping.set_qty(db, sh, sl.id, made + 10**9)
+    assert "수량 저장" in c.get(f"/shipping/shipments/{sh.id}").text
+    shipping.load(db, shipping.get(db, sh.id))
+    shipping.confirm(db, shipping.get(db, sh.id), None)
+    inv = c.get(f"/shipping/shipments/{sh.id}/invoice").text
+    assert f"{int(made - 80):,}" in inv
+
+
 # ================================================================ 구매 완제품 (2.2·3.2)
 
 

@@ -187,6 +187,7 @@ ACTION: dict[str, str] = {
     "invoice_charge": "명세표 항목 추가",
     "invoice_charge_del": "명세표 항목 삭제",
     "invoice_free": "무상 수량",
+    "ship_qty": "출하 수량",
     # 마감
     "close_sales": "매출 마감",
     "close_settle": "정산 마감",

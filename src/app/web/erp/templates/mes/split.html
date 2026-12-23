@@ -44,7 +44,7 @@
       <tbody>
       {% for r in rows %}
         <tr><td class="card-head"><span class="text-code">{{ r.ji.item.code }}</span> {{ r.ji.item.name }}</td><td class="num" data-label="조">{{ r.ji.up }}</td><td class="num" data-label="예상 개체 수"><strong>{{ r.expected | int | num }}</strong></td>
-          <td data-label="양품 (EA)"><input class="input" onfocus="this.select()" name="good-{{ r.ji.item_id }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
+          <td data-label="양품 (EA)"><input class="input" onfocus="this.select()" name="good-{{ r.ji.item_id }}" data-auto-defect="defect-{{ r.ji.item_id }}" data-total="{{ r.expected | int }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
           <td data-label="불량 (EA)"><input class="input" onfocus="this.select()" name="defect-{{ r.ji.item_id }}" value="0" inputmode="numeric" aria-label="{{ r.ji.item.name }} 불량"></td></tr>
       {% endfor %}
       </tbody>

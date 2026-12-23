@@ -37,7 +37,7 @@
   <form class="form mt-16 on-phone" method="post" action="/mes/wo/{{ wo.id }}">
     <div class="form-grid mes-inputs">
       <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input input-xl" name="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
-      <label class="field"><span class="field-label">양품</span><input class="input input-xl" name="good_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">양품</span><input class="input input-xl" name="good_qty" data-auto-defect="defect_qty" data-total-from="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
       <label class="field"><span class="field-label">불량</span><input class="input input-xl" name="defect_qty" onfocus="this.select()" value="0" inputmode="numeric"></label>
       <label class="field"><span class="field-label">불량 사유</span>
         <select class="input input-xl" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>

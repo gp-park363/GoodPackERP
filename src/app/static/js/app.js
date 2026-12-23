@@ -363,3 +363,25 @@ document.addEventListener("click", (e) => {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") all(); });
   window.gpLiveRefresh = all;
 })();
+
+// 실적 입력: 양품을 넣으면 불량 = 투입(또는 예상) − 양품 (12/23). 불량은 다시 고칠 수 있다.
+// 양품 칸: data-auto-defect="불량 칸 이름", data-total="고정 수" 또는 data-total-from="투입 칸 이름"
+(() => {
+  const num = (v) => parseFloat(String(v || "").replace(/,/g, "")) || 0;
+  function fill(good) {
+    const form = good.form;
+    if (!form) return;
+    const defect = form.elements[good.dataset.autoDefect];
+    if (!defect) return;
+    const from = good.dataset.totalFrom ? form.elements[good.dataset.totalFrom] : null;
+    const total = from ? num(from.value) : num(good.dataset.total);
+    defect.value = String(Math.max(total - num(good.value), 0));
+    defect.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (!(t instanceof HTMLInputElement) || !t.form) return;
+    if (t.dataset.autoDefect) return fill(t);
+    t.form.querySelectorAll(`[data-auto-defect][data-total-from="${CSS.escape(t.name)}"]`).forEach(fill);
+  });
+})();

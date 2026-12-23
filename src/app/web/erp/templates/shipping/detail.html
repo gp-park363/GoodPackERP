@@ -101,6 +101,13 @@
     <span><strong>{{ tq | int | num }}EA</strong>{% if sl.item.bundle_qty %} <span class="text-sub">({{ (tq // sl.item.bundle_qty) | int }}속{% if tq % sl.item.bundle_qty %} + {{ (tq % sl.item.bundle_qty) | int }}EA{% endif %})</span>{% endif %}
       {% if sl.free_qty > 0 %}<span class="chip chip-blue">납품 {{ sl.qty | int | num }} · 무상 {{ sl.free_qty | int | num }}</span>{% endif %}</span>
   </div>
+  {% if can_edit and sh.status == "draft" %}
+  <form class="row gap-8 mt-8" method="post" action="/shipping/shipments/{{ sh.id }}/qty">
+    <input type="hidden" name="line_id" value="{{ sl.id }}">
+    <label class="field"><span class="field-label">실제 출하 수량 (EA) · 거래명세서는 이 수량으로 납품수량(수주 남은 수량까지) + 무상(넘는 몫)</span><input class="input" name="qty" value="{{ tq | int }}" inputmode="numeric" style="width:8rem"></label>
+    <button class="btn btn-secondary" type="submit" style="align-self:flex-end">수량 저장</button>
+  </form>
+  {% endif %}
   {% if can_bill %}
   <form class="row gap-8 mt-8" method="post" action="/shipping/shipments/{{ sh.id }}/free">
     <input type="hidden" name="line_id" value="{{ sl.id }}">

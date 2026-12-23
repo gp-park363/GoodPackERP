@@ -76,7 +76,10 @@ def test_ship_confirm_is_revenue(done_job: Job, db: Session) -> None:
     assert ready and ready[0].can_ship > 0
     qty = ready[0].can_ship
     sh = shipping.create_shipment(db, order, {line.id: qty})
-    assert sh.code.startswith("SH-") and sh.lines[0].amount == costing.won(qty * line.unit_price)
+    # 기본값은 이 라인 몫 재고 전부 (12/23): 수주를 넘는 몫은 무상, 금액은 납품수량만
+    billed = min(qty, line.qty)
+    assert sh.lines[0].qty == billed and sh.lines[0].free_qty == qty - billed
+    assert sh.code.startswith("SH-") and sh.lines[0].amount == costing.won(billed * line.unit_price)
     with pytest.raises(BusinessError, match="적재"):
         shipping.confirm(db, sh, None)
     lot = sh.lines[0].picks[0].lot

@@ -75,11 +75,16 @@ def free_qty(db: Session, lot: StockLot) -> Decimal:
 
 
 def free_lots(
-    db: Session, item_id: int, exclude: int | None = None, partner_id: int | None = None
+    db: Session,
+    item_id: int,
+    exclude: int | None = None,
+    partner_id: int | None = None,
+    order_line_id: int | None = None,
 ) -> list[tuple[StockLot, Decimal]]:
     """출하에 쓸 수 있는 Lot과 남은 수량 (다른 출하 지시가 잡은 수량 제외), 먼저 만든 순.
 
     partner_id가 없으면 사내 재고만, 있으면 그 외주처에 있는 재고만 (고객 직납, 16.1 ③).
+    order_line_id가 있으면 그 수주 라인 몫으로 만든 Lot을 앞에 둔다 (12/23).
     """
     where = (
         StockLot.holder_partner_id.is_(None)
@@ -95,7 +100,21 @@ def free_lots(
         free = lot.qty - _picked_draft(db, lot.id, exclude)
         if free > 0:
             out.append((lot, free))
+    if order_line_id is not None:
+        own = _line_lot_nos(db, order_line_id)
+        out.sort(key=lambda x: x[0].lot_no not in own)  # 안정 정렬: 그 안에서는 먼저 만든 순
     return out
+
+
+def _line_lot_nos(db: Session, order_line_id: int) -> set[str]:
+    """그 수주 라인 몫으로 만든 완제품 Lot 번호 (= 생산 Lot 코드)."""
+    return set(db.scalars(select(PieceLot.code).where(PieceLot.order_line_id == order_line_id)))
+
+
+def made_for_line(db: Session, line: SalesOrderLine, exclude: int | None = None) -> Decimal:
+    """그 수주 라인 몫으로 만들어 아직 출하 지시가 잡지 않은 사내 재고 (초과 생산분 포함)."""
+    own = _line_lot_nos(db, line.id)
+    return sum((f for lot, f in free_lots(db, line.item_id, exclude) if lot.lot_no in own), ZERO)
 
 
 # ================================================================ 출하 대기
@@ -108,6 +127,7 @@ class ReadyLine:
     shipped: Decimal  # 확정 출하
     planned: Decimal  # 출하 지시(작성) 포함
     stock: Decimal  # 출하 가능 재고 (다른 지시 제외)
+    made: Decimal = ZERO  # 그 중 이 라인 몫으로 만든 재고 (초과 생산분 포함)
 
     @property
     def remaining(self) -> Decimal:
@@ -115,7 +135,9 @@ class ReadyLine:
 
     @property
     def can_ship(self) -> Decimal:
-        return min(self.remaining, self.stock)
+        """이번 출하 기본값 (12/23): 이 라인 몫으로 만든 재고는 초과분까지 다 내보낸다.
+        그 밖의 재고는 남은 수량까지. 남은 수량을 넘는 몫은 거래명세서에 무상으로 적힌다."""
+        return max(min(self.remaining, self.stock), self.made)
 
 
 def ready_lines(db: Session) -> list[ReadyLine]:
@@ -137,6 +159,7 @@ def ready_lines(db: Session) -> list[ReadyLine]:
             shipped_qty(db, line.id),
             shipped_qty(db, line.id, with_draft=True),
             sum((f for _, f in free_lots(db, line.item_id)), ZERO),
+            made_for_line(db, line),
         )
         if r.remaining > 0:
             out.append(r)
@@ -196,20 +219,36 @@ def create_shipment(
             unit_price=ol.unit_price,
             amount=costing.won(billed * ol.unit_price),
         )
-        need = qty
-        for lot, free in free_lots(db, ol.item_id, exclude=sh.id, partner_id=partner_id):
-            take = min(free, need)
-            sl.picks.append(ShipmentPick(stock_lot_id=lot.id, qty=take))
-            need -= take
-            if need <= 0:
-                break
-        if need > 0:
-            where = "외주처 보관 " if partner_id else ""
-            raise BusinessError(f"{ol.item.name}: {where}완제품 재고가 {need:,.0f}EA 모자라요.")
+        _pick(db, sh, sl, ol, qty)
         sh.lines.append(sl)
     db.flush()
     audit.record(db, "create", "shipment", sh.id, summary=f"{sh.code} {order.code}")
     return sh
+
+
+def _pick(
+    db: Session,
+    sh: Shipment,
+    sl: ShipmentLine,
+    ol: SalesOrderLine,
+    qty: Decimal,
+    loaded: dict[int, Any] | None = None,
+) -> None:
+    """나가는 수량만큼 Lot 할당: 이 라인 몫으로 만든 Lot 먼저, 그다음 먼저 만든 순."""
+    need = qty
+    for lot, free in free_lots(
+        db, ol.item_id, exclude=sh.id, partner_id=sh.direct_partner_id, order_line_id=ol.id
+    ):
+        take = min(free, need)
+        sl.picks.append(
+            ShipmentPick(stock_lot_id=lot.id, qty=take, loaded_at=(loaded or {}).get(lot.id))
+        )
+        need -= take
+        if need <= 0:
+            break
+    if need > 0:
+        where = "외주처 보관 " if sh.direct_partner_id else ""
+        raise BusinessError(f"{ol.item.name}: {where}완제품 재고가 {need:,.0f}EA 모자라요.")
 
 
 def load(db: Session, sh: Shipment, lot_no: str | None = None) -> int:
@@ -295,6 +334,38 @@ def set_free(db: Session, sh: Shipment, line_id: int, free: Decimal) -> Shipment
         sh.id,
         summary=f"{sh.code} {sl.item.name} 납품 {before[0]:,.0f} → {sl.qty:,.0f}EA, "
         f"무상 {before[1]:,.0f} → {sl.free_qty:,.0f}EA",
+    )
+    return sl
+
+
+def set_qty(db: Session, sh: Shipment, line_id: int, total: Decimal) -> ShipmentLine:
+    """실제로 나가는 수량을 고친다 (12/23): Lot을 다시 할당하고, 거래명세서는 그 수량 기준
+    납품수량(수주 남은 수량까지) + 무상(넘는 몫)으로 다시 나눈다. 적재한 Lot은 적재 표시 유지."""
+    _draft(sh)
+    sl = next((x for x in sh.lines if x.id == line_id), None)
+    if sl is None:
+        raise NotFoundError("출하 라인을 찾을 수 없어요.")
+    if total <= 0:
+        raise BusinessError("출하 수량을 넣어 주세요. 내보내지 않으면 출하 지시를 취소해요.")
+    ol = db.get(SalesOrderLine, sl.order_line_id)
+    assert ol is not None
+    before = sl.total_qty
+    loaded = {p.stock_lot_id: p.loaded_at for p in sl.picks if p.loaded_at}
+    sl.picks.clear()
+    db.flush()
+    _pick(db, sh, sl, ol, total, loaded)
+    left = max(ol.qty - (shipped_qty(db, ol.id, with_draft=True) - sl.qty), ZERO)
+    sl.qty = min(total, left)
+    sl.free_qty = total - sl.qty
+    sl.amount = costing.won(sl.qty * sl.unit_price)
+    db.flush()
+    audit.record(
+        db,
+        "ship_qty",
+        "shipment",
+        sh.id,
+        summary=f"{sh.code} {sl.item.name} 출하 {before:,.0f} → {total:,.0f}EA "
+        f"(납품 {sl.qty:,.0f} · 무상 {sl.free_qty:,.0f})",
     )
     return sl
 

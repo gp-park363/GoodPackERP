@@ -112,7 +112,7 @@
       <tbody>
       {% for r in split_rows %}
         <tr><td class="card-head">{{ r.ji.item.name }}</td><td class="num" data-label="조">{{ r.ji.up }}</td><td class="num" data-label="예상 (EA)">{{ r.expected | int | num }}</td>
-          <td data-label="양품 (EA)"><input class="input" onfocus="this.select()" name="good-{{ r.ji.item_id }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
+          <td data-label="양품 (EA)"><input class="input" onfocus="this.select()" name="good-{{ r.ji.item_id }}" data-auto-defect="defect-{{ r.ji.item_id }}" data-total="{{ r.expected | int }}" value="{{ r.expected | int }}" inputmode="numeric" aria-label="{{ r.ji.item.name }} 양품"></td>
           <td data-label="불량 (EA)"><input class="input" onfocus="this.select()" name="defect-{{ r.ji.item_id }}" value="0" inputmode="numeric" aria-label="{{ r.ji.item.name }} 불량"></td></tr>
       {% endfor %}
       </tbody>
@@ -127,7 +127,7 @@
   <form class="form mt-16" method="post" action="/os/{{ os.id }}/result" enctype="multipart/form-data">
     <div class="form-grid">
       <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input" name="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
-      <label class="field"><span class="field-label">양품</span><input class="input" name="good_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">양품</span><input class="input" name="good_qty" data-auto-defect="defect_qty" data-total-from="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
       <label class="field"><span class="field-label">불량</span><input class="input" name="defect_qty" onfocus="this.select()" value="0" inputmode="numeric"></label>
       <label class="field"><span class="field-label">불량 사유</span><select class="input" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
       <label class="field"><span class="field-label">불량 사진 (선택)</span><input class="input" type="file" name="photo" accept="image/*" capture="environment"></label>

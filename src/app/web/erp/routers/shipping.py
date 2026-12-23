@@ -202,6 +202,20 @@ def set_free(
     return flash_redirect(f"/shipping/shipments/{shipment_id}", "saved")
 
 
+@router.post("/shipping/shipments/{shipment_id}/qty")
+def set_qty(
+    shipment_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """실제 출하 수량 고치기 (12/23): 거래명세서 납품수량·무상이 이 수량 기준으로 다시 나뉨."""
+    require_perm(auth, perm.EDIT)
+    sh = _shipment(db, shipment_id)
+    shipping.set_qty(db, sh, int(str(data.get("line_id") or 0)), _dec(data.get("qty")))
+    return flash_redirect(f"/shipping/shipments/{shipment_id}", "saved")
+
+
 @router.post("/shipping/shipments/{shipment_id}/charges")
 def add_charge(
     shipment_id: int,

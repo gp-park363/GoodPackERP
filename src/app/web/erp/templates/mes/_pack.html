@@ -20,7 +20,13 @@ function packForm(types, target, boxQty, perPallet) {
   }
   if (!rows.length) rows.push(row(1, perPallet || "", 0));
   return {
-    types, target, rows, defect: 0,
+    types, target, rows, defect: 0, autoDefect: true,
+    // 불량 = 이번 공정 수량 − 양품(파렛트 합계), 불량을 직접 고치면 그 값 (12/23)
+    init() {
+      const fix = () => { if (this.autoDefect) this.defect = Math.max(this.target - this.good(), 0); };
+      fix();
+      this.$watch("rows", fix);
+    },
     rowQty(r) { return ((+r.boxes || 0) * (+r.box_qty || 0) + (+r.loose || 0)) * (+r.count || 0); },
     good() { return this.rows.reduce((s, r) => s + this.rowQty(r), 0); },
     pallets() { return this.rows.reduce((s, r) => s + (+r.count || 0), 0); },
@@ -76,7 +82,7 @@ function packForm(types, target, boxQty, perPallet) {
   </table>
   <div class="row gap-8 mt-8"><button class="btn btn-secondary btn-s" type="button" @click="add()">파렛트 줄 추가</button></div>
   <div class="form-grid mes-inputs mt-16">
-    <label class="field"><span class="field-label">불량 (EA)</span><input class="input input-xl" name="defect_qty" x-model.number="defect" onfocus="this.select()" inputmode="numeric"></label>
+    <label class="field"><span class="field-label">불량 (EA)</span><input class="input input-xl" name="defect_qty" x-model.number="defect" @input="autoDefect = false" onfocus="this.select()" inputmode="numeric"></label>
     <label class="field"><span class="field-label">불량 사유</span>
       <select class="input input-xl" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
     {% if equipments %}<label class="field"><span class="field-label">설비</span>
