@@ -314,6 +314,7 @@ document.addEventListener("click", (e) => {
   const EVERY = 30000;
   function busy(area) {
     if (window.gpDirty(area)) return true;
+    if (area.querySelector("[data-live-hold]")) return true; // 줄을 늘리는 입력 폼 (포장 파렛트, 12/23)
     const a = document.activeElement;
     if (a && a !== document.body && area.contains(a) && a.matches("input, select, textarea, [contenteditable]")) return true;
     if (area.querySelector("details[open], .htmx-request")) return true;

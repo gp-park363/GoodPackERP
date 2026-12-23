@@ -18,6 +18,7 @@ from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
     EQUIPMENT_LOG_KIND,
     EQUIPMENT_STATUS,
+    PALLET_MATERIALS,
     Asset,
     CodeValue,
     Customer,
@@ -30,6 +31,7 @@ from app.domain.masterdata.models import (
     Layout,
     Location,
     MaterialPrice,
+    PalletType,
     Partner,
     Process,
     ProcessDetail,
@@ -1421,6 +1423,36 @@ ROUTING = MasterSpec(
 )
 
 
+def _pallet_detail(db: Session, pt: PalletType) -> dict[str, Any]:
+    from app.domain.mes import packing
+
+    return {"stock": packing.stock(db).get(pt.id, 0), "moves": packing.moves(db, pt.id, 20)}
+
+
+PALLETS = MasterSpec(
+    key="pallets",
+    title="파렛트",
+    model=PalletType,
+    edit_perm="production.pallet.edit",
+    description="포장에 쓰는 파렛트 종류 (12/23): 종류(예: KCC·KPP·자사·일회용)·재질·규격. "
+    "포장 실적에서 파렛트마다 골라요. 쓴 만큼 재고에서 빠지고, 입고·출고·조정은 "
+    "생산관리 › 파렛트 재고에서 넣어요.",
+    search=("code", "name", "kind", "note"),
+    detail_template="masters/_pallet_stock.html",
+    detail_context=_pallet_detail,
+    fields=[
+        Field("code", "파렛트 코드", required=True, in_list=True, readonly_on_edit=True),
+        Field("name", "이름", required=True, in_list=True, help="예: KCC 목재 1100×1100"),
+        Field("kind", "종류", in_list=True, help="예: KCC, KPP, 자사, 일회용"),
+        Field("material", "재질", "choice", choices=PALLET_MATERIALS, in_list=True),
+        Field("length", "규격 장(mm)", "int", in_list=True),
+        Field("width", "규격 폭(mm)", "int", in_list=True),
+        Field("height", "높이(mm)", "int", help="포장 고를 잴 때 참고"),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
 SPECS: dict[str, MasterSpec] = {
     s.key: s
     for s in [
@@ -1442,6 +1474,7 @@ SPECS: dict[str, MasterSpec] = {
         EQUIPMENTS,
         WAREHOUSES,
         LOCATIONS,
+        PALLETS,
         CODES,
         *(_item_spec(c) for c in rules.CATEGORIES),
         COMPONENTS,

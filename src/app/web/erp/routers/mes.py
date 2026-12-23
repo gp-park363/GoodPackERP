@@ -19,11 +19,11 @@ from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Equipment
+from app.domain.masterdata.models import Equipment, Partner
 from app.domain.material import rules as mat_rules
 from app.domain.mes import assets as consign
+from app.domain.mes import packing, rules
 from app.domain.mes import permissions as perm
-from app.domain.mes import rules
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot, WorkResult
 from app.domain.production import permissions as prod_perm
@@ -49,6 +49,44 @@ def _dec(v: Any, label: str, *, required: bool = True) -> Decimal:
         return Decimal(s)
     except InvalidOperation:
         raise BusinessError(f"{label}은(는) 숫자로 넣어 주세요.") from None
+
+
+def _int(v: Any, label: str, *, default: int | None = None) -> int | None:
+    s = str(v or "").replace(",", "").strip()
+    if not s:
+        return default
+    try:
+        return int(Decimal(s))
+    except InvalidOperation, ValueError:
+        raise BusinessError(f"{label}은(는) 숫자로 넣어 주세요.") from None
+
+
+PALLET_KEYS = ("pallet", "box_qty", "boxes", "loose", "count", "length", "width", "height")
+
+
+def pallet_rows(data: dict[str, Any]) -> list[packing.PalletRow]:
+    """포장 화면의 파렛트 줄: p-{n}-pallet, p-{n}-box_qty … (비운 줄은 건너뜀)."""
+    nums = sorted(
+        {int(k.split("-")[1]) for k in data if k.startswith("p-") and k.split("-")[1].isdigit()}
+    )
+    rows = []
+    for n in nums:
+        v = {k: data.get(f"p-{n}-{k}") for k in PALLET_KEYS}
+        if not any(str(x or "").strip() for k, x in v.items() if k not in ("count", "box_qty")):
+            continue
+        rows.append(
+            packing.PalletRow(
+                pallet_type_id=_int(v["pallet"], "파렛트"),
+                box_qty=_int(v["box_qty"], "박스 입수", default=0) or 0,
+                boxes=_int(v["boxes"], "박스 수", default=0) or 0,
+                loose=_int(v["loose"], "낱개", default=0) or 0,
+                count=_int(v["count"], "파렛트 수", default=1) or 0,
+                length=_int(v["length"], "장"),
+                width=_int(v["width"], "폭"),
+                height=_int(v["height"], "고"),
+            )
+        )
+    return rows
 
 
 def _wo(db: Session, wo_id: int) -> WorkOrder:
@@ -136,6 +174,9 @@ def _wo_page(
     job = mes.job_of(db, wo)
     flow = mes.chain(db, wo)
     results = {w.id: mes.result_of(db, w) for w in flow}
+    piece = mes.piece_of(db, wo)
+    is_pack = packing.is_pack(wo)
+    pallets = packing.pallets_of(db, wo.id) if is_pack else []
     return render(
         templates,
         request,
@@ -144,7 +185,7 @@ def _wo_page(
             "page_title": wo.code,
             "wo": wo,
             "job": job,
-            "piece": mes.piece_of(db, wo),
+            "piece": piece,
             "flow": flow,
             "results": results,
             "default_input": mes.input_qty(db, wo),
@@ -175,6 +216,13 @@ def _wo_page(
             "can_edit": auth.can(perm.RESULT_EDIT),
             "can_proxy": auth.can(perm.OS_EDIT),
             "is_split": mes.is_split,
+            # 포장 (12/23)
+            "is_pack": is_pack,
+            "pallet_types": packing.types(db) if is_pack else [],
+            "pallet_stock": packing.stock(db) if is_pack else {},
+            "pack_defaults": packing.defaults(piece.item) if is_pack and piece else (None, None),
+            "pallets": pallets,
+            "pack_summary": packing.summary(pallets),
         },
         status_code=status_code,
     )
@@ -198,6 +246,19 @@ def wo_result(
     wo = _wo(db, wo_id)
     require_perm(auth, perm.OS_EDIT if wo.is_outsourced else perm.RESULT_EDIT)
     eq = str(data.get("equipment_id") or "")
+    if packing.is_pack(wo):  # 포장 (12/23): 파렛트마다 박스 입수·박스 수·파렛트·장폭고
+        _, warnings = packing.record_packing(
+            db,
+            wo,
+            _actor(auth, data),
+            pallet_rows(data),
+            defect_qty=_dec(data.get("defect_qty"), "불량 수량", required=False),
+            defect_reason=data.get("defect_reason") or None,
+            equipment_id=int(eq) if eq.isdigit() else None,
+            note=(data.get("note") or "").strip() or None,
+            lot_nos=mes.parse_lot_nos(data.get("lot_nos")),
+        )
+        return flash_redirect(f"/mes/wo/{wo.id}", "packed_warn" if warnings else "packed")
     _, warnings = mes.record_result(
         db,
         wo,
@@ -592,3 +653,59 @@ def result_photo(wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> 
     wo = _wo(db, wo_id)
     res = mes.result_of(db, wo)
     return _inline(db, res.photo_file_id if res else None, f"불량 사진 {wo.code}")
+
+
+# ================================================================ 파렛트 재고 (12/23)
+
+
+@router.get("/production/pallets")
+def pallet_stock(
+    request: Request, db: DB, type: int | None = None, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """파렛트 종류별 재고와 입출고. 포장 사용은 포장 실적에서 저절로 빠진다."""
+    require_perm(auth, prod_perm.JOB_VIEW, prod_perm.FLOOR_VIEW, perm.PALLET_EDIT)
+    kinds = packing.types(db, active_only=False)
+    return render(
+        templates,
+        request,
+        "mes/pallets.html",
+        {
+            "page_title": "파렛트 재고",
+            "kinds": kinds,
+            "stock": packing.stock(db),
+            "moves": packing.moves(db, type, 100),
+            "type_id": type,
+            "type_name": next((k.name for k in kinds if k.id == type), None),
+            "partners": list(
+                db.scalars(
+                    select(Partner).where(Partner.is_active.is_(True)).order_by(Partner.name)
+                )
+            ),
+            "MOVE_KIND": packing.MOVE_KIND,
+            "signed": packing.signed_qty,
+            "today": clock.today(),
+            "can_edit": auth.can(perm.PALLET_EDIT),
+        },
+    )
+
+
+@router.post("/production/pallets")
+def pallet_move(
+    db: DB, data: dict[str, Any] = Depends(form_dict), auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.PALLET_EDIT)
+    tid = _int(data.get("pallet_type_id"), "파렛트")
+    qty = _int(data.get("qty"), "수량")
+    if tid is None or qty is None:
+        raise BusinessError("파렛트와 수량을 넣어 주세요.")
+    on = str(data.get("moved_on") or "").strip()
+    try:
+        day = date.fromisoformat(on) if on else None
+    except ValueError:
+        raise BusinessError("날짜를 다시 넣어 주세요.") from None
+    partner = _int(data.get("partner_id"), "거래처")
+    packing.add_move(
+        db, tid, str(data.get("kind") or ""), qty, on=day, partner_id=partner,
+        note=data.get("note"),
+    )  # fmt: skip
+    return flash_redirect(f"/production/pallets?type={tid}", "pallet_moved")

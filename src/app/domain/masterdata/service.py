@@ -205,13 +205,21 @@ def item_tags(item: Item) -> list[str]:
 def routing_state(db: Session, item_id: int | None) -> rules.RoutingState:
     if item_id is None:
         return rules.RoutingState(False, False)
-    lines = db.scalars(select(RoutingLine).where(RoutingLine.item_id == item_id)).all()
+    lines = db.scalars(
+        select(RoutingLine).where(RoutingLine.item_id == item_id).order_by(RoutingLine.seq)
+    ).all()
+    item = db.get(Item, item_id)
+    # 마지막 공정은 항상 포장 (12/23). 구성품(속지)은 탈지에서 끝나도 된다 (단독 판매면 Split 때
+    # 포장을 붙이고, 상위 제품에 투입되면 박스와 같이 포장). Split 뒤 공정이 있으면 끝은 포장
+    ends_other = bool(lines) and lines[-1].process_code != rules.PACK_PROCESS
+    post = any(ln.process.after_split for ln in lines)
     return rules.RoutingState(
         has_lines=bool(lines),
         missing_detail=any(
             ln.process.requires_detail and ln.process_detail_id is None for ln in lines
         ),
         missing_partner=any(ln.is_outsourced and ln.partner_id is None for ln in lines),
+        pack_missing=ends_other and (post or (item is not None and item.category == "F")),
     )
 
 

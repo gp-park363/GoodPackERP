@@ -15,3 +15,6 @@ PORTAL_OS_VIEW = define("portal.os.view", "포털: 외주 발주 조회", P)
 PORTAL_OS_REPLY = define("portal.os.reply", "포털: 외주 회신·작업 일정", P)
 PORTAL_OS_RESULT = define("portal.os.result", "포털: 수령 확인·작업 실적", P)
 PORTAL_OS_SHIP = define("portal.os.ship", "포털: 출고 (직송·사내 반입·고객 직납·인수 증빙)", P)
+
+# 파렛트 (12/23): 종류 등록·입고·출고·조정. 포장 사용은 포장 실적에서 저절로 (실적 권한)
+PALLET_EDIT = define("production.pallet.edit", "파렛트 종류 등록·입출고·재고 조정", G)

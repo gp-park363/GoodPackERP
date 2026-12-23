@@ -25,7 +25,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
-from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Asset, Item, Partner
+from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Asset, Item, PalletType, Partner
 
 PIECE_STATUSES = ("wip", "stocked", "done")
 
@@ -194,6 +194,61 @@ class AssetMove(IdMixin, AuditMixin, Base):
         foreign_keys=[from_partner_id], lazy="joined"
     )
     to_partner: Mapped[Partner | None] = relationship(foreign_keys=[to_partner_id], lazy="joined")
+
+
+PALLET_MOVE_KINDS = ("in", "out", "use", "adjust")
+
+
+class PalletMove(IdMixin, AuditMixin, Base):
+    """파렛트 입출고 (12/23). 재고 = 입고 − 출고 − 포장 사용 ± 조정.
+
+    in(입고: 구매·렌탈·회수) / out(출고: 반납·이동) / use(포장 사용, 포장 실적에서 저절로) /
+    adjust(조정: 실사 차이, 음수 가능)."""
+
+    __tablename__ = "pallet_move"
+    __table_args__ = (
+        CheckConstraint(f"kind IN {PALLET_MOVE_KINDS}", name="kind"),
+        CheckConstraint("kind = 'adjust' OR qty > 0", name="qty"),
+    )
+
+    pallet_type_id: Mapped[int] = mapped_column(ForeignKey("pallet_type.id"), index=True)
+    moved_on: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(Text)
+    qty: Mapped[int] = mapped_column()
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))  # 어디서·어디로
+    work_order_id: Mapped[int | None] = mapped_column(ForeignKey("work_order.id"), index=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    pallet_type: Mapped[PalletType] = relationship(lazy="joined")
+    partner: Mapped[Partner | None] = relationship(lazy="joined")
+
+
+class PackPallet(IdMixin, AuditMixin, Base):
+    """포장 실적의 파렛트 하나 (12/23): 박스 입수·박스 수·낱개, 쓴 파렛트, 포장된 장·폭·고.
+    번호 = 개체 Lot 번호 + -P01…"""
+
+    __tablename__ = "pack_pallet"
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    work_order_id: Mapped[int] = mapped_column(ForeignKey("work_order.id"), index=True)
+    result_id: Mapped[int] = mapped_column(ForeignKey("work_result.id"), index=True)
+    seq: Mapped[int] = mapped_column()
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    pallet_type_id: Mapped[int] = mapped_column(ForeignKey("pallet_type.id"))
+    box_qty: Mapped[int] = mapped_column()  # 한 박스에 몇 개 (EA)
+    boxes: Mapped[int] = mapped_column()  # 파렛트당 박스 수
+    loose: Mapped[int] = mapped_column(default=0)  # 박스에 못 채운 낱개 (EA)
+    qty: Mapped[Decimal] = mapped_column(QTY)  # 박스 수 × 입수 + 낱개
+    length: Mapped[int] = mapped_column()  # 포장된 장 (mm)
+    width: Mapped[int] = mapped_column()  # 포장된 폭 (mm)
+    height: Mapped[int] = mapped_column()  # 포장된 고 (mm, 파렛트 포함)
+
+    pallet_type: Mapped[PalletType] = relationship(lazy="joined")
+    item: Mapped[Item] = relationship(lazy="joined")
+
+    @property
+    def size_text(self) -> str:
+        return f"{self.length:,}×{self.width:,}×{self.height:,}"
 
 
 # 상태가 바뀌면 진행 기록에 저절로 한 줄 (12/15)

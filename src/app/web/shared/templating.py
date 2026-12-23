@@ -177,6 +177,10 @@ FLASH_MESSAGES = {
     # MES·외주 (M5)
     "result": "실적을 확정했어요",
     "result_warn": "실적을 확정했어요. 자재 재고 부족 경고가 있어요",
+    "packed": "포장 실적을 확정했어요. 완제품 재고에 들어갔어요",
+    "packed_warn": "포장 실적을 확정했어요. 파렛트·자재 재고가 모자라요: "
+    "파렛트 재고에서 입고를 넣어 주세요",
+    "pallet_moved": "파렛트 입출고를 넣었어요",
     "split": "Split했어요. 개체 Lot을 만들었어요",
     "received_lot": "수령을 확인했어요",
     "received_material": "직납 자재 수령을 확인했어요. 귀사 보관 재고로 잡혔어요",

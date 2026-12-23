@@ -630,6 +630,36 @@ def split_preview(db: Session, job: Job, done_sheets: Decimal) -> list[SplitRow]
     return [SplitRow(ji, Decimal(done_sheets) * ji.up) for ji in job.items]
 
 
+@dataclass(frozen=True)
+class PostStep:
+    """Split 뒤 작업지시 한 줄 (품목 라우팅 줄 또는 붙인 포장)."""
+
+    seq: int
+    process_code: str
+    process_detail_id: int | None = None
+    is_outsourced: bool = False
+    partner_id: int | None = None
+
+
+def _post_split_steps(db: Session, ji: JobItem, post: list[RoutingLine]) -> list[PostStep]:
+    """Split 뒤 공정 (12/23: 마지막 공정은 항상 포장).
+
+    - 수주 품목(order): 마지막이 포장이 아니면 포장(사내)을 붙인다. 속지를 따로 팔면 탈지 > 포장.
+    - 구성품 소요(bom): 상위 제품의 접착·조립에 투입돼 박스와 같이 포장되므로 포장을 뺀다
+      (남은 공정이 없으면 재고 입고 → 상위 제품 공정에서 투입)."""
+    steps = [
+        PostStep(ln.seq, ln.process_code, ln.process_detail_id, ln.is_outsourced, ln.partner_id)
+        for ln in post
+    ]
+    if ji.demand_kind == "bom":
+        return [s for s in steps if s.process_code != rules.PACK]
+    if steps and steps[-1].process_code == rules.PACK:
+        return steps
+    last = db.scalar(select(func.max(RoutingLine.seq)).where(RoutingLine.item_id == ji.item_id))
+    seq = max([s.seq for s in steps] + [last or 0]) + 10
+    return [*steps, PostStep(seq, rules.PACK, md.default_detail_id(db, rules.PACK, None))]
+
+
 def split(
     db: Session,
     job: Job,
@@ -740,6 +770,7 @@ def split(
             )
             if ln.process.after_split
         ]
+        post = _post_split_steps(db, r.ji, post)
         for ln in post:
             job.work_orders.append(
                 WorkOrder(

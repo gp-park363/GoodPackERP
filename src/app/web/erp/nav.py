@@ -121,6 +121,7 @@ NAV: tuple[NavSection, ...] = (
                     ),
                     NavItem("창고", "/masterdata/warehouses", part="창고 대장"),
                     NavItem("위치", "/masterdata/locations", part="창고 대장"),
+                    NavItem("파렛트", "/masterdata/pallets", part="창고 대장"),
                     NavItem("엑셀 일괄 등록", "/masterdata/import"),
                     NavItem("기준정보 전체", "/masterdata", exact=True),
                 ),
@@ -216,6 +217,12 @@ NAV: tuple[NavSection, ...] = (
                     # 생산 확정 수동 실행 (12/18): 생산리더 (영업 조회 없이)
                     NavItem("생산 확정", "/sales/release", perm="sales.order.release"),
                     NavItem("외주 발주", "/outsource/orders", perm="outsource.view"),
+                    # 파렛트 (12/23): 포장 사용은 실적에서, 입고·출고·조정은 여기서
+                    NavItem(
+                        "파렛트 재고",
+                        "/production/pallets",
+                        perm=("production.job.view", "production.pallet.edit"),
+                    ),
                     NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
                 ),
             ),

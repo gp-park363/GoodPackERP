@@ -1,0 +1,19 @@
+{# 파렛트 종류 상세 (12/23): 지금 재고와 최근 입출고. 입력은 생산관리 › 파렛트 재고 #}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">재고 <span class="chip chip-{{ 'red' if detail.stock < 0 else 'grey' }}">{{ detail.stock | num }}개</span></h2>
+    <a class="btn btn-secondary btn-s" href="/production/pallets?type={{ obj.id }}">입고·출고·조정</a>
+  </div>
+  {% if detail.moves %}
+  <table class="table mt-16">
+    <thead><tr><th>날짜</th><th>구분</th><th class="num">수량</th><th>거래처 · 작업지시</th><th>비고</th></tr></thead>
+    <tbody>
+    {% for mv in detail.moves %}
+      <tr><td class="nowrap">{{ mv.moved_on }}</td><td>{{ {"in": "입고", "out": "출고", "use": "포장 사용", "adjust": "조정"}[mv.kind] }}</td>
+        <td class="num">{{ ("+" if mv.kind in ("in",) or (mv.kind == "adjust" and mv.qty > 0) else "−" if mv.kind in ("out", "use") else "") }}{{ (mv.qty | abs) | num }}</td>
+        <td>{{ mv.partner.name if mv.partner else "" }}</td><td class="text-sub">{{ mv.note or "" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="text-sub mt-16">아직 입출고가 없어요.</p>{% endif %}
+</section>

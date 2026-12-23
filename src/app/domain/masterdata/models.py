@@ -299,6 +299,39 @@ class Warehouse(IdMixin, AuditMixin, Base):
     note: Mapped[str | None] = mapped_column(Text)
 
 
+PALLET_MATERIALS = {"wood": "목재", "plastic": "플라스틱", "paper": "종이", "steel": "철재"}
+
+
+class PalletType(IdMixin, AuditMixin, Base):
+    """파렛트 종류 (12/23): 포장 실적에서 고르고, 종류별로 입고·포장 사용·출고 수량을 관리한다."""
+
+    __tablename__ = "pallet_type"
+    __table_args__ = (
+        CheckConstraint(
+            "material IS NULL OR material IN ('wood','plastic','paper','steel')", name="material"
+        ),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str | None] = mapped_column(Text)  # 종류 (예: KCC, KPP, 자사, 일회용)
+    material: Mapped[str | None] = mapped_column(Text)
+    length: Mapped[int | None] = mapped_column(Integer)  # 규격 장 (mm)
+    width: Mapped[int | None] = mapped_column(Integer)  # 규격 폭 (mm)
+    height: Mapped[int | None] = mapped_column(Integer)  # 파렛트 높이 (mm)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    @property
+    def size_text(self) -> str:
+        dims = [d for d in (self.length, self.width, self.height) if d]
+        return "×".join(f"{d:,}" for d in dims)
+
+    @property
+    def label(self) -> str:
+        return " ".join(x for x in (self.name, self.size_text and f"({self.size_text})") if x)
+
+
 class Location(IdMixin, AuditMixin, Base):
     """창고 안 위치 (예: 목형창고 A01, A02). 원자재·완제품 Lot과 목형·금형 등 자산을 둔다.
     full_code = 창고코드-위치코드 (전체에서 유일, 화면·엑셀에서 위치를 고르는 키)."""

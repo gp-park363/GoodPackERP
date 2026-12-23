@@ -87,8 +87,9 @@ def _outsource_step(db: Session, wo: WorkOrder, *, first: bool) -> None:
     mes.ship(db, wo, them)
 
 
-def finish_job(db: Session, job: Job) -> None:
-    """데모·테스트용: Job 하나를 포장 완료까지 진행한다 (외주 발주는 모두 발주·수락)."""
+def finish_job(db: Session, job: Job, *, stop_before_pack: bool = False) -> None:
+    """데모·테스트용: Job 하나를 포장 완료까지 진행한다 (외주 발주는 모두 발주·수락).
+    stop_before_pack=True면 포장 실적은 넣지 않는다 (포장 파렛트 입력 테스트, 12/23)."""
     _receive_materials(db, job)
     _plan(db, job)
     for wo in job.work_orders:
@@ -130,6 +131,8 @@ def finish_job(db: Session, job: Job) -> None:
     pieces = mes.split(db, job, who, input_sheets=sheets, done_sheets=sheets, rows=rows)
     for p in pieces:
         for wo in [w for w in job.work_orders if w.piece_lot_id == p.id]:
+            if stop_before_pack and wo.process_code == "OP08":
+                continue
             if p.holder_partner_id is not None and not wo.is_outsourced:  # 사내 반입
                 mv = mes.ship(db, wo, who)
                 mes.receive_move(db, mv, ME, mv.qty, None)
@@ -137,7 +140,9 @@ def finish_job(db: Session, job: Job) -> None:
             limit = mes.startable_qty(db, wo)
             if limit is not None:
                 qty = min(qty, limit)
-            mes.record_result(db, wo, ME, input_qty=qty, good_qty=qty)
+            # 외주 공정(예: 싸바리 외주처가 포장까지)은 그 외주처가 포털에서
+            by = mes.Actor(user_id=None, partner_id=wo.partner_id) if wo.is_outsourced else ME
+            mes.record_result(db, wo, by, input_qty=qty, good_qty=qty)
 
 
 def seed_costing_demo(db: Session) -> list[str]:

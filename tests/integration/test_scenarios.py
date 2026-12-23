@@ -688,6 +688,8 @@ def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
 # ---- 15. 싸바리 외주 직납 (외주사 포털 Split, 직납 인수 증빙)
 
 SABARI: list[b.Step] = [("OP00", None, None), ("OP01", None, None), ("OP09", None, "V0005")]
+# 마지막 공정은 항상 포장 (12/23): 고객 직납이면 싸바리 외주처가 포장까지 한다
+SABARI_DIRECT: list[b.Step] = [*SABARI, ("OP08", None, "V0005")]
 
 
 def _sabari(w: b.World, name: str, steps: list[b.Step]) -> tuple[Item, Layout]:
@@ -704,7 +706,7 @@ def test_s15_sabari_direct_delivery(db: Session) -> None:
     sab = w.partner("V0005")
     db.add(ProcessRate(process_code="OP09", partner_id=sab.id, unit_code="SHT", base_fee=D(0),
                        unit_price=D(300), min_charge=D(0)))  # fmt: skip
-    box, lay = _sabari(w, "15-싸바리박스 (직납)", SABARI)
+    box, lay = _sabari(w, "15-싸바리박스 (직납)", SABARI_DIRECT)
     o = b.order(w, [(box, 1000, 2500)], layout_of={box.id: lay})
     (job,) = b.jobs_of(w, o)
     swo = mes.split_wo(job)
@@ -721,7 +723,7 @@ def test_s15_sabari_direct_delivery(db: Session) -> None:
     assert res is not None and res.partner_id == sab.id and not res.is_proxy
     assert os.status == "done" and job.status == "split" and job.wip_partner_id is None
     p = _piece(db, job, box)
-    assert p.holder_partner_id == sab.id and p.status == "stocked"  # Split 후 공정 없음
+    assert p.holder_partner_id == sab.id and p.status == "done"  # 외주처가 포장까지
     lot = db.scalar(select(StockLot).where(StockLot.lot_no == p.code))
     assert lot is not None and lot.holder_partner_id == sab.id and lot.qty == p.qty
     assert mes.os_stage(db, os) == "deliver"

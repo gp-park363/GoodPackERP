@@ -1,0 +1,70 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ kinds | length | num }}종</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">파렛트 종류별 재고예요. 재고 = 입고 − 출고 − 포장 사용 ± 조정. 포장 사용은 포장 실적에서 저절로 빠지고, 입고(구매·렌탈·회수)·출고(반납·이동)·조정(실사 차이)은 여기서 넣어요. 종류는 기준정보 › 파렛트에서 등록해요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  {% if kinds %}
+  <table class="table">
+    <thead><tr><th>파렛트</th><th>종류 · 재질</th><th>규격 (mm)</th><th class="num">재고</th><th></th></tr></thead>
+    <tbody>
+    {% for k in kinds %}{% set n = stock.get(k.id, 0) %}
+      <tr{% if k.id == type_id %} class="is-selected"{% endif %}>
+        <td class="card-head">{{ k.name }}<br><span class="text-code text-sub">({{ k.code }})</span>{% if not k.is_active %} <span class="chip chip-grey">사용 안 함</span>{% endif %}</td>
+        <td data-label="종류 · 재질">{{ k.kind or "" }}{% if k.material %} · {{ {"wood": "목재", "plastic": "플라스틱", "paper": "종이", "steel": "철재"}[k.material] }}{% endif %}</td>
+        <td class="nowrap" data-label="규격">{{ k.size_text }}</td>
+        <td class="num" data-label="재고"><strong{% if n < 0 %} class="text-red"{% endif %}>{{ n | num }}</strong>{% if n < 0 %} <span class="chip chip-red">입고 누락</span>{% endif %}</td>
+        <td><a class="btn btn-weak btn-s" href="/production/pallets?type={{ k.id }}">이력</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">등록된 파렛트가 없어요</p><p class="text-sub">기준정보 › 파렛트에서 종류(예: KCC 목재 1100×1100)를 먼저 등록해 주세요.</p>
+    {% if can(request, "production.pallet.edit") %}<a class="btn btn-primary btn-s mt-8" href="/masterdata/pallets/new">파렛트 등록</a>{% endif %}</div>
+  {% endif %}
+</section>
+{% if can_edit and kinds %}
+<section class="card">
+  <h2 class="card-title">입고 · 출고 · 조정</h2>
+  <form class="row gap-8 mt-16" method="post" action="/production/pallets" style="flex-wrap:wrap">
+    <select class="input" name="pallet_type_id" aria-label="파렛트" required style="min-width:0">
+      {% for k in kinds if k.is_active %}<option value="{{ k.id }}"{% if k.id == type_id %} selected{% endif %}>{{ k.name }}</option>{% endfor %}
+    </select>
+    <select class="input" name="kind" aria-label="구분" style="min-width:0">
+      <option value="in">입고</option><option value="out">출고</option><option value="adjust">조정 (±)</option>
+    </select>
+    <input class="input" name="qty" inputmode="numeric" placeholder="수량 (조정은 줄이면 −)" aria-label="수량" required style="width:11rem">
+    <input class="input" type="date" name="moved_on" value="{{ today }}" aria-label="날짜">
+    <select class="input" name="partner_id" aria-label="거래처 (선택)" style="min-width:0;max-width:14rem">
+      <option value="">거래처 (선택)</option>
+      {% for p in partners %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+    </select>
+    <input class="input" name="note" placeholder="비고 (조정은 사유 필수)" aria-label="비고">
+    <button class="btn btn-primary btn-s" type="submit">넣기</button>
+  </form>
+</section>
+{% endif %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">입출고 이력{% if type_name %} · {{ type_name }}{% endif %}</h2>
+    {% if type_id %}<a class="btn btn-weak btn-s" href="/production/pallets">전체 보기</a>{% endif %}
+  </div>
+  {% if moves %}
+  <table class="table mt-16">
+    <thead><tr><th>날짜</th><th>파렛트</th><th>구분</th><th class="num">수량</th><th>거래처</th><th>비고</th></tr></thead>
+    <tbody>
+    {% for mv in moves %}{% set q = signed(mv) %}
+      <tr>
+        <td class="nowrap card-head">{{ mv.moved_on }}</td>
+        <td data-label="파렛트">{{ mv.pallet_type.name }}</td>
+        <td data-label="구분">{{ MOVE_KIND[mv.kind] }}</td>
+        <td class="num" data-label="수량">{{ "+" if q > 0 else "−" }}{{ (q | abs) | num }}</td>
+        <td data-label="거래처">{{ mv.partner.name if mv.partner else "" }}</td>
+        <td class="text-sub" data-label="비고">{{ mv.note or "" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="text-sub mt-16">아직 입출고가 없어요.</p>{% endif %}
+</section>
+{% endblock %}

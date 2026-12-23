@@ -25,6 +25,7 @@ from app.domain.masterdata.models import (
     Item,
     Location,
     MaterialPrice,
+    PalletType,
     Partner,
     ProcessDetail,
     ProcessMaterial,
@@ -421,6 +422,15 @@ def seed_demo(db: Session) -> list[str]:
             locs[f"{wcode}-{code}"] = have or Location(warehouse_id=wh.id, code=code, name=name)
             if have is None:
                 db.add(locs[f"{wcode}-{code}"])
+    db.flush()
+    # 파렛트 종류 (12/23): 포장 실적에서 고른다
+    for pcode, pname, kind, mat, size in (
+        ("PLT-KCC", "KCC 목재 1100×1100", "KCC", "wood", (1100, 1100, 150)),
+        ("PLT-PL", "플라스틱 1100×1100", "자사", "plastic", (1100, 1100, 150)),
+    ):
+        if db.scalar(select(PalletType.id).where(PalletType.code == pcode)) is None:
+            db.add(PalletType(code=pcode, name=pname, kind=kind, material=mat,
+                              length=size[0], width=size[1], height=size[2]))  # fmt: skip
     db.flush()
     loc = locs["WH02-A01"]
     numbering.ensure_at_least(db, "asset", 12, kind="MD")
