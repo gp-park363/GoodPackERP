@@ -179,3 +179,13 @@ def test_screens(client: TestClient, db: Session) -> None:  # noqa: F811
     db.expire_all()
     assert db.get(WorkOrder, wo.id).status == "done"  # type: ignore[union-attr]
     assert "실적 (확정)" in ok(client, f"/mes/wo/{wo.id}")
+
+
+def test_split_wo_link_opens_split_screen(client: TestClient, db: Session) -> None:  # noqa: F811
+    """작업계획·작업지시 목록의 탈지(Split) 작업지시 링크 → Split 화면 (12/23)."""
+    job = _job(db)
+    swo = mes.split_wo(job)
+    assert swo is not None
+    r = client.get(f"/mes/wo/{swo.id}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/mes/split/{job.id}"
+    assert "Split" in ok(client, f"/mes/split/{job.id}")

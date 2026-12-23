@@ -248,7 +248,10 @@ def wo_page(
     request: Request, wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     require_perm(auth, prod_perm.FLOOR_VIEW, prod_perm.JOB_VIEW)
-    return _wo_page(request, db, _wo(db, wo_id), auth)
+    wo = _wo(db, wo_id)
+    if mes.is_split(wo):  # 탈지·싸바리 = Split 화면 (작업계획·작업지시 목록에서 와도, 12/23)
+        return RedirectResponse(f"/mes/split/{wo.job_id}", status_code=303)
+    return _wo_page(request, db, wo, auth)
 
 
 @router.post("/mes/wo/{wo_id}")
