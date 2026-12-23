@@ -110,6 +110,11 @@ class Totals:
     defect_qty: Decimal
     count: int
 
+    @property
+    def carry(self) -> Decimal:
+        """투입했지만 아직 양품·불량으로 처리하지 않은 수량 (다음 입력에 이어진다)."""
+        return max(self.input_qty - self.good_qty - self.defect_qty, ZERO)
+
 
 def totals_of(results: Sequence[WorkResult]) -> Totals | None:
     if not results:
@@ -451,11 +456,17 @@ def record_result(
     scanned = scanned_lots(db, lot_nos, wo.partner_id if wo.is_outsourced else None)
     period.ensure_open(db, clock.today(), "실적 입력")
     prior = results_of(db, wo)
+    done = totals_of(prior)
+    carry = done.carry if done else ZERO  # 앞서 투입하고 아직 처리하지 않은 수량
     close_only = close and bool(prior) and input_qty == good_qty == defect_qty == 0
-    if min(input_qty, good_qty, defect_qty) < 0 or (input_qty <= 0 and not close_only):
+    nothing = input_qty == 0 and good_qty + defect_qty == 0
+    if min(input_qty, good_qty, defect_qty) < 0 or (nothing and not close_only):
         raise BusinessError("수량을 확인해 주세요.")
-    if good_qty + defect_qty > input_qty:
-        raise BusinessError("양품 + 불량이 투입보다 많아요.")
+    if good_qty + defect_qty > input_qty + carry:
+        raise BusinessError(
+            "양품 + 불량이 투입보다 많아요."
+            + (f" (앞서 투입하고 남은 {carry:,.0f} 포함)" if carry else "")
+        )
     if defect_qty > 0 and not defect_reason:
         raise BusinessError("불량 사유를 골라 주세요.")
     limit = startable_qty(db, wo)

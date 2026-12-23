@@ -80,6 +80,25 @@ def test_sheet_process_in_shifts(seeded: Session) -> None:
         mes.record_result(db, wo, ME, input_qty=D(1), good_qty=D(1), close=False)
 
 
+def test_input_once_then_carry(seeded: Session) -> None:
+    """투입은 한 번에 (예: 2,606), 양품·불량은 나눠서: 남은 수량은 투입 0으로 이어서 넣는다."""
+    db = seeded
+    job, wo = _first_sheet_wo(db)
+    total = mes.input_qty(db, wo)
+    a, _ = mes.record_result(db, wo, ME, input_qty=total, good_qty=D(1000), defect_qty=D(6),
+                             defect_reason="print", close=False)  # fmt: skip
+    t = mes.totals(db, wo)
+    assert t is not None and t.carry == total - 1006
+    assert _used(db, a.id) == total  # 원지는 투입한 만큼 한 번
+    with pytest.raises(BusinessError, match="앞서 투입하고 남은"):
+        mes.record_result(db, wo, ME, input_qty=D(0), good_qty=t.carry + 1)
+    b, _ = mes.record_result(db, wo, ME, input_qty=D(0), good_qty=t.carry)
+    assert _used(db, b.id) == 0  # 투입을 다시 빼지 않는다
+    t = mes.totals(db, wo)
+    assert t is not None and (t.input_qty, t.good_qty, t.defect_qty) == (total, total - 6, 6)
+    assert wo.status == "done" and job.wip_qty == total - 6
+
+
 def test_close_only_and_undo(seeded: Session) -> None:
     db = seeded
     job, wo = _first_sheet_wo(db)

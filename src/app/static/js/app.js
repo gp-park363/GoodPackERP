@@ -366,22 +366,40 @@ document.addEventListener("click", (e) => {
 
 // 실적 입력: 양품을 넣으면 불량 = 투입(또는 예상) − 양품 (12/23). 불량은 다시 고칠 수 있다.
 // 양품 칸: data-auto-defect="불량 칸 이름", data-total="고정 수" 또는 data-total-from="투입 칸 이름"
+// data-total-extra = 앞서 투입하고 아직 처리 안 한 수량 (실적 나눠 넣기, 더해서 계산)
+// 중간 실적 저장(name=part 버튼)은 자동으로 채운 불량을 0으로: 남은 수량은 다음에 이어서 (12/23)
 (() => {
   const num = (v) => parseFloat(String(v || "").replace(/,/g, "")) || 0;
+  let filling = false;
   function fill(good) {
     const form = good.form;
     if (!form) return;
     const defect = form.elements[good.dataset.autoDefect];
     if (!defect) return;
     const from = good.dataset.totalFrom ? form.elements[good.dataset.totalFrom] : null;
-    const total = from ? num(from.value) : num(good.dataset.total);
+    const total = (from ? num(from.value) : num(good.dataset.total)) + num(good.dataset.totalExtra);
     defect.value = String(Math.max(total - num(good.value), 0));
+    defect.dataset.autoFilled = "1";
+    filling = true;
     defect.dispatchEvent(new Event("input", { bubbles: true }));
+    filling = false;
   }
   document.addEventListener("input", (e) => {
     const t = e.target;
     if (!(t instanceof HTMLInputElement) || !t.form) return;
     if (t.dataset.autoDefect) return fill(t);
+    if (!filling && t.dataset.autoFilled) delete t.dataset.autoFilled; // 직접 고침
     t.form.querySelectorAll(`[data-auto-defect][data-total-from="${CSS.escape(t.name)}"]`).forEach(fill);
   });
+  document.addEventListener("submit", (e) => {
+    const by = e.submitter;
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const part = (by && by.name === "part") || (form.elements.part && form.elements.part.type === "hidden");
+    if (!part) return;
+    form.querySelectorAll("[data-auto-defect]").forEach((good) => {
+      const defect = form.elements[good.dataset.autoDefect];
+      if (defect && defect.dataset.autoFilled) defect.value = "0";
+    });
+  }, true);
 })();

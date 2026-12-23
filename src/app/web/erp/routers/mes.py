@@ -183,6 +183,7 @@ def _wo_page(
     pallets = packing.pallets_of(db, wo.id)
     expected = mes.input_qty(db, wo)
     left = max(expected - done.input_qty, Decimal(0)) if done else expected
+    carry = done.carry if done else Decimal(0)  # 투입하고 아직 처리 안 한 수량 (이어서)
     return render(
         templates,
         request,
@@ -199,6 +200,8 @@ def _wo_page(
             "last": entries[-1] if entries else None,
             "expected": expected,
             "default_input": left,
+            "carry": carry,
+            "default_good": left + carry,
             # 포장 화면 목표 = 이 공정 전체 수량 − 앞서 넣은 불량 (파렛트는 전체 양품을 담는다)
             "pack_target": expected - (done.defect_qty if done else Decimal(0)),
             "can_split_entry": mes.can_split_entry(wo),

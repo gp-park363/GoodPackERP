@@ -296,11 +296,12 @@ def record_packing(
             f"파렛트 합계 {packed:,.0f}EA가 이미 넣은 양품 {before:,.0f}EA보다 적어요.",
             "파렛트는 이 공정 양품 전체를 담아요.",
         )
+    carry = done.carry if done else ZERO  # 앞서 투입하고 아직 처리하지 않은 수량
     res, warnings = mes.record_result(
         db,
         wo,
         actor,
-        input_qty=good + defect_qty,
+        input_qty=max(good + defect_qty - carry, ZERO),
         good_qty=good,
         defect_qty=defect_qty,
         defect_reason=defect_reason,

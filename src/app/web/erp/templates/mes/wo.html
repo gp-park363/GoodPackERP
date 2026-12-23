@@ -18,8 +18,8 @@
   <form class="form mt-16 on-phone" method="post" action="/mes/wo/{{ wo.id }}">
     {% if part_only %}<input type="hidden" name="part" value="1">{% endif %}
     <div class="form-grid mes-inputs">
-      <label class="field"><span class="field-label">투입 ({{ wo.unit_code }})</span><input class="input input-xl" name="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
-      <label class="field"><span class="field-label">양품</span><input class="input input-xl" name="good_qty" data-auto-defect="defect_qty" data-total-from="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">투입 ({{ wo.unit_code }}){% if carry %} · 이어서 {{ carry | int | num }} 더해짐{% endif %}</span><input class="input input-xl" name="input_qty" onfocus="this.select()" value="{{ default_input | int }}" inputmode="numeric" required></label>
+      <label class="field"><span class="field-label">양품</span><input class="input input-xl" name="good_qty" data-auto-defect="defect_qty" data-total-from="input_qty" data-total-extra="{{ carry | int }}" onfocus="this.select()" value="{{ default_good | int }}" inputmode="numeric" required></label>
       <label class="field"><span class="field-label">불량</span><input class="input input-xl" name="defect_qty" onfocus="this.select()" value="0" inputmode="numeric"></label>
       <label class="field"><span class="field-label">불량 사유</span>
         <select class="input input-xl" name="defect_reason"><option value="">없음</option>{% for k, v in rules.DEFECT_REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
@@ -36,7 +36,7 @@
       {% elif can_split_entry %}<button class="btn btn-primary btn-l" type="submit" data-foot-save>실적 확정·마감</button><button class="btn btn-secondary btn-l" type="submit" name="part" value="1">중간 실적 저장</button>
       {% else %}<button class="btn btn-primary btn-l" type="submit" data-foot-save>실적 확정</button>{% endif %}
     </div>
-    {% if can_split_entry and not part_only %}<p class="text-sub mt-8">교대·일자별로 나눠 넣으려면 <strong>중간 실적 저장</strong>, 이 공정이 다 끝났으면 <strong>실적 확정·마감</strong>이에요. 마감해야 다음 공정으로 넘어가요.</p>{% endif %}
+    {% if can_split_entry %}<p class="text-sub mt-8">{% if not part_only %}교대·일자별로 나눠 넣으려면 <strong>중간 실적 저장</strong>, 이 공정이 다 끝났으면 <strong>실적 확정·마감</strong>이에요. 마감해야 다음 공정으로 넘어가요. {% endif %}중간 실적은 직접 넣은 불량만 저장하고, 투입했지만 아직 처리 못 한 수량은 다음 입력에 이어져요.</p>{% endif %}
   </form>
 {% endmacro %}
 {% macro entry_table(editable) %}{% if entries | length > 1 or (entries and wo.status != "done") %}
@@ -67,7 +67,7 @@
   {% elif can_edit or (wo.is_outsourced and can_proxy) %}
   <h2 class="card-title">실적 입력{% if done %} <span class="chip chip-blue">작업 중 · {{ done.count }}번 넣음</span>{% endif %}</h2>
   {% if done %}
-  <p class="text-sub mt-8">이 공정 수량 {{ expected | int | num }} 중 넣은 투입 <strong>{{ done.input_qty | int | num }}</strong> · 양품 <strong>{{ done.good_qty | int | num }}</strong> · 불량 {{ done.defect_qty | int | num }}. 남은 투입 {{ default_input | int | num }}.</p>
+  <p class="text-sub mt-8">이 공정 수량 {{ expected | int | num }} 중 넣은 투입 <strong>{{ done.input_qty | int | num }}</strong> · 양품 <strong>{{ done.good_qty | int | num }}</strong> · 불량 {{ done.defect_qty | int | num }}. 남은 투입 {{ default_input | int | num }}.{% if carry %} 투입하고 아직 처리 안 한 <strong>{{ carry | int | num }}</strong>은 이어서 넣어요 (투입을 다시 넣지 않아요).{% endif %}</p>
   {{ entry_table(can_edit) }}
   {% if not is_pack and can_edit %}<form class="mt-8" method="post" action="/mes/wo/{{ wo.id }}/close" hx-confirm="넣은 실적 합계(양품 {{ done.good_qty | int | num }})로 마감할까요? 마감하면 다음 공정으로 넘어가요."><button class="btn btn-secondary" type="submit">더 넣지 않고 마감</button></form>{% endif %}
   {% endif %}
