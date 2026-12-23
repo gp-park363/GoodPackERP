@@ -70,6 +70,8 @@
   .theme-v2 .table-cards tbody tr:hover td { background: none; }
   .theme-v2 .btn-s { height: 40px; }
   .theme-v2 .kpi-grid { grid-template-columns: minmax(0, 1fr); }
+  /* 표에서 휴대폰에는 빼는 열 (th·td 모두에 단다, 12/23 사용자 목록 역할) */
+  .theme-v2 .table .col-pc { display: none; }
 
   /* 상세 패널·신규 팝업: 화면 전체 */
   .v2-panel, .v2-panel.is-wide { width: 100%; }
