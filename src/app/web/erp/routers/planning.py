@@ -228,45 +228,71 @@ def plan_list_page(
     )
 
 
+BOARD_DAYS = 3  # 배정 현황판: 고른 날짜부터 3일 × 주간·야간 (12/23)
+
+
 @router.get("/board")
 def board(
-    request: Request, db: DB, slot: str | None = None, auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    db: DB,
+    process: str | None = None,
+    day: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """기계별 배정 현황판: 근무조 하나의 공정 전체 × 기계별 작업·부하 (작성 중 계획 포함)."""
+    """기계별 배정 현황판 (12/23): 공정을 고르고 날짜를 고르면 그날부터 3일간 주간·야간 ×
+    기계별 작업·부하 (작성 중 계획 포함). 기계·순서는 기계 배정, 근무조는 작업계획에서."""
     require_perm(auth, perm.JOB_VIEW, perm.FLOOR_VIEW, perm.EQUIPMENT_ASSIGN)
     today = clock.today()
-    choices = [(today - timedelta(days=1), planning.NIGHT), *planning.slots(today)]
-    try:
-        picked = planning.parse_slot(slot) if slot else None
-    except BusinessError:
-        picked = None  # 잘못된 주소면 기본(오늘 야간)
-    at = picked if picked else choices[1]
-    codes = [p.code for p in planning.plan_processes(db)]
-    views = planning.assign_view(
-        db, codes, today, at=[at], statuses=("planned", "confirmed", "running", "done")
+    first = _day(day, today)
+    procs = planning.plan_processes(db)
+    code = _proc(db, process, [p.code for p in procs])
+    at = [
+        (first + timedelta(days=i), shift)
+        for i in range(BOARD_DAYS)
+        for shift in (planning.DAY, planning.NIGHT)
+    ]
+    views = (
+        planning.assign_view(
+            db, [code], today, at=at, statuses=("planned", "confirmed", "running", "done")
+        )
+        if code
+        else []
     )
+    machines = planning.equipments(db, code) if code else []
+    # 표: 줄 = 기계 (미정은 작업이 있을 때만), 칸 = 근무조
+    cells = {
+        (v.d, v.shift, g.equipment.id if g.equipment else None): g for v in views for g in v.groups
+    }
+    unassigned = any(g.equipment is None and g.rows for v in views for g in v.groups)
+    plans = [p for v in views for g in v.groups for p, _, _ in g.rows]
     return render(
         templates,
         request,
         "production/board.html",
         {
             "page_title": "기계별 배정 현황판",
+            "procs": procs,
+            "process": code,
+            "day": first,
+            "prev_day": first - timedelta(days=BOARD_DAYS),
+            "next_day": first + timedelta(days=BOARD_DAYS),
+            "today": today,
             "views": views,
-            "slot": planning.slot_key(*at),
-            "choices": [(planning.slot_key(*c), planning.slot_label(*c, today)) for c in choices],
-            "at_label": planning.slot_label(*at, today),
-            "jobs": {
-                p.work_order.job_id: db.get(Job, p.work_order.job_id)
-                for v in views
-                for g in v.groups
-                for p, _, _ in g.rows
+            "rows": [*machines, *([None] if unassigned else [])],
+            "cells": cells,
+            "counts": {
+                p.code: n
+                for p in procs
+                if (
+                    n := len(
+                        planning.plan_list(
+                            db, first, first + timedelta(days=BOARD_DAYS - 1), process_code=p.code
+                        )
+                    )
+                )
             },
-            "done": {
-                p.work_order_id: mes.totals(db, p.work_order)
-                for v in views
-                for g in v.groups
-                for p, _, _ in g.rows
-            },
+            "jobs": {p.work_order.job_id: db.get(Job, p.work_order.job_id) for p in plans},
+            "done": {p.work_order_id: mes.totals(db, p.work_order) for p in plans},
             "rules": rules,
         },
     )

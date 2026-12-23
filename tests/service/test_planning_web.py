@@ -238,11 +238,17 @@ def test_plan_list_and_board(m4: TestClient, db: Session) -> None:
     page = ok(m4, f"/production/plan/list?start={far}&end={clock.today().isoformat()}")
     assert wo.code in page or p.plan_date < clock.today()
 
-    board = ok(m4, f"/production/board?slot={planning.slot_key(p.plan_date, p.shift)}")
-    assert "기계별 배정 현황판" in board and wo.code in board and wo.process.name in board
-    assert "분 /" in board  # 기계별 부하
-    assert ok(m4, "/production/board")
-    ok(m4, "/production/board?slot=bad")  # 잘못된 근무조
+    # 배정 현황판 (12/23 수정): 공정 + 날짜 → 3일 × 주간·야간 × 기계
+    url = f"/production/board?process={wo.process_code}&day={p.plan_date.isoformat()}"
+    board = ok(m4, url)
+    assert "기계별 배정 현황판" in board and wo.code in board
+    assert board.count('class="board-shift"') == 6  # 3일 × 주간·야간
+    if p.equipment:
+        assert p.equipment.label in board and "분" in board  # 기계별 부하
+    before = (p.plan_date - timedelta(days=3)).isoformat()
+    assert wo.code not in ok(m4, f"/production/board?process={wo.process_code}&day={before}")
+    assert "board-table" in ok(m4, "/production/board")  # 첫 공정 · 오늘
+    ok(m4, "/production/board?day=bad&process=nope")  # 잘못된 주소는 기본값
 
 
 def test_work_order_views(m4: TestClient, db: Session) -> None:
