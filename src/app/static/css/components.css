@@ -252,12 +252,13 @@ tr.is-muted-row td { color: var(--grey-600); }
 .assign-group { margin-top: var(--sp-12); }
 /* 기계별 배정 현황판 · 작업계획 목록 (12/23) */
 .board-scroll { overflow-x: auto; }
-.board-table { min-width: 1100px; table-layout: fixed; }
-.board-table th, .board-table td { vertical-align: top; border-left: 1px solid var(--grey-100); }
-.board-machine-col { width: 140px; text-align: left; }
-.board-day { text-align: center; }
-.board-day.is-today, .board-shift { background: var(--grey-50); }
-.board-shift { text-align: center; font-weight: var(--fw-semibold); }
+.board-table { min-width: 960px; table-layout: fixed; width: 100%; }
+.board-table col.board-machine-w { width: 150px; }
+.board-table th, .board-table td { vertical-align: top; border-left: 1px solid var(--grey-100); overflow-wrap: anywhere; }
+/* 기계 칸은 옆으로 밀어도 고정 (12/23) */
+.board-machine-col { position: sticky; left: 0; z-index: 1; background: var(--bg-card, #fff); text-align: left; border-left: 0; }
+.board-shift { text-align: center; font-weight: var(--fw-semibold); background: var(--grey-50); }
+.board-shift.is-today { background: var(--grey-100); }
 .board-cell .meter { margin-bottom: var(--sp-4); }
 .board-list { margin: var(--sp-4) 0 0; padding-left: var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-13); }
 .meter { height: 6px; border-radius: var(--radius-chip); background: var(--grey-100); overflow: hidden; }

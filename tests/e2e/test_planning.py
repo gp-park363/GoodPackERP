@@ -13,10 +13,10 @@ pytestmark = pytest.mark.e2e
 
 def test_work_plan_and_plates(logged_in: Page) -> None:
     page = logged_in
-    open_menu(page, "생산관리", "작업계획")
+    open_menu(page, "생산관리", "작업", "계획")
     expect(page.locator("#plan-list select[name='slot']").first).to_be_visible()
     expect(page.locator("main")).to_contain_text("내일 주간")
-    open_menu(page, "생산관리", "작업지시")
+    open_menu(page, "생산관리", "작업", "지시")
     expect(page.locator("main")).to_contain_text("착수 조건")
     open_menu(page, "디자인", "출력", "소부 작업")  # 소부는 출력실 (12/16)
     expect(page.locator("main")).to_contain_text("필요 시각")

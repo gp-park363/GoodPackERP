@@ -210,17 +210,18 @@ NAV: tuple[NavSection, ...] = (
                 "생산관리",
                 "calendar",
                 items=(
+                    # 12/23 순서: Job · 작업(계획·지시) · 현황(현황판·목록) · 외주 발주 · 원지·원단
+                    # · 변경 승인 · 생산 확정. 사내 공정 단가는 기준정보에서
                     NavItem("Job", "/production/jobs", perm="production.job.view"),
-                    NavItem("작업계획", "/production/plan", perm="production.job.view"),
-                    # 12/23: 계획 목록(기간·공정·상태) · 공정 전체 기계별 배정 현황판
-                    NavItem("계획 목록", "/production/plan/list", perm="production.job.view"),
-                    NavItem("배정 현황판", "/production/board", perm="production.job.view"),
-                    NavItem("작업지시", "/production/work-orders", perm="production.job.view"),
-                    NavItem("변경 승인", "/production/changes", perm="production.job.view"),
-                    # 생산 확정 수동 실행 (12/18): 생산리더 (영업 조회 없이)
-                    NavItem("생산 확정", "/sales/release", perm="sales.order.release"),
+                    NavItem("계획", "/production/plan", perm="production.job.view", part="작업"),
+                    NavItem(
+                        "지시", "/production/work-orders", perm="production.job.view", part="작업"
+                    ),
+                    NavItem("현황판", "/production/board", perm="production.job.view", part="현황"),
+                    NavItem(
+                        "목록", "/production/plan/list", perm="production.job.view", part="현황"
+                    ),
                     NavItem("외주 발주", "/outsource/orders", perm="outsource.view"),
-                    NavItem("사내 공정 단가", "/masterdata/process-rates", perm="data.price"),
                     # 원지·원단은 생산관리가 발주·입고·재고 관리 (12/23, 자재구매에서 옮김)
                     NavItem(
                         "발주", "/purchase/sheets", perm=("purchase.view", SHEET), part="원지·원단"
@@ -237,6 +238,9 @@ NAV: tuple[NavSection, ...] = (
                         perm=("purchase.view", SHEET),
                         part="원지·원단",
                     ),
+                    NavItem("변경 승인", "/production/changes", perm="production.job.view"),
+                    # 생산 확정 수동 실행 (12/18): 생산리더 (영업 조회 없이)
+                    NavItem("생산 확정", "/sales/release", perm="sales.order.release"),
                 ),
             ),
             NavGroup(

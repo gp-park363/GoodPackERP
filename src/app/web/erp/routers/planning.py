@@ -228,9 +228,6 @@ def plan_list_page(
     )
 
 
-BOARD_DAYS = 3  # 배정 현황판: 고른 날짜부터 3일 × 주간·야간 (12/23)
-
-
 @router.get("/board")
 def board(
     request: Request,
@@ -239,17 +236,19 @@ def board(
     day: str | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """기계별 배정 현황판 (12/23): 공정을 고르고 날짜를 고르면 그날부터 3일간 주간·야간 ×
-    기계별 작업·부하 (작성 중 계획 포함). 기계·순서는 기계 배정, 근무조는 작업계획에서."""
+    """기계별 배정 현황판 (12/23): 공정과 날짜를 고르면 그 날짜 기준 어제 야간 · 오늘 주간 ·
+    오늘 야간 · 내일 주간 4칸 × 기계별 작업·부하 (작성 중 계획 포함).
+    기계·순서는 기계 배정, 근무조는 작업계획에서."""
     require_perm(auth, perm.JOB_VIEW, perm.FLOOR_VIEW, perm.EQUIPMENT_ASSIGN)
     today = clock.today()
     first = _day(day, today)
     procs = planning.plan_processes(db)
     code = _proc(db, process, [p.code for p in procs])
     at = [
-        (first + timedelta(days=i), shift)
-        for i in range(BOARD_DAYS)
-        for shift in (planning.DAY, planning.NIGHT)
+        (first - timedelta(days=1), planning.NIGHT),
+        (first, planning.DAY),
+        (first, planning.NIGHT),
+        (first + timedelta(days=1), planning.DAY),
     ]
     views = (
         planning.assign_view(
@@ -274,8 +273,8 @@ def board(
             "procs": procs,
             "process": code,
             "day": first,
-            "prev_day": first - timedelta(days=BOARD_DAYS),
-            "next_day": first + timedelta(days=BOARD_DAYS),
+            "prev_day": first - timedelta(days=1),
+            "next_day": first + timedelta(days=1),
             "today": today,
             "views": views,
             "rows": [*machines, *([None] if unassigned else [])],
@@ -286,7 +285,10 @@ def board(
                 if (
                     n := len(
                         planning.plan_list(
-                            db, first, first + timedelta(days=BOARD_DAYS - 1), process_code=p.code
+                            db,
+                            first - timedelta(days=1),
+                            first + timedelta(days=1),
+                            process_code=p.code,
                         )
                     )
                 )

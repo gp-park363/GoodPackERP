@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">공정과 날짜를 고르면 그날부터 3일간 주간·야간 근무조마다 기계별로 배정된 작업과 부하(예상 시간 / 근무 시간)를 보여요. 작성 중인 계획도 보여요. 근무조는 작업계획에서, 기계·순서는 기계 배정에서 정해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">공정과 날짜를 고르면 그 날짜 기준 어제 야간 · 오늘 주간 · 오늘 야간 · 내일 주간 네 근무조에 기계별로 배정된 작업과 부하(예상 시간 / 근무 시간)를 보여요. 작성 중인 계획도 보여요. 근무조는 작업계획에서, 기계·순서는 기계 배정에서 정해요.</p>{% endblock %}
 {% block content %}
 <div data-live="production-board" data-live-url="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
 {% from "production/_job_macros.html" import job_products %}
@@ -12,11 +12,10 @@
   </div>
   <form class="row gap-8 mt-16" method="get" action="/production/board">
     <input type="hidden" name="process" value="{{ process or '' }}">
-    <a class="btn btn-secondary btn-s" href="/production/board?process={{ process or '' }}&day={{ prev_day }}" aria-label="앞 3일">◀</a>
+    <a class="btn btn-secondary btn-s" href="/production/board?process={{ process or '' }}&day={{ prev_day }}" aria-label="하루 앞">◀</a>
     <input class="input" type="date" name="day" value="{{ day }}" aria-label="시작 날짜" onchange="this.form.requestSubmit()" style="width:auto">
-    <a class="btn btn-secondary btn-s" href="/production/board?process={{ process or '' }}&day={{ next_day }}" aria-label="다음 3일">▶</a>
+    <a class="btn btn-secondary btn-s" href="/production/board?process={{ process or '' }}&day={{ next_day }}" aria-label="하루 뒤">▶</a>
     {% if day != today %}<a class="btn btn-weak btn-s" href="/production/board?process={{ process or '' }}">오늘</a>{% endif %}
-    <span class="text-sub">{{ day.strftime("%m/%d") }} ~ {{ (views[-1].d if views else day).strftime("%m/%d") }} · 3일</span>
   </form>
 </section>
 {% if not process %}
@@ -24,11 +23,12 @@
 {% else %}
 <section class="card">
   <div class="board-scroll">
+  {% set wd = {0: "월", 1: "화", 2: "수", 3: "목", 4: "금", 5: "토", 6: "일"} %}
   <table class="table board-table">
+    <colgroup><col class="board-machine-w">{% for v in views %}<col>{% endfor %}</colgroup>
     <thead>
-      <tr><th rowspan="2" class="board-machine-col">기계</th>
-        {% for v in views if v.shift == "day" %}<th colspan="2" class="board-day{% if v.d == today %} is-today{% endif %}">{{ {0: "월", 1: "화", 2: "수", 3: "목", 4: "금", 5: "토", 6: "일"}[v.d.weekday()] }} {{ v.d.strftime("%m/%d") }}{% if v.d == today %} <span class="chip chip-blue">오늘</span>{% endif %}</th>{% endfor %}</tr>
-      <tr>{% for v in views %}<th class="board-shift">{{ rules.SHIFT[v.shift] }}</th>{% endfor %}</tr>
+      <tr><th class="board-machine-col">기계</th>
+        {% for v in views %}<th class="board-shift{% if v.d == today %} is-today{% endif %}">{{ v.d.strftime("%m/%d") }} ({{ wd[v.d.weekday()] }}) {{ rules.SHIFT[v.shift] }}{% if v.d == day %} <span class="chip chip-blue">선택일</span>{% endif %}</th>{% endfor %}</tr>
     </thead>
     <tbody>
     {% for eq in rows %}
@@ -53,7 +53,7 @@
         {% endfor %}
       </tr>
     {% else %}
-      <tr><td colspan="7"><span class="text-sub">이 공정에 등록된 기계가 없어요.</span></td></tr>
+      <tr><td colspan="5"><span class="text-sub">이 공정에 등록된 기계가 없어요.</span></td></tr>
     {% endfor %}
     </tbody>
   </table>
