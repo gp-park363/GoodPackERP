@@ -205,6 +205,8 @@ ACTION: dict[str, str] = {
     "change_password": "비밀번호 변경 (본인)",
     "password_change_failed": "비밀번호 변경 실패",
     "reset_password": "비밀번호 변경 (관리자)",
+    "logout_forced": "로그아웃시킴",
+    "logout_all": "모든 화면 로그아웃",
     "set_roles": "역할 변경",
     "set_permissions": "권한 변경",
     "receipt_close": "입고 차이 종료",
@@ -224,6 +226,7 @@ SPECIAL: dict[tuple[str, str], str] = {
     ("design", "confirm"): "고객 컨펌",
     ("sales_order", "confirm"): "1차 확정",
     ("work_plan", "move"): "계획 옮김",
+    ("app_user", "unlock"): "계정 잠금 풀기",
 }
 FIELD: dict[str, str] = {
     **{f.name: f.label for s in SPECS.values() for f in s.fields},

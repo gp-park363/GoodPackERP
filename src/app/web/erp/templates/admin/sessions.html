@@ -1,0 +1,70 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">지금 로그인해 있는 화면이에요. 로그아웃시키면 그 화면은 다음에 누를 때 로그인 화면으로 가요.</p>{% endblock %}
+{% block content %}
+{% if locked %}
+<section class="card">
+  <h2 class="card-title">잠긴 계정 <span class="chip chip-orange">{{ locked | length }}</span></h2>
+  <p class="text-sub">로그인을 여러 번 틀려 잠겼어요. 본인 확인 뒤 풀어 주세요. 비밀번호는 그대로예요.</p>
+  <table class="table table-cards mt-16">
+    <thead><tr><th>사람</th><th>잠긴 시각까지</th><th></th></tr></thead>
+    <tbody>
+    {% for u in locked %}
+      <tr>
+        <td class="card-head"><a href="/admin/users/{{ u.id }}" data-no-panel>{{ u.name }}</a> <span class="text-sub text-code">{{ u.login }}</span></td>
+        <td>{{ u.locked_until | dt }}</td>
+        <td class="nowrap" style="text-align:right">
+          <form method="post" action="/admin/users/{{ u.id }}/unlock" class="on-phone">
+            <input type="hidden" name="back" value="sessions">
+            <button class="btn btn-secondary btn-s" type="submit">잠금 풀기</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/admin/sessions" hx-target="#results"
+    hx-trigger="input changed delay:400ms from:input[type=search], change, submit" hx-push-url="true">
+    {% if not only_portal %}
+    <select class="input" name="app" aria-label="어디" style="min-width:0">
+      <option value="">ERP·포털 ({{ counts.erp + counts.portal }})</option>
+      {% for k, v in apps.items() %}<option value="{{ k }}"{% if app == k %} selected{% endif %}>{{ v }} ({{ counts[k] }})</option>{% endfor %}
+    </select>
+    {% endif %}
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="이름, 아이디, IP" aria-label="찾기" style="min-width:0">
+  </form>
+  <div id="results">
+  {% block results %}
+    <p class="text-sub">{{ rows | length }}개 화면 · {{ people }}명</p>
+    {% if rows %}
+    <table class="table table-cards mt-16">
+      <thead><tr><th>사람</th><th>어디</th><th>기기</th><th>IP</th><th>로그인</th><th>마지막 사용</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td class="card-head"><a href="/admin/users/{{ r.user.id }}" data-no-panel>{{ r.user.name }}</a> <span class="text-sub text-code">{{ r.user.login }}</span>{% if r.user.partner_id and partners.get(r.user.partner_id) %}<div class="text-sub">{{ partners[r.user.partner_id].name }}</div>{% endif %}</td>
+          <td>{{ apps[r.session.app] }}</td>
+          <td>{{ r.device }}</td>
+          <td class="text-sub nowrap">{{ r.session.ip or "" }}</td>
+          <td class="nowrap">{{ r.session.created_at | dt }}</td>
+          <td class="nowrap">{{ r.session.last_seen_at | dt }}<div class="text-sub">{{ r.idle_until | dt("%H:%M") }}까지 유지</div></td>
+          <td class="nowrap" style="text-align:right">
+            {% if r.session.id == me %}<span class="chip chip-blue">지금 이 화면</span>{% else %}
+            <form method="post" action="/admin/sessions/{{ r.session.id }}/logout" class="on-phone"
+              hx-confirm="{{ r.user.name }}님의 {{ apps[r.session.app] }} 화면({{ r.device }})을 로그아웃시킬까요? 저장하지 않은 입력은 사라질 수 있어요.">
+              <button class="btn btn-secondary btn-s" type="submit">로그아웃</button>
+            </form>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">로그인해 있는 화면이 없어요</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

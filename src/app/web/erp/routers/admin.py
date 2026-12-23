@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
 
-from app.core import numbering, setting
+from app.core import clock, numbering, setting
 from app.core.auth import admin as svc
 from app.core.auth.models import AppUser
 from app.core.auth.permissions import ADMIN_PORTAL_USERS, ADMIN_SETTINGS, ADMIN_USERS
@@ -415,6 +415,10 @@ def user_detail(
             "effective": svc.effective_permissions(db, user),
             "history": svc.user_history(db, user.id),
             "is_me": user.id == auth.user_id,
+            # 접속·잠금 (12/23 묶음 4)
+            "live": [r for r in svc.live_sessions(db) if r.user.id == user.id],
+            "locked": bool(user.locked_until and user.locked_until > clock.now()),
+            "me_session": auth.session_id,
         },
     )
 
@@ -454,8 +458,69 @@ def reset_password(
 
 
 @router.post("/users/{user_id}/{action}")
-def user_action(user_id: int, action: str, db: DB, auth: AuthInfo = USER_ADMIN_DEP) -> Response:
-    if action not in ("activate", "deactivate"):
-        raise NotFoundError("없는 동작이에요.")
-    svc.set_user_active(db, _user(db, auth, user_id), action == "activate")
-    return flash_redirect(f"/admin/users/{user_id}", f"{action}d")
+def user_action(
+    user_id: int, action: str, db: DB, back: str = Form(""), auth: AuthInfo = USER_ADMIN_DEP
+) -> Response:
+    user = _user(db, auth, user_id)
+    to = "/admin/sessions" if back == "sessions" else f"/admin/users/{user_id}"
+    if action in ("activate", "deactivate"):
+        svc.set_user_active(db, user, action == "activate")
+        return flash_redirect(to, f"{action}d")
+    if action == "unlock":  # 로그인 실패 잠금 풀기 (12/23 묶음 4)
+        svc.unlock(db, user)
+        return flash_redirect(to, "account_unlocked")
+    if action == "logout":  # 그 사람의 모든 화면 로그아웃
+        svc.logout_everywhere(db, user, auth.session_id)
+        return flash_redirect(to, "logged_out")
+    raise NotFoundError("없는 동작이에요.")
+
+
+# ================================================================ 접속 현황 (12/23 묶음 4)
+
+SESSION_APPS = {"erp": "ERP", "portal": "포털"}
+
+
+@router.get("/sessions", response_class=HTMLResponse)
+def sessions_page(
+    request: Request, db: DB, app: str = "", q: str = "", auth: AuthInfo = USER_ADMIN_DEP
+) -> Response:
+    """지금 접속한 사람·기기·IP·마지막 사용, 로그아웃시키기, 잠금 풀기. ERP와 포털 따로."""
+    only_portal = portal_only(auth)
+    app = "portal" if only_portal else (app if app in SESSION_APPS else "")
+    rows = svc.live_sessions(db, app or None, q=q.strip())
+    counts = {k: sum(1 for r in svc.live_sessions(db, k)) for k in SESSION_APPS}
+    partners = {
+        p.id: p
+        for p in db.scalars(
+            select(Partner).where(
+                Partner.id.in_({r.user.partner_id for r in rows if r.user.partner_id})
+            )
+        )
+    }
+    return render(
+        templates,
+        request,
+        "admin/sessions.html",
+        {
+            "page_title": "접속 현황",
+            "rows": rows,
+            "app": app,
+            "q": q,
+            "apps": SESSION_APPS,
+            "counts": counts,
+            "people": len({r.user.id for r in rows}),
+            "partners": partners,
+            "locked": svc.locked_users(db, "partner" if only_portal else None),
+            "only_portal": only_portal,
+            "me": auth.session_id,
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
+
+
+@router.post("/sessions/{session_id}/logout")
+def logout_session(session_id: int, db: DB, auth: AuthInfo = USER_ADMIN_DEP) -> Response:
+    sess = svc.get_session(db, session_id)
+    _user(db, auth, sess.user_id)  # 포털관리자는 포털 계정만
+    svc.force_logout(db, sess, auth.session_id)
+    return flash_redirect("/admin/sessions", "logged_out")

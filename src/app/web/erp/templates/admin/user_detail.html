@@ -15,7 +15,7 @@
   {% if user.department %}<span>{{ user.department }}</span>{% endif %}
   {% for r in lead_roles %}<span class="chip chip-blue">{{ r.name }}</span>{% endfor %}
   {% if partner %}<span>{{ partner.code }} {{ partner.name }}</span>{% endif %}
-  {% if user.locked_until %}<span class="chip chip-orange">잠김 {{ user.locked_until | dt }}까지</span>{% endif %}
+  {% if locked %}<span class="chip chip-orange">잠김 {{ user.locked_until | dt }}까지</span>{% endif %}
   {% if user.must_change_password %}<span class="chip chip-grey">비밀번호 변경 전</span>{% endif %}
   {% if user.kind == "partner" and user.barochannel_use %}<span class="chip chip-blue">바로채널 사용</span>{% endif %}</p>
 {% endblock %}
@@ -69,6 +69,36 @@
     {% endif %}
     <div class="field-wide"><button class="btn btn-primary" type="submit" data-foot-save>기본 정보 저장</button></div>
   </form>
+</section>
+
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">접속 <span class="chip chip-grey">{{ live | length }}</span></h2>
+    <div class="row gap-8">
+      {% if locked %}
+      <form method="post" action="/admin/users/{{ user.id }}/unlock" class="on-phone">
+        <button class="btn btn-secondary btn-s" type="submit">잠금 풀기</button>
+      </form>
+      {% endif %}
+      {% if live and not (is_me and live | length == 1) %}
+      <form method="post" action="/admin/users/{{ user.id }}/logout" class="on-phone"
+        hx-confirm="{{ user.name }}님이 로그인해 있는 화면을 모두 로그아웃시킬까요?{% if is_me %} 지금 이 화면은 남아요.{% endif %}">
+        <button class="btn btn-secondary btn-s" type="submit">모두 로그아웃</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% if locked %}<p class="mt-8">로그인을 여러 번 틀려 {{ user.locked_until | dt }}까지 잠겼어요. 본인 확인 뒤 풀어 주세요. 비밀번호는 그대로예요.</p>{% endif %}
+  {% if live %}
+  <table class="table table-compact mt-16">
+    <thead><tr><th>어디</th><th>기기</th><th>IP</th><th>로그인</th><th>마지막 사용</th></tr></thead>
+    <tbody>
+    {% for r in live %}
+      <tr><td>{{ "ERP" if r.session.app == "erp" else "포털" }}{% if r.session.id == me_session %} <span class="chip chip-blue">지금 이 화면</span>{% endif %}</td><td>{{ r.device }}</td><td class="text-sub">{{ r.session.ip or "" }}</td><td>{{ r.session.created_at | dt }}</td><td>{{ r.session.last_seen_at | dt }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="text-sub mt-8">지금 로그인해 있는 화면이 없어요.</p>{% endif %}
 </section>
 
 <section class="card">

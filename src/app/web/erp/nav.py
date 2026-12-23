@@ -346,6 +346,9 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("시스템 현황", "/admin/system", perm="admin.system"),
                     NavItem("오류 기록", "/admin/errors", perm="admin.system"),
                     NavItem("사용자", "/admin/users", perm=("admin.users", "admin.portal_users")),
+                    NavItem(
+                        "접속 현황", "/admin/sessions", perm=("admin.users", "admin.portal_users")
+                    ),
                     NavItem("역할·권한", "/admin/roles", perm="admin.users"),
                     NavItem("운영 설정", "/admin/settings", perm="admin.settings"),
                     NavItem("공지", "/admin/announcements", perm="admin.settings"),

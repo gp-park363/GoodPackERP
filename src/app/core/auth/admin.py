@@ -13,16 +13,21 @@ import importlib
 import pkgutil
 import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core import audit
+from app.core import audit, clock
+from app.core import setting as settings_store
 from app.core.auth import permissions
-from app.core.auth.models import AppUser, Role, RolePermission, UserRole
+from app.core.auth.models import AppUser, Role, RolePermission, UserRole, UserSession
 from app.core.auth.service import (
+    ERP_IDLE_MINUTES,
+    PORTAL_IDLE_MINUTES,
     create_user,
     hash_password,
+    revoke_session,
     revoke_user_sessions,
     users_with_permission,
 )
@@ -585,3 +590,145 @@ def effective_permissions(db: Session, user: AppUser) -> list[permissions.Permis
         )
     )
     return [p for p in load_registry().values() if permissions.has(granted, p.code)]
+
+
+# ------------------------------------------------------------ 접속 현황 (12/23 묶음 4)
+
+
+@dataclass
+class LiveSession:
+    session: UserSession
+    user: AppUser
+    device: str
+    idle_until: datetime
+
+
+def device_of(user_agent: str | None) -> str:
+    """브라우저 정보를 짧게: 'Windows · Chrome', 'iPhone · Safari'."""
+    ua = user_agent or ""
+    os_ = next(
+        (
+            name
+            for key, name in (
+                ("iPhone", "iPhone"),
+                ("iPad", "iPad"),
+                ("Android", "Android"),
+                ("Windows", "Windows"),
+                ("Mac OS X", "Mac"),
+                ("CrOS", "ChromeOS"),
+                ("Linux", "Linux"),
+            )
+            if key in ua
+        ),
+        "",
+    )
+    browser = next(
+        (
+            name
+            for key, name in (
+                ("Whale/", "Whale"),
+                ("SamsungBrowser/", "삼성 인터넷"),
+                ("Edg/", "Edge"),
+                ("KAKAOTALK", "카카오톡"),
+                ("Firefox/", "Firefox"),
+                ("CriOS/", "Chrome"),
+                ("Chrome/", "Chrome"),
+                ("Safari/", "Safari"),
+            )
+            if key in ua
+        ),
+        "",
+    )
+    text = " · ".join(x for x in (os_, browser) if x)
+    return text or (ua[:40] if ua else "알 수 없음")
+
+
+def live_sessions(db: Session, app: str | None = None, *, q: str = "") -> list[LiveSession]:
+    """지금 쓸 수 있는 세션 (폐기·만료·유휴 만료 전). 최근에 쓴 순."""
+    now = clock.now()
+    idle = {
+        "erp": timedelta(minutes=settings_store.get(db, ERP_IDLE_MINUTES)),
+        "portal": timedelta(minutes=settings_store.get(db, PORTAL_IDLE_MINUTES)),
+    }
+    stmt = (
+        select(UserSession, AppUser)
+        .join(AppUser, AppUser.id == UserSession.user_id)
+        .where(
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > now,
+            UserSession.last_seen_at > now - max(idle.values()),
+            AppUser.is_active.is_(True),
+        )
+        .order_by(UserSession.last_seen_at.desc())
+    )
+    if app:
+        stmt = stmt.where(UserSession.app == app)
+    if q:
+        like = f"%{q}%"
+        stmt = stmt.where(
+            or_(AppUser.name.ilike(like), AppUser.login.ilike(like), UserSession.ip.ilike(like))
+        )
+    out: list[LiveSession] = []
+    for sess, user in db.execute(stmt).all():
+        until = min(sess.last_seen_at + idle[sess.app], sess.expires_at)
+        if until > now:
+            out.append(LiveSession(sess, user, device_of(sess.user_agent), until))
+    return out
+
+
+def locked_users(db: Session, kind: str | None = None) -> list[AppUser]:
+    stmt = select(AppUser).where(AppUser.locked_until > clock.now()).order_by(AppUser.locked_until)
+    if kind:
+        stmt = stmt.where(AppUser.kind == kind)
+    return list(db.scalars(stmt))
+
+
+def get_session(db: Session, session_id: int) -> UserSession:
+    sess = db.get(UserSession, session_id)
+    if sess is None:
+        raise NotFoundError("접속 기록이 없어요.")
+    return sess
+
+
+def force_logout(db: Session, sess: UserSession, current_session_id: int | None) -> None:
+    """그 화면(세션) 하나만 로그아웃시킨다. 다음에 누르는 순간 로그인 화면으로 간다."""
+    if sess.id == current_session_id:
+        raise BusinessError(
+            "지금 쓰는 화면은 여기서 로그아웃할 수 없어요.", "오른쪽 위 메뉴에서 로그아웃해 주세요."
+        )
+    if sess.revoked_at is not None:
+        return
+    revoke_session(db, sess.id)
+    user = db.get(AppUser, sess.user_id)
+    audit.record(
+        db,
+        "logout_forced",
+        "app_user",
+        sess.user_id,
+        summary=f"{user.login if user else sess.user_id} {sess.app} {sess.ip or ''}".strip(),
+    )
+
+
+def logout_everywhere(db: Session, user: AppUser, current_session_id: int | None) -> int:
+    """그 사람의 모든 화면을 로그아웃시킨다 (내 계정이면 지금 화면은 남긴다)."""
+    n = len(
+        [
+            s
+            for s in live_sessions(db)
+            if s.user.id == user.id and s.session.id != current_session_id
+        ]
+    )
+    revoke_user_sessions(
+        db, user.id, keep=current_session_id if user.id == current_actor().user_id else None
+    )
+    audit.record(db, "logout_all", "app_user", user.id, summary=f"{user.login} {n}곳")
+    return n
+
+
+def unlock(db: Session, user: AppUser) -> None:
+    """로그인 실패로 잠긴 계정을 푼다. 비밀번호는 그대로."""
+    if not (user.locked_until and user.locked_until > clock.now()) and not user.failed_login_count:
+        return
+    user.locked_until = None
+    user.failed_login_count = 0
+    audit.record(db, "unlock", "app_user", user.id, summary=user.login)

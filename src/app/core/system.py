@@ -478,7 +478,7 @@ def check(db: Session, now: datetime | None = None) -> Status:
             "warn" if fails >= fail_warn else "ok",
             f"ERP {sessions.get('erp', 0)}명 · 포털 {sessions.get('portal', 0)}명 (최근 30분)",
             [f"잠긴 계정 {locked}개", f"최근 1시간 로그인 실패 {fails}번"],
-            "/admin/audit?action=login_failed",
+            "/admin/sessions",
         )
     )
 
