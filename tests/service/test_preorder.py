@@ -426,3 +426,58 @@ def test_release_po_follows_quote_supplier(demo: Session) -> None:
     assert line is not None and line.unit_price == cheap.per_sheet + 20
     po = demo.get(PurchaseOrder, line.po_id)
     assert po is not None and po.partner_id == other.id
+
+
+def test_cancel_order_settles_preorders(demo: Session) -> None:
+    """수주 취소 (12/23): 초안 선발주는 지우고, 보낸 선발주는 전부 남는 수량 → 선발주 탭."""
+    from app.domain.costing import service as costing
+
+    o = _order(demo)
+    sent = preorder.create(demo, o, _item(demo, PAPER).id, D(1500))
+    lot = _receive(demo, sent)  # 보내고 들어옴 = 고객 재고
+    draft = preorder.create(demo, o, _item(demo, PAPER).id, D(300))
+    impact = sales.cancel_impact(demo, o)
+    assert any("발주 초안을 지워요" in x for x in impact)
+    assert any("남는 수량(고객 재고)" in x for x in impact)
+
+    msgs = sales.cancel_order(demo, o, "고객 취소")
+    assert any("초안을 지웠어요" in m for m in msgs) and any("남는 수량" in m for m in msgs)
+    assert preorder.preorders(demo, o.id) == [sent]
+    assert draft not in demo  # 초안 발주 줄과 함께 지움
+    assert sent.matched_at is not None and sent.leftover_qty == D(1500)
+    assert sent.leftover_option == "stock" and lot.qty == D(1500)  # 기본: 고객 재고로 둔다
+    pend = costing.order_cancel_losses(demo, o).pending
+    assert any("고객 재고로 둠" in p.note for p in pend)
+
+    preorder.decide_leftover(demo, sent, "loss")  # 쓸 일이 없으면 손실로
+    assert lot.qty == 0 and sent.written_off_qty == D(1500) and sent.loss_amount > 0
+    got = costing.order_cancel_losses(demo, o)
+    assert [r.kind for r in got.rows] == ["preorder"] and got.total == sent.loss_amount
+    assert not any("고객 재고로 둠" in p.note for p in got.pending)
+
+
+def test_settle_preorder_of_order_cancelled_before(
+    client: TestClient,  # noqa: F811
+    db: Session,
+) -> None:
+    """12/23 전에 취소한 수주: 선발주 탭 [취소 정리]."""
+    assert seed_sales_demo(db)
+    o = _order(db)
+    req = preorder.create(db, o, _item(db, PAPER).id, D(800))
+    line = preorder.po_line_of(db, req)
+    assert line is not None
+    po = db.get(PurchaseOrder, line.po_id)
+    assert po is not None
+    mat.send_po(db, po)
+    o.status = "cancelled"  # 훅 없이 취소된 옛 수주
+    db.flush()
+    page = ok(client, f"/sales/orders/{o.id}?tab=preorder")
+    assert f"/preorders/{req.id}/settle" in page
+    r = client.post(
+        f"/sales/orders/{o.id}/preorders/{req.id}/settle",
+        headers={"HX-Request": "true", "HX-Target": "tab"},
+    )
+    assert r.status_code == 200 and "남는 수량" in r.text
+    assert req.matched_at is not None and req.leftover_qty == D(800)
+    with pytest.raises(BusinessError, match="이미 정리"):
+        preorder.settle_cancelled(db, req)

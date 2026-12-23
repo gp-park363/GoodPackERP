@@ -2,7 +2,33 @@
 {% block page_status %}<span class="chip chip-grey">발주할 것 {{ board.to_order | length }}건 · 진행 {{ board.tasks | selectattr("status", "ne", "done") | list | length }}건</span>{% endblock %}
 {% block page_desc %}<p class="page-desc">디자인 의뢰에서 확정한 판 구성마다 목형을 발주해요. 발주하면 판 구성이 잠기고, 입고하면 목형 대장에 등록돼요.</p>{% endblock %}
 {% block content %}
-<section class="card" id="to-order">
+{# 목형비 처리 결정 (12/23): 의뢰 중지·수주 취소로 쓸 데가 없어진 목형. 의뢰 없는 목형도 여기서 #}
+{% if cost_tasks %}
+<section class="card" id="die-cost">
+  <h2 class="card-title">목형비 처리 결정 <span class="chip chip-orange">{{ cost_tasks | length }}</span></h2>
+  <p class="text-sub">의뢰가 중지됐거나 수주가 취소돼 쓸 데가 없어진 목형이에요. 영업리더·경리리더가 고객 청구·회사 부담·자산 보유·폐기 중 정해요 (기본: {{ cost_options[default_cost_option] }}). 회사 부담·폐기는 그달 손실 원가가 돼요.</p>
+  <table class="table table-cards mt-16">
+    <thead><tr><th>목형 작업</th><th>사유</th><th>근거</th><th class="num">목형비</th>{% if can_decide %}<th>처리</th>{% endif %}</tr></thead>
+    <tbody>{% for t in cost_tasks %}{% set c = cost_ctx[t.id] %}<tr>
+      <td class="card-head"><span class="text-code">{{ t.code }}</span>{% if c.layout %}<br><a class="text-sub" href="/masterdata/layouts/{{ c.layout.id }}">{{ c.layout.code }} {{ c.layout.name }}</a>{% endif %}</td>
+      <td><span class="chip chip-grey">{{ c.why }}</span></td>
+      <td>{% if c.order %}<a class="text-code" href="/sales/orders/{{ c.order.id }}?tab=losses">{{ c.order.code }}</a> {{ c.order.customer.name }}{% endif %}
+        {% if c.req %}{% if c.order %}<br>{% endif %}<a class="text-code" href="/sales/requests/{{ c.req.id }}">{{ c.req.code }}</a>{% endif %}</td>
+      <td class="num">{{ (t.cost or 0) | num }}</td>
+      {% if can_decide %}<td>
+        <form class="row gap-8" method="post" action="/design/dies/{{ t.id }}/cost">
+          <select class="input input-s" name="option" aria-label="목형비 처리">
+            {% for k, v in cost_options.items() %}<option value="{{ k }}"{% if k == default_cost_option %} selected{% endif %}>{{ v }}</option>{% endfor %}
+          </select>
+          <input class="input input-s" name="note" placeholder="메모" aria-label="처리 메모">
+          <button class="btn btn-primary btn-s" type="submit">처리</button>
+        </form>
+      </td>{% endif %}
+    </tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
+<section class="card{{ ' mt-24' if cost_tasks }}" id="to-order">
   <h2 class="card-title">발주할 판 구성 <span class="chip chip-grey">{{ board.to_order | length }}</span></h2>
   <p class="text-sub">이런 판 구성이 여기에 보여요: ① 디자인 의뢰에서 만든 판 구성 ② 판 구성이 확정 상태 ③ 디자인 의뢰가 접수 또는 완료 상태 ④ 아직 목형 작업도, 목형 대장에 연결된 목형도 없음. 목형 업체는 꼭 골라야 하고, 목형비는 목형 단가(그 업체 → 공통)로 채워지며 고칠 수 있어요.</p>
   {% if board.to_order %}

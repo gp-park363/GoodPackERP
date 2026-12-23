@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import files
+from app.core import files, setting
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as md_perm
@@ -19,12 +19,13 @@ from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, Layout, Partner
 from app.domain.production import die, tooling
 from app.domain.production import permissions as prod_perm
+from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, PrepTask
 from app.domain.sales import design_dept as dept
 from app.domain.sales import permissions as perm
 from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
-from app.domain.sales.models import Design
+from app.domain.sales.models import Design, DesignRequest
 from app.web.erp import nav
 from app.web.erp.masters.engine import Field, FieldErrors, Ref, display_value, parse_row
 from app.web.erp.masters.specs import item_fields
@@ -263,7 +264,8 @@ def blank_unconfirm(
 def die_list(
     request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.DESIGN_VIEW)
+    # 목형비 처리 결정권자(영업리더·경리리더)도 연다 (12/23): 결정 대기 목형이 여기 모인다
+    require_perm(auth, perm.DESIGN_VIEW, prod_perm.COST_DECIDE)
     board = dept.die_board(db, show_done=view == "all")
     partners = list(
         db.scalars(
@@ -272,6 +274,7 @@ def die_list(
             .order_by(Partner.code)
         )
     )
+    cost_tasks = die.pending_cost_decisions(db)
     # 생산 확정 Job의 목형 (의뢰 없이, 12/17)과 금액 기본값 (목형 단가)
     job_dies = tooling.job_die_tasks(db)
     jobs = {t.id: db.get(Job, t.job_id) for t in job_dies}
@@ -296,8 +299,46 @@ def die_list(
             "prices": prices,
             "can_order": auth.can(prod_perm.DIE_ORDER),
             "can_done": auth.can(prod_perm.DIE_ORDER),
+            "cost_tasks": cost_tasks,
+            "cost_ctx": _cost_ctx(db, cost_tasks),
+            "can_decide": auth.can(prod_perm.COST_DECIDE),
+            "cost_options": prod_rules.COST_OPTION,
+            "default_cost_option": setting.get(db, setting.DIE_COST_OPTION),
         },
     )
+
+
+def _cost_ctx(db: Session, tasks: list[PrepTask]) -> dict[int, dict[str, Any]]:
+    """결정 대기 목형마다: 왜 결정하는지(의뢰 중지·수주 취소)와 연결된 의뢰·Job·수주."""
+    out: dict[int, dict[str, Any]] = {}
+    for t in tasks:
+        job = db.get(Job, t.job_id) if t.job_id else None
+        req = db.get(DesignRequest, t.request_id) if t.request_id else None
+        out[t.id] = {
+            "job": job,
+            "order": job.order if job else None,
+            "req": req,
+            "layout": db.get(Layout, t.layout_id) if t.layout_id else None,
+            "why": "수주 취소" if job is not None and job.status == "cancelled" else "의뢰 중지",
+        }
+    return out
+
+
+@router.post("/dies/{task_id}/cost")
+def die_cost(
+    task_id: int,
+    db: DB,
+    option: str = Form(""),
+    note: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """목형비 처리 결정 (12/23): 의뢰 없는 목형(수주 취소)도 여기서. 의뢰 화면과 같은 처리."""
+    require_perm(auth, prod_perm.COST_DECIDE)
+    task = db.get(PrepTask, task_id)
+    if task is None or task.task_code != die.DIE:
+        raise NotFoundError("목형 작업을 찾을 수 없어요.")
+    die.decide_cost(db, task, option or None, note)
+    return flash_redirect("/design/dies", "die_cost")
 
 
 @router.post("/dies/layouts/{layout_id}")

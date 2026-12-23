@@ -537,6 +537,17 @@ def add_preorder(
     return _detail(request, db, o, auth, "preorder", toast="선발주 발주서 초안을 만들었어요")
 
 
+@router.post("/{order_id}/preorders/{req_id}/settle")
+def settle_preorder(
+    request: Request, order_id: int, req_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """취소된 수주의 선발주 정리 (12/23): 초안이면 지우고, 보낸 발주면 남는 수량으로."""
+    require_perm(auth, mat_perm.PREORDER, prod_perm.COST_DECIDE)
+    o = _order(db, order_id)
+    msg = preorder.settle_cancelled(db, _preorder(o, db, req_id))
+    return _detail(request, db, o, auth, "preorder", toast=msg)
+
+
 @router.post("/{order_id}/preorders/{req_id}/cancel")
 def cancel_preorder(
     request: Request, order_id: int, req_id: int, db: DB, auth: AuthInfo = Depends(current_auth)

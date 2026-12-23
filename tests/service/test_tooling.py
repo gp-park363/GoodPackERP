@@ -253,3 +253,38 @@ def test_layout_screen_links_tools_by_department(
     )
     assert r.status_code == 303 and tools.tool(db, lay.id, "MD") == die_
     assert lay.code in ok(room, f"/masterdata/assets/{die_.id}")  # 쓰는 판 구성
+
+
+def test_die_cost_without_request_decided_on_die_page(
+    job: Job, db: Session, make_user: Callable[..., AppUser]
+) -> None:
+    """의뢰 없는 목형 (12/23): 수주 취소 → 목형 발주 화면에서 영업리더가 목형비 처리 결정."""
+    from app.core.notify import Notification
+    from app.domain.costing import service as costing
+    from app.domain.sales import service as sales
+
+    for a in db.scalars(select(Asset).where(Asset.layout_id == job.layout_id)):
+        a.status = "disposed"
+    t = _task(db, job, "PP03")
+    t.layout_id, t.status, t.request_id = None, "open", None
+    db.flush()
+    tooling.order_job_die(db, t, partner_id=_partner(db).id, cost=D(220000))
+    lead = login_as(("sales_lead",), make_user)  # 디자인 조회 없이 결정 권한만
+    sales.cancel_order(db, job.order, "고객 취소", approved=True)
+    assert die.pending_cost_decisions(db) == [t]
+    note = db.scalar(
+        select(Notification).where(Notification.kind == "die.cost", Notification.entity_id == t.id)
+    )
+    assert note is not None and note.link == "/design/dies#die-cost"
+
+    page = ok(lead, "/design/dies")
+    assert "목형비 처리 결정" in page and t.code in page and "수주 취소" in page
+    assert job.order.code in page
+    r = lead.post(f"/design/dies/{t.id}/cost", data={"option": "company"}, follow_redirects=False)
+    assert r.status_code == 303
+    db.refresh(t)
+    assert t.cost_option == "company" and die.pending_cost_decisions(db) == []
+    rows = costing.order_cancel_losses(db, job.order).rows
+    assert any(x.kind == "die" and x.ref == t.code and x.amount == 220000 for x in rows)
+    room = login_as(("design_die",), make_user)  # 목형실은 보기만
+    assert room.post(f"/design/dies/{t.id}/cost", data={"option": "company"}).status_code == 403

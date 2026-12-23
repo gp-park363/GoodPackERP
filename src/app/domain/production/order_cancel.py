@@ -244,7 +244,8 @@ def _tell_cost(db: Session, job: Job, t: PrepTask) -> None:
     ids = users_with_permission(db, perm.COST_DECIDE, explicit=True)
     if not ids:
         return
-    link = f"/sales/requests/{t.request_id}" if t.request_id else f"/production/jobs/{job.id}"
+    # 의뢰 없는 목형(재주문 등)은 목형 화면에서 정한다 (12/23)
+    link = f"/sales/requests/{t.request_id}" if t.request_id else "/design/dies#die-cost"
     notify.notify(
         db,
         "die.cost",

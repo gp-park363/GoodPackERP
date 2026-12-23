@@ -288,6 +288,67 @@ def cancel(db: Session, req: Requirement) -> None:
     db.flush()
 
 
+def _unmatched(db: Session, order_id: int) -> list[Requirement]:
+    return [r for r in preorders(db, order_id) if r.matched_at is None]
+
+
+def cancel_impact(db: Session, order: SalesOrder) -> list[str]:
+    """수주 취소 영향 (12/23): 쓸 Job이 없게 되는 선발주."""
+    if order.status == "cancelled":
+        return []
+    default = LEFTOVER[setting.get(db, setting.PREORDER_LEFTOVER)]
+    out = []
+    for r in _unmatched(db, order.id):
+        line = po_line_of(db, r)
+        po = db.get(PurchaseOrder, line.po_id) if line else None
+        if po is None or po.status == "draft":
+            out.append(f"선발주 {mat.coded(r)}: 발주 초안을 지워요")
+        else:
+            out.append(
+                f"선발주 {mat.coded(r)} {r.gross_qty:,.0f}{r.unit_code}: 이미 보낸 발주라 "
+                f"남는 수량({default})으로 둬요. 수주 선발주 탭에서 바꿔요"
+            )
+    return out
+
+
+def settle_cancelled(db: Session, req: Requirement) -> str:
+    """수주 취소 정리 (12/23): 쓸 Job이 없는 선발주. 발주 초안이면 지우고, 보낸 발주면
+    전부 남는 수량으로 두고 기본 처리(고객 재고·손실)를 한다. 처리는 선발주 탭에서 바꾼다."""
+    order = db.get(SalesOrder, req.order_id)
+    if order is None or order.status != "cancelled":
+        raise BusinessError("취소된 수주의 선발주만 정리해요.")
+    if not req.preorder or req.matched_at is not None:
+        raise BusinessError("이미 정리한 선발주예요.")
+    code = mat.coded(req)
+    if _drop_draft_line(db, req):
+        audit.record(
+            db, "preorder_cancel", "sales_order", order.id, summary=f"{code} 수주 취소로 초안 삭제"
+        )
+        db.delete(req)
+        db.flush()
+        return f"선발주 {code}: 발주 초안을 지웠어요"
+    default = setting.get(db, setting.PREORDER_LEFTOVER)
+    left = req.gross_qty
+    req.matched_at = clock.now()
+    req.gross_qty = req.net_qty = ZERO
+    req.leftover_qty, req.leftover_option = left, default
+    mat.write_off_leftover(db, req)
+    audit.record(
+        db,
+        "preorder_match",
+        "sales_order",
+        order.id,
+        summary=f"{code} 수주 취소: 남는 {left:,.0f} → {LEFTOVER[default]}",
+    )
+    db.flush()
+    return f"선발주 {code}: {left:,.0f}{req.unit_code} 남는 수량 → {LEFTOVER[default]}"
+
+
+def on_order_cancelled(db: Session, order: SalesOrder, reason: str | None) -> list[str]:
+    """수주 취소 훅: 쓸 Job이 없는 선발주를 정리한다."""
+    return [settle_cancelled(db, r) for r in _unmatched(db, order.id)]
+
+
 def reconcile(
     db: Session, order: SalesOrder, jobs: Sequence[Job], *, final: bool = True
 ) -> tuple[dict[tuple[int, int], Decimal], list[str]]:

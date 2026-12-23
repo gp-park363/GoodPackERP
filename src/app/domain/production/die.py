@@ -184,10 +184,16 @@ def job_cancelled(db: Session, task: PrepTask) -> bool:
 
 
 def pending_cost_decisions(db: Session) -> list[PrepTask]:
+    """목형비 처리 결정 대기: 의뢰 중지, 또는 수주 취소로 Job 취소 (의뢰 없는 목형 포함, 12/23)."""
     rows = db.execute(
         select(PrepTask, DesignRequest)
-        .join(DesignRequest, DesignRequest.id == PrepTask.request_id)
-        .where(PrepTask.task_code == DIE, PrepTask.cost_option.is_(None))
+        .outerjoin(DesignRequest, DesignRequest.id == PrepTask.request_id)
+        .where(
+            PrepTask.task_code == DIE,
+            PrepTask.cost_option.is_(None),
+            PrepTask.ordered_at.is_not(None),
+        )
+        .order_by(PrepTask.id)
     ).all()
     return [t for t, r in rows if needs_cost_decision(t, r, job_cancelled(db, t))]
 

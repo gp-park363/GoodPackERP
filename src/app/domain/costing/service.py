@@ -1069,8 +1069,12 @@ def order_cancel_losses(db: Session, o: SalesOrder) -> OrderLosses:
                     PendingCost(
                         f"목형 {t.code}",
                         "목형비 처리 결정 (고객 청구·회사 부담·자산 보유·폐기): 영업리더·경리리더",
-                        f"/sales/requests/{t.request_id}" if t.request_id else None,
-                        (sales_perm.DESIGN_VIEW, sales_perm.REQUEST_EDIT, prod_perm.COST_DECIDE),
+                        f"/sales/requests/{t.request_id}"
+                        if t.request_id
+                        else "/design/dies#die-cost",
+                        (sales_perm.DESIGN_VIEW, sales_perm.REQUEST_EDIT, prod_perm.COST_DECIDE)
+                        if t.request_id
+                        else (sales_perm.DESIGN_VIEW, prod_perm.COST_DECIDE),
                         t.cost,
                     )
                 )
@@ -1130,13 +1134,24 @@ def order_cancel_losses(db: Session, o: SalesOrder) -> OrderLosses:
             )
     if o.status == "cancelled":
         for r in preorder.preorders(db, o.id):
-            if r.matched_at is None:
+            name = f"선발주 {r.item.code} {material.named(r)}"
+            link = f"/sales/orders/{o.id}?tab=preorder"
+            if r.matched_at is None:  # 12/23 전에 취소한 수주
                 out.pending.append(
                     PendingCost(
-                        f"선발주 {r.item.code} {material.named(r)}",
-                        f"{r.gross_qty:,.0f}{r.unit_code} 쓸 Job 없음: "
-                        "발주 취소 또는 고객 재고·손실",
-                        f"/sales/orders/{o.id}?tab=preorder",
+                        name,
+                        f"{r.gross_qty:,.0f}{r.unit_code} 쓸 Job 없음: 선발주 탭에서 [취소 정리]",
+                        link,
+                        (sales_perm.VIEW, PREORDER),
+                    )
+                )
+            elif r.leftover_qty > 0 and r.leftover_option == "stock":
+                out.pending.append(
+                    PendingCost(
+                        name,
+                        f"남는 {r.leftover_qty:,.0f}{r.unit_code}를 고객 재고로 둠: 쓸 일이 없으면 "
+                        "선발주 탭에서 손실 처리로 (영업리더·경리리더)",
+                        link,
                         (sales_perm.VIEW, PREORDER),
                     )
                 )

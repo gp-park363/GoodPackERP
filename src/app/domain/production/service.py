@@ -319,6 +319,11 @@ if order_cancel.impact not in sales.CANCEL_IMPACT_HOOKS:
     sales.CANCEL_IMPACT_HOOKS.append(order_cancel.impact)
 if order_cancel.on_order_cancelled not in sales.ORDER_CANCEL_HOOKS:
     sales.ORDER_CANCEL_HOOKS.append(order_cancel.on_order_cancelled)
+# 선발주 (12/23): 취소 영향에 보이고, 취소하면 쓸 Job 없는 선발주를 정리
+if preorder.cancel_impact not in sales.CANCEL_IMPACT_HOOKS:
+    sales.CANCEL_IMPACT_HOOKS.append(preorder.cancel_impact)
+if preorder.on_order_cancelled not in sales.ORDER_CANCEL_HOOKS:
+    sales.ORDER_CANCEL_HOOKS.append(preorder.on_order_cancelled)
 if job_flags not in sales.ORDER_FLAG_CHECKS:
     sales.ORDER_FLAG_CHECKS.append(job_flags)
 if planning.plate_started_lines not in sales.PLATE_STARTED_CHECKS:

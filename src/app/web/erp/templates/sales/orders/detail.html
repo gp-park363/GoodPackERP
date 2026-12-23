@@ -447,7 +447,9 @@
           {% else %}{{ leftover_labels.get(r.leftover_option, "") }}{% endif %}
           {% if r.written_off_qty %}<span class="text-sub">손실 {{ r.written_off_qty | num }}매 · {{ r.loss_amount | num }}원</span>{% endif %}
         {% endif %}</td>
-        <td>{% if can_preorder and not r.matched_at %}<button class="btn btn-secondary btn-s" hx-post="/sales/orders/{{ o.id }}/preorders/{{ r.id }}/cancel" hx-target="#tab" hx-confirm="선발주를 취소할까요?">취소</button>{% endif %}</td>
+        <td>{% if o.status == "cancelled" and not r.matched_at %}
+          {% if can_preorder or can_leftover %}<button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/preorders/{{ r.id }}/settle" hx-target="#tab" hx-confirm="수주가 취소돼 쓸 Job이 없어요. 발주 초안이면 지우고, 보낸 발주면 전부 남는 수량으로 둘까요?">취소 정리</button>{% endif %}
+        {% elif can_preorder and not r.matched_at %}<button class="btn btn-secondary btn-s" hx-post="/sales/orders/{{ o.id }}/preorders/{{ r.id }}/cancel" hx-target="#tab" hx-confirm="선발주를 취소할까요?">취소</button>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
