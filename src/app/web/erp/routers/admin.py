@@ -280,12 +280,16 @@ def users_page(
     q: str | None = None,
     kind: str | None = None,
     active: str | None = None,
+    dept: str | None = None,
     auth: AuthInfo = USER_ADMIN_DEP,
 ) -> Response:
     kinds = _kinds(auth)
     if kind not in kinds:
         kind = next(iter(kinds)) if len(kinds) == 1 else None
-    users = svc.list_users(db, q, kind, active)
+    if dept not in svc.DEPARTMENTS:
+        dept = None
+    users = svc.list_users(db, q, kind, active, dept)
+    roles = [r for r, _, _ in svc.list_roles(db)]
     return render(
         templates,
         request,
@@ -297,7 +301,10 @@ def users_page(
             "kind": kind or "",
             "active": active or "",
             "kinds": kinds,
-            "role_names": {r.code: r.name for r, _, _ in svc.list_roles(db)},
+            "dept": dept or "",
+            "departments": svc.DEPARTMENTS,
+            "role_names": {r.code: r.name for r in roles},
+            "role_groups_of": {r.code: role_group(r) for r in roles},
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
@@ -334,6 +341,7 @@ def _new_user_page(
             "default_views": DEFAULT_VIEWS,
             "partners": _partners(db),
             "kinds": _kinds(auth),
+            "departments": svc.DEPARTMENTS,
             "error": error,
         },
         status_code=status_code,
@@ -370,6 +378,7 @@ async def create_user(request: Request, db: DB, auth: AuthInfo = USER_ADMIN_DEP)
             phone=values.get("phone"),
             employee_no=values.get("employee_no"),
             barochannel_use=bool(values.get("barochannel_use")),
+            department=values.get("department"),
         )
     except BusinessError as e:
         values.pop("password", None)
@@ -383,6 +392,8 @@ def user_detail(
 ) -> Response:
     user = _user(db, auth, user_id)
     scope = svc.KIND_SCOPE[user.kind]
+    all_roles = [r for r, _, _ in svc.list_roles(db)]
+    user_roles = svc.user_role_codes(user)
     return render(
         templates,
         request,
@@ -392,10 +403,15 @@ def user_detail(
             "user": user,
             "partner": db.get(Partner, user.partner_id) if user.partner_id else None,
             "kinds": svc.USER_KINDS,
-            "roles": [r for r, _, _ in svc.list_roles(db) if r.scope == scope],
-            "role_groups": grouped_roles([r for r, _, _ in svc.list_roles(db) if r.scope == scope]),
+            "roles": [r for r in all_roles if r.scope == scope],
+            "role_groups": grouped_roles([r for r in all_roles if r.scope == scope]),
             "default_views": DEFAULT_VIEWS,
-            "user_roles": svc.user_role_codes(user),
+            "user_roles": user_roles,
+            # 머리말에 부서와 리더 역할을 보여 준다 (12/23)
+            "lead_roles": [
+                r for r in all_roles if r.code in user_roles and role_group(r) == "리더"
+            ],
+            "departments": svc.DEPARTMENTS,
             "effective": svc.effective_permissions(db, user),
             "history": svc.user_history(db, user.id),
             "is_me": user.id == auth.user_id,

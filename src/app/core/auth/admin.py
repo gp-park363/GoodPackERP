@@ -350,9 +350,15 @@ def get_user(db: Session, user_id: int) -> AppUser:
 
 
 def list_users(
-    db: Session, q: str | None = None, kind: str | None = None, active: str | None = None
+    db: Session,
+    q: str | None = None,
+    kind: str | None = None,
+    active: str | None = None,
+    department: str | None = None,
 ) -> list[AppUser]:
     stmt = select(AppUser)
+    if department in DEPARTMENTS:
+        stmt = stmt.where(AppUser.department == department)
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(
@@ -371,7 +377,9 @@ def user_role_codes(user: AppUser) -> list[str]:
     return sorted(r.role_code for r in user.roles)
 
 
-USER_FIELDS = ("name", "email", "phone", "employee_no", "process_codes")
+USER_FIELDS = ("name", "email", "phone", "employee_no", "department", "process_codes")
+# 내부 계정의 부서 (12/23). 표시·찾기용이고 권한은 역할로 준다
+DEPARTMENTS = ("영업부", "디자인부", "생산부", "관리부", "경리부")
 
 
 def _clean_user_values(db: Session, values: dict[str, str | None], user_id: int | None) -> dict:
@@ -383,6 +391,9 @@ def _clean_user_values(db: Session, values: dict[str, str | None], user_id: int 
         select(AppUser.id).where(AppUser.employee_no == emp, AppUser.id != (user_id or 0))
     ):
         raise BusinessError(f"이미 쓰는 사원번호예요: {emp}")
+    dept = out.get("department")
+    if dept and dept not in DEPARTMENTS:
+        raise BusinessError(f"부서는 {'·'.join(DEPARTMENTS)} 중에서 골라 주세요.")
     procs = out.get("process_codes")
     if procs:  # 담당 공정 (공정 팀장, 12/16): "op01 op05" → "OP01, OP05"
         codes = [c.upper() for c in procs.replace(",", " ").split()]
@@ -403,6 +414,7 @@ def add_user(
     phone: str | None = None,
     employee_no: str | None = None,
     barochannel_use: bool = False,
+    department: str | None = None,
 ) -> AppUser:
     if kind not in USER_KINDS:
         raise BusinessError("사용자 구분은 내부 또는 협력사예요.")
@@ -419,7 +431,15 @@ def add_user(
         if role.scope != KIND_SCOPE[kind]:
             raise BusinessError(f"{role.name} 역할은 {USER_KINDS[kind]} 사용자에게 줄 수 없어요.")
     extra = _clean_user_values(
-        db, {"name": name, "email": email, "phone": phone, "employee_no": employee_no}, None
+        db,
+        {
+            "name": name,
+            "email": email,
+            "phone": phone,
+            "employee_no": employee_no,
+            "department": department if kind == "internal" else None,
+        },
+        None,
     )
     user = create_user(
         db,
@@ -430,7 +450,7 @@ def add_user(
         partner_id=partner_id if kind == "partner" else None,
         roles=roles,
     )
-    for k in ("email", "phone", "employee_no"):
+    for k in ("email", "phone", "employee_no", "department"):
         setattr(user, k, extra.get(k))
     user.barochannel_use = kind == "partner" and barochannel_use
     user.must_change_password = True  # 첫 로그인 때 본인이 바꾼다 (12/21)
@@ -440,7 +460,13 @@ def add_user(
         "create",
         "app_user",
         user.id,
-        after={"login": user.login, "name": user.name, "kind": kind, "roles": sorted(roles)},
+        after={
+            "login": user.login,
+            "name": user.name,
+            "kind": kind,
+            "department": user.department,
+            "roles": sorted(roles),
+        },
         summary=user.login,
     )
     return user
@@ -455,6 +481,8 @@ def update_user(
 ) -> AppUser:
     """barochannel_use: 관리자 화면에서만 넘긴다 (None이면 그대로). 협력사 계정만 켤 수 있다."""
     clean = _clean_user_values(db, values, user.id)
+    if user.kind != "internal":
+        clean.pop("department", None)  # 부서는 내부 계정만
     before = audit.snapshot(user, exclude={"password_hash"})
     for k, v in clean.items():
         setattr(user, k, v)

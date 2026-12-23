@@ -49,6 +49,8 @@ class AppUser(IdMixin, AuditMixin, Base):
     barochannel_use: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # 부서 (12/23, 내부 계정): admin.DEPARTMENTS 중 하나. 표시·찾기용, 권한은 역할로
+    department: Mapped[str | None] = mapped_column(Text)
     # 담당 공정 (12/16, 생산현장 공정 팀장): "OP01, OP05". 기계 배정은 이 공정만
     process_codes: Mapped[str | None] = mapped_column(Text)
 

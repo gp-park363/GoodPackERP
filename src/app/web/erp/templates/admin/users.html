@@ -11,6 +11,12 @@
       <option value="">구분 전체</option>
       {% for k, label in kinds.items() %}<option value="{{ k }}"{% if kind == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
+    {% if kinds | length > 1 %}
+    <select class="input" name="dept" aria-label="부서" style="min-width:0">
+      <option value="">부서 전체</option>
+      {% for d in departments %}<option value="{{ d }}"{% if dept == d %} selected{% endif %}>{{ d }}</option>{% endfor %}
+    </select>
+    {% endif %}
     <select class="input" name="active" aria-label="상태" style="min-width:0">
       <option value="">상태 전체</option>
       <option value="y"{% if active == "y" %} selected{% endif %}>사용</option>
@@ -21,14 +27,17 @@
   {% block results %}
     {% if users %}
     <table class="table">
-      <thead><tr><th>이름</th><th>아이디</th><th>구분</th><th>역할</th><th>마지막 로그인</th><th>상태</th></tr></thead>
+      <thead><tr><th>이름</th><th>아이디</th><th>구분</th><th>부서</th><th>역할</th><th>마지막 로그인</th><th>상태</th></tr></thead>
       <tbody>
       {% for u in users %}
         <tr{% if not u.is_active %} class="is-off"{% endif %}>
           <td><a href="/admin/users/{{ u.id }}">{{ u.name }}</a></td>
           <td class="text-code">{{ u.login }}</td>
           <td>{{ kinds[u.kind] }}</td>
-          <td>{% for ur in u.roles %}<span class="chip chip-grey">{{ role_names.get(ur.role_code, ur.role_code) }}</span> {% endfor %}</td>
+          <td>{{ u.department or "" }}</td>
+          {# 리더 역할은 파란 칩으로 앞에 (12/23) #}
+          <td>{% for ur in u.roles if role_groups_of.get(ur.role_code) == "리더" %}<span class="chip chip-blue">{{ role_names.get(ur.role_code, ur.role_code) }}</span> {% endfor -%}
+            {% for ur in u.roles if role_groups_of.get(ur.role_code) != "리더" %}<span class="chip chip-grey">{{ role_names.get(ur.role_code, ur.role_code) }}</span> {% endfor %}</td>
           <td>{{ u.last_login_at | dt if u.last_login_at else "" }}</td>
           <td>{{ status_chip("사용", "green") if u.is_active else status_chip("사용 안 함") }}</td>
         </tr>

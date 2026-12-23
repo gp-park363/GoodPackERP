@@ -17,6 +17,12 @@
       <input id="u-login" class="input" name="login" value="{{ values.login or '' }}" required autocomplete="off"></div>
     <div class="field"><label class="field-label" for="u-name">이름 <span class="req">*</span></label>
       <input id="u-name" class="input" name="name" value="{{ values.name or '' }}" required></div>
+    <div class="field"><label class="field-label" for="u-dept">부서</label>
+      <select id="u-dept" class="input" name="department">
+        <option value="">고르지 않음</option>
+        {% for d in departments %}<option value="{{ d }}"{% if values.department == d %} selected{% endif %}>{{ d }}</option>{% endfor %}
+      </select>
+      <p class="field-help">내부 사용자만</p></div>
     <div class="field"><label class="field-label" for="u-pw">처음 비밀번호 <span class="req">*</span></label>
       <input id="u-pw" class="input" type="password" name="password" required autocomplete="new-password">
       <p class="field-help">8자 이상</p></div>

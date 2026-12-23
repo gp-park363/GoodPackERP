@@ -165,6 +165,27 @@ def test_barochannel_use_partner_only(
     assert not internal.barochannel_use
 
 
+def test_department_internal_only(
+    db: Session, admin_user: AppUser, make_user: Callable[..., AppUser]
+) -> None:
+    """부서 (12/23): 내부 계정만, 목록에서 부서로 찾는다. 재무 역할 이름은 경리로."""
+    u = svc.add_user(db, "dept.in", "내부", PASSWORD, department="경리부")
+    assert u.department == "경리부"
+    assert u in svc.list_users(db, department="경리부")
+    assert u not in svc.list_users(db, department="영업부")
+    svc.update_user(db, u, {"department": ""})
+    assert u.department is None
+    partner = db.get_one(AppUser, make_user(partner=True).id)
+    svc.update_user(db, partner, {"department": "영업부"})
+    assert partner.department is None
+    names = {r.code: r.name for r, _, _ in svc.list_roles(db)}
+    assert (names["finance"], names["finance_lead"], names["view_finance"]) == (
+        "경리",
+        "경리리더",
+        "경리조회",
+    )
+
+
 @pytest.mark.parametrize(
     ("kwargs", "msg"),
     [
@@ -174,6 +195,7 @@ def test_barochannel_use_partner_only(
         ({"kind": "partner"}, "소속 협력사"),
         ({"name": " "}, "이름"),
         ({"employee_no": "DUP1"}, "사원번호"),
+        ({"department": "총무부"}, "부서는"),
     ],
 )
 def test_add_user_validates_before_saving(

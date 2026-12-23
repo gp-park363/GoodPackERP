@@ -12,7 +12,7 @@ FLOOR_VIEW = define(
 PREP_EDIT = define("production.prep.edit", "준비 작업 처리 (목형·판 제작)", G)
 DIE_ORDER = define("production.die.order", "목형 발주·입고 (목형실: 의뢰 판 구성·생산 확정 Job)", G)
 COST_DECIDE = define(
-    "production.cost.decide", "선발주 남는 수량·무산 목형비 처리 결정 (영업 팀장급·재무)", G
+    "production.cost.decide", "선발주 남는 수량·무산 목형비 처리 결정 (영업 팀장급·경리)", G
 )
 PLAN_EDIT = define("production.plan.edit", "작업계획 작성·확정 (오늘 야간·내일 주간)", G)
 # 공정 팀장 (12/16): 확정된 작업계획에 기계·순서. 사용자 담당 공정만 (관리 → 사용자)
