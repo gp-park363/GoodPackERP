@@ -428,7 +428,8 @@ def seed_demo(db: Session) -> list[str]:
     ):
         if db.scalar(select(PalletType.id).where(PalletType.code == pcode)) is None:
             db.add(PalletType(code=pcode, name=pname, kind=kind, material=mat,
-                              length=size[0], width=size[1], height=size[2]))  # fmt: skip
+                              length=size[0], width=size[1], height=size[2],
+                              returnable=kind == "KCC"))  # fmt: skip
     db.flush()
     loc = locs["WH02-A01"]
     numbering.ensure_at_least(db, "asset", 12, kind="MD")

@@ -756,6 +756,7 @@ def pallet_stock(
             "kinds": kinds,
             "stock": packing.stock(db),
             "moves": packing.moves(db, type, 100),
+            "outstanding": packing.outstanding(db),
             "type_id": type,
             "type_name": next((k.name for k in kinds if k.id == type), None),
             "partners": list(

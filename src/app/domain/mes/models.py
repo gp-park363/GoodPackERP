@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
@@ -26,6 +27,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
 from app.domain.masterdata.models import MONEY, QTY, UNIT_PRICE, Asset, Item, PalletType, Partner
+
+if TYPE_CHECKING:
+    from app.domain.shipping.models import Shipment
 
 PIECE_STATUSES = ("wip", "stocked", "done")
 
@@ -223,10 +227,13 @@ class PalletMove(IdMixin, AuditMixin, Base):
     # 출고 용도 (12/23): 고객 납품용·외주 공정용(싸바리 등 외주처가 포장)·반납·기타
     purpose: Mapped[str | None] = mapped_column(Text)
     work_order_id: Mapped[int | None] = mapped_column(ForeignKey("work_order.id"), index=True)
+    # 회수 입고 (12/23): 어느 출하로 나간 파렛트를 돌려받았는지
+    shipment_id: Mapped[int | None] = mapped_column(ForeignKey("shipment.id"), index=True)
     note: Mapped[str | None] = mapped_column(Text)
 
     pallet_type: Mapped[PalletType] = relationship(lazy="joined")
     partner: Mapped[Partner | None] = relationship(lazy="joined")
+    shipment: Mapped[Shipment | None] = relationship(lazy="select")
 
 
 class PackPallet(IdMixin, AuditMixin, Base):

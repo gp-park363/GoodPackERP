@@ -185,6 +185,7 @@ FLASH_MESSAGES = {
     "packed_warn": "포장 정보를 넣었어요. 파렛트·자재 재고가 모자라요: "
     "파렛트 재고에서 입고를 넣어 주세요",
     "pallet_moved": "파렛트 입출고를 넣었어요",
+    "pallet_returned": "파렛트 회수 입고를 넣었어요",
     "split": "Split했어요. 개체 Lot을 만들었어요",
     "received_lot": "수령을 확인했어요",
     "received_material": "직납 자재 수령을 확인했어요. 귀사 보관 재고로 잡혔어요",

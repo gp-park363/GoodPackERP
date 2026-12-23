@@ -320,6 +320,8 @@ class PalletType(IdMixin, AuditMixin, Base):
     length: Mapped[int | None] = mapped_column(Integer)  # 규격 장 (mm)
     width: Mapped[int | None] = mapped_column(Integer)  # 규격 폭 (mm)
     height: Mapped[int | None] = mapped_column(Integer)  # 파렛트 높이 (mm)
+    # 회수 대상 (12/23): 임대 파렛트(KCC·KPP 등)는 고객에게서 돌려받는다 → 출하 건별 회수 관리
+    returnable: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
 

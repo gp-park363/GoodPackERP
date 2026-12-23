@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% import "mes/_pack.html" as pack %}
 {% block page_status %}<span class="chip chip-{{ {'draft': 'blue', 'confirmed': 'green', 'cancelled': 'grey'}[sh.status] }}">{{ STATUS[sh.status] }}</span>{% endblock %}
 {% block page_meta %}{% if sh.confirmed_at %}확정 {{ sh.confirmed_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
@@ -133,8 +134,38 @@
     {% endfor %}
     </tbody>
   </table>
+  {% set lp = line_pallets.get(sl.id) %}
+  {% if lp %}{{ pack.pallet_table(lp.pallets) }}
+  {% if lp.partial %}<p class="text-sub mt-8">할당한 Lot 일부만 나가요. 실제로 싣는 파렛트는 현장에서 확인해 주세요.</p>{% endif %}{% endif %}
 </section>
 {% endfor %}
+
+{% if returns %}
+<section class="card">
+  <h2 class="card-title">파렛트 회수 {% set left = returns | sum(attribute="left") %}<span class="chip chip-{{ 'yellow' if left else 'green' }}">{{ '남은 ' ~ left ~ '개' if left else '다 회수' }}</span></h2>
+  <p class="text-sub">고객에게 나간 회수 대상 파렛트(KCC 등 렌탈)예요. 돌려받으면 여기서 회수 입고해요 → 파렛트 재고에 더해져요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>파렛트</th><th class="num">나감</th><th class="num">회수</th><th class="num">남음</th></tr></thead>
+    <tbody>
+    {% for r in returns %}
+      <tr><td class="card-head">{{ r.pallet_type.name }}</td><td class="num" data-label="나감">{{ r.shipped | num }}</td><td class="num" data-label="회수">{{ r.returned | num }}</td>
+        <td class="num" data-label="남음"><strong{% if r.left %} class="text-red"{% endif %}>{{ r.left | num }}</strong></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if can_return and left %}
+  <form class="row gap-8 mt-16" method="post" action="/shipping/shipments/{{ sh.id }}/pallet-return" style="flex-wrap:wrap">
+    <select class="input" name="pallet_type_id" aria-label="파렛트" style="min-width:0">
+      {% for r in returns if r.left %}<option value="{{ r.pallet_type.id }}">{{ r.pallet_type.name }} (남은 {{ r.left }})</option>{% endfor %}
+    </select>
+    <input class="input" name="qty" inputmode="numeric" placeholder="회수 수량" aria-label="회수 수량" required style="width:8rem">
+    <input class="input" type="date" name="moved_on" value="{{ today }}" aria-label="회수일">
+    <input class="input" name="note" placeholder="비고 (선택)" aria-label="비고">
+    <button class="btn btn-primary btn-s" type="submit">회수 입고</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 
 {% from "_activity.html" import activity_card with context %}
 {{ activity_card(sh) }}

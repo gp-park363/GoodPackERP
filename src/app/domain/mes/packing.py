@@ -17,6 +17,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -392,3 +393,153 @@ def summary(pallets: list[PackPallet]) -> PackSummary | None:
         sum(p.loose for p in pallets),
         sum((p.qty for p in pallets), ZERO),
     )
+
+
+# ================================================================ 출하·회수 (12/23)
+
+
+@dataclass
+class LinePallets:
+    """출하 줄 하나에 실리는 파렛트: 할당한 완제품 Lot의 포장 파렛트.
+    partial = Lot 일부만 나간다 (파렛트를 나눠 실을 수 있음)."""
+
+    pallets: list[PackPallet]
+    partial: bool
+
+    @property
+    def summary(self) -> str:
+        """거래명세서 비고: '파렛트 KCC 목재 2 · 플라스틱 1'."""
+        n = Counter(p.pallet_type.name if p.pallet_type else "파렛트" for p in self.pallets)
+        if not n:
+            return ""
+        return (
+            "파렛트 "
+            + " · ".join(f"{k} {v}" for k, v in n.items())
+            + (" (일부)" if self.partial else "")
+        )
+
+
+def shipment_pallets(db: Session, sh: Any) -> dict[int, LinePallets]:
+    """출하 줄 id → 실을 파렛트 (포장 정보가 있는 Lot만)."""
+    out: dict[int, LinePallets] = {}
+    for sl in sh.lines:
+        pallets: list[PackPallet] = []
+        partial = False
+        for pick in sl.picks:
+            piece = db.scalar(select(PieceLot).where(PieceLot.code == pick.lot.lot_no))
+            if piece is None:
+                continue
+            ps = piece_pallets(db, piece.id)
+            if ps and pick.qty < sum((p.qty for p in ps), ZERO):
+                partial = True
+            pallets += ps
+        if pallets:
+            out[sl.id] = LinePallets(pallets, partial)
+    return out
+
+
+def shipped_pallets(db: Session, sh: Any) -> Counter[int]:
+    """출하로 나간 파렛트 수 (종류별)."""
+    n: Counter[int] = Counter()
+    for lp in shipment_pallets(db, sh).values():
+        for p in lp.pallets:
+            if p.pallet_type_id:
+                n[p.pallet_type_id] += 1
+    return n
+
+
+def returned_pallets(db: Session, shipment_id: int) -> Counter[int]:
+    """그 출하로 나간 파렛트 중 회수 입고한 수 (종류별)."""
+    n: Counter[int] = Counter()
+    for mv in db.scalars(
+        select(PalletMove).where(PalletMove.shipment_id == shipment_id, PalletMove.kind == "in")
+    ):
+        n[mv.pallet_type_id] += mv.qty
+    return n
+
+
+@dataclass
+class ReturnRow:
+    """회수 대상 파렛트: 출하 건 × 종류별 나간·회수·남은 수."""
+
+    pallet_type: PalletType
+    shipped: int
+    returned: int
+
+    @property
+    def left(self) -> int:
+        return max(self.shipped - self.returned, 0)
+
+
+def return_rows(db: Session, sh: Any) -> list[ReturnRow]:
+    """출하 건의 회수 대상 파렛트 (회수 대상 종류만)."""
+    shipped, back = shipped_pallets(db, sh), returned_pallets(db, sh.id)
+    rows = []
+    for tid in sorted(set(shipped) | set(back)):
+        pt = db.get(PalletType, tid)
+        if pt is not None and pt.returnable:
+            rows.append(ReturnRow(pt, shipped.get(tid, 0), back.get(tid, 0)))
+    return rows
+
+
+def add_return(
+    db: Session,
+    sh: Any,
+    pallet_type_id: int,
+    qty: int,
+    *,
+    on: date | None = None,
+    note: str | None = None,
+) -> PalletMove:
+    """출하 건의 파렛트 회수 입고 (12/23): 고객이 돌려준 파렛트를 재고로 넣고 출하에 연결한다."""
+    if sh.status != "confirmed":
+        raise BusinessError("출하 확정한 건만 회수 입고해요.")
+    pt = db.get(PalletType, pallet_type_id)
+    if pt is None:
+        raise BusinessError("파렛트 종류를 골라 주세요.")
+    if qty <= 0:
+        raise BusinessError("회수 수량은 0보다 커야 해요.")
+    row = next((r for r in return_rows(db, sh) if r.pallet_type.id == pt.id), None)
+    if row is not None and qty > row.left:
+        raise BusinessError(
+            f"{pt.name}은(는) {row.left}개만 남았어요 (나감 {row.shipped} · 회수 {row.returned})."
+        )
+    mv = PalletMove(
+        pallet_type_id=pt.id,
+        moved_on=on or clock.today(),
+        kind="in",
+        qty=qty,
+        shipment_id=sh.id,
+        note=((note or "").strip() or None) or f"{sh.code} 회수",
+    )
+    db.add(mv)
+    db.flush()
+    audit.record(
+        db, "pallet_return", "pallet_type", pt.id, summary=f"{sh.code} {pt.name} {qty}개 회수"
+    )
+    return mv
+
+
+@dataclass
+class Outstanding:
+    shipment: Any
+    rows: list[ReturnRow]
+
+
+def outstanding(db: Session, limit: int = 200) -> list[Outstanding]:
+    """회수 대기: 확정한 출하 중 회수 대상 파렛트가 덜 돌아온 것 (오래된 것부터)."""
+    from app.domain.shipping.models import Shipment
+
+    if not db.scalar(select(PalletType.id).where(PalletType.returnable).limit(1)):
+        return []
+    out = []
+    for sh in db.scalars(
+        select(Shipment)
+        .where(Shipment.status == "confirmed")
+        .order_by(Shipment.ship_date.desc(), Shipment.id.desc())
+        .limit(limit)
+    ):
+        rows = [r for r in return_rows(db, sh) if r.left > 0]
+        if rows:
+            out.append(Outstanding(sh, rows))
+    return sorted(out, key=lambda o: (o.shipment.ship_date, o.shipment.id))

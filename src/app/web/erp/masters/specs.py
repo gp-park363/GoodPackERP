@@ -1448,6 +1448,13 @@ PALLETS = MasterSpec(
         Field("length", "규격 장(mm)", "int", in_list=True),
         Field("width", "규격 폭(mm)", "int", in_list=True),
         Field("height", "높이(mm)", "int", help="포장 고를 잴 때 참고"),
+        Field(
+            "returnable",
+            "회수 대상",
+            "bool",
+            in_list=True,
+            help="임대 파렛트(KCC·KPP 등): 출하로 나가면 고객에게서 돌려받아 회수 입고해요",
+        ),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
     ],

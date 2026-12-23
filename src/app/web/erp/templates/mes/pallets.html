@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ kinds | length | num }}종</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">파렛트 종류별 재고예요. 재고 = 입고 − 출고 − 포장 사용 ± 조정. 포장 사용은 마지막 공정(탈지·접착·조립)에서 포장 정보를 넣으면 저절로 빠져요. 싸바리처럼 외주처가 포장하는 공정은 여기서 그 외주처로 <strong>출고</strong>하고 용도(외주 공정용·고객 납품용)를 골라요. 입고(구매·렌탈·회수)·조정(실사 차이)도 여기서 넣어요. 종류는 기준정보 › 파렛트에서 등록해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">파렛트 종류별 재고예요. 재고 = 입고 − 출고 − 포장 사용 ± 조정. 포장 사용은 마지막 공정(탈지·접착·조립)에서 포장 정보를 넣으면 저절로 빠져요. 싸바리처럼 외주처가 포장하는 공정은 여기서 그 외주처로 <strong>출고</strong>하고 용도(외주 공정용·고객 납품용)를 골라요. 입고(구매·렌탈)·조정(실사 차이)도 여기서 넣어요. 고객에게 나간 회수 대상 파렛트(KCC 등)는 출하 화면에서 회수 입고해요. 종류는 기준정보 › 파렛트에서 등록해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   {% if kinds %}
@@ -23,6 +23,23 @@
     {% if can(request, "production.pallet.edit") %}<a class="btn btn-primary btn-s mt-8" href="/masterdata/pallets/new">파렛트 등록</a>{% endif %}</div>
   {% endif %}
 </section>
+{% if outstanding %}
+<section class="card">
+  <h2 class="card-title">회수 대기 <span class="chip chip-yellow">{{ outstanding | length | num }}건 · {{ outstanding | map(attribute="rows") | sum(start=[]) | sum(attribute="left") | num }}개</span></h2>
+  <p class="text-sub">고객에게 나간 회수 대상 파렛트(기준정보 › 파렛트 '회수 대상') 중 아직 덜 돌아온 출하예요. 출하 화면에서 회수 입고해요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>출하</th><th>출하일</th><th>고객</th><th>남은 파렛트</th></tr></thead>
+    <tbody>
+    {% for o in outstanding %}
+      <tr><td class="card-head"><a class="text-code" href="/shipping/shipments/{{ o.shipment.id }}">{{ o.shipment.code }}</a></td>
+        <td class="nowrap" data-label="출하일">{{ o.shipment.ship_date }}</td>
+        <td data-label="고객">{{ o.shipment.customer.name }}</td>
+        <td data-label="남은 파렛트">{% for r in o.rows %}{{ r.pallet_type.name }} <strong>{{ r.left }}</strong>{{ " / " ~ r.shipped if r.returned else "" }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 {% if can_edit and kinds %}
 <section class="card">
   <h2 class="card-title">입고 · 출고 · 조정</h2>
@@ -63,8 +80,8 @@
         <td data-label="파렛트">{{ mv.pallet_type.name }}</td>
         <td data-label="구분">{{ MOVE_KIND[mv.kind] }}{% if mv.purpose %} <span class="chip chip-{{ 'yellow' if mv.purpose == 'outsource' else 'grey' }}">{{ PURPOSE[mv.purpose] }}</span>{% endif %}</td>
         <td class="num" data-label="수량">{{ "+" if q > 0 else "−" }}{{ (q | abs) | num }}</td>
-        <td data-label="거래처">{{ mv.partner.name if mv.partner else "" }}</td>
-        <td class="text-sub" data-label="비고">{{ mv.note or "" }}</td>
+        <td data-label="거래처">{{ mv.partner.name if mv.partner else (mv.shipment.customer.name if mv.shipment else "") }}</td>
+        <td class="text-sub" data-label="비고">{% if mv.shipment_id %}<a href="/shipping/shipments/{{ mv.shipment_id }}">{{ mv.note or "출하" }}</a>{% else %}{{ mv.note or "" }}{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

@@ -20,6 +20,8 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.material.models import StockLot
+from app.domain.mes import packing
+from app.domain.mes import permissions as mes_perm
 from app.domain.mes.models import PieceLot
 from app.domain.sales import permissions as sales_perm
 from app.domain.sales.models import ChangeCost, Design, SalesOrder
@@ -184,8 +186,34 @@ def detail(
             else [],
             "charge_names": CHARGE_NAMES,
             "charge_details": CHARGE_DETAILS,
+            # 파렛트 (12/23): 줄마다 실리는 파렛트, 확정 뒤 회수 대상
+            "line_pallets": packing.shipment_pallets(db, sh),
+            "returns": packing.return_rows(db, sh) if sh.status == "confirmed" else [],
+            "can_return": auth.can(mes_perm.PALLET_EDIT) or auth.can(perm.EDIT),
+            "today": clock.today(),
         },
     )
+
+
+@router.post("/shipping/shipments/{shipment_id}/pallet-return")
+def pallet_return(
+    shipment_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """출하로 나간 회수 대상 파렛트(KCC 등)를 돌려받아 재고로 입고 (12/23)."""
+    require_perm(auth, mes_perm.PALLET_EDIT, perm.EDIT)
+    sh = _shipment(db, shipment_id)
+    try:
+        tid = int(str(data.get("pallet_type_id") or 0))
+        qty = int(str(data.get("qty") or "").replace(",", "").strip())
+    except ValueError:
+        raise BusinessError("파렛트와 수량을 숫자로 넣어 주세요.") from None
+    packing.add_return(
+        db, sh, tid, qty, on=_date(data.get("moved_on")), note=str(data.get("note") or "")
+    )
+    return flash_redirect(f"/shipping/shipments/{shipment_id}", "pallet_returned")
 
 
 @router.post("/shipping/shipments/{shipment_id}/free")
@@ -342,6 +370,8 @@ def invoice(
             "tax_label": md_rules.TAX_TYPE[sh.customer.tax_type],
             "total": supply + vat,
             "company": setting.company(db),
+            # 비고: 파렛트 종류·수 (12/23)
+            "line_pallets": packing.shipment_pallets(db, sh),
         },
     )
 

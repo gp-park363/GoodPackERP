@@ -248,3 +248,62 @@ def test_split_pack_screen(client: TestClient, db: Session) -> None:  # noqa: F8
     assert r.status_code == 303 and "packed" in r.headers["location"]
     assert packing.piece_pallets(db, piece.id)
     assert "포장 정보 확정" not in ok(client, f"/mes/split/{job.id}")
+
+
+def test_shipment_pallets_invoice_and_return(client: TestClient, db: Session) -> None:  # noqa: F811
+    """출하 지시에 파렛트 표시, 거래명세서 비고, 회수 대상 파렛트 회수 입고 (12/23)."""
+    from app.domain.shipping import service as shipping
+
+    pt = _pallet(db, stock=5)
+    pt.returnable = True
+    job, last = _to_last(db)
+    qty = int(mes.input_qty(db, last))
+    r = client.post(f"/mes/wo/{last.id}", data=_row(pt, qty), follow_redirects=False)
+    assert r.status_code == 303
+    piece = mes.piece_of(db, last)
+    assert piece is not None
+    order = job.order
+    line = next(ln for ln in order.lines if ln.item_id == piece.item_id)
+    ready = next(r for r in shipping.ready_lines(db) if r.line.id == line.id)
+    sh = shipping.create_shipment(db, order, {line.id: ready.can_ship})
+    lp = packing.shipment_pallets(db, sh)[sh.lines[0].id]
+    assert [p.code for p in lp.pallets] == [f"{piece.code}-P01"]
+    assert lp.summary == f"파렛트 {pt.name} 1"
+    page = ok(client, f"/shipping/shipments/{sh.id}")
+    assert "포장 정보" in page and f"{piece.code}-P01" in page
+    assert "파렛트 회수" not in page  # 확정 전엔 회수 없음
+    with pytest.raises(BusinessError, match="출하 확정한 건만"):
+        packing.add_return(db, sh, pt.id, 1)
+    shipping.load(db, sh)
+    shipping.confirm(db, sh, None)
+    assert f"파렛트 {pt.name} 1" in ok(client, f"/shipping/shipments/{sh.id}/invoice")
+    rows = packing.return_rows(db, sh)
+    assert [(r.shipped, r.returned, r.left) for r in rows] == [(1, 0, 1)]
+    assert [o.shipment.id for o in packing.outstanding(db)] == [sh.id]
+    stock_page = ok(client, "/production/pallets")
+    assert "회수 대기" in stock_page and sh.code in stock_page
+    page = ok(client, f"/shipping/shipments/{sh.id}")
+    assert "파렛트 회수" in page and "회수 입고" in page
+    before = packing.stock(db)[pt.id]
+    r = client.post(
+        f"/shipping/shipments/{sh.id}/pallet-return",
+        data={"pallet_type_id": str(pt.id), "qty": "2"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 422 and "1개만 남았어요" in r.text  # 남은 것보다 많으면 막힘
+    assert packing.stock(db)[pt.id] == before
+    r = client.post(
+        f"/shipping/shipments/{sh.id}/pallet-return",
+        data={"pallet_type_id": str(pt.id), "qty": "1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and "pallet_returned" in r.headers["location"]
+    assert packing.stock(db)[pt.id] == before + 1
+    mv = db.scalar(select(PalletMove).where(PalletMove.shipment_id == sh.id))
+    assert mv is not None and mv.kind == "in" and mv.note == f"{sh.code} 회수"
+    assert packing.outstanding(db) == []
+    assert "다 회수" in ok(client, f"/shipping/shipments/{sh.id}")
+    # 회수 대상이 아닌 파렛트는 회수 목록에 없음
+    pt.returnable = False
+    db.flush()
+    assert packing.return_rows(db, sh) == []

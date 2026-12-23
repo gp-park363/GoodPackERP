@@ -168,6 +168,7 @@ ACTION: dict[str, str] = {
     "pallet_in": "파렛트 입고",
     "pallet_out": "파렛트 출고",
     "pallet_adjust": "파렛트 조정",
+    "pallet_return": "파렛트 회수",
     "film_done": "필름 출력 완료",
     "outsource_change": "외주 변경",
     "plan": "편성",
