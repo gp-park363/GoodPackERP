@@ -15,6 +15,10 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 
+# 배포한 커밋 (시스템 현황 › 버전, 12/23). deploy.sh가 --build-arg로 넣는다
+ARG GP_GIT_COMMIT="" GP_GIT_TIME="" GP_GIT_SUBJECT=""
+ENV GP_GIT_COMMIT=$GP_GIT_COMMIT GP_GIT_TIME=$GP_GIT_TIME GP_GIT_SUBJECT=$GP_GIT_SUBJECT
+
 COPY src ./src
 COPY migrations ./migrations
 COPY alembic.ini ./

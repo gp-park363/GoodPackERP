@@ -1,0 +1,40 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">처리하지 못한 오류예요. 사용자가 알려 준 오류 번호(E123)로 바로 찾아요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/admin/errors" hx-target="#results"
+    hx-trigger="input changed delay:400ms from:input[type=search], change, submit" hx-push-url="true">
+    <input class="input" type="search" name="q" value="{{ f.q or (exact.number if exact else '') }}" placeholder="오류 번호, 주소, 오류 내용" aria-label="찾기" style="min-width:0">
+    <input class="input" type="date" name="start" value="{{ f.start or '' }}" aria-label="시작일" style="min-width:0">
+    <input class="input" type="date" name="end" value="{{ f.end or '' }}" aria-label="종료일" style="min-width:0">
+    <select class="input" name="source" aria-label="어디서" style="min-width:0">
+      <option value="">전체</option>
+      {% for k, v in sources.items() %}<option value="{{ k }}"{% if f.source == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </form>
+  <div id="results">
+  {% block results %}
+    {% if exact %}<p class="mt-8"><a href="/admin/errors/{{ exact.id }}">오류 {{ exact.number }} 열기</a></p>{% endif %}
+    <p class="text-sub">같은 오류끼리 묶어 {{ groups | length }}종류{% if f.start %} · {{ f.start }}부터{% endif %}</p>
+    {% if groups %}
+    <table class="table table-cards mt-16">
+      <thead><tr><th>마지막</th><th>오류</th><th>어디서</th><th>횟수</th><th>사람</th></tr></thead>
+      <tbody>
+      {% for g in groups %}
+        <tr>
+          <td class="card-head nowrap"><a href="/admin/errors/{{ g.last.id }}">{{ g.last.number }}</a><div class="text-sub">{{ g.last_at | dt }}</div></td>
+          <td><b>{{ g.last.exc_type.rsplit(".", 1)[-1] }}</b><div class="text-sub">{{ (g.last.message or "")[:160] }}</div></td>
+          <td>{{ sources.get(g.last.source, g.last.source) }} <span class="text-code">{{ g.last.task or g.last.route or g.last.path or "" }}</span><div class="text-sub text-code">{{ g.last.where }}</div></td>
+          <td class="nowrap">{{ g.count | num }}번{% if g.count > 1 %}<div class="text-sub">처음 {{ g.first_at | dt }}</div>{% endif %}</td>
+          <td>{{ g.users | num }}명</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><p class="empty-title">조건에 맞는 오류가 없어요</p></div>
+    {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

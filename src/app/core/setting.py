@@ -363,6 +363,47 @@ NOTIFY_KEEP_DAYS = define(
 )
 
 
+# ------------------------------------------------------------ 시스템 현황 (12/23 묶음 3)
+_POS = Annotated[int, Field(ge=1)]
+SYSTEM_JOB_KEEP_DAYS = define(
+    "system.job_keep_days", _POS, 14, "끝난 자동 작업 기록 보관 기간(일), 지나면 지움", "12/23 기본"
+)
+SYSTEM_ERROR_KEEP_DAYS = define(
+    "system.error_keep_days", _POS, 180, "오류 기록 보관 기간(일), 지나면 지움", "12/23 기본"
+)
+SYSTEM_SESSION_KEEP_DAYS = define(
+    "system.session_keep_days",
+    _POS,
+    30,
+    "끝난 로그인 세션 보관 기간(일), 지나면 지움",
+    "12/23 기본",
+)
+SYSTEM_BACKUP_HOURS = define(
+    "system.backup_hours", _POS, 26, "마지막 백업이 이 시간보다 오래되면 주의", "12/23 기본"
+)
+SYSTEM_COPY_HOURS = define(
+    "system.copy_hours",
+    _POS,
+    72,
+    "서버 밖(개발 PC) 백업 복사가 이 시간보다 오래되면 주의 (주말에 PC가 꺼져 있을 수 있음)",
+    "12/23 기본",
+)
+SYSTEM_DISK_WARN_PCT = define(
+    "system.disk_warn_pct",
+    Annotated[int, Field(ge=1, le=90)],
+    20,
+    "디스크 남은 용량이 이 %보다 적으면 주의",
+    "12/23 기본",
+)
+SYSTEM_LOGIN_FAIL_WARN = define(
+    "system.login_fail_warn",
+    _POS,
+    20,
+    "최근 1시간 로그인 실패가 이 횟수 이상이면 주의",
+    "12/23 기본",
+)
+
+
 # ------------------------------------------------------------ 회사 정보 (거래명세서·청구서·견적서)
 
 COMPANY_NAME = define("company.name", str, "(주)좋은상자", "회사명 (인쇄 문서 공급자)", None)

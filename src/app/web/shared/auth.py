@@ -25,7 +25,7 @@ from app.core.errors import BusinessError
 from app.web.shared.responses import error_response, redirect
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-PUBLIC_PATHS = ("/login", "/static/", "/healthz")
+PUBLIC_PATHS = ("/login", "/static/", "/healthz", "/healthz/jobs")
 # 비밀번호를 바꿔야 하는 계정(첫 로그인·초기화 뒤)이 쓸 수 있는 경로 (12/21)
 PASSWORD_CHANGE_PATHS = ("/me", "/me/password", "/logout")
 # 화면이 1분마다 스스로 부르는 새 알림 확인 (12/21): 유휴 시간을 늘리지 않고, 로그인이 끝났어도
@@ -55,6 +55,9 @@ def set_session_cookie(response, app: AppName, token: str) -> None:
 def _client_ip(request: Request) -> str | None:
     # 프록시(Caddy) 뒤에서는 uvicorn --proxy-headers 가 client를 실제 주소로 바꾼다.
     return request.client.host if request.client else None
+
+
+client_ip = _client_ip
 
 
 def _is_public(path: str) -> bool:

@@ -12,6 +12,11 @@ if [ "${1:-}" != "--no-pull" ]; then
   git -C .. pull --ff-only
 fi
 echo "배포 ($STACK): $(git -C .. log -1 --format='%h %s')"
+# 시스템 현황 › 버전에 나온다 (12/23)
+GP_GIT_COMMIT=$(git -C .. log -1 --format=%h)
+GP_GIT_TIME=$(git -C .. log -1 --format=%ci)
+GP_GIT_SUBJECT=$(git -C .. log -1 --format=%s | cut -c1-120)
+export GP_GIT_COMMIT GP_GIT_TIME GP_GIT_SUBJECT
 
 docker network inspect goodpack-edge >/dev/null 2>&1 || docker network create goodpack-edge >/dev/null
 if [ "$STACK" = prod ]; then

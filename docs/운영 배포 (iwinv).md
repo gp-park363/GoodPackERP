@@ -16,7 +16,9 @@ iwinv 서버 1대에 전체를 Docker Compose로 올린다 (개발 계획 3.1, 9
 | `deploy/Caddyfile` | HTTPS 자동 발급·갱신, (선택) ERP 접근 IP 제한, 보안 헤더, 업로드 200MB |
 | `deploy/.env.prod.example` | 서버의 `deploy/.env` 틀 (접속 주소, 허용 IP, 비밀값, 백업) |
 | `deploy/deploy.sh` | `git pull` → 빌드 → 마이그레이션 → 기동 |
-| `deploy/backup.sh` | DB 덤프 + 업로드 파일 묶음, 오래된 백업 정리 (운영만) |
+| `deploy/backup.sh` | DB 덤프 + 업로드 파일 묶음, 오래된 백업 정리 (운영만). 끝나면 시스템 현황에 기록 |
+| `deploy/backup-record.sh` | 백업 기록을 운영 DB에 남김 (`backup.sh`·`backup-pull.sh`가 부름) |
+| `deploy/backup-pull.sh` | **개발 PC에서** 운영 백업을 받아 옴 (서버 밖 백업, 5장) |
 | `deploy/.env.test.example` | 테스트 서버의 `deploy/.env` 틀 (9장) |
 | `deploy/test-refresh.sh` | 테스트 서버 데이터를 운영 최신 백업으로 바꾸기 (9장) |
 
@@ -30,7 +32,7 @@ iwinv 서버 1대에 전체를 Docker Compose로 올린다 (개발 계획 3.1, 9
 | ERP 외부 접속 | **허용** (모바일 사용, 12/16). 개발 계획 3.1의 "사내망/VPN만"을 바꾼 것. 아래 "ERP를 밖에 열 때" | 개발 계획 3.1 |
 | 서버 사양 | 시작 권장: 2 vCPU · 4GB RAM · SSD 50GB 이상, Ubuntu 24.04 LTS. PDF 출력·동시 사용자가 늘면 4 vCPU · 8GB | 9.3 성능 |
 | 파일 저장 | 지금은 서버 디스크(`files` 볼륨). 디자인 파일이 크면 블록 스토리지 추가 | T4 |
-| 백업 보관처 | 서버 안 + 서버 밖 1곳 (iwinv 오브젝트 스토리지 또는 사내 NAS) | 9.3 백업 |
+| 백업 보관처 | 서버 안 + 서버 밖 1곳. **12/23 결정: 서버 밖은 일단 개발 PC**, 손실 허용은 최대 하루치 | 9.3 백업 |
 
 ### ERP를 밖에 열 때
 
@@ -157,8 +159,28 @@ crontab -e
 ```
 
 - 매일 03:10 `db_YYYYMMDD_HHMM.dump`(pg_dump 사용자 지정 형식) + `files_….tar.gz`, `BACKUP_KEEP_DAYS`(기본 14일) 지나면 지운다.
-- **서버 밖 복사**: 같은 서버만으로는 서버 장애에 대비할 수 없다. `rclone`으로 iwinv 오브젝트 스토리지(S3 호환)나 사내 NAS로 매일 복사한다 (보관처 결정 후 추가).
-- 개발 계획 9.3의 "WAL 보관(시점 복구)"은 아직 없다. 하루치 손실을 감당할 수 없으면 11~12주차에 추가 (pgBackRest 등).
+- 끝나면(실패해도) 운영 DB `backup_log`에 남겨 **시스템 관리 › 시스템 현황**에 보인다. 26시간 넘게 없으면 주의, 시스템 관리자에게 알림.
+- 데이터 손실 허용은 **최대 하루치**(12/23 결정)라 WAL 보관(시점 복구)은 하지 않는다.
+
+### 서버 밖 백업: 개발 PC로 받아 오기 (12/23 결정)
+
+같은 서버에만 있으면 서버가 망가질 때 백업도 같이 잃는다. 개발 PC가 매일 서버에서 최신 백업 한 쌍을 받아 온다.
+
+```bash
+# 개발 PC (한 번)
+ssh-copy-id 계정@서버IP                       # 비밀번호 없이 ssh
+cat > ~/GoodPackERP/deploy/.backup-pull.env <<'X'
+BACKUP_SSH=계정@서버IP
+BACKUP_LOCAL_DIR=$HOME/goodpack-backup
+BACKUP_PLACE="개발 PC"
+X
+~/GoodPackERP/deploy/backup-pull.sh            # 한 번 돌려 보기 → 시스템 현황 › 백업에 '서버 밖 복사'
+```
+
+- 매일 돌린다. WSL이면 Windows **작업 스케줄러**에 PC를 켜 두는 시간(예: 09:30)으로 `wsl.exe -e bash -lc "~/GoodPackERP/deploy/backup-pull.sh >> ~/goodpack-backup/pull.log 2>&1"`.
+- 받은 크기가 서버와 같은지 확인하고, 이미 받은 날짜는 건너뛴다. 개발 PC에는 30일치(`BACKUP_LOCAL_KEEP_DAYS`)를 둔다.
+- 72시간 넘게 받지 않으면 시스템 현황이 주의로 바뀌고 시스템 관리자에게 알림이 간다 (주말에 PC를 끄는 것을 감안, 운영 설정 `system.copy_hours`).
+- 개발 PC 디스크도 고장 날 수 있다. 나중에 사내 NAS나 오브젝트 스토리지가 생기면 그쪽으로 옮긴다.
 
 ## 6. 복구
 
@@ -190,7 +212,18 @@ dc up -d --wait
 | 인증서 문제 | `logs caddy` — 80·443이 열려 있는지, (도메인이면) DNS가 서버를 가리키는지 |
 | ERP 403 | `ERP_ALLOW_IPS`를 넣었다면 지금 접속 IP가 그 안에 있는지. 고친 뒤 `up -d caddy` |
 
-로그는 서비스마다 20MB × 5개까지만 남는다.
+로그는 서비스마다 20MB × 5개까지만 남는다. 처리하지 못한 오류는 **시스템 관리 › 오류 기록**에도 남고(입력 값 없이), 사용자 화면에는 오류 번호(E123)가 나온다. 사용자가 번호를 알려 주면 오류 기록에서 찾고, 같은 시각의 `logs erp-web`에서 자세한 내용을 본다.
+
+### 자동 작업 감시 (12/23)
+
+| 주소 | 쓰는 곳 | 실패 조건 |
+| --- | --- | --- |
+| `/healthz` | 컨테이너 상태 검사 | 웹·DB가 응답하지 않음 |
+| `/healthz/jobs` | **서버 밖 감시** (UptimeRobot 등, 5분마다) | 워커 멈춤, 자동 작업 늦음·실패, 생산 확정 빠짐, 백업 없음, 디스크 부족 → **503** |
+
+- 로그인 없이 열리므로 항목 이름만 돌려준다 (`{"status": "warn", "warn": ["worker"]}`).
+- 서버 밖 감시는 `https://IP:8443/healthz/jobs`를 키워드 없이 상태 코드로 본다. 알림 받는 곳은 시스템 관리자(12/23 결정).
+- ERP 안에서도 주의로 바뀌면 시스템 관리자에게 알림이 간다. 워커가 멈추면 워커는 알릴 수 없으므로 웹이 5분마다(누가 ERP를 쓰고 있을 때) 점검한다.
 
 ## 8. DB와 웹을 나눌지
 
@@ -263,6 +296,5 @@ docker compose -f compose.prod.yaml exec erp-web goodpackerp reset-demo --yes   
 
 - 요청 수 제한 (포털·ERP): Caddy 기본판에는 없다. 지금은 앱의 로그인 실패 잠금만. 필요하면 rate-limit 모듈을 넣은 Caddy 이미지로 (T3).
 - ERP 2단계 인증(OTP 앱): ERP를 외부에 열었으므로 관리자·원가 권한 계정부터 검토.
-- 서버 밖 백업 복사, WAL 보관 (5장).
-- 오류 알림: 지금은 `docker logs`뿐. 헬스 체크(`/healthz`) 외부 감시(예: UptimeRobot)부터 붙인다.
+- 서버 밖 감시 등록: `/healthz/jobs`를 UptimeRobot 등에 (7장).
 - 바로채널 연동 값 (D4 결정 후 `.env`).

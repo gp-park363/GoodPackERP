@@ -16,7 +16,12 @@ x-logging: &logging
 
 x-app: &app
   image: goodpack-app:${STACK:-prod}
-  build: ..
+  build:
+    context: ..
+    args:  # 배포한 커밋 (deploy.sh가 채운다, 시스템 현황 › 버전)
+      GP_GIT_COMMIT: ${GP_GIT_COMMIT:-}
+      GP_GIT_TIME: ${GP_GIT_TIME:-}
+      GP_GIT_SUBJECT: ${GP_GIT_SUBJECT:-}
   environment:
     GP_ENV: ${GP_ENV:-prod}
     GP_DEBUG: "false"

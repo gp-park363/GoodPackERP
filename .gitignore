@@ -18,3 +18,4 @@ test-results/
 
 # 기획 자료 원본 (용량이 커서 저장소에 넣지 않는다)
 plan/*.pdf
+deploy/.backup-pull.env

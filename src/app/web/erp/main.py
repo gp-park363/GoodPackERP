@@ -5,6 +5,7 @@ from app.web.erp.routers import (
     activity,
     admin,
     admin_docs,
+    admin_system,
     announcements,
     asset_moves,
     change_costs,
@@ -54,6 +55,7 @@ app.include_router(activity.router)
 app.include_router(admin.router)
 app.include_router(announcements.router)  # 관리 › 공지 (12/22)
 app.include_router(admin_docs.router)  # 문서 조회·기록 조회 (12/21)
+app.include_router(admin_system.router)  # 시스템 현황·오류 기록 (12/23)
 # 품목·판 구성은 /masterdata/{key} 공통 화면보다 먼저 등록한다 (경로 우선순위)
 app.include_router(items.router)
 app.include_router(codes.router)  # 코드표 (masters보다 먼저)

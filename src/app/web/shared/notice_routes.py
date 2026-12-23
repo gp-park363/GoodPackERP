@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from jinja2_fragments.fastapi import Jinja2Blocks
 
-from app.core import notify
+from app.core import notify, system
 from app.core.auth.service import AppName, AuthInfo
 from app.core.db import SessionLocal
 from app.core.errors import NotFoundError
@@ -71,6 +71,8 @@ def make_notice_router(app: AppName, templates: Jinja2Blocks) -> APIRouter:
     @router.get(POLL_PATH)
     def poll(db: DB, after: int | None = None, auth: AuthInfo = Depends(current_auth)) -> Response:
         """안 읽은 수와, 화면이 마지막으로 본 번호(after) 뒤에 온 알림."""
+        if auth.kind == "internal":
+            system.maybe_watch()  # 워커가 멈춰도 시스템 관리자에게 알림이 가게 (12/23, 5분에 한 번)
         box = inbox_of(auth)
         newest = notify.received(db, box, limit=1)
         fresh = notify.unread_count(db, box, after) if after is not None else 0

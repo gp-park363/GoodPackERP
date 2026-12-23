@@ -1,0 +1,95 @@
+{% extends "layout.html" %}
+{% from "components/status_chip.html" import status_chip %}
+{% block page_desc %}<p class="page-desc">매일 아침 한 번 봐요. 주의가 생기면 시스템 관리자에게 알림이 가요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">한눈에 보기</h2>
+    <span class="text-sub">{{ now | dt }} 기준{% if s.warns %} · 주의 {{ s.warns | length }}개{% endif %}</span>
+  </div>
+  <table class="table table-cards mt-16">
+    <thead><tr><th>항목</th><th>상태</th><th>내용</th><th>자세히</th></tr></thead>
+    <tbody>
+    {% for it in s.items %}
+      <tr>
+        <td class="card-head">{% if it.link %}<a href="{{ it.link }}" data-no-panel>{{ it.label }}</a>{% else %}{{ it.label }}{% endif %}</td>
+        <td>{{ status_chip(state_label[it.state], tone[it.state]) }}</td>
+        <td>{{ it.text }}</td>
+        <td class="text-sub">{% for d in it.detail %}<div>{{ d }}</div>{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card" id="tasks">
+  <div class="between">
+    <h2 class="card-title">자동 작업</h2>
+    <span class="text-sub">워커 마지막 응답 {{ s.worker_at | dt("%Y-%m-%d %H:%M:%S") if s.worker_at else "없음" }}</span>
+  </div>
+  <table class="table table-cards mt-16">
+    <thead><tr><th>작업</th><th>도는 때</th><th>상태</th><th>마지막 성공</th><th>마지막 실패</th><th>최근 24시간</th></tr></thead>
+    <tbody>
+    {% for t in s.tasks %}
+      <tr>
+        <td class="card-head">{{ t.label }}<div class="text-sub text-code">{{ t.name }}</div></td>
+        <td class="nowrap">{{ t.when }}</td>
+        <td>{{ status_chip(t.text if t.state == "warn" else state_label[t.state], tone[t.state]) }}</td>
+        <td class="nowrap">{{ t.last_ok | dt if t.last_ok else "—" }}</td>
+        <td class="nowrap">{{ t.last_fail | dt if t.last_fail else "—" }}</td>
+        <td>실행 {{ t.runs | num }}{% if t.fails %} · <b class="text-danger">실패 {{ t.fails | num }}</b>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="text-sub mt-8">실패한 작업의 이유는 <a href="/admin/errors?source=worker" data-no-panel>오류 기록</a>에 있어요. 다시 실행은 아직 화면에서 하지 않아요.</p>
+</section>
+
+<section class="card">
+  <h2 class="card-title">백업</h2>
+  {% if s.backups %}
+  <table class="table table-cards mt-16">
+    <thead><tr><th>일시</th><th>구분</th><th>파일</th><th>크기</th><th>받아 둔 곳</th></tr></thead>
+    <tbody>
+    {% for b in s.backups %}
+      <tr>
+        <td class="card-head nowrap">{{ b.occurred_at | dt }}</td>
+        <td>{{ "서버 백업" if b.kind == "backup" else "서버 밖 복사" }}{% if not b.ok %} {{ status_chip("실패", "red") }}{% endif %}</td>
+        <td class="text-code">{{ b.name or "" }}</td>
+        <td>{{ human_bytes(b.bytes) }}</td>
+        <td>{{ b.place or "" }}{% if b.note %} <span class="text-sub">{{ b.note }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-sub mt-8">백업 기록이 없어요. 운영 서버의 백업 스크립트와 개발 PC의 받아 오기 스크립트가 끝날 때 여기에 남아요.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">쌓인 자료</h2>
+  <table class="table table-compact mt-16">
+    <tbody>
+      <tr><td>감사 기록</td><td>{{ s.numbers.audit_rows | num }}줄 · {{ s.numbers.audit_bytes }}</td><td class="text-sub">지우지 않아요. 3개월마다 양을 보고 정해요 (12/23)</td></tr>
+      <tr><td>DB 전체</td><td>{{ s.numbers.db_bytes }}</td><td></td></tr>
+      <tr><td>첨부 파일</td><td>{{ s.numbers.files_bytes }}</td><td></td></tr>
+      <tr><td>자동 작업 기록</td><td>{{ s.numbers.jobs | num }}줄</td><td class="text-sub">매일 04:30 지난 것을 지워요 (운영 설정 › 시스템 현황)</td></tr>
+      <tr><td>로그인 세션</td><td>{{ s.numbers.sessions | num }}줄</td><td class="text-sub">끝난 지 오래된 것을 지워요</td></tr>
+      <tr><td>오류 기록</td><td>{{ s.numbers.errors | num }}줄</td><td class="text-sub">보관 기간이 지나면 지워요</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2 class="card-title">버전</h2>
+  <table class="table table-compact mt-16">
+    <tbody>
+      <tr><td>커밋</td><td><span class="text-code">{{ s.version.commit }}</span> {{ s.version.subject }}</td></tr>
+      <tr><td>커밋 시각</td><td>{{ s.version.time or "—" }}</td></tr>
+      <tr><td>이 서버가 뜬 시각</td><td>{{ s.version.started }}</td></tr>
+      <tr><td>서버 구분</td><td>{{ s.version.env }}</td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}

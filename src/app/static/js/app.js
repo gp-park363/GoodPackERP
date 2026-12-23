@@ -14,10 +14,19 @@ document.addEventListener("toast", (e) => {
 });
 
 // 4xx 응답도 HX-Trigger(토스트)를 처리하도록 한다. 본문 교체는 HX-Reswap: none으로 막는다.
+// 5xx (12/23): 서버가 오류 번호를 담은 토스트를 보낸다. 토스트가 없는 5xx(서버 재시작 중 등)는 기본 문구.
 document.addEventListener("htmx:beforeSwap", (e) => {
-  if (e.detail.xhr.status >= 400 && e.detail.xhr.status < 500) {
-    e.detail.shouldSwap = e.detail.xhr.status === 422 && !e.detail.xhr.getResponseHeader("HX-Reswap");
+  const status = e.detail.xhr.status;
+  if (status >= 400 && status < 500) {
+    e.detail.shouldSwap = status === 422 && !e.detail.xhr.getResponseHeader("HX-Reswap");
     e.detail.isError = false;
+  } else if (status >= 500) {
+    e.detail.shouldSwap = false;
+    e.detail.isError = false;
+    if (!e.detail.xhr.getResponseHeader("HX-Trigger")) {
+      document.dispatchEvent(new CustomEvent("toast", { detail: {
+        message: "서버가 응답하지 못했어요. 잠시 뒤 다시 해 주세요.", tone: "error" } }));
+    }
   }
 });
 

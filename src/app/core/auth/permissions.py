@@ -51,5 +51,8 @@ ADMIN_SETTINGS = define("admin.settings", "운영 설정·번호 형식·공지 
 # 코드 끝에 .view를 붙이지 않는다
 ADMIN_DOCS = define("admin.docs", "문서 조회: 모든 문서의 상태·멈춘 이유·담당·이력", "시스템")
 ADMIN_AUDIT = define("admin.audit", "기록 조회: 누가 무엇을 바꿨나, 파일 내려받기", "시스템")
+ADMIN_SYSTEM = define(
+    "admin.system", "시스템 현황: 자동 작업·오류 기록·백업·접속, 주의 알림 받기", "시스템"
+)
 DATA_PRICE = define("data.price", "단가 보기", "데이터 열")  # 미팅 자료 F: 단가·원가 보기 제한
 DATA_COST = define("data.cost", "원가 보기", "데이터 열")

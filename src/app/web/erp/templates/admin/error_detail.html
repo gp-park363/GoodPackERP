@@ -1,0 +1,41 @@
+{% extends "layout.html" %}
+{% block page_meta %}<span>{{ e.occurred_at | dt("%Y-%m-%d %H:%M:%S") }}</span><span>{{ sources.get(e.source, e.source) }}</span>{% endblock %}
+{% block content %}
+<section class="card">
+  <h2 class="card-title">무슨 오류</h2>
+  <table class="table table-compact mt-16">
+    <tbody>
+      <tr><td>오류 번호</td><td><b>{{ e.number }}</b></td></tr>
+      <tr><td>종류</td><td class="text-code">{{ e.exc_type }}</td></tr>
+      <tr><td>내용</td><td>{{ e.message or "—" }}</td></tr>
+      <tr><td>코드 위치</td><td class="text-code">{{ e.where or "—" }}</td></tr>
+      {% if e.task %}<tr><td>자동 작업</td><td class="text-code">{{ e.task }}</td></tr>{% else %}
+      <tr><td>주소</td><td class="text-code">{{ e.method or "" }} {{ e.path or "" }}{% if e.route and e.route != e.path %}<div class="text-sub">{{ e.route }}</div>{% endif %}</td></tr>
+      <tr><td>사람</td><td>{{ users[e.id] }}{% if e.ip %} <span class="text-sub">{{ e.ip }}</span>{% endif %}{% if audit_url %} · <a href="{{ audit_url }}" data-no-panel>그날 이 사람의 기록</a>{% endif %}</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+  <p class="text-sub mt-8">입력한 값과 비밀번호는 기록하지 않아요. 고칠 때는 아래 호출 위치와 서버 로그를 같이 봐요.</p>
+</section>
+<section class="card">
+  <h2 class="card-title">호출 위치</h2>
+  <pre class="text-code mt-16" style="white-space:pre-wrap;font-size:12px">{{ e.trace or "" }}</pre>
+</section>
+<section class="card">
+  <h2 class="card-title">같은 오류 <span class="chip chip-grey">{{ total | num }}</span></h2>
+  <table class="table table-cards mt-16">
+    <thead><tr><th>번호</th><th>일시</th><th>주소</th><th>사람</th></tr></thead>
+    <tbody>
+    {% for x in same %}
+      <tr>
+        <td class="card-head">{% if x.id == e.id %}<b>{{ x.number }}</b>{% else %}<a href="/admin/errors/{{ x.id }}">{{ x.number }}</a>{% endif %}</td>
+        <td class="nowrap">{{ x.occurred_at | dt("%Y-%m-%d %H:%M:%S") }}</td>
+        <td class="text-code">{{ x.task or x.path or "" }}</td>
+        <td>{{ users[x.id] }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if total > same | length %}<p class="text-sub mt-8">최근 {{ same | length }}건만 보여요.</p>{% endif %}
+</section>
+{% endblock %}

@@ -34,6 +34,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("진행 현황·알림", ("progress", "notify")),
     ("협력사 포털", ("portal",)),
     ("로그인·보안", ("auth",)),
+    ("시스템 현황", ("system",)),
 )
 
 
@@ -149,6 +150,13 @@ HINTS: dict[str, Hint] = {
     ),
     "notify.max_attempts": Hint(lo=1, hi=10),
     "notify.keep_days": Hint(lo=1),
+    "system.job_keep_days": Hint(lo=1, hi=365),
+    "system.error_keep_days": Hint(lo=7, hi=3650),
+    "system.session_keep_days": Hint(lo=1, hi=365),
+    "system.backup_hours": Hint(lo=1, hi=24 * 14),
+    "system.copy_hours": Hint(lo=1, hi=24 * 30),
+    "system.disk_warn_pct": Hint(lo=1, hi=90),
+    "system.login_fail_warn": Hint(lo=1),
     "portal.price_exposure": Hint(choices={"own": "자기 단가만 보임", "none": "안 보임"}),
     "portal.login_max_failures": Hint(lo=3, hi=20),
     "portal.login_lock_minutes": Hint(lo=1, hi=1440),
