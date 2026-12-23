@@ -125,3 +125,22 @@ def test_unreleased_order_cancels_directly_and_sales_lead_told(db: Session) -> N
     # 영업리더 알림은 요청·승인 때 (역할 사용자가 없으면 보내지 않는다)
     kind = Notification.kind == "order.cancel_info"
     assert db.scalars(select(Notification).where(kind)).all() == []
+
+
+def test_cancel_losses_list_what_is_left_to_decide(db: Session) -> None:
+    """수주 상세 › 취소 손실 (12/23): 처리 대기 원지 발주, 보낸 뒤 취소한 외주."""
+    from app.domain.costing import service as costing
+    from app.domain.mes import service as mes
+
+    w = b.world(db)
+    o, job = _order(w, "정할 것 박스")
+    for wo in job.work_orders:
+        os = mes.os_of(db, wo)
+        if os is not None and os.status == "draft":
+            mes.send_os(db, os)
+    changes.approve(db, changes.request_cancel_order(db, o, "고객 사정"))
+    got = costing.order_cancel_losses(db, o)
+    labels = [p.label for p in got.pending]
+    assert any(x.startswith("발주 PO-") for x in labels)
+    assert any(x.startswith("외주 OS-") for x in labels)
+    assert got.rows == [] and got.total == 0  # 실적 전 취소: 확정 손실 없음

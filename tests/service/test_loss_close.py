@@ -22,7 +22,7 @@ from app.domain.sales import request as rq
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
 from tests.service.test_die import _accepted_request, _partner
-from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+from tests.service.test_masterdata_web import client, login_as, ok  # noqa: F401  같은 픽스처
 from tests.service.test_mes import ME, _job, _wo, m5  # noqa: F401  같은 픽스처
 from tests.service.test_preorder import PAPER, _confirm, _item, _order, _receive
 
@@ -159,3 +159,27 @@ def test_cancelled_job_costs_become_month_loss(m5: Session) -> None:  # noqa: F8
     assert row.kind == "job" and row.ref == job.code and row.amount == costing.won(spent)
     assert row.note == "고객 취소" and "판비" in row.label
     assert costing.losses(m5, "2000-01") == []
+
+
+def test_order_shows_cancel_losses(m5: Session, client: TestClient, make_user) -> None:  # noqa: F811
+    """수주 상세 › 취소 손실 (12/23): 확정 손실·정할 것, 금액은 원가 보기(영업·경리)만."""
+    job = _job(m5)
+    o = job.order
+    assert not costing.has_cancellation(m5, o)
+    assert "취소 손실" not in ok(client, f"/sales/orders/{o.id}")
+    mes.record_result(m5, _wo(job, "OP00"), ME, input_qty=D(4), good_qty=D(4))
+    mes.record_result(m5, _wo(job, "OP01"), ME, input_qty=D(1011), good_qty=D(1000))
+    spent = sum((c.amount for c in costing.job_cost(m5, job).common), D(0))
+    sales.cancel_order(m5, o, "고객 취소", approved=True)
+
+    got = costing.order_cancel_losses(m5, o)
+    assert costing.has_cancellation(m5, o)
+    assert [r.kind for r in got.rows] == ["job"] and got.total == costing.won(spent)
+    # 월 마감 손실 원가와 같은 금액
+    assert got.total == costing.loss_total(m5, period.month_of(clock.today()))
+
+    url = f"/sales/orders/{o.id}?tab=losses"
+    page = ok(login_as(("sales",), make_user), url)
+    assert "확정된 손실" in page and job.code in page and f"{int(got.total):,}" in page
+    plan = ok(login_as(("planning",), make_user), url)  # 단가 보기는 있지만 원가 보기는 없음
+    assert job.code in plan and f"{int(got.total):,}" not in plan

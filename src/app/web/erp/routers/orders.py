@@ -14,9 +14,10 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core import audit, clock
-from app.core.auth.permissions import DATA_PRICE
+from app.core.auth.permissions import DATA_COST, DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.costing import service as costing
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Customer, Item, Layout, Partner
@@ -94,6 +95,8 @@ TABS = [
     ("activity", "진행 기록"),
     ("history", "변경 이력"),
 ]
+# 취소가 있는 수주에만 (12/23): 수주 취소로 생긴 손실과 아직 정할 비용
+CANCEL_TAB = ("losses", "취소 손실")
 SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))
 PREORDER_FIELDS = [
     Field("item_id", "원지·원단", "ref", required=True, ref=SHEET),
@@ -302,14 +305,15 @@ def _detail(
     step: int | None = None,
 ) -> Response:
     chk = svc.check_order(db, o)
+    tabs = [*TABS, CANCEL_TAB] if costing.has_cancellation(db, o) else TABS
     steps = svc.order_steps(o)
     step_now = svc.order_step_now(steps)
     ctx: dict[str, Any] = {
         "today": clock.today(),
         "page_title": o.code,
         "o": o,
-        "tab": tab if tab in dict(TABS) else "lines",
-        "tabs": TABS,
+        "tab": tab if tab in dict(tabs) else "lines",
+        "tabs": tabs,
         "rules": rules,
         "chk": chk,
         "flags": svc.order_flags(db, o),
@@ -438,6 +442,11 @@ def _detail(
         ctx["runs"] = release.order_results(db, o.id)
     elif ctx["tab"] == "history":
         ctx["logs"] = _history(db, o)
+    elif ctx["tab"] == "losses":
+        ctx["losses"] = costing.order_cancel_losses(db, o)
+        ctx["loss_kind"] = costing.LOSS_KIND
+        # 금액은 원가 보기 권한 (영업·경리, 12/23). 없으면 항목만
+        ctx["can_cost"] = auth.can(DATA_COST)
     if ctx["tab"] in ("lines", "preorder") and o.status == "draft":
         ctx["customer_stock"] = mat.customer_stock(db, o.customer_id)
     return render(

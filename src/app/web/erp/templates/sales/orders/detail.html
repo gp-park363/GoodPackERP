@@ -532,6 +532,35 @@
   <div class="empty-state"><p class="empty-title">변경 이력이 없어요</p></div>
   {% endif %}
 </section>
+
+{% elif tab == "losses" %}
+{# 취소 손실 (12/23): 확정된 손실은 월 마감 손실 원가와 같은 계산, 금액은 원가 보기 권한만 #}
+<section class="card">
+  <h2 class="card-title">확정된 손실{% if can_cost and losses.rows %} <span class="text-sub">합계 {{ losses.total | int | num }}원</span>{% endif %}</h2>
+  <p class="text-sub">취소한 Job에서 이미 쓴 비용, 회사 부담·폐기로 정한 목형비, 선발주 남는 수량 손실, 영업이 넣은 손실 처리 변경 비용이에요. 월 마감 손실 원가에도 같은 금액이 들어가요 (변경 비용 제외).</p>
+  {% if losses.rows %}
+  <table class="table table-cards mt-16">
+    <thead><tr><th>날짜</th><th>구분</th><th>근거</th><th>내용</th>{% if can_cost %}<th class="num">금액</th>{% endif %}</tr></thead>
+    <tbody>{% for r in losses.rows %}
+      <tr><td class="card-head">{{ r.on }}</td><td>{{ loss_kind.get(r.kind, r.kind) }}</td><td class="text-code">{{ r.ref }}</td>
+        <td>{{ r.label }}{% if r.note %} <span class="text-sub">— {{ r.note }}</span>{% endif %}</td>{% if can_cost %}<td class="num">{{ r.amount | int | num }}</td>{% endif %}</tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-16">아직 확정된 손실이 없어요.</p>{% endif %}
+</section>
+<section class="card">
+  <h2 class="card-title">아직 정할 것</h2>
+  <p class="text-sub">정하면 확정된 손실로 옮겨 가거나(목형비·선발주), 비용이 생기면 선발주 탭의 변경 비용에 넣어 주세요.</p>
+  {% if losses.pending %}
+  <table class="table table-cards mt-16">
+    <thead><tr><th>대상</th><th>할 일</th>{% if can_cost %}<th class="num">금액</th>{% endif %}</tr></thead>
+    <tbody>{% for p in losses.pending %}
+      <tr><td class="card-head">{% if p.link and (not p.perms or auth.can_any(*p.perms)) %}<a href="{{ p.link }}">{{ p.label }}</a>{% else %}{{ p.label }}{% endif %}</td>
+        <td>{{ p.note }}</td>{% if can_cost %}<td class="num">{{ (p.amount | int | num) if p.amount else "" }}</td>{% endif %}</tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-16">정할 것이 없어요.</p>{% endif %}
+</section>
 {% endif %}
 {% endblock %}
 </div>

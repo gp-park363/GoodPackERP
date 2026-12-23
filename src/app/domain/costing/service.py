@@ -878,6 +878,7 @@ LOSS_KIND = {
     "preorder": "선발주 남는 수량",
     "job": "취소된 Job (판비·가공비)",
     "supplement": "불량 보충 생산 (원 Job 원가를 넘는 부분)",
+    "change": "변경 비용 (손실 처리)",
 }
 # 목형비 처리 중 손실이 되는 것 (12.4). 고객 청구는 청구하면 매출, 자산 보유는 다음 수주에서 상각
 DIE_LOSS_OPTIONS = ("company", "dispose")
@@ -933,13 +934,17 @@ def losses(db: Session, month: str | None) -> list[LossRow]:
     return sorted(rows, key=lambda r: (r.on, r.ref))
 
 
-def cancelled_job_losses(db: Session, month: str | None) -> list[LossRow]:
+def cancelled_job_losses(
+    db: Session, month: str | None, *, order_id: int | None = None
+) -> list[LossRow]:
     """취소된 Job에서 이미 쓴 Split 전 비용(소부한 판, 인쇄·가공 실적) = 취소한 달 손실 (11.5).
 
     재소부·디자인 변경으로 버린 판은 Job 원가의 '손실 원가' 요소로 제품 원가에 들어가므로 빼고,
-    Split까지 끝난 Job은 개체 Lot이 재고로 남으므로 대상이 아니다.
+    Split까지 끝난 Job은 개체 Lot이 재고로 남으므로 대상이 아니다. order_id: 그 수주의 Job만.
     """
     stmt = select(Job).where(Job.status == "cancelled", Job.cancelled_at.is_not(None))
+    if order_id is not None:
+        stmt = stmt.where(Job.order_id == order_id)
     out = []
     for job in db.scalars(stmt).unique():
         assert job.cancelled_at is not None
@@ -964,6 +969,177 @@ def cancelled_job_losses(db: Session, month: str | None) -> list[LossRow]:
                 note=job.hold_reason,
             )
         )
+    return out
+
+
+# ------------------------------------------------------------ 수주 취소 손실 (12/23)
+
+
+@dataclass
+class PendingCost:
+    """취소 뒤 아직 정하지 않은 비용: 누가 무엇을 정해야 하는지와 그 화면."""
+
+    label: str
+    note: str
+    link: str | None = None
+    perms: tuple[str, ...] = ()  # 링크를 열 수 있는 권한 (없으면 코드만 보여 준다)
+    amount: Decimal | None = None
+
+
+@dataclass
+class OrderLosses:
+    rows: list[LossRow] = field(default_factory=list)
+    pending: list[PendingCost] = field(default_factory=list)
+
+    @property
+    def total(self) -> Decimal:
+        return sum((r.amount for r in self.rows), ZERO)
+
+
+def has_cancellation(db: Session, o: SalesOrder) -> bool:
+    """취소 손실 탭을 보일지: 수주 취소, 취소된 라인 또는 Job이 있으면."""
+    if o.status == "cancelled" or any(ln.status == "cancelled" for ln in o.lines):
+        return True
+    return bool(
+        db.scalar(select(Job.id).where(Job.order_id == o.id, Job.status == "cancelled").limit(1))
+    )
+
+
+def order_cancel_losses(db: Session, o: SalesOrder) -> OrderLosses:
+    """수주 취소로 생긴 손실을 수주에서 본다 (12/23): 확정된 손실 + 아직 정할 것.
+
+    확정 손실은 월 마감 손실 원가(losses)와 같은 계산을 이 수주로 거른 것이고, 여기에 영업이
+    넣은 '손실 처리' 변경 비용을 더한다.
+    """
+    from app.domain.material.permissions import PREORDER, SHEET_VIEW
+    from app.domain.material.permissions import VIEW as PO_VIEW
+    from app.domain.mes.permissions import OS_VIEW
+    from app.domain.production import permissions as prod_perm
+    from app.domain.sales import permissions as sales_perm
+    from app.domain.sales import sheet_change
+
+    out = OrderLosses()
+    jobs = list(db.scalars(select(Job).where(Job.order_id == o.id).order_by(Job.code)).unique())
+    job_ids = [j.id for j in jobs]
+    cancelled = [j for j in jobs if j.status == "cancelled"]
+
+    # 확정된 손실
+    out.rows += cancelled_job_losses(db, None, order_id=o.id)
+    if job_ids:
+        for t in db.scalars(
+            select(PrepTask)
+            .where(PrepTask.job_id.in_(job_ids), PrepTask.cost_option.in_(DIE_LOSS_OPTIONS))
+            .order_by(PrepTask.id)
+        ):
+            if t.cost and t.cost_decided_at is not None:
+                out.rows.append(_die_row(db, t))
+    for r in preorder.preorders(db, o.id):
+        if r.loss_on is not None and r.loss_amount:
+            out.rows.append(
+                LossRow(
+                    kind="preorder",
+                    on=r.loss_on,
+                    ref=o.code,
+                    customer=o.customer.name,
+                    label=f"{r.item.code} {material.named(r)} "
+                    f"{r.written_off_qty:,.0f}{r.unit_code}",
+                    amount=won(r.loss_amount),
+                )
+            )
+    for c in sheet_change.costs_of_order(db, o.id):
+        if c.kind == "loss":
+            out.rows.append(
+                LossRow(
+                    kind="change",
+                    on=c.occurred_on,
+                    ref=o.code,
+                    customer=o.customer.name,
+                    label="변경 비용 (손실 처리)",
+                    amount=won(c.amount),
+                    note=c.note,
+                )
+            )
+    out.rows.sort(key=lambda r: (r.on, r.ref))
+
+    # 아직 정할 것
+    for job in cancelled:
+        for t in job.prep_tasks:
+            if t.task_code == die.DIE and die.needs_cost_decision(t, None, job_cancelled=True):
+                out.pending.append(
+                    PendingCost(
+                        f"목형 {t.code}",
+                        "목형비 처리 결정 (고객 청구·회사 부담·자산 보유·폐기): 영업리더·경리리더",
+                        f"/sales/requests/{t.request_id}" if t.request_id else None,
+                        (sales_perm.DESIGN_VIEW, sales_perm.REQUEST_EDIT, prod_perm.COST_DECIDE),
+                        t.cost,
+                    )
+                )
+            elif (
+                t.task_code != die.DIE
+                and t.ordered_at is not None
+                and t.status not in ("done", "skipped")
+            ):
+                name = {"PP04": "박·형압판", "PP05": "수지판"}.get(t.task_code, t.task_code)
+                out.pending.append(
+                    PendingCost(
+                        f"{name} {t.code}",
+                        "발주한 판: 업체 취소 또는 받아서 보관 (비용이 생기면 변경 비용에 넣기)",
+                        f"/production/jobs/{job.id}",
+                        (prod_perm.JOB_VIEW,),
+                        t.cost,
+                    )
+                )
+        lines = db.scalars(
+            select(PurchaseOrderLine).where(
+                PurchaseOrderLine.job_id == job.id,
+                PurchaseOrderLine.status.not_in(("done", "cancelled", "rejected")),
+            )
+        ).all()
+        for po_id in dict.fromkeys(ln.po_id for ln in lines):
+            po = db.get(PurchaseOrder, po_id)
+            assert po is not None
+            out.pending.append(
+                PendingCost(
+                    f"발주 {po.code} {po.partner.name}",
+                    "원지·자재 발주: 구매 담당이 취소하거나 재고로 받기",
+                    f"/purchase/orders/{po.id}",
+                    (PO_VIEW, SHEET_VIEW),
+                )
+            )
+        wo_ids = [wo.id for wo in job.work_orders]
+        sent_cancelled = (
+            db.scalars(
+                select(OutsourceOrder).where(
+                    OutsourceOrder.work_order_id.in_(wo_ids),
+                    OutsourceOrder.status == "cancelled",
+                    OutsourceOrder.sent_at.is_not(None),
+                )
+            ).all()
+            if wo_ids
+            else []
+        )
+        for os in sent_cancelled:
+            out.pending.append(
+                PendingCost(
+                    f"외주 {os.code} {os.partner.name}",
+                    "보낸 뒤 취소한 외주: 외주처 취소 비용이 있으면 변경 비용에 넣기",
+                    f"/outsource/orders/{os.id}",
+                    (OS_VIEW,),
+                    os.amount or None,
+                )
+            )
+    if o.status == "cancelled":
+        for r in preorder.preorders(db, o.id):
+            if r.matched_at is None:
+                out.pending.append(
+                    PendingCost(
+                        f"선발주 {r.item.code} {material.named(r)}",
+                        f"{r.gross_qty:,.0f}{r.unit_code} 쓸 Job 없음: "
+                        "발주 취소 또는 고객 재고·손실",
+                        f"/sales/orders/{o.id}?tab=preorder",
+                        (sales_perm.VIEW, PREORDER),
+                    )
+                )
     return out
 
 
