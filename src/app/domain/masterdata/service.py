@@ -2978,7 +2978,7 @@ def equipment_log_list(
     start: date | None = None,
     end: date | None = None,
 ) -> list[EquipmentLog]:
-    """모든 설비의 점검·수리·고장 이력 (자재구매 › 설비 › 수리 내역, 12/17). 최근 것부터."""
+    """모든 설비의 점검·수리·고장 이력 (관리 › 설비 › 수리 내역, 12/17). 최근 것부터."""
     stmt = select(EquipmentLog).join(Equipment, Equipment.id == EquipmentLog.equipment_id)
     if equipment_id:
         stmt = stmt.where(EquipmentLog.equipment_id == equipment_id)

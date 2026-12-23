@@ -205,7 +205,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("디자인 전체", "/design", exact=True),
                 ),
             ),
-            # 부서별 대메뉴 (12/16): 생산관리·생산현장·출하·자재구매·재무
+            # 부서별 대메뉴 (12/16): 생산관리·생산현장·출하·관리(예전 자재구매)·경리(예전 재무)
             NavGroup(
                 "생산관리",
                 "calendar",
@@ -270,7 +270,7 @@ NAV: tuple[NavSection, ...] = (
                 ),
             ),
             NavGroup(
-                "자재구매",
+                "관리",  # 12/23 자재구매 → 관리 (부자재·부속품·설비, 관리부)
                 "cart",
                 perm=("purchase.view", SUB),
                 # 부자재·부속품 (12/16). 원지·원단은 12/23 생산관리로 옮김. 전체는 전체 조회 권한만
@@ -290,7 +290,7 @@ NAV: tuple[NavSection, ...] = (
                         perm=("purchase.view", SUB),
                         part="부자재·부속품",
                     ),
-                    # 12/17 전체 메뉴 숨김: 탭에는 없고, 지표·알림·발주서 링크로 열면 자재구매
+                    # 12/17 전체 메뉴 숨김: 탭에는 없고, 지표·알림·발주서 링크로 열면 관리
                     NavItem(
                         "발주", "/purchase/orders", perm="purchase.view", part="전체", hidden=True
                     ),
@@ -306,9 +306,9 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("수리 내역", "/equipment/logs", perm=MASTER, part="설비"),
                 ),
             ),
-            # 재무 (12/16): 원가 조회 = Job 원가·손익, 매입 정산·월 마감은 따로 조회
+            # 경리 (12/16 재무 → 12/23 경리): 원가 조회 = Job 원가·손익, 매입 정산·월 마감은 따로
             NavGroup(
-                "재무",
+                "경리",
                 "chart",
                 items=(
                     NavItem("Job 원가", "/costing/jobs", perm="costing.view"),
@@ -329,7 +329,7 @@ NAV: tuple[NavSection, ...] = (
         "시스템",
         (
             NavGroup(
-                "관리",
+                "시스템 관리",  # 12/23 '관리'는 부서 메뉴(예전 자재구매)가 씀
                 "settings",
                 items=(
                     NavItem("문서 조회", "/admin/docs", perm="admin.docs"),

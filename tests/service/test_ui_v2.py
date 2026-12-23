@@ -50,7 +50,7 @@ def test_v2_shell_menu_title_tabs(v2: TestClient) -> None:
     assert 'class="tab is-active" href="/sales/orders"' in page
     assert 'data-tab="/sales/orders"' in page  # 이 탭 아래 상세는 패널로
     # 부서별 대메뉴 (12/16), 기준정보의 전체·엑셀은 버튼
-    for label in ("기준정보", "영업", "디자인", "생산관리", "생산현장", "출하", "자재구매", "재무"):
+    for label in ("기준정보", "영업", "디자인", "생산관리", "생산현장", "출하", "관리", "경리"):
         assert f">{label}</span>" in page, label
     assert ">출하·원가<" not in page and ">원가</span>" not in page
     md = ok(v2, "/masterdata/customers")
@@ -166,7 +166,7 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     # 디자인 목록 상태 필터 (탭 지표에서 누를 때)
     assert ok(v2, "/sales/designs?view=all&status=sent")
     # 지표가 없는 대메뉴·탭, 모르는 값
-    assert "stat-pill" not in ok(v2, "/ui/stats/menu?m=관리")
+    assert "stat-pill" not in ok(v2, "/ui/stats/menu?m=시스템 관리")
     assert "tab-stat" not in ok(v2, "/ui/stats/tab?t=/nope")
     assert "menu-stats" not in ok(v2, "/admin/users")
 
@@ -192,8 +192,8 @@ MENU_LABELS = {
     "생산관리": ("납기 위험 Job", "계획 대기", "자재 미확약", "외주 납기 지남"),
     "생산현장": ("지금 할 작업", "반입 대기"),
     "출하": ("출하 대기 수주", "출하 지시", "인수 증빙 대기"),
-    "자재구매": ("회신 기한 지남", "입고 지연"),
-    "재무": ("미확정 정산", "월 마감"),
+    "관리": ("회신 기한 지남", "입고 지연"),
+    "경리": ("미확정 정산", "월 마감"),
 }
 TAB_PAGES = {
     "/masterdata/items": ("use=off", "incomplete=true"),
@@ -211,7 +211,7 @@ def test_stats_for_every_menu_and_tab(v2: TestClient) -> None:
         menu = ok(v2, f"/ui/stats/menu?m={label}")
         for p in pills:
             assert p in menu, (label, p)
-    assert "/5</b>" in ok(v2, "/ui/stats/menu?m=재무")  # 마감 단계 n/5
+    assert "/5</b>" in ok(v2, "/ui/stats/menu?m=경리")  # 마감 단계 n/5
     for href, filters in TAB_PAGES.items():
         assert "has-tab-stats" in ok(v2, href)
         assert 'class="tab-stat is-active"' in ok(v2, f"/ui/stats/tab?t={href}"), href
@@ -290,7 +290,7 @@ def test_design_register(v2: TestClient, db: Session) -> None:
 
 
 def test_hidden_menu_keeps_its_menu(v2: TestClient) -> None:
-    """12/17 자재구매 › 전체는 탭에서 숨김. 지표·알림·발주서 링크로 열면 자재구매 안에서 열린다."""
+    """12/17 관리(예전 자재구매) › 전체는 탭에서 숨김. 지표·알림 링크로 열면 관리 안에서."""
     page = ok(v2, "/purchase/subs")
     tabs = page.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     assert ">전체</a>" not in tabs and ">설비</a>" in tabs
@@ -300,7 +300,7 @@ def test_hidden_menu_keeps_its_menu(v2: TestClient) -> None:
     assert 'aria-label="원지·원단 하위 메뉴"' in sheets
     for url in ("/purchase/orders", "/purchase/receiving"):
         hidden = ok(v2, url)
-        assert '<h1 class="page-title">자재구매</h1>' in hidden, url
+        assert '<h1 class="page-title">관리</h1>' in hidden, url
         assert 'aria-label="전체 하위 메뉴"' not in hidden
 
 

@@ -26,7 +26,7 @@ def test_error_toast_appears(logged_in: Page, base_url: str) -> None:
 
 
 def test_settings_page_and_logout(logged_in: Page, base_url: str) -> None:
-    open_menu(logged_in, "관리", "운영 설정")
+    open_menu(logged_in, "시스템 관리", "운영 설정")
     expect(logged_in.get_by_role("heading", name="번호 형식")).to_be_visible()
     logged_in.locator(".user-chip").click()
     logged_in.get_by_role("button", name="로그아웃").click()

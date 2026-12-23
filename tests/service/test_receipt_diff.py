@@ -236,7 +236,7 @@ def test_menus_sheets_in_production_pallets_in_shipping() -> None:
         "/purchase/sheets/receiving",
         "/purchase/sheets/stock",
     ]
-    assert not any(i.href.startswith("/purchase/sheets") for i in groups["자재구매"].items)
+    assert not any(i.href.startswith("/purchase/sheets") for i in groups["관리"].items)
     assert any(i.href == "/production/pallets" for i in groups["출하"].items)
     assert not any(i.href == "/production/pallets" for i in groups["생산관리"].items)
 

@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{# 자재구매 › 설비 › 수리 내역 (12/17): 모든 설비의 점검·수리·고장 이력. 설비 관리는 관리부 #}
+{# 관리 › 설비 › 수리 내역 (12/17): 모든 설비의 점검·수리·고장 이력. 설비 관리는 관리부 #}
 {% block page_status %}<span class="chip chip-grey">{{ logs | length | num }}건</span>{% endblock %}
 {% block page_desc %}<p class="page-desc">모든 설비의 점검·수리·부품 교체·고장 이력이에요. 이력을 넣으면 그 설비의 상태와 다음 점검일이 바뀌고, 고장이면 생산관리에 알려요. 설비 정보는 설비 대장에서 고쳐요 (관리부).</p>{% endblock %}
 {% block content %}

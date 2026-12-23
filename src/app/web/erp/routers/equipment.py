@@ -1,6 +1,6 @@
 """설비 점검·수리·고장 이력 (12/14). 설비 정보 입력은 설비 대장 화면.
 
-12/17 설비 관리는 관리부 역할, 메뉴는 자재구매 › 설비 (설비 대장 · 수리 내역).
+12/17 설비 관리는 관리부 역할, 메뉴는 관리 › 설비 (설비 대장 · 수리 내역).
 수리 내역 = 모든 설비의 이력을 한 화면에서 보고 넣는다."""
 
 from datetime import date
@@ -81,7 +81,7 @@ def log_list(
     end: str = "",
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """자재구매 › 설비 › 수리 내역 (12/17): 모든 설비의 점검·수리·고장 이력."""
+    """관리 › 설비 › 수리 내역 (12/17): 모든 설비의 점검·수리·고장 이력."""
     require_perm(auth, "masterdata.view")
     eq_id = int(equipment) if equipment.isdigit() else None
     logs = md.equipment_log_list(

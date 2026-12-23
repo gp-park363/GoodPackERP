@@ -24,11 +24,11 @@ def test_job_detail_shows_mrp_and_prep(logged_in: Page) -> None:
 
 def test_purchase_order_detail(logged_in: Page) -> None:
     page = logged_in
-    open_menu(page, "자재구매", "원지·원단", "발주")
+    open_menu(page, "생산관리", "원지·원단", "발주")
     page.locator(".tab-stats").get_by_role("link", name=re.compile("^전체")).click()
     panel = open_detail(page, page.get_by_role("link", name=re.compile(r"^PO-\d{8}-\d{3}$")))
     expect(panel).to_contain_text("발주 수량")
     panel.locator(".panel-foot").get_by_role("button", name="닫기").click()
     expect(panel).to_be_hidden()
-    open_menu(page, "자재구매", "원지·원단", "입고")
+    open_menu(page, "생산관리", "원지·원단", "입고")
     expect(page.locator("main")).to_contain_text("입고")

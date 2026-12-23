@@ -35,7 +35,7 @@ def clean(e2e_user: str) -> Iterator[None]:
 
 def test_announce_banner(logged_in: Page, clean: None) -> None:
     page = logged_in
-    open_menu(page, "관리", "공지")
+    open_menu(page, "시스템 관리", "공지")
     page.locator(".page-actions").get_by_role("link", name="새 공지").click()
     modal = page.locator("#gp-modal")
     modal.get_by_label("제목").fill(TITLE)
@@ -64,7 +64,7 @@ def test_announce_banner(logged_in: Page, clean: None) -> None:
     expect(page.locator(".announce", has_text=TITLE)).to_be_hidden()
 
     # 고치면 다시 보인다
-    open_menu(page, "관리", "공지")
+    open_menu(page, "시스템 관리", "공지")
     page.get_by_role("link", name=TITLE).click()
     panel.get_by_label("제목").fill(TITLE + " (19:30까지로 연장)")
     panel.locator(".panel-foot").get_by_role("button", name="저장").click()
@@ -83,7 +83,7 @@ def test_announce_banner(logged_in: Page, clean: None) -> None:
     expect(band).to_be_hidden()
     open_menu(page, "영업", "견적 관리", "견적")
     expect(page.locator(".announce", has_text="연장")).to_be_visible()
-    open_menu(page, "관리", "공지")
+    open_menu(page, "시스템 관리", "공지")
 
     # 지금 내리기
     page.get_by_role("link", name=TITLE + " (19:30까지로 연장)").click()

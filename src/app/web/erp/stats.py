@@ -729,8 +729,8 @@ MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "생산관리": (None, _plan_menu),
     "생산현장": (None, _mes_menu),
     "출하": (ship_perm.VIEW, _ship_menu),
-    "자재구매": (None, _purchase_menu),  # 지표마다 권한 (전체 / 부자재·부속품, 12/16)
-    "재무": (None, _cost_menu),
+    "관리": (None, _purchase_menu),  # 12/23 자재구매 → 관리. 지표마다 권한
+    "경리": (None, _cost_menu),  # 12/23 재무 → 경리
 }
 TAB_STATS: dict[str, TabSpec] = {
     "/sales/quotes": TabSpec(sales_perm.VIEW, {"status": ""}, _quotes_tab),
