@@ -28,7 +28,7 @@ def test_all_default_formats_are_valid() -> None:
         ),
         ("item.P", {"paper": "MNL", "gsm": 350}, "PMNL350"),
         ("item.S", {"flute": "EF", "mix": "K01"}, "SK01EF"),
-        ("item.S", {"flute": "B", "mix": "S18"}, "SS18B"),  # 골유형 1자리 (12/23)
+        ("item.S", {"flute": "B0", "mix": "S18"}, "SS18B0"),  # 골유형 B → B0 (12/23)
         ("item.R", {"category": "GL", "seq": 1}, "RGL0001"),
         ("item.I", {"customer": "00105", "seq": 51, "rev": 0}, "I001050005100"),
         ("item.F", {"customer": "00105", "seq": 23, "rev": 0}, "F001050002300"),

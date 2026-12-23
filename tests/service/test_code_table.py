@@ -74,7 +74,7 @@ def test_short_code_is_padded(client: TestClient, db: Session) -> None:  # noqa:
     )
     assert r.status_code == 200 and db.get(CodeValue, ("a_category", "Q0")) is not None
     r = client.post("/masterdata/codes/flute/rows", data={"code": "Q", "name": "x"}, headers=HX)
-    assert r.status_code == 200 and db.get(CodeValue, ("flute", "Q")) is not None  # 자리수 없음
+    assert r.status_code == 200 and db.get(CodeValue, ("flute", "Q0")) is not None  # 골유형 2자리
 
     from app.web.erp.masters.excel import Row, run_import
     from app.web.erp.masters.specs import SPECS
@@ -97,4 +97,4 @@ def test_short_code_is_padded(client: TestClient, db: Session) -> None:  # noqa:
         [Row(2, {"name": "엑셀 원단", "mix": "Q1", "flute": "Q"}, [])],
         {},
     )
-    assert res.error is None and res.code == "SQ10Q"
+    assert res.error is None and res.code == "SQ10Q0"
