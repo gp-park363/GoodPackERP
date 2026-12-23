@@ -15,6 +15,7 @@
   </form>
   <div id="results">
   {% block results %}
+  {% from "masters/_macros.html" import blank_chip, name_code %}{# 결과만 다시 그릴 때도 쓰도록 #}
     <p class="text-sub">{{ total | num }}건{% if total > layouts | length %} (최근 {{ layouts | length }}건만){% endif %}</p>
     {% if layouts %}
     <table class="table mt-16">

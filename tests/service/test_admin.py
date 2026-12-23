@@ -314,6 +314,11 @@ def test_admin_screens_and_flow(client: TestClient, db: Session) -> None:
         r = client.get(url)
         assert r.status_code == 200, f"{url}: {r.status_code}"
     assert "역할·권한" in client.get("/admin/users").text  # 관리 탭
+    # 검색 결과만 다시 그릴 때(HX-Target=results)도 상태 칩이 그려진다 (12/23 검색 오류)
+    part = client.get(
+        "/admin/users?q=&dept=", headers={"HX-Request": "true", "HX-Target": "results"}
+    )
+    assert part.status_code == 200 and "<table" in part.text and "<html" not in part.text
 
     r = client.post(
         "/admin/roles/new",

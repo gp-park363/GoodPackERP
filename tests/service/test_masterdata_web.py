@@ -118,6 +118,9 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
     assert "93.1" in page and "100.0%" in page  # 박스 + 같은 판 속지: 조 수 배부 박스 100%
     ok(client, "/masterdata/layouts")
     ok(client, "/masterdata/layouts/new")
+    # 검색 결과만 다시 그릴 때(HX-Target=results)도 매크로가 보여야 한다 (12/23)
+    part = client.get("/masterdata/layouts", headers={"HX-Request": "true", "HX-Target": "results"})
+    assert part.status_code == 200 and "L00105001201" in part.text
 
 
 def test_item_codes_show_names(client: TestClient, db: Session) -> None:
