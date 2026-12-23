@@ -22,14 +22,24 @@
 {% endfor %}
 <section class="card">
   <h2 class="card-title">번호 형식</h2>
-  <p class="text-sub">이미 나간 번호와 어긋날 수 있어 화면에서는 보기만 해요.</p>
+  <p class="text-sub">이미 나간 번호와 어긋날 수 있어 화면에서는 보기만 해요.
+    형식의 { } 안은 그 자리에 들어가는 값이에요.</p>
   <table class="table mt-16">
-    <thead><tr><th>구분</th><th>형식</th><th>일련 단위</th><th>근거</th></tr></thead>
+    <thead><tr><th>쓰는 법</th><th>뜻</th></tr></thead>
+    <tbody>
+    {% for k, v in spec_labels %}
+      <tr><td class="text-code">{{ k }}</td><td>{{ v }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <table class="table mt-16">
+    <thead><tr><th>구분</th><th>형식</th><th>들어가는 값</th><th>일련 단위</th><th>근거</th></tr></thead>
     <tbody>
     {% for scope, f in formats.items() %}
       <tr>
         <td>{{ f.label }} <span class="text-sub">{{ scope }}</span></td>
         <td class="text-code">{{ f.pattern }}</td>
+        <td>{% for n, label in field_labels(f) %}<div><span class="text-code">{{ n }}</span> {{ label }}</div>{% endfor %}</td>
         <td class="text-code">{{ f.seq_key or "—" }}</td>
         <td>{{ f.decision or "" }}</td>
       </tr>

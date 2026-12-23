@@ -134,6 +134,47 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
 
 _SEQ_WIDTH = re.compile(r"^0?(\d+)d$")
 
+# 형식 안 {이름}의 뜻 (운영 설정 번호 형식 화면에 보여 준다, 12/23)
+FIELD_LABELS: dict[str, str] = {
+    "paper": "원지 지종 코드",
+    "gsm": "평량(g)",
+    "mix": "원단 지종(지종배합) 코드",
+    "flute": "골유형 코드",
+    "category": "부자재·부속품 분류 코드",
+    "customer": "고객 코드 5자리",
+    "seq": "일련번호 (일련 단위마다 1부터)",
+    "rev": "리비전 (사양이 바뀐 차수)",
+    "kind": "금형·판 / 설비 구분 코드",
+    "ver": "판 구성 버전",
+    "item_code": "품목 코드",
+    "vendor": "업체가 준 디자인 데이터 차수",
+    "edit": "사내 디자인 수정 차수",
+    "date": "날짜",
+    "order_no": "수주 번호",
+    "job_no": "Job 번호",
+    "parent_no": "상위 번호 (Job·개체 Lot)",
+    "routing_seq": "공정 순번",
+    "task_code": "준비 작업 코드",
+}
+
+# 형식 지정(:뒤)의 뜻
+SPEC_LABELS: list[tuple[str, str]] = [
+    ("{이름}", "값을 그대로 넣어요 (자리수 제한 없음)"),
+    ("{이름:3}", "글자 3자리 (꼭 3자리여야 해요)"),
+    ("{이름:03d}", "숫자 3자리, 모자라면 앞을 0으로 채워요 (7 → 007)"),
+    ("{date:%Y%m%d}", "날짜 연월일 8자리 (20261223)"),
+    ("일련 단위", "이 값이 같은 번호끼리 일련을 이어 가요. 바뀌면 1부터 다시"),
+]
+
+
+def field_labels(fmt: NumberFormat) -> list[tuple[str, str]]:
+    """형식에 쓰인 {이름}과 뜻 (형식에 나온 순서)."""
+    seen: list[str] = []
+    for _, name, _, _ in Formatter().parse(fmt.pattern):
+        if name and name not in seen:
+            seen.append(name)
+    return [(n, FIELD_LABELS.get(n, "")) for n in seen]
+
 
 def _fields(pattern: str) -> set[str]:
     names: set[str] = set()
@@ -308,11 +349,14 @@ def current_formats(db: Session) -> dict[str, NumberFormat]:
 
 __all__ = [
     "DEFAULT_FORMATS",
+    "FIELD_LABELS",
+    "SPEC_LABELS",
     "NumberFormat",
     "NumberingError",
     "allocate",
     "current_formats",
     "ensure_at_least",
+    "field_labels",
     "get_format",
     "next_number",
     "parse",

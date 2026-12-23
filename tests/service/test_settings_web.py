@@ -82,6 +82,7 @@ def test_every_setting_has_a_form() -> None:
 
 def test_every_setting_page_opens(client: TestClient) -> None:
     page = client.get("/admin/settings").text
+    assert "원단 지종(지종배합) 코드" in page and "골유형 코드" in page  # 번호 형식 뜻 (12/23)
     for key in setting.REGISTRY:
         if key.startswith("test."):
             continue

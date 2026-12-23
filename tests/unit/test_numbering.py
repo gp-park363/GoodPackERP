@@ -95,3 +95,15 @@ def test_parse_mismatch() -> None:
 
     with pytest.raises(NumberingError):
         parse(DEFAULT_FORMATS["item.F"], "F0105CB002300")  # 박스 유형 자리가 있던 옛 코드
+
+
+def test_every_format_field_has_label() -> None:
+    """번호 형식 화면에 뜻이 빠진 {이름}이 없게 (12/23)."""
+    from app.core.numbering import FIELD_LABELS, field_labels
+
+    for fmt in DEFAULT_FORMATS.values():
+        assert all(label for _, label in field_labels(fmt)), fmt.pattern
+    assert field_labels(DEFAULT_FORMATS["item.S"]) == [
+        ("mix", FIELD_LABELS["mix"]),
+        ("flute", FIELD_LABELS["flute"]),
+    ]

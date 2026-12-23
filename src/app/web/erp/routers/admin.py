@@ -72,6 +72,8 @@ def settings_page(
             "groups": setting_form.grouped(db),
             "show": setting_form.show,
             "formats": numbering.current_formats(db),
+            "field_labels": numbering.field_labels,
+            "spec_labels": numbering.SPEC_LABELS,
         },
     )
 
