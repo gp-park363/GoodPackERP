@@ -379,7 +379,7 @@ def user_role_codes(user: AppUser) -> list[str]:
 
 USER_FIELDS = ("name", "email", "phone", "employee_no", "department", "process_codes")
 # 내부 계정의 부서 (12/23). 표시·찾기용이고 권한은 역할로 준다
-DEPARTMENTS = ("영업부", "디자인부", "생산부", "관리부", "경리부")
+DEPARTMENTS = ("영업부", "디자인부", "생산부", "관리부", "경리부", "개발부")
 
 
 def _clean_user_values(db: Session, values: dict[str, str | None], user_id: int | None) -> dict:
