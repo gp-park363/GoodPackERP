@@ -150,6 +150,21 @@ def test_add_user_and_roles(db: Session, admin_user: AppUser) -> None:
     assert actions[:2] == ["set_roles", "create"]
 
 
+def test_barochannel_use_partner_only(
+    db: Session, admin_user: AppUser, make_user: Callable[..., AppUser]
+) -> None:
+    """바로채널 사용 여부 (12/23): 협력사 계정만 켠다, 본인 정보 저장(None)은 그대로 둔다."""
+    partner = db.get_one(AppUser, make_user(partner=True).id)
+    svc.update_user(db, partner, {"name": partner.name}, barochannel_use=True)
+    assert partner.barochannel_use
+    svc.update_user(db, partner, {"name": partner.name})
+    assert partner.barochannel_use
+    svc.update_user(db, partner, {"name": partner.name}, barochannel_use=False)
+    assert not partner.barochannel_use
+    internal = svc.add_user(db, "baro.in", "내부", PASSWORD, barochannel_use=True)
+    assert not internal.barochannel_use
+
+
 @pytest.mark.parametrize(
     ("kwargs", "msg"),
     [

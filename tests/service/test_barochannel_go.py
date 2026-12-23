@@ -27,9 +27,11 @@ def sso_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(templating, "get_settings", lambda: on)
 
 
-def signed_in(app, user: AppUser, email: str | None) -> TestClient:
+def signed_in(app, user: AppUser, email: str | None, baro: bool = True) -> TestClient:
     with SessionLocal.begin() as s:
-        s.get_one(AppUser, user.id).email = email
+        u = s.get_one(AppUser, user.id)
+        u.email = email
+        u.barochannel_use = baro
     client = TestClient(app)
     assert login(client, user).status_code == 303
     return client
@@ -70,3 +72,15 @@ def test_go_off_without_settings(
 def test_go_requires_login() -> None:
     r = TestClient(erp_app).get("/go/barochannel", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/login")
+
+
+def test_partner_needs_barochannel_use(make_user: Callable[..., AppUser], sso_on: None) -> None:
+    """협력사는 계정의 바로채널 사용 여부로 (12/23): 꺼져 있으면 바로가기 없음·404."""
+    client = signed_in(portal_app, make_user(partner=True), "me@goodpack.test", baro=False)
+    assert 'href="/go/barochannel"' not in client.get("/me").text
+    assert client.get("/go/barochannel", follow_redirects=False).status_code == 404
+
+
+def test_internal_ignores_barochannel_use(make_user: Callable[..., AppUser], sso_on: None) -> None:
+    client = signed_in(erp_app, make_user(), "me@goodpack.test", baro=False)
+    assert 'href="/go/barochannel"' in client.get("/me").text

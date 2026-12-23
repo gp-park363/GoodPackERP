@@ -25,7 +25,8 @@
   {% if auth %}
     {% set unread_notices = notice_count(request) %}
     <a class="btn btn-secondary btn-s" href="/notifications" data-notice-user="{{ auth.user_id }}" aria-label="알림, 안 읽음 {{ unread_notices }}건"{% if nav == "notices" %} aria-current="page"{% endif %}>알림 <span class="notice-count" data-notice-count{% if not unread_notices %} hidden{% endif %}>{{ "99+" if unread_notices > 99 else unread_notices }}</span></a>
-    {% if barochannel_sso_on() %}<a class="btn btn-weak btn-s" href="/go/barochannel" target="_blank" rel="noopener" title="바로채널 열기 (새 탭)">바로채널</a>{% endif %}
+    {# 협력사는 계정의 바로채널 사용 여부로 (12/23) #}
+    {% if barochannel_sso_on() and auth.barochannel_use %}<a class="btn btn-weak btn-s" href="/go/barochannel" target="_blank" rel="noopener" title="바로채널 열기 (새 탭)">바로채널</a>{% endif %}
     <a class="btn btn-secondary btn-s" href="/me"{% if nav == "me" %} aria-current="page"{% endif %}>내 정보</a>
     <form method="post" action="/logout"><button class="btn btn-secondary btn-s" type="submit">로그아웃</button></form>
   {% endif %}

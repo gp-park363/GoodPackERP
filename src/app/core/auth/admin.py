@@ -402,6 +402,7 @@ def add_user(
     email: str | None = None,
     phone: str | None = None,
     employee_no: str | None = None,
+    barochannel_use: bool = False,
 ) -> AppUser:
     if kind not in USER_KINDS:
         raise BusinessError("사용자 구분은 내부 또는 협력사예요.")
@@ -431,6 +432,7 @@ def add_user(
     )
     for k in ("email", "phone", "employee_no"):
         setattr(user, k, extra.get(k))
+    user.barochannel_use = kind == "partner" and barochannel_use
     user.must_change_password = True  # 첫 로그인 때 본인이 바꾼다 (12/21)
     db.flush()
     audit.record(
@@ -444,11 +446,20 @@ def add_user(
     return user
 
 
-def update_user(db: Session, user: AppUser, values: dict[str, str | None]) -> AppUser:
+def update_user(
+    db: Session,
+    user: AppUser,
+    values: dict[str, str | None],
+    *,
+    barochannel_use: bool | None = None,
+) -> AppUser:
+    """barochannel_use: 관리자 화면에서만 넘긴다 (None이면 그대로). 협력사 계정만 켤 수 있다."""
     clean = _clean_user_values(db, values, user.id)
     before = audit.snapshot(user, exclude={"password_hash"})
     for k, v in clean.items():
         setattr(user, k, v)
+    if barochannel_use is not None:
+        user.barochannel_use = user.kind == "partner" and barochannel_use
     audit.record(
         db,
         "update",

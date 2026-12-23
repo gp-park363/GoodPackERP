@@ -141,6 +141,7 @@ def test_portal_dark_mode(make_user: Callable[..., AppUser]) -> None:
     """포털 다크 모드 (12/23): 달·해 버튼, 쿠키 gp-theme=dark면 html에 portal-dark."""
     client = signed_in(portal_app, make_user(partner=True))
     page = client.get("/me").text
-    assert "data-portal-theme" in page and "portal-dark.css" in page and 'class="portal-dark"' not in page
+    assert "data-portal-theme" in page and "portal-dark.css" in page
+    assert 'class="portal-dark"' not in page
     client.cookies.set("gp-theme", "dark")
     assert '<html lang="ko" class="portal-dark">' in client.get("/me").text

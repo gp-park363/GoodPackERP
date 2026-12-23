@@ -27,6 +27,9 @@
     <div class="field"><label class="field-label" for="u-emp">사원번호</label>
       <input id="u-emp" class="input" name="employee_no" value="{{ values.employee_no or '' }}">
       <p class="field-help">태블릿 사원증 스캔에 써요</p></div>
+    <div class="field"><span class="field-label">바로채널</span>
+      <label class="check"><input type="checkbox" name="barochannel_use" value="1"{% if values.barochannel_use %} checked{% endif %}> 바로채널 사용</label>
+      <p class="field-help">협력사 사용자만: 포털에 바로채널 바로가기</p></div>
     <div class="field field-wide"><span class="field-label">역할</span>
       {% from "admin/_role_checks.html" import role_checks %}
       {{ role_checks(role_groups, roles_checked, default_views) }}

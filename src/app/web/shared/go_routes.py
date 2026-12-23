@@ -26,6 +26,8 @@ def make_go_router() -> APIRouter:
         s = get_settings()
         if not (s.barochannel_web_url and s.barochannel_sso_secret):
             raise HTTPException(404)
+        if auth.kind == "partner" and not auth.barochannel_use:
+            raise HTTPException(404)  # 협력사는 바로채널 사용으로 켠 계정만 (12/23)
         email = (svc.get_user(db, auth.user_id).email or "").strip()
         if not email:
             return RedirectResponse("/me?msg=baro_no_email", status_code=303)

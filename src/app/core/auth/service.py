@@ -65,6 +65,7 @@ class AuthInfo:
     permissions: frozenset[str]
     csrf_token: str
     must_change_password: bool = False
+    barochannel_use: bool = False  # 협력사 계정의 바로채널 사용 여부 (12/23)
 
     def can(self, code: str) -> bool:
         return permissions.has(self.permissions, code)
@@ -294,6 +295,7 @@ def load_session(db: Session, token: str, app: AppName, *, touch: bool = True) -
         permissions=user_permissions(db, user.id),
         csrf_token=sess.csrf_token,
         must_change_password=user.must_change_password,
+        barochannel_use=user.barochannel_use,
     )
 
 

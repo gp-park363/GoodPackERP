@@ -369,6 +369,7 @@ async def create_user(request: Request, db: DB, auth: AuthInfo = USER_ADMIN_DEP)
             email=values.get("email"),
             phone=values.get("phone"),
             employee_no=values.get("employee_no"),
+            barochannel_use=bool(values.get("barochannel_use")),
         )
     except BusinessError as e:
         values.pop("password", None)
@@ -409,7 +410,10 @@ def update_user(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = USER_ADMIN_DEP,
 ) -> Response:
-    svc.update_user(db, _user(db, auth, user_id), data)
+    user = _user(db, auth, user_id)
+    # 바로채널 사용 여부는 협력사 계정 화면에만 있다 (체크 안 하면 값이 오지 않음)
+    baro = bool(data.get("barochannel_use")) if user.kind == "partner" else None
+    svc.update_user(db, user, data, barochannel_use=baro)
     return flash_redirect(f"/admin/users/{user_id}", "saved")
 
 
