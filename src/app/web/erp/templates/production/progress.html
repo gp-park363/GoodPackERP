@@ -29,7 +29,7 @@
   {% from "production/_progress_band.html" import pband, due %}{# 필터를 바꾸면 이 부분만 다시 그린다 #}
   {% macro job_row(r) %}
     <tr class="pg-row pp-row{{ ' is-done' if r.done }}">
-      <td class="nowrap"><a class="text-code" href="{{ r.url }}" data-ui-panel>{{ r.job.code }}</a><br><span class="text-sub">{{ r.job.order.customer.name }}</span>{% if r.job.status == "hold" %}<br><span class="chip chip-red">보류</span>{% elif r.job.parent_job_id %}<br><span class="chip chip-grey">후공정 Lot</span>{% elif r.job.supplement_of_id %}<br><span class="chip chip-grey">보충</span>{% endif %}</td>
+      <td class="nowrap pp-job"><span class="pp-customer">{{ r.job.order.customer.name }}</span><br><a class="text-code pp-job-code" href="{{ r.url }}" data-ui-panel>{{ r.job.code }}</a>{% if r.job.status == "hold" %}<br><span class="chip chip-red">보류</span>{% elif r.job.parent_job_id %}<br><span class="chip chip-grey">후공정 Lot</span>{% elif r.job.supplement_of_id %}<br><span class="chip chip-grey">보충</span>{% endif %}</td>
       <td class="pp-spec">{% for s in r.specs[:2] %}<div class="pp-spec-row"><div class="pg-prod"><span class="pg-name" title="{{ s.item.name }}">{{ s.item.name }}</span> <span class="pg-qty">{{ s.qty | num }}{{ s.item.base_unit }}</span>{% if loop.last and r.specs | length > 2 %} <span class="pg-more" tabindex="0" title="{% for x in r.specs %}{{ x.item.name }} {{ x.qty | num }}{{ x.item.base_unit }}{{ '&#10;' | safe if not loop.last }}{% endfor %}">외 {{ r.specs | length - 2 }}</span>{% endif %}</div>
         <div class="text-sub pp-spec-line">{{ s.box ~ " mm" if s.box else "규격 —" }} · {{ s.printing or "인쇄 —" }}</div></div>{% endfor %}</td>
       <td><a class="pg-link" href="{{ r.url }}" data-ui-panel>{{ pband(r, state_label) }}</a>

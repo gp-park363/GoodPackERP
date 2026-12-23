@@ -330,6 +330,8 @@ body.v2-locked { overflow: hidden; }
 .theme-v2 .pp-name { display: block; margin-top: 4px; font-size: 12px; line-height: 1.3; color: var(--text-primary); overflow-wrap: anywhere; }
 .theme-v2 .pg-cell.is-done .pp-name, .theme-v2 .pg-cell.is-todo .pp-name { color: var(--text-secondary); font-weight: normal; }
 .theme-v2 .pg-cell:is(.is-doing, .is-ready, .is-blocked) .pp-name { font-weight: var(--fw-semibold); }
+.theme-v2 .pp-customer { font-weight: var(--fw-semibold); }
+.theme-v2 .pp-job-code { font-size: 12px; }
 .theme-v2 .pp-os { display: block; font-size: 11px; color: var(--text-secondary); }
 .theme-v2 .pp-has-note { margin-left: 2px; color: var(--warn-fg); }
 .theme-v2 .pp-spec-row + .pp-spec-row { margin-top: 6px; }
