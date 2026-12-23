@@ -27,7 +27,7 @@
   {% block results %}
     {% if users %}
     <table class="table">
-      <thead><tr><th>이름</th><th>아이디</th><th>이메일</th><th>구분</th><th>부서</th><th>역할</th><th>마지막 로그인</th><th>상태</th></tr></thead>
+      <thead><tr><th>이름</th><th>아이디</th><th>이메일</th><th>구분</th><th>부서</th><th style="width:360px">역할</th><th>마지막 로그인</th><th>상태</th></tr></thead>
       <tbody>
       {% for u in users %}
         <tr{% if not u.is_active %} class="is-off"{% endif %}>
