@@ -130,3 +130,14 @@ def system_cleanup(timestamp: int) -> dict[str, int]:
 
     with SessionLocal.begin() as db:
         return system.cleanup(db)
+
+
+@periodic("sales.quote_plates")
+def quote_plates(timestamp: int) -> int:
+    """매일 04:40: 유효 기한이 지나고 정한 날수가 지난 견적의 견적 판을 중지한다 (12/25 판 대장)."""
+    import app.core.models  # noqa: F401  훅·모델 등록
+    from app.core.db import SessionLocal
+    from app.domain.sales import service as sales
+
+    with SessionLocal.begin() as db:
+        return sales.stop_expired_quote_plates(db)

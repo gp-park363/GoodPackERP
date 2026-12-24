@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% from "masters/_macros.html" import name_code %}
 {% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
-{% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/masterdata/layouts/new">새 판</a>{% endif %}{% endblock %}
+{% block page_actions %}{% if can_import %}<a class="btn btn-secondary" href="/masterdata/plates/import" data-ui-panel>엑셀 일괄 등록</a>{% endif %}{% if can_edit %}<a class="btn btn-primary" href="/masterdata/layouts/new">새 판</a>{% endif %}{% endblock %}
 {% block page_desc %}<p class="page-desc">판마다 원지·원단, 시트 규격, 인쇄, 코팅·후가공, 칼사이즈와 분할 전 공정이 하나씩 있고, 그 판에 제품이 몇 조씩 앉아요. 한 제품만 앉으면 독판, 서로 다른 제품이 같이 앉으면 합판이에요. 영업이 판을 정하고 목형실이 판 구성·칼사이즈를 확정해요.</p>{% endblock %}
 {% block content %}
 <section class="card">

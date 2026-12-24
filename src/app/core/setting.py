@@ -253,6 +253,14 @@ REQUEST_REQUIRED_I = define(
     "디자인 의뢰 제출 필수 칸 (구성품)",
     "v1.4 3.8 안",
 )
+QUOTE_PLATE_STOP_DAYS = define(
+    "sales.quote_plate_stop_days",
+    int,
+    30,
+    "견적 유효 기한이 지나고 이 날수가 지나면 그 견적의 견적 판을 중지 (실주는 바로). "
+    "목형·판을 발주했거나 다른 곳에서 쓰는 판은 그대로",
+    "12/24 판 대장 확인 5",
+)
 REQUEST_REQUIRE_DUE = define(
     "sales.request_require_due", bool, True, "디자인 의뢰 제출 시 희망 납기 필수", "v1.4 3.8 안"
 )

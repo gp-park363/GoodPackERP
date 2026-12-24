@@ -475,7 +475,8 @@ def default_create(db: Session, model: type, values: dict[str, Any]) -> Any:
 
 # 등록·수정 서비스가 스스로 감사 기록을 남기는 표 (여기서 또 남기지 않는다)
 SELF_AUDITED = {
-    "item", "product_component", "routing_line", "asset", "equipment", "location", "code_value",
+    "item", "layout", "product_component", "routing_line", "asset", "equipment", "location",
+    "code_value",
 }  # fmt: skip
 
 

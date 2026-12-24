@@ -55,6 +55,7 @@ TASKS: dict[str, Task] = {
     "notify.purge_read": Task("읽은 알림 정리", "0 4 * * *", 30),
     "system.watch": Task("시스템 점검·주의 알림", "*/5 * * * *"),
     "system.cleanup": Task("지난 자료 정리", "30 4 * * *", 30),
+    "sales.quote_plates": Task("만료 견적 판 정리", "40 4 * * *", 30),
 }
 
 

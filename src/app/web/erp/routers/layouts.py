@@ -212,6 +212,7 @@ def list_layouts(
             "total": total,
             "rules": rules,
             "can_edit": auth.can(perm.LAYOUT_EDIT),
+            "can_import": auth.can(perm.ITEM_PERM["F"]),  # 판 시트 엑셀 (12/25)
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )

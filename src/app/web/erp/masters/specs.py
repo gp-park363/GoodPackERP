@@ -1371,9 +1371,56 @@ def item_groups(category: str, fields: list[Field]) -> list[tuple[str, list[Fiel
     return [(t, fs) for t, fs in groups if fs]
 
 
+# 제품 시트의 판 칸 (12/25 판 대장 4단계): 판 대장의 판에 앉힌다. 비우면 이 줄의 판 칸으로 독판
+PLATE_CODE = Field(
+    "plate_code",
+    "판 코드·이름",
+    form=False,
+    help="판 대장(판 시트)의 판 코드나 같은 고객의 판 이름. 넣으면 그 판에 앉히고 이 줄의 판 칸"
+    "(원지·원단·칼사이즈·인쇄·코팅·후가공)은 쓰지 않아요. 비우면 이 줄의 판 칸으로 독판을 만들어요",
+)
+PLATE_UP = Field(
+    "plate_up", "조", "int", form=False, help="판 코드를 넣었을 때 그 판의 조 (기본 1)"
+)
+
+
+def _plate_by_name(db: Session, name: str, customer_id: Any) -> Layout | None:
+    """같은 고객의 판 이름으로 찾는다 (수집 템플릿은 이름으로 적는다). 여럿이면 코드로 적게."""
+    if not customer_id:
+        return None
+    found = db.scalars(
+        select(Layout).where(
+            Layout.customer_id == customer_id,
+            Layout.name == name,
+            Layout.status != "stopped",
+            Layout.code_pending.is_(False),
+        )
+    ).all()
+    if len(found) > 1:
+        raise BusinessError(
+            f"이름이 {name}인 판이 {len(found)}개예요: {', '.join(x.code for x in found)}",
+            "판 코드로 적어 주세요.",
+        )
+    return found[0] if found else None
+
+
+def _plate_of_code(db: Session, code: Any, customer_id: Any) -> Layout:
+    text = str(code).strip()
+    lay = db.scalar(select(Layout).where(Layout.code == text)) or _plate_by_name(
+        db, text, customer_id
+    )
+    if lay is None:
+        raise BusinessError(f"판 대장에 없는 판이에요: {code}", "판 시트를 먼저 올려 주세요.")
+    if customer_id and lay.customer_id != customer_id:
+        raise BusinessError(f"{lay.code}은(는) 다른 고객의 판이에요.")
+    return lay
+
+
 def _item_import(category: str):
     def create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
         code = values.pop("code", None)
+        plate_code = values.pop("plate_code", None)
+        up = values.pop("plate_up", None) or 1
         existing = db.scalar(select(Item).where(Item.code == code)) if code else None
         allow = options.get("allow_duplicate", False)
         if existing is not None:
@@ -1382,12 +1429,69 @@ def _item_import(category: str):
                     f"{code}은(는) {rules.CATEGORIES[existing.category]} 품목이에요."
                 )
             changes = {k: v for k, v in values.items() if v is not None}  # 빈 칸은 그대로 둔다
+            if plate_code:
+                lay = _plate_of_code(db, plate_code, existing.customer_id)
+                changes = {k: v for k, v in changes.items() if k not in PLATE_GROUP_FIELDS}
+                if existing.base_layout_id != lay.id:
+                    svc.seat_on_plate(db, existing, lay, up)
             return Upserted(svc.update_item(db, existing, changes, allow_duplicate=allow), "update")
+        plate = _plate_of_code(db, plate_code, values.get("customer_id")) if plate_code else None
         return Upserted(
-            svc.create_item(db, category, values, allow_duplicate=allow, code=code), "create"
+            svc.create_item(
+                db, category, values, allow_duplicate=allow, code=code, plate=plate, up=up
+            ),
+            "create",
         )
 
     return create
+
+
+# 판 대장 엑셀 (12/25 판 대장 4단계): 판 시트. 판 칸은 품목 양식과 같은 이름·설명
+_LAYOUT_CODE = Field(
+    "code",
+    "판 코드",
+    help="비우면 같은 고객의 같은 판 이름이 있으면 그 판을 고치고, 없으면 새로 매겨요. 판 대장에 "
+    "있는 코드면 그 판을 고치고, 없는 코드면 그 코드로 만들어요(미리 매긴 이관 코드, 고객 자리가 "
+    "맞아야 해요)",
+)
+
+
+def _layout_fields() -> list[Field]:
+    by_name = _PRODUCT_ALL["F"]
+    plate = [by_name[n] for t, names in F_GROUPS if t in PLATE_GROUPS for n in names]
+    return [
+        _LAYOUT_CODE,
+        by_name["customer_id"],
+        Field("name", "판 이름", required=True, help="비우면 판 코드. 보통 앉을 제품 이름"),
+        *plate,
+        NOTE,
+    ]
+
+
+def _layout_import(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
+    code = values.pop("code", None)
+    if code:
+        existing = db.scalar(select(Layout).where(Layout.code == code))
+    else:
+        existing = _plate_by_name(db, str(values.get("name") or ""), values.get("customer_id"))
+    if existing is not None:
+        changes = {k: v for k, v in values.items() if v is not None}  # 빈 칸은 그대로 둔다
+        return Upserted(svc.save_plate(db, changes, lay=existing), "update")
+    return Upserted(svc.save_plate(db, values, code=code), "create")
+
+
+LAYOUTS = MasterSpec(
+    key="plates",
+    title="판 대장",
+    model=Layout,
+    edit_perm=perm.ITEM_PERM["F"],
+    screens=False,
+    key_fields=(),
+    fields=_layout_fields(),
+    description="판 대장 일괄 등록 (판 시트). 판을 먼저 올린 뒤 완제품·구성품 시트의 "
+    "판 코드 칸으로 제품을 앉혀요. 제품 시트만 올리면 줄마다 독판이 생겨요.",
+    create=_layout_import,
+)
 
 
 def _item_spec(category: str) -> MasterSpec:
@@ -1398,9 +1502,15 @@ def _item_spec(category: str) -> MasterSpec:
         edit_perm=perm.ITEM_PERM[category],
         screens=False,
         key_fields=(),
-        fields=item_fields(category),
+        fields=item_fields(category)
+        + ([PLATE_CODE, PLATE_UP] if category in rules.SPEC_CATEGORIES else []),
         description=f"{rules.CATEGORIES[category]} 품목 일괄 등록. "
-        "빠진 필수 칸이 있으면 '미완'으로 등록돼요.",
+        "빠진 필수 칸이 있으면 '미완'으로 등록돼요."
+        + (
+            " 판 코드를 넣으면 판 대장의 그 판에 앉아요 (판 칸은 쓰지 않음)."
+            if category in rules.SPEC_CATEGORIES
+            else ""
+        ),
         import_options={
             "allow_duplicate": "비슷한 품목(같은 고객·품목명·박스 규격·태그)이 있어도 등록"
         },
@@ -1555,6 +1665,7 @@ SPECS: dict[str, MasterSpec] = {
         LOCATIONS,
         PALLETS,
         CODES,
+        LAYOUTS,
         *(_item_spec(c) for c in rules.CATEGORIES),
         COMPONENTS,
         ROUTING,

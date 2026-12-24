@@ -2198,6 +2198,108 @@ def copy_plate_to_quote(db: Session, src: Layout, quote: tuple[int, str]) -> Lay
     return lay
 
 
+def _layout_picks(lay: Layout) -> dict[str, Any]:
+    """판의 원지·원단을 품목 양식의 고르기 칸으로 (원지 / 원단, 규격)."""
+    sheet = lay.sheet_item_id
+    is_board = lay.liner_item_id is None and lay.production_type == "board"
+    paper_id = None if is_board else sheet
+    board_id = sheet if is_board else lay.liner_item_id
+    out: dict[str, Any] = {"paper_item_id": paper_id, "board_item_id": board_id}
+    if paper_id:
+        out |= {"paper_length": lay.sheet_length, "paper_width": lay.sheet_width}
+        out |= {"board_length": lay.liner_length, "board_width": lay.liner_width}
+    else:
+        out |= {"board_length": lay.sheet_length, "board_width": lay.sheet_width}
+    return out
+
+
+def _adopt_layout_code(db: Session, code: str, customer: Customer) -> tuple[int, int]:
+    """미리 매긴 판 코드를 받아들인다 (이관 데이터): 형식·고객 자리 확인, 일련 올려 두기."""
+    fmt = numbering.get_format(db, "layout")
+    try:
+        parts = numbering.parse(fmt, code)
+    except numbering.NumberingError as e:
+        raise BusinessError(str(e)) from e
+    if parts.get("customer") != customer.code:
+        raise BusinessError(f"판 코드의 고객 자리({parts.get('customer')})가 고객과 달라요: {code}")
+    if db.scalar(select(Layout.id).where(Layout.code == code)):
+        raise BusinessError(f"이미 있는 판 코드예요: {code}")
+    serial = int(parts["seq"])
+    numbering.ensure_at_least(db, "layout", serial, customer=customer.code)
+    return serial, int(parts.get("ver") or 1)
+
+
+def save_plate(
+    db: Session, values: dict[str, Any], *, lay: Layout | None = None, code: str | None = None
+) -> Layout:
+    """판 대장 엑셀 (12/25 판 대장 4단계): 판을 만들거나(lay 없음) 고친다. 값은 품목 양식의 판 칸
+    이름(원지·원단 고르기와 규격 포함) + 고객·판 이름·비고. 고칠 때 빈 칸은 그대로.
+    code를 주면 그 코드로 만든다 (미리 매긴 이관 코드). 제품은 제품 시트의 판 코드로 앉힌다."""
+    values = dict(values)
+    customer_id = values.pop("customer_id", None)
+    name = values.pop("name", None)
+    note = values.pop("note", None)
+    picks = {
+        k: values.pop(k) for k in ("paper_item_id", "board_item_id", *SIZE_PICKS) if k in values
+    }
+    if lay is not None:
+        _editable(lay)
+        if customer_id and customer_id != lay.customer_id:
+            raise BusinessError(f"{lay.code}의 고객은 바꿀 수 없어요.")
+        if picks:
+            picks = _layout_picks(lay) | {k: v for k, v in picks.items() if v is not None}
+    elif not (picks.get("paper_item_id") or picks.get("board_item_id")):
+        raise BusinessError("원지나 원단을 넣어 주세요.")
+    if picks:
+        _apply_materials(db, "F", picks)
+    spec = {k: v for k, v in (values | picks).items() if k in PLATE_FIELDS}
+    check_size_pair(spec.get("sheet_length"), spec.get("sheet_width"), "원지·원단")
+    if lay is None:
+        if not spec.get("sheet_length"):
+            raise BusinessError("원지·원단 규격(장·폭)을 넣어 주세요.")
+        cust = _customer(db, customer_id)
+        ver = 1
+        if code:
+            serial, ver = _adopt_layout_code(db, code, cust)
+        else:
+            code, serial = numbering.allocate(db, "layout", customer=cust.code, ver=1)
+        lay = Layout(
+            code=code,
+            name=(name or "").strip() or code,
+            customer_id=cust.id,
+            serial=serial,
+            layout_version=ver,
+            status="draft",
+            note=note,
+        )
+        db.add(lay)
+        db.flush()
+        before = None
+    else:
+        keep_layout_origin(lay)
+        before = snapshot(lay)
+        if name:
+            lay.name = name
+        if note is not None:
+            lay.note = note
+    for k, v in spec.items():
+        setattr(lay, plate_attr(k), v)
+    for ll in lay.lines:  # 원지·원단을 바꾸면 앉은 제품과 맞아야 한다
+        _check_line_material(lay, ll.item)
+    db.flush()
+    recalc_layout(db, lay)
+    audit.record(
+        db,
+        "create" if before is None else "update",
+        "layout",
+        lay.id,
+        before=before,
+        after=snapshot(lay),
+        summary=f"{lay.code} (엑셀)",
+    )
+    return lay
+
+
 def attach_plate(
     db: Session,
     item: Item,

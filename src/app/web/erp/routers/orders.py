@@ -125,6 +125,21 @@ TAG_LABELS = {
 }
 
 
+def _plate_groups(roots: list[SalesOrderLine]) -> list[tuple[Layout | None, list[SalesOrderLine]]]:
+    """수주 라인을 판마다 묶는다 (처음 나온 순서). 판이 없는 라인(구매품)은 라인마다."""
+    out: list[tuple[Layout | None, list[SalesOrderLine]]] = []
+    at: dict[int, int] = {}
+    for ln in roots:
+        if ln.layout is None:
+            out.append((None, [ln]))
+        elif ln.layout.id in at:
+            out[at[ln.layout.id]][1].append(ln)
+        else:
+            at[ln.layout.id] = len(out)
+            out.append((ln.layout, [ln]))
+    return out
+
+
 def _review_tag(db: Session, ln: SalesOrderLine) -> list[str]:
     """디자인 검토 표시 (막지 않음, 변경 검토 3.5). 생산 확정한 라인에는 붙이지 않는다."""
     if ln.released_at is not None or ln.status == "cancelled":
@@ -381,6 +396,10 @@ def _detail(
         lines = o.lines
         ctx["roots"] = [ln for ln in lines if ln.parent_line_id is None]
         ctx["children"] = {ln.id: [c for c in lines if c.parent_line_id == ln.id] for ln in lines}
+        # 판마다 묶어 보기 (12/25 판 대장 4단계): 견적 ②와 같은 모양, 판 사양 요약은 머리 줄에
+        ctx["plate_groups"] = _plate_groups(ctx["roots"])
+        ctx["plate_summary"] = lambda lay: svc.plate_summary(db, lay)
+        ctx["rules_md"] = md_rules
         ctx["fields"] = EDIT_FIELDS
         ctx["values"] = {f.name: display_value(db, f, getattr(o, f.name)) for f in EDIT_FIELDS}
         ctx["add_fields"] = ADD_LINE_FIELDS

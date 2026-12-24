@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import false, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.calc import job as job_calc
 from app.calc import layout as layout_calc
@@ -36,6 +36,7 @@ from app.domain.masterdata.models import (
     Item,
     Layout,
     LayoutLine,
+    LayoutTool,
     MaterialPrice,
     ProcessDetail,
     ProcessRate,
@@ -382,6 +383,8 @@ def _quote_editable(q: Quote) -> None:
         raise BusinessError(
             "작성 상태 견적만 고칠 수 있어요.", "'다시 작성'으로 되돌린 뒤 고쳐 주세요."
         )
+    if (db := object_session(q)) is not None:
+        revive_quote_plates(db, q)  # 기한이 지나 멈춘 판이 있으면 다시 쓴다 (12/25)
 
 
 def update_quote(db: Session, q: Quote, values: dict[str, Any]) -> Quote:
@@ -728,6 +731,82 @@ def _stop_unused_quote_plates(db: Session, q: Quote) -> None:
         if lay.id not in used and not keep and not md.plate_users(db, lay.id):
             lay.status = "stopped"
     db.flush()
+
+
+def _plate_kept(db: Session, q: Quote, lay: Layout) -> bool:
+    """실주·만료 견적의 판이라도 두는 판: 목형 발주로 잠김, 목형·판 연결, 다른 견적·수주·Job이
+    씀, 진행 중인 목형 의뢰, 이 견적의 견적품이 아닌 제품의 기준 판."""
+    if lay.locked_at is not None:
+        return True
+    if db.scalar(select(LayoutTool.id).where(LayoutTool.layout_id == lay.id).limit(1)):
+        return True
+    if md.plate_used(db, lay, q.id):
+        return True
+    die_req = db.scalar(
+        select(DesignRequestItem.id)
+        .join(DesignRequest, DesignRequest.id == DesignRequestItem.request_id)
+        .where(
+            DesignRequestItem.layout_id == lay.id,
+            DesignRequest.kind == "die",
+            DesignRequest.status.in_(rules.REQUEST_ACTIVE),
+        )
+        .limit(1)
+    )
+    if die_req:
+        return True
+    mine = {ln.item_id for ln in q.lines if ln.item.status == "quote"}
+    return any(u.id not in mine for u in md.plate_users(db, lay.id))
+
+
+def release_quote_plates(db: Session, q: Quote, why: str) -> list[Layout]:
+    """실주·만료 견적의 견적 판을 중지한다 (12/24 판 대장 확인 5, 12/25 개발). 목형·판을 발주했거나
+    다른 곳에서 쓰는 판은 둔다. 견적을 다시 작성하거나 수주로 바꾸면 되살린다."""
+    stopped = []
+    for lay in quote_layouts(db, q):
+        if _plate_kept(db, q, lay):
+            continue
+        lay.status = "stopped"
+        stopped.append(lay)
+        audit.record(db, "stop", "layout", lay.id, summary=f"{lay.code} (견적 {q.code} {why})")
+    db.flush()
+    return stopped
+
+
+def revive_quote_plates(db: Session, q: Quote) -> list[Layout]:
+    """실주·만료로 멈춘 이 견적의 견적 판 중 견적 줄이 쓰는 판을 되살린다 (확정한 판은 확정으로)."""
+    used = {ln.layout_id for ln in q.lines}
+    revived = []
+    for lay in db.scalars(
+        select(Layout).where(Layout.quote_id == q.id, Layout.status == "stopped")
+    ):
+        if lay.id not in used:
+            continue
+        lay.status = "confirmed" if lay.confirmed_at else "draft"
+        revived.append(lay)
+        audit.record(db, "revive", "layout", lay.id, summary=f"{lay.code} (견적 {q.code} 다시 씀)")
+    if revived:
+        db.flush()
+    return revived
+
+
+def stop_expired_quote_plates(db: Session, today: date | None = None) -> int:
+    """매일: 유효 기한이 지나고 설정한 날수(sales.quote_plate_stop_days)가 지난 작성·제출 견적의
+    견적 판을 중지한다. 중지한 판 수를 돌려준다."""
+    today = today or clock.today()
+    limit = today - timedelta(days=setting.get(db, setting.QUOTE_PLATE_STOP_DAYS))
+    quotes = db.scalars(
+        select(Quote).where(
+            Quote.status.in_(("draft", "sent")),
+            Quote.valid_until.is_not(None),
+            Quote.valid_until < limit,
+            Quote.id.in_(
+                select(Layout.quote_id).where(
+                    Layout.quote_id.is_not(None), Layout.status != "stopped"
+                )
+            ),
+        )
+    )
+    return sum(len(release_quote_plates(db, q, "유효 기한 지남")) for q in quotes)
 
 
 def _after_plates(db: Session, q: Quote, *lays: Layout | None, action: str, summary: str) -> None:
@@ -1172,6 +1251,7 @@ def transition_quote(
             q.status, q.lost_kind, q.lost_reason = "lost", lost_kind, reason
             reason = rules.lost_text(lost_kind, reason)
             _set_quote_items_active(db, q, False)  # 견적품은 사용 안 함 (3.9 R6, 지우지 않음)
+            release_quote_plates(db, q, "실주")  # 견적 판 정리 (12/25 판 대장 4단계)
             _tell_lost_designs(db, q, reason)
         case "reopen":
             if q.status not in ("sent", "lost"):
@@ -1179,6 +1259,7 @@ def transition_quote(
             if q.status == "lost":
                 _set_quote_items_active(db, q, True)
             q.status = "draft"
+            revive_quote_plates(db, q)
         case _:
             raise NotFoundError("없는 동작이에요.")
     audit.record(db, action, "quote", q.id, summary=f"{q.code} {reason or ''}".strip())
@@ -1399,6 +1480,7 @@ def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOr
     사양·판 구성·디자인·단가를 승계하고 구성품 속지를 붙인다."""
     if q.status not in ("draft", "sent"):
         raise BusinessError("작성·제출 상태 견적만 수주로 바꿀 수 있어요.")
+    revive_quote_plates(db, q)  # 기한이 지나 멈춘 견적 판은 다시 쓴다
     if not selections:
         raise BusinessError("수주할 품목의 수량 구간을 골라 주세요.")
     order = create_order(db, {"customer_id": q.customer_id, "quote_id": q.id})

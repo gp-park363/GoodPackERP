@@ -149,7 +149,19 @@
   <table class="table table-cards">
     <thead><tr><th>품목</th><th>구분</th><th class="num">수량</th>{% if can_price %}<th class="num">단가</th><th class="num">금액</th>{% endif %}<th>납기</th><th>판 구성</th><th>디자인</th><th>상태</th><th>확정</th>{% if can_edit or can_confirm %}<th></th>{% endif %}</tr></thead>
     <tbody>
-    {% for root in roots %}{% for ln in [root] + children[root.id] %}
+    {% from "masters/_macros.html" import name_code %}
+    {% set ncol = 8 + (2 if can_price else 0) + (1 if (can_edit or can_confirm) else 0) %}
+    {% for plate, plines in plate_groups %}
+    {# 판마다 묶어 보기 (판 대장 4단계): 판 이름 (코드)·독판/합판·상태·사양 요약 #}
+    <tr class="row-group"><td colspan="{{ ncol }}">
+      {% if plate %}<strong>판 {{ name_code(plate.name, plate.code, "/masterdata/layouts/" ~ plate.id, br=false) }}</strong>
+        <span class="chip chip-grey">{{ rules_md.LAYOUT_TYPE.get(plate.layout_type, plate.layout_type) }}</span>
+        {% with lay=plate, rules=rules_md %}{% include "layouts/_status.html" %}{% endwith %}
+        {% if plate.locked_at %}<span class="chip chip-orange">잠금</span>{% endif %}
+        <span class="text-sub">{{ plate_summary(plate) | join(" · ") }}</span>
+      {% else %}<span class="text-sub">판 없음 (구매품)</span>{% endif %}
+    </td></tr>
+    {% for root in plines %}{% for ln in [root] + children[root.id] %}
       <tr{% if ln.status == "cancelled" %} class="is-off"{% endif %}>
         <td class="card-head {{ 'indent-1' if ln.parent_line_id else '' }}"><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}
           {% if ln.on_hold %}<span class="chip chip-orange" title="{{ ln.hold_reason }}">보류</span>{% endif %}
@@ -159,7 +171,7 @@
           {% for c in pending_lines.get(ln.id, []) %}<br><span class="chip chip-orange" title="{{ c.summary }}">{{ change_kind[c.kind] }} 승인 대기</span>{% endfor %}</td>
         {% if can_price %}<td class="num">{{ ln.unit_price | round(0) | int | num if ln.demand_kind == "order" else "" }}</td><td class="num">{{ ln.amount | num if ln.demand_kind == "order" else "" }}</td>{% endif %}
         <td class="nowrap">{{ ln.due_date or "" }}{% if ln.first_due_date and ln.first_due_date != (ln.due_date or o.due_date) %}<br><span class="text-sub">처음 확정 {{ ln.first_due_date }}</span>{% endif %}</td>
-        <td>{% if ln.layout %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
+        <td>{% if ln.layout %}{% if ln.layout != plate %}<a href="/masterdata/layouts/{{ ln.layout.id }}">{{ ln.layout.code }}</a>{% else %}<span class="text-sub">위 판</span>{% endif %}{% if ln.item.print_method == "offset" %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
         <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}">{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") or ln.item.finishes %}{{ no_design(ln) }}{% endif %}</td>
         <td>{{ line_status(ln.status, rules) }}{% if ln.short_closed_at %}<br><span class="chip chip-orange" title="{{ ln.short_close_reason or '' }}">부족 마감 {{ shipped_all.get(ln.id, 0) | int | num }}/{{ ln.qty | int | num }}</span>{% endif %}</td>
         <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>
@@ -222,6 +234,7 @@
         </td>{% endif %}
       </tr>
     {% endfor %}{% endfor %}
+    {% endfor %}
     </tbody>
   </table>
   {% else %}
