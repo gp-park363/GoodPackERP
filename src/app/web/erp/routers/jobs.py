@@ -319,12 +319,12 @@ def request_os_change(
         raise NotFoundError("작업지시를 찾을 수 없어요.")
     target = str(data.get("target") or "")
     if target == "inhouse":
-        changes.request_wo_outsource(
+        cr = changes.request_wo_outsource(
             db, wo, is_outsourced=False, partner_id=None, reason=data.get("reason")
         )
     else:
         partner = db.scalar(select(Partner).where(Partner.code == target)) if target else None
-        changes.request_wo_outsource(
+        cr = changes.request_wo_outsource(
             db,
             wo,
             is_outsourced=True,
@@ -333,7 +333,7 @@ def request_os_change(
         )
     back = str(data.get("back") or "")
     to = back if back.startswith("/outsource/orders/") else f"/production/jobs/{job_id}"
-    return flash_redirect(to, "os_change_requested")
+    return flash_redirect(to, "os_change_requested" if cr.status == "pending" else "os_changed")
 
 
 def _task(db: DB, job_id: int, task_id: int) -> PrepTask:

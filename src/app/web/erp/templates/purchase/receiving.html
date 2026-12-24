@@ -70,14 +70,14 @@
 {{ diff_card(diffs, can_diff, diff_text, po_base=po_base, today=today) }}
 {% if unscheduled %}
 <section class="card">
-  <h2 class="card-title">일정 없이 입고 <span class="chip chip-grey">부자재·부속품 {{ unscheduled | length }}줄</span></h2>
+  <h2 class="card-title">일정 없이 입고 <span class="chip chip-grey">{{ unscheduled | length }}줄</span></h2>
   <p class="text-sub">발주한 부자재·부속품은 공급사 회신·납품 일정이 없어도 들어온 만큼 바로 입고해요. 다 들어오면 남은 납품 일정은 취소돼요.</p>
   <table class="table mt-16">
     <thead><tr><th>발주 · 공급사</th><th>품목</th><th class="num">남은 / 발주</th><th>입고</th></tr></thead>
     <tbody>
     {% for po, ln, left in unscheduled %}
       <tr>
-        <td class="nowrap"><a class="text-code" href="/purchase/subs/{{ po.id }}">{{ po.code }}</a><br><span class="text-sub">{{ po.partner.name }} · {{ rules.LINE_STATUS[ln.status] }}</span></td>
+        <td class="nowrap"><a class="text-code" href="{{ po_base }}/{{ po.id }}">{{ po.code }}</a><br><span class="text-sub">{{ po.partner.name }} · {{ rules.LINE_STATUS[ln.status] }}</span></td>
         <td>{{ ln.item.name }}<br><span class="text-code text-sub">({{ ln.item.code }})</span></td>
         <td class="num nowrap"><strong>{{ left | int | num }}</strong> / {{ ln.qty | int | num }}{{ ln.unit_code }}</td>
         <td>

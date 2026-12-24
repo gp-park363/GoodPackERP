@@ -567,3 +567,44 @@ def print_job(
             "qr_base": str(request.base_url).rstrip("/"),  # 지금 접속한 주소 (테스트 서버면 그쪽)
         },
     )
+
+
+# ================================================================ 목형 입고 (12/24, 생산관리)
+
+
+@router.get("/dies")
+def die_receiving(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """목형 입고: 목형실이 발주한 목형이 들어오면 생산관리가 입고한다 (목형 대장 등록)."""
+    from app.domain.masterdata.models import Layout, Partner
+    from app.domain.production import die
+
+    require_perm(auth, perm.DIE_RECEIVE)
+    tasks = die.receiving(db)
+    return render(
+        templates,
+        request,
+        "production/dies.html",
+        {
+            "page_title": "목형 입고",
+            "tasks": tasks,
+            "layouts": {t.id: db.get(Layout, t.layout_id) if t.layout_id else None for t in tasks},
+            "partners": {
+                t.id: db.get(Partner, t.partner_id) if t.partner_id else None for t in tasks
+            },
+            "jobs": {t.id: db.get(Job, t.job_id) if t.job_id else None for t in tasks},
+            "today": clock.today(),
+        },
+    )
+
+
+@router.post("/dies/{task_id}/receive")
+def die_receive(task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    from app.domain.production import die
+    from app.domain.production.models import PrepTask
+
+    require_perm(auth, perm.DIE_RECEIVE)
+    task = db.get(PrepTask, task_id)
+    if task is None or task.task_code != die.DIE:
+        raise NotFoundError("목형 작업을 찾을 수 없어요.")
+    die.receive_die(db, task)
+    return flash_redirect("/production/dies", "die_done")

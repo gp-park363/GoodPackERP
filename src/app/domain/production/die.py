@@ -150,6 +150,33 @@ def complete_die(
     return asset
 
 
+def receiving(db: Session) -> list[PrepTask]:
+    """입고 기다리는 목형 (생산관리, 12/24): 발주했고 아직 입고·생략 전."""
+    return [
+        t for t in die_tasks(db) if t.ordered_at is not None and t.status not in ("done", "skipped")
+    ]
+
+
+def receive_die(db: Session, task: PrepTask) -> Asset:
+    """목형 입고 (생산관리, 12/24): 목형 대장에 등록하고 목형실에 관리번호·보관 위치를 알린다."""
+    if task.ordered_at is None:
+        raise BusinessError("발주하지 않은 목형이에요.", "목형실이 먼저 발주해요.")
+    asset = complete_die(db, task)
+    ids = users_with_permission(db, perm.DIE_ORDER, explicit=True)
+    if ids:
+        notify.notify(
+            db,
+            "die.received",
+            f"목형 입고 {task.code} → {asset.code}",
+            body="생산관리가 입고했어요. 목형 대장에서 관리번호·보관 위치를 넣어 주세요.",
+            link=f"/masterdata/assets/{asset.id}",
+            entity="asset",
+            entity_id=asset.id,
+            user_ids=ids,
+        )
+    return asset
+
+
 def link_to_job(db: Session, job: Job, why: str) -> PrepTask | None:
     """수주 확정: 같은 판 구성의 목형 작업이 아직 Job에 없으면 이 Job에 연결한다."""
     task = active_die(db, job.layout_id)

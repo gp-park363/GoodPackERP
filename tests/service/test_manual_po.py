@@ -149,14 +149,14 @@ def test_purchase_split_screens(client: TestClient, db: Session) -> None:  # noq
     assert seed_sales_demo(db) and seed_production_demo(db)
     sheet_po = db.scalar(select(PurchaseOrder))
     assert sheet_po is not None
-    sticker, sup = _item(db, "AST0001"), _supplier(db)
-    sub_po = manual.create(db, sup.id, [manual.LineInput(sticker.id, D(300), D(10))])
+    glue, sup = _item(db, "RGL0001"), _supplier(db)
+    sub_po = manual.create(db, sup.id, [manual.LineInput(glue.id, D(300), D(10))])
     sheets, subs = ok(client, "/purchase/sheets"), ok(client, "/purchase/subs")
     assert sheet_po.code in ok(client, "/purchase/sheets?view=all")
     assert sub_po.code not in ok(client, "/purchase/sheets?view=all")
     assert sub_po.code in ok(client, "/purchase/subs?view=all")
     assert sheet_po.code not in ok(client, "/purchase/subs?view=all")
-    assert "원지·원단 발주" in sheets and "부자재·부속품 발주" in subs
+    assert "원지·원단 발주" in sheets and "부자재 발주" in subs
     # 3단 메뉴: 자재구매 › 원지·원단·부자재·부속품·전체 › 발주·입고(·재고·소요)
     assert 'href="/purchase/subs/receiving"' in subs and 'href="/purchase/subs/stock"' in subs
     detail = ok(client, f"/purchase/subs/{sub_po.id}")
@@ -180,9 +180,9 @@ def test_purchase_split_screens(client: TestClient, db: Session) -> None:  # noq
     assert r.status_code == 303 and r.headers["location"].startswith("/purchase/subs/receiving")
     # 재고·소요: 판재는 Job 소요가 있고 재고·발주가 없어 부족
     stock = ok(client, "/purchase/subs/stock")
-    assert "봉인 스티커" in stock and "CTP 판재" in stock
+    assert "접착제" in stock and "CTP 판재" in stock
     rows = {r.item.code: r for r in manual.stock_rows(db)}
-    assert rows["AST0001"].on_hand >= 300
+    assert rows["RGL0001"].on_hand >= 300
     plate = rows["RPL0001"]
     assert plate.unordered > 0 and plate.short == plate.unordered - max(plate.available, D(0))
     short = ok(client, "/purchase/subs/stock?short=true")
@@ -195,7 +195,7 @@ def _sent_sub_po(db: Session, qty: int = 100) -> PurchaseOrder:
     from app.domain.material import service as mat
 
     po = manual.create(
-        db, _supplier(db).id, [manual.LineInput(_item(db, "AST0001").id, D(qty), D(10))]
+        db, _supplier(db).id, [manual.LineInput(_item(db, "RGL0001").id, D(qty), D(10))]
     )
     mat.send_po(db, po)
     return po
@@ -249,7 +249,7 @@ def test_sheet_needs_schedule(client: TestClient, db: Session) -> None:  # noqa:
 
 
 def test_group_roles(client: TestClient, db: Session, make_user: Callable[..., AppUser]) -> None:  # noqa: F811
-    """원지·원단 = 영업 / 부자재·부속품 = 관리, 자기 구분만 (12/16, 12/18 역할 체계)."""
+    """원지·원단 = 영업 / 부자재 = 관리, 자기 구분만 (12/16, 12/18 역할 체계, 12/24 부속품 분리)."""
     from app.domain.production.demo import seed_production_demo
     from app.domain.sales.demo import seed_sales_demo
 
@@ -297,7 +297,7 @@ def test_department_roles(
     db: Session,
     make_user: Callable[..., AppUser],
 ) -> None:
-    """부자재·부속품 = 관리, 원지·원단 입고 = 생산관리, 원지·원단 발주 = 영업 (12/16, 12/18)."""
+    """부자재 = 관리, 원지·원단 입고 = 생산관리, 원지·원단 발주 = 영업 (12/16, 12/18, 12/24)."""
     from app.domain.material import service as mat
     from app.domain.production.demo import seed_production_demo
     from app.domain.sales.demo import seed_sales_demo

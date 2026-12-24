@@ -1060,7 +1060,7 @@ def create_outsource_orders(db: Session, job: Job) -> list[OutsourceOrder]:
     if held:
         # 외주 발주 담당은 임시 저장 목록으로, 외주 단가 담당(영업)은 외주 발주를 못 여니
         # 공정 대장으로 (12/23)
-        senders = set(users_with_permission(db, "outsource.edit"))
+        senders = set(users_with_permission(db, "outsource.order"))  # 외주 발주 = 영업 (12/24)
         rate_perm = "masterdata.rate.outsource"
         raters = set(users_with_permission(db, rate_perm, explicit=True)) - senders
         body = "자동으로 보내지 못했어요. 단가 확인 후 보내 주세요.\n" + "\n".join(held)
@@ -1171,7 +1171,7 @@ def _scope(os: OutsourceOrder, actor: Actor) -> None:
 
 
 def _notify_buyer(db: Session, os: OutsourceOrder, title: str, body: str) -> None:
-    ids = [os.created_by] if os.created_by else users_with_permission(db, "outsource.edit")
+    ids = [os.created_by] if os.created_by else users_with_permission(db, "outsource.order")
     if ids:
         notify.notify(
             db,

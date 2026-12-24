@@ -123,7 +123,8 @@ def _tell_die_team(db: Session, job: Job) -> None:
             db,
             "die.todo",
             f"목형 할 일: {job.code} 판 구성 {job.layout.code} 목형 없음",
-            body="생산 확정된 Job이에요. 목형 발주 화면에서 발주·입고해 주세요 (톰슨 착수 조건).",
+            body="생산 확정된 Job이에요. 목형 발주 화면에서 발주해 주세요 "
+            "(톰슨 착수 조건, 입고는 생산관리).",
             link="/design/dies",
             entity="job",
             entity_id=job.id,

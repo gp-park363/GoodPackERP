@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">발주할 것 {{ board.to_order | length }}건 · 진행 {{ board.tasks | selectattr("status", "ne", "done") | list | length }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">디자인 의뢰에서 확정한 판 구성마다 목형을 발주해요. 발주하면 판 구성이 잠기고, 입고하면 목형 대장에 등록돼요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">디자인 의뢰에서 확정한 판 구성마다 목형을 발주해요. 발주하면 판 구성이 잠겨요. 입고는 생산관리가 생산관리 › 목형 입고에서 하고, 그러면 목형 대장에 등록되고 여기로 관리번호·보관 위치를 넣으라는 알림이 와요.</p>{% endblock %}
 {% block content %}
 {# 목형비 처리 결정 (12/23): 의뢰 중지·수주 취소로 쓸 데가 없어진 목형. 의뢰 없는 목형도 여기서 #}
 {% if cost_tasks %}

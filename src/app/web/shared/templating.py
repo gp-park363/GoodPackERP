@@ -99,6 +99,7 @@ FLASH_MESSAGES = {
     "split_closed": "모 Job을 종료했어요",
     "supplement_requested": "부족분 추가 생산을 생산리더에게 요청했어요",
     "os_change_requested": "외주 변경을 영업에 승인 요청했어요. 승인되면 반영돼요",
+    "os_changed": "외주 변경을 바로 반영하고 영업에 알렸어요",
     "unconfirmed": "확정을 풀었어요",
     "change_approved": "승인했어요. 변경을 반영했어요",
     "change_rejected": "반려했어요. 영업에 알렸어요",

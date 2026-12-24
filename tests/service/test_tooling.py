@@ -71,10 +71,11 @@ def test_default_price_from_tooling_rates(job: Job, db: Session) -> None:
 def test_design_plate_role_orders_and_receives(
     job: Job, db: Session, make_user: Callable[..., AppUser]
 ) -> None:
-    """12/18 박·수지판 발주는 영업·디자인 업무 (추가 역할 없앰)."""
+    """박·수지판 발주·입고는 영업 (12/24, 디자인은 사양·조회)."""
     foil = _task(db, job, "PP04")
     v1 = _partner(db)
-    plate = login_as(("design",), make_user)
+    assert login_as(("design",), make_user).get("/sales/tooling").status_code == 403
+    plate = login_as(("sales",), make_user)
     page = ok(plate, "/sales/tooling")
     assert foil.code in page and "박·수지판 발주" in page
     r = plate.post(
@@ -90,8 +91,7 @@ def test_design_plate_role_orders_and_receives(
     )
     db.refresh(foil)
     assert foil.status == "done"
-    # 영업도 발주한다, 목형은 못 연다
-    assert "박·수지판 발주" in ok(login_as(("sales",), make_user), "/sales/tooling")
+    # 목형실은 못 연다
     assert login_as(("design_die",), make_user).get("/sales/tooling").status_code == 403
 
 
@@ -113,7 +113,7 @@ def test_order_rules(job: Job, db: Session) -> None:
 
 
 def test_die_room_orders_job_die(job: Job, db: Session, make_user: Callable[..., AppUser]) -> None:
-    """의뢰 없이 생산 확정된 Job의 목형: 목형실이 발주 → 입고 = 목형 대장 등록."""
+    """의뢰 없이 생산 확정된 Job의 목형: 목형실이 발주 → 생산관리가 입고 = 목형 대장 등록."""
     for a in db.scalars(select(Asset).where(Asset.layout_id == job.layout_id)):
         a.status = "disposed"
     t = _task(db, job, "PP03")
@@ -131,7 +131,10 @@ def test_die_room_orders_job_die(job: Job, db: Session, make_user: Callable[...,
     db.refresh(t)
     assert t.status == "working" and t.layout_id == job.layout_id and t.cost == 220000
     assert job.layout.locked_at is not None  # 목형 발주 → 판 구성 잠금
-    assert room.post(f"/design/dies/{t.id}/done", follow_redirects=False).status_code == 303
+    assert room.post(f"/design/dies/{t.id}/done").status_code == 403  # 입고는 생산관리 (12/24)
+    planner = login_as(("planning",), make_user)
+    r = planner.post(f"/production/dies/{t.id}/receive", follow_redirects=False)
+    assert r.status_code == 303
     db.refresh(t)
     assert t.status == "done" and t.asset_id is not None
     # 생산 Job 화면은 처리 버튼 없이 목형 상태와 목형 발주 화면 링크만 (12/18)

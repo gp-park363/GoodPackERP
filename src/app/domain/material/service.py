@@ -460,8 +460,10 @@ def draft_purchase_orders(
 
     외주 인쇄처럼 자재를 쓰는 공정이 외주면 입고지 = 그 외주처 (직납, 14.3).
     chosen = {소요량 id: (공급사, 단가)}: 영업이 확정한 공급사·단가 (선발주, 12/16)."""
-    # 원지·원단 / 부자재·부속품은 발주서를 나눈다 (12/16): 원지·원단은 영업, 그 밖은 구매가 발주
-    by_partner: dict[tuple[int, int | None, bool], list[tuple[Requirement, Decimal]]] = {}
+    # 구분마다 발주서를 나눈다: 원지·원단·구매 부속품은 영업, 부자재는 관리가 발주 (12/16, 12/24)
+    from app.domain.material import manual
+
+    by_partner: dict[tuple[int, int | None, str | None], list[tuple[Requirement, Decimal]]] = {}
     for r in reqs:
         if r.action != "purchase" or r.net_qty <= 0:
             continue
@@ -472,10 +474,10 @@ def draft_purchase_orders(
         )
         if sp is None:
             continue
-        sheet = r.item.category in ("P", "S")
-        by_partner.setdefault((sp[0], direct_partner(db, r), sheet), []).append((r, sp[1]))
+        group = manual.group_of(r.item)
+        by_partner.setdefault((sp[0], direct_partner(db, r), group), []).append((r, sp[1]))
     pos: list[PurchaseOrder] = []
-    for (partner_id, to_partner, _sheet), rows in by_partner.items():
+    for (partner_id, to_partner, _group), rows in by_partner.items():
         po = PurchaseOrder(
             code=numbering.next_number(db, "purchase_order"),
             partner_id=partner_id,
@@ -1095,8 +1097,10 @@ def _notify_receivers(db: Session, po: PurchaseOrder, kind: str, title: str, bod
     cats = {ln.item.category for ln in po.lines}
     if cats & {"P", "S"}:
         ids |= set(users_with_permission(db, "purchase.sheet.receive", explicit=True))
-    if cats & {"R", "A"}:
+    if "R" in cats:
         ids |= set(users_with_permission(db, "purchase.sub.receive", explicit=True))
+    if "A" in cats:  # 구매 부속품 입고 = 생산관리 (12/24)
+        ids |= set(users_with_permission(db, "purchase.acc.receive", explicit=True))
     if po.created_by:
         ids.add(po.created_by)
     if ids:

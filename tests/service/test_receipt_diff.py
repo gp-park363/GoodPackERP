@@ -149,7 +149,7 @@ def test_portal_confirms_requested_delivery(
     assert sup is not None
     sup.kind = "both"  # 테스트 협력사를 공급사로도
     po = manual.create(
-        db, user.partner_id, [manual.LineInput(_item(db, "AST0001").id, D(100), D(10))]
+        db, user.partner_id, [manual.LineInput(_item(db, "RGL0001").id, D(100), D(10))]
     )
     mat.send_po(db, po)
     ln, d = _confirmed(db, po)

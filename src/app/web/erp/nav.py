@@ -41,6 +41,7 @@ class NavSection:
 MASTER = "masterdata.view"
 FLOOR = "production.floor.view"
 SHEET, SUB = "purchase.sheet.view", "purchase.sub.view"  # 자재구매 구분 조회 (12/16)
+ACC = "purchase.acc.view"  # 구매 부속품 (12/24): 발주 영업, 입고 생산관리
 
 NAV: tuple[NavSection, ...] = (
     NavSection(
@@ -151,6 +152,19 @@ NAV: tuple[NavSection, ...] = (
                         perm="production.plate.resin",
                         part="발주 관리",
                     ),
+                    # 12/24: 수주에 딸린 발주는 영업 (외주·구매 부속품). 목형은 목형실
+                    NavItem(
+                        "외주 발주",
+                        "/outsource/orders",
+                        perm="outsource.order",
+                        part="발주 관리",
+                    ),
+                    NavItem(
+                        "부속품 발주",
+                        "/purchase/accessories",
+                        perm="purchase.acc.order",
+                        part="발주 관리",
+                    ),
                     NavItem(
                         "박·수지판 대장",
                         "/masterdata/plate-assets",
@@ -187,13 +201,6 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("디자인 작업", "/sales/designs", part="디자인"),
                     NavItem("디자인 대장", "/design/register", part="디자인"),
                     NavItem("인쇄 사양 확정", "/design/print", part="디자인"),
-                    # 박·수지판 발주 (12/17): 영업 화면, 추가 역할 받은 디자인부 인원용
-                    NavItem(
-                        "박·수지판 발주",
-                        "/sales/tooling",
-                        perm="production.plate.resin",
-                        part="디자인",
-                    ),
                     NavItem(
                         "박·수지판 대장",
                         "/masterdata/plate-assets",
@@ -229,7 +236,15 @@ NAV: tuple[NavSection, ...] = (
                     NavItem(
                         "목록", "/production/plan/list", perm="production.job.view", part="현황"
                     ),
-                    NavItem("외주 발주", "/outsource/orders", perm="outsource.view"),
+                    # 외주 발주는 영업이 보내고 생산관리는 사급 출고·외주 변경 (12/24)
+                    NavItem("외주", "/outsource/orders", perm="outsource.edit"),
+                    # 목형·구매 부속품 입고 = 생산관리 (12/24)
+                    NavItem("목형 입고", "/production/dies", perm="production.die.receive"),
+                    NavItem(
+                        "부속품 입고",
+                        "/purchase/accessories/receiving",
+                        perm="purchase.acc.receive",
+                    ),
                     # 원지·원단은 생산관리가 발주·입고·재고 관리 (12/23, 자재구매에서 옮김)
                     NavItem(
                         "발주", "/purchase/sheets", perm=("purchase.view", SHEET), part="원지·원단"
@@ -285,25 +300,23 @@ NAV: tuple[NavSection, ...] = (
                 ),
             ),
             NavGroup(
-                "관리",  # 12/23 자재구매 → 관리 (부자재·부속품·설비, 관리부)
+                "관리",  # 12/23 자재구매 → 관리 (부자재·설비, 관리부). 구매 부속품은 12/24 영업
                 "cart",
                 perm=("purchase.view", SUB),
                 # 부자재·부속품 (12/16). 원지·원단은 12/23 생산관리로 옮김. 전체는 전체 조회 권한만
                 items=(
-                    NavItem(
-                        "발주", "/purchase/subs", perm=("purchase.view", SUB), part="부자재·부속품"
-                    ),
+                    NavItem("발주", "/purchase/subs", perm=("purchase.view", SUB), part="부자재"),
                     NavItem(
                         "입고",
                         "/purchase/subs/receiving",
                         perm=("purchase.view", SUB),
-                        part="부자재·부속품",
+                        part="부자재",
                     ),
                     NavItem(
                         "재고·소요",
                         "/purchase/subs/stock",
                         perm=("purchase.view", SUB),
-                        part="부자재·부속품",
+                        part="부자재",
                     ),
                     # 12/17 전체 메뉴 숨김: 탭에는 없고, 지표·알림·발주서 링크로 열면 관리
                     NavItem(

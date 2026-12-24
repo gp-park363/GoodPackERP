@@ -1,13 +1,13 @@
 {% extends "layout.html" %}
 {% block page_status %}{% if n_short %}<span class="chip chip-red">부족 {{ n_short }}품목</span>{% endif %}{% endblock %}
-{% block page_actions %}{% if can_create %}<a class="btn btn-primary" href="/purchase/subs/new">부자재·부속품 발주</a>{% endif %}{% endblock %}
+{% block page_actions %}{% if can_create %}<a class="btn btn-primary" href="{{ new_url }}">{{ new_label }}</a>{% endif %}{% endblock %}
 {% block page_desc %}<p class="page-desc">부자재·부속품의 재고와 발주 잔량, 진행 중 Job에서 아직 발주하지 않은 소요예요. 부족 = 미발주 소요 − 가용 재고 − 직접 발주 잔량. 부자재·부속품은 계획을 막지 않으니 실적 전까지 채우면 돼요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <div class="toolbar">
     <nav class="seg" aria-label="보기">
-      <a href="/purchase/subs/stock" class="{{ 'is-active' if not short }}">전체 <span class="chip chip-grey">{{ n_all }}</span></a>
-      <a href="/purchase/subs/stock?short=true" class="{{ 'is-active' if short }}">부족 <span class="chip chip-grey">{{ n_short }}</span></a>
+      <a href="{{ base }}/stock" class="{{ 'is-active' if not short }}">전체 <span class="chip chip-grey">{{ n_all }}</span></a>
+      <a href="{{ base }}/stock?short=true" class="{{ 'is-active' if short }}">부족 <span class="chip chip-grey">{{ n_short }}</span></a>
     </nav>
   </div>
   {% if rows %}
@@ -23,7 +23,7 @@
         <td class="num">{{ r.on_order | int | num }}</td>
         <td class="num">{{ r.unordered | int | num }}</td>
         <td class="num">{% if r.short > 0 %}<span class="chip chip-red">{{ r.short | int | num }}</span>{% else %}<span class="text-sub">-</span>{% endif %}</td>
-        {% if can_create %}<td><a class="btn btn-secondary btn-s" href="/purchase/subs/new?item={{ r.item.id }}{% if r.short > 0 %}&qty={{ r.short | int }}{% endif %}">발주</a></td>{% endif %}
+        {% if can_create %}<td><a class="btn btn-secondary btn-s" href="{{ new_url }}?item={{ r.item.id }}{% if r.short > 0 %}&qty={{ r.short | int }}{% endif %}">발주</a></td>{% endif %}
       </tr>
     {% endfor %}
     </tbody>

@@ -602,6 +602,7 @@ def build_settlements(
         .order_by(Delivery.received_on, Delivery.id)
     ).all():
         qty = d.received_qty or ZERO
+        # 발주한 쪽 정산: 부자재 = 관리, 원지·원단·구매품·구매 부속품 = 영업 (12/24)
         kind = "sub" if manual.group_of(ln.item) == "sub" else "sheet"
         rows[(po.partner_id, kind)].append(
             SettlementLine(

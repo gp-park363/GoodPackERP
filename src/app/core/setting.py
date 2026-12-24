@@ -256,6 +256,14 @@ REQUEST_REQUIRED_I = define(
 REQUEST_REQUIRE_DUE = define(
     "sales.request_require_due", bool, True, "디자인 의뢰 제출 시 희망 납기 필수", "v1.4 3.8 안"
 )
+ADJUST_SALES_APPROVAL = define(
+    "production.adjust_sales_approval",
+    bool,
+    True,
+    "생산 확정 뒤 외주 변경(외주↔자체·외주처 변경)을 영업이 승인. "
+    "끄면 생산관리가 바로 바꾸고 영업에 알림",
+    "12/24 결정 2",
+)
 DIRECT_TO_OUTSOURCER = define(
     "material.direct_to_outsourcer",
     bool,

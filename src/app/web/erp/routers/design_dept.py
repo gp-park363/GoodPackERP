@@ -300,7 +300,7 @@ def die_list(
             "jobs": jobs,
             "prices": prices,
             "can_order": auth.can(prod_perm.DIE_ORDER),
-            "can_done": auth.can(prod_perm.DIE_ORDER),
+            "can_done": auth.can(prod_perm.DIE_RECEIVE),
             "cost_tasks": cost_tasks,
             "cost_ctx": _cost_ctx(db, cost_tasks),
             "can_decide": auth.can(prod_perm.COST_DECIDE),
@@ -411,12 +411,12 @@ def job_die_order(
 
 @router.post("/dies/{task_id}/done")
 def die_done(task_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """목형 입고 → 목형 대장(MD) 등록. 관리번호·보관 위치는 목형 대장에서 넣는다. 목형실."""
-    require_perm(auth, prod_perm.DIE_ORDER)
+    """목형 입고 → 목형 대장(MD) 등록. 입고는 생산관리 (12/24), 관리번호·보관 위치는 목형실."""
+    require_perm(auth, prod_perm.DIE_RECEIVE)
     task = db.get(PrepTask, task_id)
     if task is None or task.task_code != die.DIE:
         raise NotFoundError("목형 작업을 찾을 수 없어요.")
-    asset = die.complete_die(db, task)
+    asset = die.receive_die(db, task)
     return flash_redirect(f"/masterdata/assets/{asset.id}", "die_done")
 
 

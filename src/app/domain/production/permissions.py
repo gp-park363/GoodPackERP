@@ -10,7 +10,9 @@ FLOOR_VIEW = define(
     "production.floor.view", "실적 입력·소부 작업·재공 현황·사내 반입 조회 (생산현장 메뉴)", G
 )
 PREP_EDIT = define("production.prep.edit", "준비 작업 처리 (목형·판 제작)", G)
-DIE_ORDER = define("production.die.order", "목형 발주·입고 (목형실: 의뢰 판 구성·생산 확정 Job)", G)
+DIE_ORDER = define("production.die.order", "목형 발주 (목형실: 의뢰 판 구성·생산 확정 Job)", G)
+# 목형 입고 (12/24): 생산관리. 입고하면 목형 대장에 등록되고 목형실에 관리번호·보관 위치를 알린다
+DIE_RECEIVE = define("production.die.receive", "목형 입고 (생산관리)", G)
 COST_DECIDE = define(
     "production.cost.decide", "선발주 남는 수량·무산 목형비 처리 결정 (영업 팀장급·경리)", G
 )
@@ -23,8 +25,8 @@ PLATE_EDIT = define("production.plate.edit", "소부 처리 (디자인부 출력
 # 소부 처리와 나눔 (12/16): 인쇄 중 판 불량을 찾은 현장이 재소부를 요청한다 (소부 처리 권한으로도)
 PLATE_REMAKE = define("production.plate.remake", "재소부 요청 (인쇄 중 판 불량, 현장)", G)
 # 박·형압판·수지판 발주 (12/17 영업, 12/18 역할 체계에서 디자인도)
-FOIL_ORDER = define("production.plate.foil", "박·형압판(PP04) 발주·입고 (영업·디자인)", G)
-RESIN_ORDER = define("production.plate.resin", "수지판(PP05) 발주·입고 (영업·디자인)", G)
+FOIL_ORDER = define("production.plate.foil", "박·형압판(PP04) 발주·입고 (영업)", G)
+RESIN_ORDER = define("production.plate.resin", "수지판(PP05) 발주·입고 (영업)", G)
 # 생산 확정 뒤 변경 승인 (12/18): 영업의 수량 변경·라인 취소·공정 변경 요청.
 # 생산리더 (12/18 역할 체계)
 CHANGE_APPROVE = define(

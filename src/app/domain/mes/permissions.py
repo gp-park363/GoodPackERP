@@ -8,7 +8,9 @@ MOVE_RECEIVE = define("mes.move.receive", "사내 반입 수령 확인·수량 �
 
 OUT = "외주"
 OS_VIEW = define("outsource.view", "외주 발주 조회", OUT)
-OS_EDIT = define("outsource.edit", "외주 발주·사급 출고·대리 입력", OUT)
+OS_EDIT = define("outsource.edit", "사급 출고·외주처 대리 입력·외주 변경 요청 (생산관리)", OUT)
+# 외주 발주 보내기·단가 (12/24 발주는 영업): 생산 확정 때 초안, 외주처 단가가 있으면 저절로 발송
+OS_ORDER = define("outsource.order", "외주 발주 단가·금액·발송 (영업)", OUT)
 
 P = "포털"
 PORTAL_OS_VIEW = define("portal.os.view", "포털: 외주 발주 조회", P)

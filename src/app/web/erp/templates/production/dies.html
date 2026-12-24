@@ -1,0 +1,25 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">목형실이 발주한 목형이 들어오면 입고해요. 입고하면 목형 대장에 등록되고 판 구성 목형 칸에 연결돼요. 관리번호·보관 위치는 목형실이 넣도록 알림이 가요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  {% if tasks %}
+  <table class="table table-cards">
+    <thead><tr><th>목형 작업</th><th>판 구성</th><th>업체</th><th>입고 예정</th><th>Job</th><th></th></tr></thead>
+    <tbody>
+    {% for t in tasks %}{% set lay = layouts[t.id] %}{% set p = partners[t.id] %}{% set job = jobs[t.id] %}
+      <tr>
+        <td class="card-head text-code">{{ t.code }}</td>
+        <td>{% if lay %}{{ lay.name }}<br><a class="text-code text-sub" href="/masterdata/layouts/{{ lay.id }}">({{ lay.code }})</a>{% endif %}</td>
+        <td>{{ p.name if p else "—" }}</td>
+        <td class="nowrap">{{ t.due_date or "" }}{% if t.due_date and t.due_date < today %} <span class="chip chip-red">지남</span>{% endif %}</td>
+        <td>{% if job %}<a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a>{% else %}<span class="text-sub">수주 전 (디자인 의뢰)</span>{% endif %}</td>
+        <td><form method="post" action="/production/dies/{{ t.id }}/receive" hx-confirm="{{ t.code }} 목형을 입고하고 목형 대장에 등록할까요?"><button class="btn btn-primary btn-s" type="submit">입고</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">입고 기다리는 목형이 없어요</p><p class="text-sub">목형실이 디자인 › 목형 발주에서 발주하면 여기에 보여요.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

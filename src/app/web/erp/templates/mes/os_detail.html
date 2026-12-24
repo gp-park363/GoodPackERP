@@ -4,7 +4,7 @@
 {% block page_status %}{{ os_status(os.status, rules) }}{% if os.status not in ("draft", "cancelled", "rejected") %} <span class="chip chip-grey">{{ STAGE[stage] }}</span>{% endif %}{% endblock %}
 {% block page_meta %}{% if os.sent_at %}발주 {{ os.sent_at | dt }}{% endif %}{% if os.viewed_at %} · 외주사 열람 {{ os.viewed_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
-  {% if can_edit and os.status == "draft" %}
+  {% if can_order and os.status == "draft" %}
   <form method="post" action="/outsource/orders/{{ os.id }}/send"><button class="btn btn-primary" type="submit">발주하기</button></form>
   {% endif %}
 {% endblock %}
@@ -44,7 +44,7 @@
     <div><p class="stat-label">금액 (최소 정산 적용)</p><p class="stat">{{ os.amount | int | num }}<span class="stat-unit">원</span></p>
       {% if os.price_source %}<p class="text-sub">{{ price_sources.get(os.price_source, "") }}</p>{% endif %}</div>{% endif %}
   </div>
-  {% if can_edit and can_price and os.status == "draft" %}
+  {% if can_order and can_price and os.status == "draft" %}
   {% if os.price_source in ("general", "none") %}<div class="notice notice-warn mt-16">{{ "외주처 단가가 없어 일반 공정단가로 넣었어요." if os.price_source == "general" else "단가가 없어요." }} 영업이 외주 단가를 넣으면 [단가 다시 적용], 업체 견적이 있으면 직접 넣고 발주해 주세요.</div>{% endif %}
   <div class="row gap-8 mt-16">
     <form method="post" action="/outsource/orders/{{ os.id }}/reprice"><button class="btn btn-secondary btn-s" type="submit">단가 다시 적용</button></form>

@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import audit, clock, notify
+from app.core import audit, clock, notify, setting
 from app.core.auth.service import users_with_permission, users_with_role
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
@@ -497,20 +497,46 @@ def request_wo_outsource(
         partner = db.get(Partner, partner_id)
         assert partner is not None
         new = f"외주 {partner.name}"
-    return _create(
-        db,
-        ChangeRequest(
-            kind="wo_outsource",
-            order_id=job.order_id,
-            payload={
-                "work_order_id": wo.id,
-                "is_outsourced": is_outsourced,
-                "partner_id": partner_id if is_outsourced else None,
-            },
-            summary=f"{wo.code} {wo.process.name}: {old} → {new}",
-            reason=_reason(reason),
-        ),
+    cr = ChangeRequest(
+        kind="wo_outsource",
+        order_id=job.order_id,
+        payload={
+            "work_order_id": wo.id,
+            "is_outsourced": is_outsourced,
+            "partner_id": partner_id if is_outsourced else None,
+        },
+        summary=f"{wo.code} {wo.process.name}: {old} → {new}",
+        reason=_reason(reason),
     )
+    if setting.get(db, setting.ADJUST_SALES_APPROVAL):
+        return _create(db, cr)
+    return _apply_now(db, cr)
+
+
+def _apply_now(db: Session, cr: ChangeRequest) -> ChangeRequest:
+    """운영 설정 「생산 조정 영업 승인」을 끄면 (12/24): 생산관리가 바로 반영하고 영업에 알린다."""
+    db.add(cr)
+    db.flush()
+    msgs = _apply(db, cr)
+    cr.result = " / ".join(msgs)[:1000] or None
+    _decide(db, cr, "approved", "영업 승인 없이 바로 반영 (운영 설정)")
+    audit.record(
+        db, "approve", "change_request", cr.id, summary=f"{KIND[cr.kind]} {cr.summary}"[:500]
+    )
+    me = current_actor().user_id
+    ids = [u for u in deciders(db, cr) if u != me]
+    if ids:
+        notify.notify(
+            db,
+            "production.change_applied",
+            f"생산관리가 바꿨어요 ({KIND[cr.kind]}): {cr.summary}",
+            body=" / ".join(x for x in (cr.reason, cr.result) if x) or None,
+            link=f"/sales/orders/{cr.order_id}" if cr.order_id else "/sales/changes",
+            entity="change_request",
+            entity_id=cr.id,
+            user_ids=ids,
+        )
+    return cr
 
 
 def pending_wo(db: Session, job: Job) -> dict[int, ChangeRequest]:

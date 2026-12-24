@@ -19,7 +19,7 @@ from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
-from app.domain.masterdata.models import Location, Partner
+from app.domain.masterdata.models import Item, Location, Partner
 from app.domain.masterdata.rules import COMPONENT_CATEGORIES
 from app.domain.masterdata.sheet_size import SHEET_CATEGORIES
 from app.domain.material import manual, receipt_diff, rules
@@ -125,7 +125,18 @@ def _proxy_po(auth: AuthInfo, db: Session, po_id: int) -> PurchaseOrder:
 
 
 # 자재구매 구분 화면 (12/16): 원지·원단 / 부자재·부속품. 처리는 /purchase/orders/... 를 같이 쓴다
-GROUP_BASE = {"sheet": "/purchase/sheets", "sub": "/purchase/subs"}
+# 12/24: 구매 부속품(A)은 영업 발주·생산관리 입고라 화면을 따로 (/purchase/accessories)
+GROUP_BASE = {"sheet": "/purchase/sheets", "acc": "/purchase/accessories", "sub": "/purchase/subs"}
+
+
+def _group_at(path: str) -> str | None:
+    """화면 주소의 구분 (/purchase/sheets… / accessories… / subs…). 전체 화면이면 None."""
+    return next((g for g, b in GROUP_BASE.items() if path == b or path.startswith(b + "/")), None)
+
+
+def _require_order(auth: AuthInfo, group: str | None) -> None:
+    if not can_order_group(auth, group):
+        require_perm(auth, perm.ORDER_EDIT, *([perm.GROUP_PERMS[group][1]] if group else []))
 
 
 def _back(request: Request, po_id: int) -> str:
@@ -239,7 +250,11 @@ def _list(
             "can_price": auth.can(DATA_PRICE),
             "base": base,
             "sheet_only": sheet_only,
-            "can_create": group != "sheet" and not sheet_only and can_order_group(auth, "sub"),
+            "can_create": group != "sheet"
+            and not sheet_only
+            and can_order_group(auth, group or "sub"),
+            "new_url": f"{GROUP_BASE[group or 'sub']}/new",
+            "new_label": f"{manual.GROUPS[group or 'sub'][0]} 발주",
             "group": group,
             "group_label": manual.GROUPS[group][0] if group else "",
         },
@@ -280,10 +295,11 @@ def _new_page(
     auth: AuthInfo,
     values: dict[str, Any] | None = None,
     error: str | None = None,
+    group: str | None = None,
 ) -> Response:
     values = values or {}
     filled = [i for i in range(1, MAX_ROWS + 1) if values.get(f"item-{i}")]
-    items = manual.items(db)
+    items = manual.items(db, group)
     by_partner, base = manual.price_table(db, items)
     prices = {  # 화면: 공급사 단가 먼저, 없으면 기준 단가 (12/16)
         "partner": {p: {i: float(v) for i, v in m.items()} for p, m in by_partner.items()},
@@ -294,12 +310,12 @@ def _new_page(
         request,
         "purchase/new.html",
         {
-            "page_title": "부자재·부속품 발주",
+            "page_title": f"{manual.GROUPS[group][0] if group else '부자재·부속품'} 발주",
             "suppliers": manual.suppliers(db),
             "items": items,
             "stock": {it.id: mat.available(db, it.id) for it in items},
             "prices": prices,
-            "categories": {c: md_rules.CATEGORIES[c] for c in manual.CATEGORIES},
+            "categories": {c: md_rules.CATEGORIES[c] for c in manual.cats_of(group)},
             "values": values,
             "row_count": max([5, *filled]),
             "max_rows": MAX_ROWS,
@@ -311,6 +327,7 @@ def _new_page(
     )
 
 
+@router.get("/accessories/new")
 @router.get("/subs/new")
 @router.get("/orders/new")
 def new_po(
@@ -320,13 +337,16 @@ def new_po(
     qty: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ORDER_EDIT, perm.SUB_ORDER)
+    """직접 발주: 구매 부속품(영업) / 부자재(관리) / 전체 화면은 둘 다 (12/24)."""
+    group = _group_at(request.url.path)
+    _require_order(auth, group or "sub")
     values = {"item-1": str(item)} if item else {}
     if item and qty:
         values["qty-1"] = str(qty)
-    return _new_page(request, db, auth, values)
+    return _new_page(request, db, auth, values, group=group)
 
 
+@router.post("/accessories/new")
 @router.post("/subs/new")
 @router.post("/orders/new")
 def create_po(
@@ -335,21 +355,28 @@ def create_po(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.ORDER_EDIT, perm.SUB_ORDER)
+    group = _group_at(request.url.path)
+    _require_order(auth, group or "sub")
     sp = db.begin_nested()
     try:
         partner = str(data.get("partner_id") or "")
+        rows = _rows(data, auth.can(DATA_PRICE))
+        for r in rows:  # 전체 화면: 넣은 품목의 구분마다 발주 권한
+            it = db.get(Item, r.item_id)
+            if it is not None and not can_order_group(auth, manual.group_of(it)):
+                raise BusinessError(f"{it.name}은(는) 발주 권한이 없는 구분이에요.")
         po = manual.create(
             db,
             int(partner) if partner.isdigit() else None,
-            _rows(data, auth.can(DATA_PRICE)),
+            rows,
             str(data.get("note") or "").strip() or None,
+            group=group,
         )
         sp.commit()
     except BusinessError as e:
         sp.rollback()
-        return _new_page(request, db, auth, data, e.display())
-    return flash_redirect(f"{GROUP_BASE['sub']}/{po.id}", "created")
+        return _new_page(request, db, auth, data, e.display(), group=group)
+    return flash_redirect(f"{GROUP_BASE[group or 'sub']}/{po.id}", "created")
 
 
 @router.post("/orders/{po_id}/add-line")
@@ -360,12 +387,14 @@ def add_line(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """작성 중인 발주서에 부자재·부속품 줄 추가."""
+    """작성 중인 발주서에 부자재·부속품 줄 추가 (그 품목 구분의 발주 권한)."""
     po = _edit_po(auth, db, po_id)
-    require_perm(auth, perm.ORDER_EDIT, perm.SUB_ORDER)  # 더하는 줄은 부자재·부속품
     rows = _rows(data, auth.can(DATA_PRICE))
     if not rows:
         raise BusinessError("더할 품목을 골라 주세요.")
+    for row in rows:
+        it = db.get(Item, row.item_id)
+        _require_order(auth, manual.group_of(it) if it else "sub")
     for row in rows:
         manual.add_line(db, po, row)
     return flash_redirect(_back(request, po_id), "saved")
@@ -381,6 +410,7 @@ def remove_line(
 
 
 @router.get("/sheets")
+@router.get("/accessories")
 @router.get("/subs")
 def group_pos(
     request: Request,
@@ -390,8 +420,8 @@ def group_pos(
     flag: str = "",
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """원지·원단 / 부자재·부속품 발주 (12/16): 그 구분 품목이 든 발주서만."""
-    group = "sheet" if request.url.path.endswith("/sheets") else "sub"
+    """원지·원단 / 구매 부속품 / 부자재 발주 (12/16, 12/24): 그 구분 품목이 든 발주서만."""
+    group = _group_at(request.url.path) or "sub"
     require_perm(auth, perm.VIEW, perm.GROUP_PERMS[group][0])
     return _list(
         request,
@@ -424,35 +454,41 @@ def sheet_stock(
     )
 
 
+@router.get("/accessories/stock")
 @router.get("/subs/stock")
 def sub_stock(
     request: Request, db: DB, short: bool = False, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """부자재·부속품 재고·발주 잔량·미발주 소요 (12/16). 부족하면 바로 발주."""
-    require_perm(auth, perm.VIEW, perm.SUB_VIEW)
-    rows = manual.stock_rows(db)
+    """부자재 / 구매 부속품 재고·발주 잔량·미발주 소요 (12/16, 12/24). 부족하면 바로 발주."""
+    group = _group_at(request.url.path) or "sub"
+    require_perm(auth, perm.VIEW, perm.GROUP_PERMS[group][0])
+    rows = manual.stock_rows(db, group)
     n_short = sum(1 for r in rows if r.short > 0)
     return render(
         templates,
         request,
         "purchase/sub_stock.html",
         {
-            "page_title": "부자재·부속품 재고·소요",
+            "page_title": f"{manual.GROUPS[group][0]} 재고·소요",
             "rows": [r for r in rows if r.short > 0] if short else rows,
             "short": short,
             "n_short": n_short,
             "n_all": len(rows),
-            "can_create": can_order_group(auth, "sub"),
+            "can_create": can_order_group(auth, group),
+            "new_url": f"{GROUP_BASE[group]}/new",
+            "new_label": f"{manual.GROUPS[group][0]} 발주",
+            "base": GROUP_BASE[group],
         },
     )
 
 
 @router.get("/sheets/{po_id:int}")
+@router.get("/accessories/{po_id:int}")
 @router.get("/subs/{po_id:int}")
 def group_po_detail(
     request: Request, po_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    group = "sheet" if "/sheets/" in request.url.path else "sub"
+    group = _group_at(request.url.path) or "sub"
     return _detail(request, db, _view_po(auth, db, po_id), auth, base=GROUP_BASE[group])
 
 
@@ -511,8 +547,10 @@ def _detail(
 ) -> Response:
     add_items: list = []
     add_prices: dict[int, tuple] = {}
-    if po.status == "draft" and can_order_group(auth, "sub"):  # 줄 더하기: 공급사 단가 품목 먼저
-        items = manual.items(db)
+    # 줄 더하기: 발주 권한이 있는 구분 품목, 공급사 단가 품목 먼저
+    groups = [g for g in ("acc", "sub") if can_order_group(auth, g)]
+    if po.status == "draft" and groups:
+        items = [it for it in manual.items(db) if manual.group_of(it) in groups]
         by_partner, std = manual.price_table(db, items)
         mine = by_partner.get(po.partner_id, {})
         add_prices = {i: (mine[i], True) if i in mine else (std[i], False) for i in {*mine, *std}}
@@ -699,6 +737,7 @@ def _group_of_path(path: str) -> str | None:
 
 @router.get("/receiving")
 @router.get("/sheets/receiving")
+@router.get("/accessories/receiving")
 @router.get("/subs/receiving")
 def receiving(
     request: Request,
@@ -749,7 +788,9 @@ def receiving(
             "any_recv": any(can_receive_line(auth, ln) for _, ln, _ in rows),
             # 일정 없이 입고할 부자재·부속품 (12/16): 부자재·부속품·전체 입고 화면, 스캔 아닐 때
             "unscheduled": [
-                row for row in manual.unscheduled_lines(db) if can_receive_line(auth, row[1])
+                row
+                for row in manual.unscheduled_lines(db)
+                if can_receive_line(auth, row[1]) and manual.line_in_group(row[1], group)
             ]
             if group != "sheet" and not scan.strip()
             else [],

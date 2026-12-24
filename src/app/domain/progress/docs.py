@@ -647,7 +647,7 @@ def _po_needs(db: Session, po: PurchaseOrder) -> list[Need]:
 
 def _os_needs(db: Session, x: OutsourceOrder) -> list[Need]:
     url = f"/outsource/orders/{x.id}"
-    editors = _holders(db, mes_perm.OS_EDIT)
+    editors = _holders(db, mes_perm.OS_ORDER)  # 외주 발주 = 영업 (12/24)
     partner = x.partner.name
     if x.status == "draft":
         gate = planning.design_gate(mes.job_of(db, mes.os_wo(db, x)))
@@ -655,7 +655,7 @@ def _os_needs(db: Session, x: OutsourceOrder) -> list[Need]:
             Need(
                 f"아직 발주하지 않은 외주{f' ({gate})' if gate else ''}",
                 "외주 발주 보내기",
-                "외주 담당",
+                "영업",
                 editors,
                 url,
                 bool(gate),
@@ -666,8 +666,8 @@ def _os_needs(db: Session, x: OutsourceOrder) -> list[Need]:
         return [
             Need(
                 f"외주처 {what}" + (f": {x.reply_reason}" if x.reply_reason else ""),
-                "외주처와 다시 정하거나 업체 변경 요청",
-                "외주 담당",
+                "외주처와 다시 정하기 (업체를 바꾸려면 생산관리가 외주 변경)",
+                "영업",
                 editors,
                 url,
                 True,
@@ -680,8 +680,8 @@ def _os_needs(db: Session, x: OutsourceOrder) -> list[Need]:
             Need(
                 f"외주처 회신 대기 ({seen}{req})",
                 "외주처가 포털에서 수락·일정 회신. 전화로 받았으면 대리 입력",
-                f"{partner} · 외주 담당",
-                editors,
+                f"{partner} · 생산관리",
+                _holders(db, mes_perm.OS_EDIT),
                 url,
             )
         ]
@@ -711,7 +711,15 @@ def _os_needs(db: Session, x: OutsourceOrder) -> list[Need]:
                         f"/production/jobs/{prev.job_id}",
                     )
                 ]
-            return [Need("외주처로 보내기 전", "사급 출고 처리", "외주 담당", editors, url)]
+            return [
+                Need(
+                    "외주처로 보내기 전",
+                    "사급 출고 처리",
+                    "생산관리",
+                    _holders(db, mes_perm.OS_EDIT),
+                    url,
+                )
+            ]
     return []
 
 
@@ -770,9 +778,7 @@ def _wo_needs(db: Session, wo: WorkOrder) -> list[Need]:
         if x is not None:
             return out + [n for n in _os_needs(db, x) if n.why not in {o.why for o in out}]
         return out or [
-            Need(
-                f"{name} 외주 발주가 없음", "외주 발주", "외주 담당", _holders(db, mes_perm.OS_EDIT)
-            )
+            Need(f"{name} 외주 발주가 없음", "외주 발주", "영업", _holders(db, mes_perm.OS_ORDER))
         ]
     if wo.process_code == planning.PLATE:
         if not out or wo.status in ("working", "remake"):

@@ -32,12 +32,17 @@ class LineInput:
     note: str | None = None
 
 
-def items(db: Session) -> list[Item]:
-    """직접 발주할 수 있는 품목: 사용 중인 부자재·부속품."""
+def cats_of(group: str | None) -> tuple[str, ...]:
+    """구분의 분류: acc = 구매 부속품(A, 영업), sub = 부자재(R, 관리), 없으면 둘 다."""
+    return GROUPS[group][1] if group in ("acc", "sub") else CATEGORIES
+
+
+def items(db: Session, group: str | None = None) -> list[Item]:
+    """직접 발주할 수 있는 품목: 사용 중인 부자재·부속품 (구분을 주면 그 구분만)."""
     return list(
         db.scalars(
             select(Item)
-            .where(Item.category.in_(CATEGORIES), Item.is_active.is_(True))
+            .where(Item.category.in_(cats_of(group)), Item.is_active.is_(True))
             .order_by(Item.category.desc(), Item.name, Item.code)
         )
     )
@@ -106,20 +111,28 @@ def _line(db: Session, po: PurchaseOrder, seq: int, row: LineInput) -> PurchaseO
 
 
 def create(
-    db: Session, partner_id: int | None, rows: list[LineInput], note: str | None = None
+    db: Session,
+    partner_id: int | None,
+    rows: list[LineInput],
+    note: str | None = None,
+    *,
+    group: str | None = None,
 ) -> PurchaseOrder:
-    """발주서 (작성 상태). 같은 품목을 여러 줄 넣어도 된다 (요청 입고일이 다르면)."""
+    """발주서 (작성 상태). 같은 품목을 여러 줄 넣어도 된다 (요청 입고일이 다르면).
+    group(acc 구매 부속품 / sub 부자재)을 주면 그 구분 품목만 (발주 담당이 다르다, 12/24)."""
     partner = db.get(Partner, partner_id) if partner_id else None
     if partner is None or partner.kind not in md_rules.SUPPLIER_KINDS or not partner.is_active:
         raise BusinessError("공급사를 골라 주세요.")
     if not rows:
         raise BusinessError("발주할 품목을 한 줄 이상 넣어 주세요.")
+    if group:
+        check_group(db, [r.item_id for r in rows], group)
     po = PurchaseOrder(
         code=numbering.next_number(db, "purchase_order"),
         partner_id=partner.id,
         status="draft",
         ship_to=mat.ship_to_text(None),
-        note=note or "부자재·부속품 발주",
+        note=note or f"{GROUPS[group][0] if group else '부자재·부속품'} 발주",
     )
     db.add(po)
     db.flush()
@@ -130,6 +143,17 @@ def create(
         db, "create", "purchase_order", po.id, summary=f"{po.code} 직접 발주 {len(rows)}품목"
     )
     return po
+
+
+def check_group(db: Session, item_ids: list[int], group: str) -> None:
+    cats = cats_of(group)
+    for item_id in item_ids:
+        it = db.get(Item, item_id)
+        if it is not None and it.category not in cats:
+            raise BusinessError(
+                f"{it.name}은(는) {GROUPS[group][0]} 품목이 아니에요.",
+                "구매 부속품은 영업, 부자재는 관리가 따로 발주해요.",
+            )
 
 
 def add_line(db: Session, po: PurchaseOrder, row: LineInput) -> PurchaseOrderLine:
@@ -172,16 +196,18 @@ def is_manual(db: Session, line: PurchaseOrderLine) -> bool:
 # 자재구매 화면을 원지·원단 / 부자재·부속품으로 나눠 본다. 발주서는 품목이 섞일 수 있어
 # (같은 공급사 MRP 초안) 해당 구분 품목이 한 줄이라도 있으면 그 구분에 보인다.
 
+# 12/24: 구매 부속품(A)은 영업이 발주·정산하고 생산관리가 입고, 부자재(R)는 관리
 GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
     "sheet": ("원지·원단", ("P", "S")),
-    "sub": ("부자재·부속품", CATEGORIES),
+    "acc": ("구매 부속품", ("A",)),
+    "sub": ("부자재", ("R",)),
 }
 OPEN_LINE = ("ordered", "received", "confirmed", "adjust", "shipped", "partial")
 SUB_REQ_KINDS = ("plate", "accessory")
 
 
 def group_of(item: Item) -> str | None:
-    """품목의 구분: sheet(원지·원단) / sub(부자재·부속품) / None(구매 완제품·구성품 등)."""
+    """품목의 구분: sheet(원지·원단) / acc(구매 부속품) / sub(부자재) / None(구매 완제품 등)."""
     return next((g for g, (_, cats) in GROUPS.items() if item.category in cats), None)
 
 
@@ -223,11 +249,11 @@ class StockRow:
         return max(self.unordered - self.available - self.free_order, ZERO)
 
 
-def stock_rows(db: Session) -> list[StockRow]:
-    """부자재·부속품 재고·발주·소요 현황. 부족한 품목 먼저."""
+def stock_rows(db: Session, group: str | None = None) -> list[StockRow]:
+    """부자재·부속품 재고·발주·소요 현황 (구분을 주면 그 구분만). 부족한 품목 먼저."""
     from app.domain.production.models import JOB_ENDED, Job
 
-    items_ = items(db)
+    items_ = items(db, group)
     ids = [it.id for it in items_]
     linked = set(
         db.scalars(select(Requirement.po_line_id).where(Requirement.po_line_id.is_not(None)))

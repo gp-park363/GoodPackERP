@@ -616,6 +616,8 @@ def os_detail(
             "today": clock.today(),
             "rules": rules,
             "can_edit": auth.can(perm.OS_EDIT),
+            # 외주 발주 보내기·단가는 영업 (12/24)
+            "can_order": auth.can(perm.OS_ORDER),
             "can_price": auth.can(DATA_PRICE),
             "price_sources": mes.PRICE_SOURCE,
             # 작업처 변경 (12/23): 외주처 바꾸기·자체 생산으로 → 영업 승인
@@ -636,7 +638,7 @@ def os_detail(
 @router.post("/outsource/orders/{os_id}/reprice")
 def os_reprice(os_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
     """작성 중 외주 발주에 지금 외주 단가(외주처 → 일반)를 다시 넣는다 (12/17)."""
-    require_perm(auth, perm.OS_EDIT)
+    require_perm(auth, perm.OS_ORDER)
     require_perm(auth, DATA_PRICE)
     mes.apply_price(db, mes.get_os(db, os_id))
     return flash_redirect(f"/outsource/orders/{os_id}", "saved")
@@ -650,8 +652,8 @@ def os_set_price(
     amount: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """외주 담당이 단가·금액을 직접 넣는다 (업체 견적 등, 12/17)."""
-    require_perm(auth, perm.OS_EDIT)
+    """외주 발주 담당(영업)이 단가·금액을 직접 넣는다 (업체 견적 등, 12/17)."""
+    require_perm(auth, perm.OS_ORDER)
     require_perm(auth, DATA_PRICE)
     try:
         amt = Decimal(amount.replace(",", "").strip())
@@ -664,7 +666,7 @@ def os_set_price(
 
 @router.post("/outsource/orders/{os_id}/send")
 def os_send(os_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    require_perm(auth, perm.OS_EDIT)
+    require_perm(auth, perm.OS_ORDER)
     mes.send_os(db, mes.get_os(db, os_id))
     return flash_redirect(f"/outsource/orders/{os_id}", "os_sent")
 

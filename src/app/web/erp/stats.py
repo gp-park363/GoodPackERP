@@ -413,7 +413,7 @@ def _late_receipts(db: Session) -> int:
 def _sub_short(db: Session) -> int:
     from app.domain.material import manual
 
-    return cached("subs.short", lambda: sum(1 for r in manual.stock_rows(db) if r.short > 0))
+    return cached("subs.short", lambda: sum(1 for r in manual.stock_rows(db, "sub") if r.short > 0))
 
 
 def _purchase_menu(db: Session) -> list[Stat]:
@@ -424,7 +424,7 @@ def _purchase_menu(db: Session) -> list[Stat]:
              only=_one("/purchase/orders", over), perm=mat_perm.VIEW),
         Stat("입고 지연", _late_receipts(db), "/purchase/receiving", (("late", "true"),), "warn",
              perm=mat_perm.VIEW),
-        Stat("부자재·부속품 부족", _sub_short(db), "/purchase/subs/stock", (("short", "true"),),
+        Stat("부자재 부족", _sub_short(db), "/purchase/subs/stock", (("short", "true"),),
              "warn", perm=(mat_perm.VIEW, mat_perm.SUB_VIEW)),
     ]  # fmt: skip
 
@@ -534,7 +534,7 @@ def _sub_stock_tab(db: Session) -> list[Stat]:
 
     p = "/purchase/subs/stock"
     return [
-        Stat("전체", len(manual.items(db)), p),
+        Stat("전체", len(manual.items(db, "sub")), p),
         Stat("부족", _sub_short(db), p, (("short", "true"),), "warn", "flag"),
     ]
 
@@ -766,6 +766,15 @@ TAB_STATS: dict[str, TabSpec] = {
     ),
     "/purchase/sheets/receiving": TabSpec(
         (mat_perm.VIEW, mat_perm.SHEET_VIEW), {"late": ""}, lambda db: _receiving_tab(db, "sheet")
+    ),
+    # 구매 부속품 (12/24): 영업 발주, 생산관리 입고
+    "/purchase/accessories": TabSpec(
+        (mat_perm.VIEW, mat_perm.ACC_VIEW),
+        {"view": "attention", "flag": ""},
+        lambda db: _pos_tab(db, "acc"),
+    ),
+    "/purchase/accessories/receiving": TabSpec(
+        (mat_perm.VIEW, mat_perm.ACC_VIEW), {"late": ""}, lambda db: _receiving_tab(db, "acc")
     ),
     "/purchase/subs/receiving": TabSpec(
         (mat_perm.VIEW, mat_perm.SUB_VIEW), {"late": ""}, lambda db: _receiving_tab(db, "sub")
