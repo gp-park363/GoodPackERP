@@ -38,7 +38,10 @@ EXTRA = {
     "협력사_목록": {"담당 공정·자재", "이메일"},
     "고객_관리담당": {"비고"},
     "금형_판_마스터": {"구분"},
+    # 판의 목형·판 연결은 금형을 올린 뒤 프로젝트팀이 판 화면에서 (12/25)
+    "판_마스터": {"목형 관리번호", "박·형압판 관리번호", "수지판 관리번호"},
 }
+ITEM_RENAME = {"판 이름": "판 코드·이름"}  # 품목마스터는 판 이름으로 적는다
 PLATES = ("박·형압판", "플렉소 수지판")
 # (시트, 올릴 양식, 구분 값, 이름을 바꾸는 칸, 더 넣는 값). 순서 = 올리는 순서
 Step = tuple[str, str, tuple[str, ...], dict[str, str], dict[str, Any]]
@@ -61,8 +64,9 @@ STEPS: list[Step] = [
     ("부자재_부속품", "items-R", ("부자재",), {}, {}),
     ("부자재_부속품", "items-A", ("부속품",), {}, {}),
     ("부자재_부속품", "material-prices", (), {"품목명": "품목"}, {}),
-    ("품목마스터", "items-F", ("완제품",), {}, {}),
-    ("품목마스터", "items-I", ("구성품",), {}, {}),
+    ("판_마스터", "plates", (), {}, {}),  # 판 먼저, 제품은 판 이름·조로 앉는다 (12/25)
+    ("품목마스터", "items-F", ("완제품",), ITEM_RENAME, {}),
+    ("품목마스터", "items-I", ("구성품",), ITEM_RENAME, {}),
     ("구성품", "components", (), {}, {}),
     ("금형_판_마스터", "assets", ("목형",), {}, {}),
     ("금형_판_마스터", "plate-assets", PLATES, {}, {}),
@@ -127,6 +131,13 @@ def test_example_rows_register(db: Session, sheets: dict[str, list[dict[str, Any
     box = db.scalars(select(Item).where(Item.name == "선물세트 박스")).one()
     assert box.coating == "MATTE" and box.finishes == "GOLD, PRESS"  # 이름으로 적은 세부 공정
     assert (box.sheet_length, box.liner_length) == (788, 800)  # 원지·원단 규격은 따로
+    # 판_마스터의 판에 품목마스터의 판 이름·조로 앉는다 (12/25)
+    assert box.plate is not None and box.plate.name == "선물세트 박스"
+    assert [(ll.item_id, ll.up) for ll in box.plate.lines] == [(box.id, 2)]
+    pad = db.scalars(select(Item).where(Item.name == "선물세트 패딩")).one()
+    assert (
+        pad.plate is not None and pad.plate.name == "선물세트 패딩" and pad.plate.lines[0].up == 4
+    )
     assert db.scalar(
         select(SheetPrice).where(SheetPrice.gsm == 350, SheetPrice.sheet_length == 788)
     )
