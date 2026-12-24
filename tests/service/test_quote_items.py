@@ -55,7 +55,7 @@ def test_new_product_quote_item(client: TestClient, db: Session) -> None:  # noq
     assert seed_sales_demo(db)
     q = _new_quote(db)
     page = ok(client, f"/sales/quotes/{q.id}")
-    assert "새 제품 (사양 입력)" in page and "기존 제품 사양 변경" in page
+    assert "새 판 (새 제품)" in page and "기존 제품 사양 변경" in page
     it = _quote_item(client, db, q)
     assert it.status == "quote" and it.code == f"{q.code}-1" and it.serial is None
     assert it.revision_of_id is None and md.routing_lines(db, it.id)  # 사양으로 기본 공정
@@ -162,10 +162,9 @@ def test_order_confirm_choice_new_code_for_spec_change(
 
 
 def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # noqa: F811
-    """② 제품·판 구성 표에서 합판 묶음 (3.9 R2, 12/15 단계): 같은 글자끼리 임시 코드
-    판 구성, 조·부속품.
-    그대로 다시 보내면 그 판 구성 그대로, 글자를 빼면 독판으로, 안 쓰는 판 구성은 중지.
-    목형실이 확정하면 정식 판 구성 코드."""
+    """② 판 카드 (3.9 R2, 12/15 단계, 12/25 판 대장 3단계): 견적품마다 견적 판(독판)이 생기고,
+    [판 옮기기]로 다른 견적 판에 앉히면 합판, 조·부속품은 판 카드에서. 새 독판으로 빼면 판 사양을
+    이어받은 견적 판, 안 쓰는 견적 판은 중지. 목형실이 확정하면 정식 판 코드."""
     assert seed_sales_demo(db)
     q = _new_quote(db)
     main = _quote_item(client, db, q, copy=BOX)
@@ -174,15 +173,27 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     db.flush()
     db.refresh(q)
     lm, la = (next(ln for ln in q.lines if ln.item_id == i.id) for i in (main, acc))
+    lay, solo = lm.layout, la.layout
+    assert lay is not None and solo is not None and lay.id != solo.id
+    assert lay.code == f"{q.code}-L1" and solo.code == f"{q.code}-L2"
     page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert "② 제품·판 구성" in page and f'name="grp-{lm.id}"' in page and "계산하기" in page
+    assert "② 제품·판 구성" in page and "계산하기" in page and 'name="grp-' not in page
+    assert f'name="move-{la.id}"' in page and "제품 앉히기" in page
     hx = {"HX-Request": "true", "HX-Target": "quote-body"}
+    # 부속품을 본체의 판으로 옮기면 합판, 부속품의 독판은 중지
+    r = client.post(
+        f"/sales/quotes/{q.id}/lines/{la.id}/move", data={f"move-{la.id}": lay.id}, headers=hx
+    )
+    assert r.status_code == 200, r.text[:300]
+    db.refresh(la)
+    assert la.layout_id == lay.id and solo.status == "stopped"
+    assert main.base_layout_id == acc.base_layout_id == lay.id
     grid = {
         f"up-{lm.id}": "4",
-        f"grp-{lm.id}": "a",
+        f"acc-shown-{lm.id}": "1",
         f"tiers-{lm.id}": "1,000 / 3,000",
         f"up-{la.id}": "2",
-        f"grp-{la.id}": "A",
+        f"acc-shown-{la.id}": "1",
         f"acc-{la.id}": "on",
         f"tiers-{la.id}": "1,000 / 3,000",
     }
@@ -191,37 +202,36 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     assert "공정비 산출 근거" in r.text or "산출 단가" in r.text  # ③ 계산으로 넘어감
     db.refresh(lm)
     db.refresh(la)
-    lay = lm.layout
-    assert lay is not None and la.layout_id == lay.id
-    # 견적품마다 먼저 견적 판(L1·L2, 독판)이 생기고, 묶으면 합판(L3)으로 옮긴다 (12/24 판 먼저)
-    assert lay.code_pending and lay.code == f"{q.code}-L3" and lay.quote_id == q.id
-    assert main.base_layout_id == acc.base_layout_id == lay.id
+    assert lm.layout_id == la.layout_id == lay.id and lay.layout_type == "mixed"
     assert lm.up == 4 and lm.allocation_ratio == 1  # 부속품 몫까지 본체로
     assert la.allocation_ratio == 0
     assert [t.qty for t in lm.tiers] == [1000, 3000]
     acc_line = next(ll for ll in lay.lines if ll.item_id == acc.id)
-    assert acc_line.is_accessory and acc_line.allocation_ratio == 0
-    assert sales.quote_groups(db, q) == {lm.id: "A", la.id: "A"}
-    # 그대로 다시 보내면 새 판 구성을 만들지 않는다
+    assert acc_line.is_accessory and acc_line.allocation_ratio == 0 and acc_line.up == 2
+    # 그대로 다시 보내면 판을 새로 만들지 않는다
     r = client.post(f"/sales/quotes/{q.id}/compose", data=grid, headers=hx)
     assert r.status_code == 200 and [x.id for x in sales.quote_layouts(db, q)] == [lay.id]
-    # 부속품을 묶음에서 빼면: 본체만 새 판 구성, 부속품은 독판, 예전 판 구성은 중지
-    grid[f"grp-{la.id}"] = ""
-    r = client.post(f"/sales/quotes/{q.id}/compose", data=grid, headers=hx)
+    # 부속품만 남으면 안 된다
+    with pytest.raises(BusinessError, match="부속품만"), db.begin_nested():
+        sales.move_quote_line(db, q, lm, None)
+    db.refresh(q)
+    lm, la = (next(ln for ln in q.lines if ln.item_id == i.id) for i in (main, acc))
+    # 부속품을 새 독판으로: 판 사양을 이어받은 견적 판, 조 그대로, 혼자라 본체(원지 몫 전부)
+    r = client.post(
+        f"/sales/quotes/{q.id}/lines/{la.id}/move", data={f"move-{la.id}": "new"}, headers=hx
+    )
     assert r.status_code == 200, r.text[:300]
-    db.refresh(lm)
     db.refresh(la)
-    # 부속품은 판 사양을 이어받은 새 독판(견적 판), 본체는 새 판 구성
-    assert la.layout is not None and la.layout.code == f"{q.code}-L4" and la.up == 2
-    assert la.allocation_ratio == 1 and [ll.up for ll in la.layout.lines] == [2]
-    assert lm.layout is not None and lm.layout.code == f"{q.code}-L5"
-    assert lay.status == "stopped"
-    assert [x.id for x in sales.quote_layouts(db, q)] == [la.layout.id, lm.layout.id]
-    assert sales.quote_groups(db, q) == {}
+    db.refresh(lay)
+    new_solo = la.layout
+    assert new_solo is not None and new_solo.code == f"{q.code}-L3" and la.up == 2
+    assert la.allocation_ratio == 1 and not new_solo.lines[0].is_accessory
+    assert acc.base_layout_id == new_solo.id and new_solo.sheet_item_id == lay.sheet_item_id
+    assert [ll.item_id for ll in lay.lines] == [main.id] and lay.layout_type == "single"
+    assert [x.id for x in sales.quote_layouts(db, q)] == [lay.id, new_solo.id]
     # 목형실 확정 → 정식 코드
-    new = lm.layout
-    md.confirm_layout(db, new)
-    assert not new.code_pending and new.code.startswith("L") and new.status == "confirmed"
+    md.confirm_layout(db, lay)
+    assert not lay.code_pending and lay.code.startswith("L") and lay.status == "confirmed"
 
 
 def test_quote_item_customer_locked(client: TestClient, db: Session) -> None:  # noqa: F811

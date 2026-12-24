@@ -380,7 +380,9 @@ def create_item(
     _check_product_spec(db, category, values, values)
     plate_values = {k: values.pop(k) for k in list(values) if k in PLATE_FIELDS}
     if quote_code:
-        return _create_quote_item(db, category, values, plate_values, quote_code, quote_id, source)
+        return _create_quote_item(
+            db, category, values, plate_values, quote_code, quote_id, source, plate=plate, up=up
+        )
 
     ctx = _code_context(db, category, values)
     fmt = numbering.get_format(db, f"item.{category}")
@@ -436,6 +438,9 @@ def _create_quote_item(
     quote_code: str,
     quote_id: int | None,
     source: Item | None,
+    *,
+    plate: Layout | None = None,
+    up: int = 1,
 ) -> Item:
     """견적품 (변경 검토 3.9): 코드 없이 견적한다. 구매 품목은 미리 등록한 품목으로 (R5).
     기존 제품 사양 변경이면 source = 원래 품목 (수주 1차 확정 때 그 품목의 리비전이 된다)."""
@@ -455,14 +460,18 @@ def _create_quote_item(
     )
     db.add(item)
     db.flush()
-    # 견적품의 판은 견적 판 (임시 코드). 사양 변경이면 원래 품목의 판을 복사해 바꾼다
-    attach_plate(
-        db,
-        item,
-        plate_values,
-        quote=(quote_id, quote_code),
-        copy_from=source.plate if source is not None else None,
-    )
+    # 견적품의 판은 견적 판 (임시 코드). 사양 변경이면 원래 품목의 판을 복사해 바꾼다.
+    # plate를 주면 이 견적의 견적 판에 앉힌다 (견적 ② 판 카드의 [제품 앉히기], 12/25)
+    if plate is not None:
+        seat_on_plate(db, item, plate, up)
+    else:
+        attach_plate(
+            db,
+            item,
+            plate_values,
+            quote=(quote_id, quote_code),
+            copy_from=source.plate if source is not None else None,
+        )
     refresh_completeness(db, item)
     audit.record(db, "create", "item", item.id, after=snapshot(item), summary=f"견적품 {item.code}")
     record_spec(db, item, None, f"견적품 ({source.code} 사양 변경)" if source else "견적품")
@@ -2152,6 +2161,39 @@ def new_plate(
     recalc_layout(db, lay)
     audit.record(
         db, "create", "layout", lay.id, after=snapshot(lay), summary=f"{code} ({item.code})"
+    )
+    return lay
+
+
+def copy_plate_to_quote(db: Session, src: Layout, quote: tuple[int, str]) -> Layout:
+    """판을 견적 판으로 복사한다 (견적 ②의 「이 견적에서 새 판」, 12/25): 판 사양·판 공정·앉은
+    제품·조·부속품을 그대로, 인쇄 확정은 이어받고 칼사이즈 확정은 목형과 1:1이라 새로.
+    제품의 기준 판은 바꾸지 않는다 (견적 판은 그 견적에서만 쓴다)."""
+    if src.status == "stopped":
+        raise BusinessError(f"{src.code}은(는) 중지된 판이에요.")
+    lay = Layout(
+        code=quote_layout_code(db, quote[1]),
+        name=src.name,
+        customer_id=src.customer_id,
+        serial=0,
+        layout_version=1,
+        status="draft",
+        quote_id=quote[0],
+        code_pending=True,
+    )
+    db.add(lay)
+    db.flush()
+    copy_plate_spec(db, src, lay)
+    for k in PRINT_CONFIRMS:
+        setattr(lay, k, getattr(src, k))
+    for ll in sorted(src.lines, key=lambda x: x.seq):
+        lay.lines.append(
+            LayoutLine(item_id=ll.item_id, up=ll.up, seq=ll.seq, is_accessory=ll.is_accessory)
+        )
+    db.flush()
+    recalc_layout(db, lay)
+    audit.record(
+        db, "create", "layout", lay.id, after=snapshot(lay), summary=f"{lay.code} ({src.code} 복사)"
     )
     return lay
 

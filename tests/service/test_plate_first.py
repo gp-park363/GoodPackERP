@@ -93,8 +93,10 @@ def test_quote_step2_groups_lines_by_plate(
     ((plate, lines),) = sales.quote_plates(q)  # 데모: 한 판에 박스·속지
     assert plate is not None and plate is box.plate and len(lines) == 2
     page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert f"/masterdata/layouts/{plate.id}#plate-spec" in page and "판 공정" in page
-    assert page.count('class="row-group"') == 1
+    assert f"/masterdata/layouts/{plate.id}?tab=spec" in page and "판 공정" in page
+    assert page.count('plate-card"') == 1
+    # 확정 판은 보기만: 조 입력 대신 [이 견적에서 새 판]
+    assert "판 사양 보기" in page and "이 견적에서 새 판" in page and 'name="up-' not in page
 
 
 def test_design_queues_one_row_per_plate(db: Session) -> None:

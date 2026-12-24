@@ -249,19 +249,14 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     판 화면에 박스 규격·칼사이즈가 보인다 (12/15)."""
     q = _new_quote(demo)
     box_ln, ins_ln = _line_of(q, BOX), _line_of(q, INSERT)
-    rows = [
-        svc.ComposeRow(box_ln, 2, group="A"),
-        svc.ComposeRow(ins_ln, 2, group="A"),
-    ]
-    (lay,) = svc.compose_quote(demo, q, rows)
+    lay = svc.designate_quote_layout(demo, q, [(box_ln, 2, False), (ins_ln, 2, False)])
     assert lay.request_id is None
     design_req = rq.create_from_quote(demo, q, [box_ln, ins_ln], {"title": "세트", **_due()})
     assert lay.request_id is None  # 디자인 의뢰는 판을 가져가지 않는다
     req = rq.create_die_from_quote(demo, q, [lay.id], _due())
     assert req.kind == "die" and lay.request_id == req.id
     # 의뢰 뒤에 판을 다시 묶으면 목형 의뢰의 판이 새 판으로 바뀐다
-    rows[1] = svc.ComposeRow(ins_ln, 3, group="A")
-    (lay2,) = svc.compose_quote(demo, q, rows)
+    lay2 = svc.designate_quote_layout(demo, q, [(box_ln, 2, False), (ins_ln, 3, False)])
     assert lay2.id != lay.id and lay2.request_id == req.id
     assert rq.layouts_of(demo, req) == [lay2]
 
@@ -297,8 +292,7 @@ def test_request_shows_product_plates_then_grouped_layout(demo: Session) -> None
     assert box.layout in lays and box.layout.request_id != req.id  # 기준 판은 보이기만
     assert not [lay for lay in lays if lay.quote_id == q.id]
     # 묶으면 묶은 판 구성이 의뢰에 붙는다
-    rows = [svc.ComposeRow(box_ln, 2, group="A"), svc.ComposeRow(ins_ln, 2, group="A")]
-    (grp,) = svc.compose_quote(demo, q, rows)
+    grp = svc.designate_quote_layout(demo, q, [(box_ln, 2, False), (ins_ln, 2, False)])
     assert grp.request_id is None and grp.code_pending
     summary = die.summary_for_request(demo, req)
     assert grp in summary["layouts"] and summary["needs_decision"] == []

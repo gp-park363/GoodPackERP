@@ -192,6 +192,21 @@ def create_quote(
     return flash_redirect(f"/sales/quotes/{q.id}?step=2", "created")
 
 
+def _load_choices(db: Session, q: Quote) -> list[tuple[str, str]]:
+    """[기존 판 불러오기] 후보: 이 고객의 정식 코드 판 (중지 빼고), 이 견적에서 쓰는 판은 빼고."""
+    used = {ln.layout_id for ln in q.lines}
+    rows = db.execute(
+        select(Layout.id, Layout.code, Layout.name)
+        .where(
+            Layout.customer_id == q.customer_id,
+            Layout.status != "stopped",
+            Layout.code_pending.is_(False),
+        )
+        .order_by(Layout.code)
+    ).all()
+    return [(c, n) for i, c, n in rows if i not in used]
+
+
 def _line_values(db: Session, line: QuoteLine) -> dict[str, Any]:
     vals = {
         f.name: display_value(db, f, getattr(line, f.name))
@@ -237,7 +252,12 @@ def _detail(
             "step": step,
             "steps": svc.QUOTE_STEPS,
             "steps_done": svc.quote_steps_done(q, bool(requests)),
-            "groups": svc.quote_groups(db, q),
+            # 판 카드 (12/25 판 대장 3단계): 이 견적에서 고칠 수 있는 판, 옮길 곳, 불러올 판
+            "plate_editable": lambda lay: svc.quote_plate_editable(q, lay),
+            "move_targets": [
+                lay for lay in svc.quote_layouts(db, q) if svc.quote_plate_editable(q, lay)
+            ],
+            "load_choices": _load_choices(db, q),
             "quote_plates": svc.quote_plates(q),
             "plate_summary": lambda lay: svc.plate_summary(db, lay),
             "tiers_default": svc.quote_tiers(db, q),
@@ -471,31 +491,121 @@ def compose(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """② 제품·판 구성 표 반영 (12/15): up-/acc-/grp-/tiers-<줄 id>. 같은 글자끼리
-    판 구성 하나, 뒤 ③으로."""
+    """② 판 카드 반영 (12/15, 12/25): up-/acc-/tiers-<줄 id>, 뒤 ③으로. 판 옮기기는 따로."""
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     rows = []
     for ln in q.lines:
         up = str(data.get(f"up-{ln.id}") or "").strip()
         if up and not up.isdigit():
-            raise BusinessError(f"{ln.item.code}: 조는 숫자로 넣어 주세요.")
+            raise BusinessError(f"{ln.item.name}: 조는 숫자로 넣어 주세요.")
+        ll = svc.layout_line_of(ln.layout, ln.item_id)
         rows.append(
             svc.ComposeRow(
                 ln.id,
                 int(up) if up else ln.up,
-                accessory=data.get(f"acc-{ln.id}") == "on",
-                group=str(data.get(f"grp-{ln.id}") or ""),
+                # 부속품 칸이 없는 줄(확정 판)은 지금 값 그대로
+                accessory=data.get(f"acc-{ln.id}") == "on"
+                if f"acc-shown-{ln.id}" in data
+                else bool(ll and ll.is_accessory),
                 tiers=str(data.get(f"tiers-{ln.id}") or "") or None,
             )
         )
     if not rows:
         raise BusinessError("제품을 먼저 넣어 주세요.")
-    made = svc.compose_quote(db, q, rows)
-    toast = "계산했어요" + (
-        f" (판 구성 {', '.join(lay.code for lay in made)} 지정)" if made else ""
-    )
-    return _detail(request, db, q, auth, toast=toast, step=3)
+    svc.compose_quote(db, q, rows)
+    return _detail(request, db, q, auth, toast="계산했어요", step=3)
+
+
+def _layout(db: Session, layout_id: Any) -> Layout:
+    lay = db.get(Layout, int(layout_id)) if str(layout_id or "").isdigit() else None
+    if lay is None:
+        raise NotFoundError("판을 찾을 수 없어요.")
+    return lay
+
+
+def _up(value: Any) -> int:
+    text = str(value or "1").strip()
+    if not text.isdigit() or int(text) < 1:
+        raise BusinessError("조는 1 이상 숫자로 넣어 주세요.")
+    return int(text)
+
+
+@router.post("/{quote_id}/lines/{line_id}/move")
+def move_line(
+    request: Request,
+    quote_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """② [판 옮기기] (12/25): move-<줄 id> 또는 plate = 이 견적의 견적 판 id, new = 새 독판."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    line = _line(q, line_id)
+    plate = str(data.get(f"move-{line_id}") or data.get("plate") or "")
+    up = str(data.get("up") or "")
+    if not plate:
+        raise BusinessError("옮길 판을 골라 주세요.")
+    target = None if plate == "new" else _layout(db, plate)
+    lay = svc.move_quote_line(db, q, line, target, _up(up) if up.strip() else None)
+    return _detail(request, db, q, auth, toast=f"{lay.name}(으)로 옮겼어요", step=2)
+
+
+@router.post("/{quote_id}/plates/{layout_id}/seat")
+def seat_item(
+    request: Request,
+    quote_id: int,
+    layout_id: int,
+    db: DB,
+    item: str = Form(""),
+    up: str = Form("1"),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """② 판 카드 [제품 앉히기 › 기존 제품] (12/25): 이 고객의 제품을 이 견적 판에."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    code = item.split()[0].strip() if item.strip() else ""
+    it = db.scalar(select(Item).where(Item.code == code)) if code else None
+    if it is None:
+        raise BusinessError("앉힐 제품을 골라 주세요.")
+    svc.seat_quote_item(db, q, _layout(db, layout_id), it.id, _up(up))
+    return _detail(request, db, q, auth, toast="판에 앉혔어요", step=2)
+
+
+@router.post("/{quote_id}/plates/load")
+def load_plate(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    plate_code: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """② [+ 기존 판 불러오기] (12/25): 이 고객의 판에 앉은 제품을 그 판 그대로."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    code = plate_code.split()[0].strip() if plate_code.strip() else ""
+    lay = db.scalar(select(Layout).where(Layout.code == code)) if code else None
+    if lay is None:
+        raise BusinessError("불러올 판을 골라 주세요.")
+    added = svc.load_plate(db, q, lay)
+    return _detail(request, db, q, auth, toast=f"제품 {len(added)}개를 넣었어요", step=2)
+
+
+@router.post("/{quote_id}/plates/{layout_id}/copy")
+def copy_plate(
+    request: Request,
+    quote_id: int,
+    layout_id: int,
+    db: DB,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """② 확정 판의 [이 견적에서 새 판] (12/25): 견적 판으로 복사해 이 견적에서 고친다."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    new = svc.copy_plate_for_quote(db, q, _layout(db, layout_id))
+    return _detail(request, db, q, auth, toast=f"견적 판 {new.code}을(를) 만들었어요", step=2)
 
 
 @router.post("/{quote_id}/convert")

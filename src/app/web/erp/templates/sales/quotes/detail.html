@@ -84,69 +84,115 @@
 </section>
 
 {% elif step == 2 %}
+{% from "masters/_macros.html" import name_code %}
 <section class="card">
   <h2 class="card-title">② 제품·판 구성</h2>
-  <p class="text-sub">판마다 원지·원단, 인쇄, 공정(판 사양)이 있고 그 아래에 제품이 앉아요. 같이 앉힐 제품은 <strong>합판 묶음</strong>에 같은 글자(A, B…)를 넣어요. 비우면 제품의 기준 판(독판)이에요. 부속품은 원지 몫을 본체가 가져가요. 판 사양은 판 이름을 눌러 판 화면에서 고쳐요 (같은 판 제품이 함께 바뀌어요). 판 구성 코드는 목형실이 확정할 때 붙어요.</p>
+  <p class="text-sub">판마다 원지·원단, 인쇄, 공정(판 사양)이 있고 그 아래에 제품이 앉아요. 이 견적에서 만든 견적 판은 여기서 조·부속품을 고치고, [제품 앉히기]로 합판을 만들어요. 제품을 다른 판으로 보내려면 줄의 [판 옮기기]를 써요. 확정 판은 보기만 해요. 바꾸려면 [이 견적에서 새 판]으로 복사해요. 부속품은 원지 몫을 본체가 가져가요. 판 코드는 목형실이 확정할 때 붙어요.</p>
   {% if q.lines %}
   {% set grid_id = "compose-" ~ q.id %}
-  <form id="{{ grid_id }}" class="phone-view mt-16" hx-post="/sales/quotes/{{ q.id }}/compose" hx-target="#quote-body">
-  <table class="table grid-edit">
-    <thead><tr><th>판 · 제품</th><th class="num">조</th><th>부속품</th><th>합판 묶음</th><th>수량 구간</th>{% if editable %}<th></th>{% endif %}</tr></thead>
-    <tbody>
-    {% for plate, plines in quote_plates %}
-      <tr class="row-group">
-        <td colspan="{{ 6 if editable else 5 }}">
-          {% if plate %}<a class="text-code" href="/masterdata/layouts/{{ plate.id }}#plate-spec">{{ plate.code }}</a>{% if plate.code_pending %} <span class="chip chip-grey">임시</span>{% endif %}
-            <span class="chip chip-grey">{{ rules_md.LAYOUT_TYPE.get(plate.layout_type, plate.layout_type) }}</span>
-            <span class="text-sub">{{ plate_summary(plate) | join(" · ") }}</span>
-          {% else %}<span class="text-sub">판 없음 (구매품)</span>{% endif %}
-        </td>
-      </tr>
-    {% for ln in plines %}
-      {% set ll = (ln.layout.lines | selectattr("item_id", "equalto", ln.item_id) | first) if ln.layout else none %}
-      {% set tiers_text = ln.tiers | map(attribute="qty") | map("num") | join(" / ") %}
-      <tr>
-        <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}
-          {% if ln.item.status == "quote" %}<span class="chip chip-orange">{{ "사양 변경" if ln.item.revision_of_id else "새 제품" }}</span>{% endif %}</td>
-        {% if editable %}
-        <td class="num"><input class="input input-s" name="up-{{ ln.id }}" value="{{ ln.up }}" inputmode="numeric" aria-label="{{ ln.item.code }} 조" style="width:64px"></td>
-        <td><label class="check"><input type="checkbox" name="acc-{{ ln.id }}"{% if ll and ll.is_accessory %} checked{% endif %}> 부속품</label></td>
-        <td><input class="input input-s" name="grp-{{ ln.id }}" value="{{ groups.get(ln.id, '') }}" maxlength="2" placeholder="—" aria-label="{{ ln.item.code }} 합판 묶음" style="width:56px;text-transform:uppercase"></td>
-        <td><input class="input input-s" name="tiers-{{ ln.id }}" value="{{ tiers_text }}" aria-label="{{ ln.item.code }} 수량 구간" style="width:180px"></td>
-        <td><button class="btn btn-secondary btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/delete" hx-target="#quote-body" hx-confirm="{{ ln.item.code }}을(를) 견적에서 뺄까요?">빼기</button></td>
-        {% else %}
-        <td class="num">{{ ln.up }}</td>
-        <td>{% if ll and ll.is_accessory %}<span class="chip chip-grey">부속품</span>{% endif %}</td>
-        <td>{{ groups.get(ln.id, "") }}</td>
-        <td>{{ tiers_text }}</td>
-        {% endif %}
-      </tr>
-    {% endfor %}
-    {% endfor %}
-    </tbody>
-  </table>
-  <div class="step-next">
-    {% if editable %}<button class="btn btn-primary" type="submit">계산하기 →</button>{% else %}{{ go(3, "다음 →") }}{% endif %}
+  {% for plate, plines in quote_plates %}
+  {% set own = plate_editable(plate) %}
+  <div class="card mt-16 plate-card" id="plate-{{ plate.id if plate else 'none-' ~ loop.index }}" style="background:var(--grey-50)">
+    {% if plate %}
+    <div class="between">
+      <h3>{{ name_code(plate.name, plate.code, "/masterdata/layouts/" ~ plate.id, br=false) }}</h3>
+      <p class="row gap-8">
+        <span class="chip chip-grey">{{ rules_md.LAYOUT_TYPE.get(plate.layout_type, plate.layout_type) }}</span>
+        {% with lay=plate, rules=rules_md %}{% include "layouts/_status.html" %}{% endwith %}
+        {% if plate.locked_at %}<span class="chip chip-orange">잠금</span>{% endif %}
+        {% if plate.blank_confirmed_at %}<span class="chip chip-green">칼사이즈 확정</span>{% else %}<span class="chip chip-grey">칼사이즈 확정 전</span>{% endif %}
+      </p>
+    </div>
+    <p class="meta-row">{% for p in plate_summary(plate) %}<span>{{ p }}</span>{% endfor %}</p>
+    {% if editable %}
+    <div class="row gap-8 mt-8">
+      <a class="btn btn-secondary btn-s" href="/masterdata/layouts/{{ plate.id }}?tab=spec">{{ "판 사양 고치기" if own else "판 사양 보기" }}</a>
+      {% if own %}
+      <details class="inline-edit">
+        <summary class="btn btn-secondary btn-s">제품 앉히기</summary>
+        <div class="menu-pop" style="padding:var(--sp-12);min-width:24rem">
+          <a class="btn btn-secondary btn-s" href="/masterdata/items/new?category=F&amp;quote={{ q.id }}&amp;plate={{ plate.id }}">새 제품 (박스 정보 입력)</a>
+          {% if customer_items %}
+          <form class="form mt-8" hx-post="/sales/quotes/{{ q.id }}/plates/{{ plate.id }}/seat" hx-target="#quote-body">
+            <label class="field"><span class="field-label">이 고객의 기존 제품</span>{{ combo("item", customer_items, "", placeholder="제품 이름·코드로 검색", aria=plate.name ~ "에 앉힐 기존 제품", required=true) }}</label>
+            <label class="field"><span class="field-label">조</span><input class="input input-s" name="up" inputmode="numeric" value="1" style="width:64px"></label>
+            <button class="btn btn-primary btn-s" type="submit">앉히기</button>
+          </form>
+          {% endif %}
+        </div>
+      </details>
+      {% else %}
+      <button class="btn btn-secondary btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/plates/{{ plate.id }}/copy" hx-target="#quote-body" hx-confirm="{{ plate.name }}을(를) 이 견적의 견적 판으로 복사할까요? 이 견적의 줄이 새 판으로 옮겨 가고, 원래 판은 그대로예요.">이 견적에서 새 판</button>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <h3 class="text-sub">판 없음 (구매품)</h3>
+    {% endif %}
+    <table class="table grid-edit mt-8">
+      <thead><tr><th>제품</th><th>박스 규격</th><th class="num">조</th><th>부속품</th><th>수량 구간</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+      {% for ln in plines %}
+        {% set ll = (ln.layout.lines | selectattr("item_id", "equalto", ln.item_id) | first) if ln.layout else none %}
+        {% set tiers_text = ln.tiers | map(attribute="qty") | map("num") | join(" / ") %}
+        <tr>
+          <td>{{ name_code(ln.item.name, ln.item.code, "/masterdata/items/" ~ ln.item.id) }}
+            {% if ln.item.status == "quote" %}<span class="chip chip-orange">{{ "사양 변경" if ln.item.revision_of_id else "새 제품" }}</span>{% endif %}</td>
+          <td>{{ ln.item.size_text or "—" }}</td>
+          {% if editable %}
+          <td class="num">{% if own or not plate %}<input class="input input-s" form="{{ grid_id }}" name="up-{{ ln.id }}" value="{{ ll.up if ll else ln.up }}" inputmode="numeric" aria-label="{{ ln.item.name }} 조" style="width:64px">{% else %}{{ ll.up if ll else ln.up }}{% endif %}</td>
+          <td>{% if own %}<input type="hidden" form="{{ grid_id }}" name="acc-shown-{{ ln.id }}" value="1"><label class="check"><input type="checkbox" form="{{ grid_id }}" name="acc-{{ ln.id }}"{% if ll and ll.is_accessory %} checked{% endif %}> 부속품</label>{% elif ll and ll.is_accessory %}<span class="chip chip-grey">부속품</span>{% endif %}</td>
+          <td><input class="input input-s" form="{{ grid_id }}" name="tiers-{{ ln.id }}" value="{{ tiers_text }}" aria-label="{{ ln.item.name }} 수량 구간" style="width:180px"></td>
+          <td class="row gap-8">
+            {% if plate %}
+            <select class="input input-s" name="move-{{ ln.id }}" aria-label="{{ ln.item.name }} 판 옮기기" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/move" hx-trigger="change" hx-target="#quote-body" hx-confirm="{{ ln.item.name }}을(를) 고른 판으로 옮길까요?" style="min-width:0">
+              <option value="">판 옮기기</option>
+              {% for t in move_targets if t.id != plate.id %}<option value="{{ t.id }}">{{ t.name }} ({{ t.code }})</option>{% endfor %}
+              {% if plines | length > 1 or not own %}<option value="new">새 독판</option>{% endif %}
+            </select>
+            {% endif %}
+            <button class="btn btn-secondary btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/delete" hx-target="#quote-body" hx-confirm="{{ ln.item.name }}을(를) 견적에서 뺄까요?">빼기</button>
+          </td>
+          {% else %}
+          <td class="num">{{ ll.up if ll else ln.up }}</td>
+          <td>{% if ll and ll.is_accessory %}<span class="chip chip-grey">부속품</span>{% endif %}</td>
+          <td>{{ tiers_text }}</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
+  {% endfor %}
+  <form id="{{ grid_id }}" class="step-next" hx-post="/sales/quotes/{{ q.id }}/compose" hx-target="#quote-body">
+    {% if editable %}<button class="btn btn-primary" type="submit">계산하기 →</button>{% else %}{{ go(3, "다음 →") }}{% endif %}
   </form>
   {% else %}
-  <div class="empty-state"><p class="empty-title">아직 제품이 없어요</p><p class="text-sub">아래에서 제품을 넣어 주세요.</p></div>
+  <div class="empty-state"><p class="empty-title">아직 제품이 없어요</p><p class="text-sub">아래에서 새 판을 만들거나 기존 판·제품을 넣어 주세요.</p></div>
   {% endif %}
 </section>
 
 {% if editable %}
 <section class="card" style="background:var(--grey-50)">
-  <h2 class="card-title">제품 넣기</h2>
+  <h2 class="card-title">판·제품 넣기</h2>
   <div class="row gap-8 mt-16">
-    {# 견적품 (12/15, 3.9): 코드 없이 사양만으로 견적. 정식 코드는 수주 1차 확정 때. 사양은 팝업에서 넣는다 #}
-    <a class="btn btn-secondary" href="/masterdata/items/new?category=F&amp;quote={{ q.id }}">+ 새 제품 (사양 입력)</a>
+    {# 견적품 (12/15, 3.9): 코드 없이 사양만으로 견적. 정식 코드는 수주 1차 확정 때 #}
+    <a class="btn btn-secondary" href="/masterdata/items/new?category=F&amp;quote={{ q.id }}">+ 새 판 (새 제품)</a>
+    {% if load_choices %}
+    <form class="row gap-8" hx-post="/sales/quotes/{{ q.id }}/plates/load" hx-target="#quote-body" style="flex:1">
+      <div style="flex:1;max-width:360px">{{ combo("plate_code", load_choices, "", placeholder="이 고객의 판 이름·코드로 검색", aria="불러올 기존 판", required=true) }}</div>
+      <button class="btn btn-secondary" type="submit">+ 기존 판 불러오기</button>
+    </form>
+    {% endif %}
+  </div>
+  <div class="row gap-8 mt-8">
     <form class="row gap-8" method="get" action="/masterdata/items/new" data-no-guard data-ui-modal style="flex:1">
       <input type="hidden" name="quote" value="{{ q.id }}">
       <div style="flex:1;max-width:360px">{{ combo("copy", customer_items, "", placeholder="사양을 바꿀 기존 제품 이름으로 검색", aria="사양 변경할 기존 제품", required=true) }}</div>
       <button class="btn btn-secondary" type="submit">+ 기존 제품 사양 변경</button>
     </form>
   </div>
-  <p class="text-sub mt-8">새 제품·사양 변경은 견적품(임시 코드 {{ q.code }}-n)으로 만들어요. 정식 코드는 수주 1차 확정 때 붙어요. 구매 품목은 기준정보에 먼저 등록해 주세요.</p>
+  <p class="text-sub mt-8">새 판은 새 제품의 독판(견적 판, 임시 코드)으로 만들어요. 합판은 그 판 카드의 [제품 앉히기]로 더해요. 기존 판 불러오기는 그 판에 앉은 제품을 판 그대로 넣어요(재수주·같은 합판 재견적). 새 제품·사양 변경은 견적품(임시 코드 {{ q.code }}-n)이고 정식 코드는 수주 1차 확정 때 붙어요. 구매 품목은 기준정보에 먼저 등록해 주세요.</p>
   <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}/lines" hx-target="#quote-body">
     {% if error_line is none %}{{ errors_notice(errors) }}{% endif %}
     <div class="form-grid">

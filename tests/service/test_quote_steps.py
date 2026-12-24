@@ -71,7 +71,6 @@ def test_quote_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
         f"/sales/quotes/{qid}/compose",
         data={
             f"up-{ln.id}": str(ln.up),
-            f"grp-{ln.id}": "",
             f"tiers-{ln.id}": "2,000 / 4,000, 6,000",
         },
         headers=HX,
@@ -116,5 +115,5 @@ def test_quote_step_pages_read_only(client: TestClient, db: Session) -> None:  #
     sales.transition_quote(db, q, "send")
     for n in (1, 2, 3, 4, 5):
         page = ok(client, f"/sales/quotes/{q.id}?step={n}")
-        assert "계산하기" not in page and 'name="grp-' not in page
+        assert "계산하기" not in page and 'name="up-' not in page
     assert "다시 작성" in ok(client, f"/sales/quotes/{q.id}")

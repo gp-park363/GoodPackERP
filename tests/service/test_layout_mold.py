@@ -37,7 +37,7 @@ def _item(db: Session, code: str) -> Item:
 
 def _quote_layout(db: Session, q: Quote) -> None:
     """견적 ②에서 견적 줄을 모두 한 묶음(A)으로: 이 견적의 판 구성(임시 코드)이 생긴다."""
-    svc.compose_quote(db, q, [svc.ComposeRow(ln.id, ln.up, group="A") for ln in q.lines])
+    svc.designate_quote_layout(db, q, [(ln.id, ln.up, False) for ln in q.lines])
 
 
 def _solo_layout(db: Session) -> tuple[Quote, Layout]:
@@ -48,8 +48,8 @@ def _solo_layout(db: Session) -> tuple[Quote, Layout]:
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     svc.add_quote_line(db, q, box.id, tiers="1000")
     svc.add_quote_line(db, q, insert.id, tiers="1000")
-    rows = [svc.ComposeRow(ln.id, ln.up, group="A" * (ln.item_id == insert.id)) for ln in q.lines]
-    svc.compose_quote(db, q, rows)
+    ins = next(ln for ln in q.lines if ln.item_id == insert.id)
+    svc.designate_quote_layout(db, q, [(ins.id, ins.up, False)])
     q.created_by = db.scalar(select(AppUser.id).order_by(AppUser.id).limit(1))
     req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], {"due_date": q.valid_until})
     (lay,) = [lay for lay in die.summary_for_request(db, req)["layouts"] if lay.quote_id == q.id]

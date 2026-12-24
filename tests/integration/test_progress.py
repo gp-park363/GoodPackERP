@@ -298,8 +298,7 @@ def test_preorder_cells_follow_each_step(db: Session) -> None:
     l1 = sales.add_quote_line(db, q, box.id, tiers="1000")
     l2 = sales.add_quote_line(db, q, ins.id, tiers="1000")
     # 속지만 견적 ②에서 따로 판(독판, 임시 코드)을 지정 → 목형 의뢰로 목형실에 (12/24 분리)
-    rows = [sales.ComposeRow(l1.id, l1.up), sales.ComposeRow(l2.id, l2.up, group="A")]
-    sales.compose_quote(db, q, rows)
+    sales.designate_quote_layout(db, q, [(l2.id, l2.up, False)])
     sales.transition_quote(db, q, "send")
     r = rq.create_from_quote(db, q, [l1.id, l2.id], {"due_date": clock.today() + timedelta(30)})
 

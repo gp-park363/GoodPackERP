@@ -40,7 +40,7 @@ def _quote_with_design(
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     svc.add_quote_line(db, q, box.id, tiers="1000")
     if no_base_layout:  # 견적 ②에서 따로 판 구성(독판, 임시 코드)을 지정 → 의뢰에 붙는다
-        svc.compose_quote(db, q, [svc.ComposeRow(q.lines[0].id, 1, group="A")])
+        svc.designate_quote_layout(db, q, [(q.lines[0].id, 1, False)])
     req = rq.create_from_quote(db, q, [q.lines[0].id], {"due_date": q.valid_until})
     (d,) = rq.accept_and_start(db, req, designer.id)
     return q, d

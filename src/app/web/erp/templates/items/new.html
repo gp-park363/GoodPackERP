@@ -42,11 +42,11 @@
       <div class="form-group-head"><h3 class="form-group-title">판</h3><span class="text-sub group-note">어느 판에 앉는지 먼저 정해요. 새 독판이면 아래 판 정보를 넣고, 판 대장의 판에 앉히면 판 정보는 그 판 것을 써요.</span></div>
       <div class="row gap-16">
         <label class="check"><input type="radio" name="plate_mode" value="new" x-model="plateMode"{% if pmode == "new" %} checked{% endif %}> 새 독판</label>
-        <label class="check"><input type="radio" name="plate_mode" value="existing" x-model="plateMode"{% if pmode == "existing" %} checked{% endif %}> 판 대장의 판에 앉히기</label>
+        <label class="check"><input type="radio" name="plate_mode" value="existing" x-model="plateMode"{% if pmode == "existing" %} checked{% endif %}> {{ "이 견적의 판에 앉히기" if quote else "판 대장의 판에 앉히기" }}</label>
       </div>
       <div class="form-grid mt-8" x-show="plateMode === 'existing'">
         <div class="field field-wide"><label class="field-label" for="f-plate_code">판 <span class="req">*</span></label>
-          {{ combo("plate_code", plate_choices, values.get('plate_code', ''), id="f-plate_code", placeholder="판 이름·코드로 검색 (같은 고객의 판)") }}
+          {{ combo("plate_code", plate_choices, values.get('plate_code', ''), id="f-plate_code", placeholder=("이 견적의 견적 판 이름·코드로 검색" if quote else "판 이름·코드로 검색 (같은 고객의 판)")) }}
           {% if errors.get("plate_code") %}<p class="field-error">{{ errors["plate_code"] }}</p>{% endif %}</div>
         <div class="field"><label class="field-label" for="f-plate_up">조</label>
           <input id="f-plate_up" class="input" name="plate_up" inputmode="numeric" value="{{ values.get('plate_up') or 1 }}">

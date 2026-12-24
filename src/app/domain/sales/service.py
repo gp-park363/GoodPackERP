@@ -10,7 +10,6 @@
 미결 값(마진율·수량 구간·청구 방식 …)은 core.setting에서 읽는다.
 """
 
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -580,6 +579,8 @@ def designate_quote_layout(db: Session, q: Quote, picks: list[tuple[int, int, bo
         db.flush()
         recalc_line(db, q, ln)
     audit.record(db, "layout", "quote", q.id, summary=f"{q.code} 판 구성 지정 {lay.code}")
+    _stop_unused_quote_plates(db, q)
+    refresh_prep(db, q)
     link_quote_layouts(db, q)
     return lay
 
@@ -680,112 +681,250 @@ def plate_summary(db: Session, lay: Layout) -> list[str]:
     return parts
 
 
-def quote_groups(db: Session, q: Quote) -> dict[int, str]:
-    """② 제품·판 구성 표의 합판 묶음 글자: 이 견적에서 만든 판 구성마다 A, B, C… (줄 id → 글자)."""
-    # 독판(견적 판 포함)은 묶음이 아니다: 이 견적의 제품이 둘 이상 앉은 판만 글자 (12/24)
-    count = Counter(ln.layout_id for ln in q.lines)
-    combined = [lay for lay in quote_layouts(db, q) if count[lay.id] > 1]
-    letters = {lay.id: chr(ord("A") + i) for i, lay in enumerate(combined) if i < 26}
-    return {ln.id: letters[ln.layout_id] for ln in q.lines if ln.layout_id in letters}
+def quote_plate_editable(q: Quote, lay: Layout | None) -> bool:
+    """이 견적에서 고칠 수 있는 판 (12/25 판 대장 3단계): 이 견적의 견적 판, 작성 중, 목형 발주 전.
+    확정 판·다른 곳의 판은 [이 견적에서 새 판]으로 복사해 고친다."""
+    return (
+        lay is not None and lay.quote_id == q.id and lay.status == "draft" and lay.locked_at is None
+    )
+
+
+def check_quote_plate(q: Quote, lay: Layout) -> None:
+    if lay.customer_id != q.customer_id:
+        raise BusinessError(f"{lay.code}은(는) 다른 고객의 판이에요.")
+    if not quote_plate_editable(q, lay):
+        raise BusinessError(
+            f"{lay.name} ({lay.code})은(는) 이 견적에서 고칠 수 없는 판이에요.",
+            "확정 판은 [이 견적에서 새 판]으로 복사해서 고쳐 주세요.",
+        )
+
+
+def _check_has_main(lay: Layout) -> None:
+    if lay.lines and all(ll.is_accessory for ll in lay.lines):
+        raise BusinessError(
+            f"{lay.name}에 부속품만 남아요.", "본체 제품을 같이 앉히거나 부속품 표시를 풀어 주세요."
+        )
+
+
+def rederive_plate_lines(db: Session, q: Quote, lay: Layout) -> None:
+    """판의 조·부속품·사양이 바뀌면 그 판의 견적 줄을 다시 (배부 비율·시트·판 수)."""
+    lines = [ln for ln in q.lines if ln.layout_id == lay.id]
+    for ln in lines:
+        for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
+            setattr(ln, k, v)
+    db.flush()
+    for ln in lines:
+        recalc_line(db, q, ln)
+
+
+def _stop_unused_quote_plates(db: Session, q: Quote) -> None:
+    """더는 쓰지 않는 이 견적의 견적 판은 중지한다. 의뢰 때 만든 독판은 그 제품이 그대로 독판·
+    같은 조면 둔다."""
+    db.flush()
+    used = {ln.layout_id for ln in q.lines}
+    solo = {(ln.item_id, ln.up) for ln in q.lines if ln.layout_id is None}
+    for lay in quote_layouts(db, q):
+        keep = lay.request_id is not None and _solo_of(lay) in solo
+        if lay.id not in used and not keep and not md.plate_users(db, lay.id):
+            lay.status = "stopped"
+    db.flush()
+
+
+def _after_plates(db: Session, q: Quote, *lays: Layout | None, action: str, summary: str) -> None:
+    for lay in lays:
+        if lay is not None and lay.status != "stopped":
+            rederive_plate_lines(db, q, lay)
+    _stop_unused_quote_plates(db, q)
+    refresh_prep(db, q)
+    audit.record(db, action, "quote", q.id, summary=f"{q.code} {summary}")
+    link_quote_layouts(db, q)
+
+
+def _same_sheet_followers(db: Session, q: Quote, item: Item, lay: Layout | None) -> list[Any]:
+    """제품을 옮길 때 같이 가는 판 줄: 그 판에 앉은 같은 판 구성품(속지 등) 중 견적 줄이 아닌 것."""
+    if lay is None:
+        return []
+    kids = {b.child_item_id for b in md.components(db, item.id) if b.supply == "same_sheet"}
+    in_quote = {ln.item_id for ln in q.lines}
+    return [ll for ll in lay.lines if ll.item_id in kids and ll.item_id not in in_quote]
+
+
+def move_quote_line(
+    db: Session, q: Quote, line: QuoteLine, target: Layout | None, up: int | None = None
+) -> Layout:
+    """② [판 옮기기] (12/25): 견적 줄의 제품을 이 견적의 다른 견적 판으로, target이 없으면 지금 판
+    사양을 이어받은 새 독판(견적 판)으로. 옮겨 가는 판이 이 견적의 견적 판이면 거기서 뺀다.
+    정식 제품의 기준 판은 그대로 둔다 (견적 판은 이 견적에서만, 수주 1차 확정 때 정리)."""
+    _quote_editable(q)
+    item, old = line.item, line.layout
+    if not md.needs_plate(item.category, md.snapshot(item)):
+        raise BusinessError(f"{item.name}은(는) 구매 품목이라 판이 없어요.")
+    if target is not None:
+        check_quote_plate(q, target)
+        if old is not None and target.id == old.id:
+            return target
+        if layout_line_of(target, item.id) is not None:
+            raise BusinessError(f"{item.name}은(는) 이미 {target.name}에 앉아 있어요.")
+    ll_old = layout_line_of(old, item.id)
+    seat_up: int = up or (ll_old.up if ll_old else line.up) or 1
+    accessory = bool(ll_old and ll_old.is_accessory)
+    followers = [(ll.item_id, ll.up) for ll in _same_sheet_followers(db, q, item, old)]
+    base_before = db.get(Layout, item.base_layout_id) if item.base_layout_id else None
+    if quote_plate_editable(q, old):
+        assert old is not None
+        for ll in [ll_old, *_same_sheet_followers(db, q, item, old)]:
+            if ll is not None:
+                md.remove_layout_line(db, old, ll)
+        _check_has_main(old)
+    if target is None:
+        target = md.new_plate(db, item, quote=(q.id, q.code), copy_from=old)
+        if seat_up != 1:
+            md.update_layout_line(db, target, target.lines[0], seat_up)
+        if base_before is not None and not quote_plate_editable(q, base_before):
+            item.base_layout_id = base_before.id  # 정식 제품의 기준 판은 그대로
+    else:
+        md.add_layout_line(db, target, item.id, seat_up)
+    nl = layout_line_of(target, item.id)
+    nl.is_accessory = accessory and len(target.lines) > 1  # 혼자 앉은 독판이면 본체
+    for child_id, child_up in followers:
+        if layout_line_of(target, child_id) is None:
+            md.add_layout_line(db, target, child_id, child_up, check_fit=False)
+    md.recalc_layout(db, target)
+    _check_has_main(target)
+    if base_before is not None and quote_plate_editable(q, base_before):
+        md.adopt_plate(db, item, target)  # 견적품·견적 판 제품은 기준 판도 따라간다
+    line.layout = target
+    db.flush()
+    _after_plates(db, q, old, target, action="move_line", summary=f"{item.name} → 판 {target.code}")
+    return target
+
+
+def seat_quote_item(db: Session, q: Quote, lay: Layout, item_id: int, up: int = 1) -> QuoteLine:
+    """② 판 카드의 [제품 앉히기 › 기존 제품] (12/25): 이 고객의 제품을 이 견적 판에 앉힌다.
+    견적에 이미 있는 제품이면 판 옮기기."""
+    _quote_editable(q)
+    check_quote_plate(q, lay)
+    line = next((ln for ln in q.lines if ln.item_id == item_id), None)
+    if line is not None:
+        move_quote_line(db, q, line, lay, up)
+        return line
+    item = _product(db, item_id, q.customer_id)
+    if up < 1:
+        raise BusinessError("조는 1 이상이어야 해요.")
+    ll = layout_line_of(lay, item.id)
+    if ll is None:
+        md.add_layout_line(db, lay, item.id, up)
+    elif ll.up != up:  # 판에는 있고 견적 줄만 뺐던 제품
+        md.update_layout_line(db, lay, ll, up)
+    md.adopt_plate(db, item, lay)
+    line = add_quote_line(db, q, item.id, lay.id)
+    _after_plates(db, q, lay, action="seat", summary=f"{item.name} → 판 {lay.code} {up}조")
+    return line
+
+
+def load_plate(db: Session, q: Quote, lay: Layout) -> list[QuoteLine]:
+    """② [+ 기존 판 불러오기] (12/25): 이 고객의 판에 앉은 제품을 그 판 그대로 견적 줄로 넣는다
+    (재수주·같은 합판 재견적). 같은 판 구성품(속지 등)은 본체 몫이라 줄로 넣지 않는다."""
+    _quote_editable(q)
+    if lay.customer_id != q.customer_id:
+        raise BusinessError(f"{lay.code}은(는) 다른 고객의 판이에요.")
+    if lay.status == "stopped":
+        raise BusinessError(f"{lay.code}은(는) 중지된 판이에요.")
+    in_quote = {ln.item_id for ln in q.lines}
+    kids = md.layout_components(db, {ll.item_id for ll in lay.lines})
+    added = [
+        add_quote_line(db, q, ll.item_id, lay.id)
+        for ll in sorted(lay.lines, key=lambda x: x.seq)
+        if ll.item_id not in in_quote
+        and ll.item_id not in kids
+        and ll.item.is_active
+        and ll.item.status != "quote"
+    ]
+    if not added:
+        raise BusinessError(f"{lay.name}의 제품은 이미 이 견적에 있어요.")
+    _after_plates(db, q, lay, action="load_plate", summary=f"판 {lay.code} 불러오기")
+    return added
+
+
+def copy_plate_for_quote(db: Session, q: Quote, lay: Layout) -> Layout:
+    """② 확정 판의 [이 견적에서 새 판] (12/25): 판을 견적 판으로 복사하고 이 견적의 그 판 줄을
+    새 판으로 옮긴다. 확정 판과 제품의 기준 판은 그대로 (사양을 바꾸면 수주 1차 확정 때 정리)."""
+    _quote_editable(q)
+    if quote_plate_editable(q, lay):
+        raise BusinessError("이미 이 견적에서 고칠 수 있는 판이에요.")
+    lines = [ln for ln in q.lines if ln.layout_id == lay.id]
+    if not lines:
+        raise BusinessError("이 견적에서 쓰지 않는 판이에요.")
+    new = md.copy_plate_to_quote(db, lay, (q.id, q.code))
+    for ln in lines:
+        ln.layout = new
+    db.flush()
+    _after_plates(db, q, new, action="copy_plate", summary=f"판 {lay.code} → 견적 판 {new.code}")
+    return new
 
 
 @dataclass
 class ComposeRow:
-    """② 제품·판 구성 표의 한 줄: 조, 부속품, 합판 묶음 글자
-    (비우면 독판·기준 판 구성), 수량 구간."""
+    """② 판 카드의 제품 줄 한 줄: 조, 부속품, 수량 구간. 판 옮기기는 따로 (12/25)."""
 
     line_id: int
     up: int
     accessory: bool = False
-    group: str = ""
     tiers: str | None = None
 
 
-def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]:
-    """견적 단계 ② (12/15): 제품·판 구성 표를 한 번에 반영하고 계산한다.
+def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> None:
+    """견적 단계 ② (12/15, 12/25 판 카드): 조·부속품·수량 구간을 한 번에 반영하고 계산한다.
 
-    같은 글자끼리 판 구성 하나(임시 코드)로 묶는다. 묶음이 그대로면 그 판 구성을 그대로 쓴다.
-    글자를 비우면 이 견적에서 만든 판 구성에서 빼서 제품의 기준 판 구성(없으면 독판)으로 되돌린다.
-    더는 쓰지 않는 이 견적의 판 구성은 중지한다. 새로 만든 판 구성을 돌려준다."""
+    이 견적의 견적 판은 판의 조·부속품도 함께 고친다. 확정 판·다른 곳의 판은 판 값 그대로
+    (고치려면 [이 견적에서 새 판]). 판이 없는 줄(구매품)은 줄의 조만."""
     _quote_editable(q)
     by_id = {ln.id: ln for ln in q.lines}
-    groups: dict[str, list[ComposeRow]] = {}
+    touched: dict[int, Layout] = {}
     for r in rows:
         ln = by_id.get(r.line_id)
         if ln is None:
             raise NotFoundError("견적 줄을 찾을 수 없어요.")
         if r.up <= 0:
-            raise BusinessError(f"{ln.item.code}: 조는 1 이상이어야 해요.")
-        g = r.group.strip().upper()
-        if g:
-            groups.setdefault(g, []).append(r)
-            continue
-        if ln.layout is not None and ln.layout.quote_id == q.id:
-            base = ln.item.plate
-            if base is not None and (
-                base.status == "stopped" or any(ll.item_id != ln.item_id for ll in base.lines)
-            ):
-                # 합판에서 빼면 판 사양을 이어받은 독판(견적 판)을 새로 (12/24 판 먼저 구조)
-                base = md.new_plate(db, ln.item, quote=(q.id, q.code), copy_from=base)
-            lay = base
-            ln.layout = lay
-            for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
-                setattr(ln, k, v)
-        if ln.layout is None or _solo_of(ln.layout) is not None:
-            # 독판은 조를 바로. 이 견적의 견적 판이면 판의 조도 함께 (12/24 판 먼저 구조)
+            raise BusinessError(f"{ln.item.name}: 조는 1 이상이어야 해요.")
+        lay = ln.layout
+        if lay is None:
             ln.up = r.up
-            ll = layout_line_of(ln.layout, ln.item_id)
-            if ln.layout is not None and ln.layout.quote_id == q.id and ll and ll.up != r.up:
-                md.update_layout_line(db, ln.layout, ll, r.up)
-    made: list[Layout] = []
-    for g in sorted(groups):
-        members = groups[g]
-        lines = [by_id[r.line_id] for r in members]
-        if len({ln.item_id for ln in lines}) < len(lines):
-            raise BusinessError(f"합판 {g}에 같은 제품이 두 번 있어요.")
-        cur = lines[0].layout
-        want = {(by_id[r.line_id].item_id, r.up, r.accessory) for r in members}
-        # 판 구성에 저절로 붙은 같은 판 구성품(속지 등)은 견적 줄이 아니면 비교에서 뺀다
-        in_quote = {ln.item_id for ln in q.lines}
-        have = (
-            {(ll.item_id, ll.up, ll.is_accessory) for ll in cur.lines if ll.item_id in in_quote}
-            if cur
-            else set()
-        )
-        if (
-            cur is not None
-            and cur.quote_id == q.id
-            and all(ln.layout_id == cur.id for ln in lines)
-            and want == have
-        ):
             continue
-        made.append(
-            designate_quote_layout(db, q, [(r.line_id, r.up, r.accessory) for r in members])
-        )
+        ll = layout_line_of(lay, ln.item_id)
+        if not quote_plate_editable(q, lay) or ll is None:
+            continue
+        if ll.up != r.up:
+            md.update_layout_line(db, lay, ll, r.up)
+            touched[lay.id] = lay
+        if ll.is_accessory != r.accessory:
+            md.keep_layout_origin(lay)
+            ll.is_accessory = r.accessory
+            md.recalc_layout(db, lay)
+            touched[lay.id] = lay
+    for lay in touched.values():
+        _check_has_main(lay)
+        for ln in q.lines:
+            if ln.layout_id == lay.id:
+                for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
+                    setattr(ln, k, v)
     db.flush()
-    used = {ln.layout_id for ln in q.lines}
-    solo = {(ln.item_id, ln.up) for ln in q.lines if ln.layout_id is None}
-    for lay in quote_layouts(db, q):
-        # 의뢰 때 만든 독판 구성은 그 제품이 그대로 독판·같은 조면 둔다
-        keep = lay.request_id is not None and _solo_of(lay) in solo
-        if lay.id not in used and not keep and not md.plate_users(db, lay.id):
-            lay.status = "stopped"
     for r in rows:
         ln = by_id[r.line_id]
         if r.tiers and r.tiers.strip():
             try:
                 qtys = quote_calc.parse_tiers(r.tiers)
             except ValueError as e:
-                raise BusinessError(f"{ln.item.code}: {e}") from e
+                raise BusinessError(f"{ln.item.name}: {e}") from e
             if qtys != [t.qty for t in ln.tiers]:
                 set_tiers(db, q, ln, r.tiers)
                 continue
         recalc_line(db, q, ln)
     db.flush()
+    _stop_unused_quote_plates(db, q)
     refresh_prep(db, q)
     audit.record(db, "compose", "quote", q.id, summary=f"{q.code} 제품·판 구성 반영")
     link_quote_layouts(db, q)
-    return made
 
 
 QUOTE_STEPS = {1: "고객", 2: "제품·판 구성", 3: "계산", 4: "디자인·목형 의뢰", 5: "수주"}

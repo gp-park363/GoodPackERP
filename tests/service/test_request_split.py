@@ -49,8 +49,7 @@ def _quote(db: Session) -> tuple[Quote, Layout]:
     q = sales.create_quote(db, {"customer_id": box.customer_id})
     a = sales.add_quote_line(db, q, box.id, tiers="1000")
     b = sales.add_quote_line(db, q, insert.id, tiers="1000")
-    rows = [sales.ComposeRow(a.id, 2, group="A"), sales.ComposeRow(b.id, 2, group="A")]
-    (lay,) = sales.compose_quote(db, q, rows)
+    lay = sales.designate_quote_layout(db, q, [(a.id, 2, False), (b.id, 2, False)])
     return q, lay
 
 
