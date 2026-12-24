@@ -117,6 +117,29 @@ def test_view_only_role_cannot_edit(
     assert r.status_code == 403
 
 
+def test_accounts_only_for_sales_finance_management(
+    as_role: Callable[..., TestClient],  # noqa: F811
+    db: Session,
+    cust: Customer,
+) -> None:
+    """계좌는 영업·경리·관리(리더 포함)만 본다 (12/24). 기준정보 관리자도 계좌는 못 본다."""
+    db.add(CustomerAccount(customer_id=cust.id, bank="기업은행", account_no="777-88"))
+    db.flush()
+    for role in ("sales", "finance_lead", "management"):
+        page = as_role(role).get(f"/masterdata/customers/{cust.id}")
+        assert page.status_code == 200 and "777-88" in page.text, role
+    for role in ("masterdata_admin", "shipping", "view_sales"):
+        c = as_role(role)
+        page = c.get(f"/masterdata/customers/{cust.id}")
+        assert page.status_code == 200 and "777-88" not in page.text, role
+        assert "계좌" not in page.text.split("담당 정보", 1)[-1], role
+        url = f"/masterdata/customers/{cust.id}/parts/accounts"
+        assert c.post(url, data={"bank": "x", "account_no": "1"}).status_code == 403, role
+    admin = as_role("masterdata_admin")
+    assert admin.get("/masterdata/customer-accounts/import").status_code == 403
+    assert admin.get("/masterdata/customer-contacts/import").status_code == 200
+
+
 def test_excel(db: Session, cust: Customer) -> None:
     # 고객 양식의 담당자·납품장소는 담당 정보·납품 주소 한 줄로. 두 번 올려도 늘지 않는다
     raw = {"code": cust.code, "contact_name": "김담당", "delivery_place": "화성\n2동",

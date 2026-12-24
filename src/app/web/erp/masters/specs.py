@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core import clock, numbering
 from app.core.auth.models import AppUser, UserRole
+from app.core.auth.permissions import DATA_ACCOUNT
 from app.core.errors import BusinessError
 from app.core.units import Unit
 from app.domain.masterdata import permissions as perm
@@ -326,6 +327,7 @@ CUSTOMER_ACCOUNTS = MasterSpec(
     title="고객 계좌 정보",
     model=CustomerAccount,
     edit_perm=perm.PARTY_EDIT,
+    read_perm=DATA_ACCOUNT,
     screens=False,
     has_active=False,
     description="고객마다 여러 개. 같은 고객·계좌번호 줄이 있으면 고쳐요.",
@@ -396,6 +398,7 @@ def customer_part(db: Session, cust: Customer, key: str) -> dict[str, Any]:
     return {
         "key": key,
         "spec_key": spec.key,
+        "read_perm": spec.read_perm,
         "title": spec.title.removeprefix("고객 "),
         "hint": _PART_HINT.get(key),
         "main": fields[:split],

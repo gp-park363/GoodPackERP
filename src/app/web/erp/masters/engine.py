@@ -87,6 +87,8 @@ class MasterSpec:
     fields: list[Field]
     edit_perm: str
     view_perm: str = "masterdata.view"
+    # 이 정보를 보거나 넣으려면 더 있어야 하는 권한 (12/24: 고객 계좌 = data.account)
+    read_perm: str | None = None
     search: tuple[str, ...] = ("code", "name")
     order_by: tuple[str, ...] = ("code",)
     key_fields: tuple[str, ...] = ("code",)  # 엑셀: 같은 키가 있으면 수정

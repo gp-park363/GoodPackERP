@@ -60,3 +60,5 @@ ADMIN_SYSTEM = define(
 )
 DATA_PRICE = define("data.price", "단가 보기", "데이터 열")  # 미팅 자료 F: 단가·원가 보기 제한
 DATA_COST = define("data.cost", "원가 보기", "데이터 열")
+# 12/24: 고객 계좌는 영업·경리·관리만 (리더 포함, 조회 역할은 빼고)
+DATA_ACCOUNT = define("data.account", "고객 계좌 보기", "데이터 열")

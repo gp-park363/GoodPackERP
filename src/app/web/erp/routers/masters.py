@@ -66,6 +66,15 @@ def require_perm(auth: AuthInfo, *codes: str) -> None:
         raise ForbiddenError()
 
 
+def can_edit(auth: AuthInfo, spec: MasterSpec) -> bool:
+    return auth.can(spec.edit_perm) and (spec.read_perm is None or auth.can(spec.read_perm))
+
+
+def require_edit(auth: AuthInfo, spec: MasterSpec) -> None:
+    if not can_edit(auth, spec):
+        raise ForbiddenError()
+
+
 def field_options(db: Session, fields: list[Field]) -> dict[str, list[tuple[str, str]]]:
     """선택 칸 목록: choice / code / ref(datalist)."""
     out: dict[str, list[tuple[str, str]]] = {}
@@ -161,7 +170,7 @@ def import_index(
 ) -> Response:
     """왼쪽에서 항목을 고르면 오른쪽에서 양식 내려받기 → 올리기 → 검증 → 등록 (12/22)."""
     require_perm(auth, "masterdata.view")
-    specs = [s for s in SPECS.values() if auth.can(s.edit_perm)]
+    specs = [s for s in SPECS.values() if can_edit(auth, s)]
     groups = [(p, [s for s in specs if import_part(s) == p]) for p in IMPORT_PARTS]
     spec = next((s for s in specs if s.key == key), None)
     return render(
@@ -220,7 +229,7 @@ def list_page(
             "pages": max((total + size - 1) // size, 1),
             "size": size,
             "total": total,
-            "can_edit": auth.can(spec.edit_perm),
+            "can_edit": can_edit(auth, spec),
             # v2: 탭이 아닌 목록(코드표 등)도 상세를 오른쪽 패널로 연다
             "panel_base": f"/masterdata/{spec.key}",
             "panel_label": spec.title,
@@ -239,7 +248,7 @@ def _options(spec: MasterSpec, data: dict[str, Any]) -> dict[str, bool]:
 @router.get("/{key}/import")
 def import_page(request: Request, key: str, auth: AuthInfo = Depends(current_auth)) -> Response:
     spec = get_spec(key)
-    require_perm(auth, spec.edit_perm)
+    require_edit(auth, spec)
     return render(
         templates,
         request,
@@ -262,7 +271,7 @@ def _import_block(request: Request) -> str:
 @router.get("/{key}/import/template.xlsx")
 def import_template(key: str, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
     spec = get_spec(key)
-    require_perm(auth, spec.edit_perm)
+    require_edit(auth, spec)
     data = excel.template(db, spec)
     return _xlsx(data, f"{spec.title}_양식.xlsx")
 
@@ -304,7 +313,7 @@ def import_upload(
 ) -> Response:
     """올린 파일을 저장하고 검증만 한다 (저장 내용은 되돌림)."""
     spec = get_spec(key)
-    require_perm(auth, spec.edit_perm)
+    require_edit(auth, spec)
     stored = files.store(
         db, upload.file, upload.filename or "upload.xlsx", "import", upload.content_type
     )
@@ -328,7 +337,7 @@ def import_confirm(
 ) -> Response:
     """검증을 다시 하고, 오류가 없을 때만 모두 등록한다 (전부 아니면 전무)."""
     spec = get_spec(key)
-    require_perm(auth, spec.edit_perm)
+    require_edit(auth, spec)
     options = _options(spec, data)
     sp = db.begin_nested()
     _, results = _validate(db, spec, file_id, options)
@@ -380,7 +389,7 @@ def import_errors(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     spec = get_spec(key)
-    require_perm(auth, spec.edit_perm)
+    require_edit(auth, spec)
     options = {k: request.query_params.get(k) == "1" for k in spec.import_options}
     sp = db.begin_nested()
     try:
@@ -441,7 +450,7 @@ def new_form(
     request: Request, key: str, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     spec = get_spec(key)
-    require_perm(auth, spec.edit_perm)
+    require_edit(auth, spec)
     return _form_page(request, db, spec)
 
 
@@ -454,7 +463,7 @@ def create(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     spec = get_spec(key)
-    require_perm(auth, spec.edit_perm)
+    require_edit(auth, spec)
     try:
         values = parse_row(db, spec, data, spec.form_fields, partial=False)
         obj = create_obj(db, spec, values)
@@ -483,7 +492,7 @@ def update(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     spec = get_spec(key)
-    require_perm(auth, spec.edit_perm)
+    require_edit(auth, spec)
     obj = load(db, spec, id_)
     fields = [f for f in spec.form_fields if not f.readonly_on_edit]
     try:
@@ -502,7 +511,7 @@ def toggle_active(
     key: str, id_: str, db: DB, active: bool = Form(...), auth: AuthInfo = Depends(current_auth)
 ) -> Response:
     spec = get_spec(key)
-    require_perm(auth, spec.edit_perm)
+    require_edit(auth, spec)
     obj = load(db, spec, id_)
     if active and isinstance(obj, Equipment):  # 되돌릴 때 관리번호가 이미 쓰이면 막는다 (12/17)
         svc.check_equipment_numbers(db, {"is_active": True}, obj)

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
 from app.core import audit
-from app.core.auth.service import AuthInfo
+from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as perm
 from app.domain.masterdata.models import Customer
@@ -29,10 +29,12 @@ from app.web.shared.templating import render
 router = APIRouter(prefix="/masterdata/customers/{customer_id}/parts/{part}")
 
 
-def _target(db: DB, customer_id: int, part: str) -> tuple[Customer, MasterSpec]:
+def _target(db: DB, auth: AuthInfo, customer_id: int, part: str) -> tuple[Customer, MasterSpec]:
     cust, spec = db.get(Customer, customer_id), CUSTOMER_PARTS.get(part)
     if cust is None or spec is None:
         raise NotFoundError("고객을 찾을 수 없어요.")
+    if spec.read_perm and not auth.can(spec.read_perm):
+        raise ForbiddenError()
     return cust, spec
 
 
@@ -69,7 +71,7 @@ def add(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.PARTY_EDIT)
-    cust, spec = _target(db, customer_id, part)
+    cust, spec = _target(db, auth, customer_id, part)
     values = _values(db, cust, spec, data)
     if part == "managers" and find_by_key(db, spec, values) is not None:
         raise BusinessError("이미 관리 담당으로 넣은 사람이에요.")
@@ -88,7 +90,7 @@ def update(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.PARTY_EDIT)
-    cust, spec = _target(db, customer_id, part)
+    cust, spec = _target(db, auth, customer_id, part)
     if part == "managers":
         raise BusinessError("관리 담당은 빼고 다시 추가해 주세요.")
     update_obj(db, spec, _row(db, cust, spec, row_id), _values(db, cust, spec, data))
@@ -105,7 +107,7 @@ def delete(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.PARTY_EDIT)
-    cust, spec = _target(db, customer_id, part)
+    cust, spec = _target(db, auth, customer_id, part)
     obj = _row(db, cust, spec, row_id)
     entity, before, label = spec.model.__tablename__, audit.snapshot(obj), audit_label(spec, obj)
     db.delete(obj)
