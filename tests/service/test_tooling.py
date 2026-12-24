@@ -239,7 +239,7 @@ def test_layout_screen_links_tools_by_department(
     db.add_all([plate, die_])
     db.flush()
     sales = login_as(("sales",), make_user)
-    page = ok(sales, f"/masterdata/layouts/{lay.id}")
+    page = ok(sales, f"/masterdata/layouts/{lay.id}?tab=tools")
     assert 'id="tools"' in page and "목형·판" in page
     r = sales.post(
         f"/masterdata/layouts/{lay.id}/tools", data={"asset": plate.code}, follow_redirects=False

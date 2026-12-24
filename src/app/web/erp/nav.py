@@ -78,6 +78,8 @@ NAV: tuple[NavSection, ...] = (
                         NavItem(label, f"/masterdata/items?category={c}", part="품목 대장")
                         for c, label in md_rules.CATEGORIES.items()
                     ),
+                    # 판 대장 (12/24): 판 사양·판 공정·앉은 제품·목형. 영업이 정하고 목형실이 확정
+                    NavItem("판", "/masterdata/layouts", part="판 대장"),
                     NavItem("고객", "/masterdata/customers", part="거래처 대장"),
                     NavItem("협력사", "/masterdata/partners", part="거래처 대장"),
                     NavItem("공정", "/masterdata/processes", part="공정 대장"),
@@ -207,7 +209,6 @@ NAV: tuple[NavSection, ...] = (
                         perm="masterdata.asset.plate",
                         part="디자인",
                     ),
-                    NavItem("판 구성", "/masterdata/layouts", perm=MASTER, part="목형"),
                     NavItem("칼사이즈 확정", "/design/blanks", part="목형"),
                     NavItem("목형 발주", "/design/dies", part="목형"),
                     NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),

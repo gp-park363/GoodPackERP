@@ -35,10 +35,10 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     assert '<h1 class="page-title">디자인</h1>' in page
     tabs = page.split('aria-label="디자인 묶음"')[1].split("</nav>")[0]
     assert 'class="tab" href="/sales/requests">디자인</a>' in tabs  # 묶음 탭 = 첫 하위 메뉴로
-    assert 'class="tab is-active" href="/masterdata/layouts" aria-current="true">목형</a>' in tabs
+    assert 'class="tab is-active" href="/design/blanks" aria-current="true">목형</a>' in tabs
     assert 'class="tab" href="/design/output">출력</a>' in tabs
     sub = page.split('aria-label="목형 하위 메뉴"')[1].split("</nav>")[0]
-    for href in ("/masterdata/layouts", "/design/blanks", "/masterdata/assets"):
+    for href in ("/design/blanks", "/masterdata/assets"):
         assert f'class="" href="{href}"' in sub
     assert 'class="is-active" href="/design/dies" aria-current="page">목형 발주</a>' in sub
     assert "/sales/requests" not in sub and "/design/output" not in sub
@@ -59,8 +59,8 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     tabs = md.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
     assert labels == [
-        "품목 대장", "거래처 대장", "공정 대장", "설비 대장", "금형 대장", "자재 단가 대장",
-        "창고 대장",
+        "품목 대장", "판 대장", "거래처 대장", "공정 대장", "설비 대장", "금형 대장",
+        "자재 단가 대장", "창고 대장",
     ]  # fmt: skip
     active = 'class="tab is-active" href="/masterdata/customers" aria-current="true">거래처 대장'
     assert active in md
@@ -83,13 +83,15 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     assert 'aria-label="설비 대장 하위 메뉴"' in eq or 'aria-label="설비 하위 메뉴"' in eq
     loc = ok(v2, "/masterdata/locations")
     assert 'aria-label="창고 대장 하위 메뉴"' in loc and 'aria-current="page">위치</a>' in loc
-    assert 'class="tab" href="/masterdata/layouts"' not in md  # 기준정보에서 빠졌다
+    assert 'class="tab" href="/masterdata/layouts"' in md  # 판 대장은 기준정보 (12/24)
+    assert "/masterdata/layouts" not in sub  # 목형 하위 메뉴에서는 뺐다
 
 
 def test_die_room_role(client: TestClient, make_user) -> None:  # noqa: F811
     c = login_as(("design_die",), make_user)
-    for path in ("/design/dies", "/design/blanks", "/masterdata/layouts"):
+    for path in ("/design/dies", "/design/blanks"):
         assert '<h1 class="page-title">디자인</h1>' in ok(c, path), path
+    assert '<h1 class="page-title">기준정보</h1>' in ok(c, "/masterdata/layouts")  # 판 대장
 
 
 def test_output_data_in_output_menu(client: TestClient, db: Session) -> None:  # noqa: F811

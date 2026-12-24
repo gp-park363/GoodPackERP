@@ -271,11 +271,12 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     page = ok(client, f"/sales/requests/{req.id}")
     assert "박스 규격·인쇄" in page and md.box_size_text(box) in page
     assert lay2.code in page
-    page = ok(client, f"/masterdata/layouts/{lay2.id}")
-    assert "박스 규격(mm)" in page and "칼사이즈(mm)" in page and md.box_size_text(box) in page
+    page = ok(client, f"/masterdata/layouts/{lay2.id}?tab=lines")
+    assert "박스 규격(mm)" in page and md.box_size_text(box) in page
     assert f"/sales/requests/{req.id}" in page
-    page = ok(client, "/masterdata/layouts")
-    assert lay2.code in page and md.box_size_text(box) in page
+    assert "칼사이즈(mm)" in ok(client, f"/masterdata/layouts/{lay2.id}")
+    page = ok(client, "/masterdata/layouts?quote=on")
+    assert lay2.code in page and box.name in page
 
 
 def test_request_shows_product_plates_then_grouped_layout(demo: Session) -> None:

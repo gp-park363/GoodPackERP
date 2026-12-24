@@ -1,43 +1,48 @@
 {% extends "layout.html" %}
-{% from "masters/_macros.html" import blank_chip, name_code %}
+{% from "masters/_macros.html" import name_code %}
 {% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
-{% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/masterdata/layouts/new">새 판 구성</a>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">시트 한 장에 무엇을 몇 조 앉히는지 정한 구성이에요. 한 품목만 앉히면 독판, 서로 다른 품목을 같이 앉히면 합판이에요. 목형실이 확정해요.</p>{% endblock %}
+{% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/masterdata/layouts/new">새 판</a>{% endif %}{% endblock %}
+{% block page_desc %}<p class="page-desc">판마다 원지·원단, 시트 규격, 인쇄, 코팅·후가공, 칼사이즈와 분할 전 공정이 하나씩 있고, 그 판에 제품이 몇 조씩 앉아요. 한 제품만 앉으면 독판, 서로 다른 제품이 같이 앉으면 합판이에요. 영업이 판을 정하고 목형실이 판 구성·칼사이즈를 확정해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/masterdata/layouts" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
-    <input class="input" type="search" name="q" value="{{ q }}" placeholder="코드·이름·고객" aria-label="검색">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="판·고객·원지·원단" aria-label="검색">
     <select class="input" name="status" aria-label="상태" style="min-width:0">
       <option value="">상태 전체</option>
       {% for s, label in rules.LAYOUT_STATUS.items() %}<option value="{{ s }}"{% if status == s %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
+    <select class="input" name="die" aria-label="목형" style="min-width:0">
+      <option value="">목형 전체</option>
+      {% for k, label in die_choices.items() %}<option value="{{ k }}"{% if die == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <label class="check"><input type="checkbox" name="quote"{% if with_quote %} checked{% endif %}> 견적 판 포함</label>
   </form>
   <div id="results">
   {% block results %}
   {% from "masters/_macros.html" import blank_chip, name_code %}{# 결과만 다시 그릴 때도 쓰도록 #}
-    <p class="text-sub">{{ total | num }}건{% if total > layouts | length %} (최근 {{ layouts | length }}건만){% endif %}</p>
+    <p class="text-sub">{{ total | num }}건{% if total > layouts | length %} (최근 {{ layouts | length }}건만){% endif %}{% if not with_quote %} · 견적 판(임시 코드)은 빼고{% endif %}</p>
     {% if layouts %}
     <table class="table mt-16">
-      <thead><tr><th>판 구성</th><th>고객</th><th style="white-space:nowrap">유형</th><th>제품 · 박스 규격 · 칼사이즈(mm)</th><th>시트(mm)</th><th style="white-space:nowrap">의뢰·견적</th><th class="num" style="white-space:nowrap">총 조</th><th class="num">사용률</th><th>상태</th></tr></thead>
+      <thead><tr><th>판</th><th>고객</th><th style="white-space:nowrap">유형</th><th>앉은 제품</th><th>원지·원단 · 시트(mm)</th><th>인쇄</th><th style="white-space:nowrap">칼사이즈(mm)</th><th>목형</th><th>상태</th></tr></thead>
       <tbody>
       {% for lay in layouts %}
         <tr{% if lay.status == "stopped" %} class="is-off"{% endif %}>
           <td>{{ name_code(lay.name, lay.code, "/masterdata/layouts/" ~ lay.id) }}</td>
           <td>{{ name_code(lay.customer.name, lay.customer.code) }}</td>
-          <td style="white-space:nowrap">{{ rules.LAYOUT_TYPE[lay.layout_type] }}</td>
-          <td>{% for ln in lay.lines %}<div{% if not loop.first %} class="mt-8"{% endif %}>{{ name_code(ln.item.name, ln.item.code) }}<br><span class="text-sub">{{ ln.up }}조 · {{ box_size(ln.item) or "—" }} · 칼 {{ blank_size(ln.item) or "—" }}</span>{% if blank_size(ln.item) %} {{ blank_chip(ln.item) }}{% endif %}</div>{% endfor %}</td>
-          <td style="white-space:nowrap">{{ lay.sizes_text }}</td>
-          <td>{% if lay.request_id %}<a class="text-code" href="/sales/requests/{{ lay.request_id }}">의뢰</a>{% endif %}{% if lay.quote_id %} <a class="text-code" href="/sales/quotes/{{ lay.quote_id }}">견적</a>{% endif %}</td>
-          <td class="num">{{ lay.total_up or "" }}</td>
-          <td class="num">{{ ((lay.utilization * 100) | round(1)) ~ "%" if lay.utilization is not none else "" }}</td>
+          <td style="white-space:nowrap">{{ rules.LAYOUT_TYPE[lay.layout_type] }} {{ lay.total_up or 0 }}조</td>
+          <td>{% for ln in lay.lines %}<div{% if not loop.first %} class="mt-8"{% endif %}>{{ ln.item.name }} <span class="text-sub">{{ ln.up }}조</span>{% if ln.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}</div>{% else %}<span class="text-sub">—</span>{% endfor %}</td>
+          <td>{% for i in (lay.sheet_item_id, lay.liner_item_id) if i and sheets.get(i) %}<div>{{ sheets[i].name }}</div>{% endfor %}<span class="text-sub">{{ lay.sizes_text }}</span></td>
+          <td>{{ print_text(lay) or "—" }}</td>
+          <td style="white-space:nowrap">{{ blank_size(lay) or "—" }}{% if blank_size(lay) %}<br>{% if lay.blank_confirmed_at %}<span class="chip chip-green">확정</span>{% else %}<span class="chip chip-orange">확정 전</span>{% endif %}{% endif %}</td>
+          <td>{% set d = dies.get(lay.id) %}{% if d %}{{ name_code(d.mgmt_no or d.name, d.code, "/masterdata/assets/" ~ d.id) }}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
           <td>{% include "layouts/_status.html" %}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
     {% else %}
-    <div class="empty-state"><p class="empty-title">{{ "찾는 판 구성이 없어요" if q else "아직 판 구성이 없어요" }}</p></div>
+    <div class="empty-state"><p class="empty-title">{{ "찾는 판이 없어요" if q else "아직 판이 없어요" }}</p></div>
     {% endif %}
   {% endblock %}
   </div>

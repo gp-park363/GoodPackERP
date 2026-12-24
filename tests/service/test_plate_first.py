@@ -31,7 +31,8 @@ def test_plate_spec_on_layout_page_changes_every_product(
     assert lay is not None and insert.plate is lay  # 데모: 박스·속지가 한 판
     page = ok(client, f"/masterdata/layouts/{lay.id}")
     assert 'id="plate-spec"' in page and f"/masterdata/layouts/{lay.id}/spec" in page
-    assert "판 공정 (분할 전)" in page and box.name in page and insert.name in page
+    assert box.name in page and insert.name in page
+    assert "판 공정 (분할 전)" in ok(client, f"/masterdata/layouts/{lay.id}?tab=routing")
     rev0 = (box.spec_rev, insert.spec_rev)
     data = {
         "paper_item_id": "",

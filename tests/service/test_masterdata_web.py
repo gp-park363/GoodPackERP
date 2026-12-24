@@ -115,8 +115,11 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
     assert "I001050005100" in part.text and "<html" not in part.text
     lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
-    page = ok(client, f"/masterdata/layouts/{lay.id}")
-    assert "93.1" in page and "100.0%" in page  # 박스 + 같은 판 속지: 조 수 배부 박스 100%
+    assert "93.1" in ok(client, f"/masterdata/layouts/{lay.id}")  # 사용률 (판 사양 탭)
+    page = ok(client, f"/masterdata/layouts/{lay.id}?tab=lines")
+    assert "100.0%" in page  # 박스 + 같은 판 속지: 조 수 배부 박스 100%
+    for tab in ("routing", "tools", "usage", "history"):
+        ok(client, f"/masterdata/layouts/{lay.id}?tab={tab}")
     ok(client, "/masterdata/layouts")
     ok(client, "/masterdata/layouts/new")
     # 검색 결과만 다시 그릴 때(HX-Target=results)도 매크로가 보여야 한다 (12/23)

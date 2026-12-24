@@ -95,7 +95,7 @@ def test_mold_edits_then_sales_ack(client: TestClient, db: Session) -> None:  # 
     db.refresh(lay)
     assert lay.sheet_length == sheet0[0] + 10 and lay.layout_type == sheet_type
     assert lay.origin is not None
-    page = ok(client, f"/masterdata/layouts/{lay.id}")
+    page = ok(client, f"/masterdata/layouts/{lay.id}?tab=lines")
     assert "확정하면 이 내용을 영업에 알려요" in page
 
     # 확정하면 바뀐 내용을 남기고 영업에 알린다
@@ -124,7 +124,7 @@ def test_mold_edits_then_sales_ack(client: TestClient, db: Session) -> None:  # 
     db.refresh(lay)
     assert lay.changes_ack_at is not None
     assert "목형실이 판 구성을 바꿨어요" not in ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert "영업 확인" in ok(client, f"/masterdata/layouts/{lay.id}")
+    assert "영업 확인" in ok(client, f"/masterdata/layouts/{lay.id}?tab=lines")
 
     # 확정 뒤 다시 고치면 다시 영업 확인
     md.update_layout_line(db, lay, ln, up0)

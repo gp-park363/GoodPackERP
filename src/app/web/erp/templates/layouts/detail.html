@@ -20,13 +20,43 @@
   {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
 </p>
 {% if lay.code_pending %}<div class="notice" role="note">견적에서 지정한 판 구성이에요{% if lay.quote_id %} (<a href="/sales/quotes/{{ lay.quote_id }}">견적</a>){% endif %}. 목형실이 조·시트를 확인하고 확정하면 정식 판 구성 코드가 붙어요.</div>{% endif %}
+{% if change %}<div class="notice notice-warn" role="alert">원지·원단 발주 변경을 처리하고 있어요: {{ change.proposal }}. <a href="/masterdata/layouts/{{ lay.id }}?tab=usage">쓰인 곳</a>에서 처리해요.</div>{% endif %}
+{% if lay.changes and not lay.changes_ack_at %}<div class="notice notice-warn" role="alert">목형실이 고친 내용을 영업이 아직 확인하지 않았어요. <a href="/masterdata/layouts/{{ lay.id }}?tab=lines">앉은 제품</a>에서 확인해요.</div>{% endif %}
 {% if lay.locked_at %}<div class="notice notice-warn" role="alert">목형을 발주해 잠겼어요{% if lay.locked_reason %} ({{ lay.locked_reason }}){% endif %}. 조·배치·시트를 바꾸려면 새 버전을 만들어 주세요.</div>
 {% elif lay.status == "confirmed" %}<p class="text-sub">확정했지만 목형을 발주하기 전이라 이 버전 안에서 고칠 수 있어요.</p>{% endif %}
 {% endblock %}
+{% block page_tabs %}
+<nav class="tabs" hx-target="#tab" hx-push-url="true">
+  {% for key, label in tabs %}
+  <a class="tab{% if tab == key %} is-active{% endif %}" href="/masterdata/layouts/{{ lay.id }}?tab={{ key }}"
+    hx-get="/masterdata/layouts/{{ lay.id }}?tab={{ key }}"
+    onclick="this.parentNode.querySelectorAll('.tab').forEach(t => t.classList.toggle('is-active', t === this))">{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endblock %}
 {% block content %}
-<div id="layout-body">
-{% block layout_body %}
+<div id="tab">
+{% block tab %}
 {% from "masters/_macros.html" import field_input, errors_notice, blank_chip, name_code %}
+{% if tab == "spec" %}
+<section class="card" id="plate-spec">
+  <div class="between">
+    <h2 class="card-title">판 사양</h2>
+    {% if plate_users %}<span class="text-sub">이 판을 쓰는 제품 {% for it in plate_users %}<a href="/masterdata/items/{{ it.id }}">{{ it.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+  </div>
+  <p class="text-sub">원지·원단, 인쇄, 코팅·후가공과 분할 전 공정은 판에 하나예요. 여기서 고치면 이 판을 쓰는 제품이 함께 바뀌고 사양 차수가 올라요. 원지·원단을 바꾸려면 확정한 판은 새 버전을 만들어 고쳐요.</p>
+  {% if plate_rep %}
+  <form class="form mt-16" method="post" action="/masterdata/layouts/{{ lay.id }}/spec">
+    {{ errors_notice(plate_errors) }}
+    <div class="form-rows">
+    {% with groups=plate_groups, values=plate_values, errors=plate_errors, options=plate_options, labels=plate_labels, locked_fields=plate_locked, group_locks=plate_group_locks, lock_groups=plate_lock_groups, item=plate_rep, can_edit=can_plate, readonly=not can_plate %}{% include "items/_fields.html" %}{% endwith %}
+    </div>
+    {% if can_plate %}<div class="mt-16"><button class="btn btn-primary" type="submit">판 사양 저장</button></div>{% endif %}
+  </form>
+  {% else %}
+  <p class="text-sub mt-16">이 판을 기준 판으로 쓰는 제품이 없어요. 판 사양은 앉힌 제품의 기준 판에서 봐요.</p>
+  {% endif %}
+</section>
 <section class="card">
   <div class="stats">
     <div><p class="stat-label">시트 면적</p><p class="stat">{{ lay.sheet_area | num }}<span class="stat-unit">㎡</span></p></div>
@@ -42,7 +72,7 @@
   <div class="row gap-8 mt-16" style="align-items:center;flex-wrap:wrap">
     <span>칼사이즈(mm)</span>
     {% if editable %}
-    <form class="phone-view row gap-8" style="align-items:center;flex-wrap:nowrap" hx-post="/masterdata/layouts/{{ lay.id }}/blank" hx-target="#layout-body" hx-trigger="change">
+    <form class="phone-view row gap-8" style="align-items:center;flex-wrap:nowrap" hx-post="/masterdata/layouts/{{ lay.id }}/blank" hx-target="#tab" hx-trigger="change">
       <input class="input input-s" name="blank_length" value="{{ lay.blank_length | mm }}" inputmode="decimal" aria-label="칼사이즈 장" style="width:80px;flex:none">
       <span>×</span>
       <input class="input input-s" name="blank_width" value="{{ lay.blank_width | mm }}" inputmode="decimal" aria-label="칼사이즈 폭" style="width:80px;flex:none">
@@ -57,6 +87,36 @@
   </p>
 </section>
 
+<section class="card">
+  <h2 class="card-title">기본 정보</h2>
+  <form class="phone-view form mt-16" hx-post="/masterdata/layouts/{{ lay.id }}" hx-target="#tab">
+    {{ errors_notice(errors) }}
+    <div class="form-grid">
+      {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable or f.name in locked_fields, prefix="hd-") }}{% endfor %}
+    </div>
+    {% if editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
+    {% elif lay.status != "draft" %}<p class="text-sub">작성 상태에서만 고칠 수 있어요. 확정 뒤에는 새 버전을 만들어요.</p>{% endif %}
+  </form>
+</section>
+{% elif tab == "routing" %}
+<section class="card" id="plate-routing">
+  <h2 class="card-title">판 공정 (분할 전)</h2>
+  {% if plate_steps %}
+  <table class="table mt-8">
+    <thead><tr><th class="num">순서</th><th>공정</th><th>사내/외주</th><th>비고</th></tr></thead>
+    <tbody>
+    {% for ln in plate_steps %}
+      <tr><td class="num">{{ ln.seq }}</td><td>{{ routing_label(ln) }}</td><td>{{ "외주" if ln.is_outsourced else "사내" }}</td><td>{{ ln.note or "" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if plate_rep %}<p class="text-sub mt-8">공정은 <a href="/masterdata/items/{{ plate_rep.id }}?tab=routing">제품 공정 화면</a>에서 고쳐요. 분할 전 공정은 이 판에 저장돼 같은 판 제품이 함께 써요.</p>{% endif %}
+  {% else %}
+  <p class="text-sub mt-8">판 공정이 없어요.</p>
+  {% endif %}
+</section>
+
+{% elif tab == "lines" %}
 {% if lay.changes or pending_changes %}
 <section class="card" id="mold-changes">
   <div class="between">
@@ -76,41 +136,8 @@
 </section>
 {% endif %}
 
-<section class="card" id="plate-spec">
-  <div class="between">
-    <h2 class="card-title">판 사양</h2>
-    {% if plate_users %}<span class="text-sub">이 판을 쓰는 제품 {% for it in plate_users %}<a href="/masterdata/items/{{ it.id }}">{{ it.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
-  </div>
-  <p class="text-sub">원지·원단, 인쇄, 코팅·후가공과 분할 전 공정은 판에 하나예요. 여기서 고치면 이 판을 쓰는 제품이 함께 바뀌고 사양 차수가 올라요. 원지·원단을 바꾸려면 확정한 판은 새 버전을 만들어 고쳐요.</p>
-  {% if plate_rep %}
-  <form class="form mt-16" method="post" action="/masterdata/layouts/{{ lay.id }}/spec">
-    {{ errors_notice(plate_errors) }}
-    <div class="form-rows">
-    {% with groups=plate_groups, values=plate_values, errors=plate_errors, options=plate_options, labels=plate_labels, locked_fields=plate_locked, group_locks=plate_group_locks, lock_groups=plate_lock_groups, item=plate_rep, can_edit=can_plate, readonly=not can_plate %}{% include "items/_fields.html" %}{% endwith %}
-    </div>
-    {% if can_plate %}<div class="mt-16"><button class="btn btn-primary" type="submit">판 사양 저장</button></div>{% endif %}
-  </form>
-  {% else %}
-  <p class="text-sub mt-16">이 판을 기준 판으로 쓰는 제품이 없어요. 판 사양은 앉힌 제품의 기준 판에서 봐요.</p>
-  {% endif %}
-  <h3 class="mt-24">판 공정 (분할 전)</h3>
-  {% if plate_steps %}
-  <table class="table mt-8">
-    <thead><tr><th class="num">순서</th><th>공정</th><th>사내/외주</th><th>비고</th></tr></thead>
-    <tbody>
-    {% for ln in plate_steps %}
-      <tr><td class="num">{{ ln.seq }}</td><td>{{ routing_label(ln) }}</td><td>{{ "외주" if ln.is_outsourced else "사내" }}</td><td>{{ ln.note or "" }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% if plate_rep %}<p class="text-sub mt-8">공정은 <a href="/masterdata/items/{{ plate_rep.id }}?tab=routing">제품 공정 화면</a>에서 고쳐요. 분할 전 공정은 이 판에 저장돼 같은 판 제품이 함께 써요.</p>{% endif %}
-  {% else %}
-  <p class="text-sub mt-8">판 공정이 없어요.</p>
-  {% endif %}
-</section>
-
 <section class="card">
-  <h2 class="card-title">앉힌 품목</h2>
+  <h2 class="card-title">앉은 제품</h2>
   <p class="text-sub">배부 비율 = 품목의 조 ÷ 판의 조 합계. 같은 판에 앉힌 부속품은 0이고 그 몫은 본체에 들어가요. 단 면적 비교는 (장 + 폭) × 2 × 고 × 조로 나눴다면의 비율이에요 (비교용). 사용률 = 칼사이즈 면적 ÷ 시트 면적이에요. 칼사이즈는 목형과 1:1이라 판에 하나예요.</p>
   {% if lay.lines %}
   <table class="table mt-16">
@@ -123,7 +150,7 @@
         <td class="num">
           {% if editable %}
           <input class="input input-s" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="조"
-            hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}" hx-target="#layout-body" hx-trigger="change">
+            hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}" hx-target="#tab" hx-trigger="change">
           {% else %}{{ ln.up }}{% endif %}
         </td>
         <td class="num">{{ ((ln.allocation_ratio or 0) * 100) | round(1) }}%</td>
@@ -138,6 +165,7 @@
   <p class="text-sub mt-16">목형실은 조·칼사이즈·시트 크기만 고쳐요. 품목 구성은 영업이 견적 ② 제품·판 구성에서 정해요. 칼사이즈를 고치면 이 판을 쓰는 제품의 사양 차수가 오르고 칼사이즈 확정이 풀려요.</p>
 </section>
 
+{% elif tab == "tools" %}
 <section class="card" id="tools">
   <h2 class="card-title">목형·판</h2>
   <p class="text-sub">판 구성마다 목형 하나, 박·형압 후가공(세부 공정)마다 박·형압판 하나, 플렉소면 수지판 하나를 연결해요. 같은 고객의 목형·판은 여러 판 구성이 함께 써요. 빈 칸은 생산 확정 때 발주가 생기고, 입고하면 여기에 연결돼요. 새 버전은 연결을 이어받아요.</p>
@@ -182,6 +210,25 @@
   </form>{% endif %}
 </section>
 
+{% elif tab == "usage" %}
+<section class="card" id="usage">
+  <h2 class="card-title">쓰인 곳</h2>
+  <p class="text-sub">이 판을 쓰는 견적·수주·Job이에요. 판을 새 버전으로 바꾸면 앞으로의 견적·수주가 새 버전을 써요.</p>
+  {% for title, rows in usage %}
+  <h3 class="mt-24">{{ title }} <span class="chip chip-grey">{{ rows | length }}</span></h3>
+  {% if rows %}
+  <table class="table mt-8">
+    <thead><tr><th>번호</th><th>제품</th><th>상태</th><th>일자</th></tr></thead>
+    <tbody>{% for r in rows %}<tr>
+      <td><a class="text-code" href="{{ r.href }}">{{ r.code }}</a></td>
+      <td>{{ r.items }}</td>
+      <td>{{ r.status }}</td>
+      <td>{{ r.on | d }}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-8">없어요</p>{% endif %}
+  {% endfor %}
+</section>
 {% if purchases or changes or (can_edit and lay.status == "draft" and change_orders) %}
 <section class="card" id="purchases">
   <div class="between">
@@ -238,17 +285,33 @@
 </section>
 {% endif %}
 
-<section class="card">
-  <h2 class="card-title">기본 정보</h2>
-  <form class="phone-view form mt-16" hx-post="/masterdata/layouts/{{ lay.id }}" hx-target="#layout-body">
-    {{ errors_notice(errors) }}
-    <div class="form-grid">
-      {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable or f.name in locked_fields, prefix="hd-") }}{% endfor %}
-    </div>
-    {% if editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
-    {% elif lay.status != "draft" %}<p class="text-sub">작성 상태에서만 고칠 수 있어요. 확정 뒤에는 새 버전을 만들어요.</p>{% endif %}
-  </form>
+{% elif tab == "history" %}
+<section class="card" id="versions">
+  <h2 class="card-title">버전</h2>
+  <table class="table mt-16">
+    <thead><tr><th>판</th><th class="num">버전</th><th>상태</th><th>확정</th></tr></thead>
+    <tbody>{% for v in versions %}<tr{% if v.id == lay.id %} class="is-current"{% endif %}>
+      <td>{{ name_code(v.name, v.code, "/masterdata/layouts/" ~ v.id) }}</td>
+      <td class="num">{{ v.layout_version }}</td>
+      <td>{% with lay=v %}{% include "layouts/_status.html" %}{% endwith %}</td>
+      <td>{{ v.confirmed_at | dt if v.confirmed_at else "" }}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
 </section>
+<section class="card" id="history">
+  <h2 class="card-title">변경 이력</h2>
+  {% if logs %}
+  <table class="table mt-16">
+    <thead><tr><th>일시</th><th>동작</th><th>내용</th></tr></thead>
+    <tbody>{% for log in logs %}<tr>
+      <td style="white-space:nowrap">{{ log.occurred_at | dt }}</td>
+      <td>{{ action_label(log.entity, log.action) }}</td>
+      <td>{{ log.summary or "" }}{% set ch = log_changes(log) %}{% if ch %}<br><span class="text-sub">{{ ch | join(", ") }}</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-16">기록이 없어요.</p>{% endif %}
+</section>
+{% endif %}
 {% endblock %}
 </div>
 {% endblock %}

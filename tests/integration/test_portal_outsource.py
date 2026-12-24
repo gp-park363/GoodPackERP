@@ -130,7 +130,7 @@ def _work_file(
     db.refresh(job.layout)
     file_id = job.layout.file_id
     assert r.status_code == 303 and file_id
-    assert "판배열.pdf" in erp.get(f"/masterdata/layouts/{job.layout_id}").text
+    assert "판배열.pdf" in erp.get(f"/masterdata/layouts/{job.layout_id}?tab=tools").text
     assert "/layout-file" in erp.get(f"/production/jobs/{job.id}").text
     assert erp.get(f"/production/jobs/{job.id}/layout-file").content.startswith(b"%PDF")
     page = c.get(f"/os/{os.id}").text

@@ -1,5 +1,7 @@
 """판 구성 화면: 작성(품목·조) → 배부 비율·사용률 자동 계산 → 생산 확인 → 확정 (설계서 6장)."""
 
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
@@ -7,9 +9,9 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
-from app.core import files
+from app.core import audit, files
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
@@ -17,10 +19,21 @@ from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules, tools
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import Asset, Customer, Item, Layout, LayoutLine, LayoutTool
+from app.domain.production import rules as prod_rules
 from app.domain.production import tooling
+from app.domain.production.models import Job
 from app.domain.sales import permissions as sales_perm
+from app.domain.sales import rules as sales_rules
 from app.domain.sales import sheet_change
-from app.domain.sales.models import DesignRequest, SheetChange
+from app.domain.sales.models import (
+    DesignRequest,
+    Quote,
+    QuoteLine,
+    SalesOrder,
+    SalesOrderLine,
+    SheetChange,
+)
+from app.web.erp import audit_view
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
 from app.web.erp.masters.specs import CUSTOMER, F_GROUP_NOTES, Ref, item_fields, item_groups
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -118,16 +131,23 @@ def _layout(db: Session, layout_id: int) -> Layout:
     return lay
 
 
+LIST_DIE = {"yes": "목형 있음", "no": "목형 없음"}
+
+
 @router.get("")
 def list_layouts(
     request: Request,
     db: DB,
     q: str | None = None,
     status: str | None = None,
+    quote: str | None = None,
+    die: str | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
+    """판 대장 (기준정보, 12/24): 기본은 정식 코드 판. 견적 판(임시 코드)은 고를 때만."""
     require_perm(auth, perm.VIEW)
-    stmt = select(Layout).join(Customer)
+    sheet = aliased(Item)
+    stmt = select(Layout).join(Customer).outerjoin(sheet, sheet.id == Layout.sheet_item_id)
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(
@@ -136,23 +156,58 @@ def list_layouts(
                 Layout.name.ilike(like),
                 Customer.name.ilike(like),
                 Customer.code.ilike(like),
+                sheet.name.ilike(like),
+                sheet.code.ilike(like),
             )
         )
     if status in rules.LAYOUT_STATUS:
         stmt = stmt.where(Layout.status == status)
+    with_quote = quote == "on"
+    if not with_quote:
+        stmt = stmt.where(Layout.code_pending.is_(False))
+    has_die = (
+        select(LayoutTool.id)
+        .where(LayoutTool.layout_id == Layout.id, LayoutTool.kind == "MD")
+        .exists()
+    )
+    if die == "yes":
+        stmt = stmt.where(has_die)
+    elif die == "no":
+        stmt = stmt.where(~has_die)
     layouts = db.scalars(stmt.order_by(Layout.code.desc()).limit(200)).unique().all()
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    ids = [lay.id for lay in layouts]
+    dies: dict[int, Asset] = {}
+    if ids:
+        for lt, asset in db.execute(
+            select(LayoutTool, Asset)
+            .join(Asset, Asset.id == LayoutTool.asset_id)
+            .where(LayoutTool.layout_id.in_(ids), LayoutTool.kind == "MD")
+        ):
+            dies[lt.layout_id] = asset
+    sheet_ids = {i for lay in layouts for i in (lay.sheet_item_id, lay.liner_item_id) if i}
+    sheets = (
+        {it.id: it for it in db.scalars(select(Item).where(Item.id.in_(sheet_ids)))}
+        if sheet_ids
+        else {}
+    )
     return render(
         templates,
         request,
         "layouts/list.html",
         {
-            "page_title": "판 구성",
+            "page_title": "판 대장",
             "box_size": svc.box_size_text,
             "blank_size": svc.blank_size_text,
+            "print_text": svc.print_text,
             "layouts": layouts,
+            "dies": dies,
+            "sheets": sheets,
             "q": q or "",
             "status": status or "",
+            "with_quote": with_quote,
+            "die": die or "",
+            "die_choices": LIST_DIE,
             "total": total,
             "rules": rules,
             "can_edit": auth.can(perm.LAYOUT_EDIT),
@@ -257,11 +312,114 @@ async def create_layout(
     return flash_redirect(f"/masterdata/layouts/{lay.id}", "created")
 
 
+TABS = (
+    ("spec", "판 사양"),
+    ("routing", "판 공정"),
+    ("lines", "앉은 제품"),
+    ("tools", "목형·판"),
+    ("usage", "쓰인 곳"),
+    ("history", "이력"),
+)
+TAB_KEYS = {k for k, _ in TABS}
+
+
+@dataclass
+class UsageRow:
+    code: str
+    href: str
+    items: str
+    status: str
+    on: date | None
+
+
+def _usage(db: Session, lay: Layout) -> list[tuple[str, list[UsageRow]]]:
+    """이 판을 쓰는 견적·수주·Job (최근 순, 50건까지)."""
+    quotes: dict[int, UsageRow] = {}
+    for ln, q in db.execute(
+        select(QuoteLine, Quote)
+        .join(Quote, Quote.id == QuoteLine.quote_id)
+        .where(QuoteLine.layout_id == lay.id)
+        .order_by(Quote.id.desc(), QuoteLine.seq)
+    ):
+        row = quotes.setdefault(
+            q.id,
+            UsageRow(
+                q.code,
+                f"/sales/quotes/{q.id}",
+                "",
+                sales_rules.QUOTE_STATUS.get(q.status, q.status),
+                q.quote_date,
+            ),
+        )
+        row.items = ", ".join(x for x in (row.items, ln.item.name) if x)
+    orders: dict[int, UsageRow] = {}
+    for oln, o in db.execute(
+        select(SalesOrderLine, SalesOrder)
+        .join(SalesOrder, SalesOrder.id == SalesOrderLine.order_id)
+        .where(SalesOrderLine.layout_id == lay.id)
+        .order_by(SalesOrder.id.desc(), SalesOrderLine.seq)
+    ):
+        orow = orders.setdefault(
+            o.id,
+            UsageRow(
+                o.code,
+                f"/sales/orders/{o.id}",
+                "",
+                sales_rules.ORDER_STATUS.get(o.status, o.status),
+                o.order_date,
+            ),
+        )
+        orow.items = ", ".join(x for x in (orow.items, oln.item.name) if x)
+    jobs = [
+        UsageRow(
+            j.code,
+            f"/production/jobs/{j.id}",
+            "",
+            prod_rules.JOB_STATUS.get(j.status, j.status),
+            j.created_at.date() if j.created_at else None,
+        )
+        for j in db.scalars(
+            select(Job).where(Job.layout_id == lay.id).order_by(Job.id.desc()).limit(50)
+        )
+    ]
+    return [
+        ("견적", list(quotes.values())[:50]),
+        ("수주", list(orders.values())[:50]),
+        ("Job", jobs),
+    ]
+
+
+def _versions(db: Session, lay: Layout) -> list[Layout]:
+    """같은 판의 버전들 (견적 판은 그 판만)."""
+    if not lay.serial:
+        return [lay]
+    return list(
+        db.scalars(
+            select(Layout)
+            .where(Layout.customer_id == lay.customer_id, Layout.serial == lay.serial)
+            .order_by(Layout.layout_version.desc())
+        )
+    )
+
+
+def _history(db: Session, lay: Layout) -> list[audit.AuditLog]:
+    line_ids = [ln.id for ln in lay.lines]
+    cond = (audit.AuditLog.entity == "layout") & (audit.AuditLog.entity_id == lay.id)
+    if line_ids:
+        cond = cond | (
+            (audit.AuditLog.entity == "layout_line") & audit.AuditLog.entity_id.in_(line_ids)
+        )
+    return list(
+        db.scalars(select(audit.AuditLog).where(cond).order_by(audit.AuditLog.id.desc()).limit(100))
+    )
+
+
 def _detail(
     request: Request,
     db: Session,
     lay: Layout,
     auth: AuthInfo,
+    tab: str = "spec",
     *,
     errors: dict[str, str] | None = None,
     status_code: int = 200,
@@ -269,12 +427,27 @@ def _detail(
     plate_values: dict[str, Any] | None = None,
     plate_errors: dict[str, str] | None = None,
 ) -> Response:
+    if tab not in TAB_KEYS:
+        tab = "spec"
+    extra: dict[str, Any] = {}
+    if tab == "usage":
+        extra["usage"] = _usage(db, lay)
+    elif tab == "history":
+        extra |= {
+            "versions": _versions(db, lay),
+            "logs": _history(db, lay),
+            "action_label": audit_view.action_label,
+            "log_changes": audit_view.changes,
+        }
     return render(
         templates,
         request,
         "layouts/detail.html",
         {
             **_plate_ctx(db, lay, auth, plate_values, plate_errors),
+            **extra,
+            "tab": tab,
+            "tabs": TABS,
             "page_title": lay.name,
             "lay": lay,
             "rules": rules,
@@ -313,17 +486,21 @@ def _detail(
             "can_tool": {k: _can_tool(auth, k) for k in tools.KIND_LABEL},
         },
         status_code=status_code,
-        block="layout_body" if request.headers.get("HX-Target") == "layout-body" else "content",
+        block="tab" if request.headers.get("HX-Target") == "tab" else "content",
         toast=toast,
     )
 
 
 @router.get("/{layout_id}")
 def layout_detail(
-    request: Request, layout_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    layout_id: int,
+    db: DB,
+    tab: str = "spec",
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
-    return _detail(request, db, _layout(db, layout_id), auth)
+    return _detail(request, db, _layout(db, layout_id), auth, tab)
 
 
 @router.post("/{layout_id}")
@@ -339,9 +516,9 @@ def update_layout(
     try:
         values = parse_row(db, None, data, MOLD_FIELDS, partial=False)
     except FieldErrors as e:
-        return _detail(request, db, lay, auth, errors=e.errors, status_code=422)
+        return _detail(request, db, lay, auth, "spec", errors=e.errors, status_code=422)
     svc.update_layout(db, lay, values)
-    return _detail(request, db, lay, auth, toast="저장했어요")
+    return _detail(request, db, lay, auth, "spec", toast="저장했어요")
 
 
 def _line(lay: Layout, line_id: int) -> LayoutLine:
@@ -363,7 +540,7 @@ def update_line(
     require_perm(auth, perm.LAYOUT_EDIT)
     lay = _layout(db, layout_id)
     svc.update_layout_line(db, lay, _line(lay, line_id), up)
-    return _detail(request, db, lay, auth)
+    return _detail(request, db, lay, auth, "lines")
 
 
 @router.post("/{layout_id}/blank")
@@ -379,7 +556,7 @@ def update_blank(
     require_perm(auth, perm.LAYOUT_EDIT)
     lay = _layout(db, layout_id)
     svc.update_layout_blank(db, lay, blank_length, blank_width)
-    return _detail(request, db, lay, auth, toast="칼사이즈를 고쳤어요")
+    return _detail(request, db, lay, auth, "spec", toast="칼사이즈를 고쳤어요")
 
 
 @router.post("/{layout_id}/spec")
@@ -408,7 +585,14 @@ def update_plate_spec(
         )
     except FieldErrors as e:
         return _detail(
-            request, db, lay, auth, plate_values=data, plate_errors=e.errors, status_code=422
+            request,
+            db,
+            lay,
+            auth,
+            "spec",
+            plate_values=data,
+            plate_errors=e.errors,
+            status_code=422,
         )
     return flash_redirect(f"/masterdata/layouts/{layout_id}", "saved")
 
@@ -420,7 +604,7 @@ def propose_change(
     """목형실: 발주 규격에 앉힐 수 없어 변경안 등록 (변경 검토 3.6)."""
     require_perm(auth, perm.LAYOUT_EDIT)
     sheet_change.propose(db, _layout(db, layout_id), proposal)
-    return flash_redirect(f"/masterdata/layouts/{layout_id}", "sheet_change")
+    return flash_redirect(f"/masterdata/layouts/{layout_id}?tab=usage", "sheet_change")
 
 
 @router.post("/{layout_id}/sheet-change/{change_id}/resolve")
@@ -451,7 +635,7 @@ def resolve_change(
                                    str(data.get(f"note_{i}") or ""))
         )  # fmt: skip
     sheet_change.resolve(db, ch, str(data.get("resolution") or ""), costs)
-    return flash_redirect(f"/masterdata/layouts/{layout_id}", "sheet_change_done")
+    return flash_redirect(f"/masterdata/layouts/{layout_id}?tab=usage", "sheet_change_done")
 
 
 @router.post("/{layout_id}/file")
@@ -468,7 +652,7 @@ def layout_file(
         raise BusinessError("파일을 골라 주세요.")
     obj = files.store(db, file.file, file.filename, "imposition", file.content_type)
     svc.attach_layout_file(db, lay, obj.id)
-    return flash_redirect(f"/masterdata/layouts/{layout_id}#layout-file", "saved")
+    return flash_redirect(f"/masterdata/layouts/{layout_id}?tab=tools", "saved")
 
 
 @router.get("/{layout_id}/file")
@@ -511,9 +695,8 @@ def link_tool(
     detail = str(data.get("detail") or "").strip()
     tools.link(db, lay, asset, int(detail) if detail.isdigit() else None)
     closed = tooling.close_filled(db, lay)
-    return flash_redirect(
-        f"/masterdata/layouts/{layout_id}#tools", "tool_linked_skip" if closed else "tool_linked"
-    )
+    msg = "tool_linked_skip" if closed else "tool_linked"
+    return flash_redirect(f"/masterdata/layouts/{layout_id}?tab=tools", msg)
 
 
 @router.post("/{layout_id}/tools/{link_id}/remove")
@@ -526,7 +709,7 @@ def unlink_tool(
     if not _can_tool(auth, lt.kind):
         require_perm(auth, perm.ASSET_PLATE if lt.kind != "MD" else perm.LAYOUT_EDIT)
     tools.unlink(db, lt)
-    return flash_redirect(f"/masterdata/layouts/{layout_id}#tools", "tool_unlinked")
+    return flash_redirect(f"/masterdata/layouts/{layout_id}?tab=tools", "tool_unlinked")
 
 
 @router.post("/{layout_id}/{action}")

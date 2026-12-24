@@ -356,7 +356,7 @@ def test_sheet_change_screens(
 ) -> None:
     o, lay = _draft_layout_with_preorder(demo)
     designer = as_role("design")
-    page = designer.get(f"/masterdata/layouts/{lay.id}").text
+    page = designer.get(f"/masterdata/layouts/{lay.id}?tab=usage").text
     assert "원지·원단 발주" in page and PAPER in page and "변경안 등록" in page
     r = designer.post(
         f"/masterdata/layouts/{lay.id}/sheet-change",
@@ -367,7 +367,8 @@ def test_sheet_change_screens(
     ch = sheet_change.open_change(demo, lay)
     assert ch is not None
     seller = as_role("sales")
-    assert "처리 완료</button>" in seller.get(f"/masterdata/layouts/{lay.id}").text
+    assert "발주 변경을 처리하고 있어요" in seller.get(f"/masterdata/layouts/{lay.id}").text
+    assert "처리 완료</button>" in seller.get(f"/masterdata/layouts/{lay.id}?tab=usage").text
     r = seller.post(
         f"/masterdata/layouts/{lay.id}/sheet-change/{ch.id}/resolve",
         data={"resolution": "공급사에 변경 요청", "kind_0": "sales", "amount_0": "30,000",

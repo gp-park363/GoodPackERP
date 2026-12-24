@@ -3,7 +3,7 @@
   {% if detail.using %}
   <ul class="list">
   {% for lay, lt in detail.using %}
-    <li class="list-row"><a href="/masterdata/layouts/{{ lay.id }}#tools"><p class="list-title"><span class="text-code">{{ lay.code }}</span> {{ lay.name }}</p></a>
+    <li class="list-row"><a href="/masterdata/layouts/{{ lay.id }}?tab=tools"><p class="list-title"><span class="text-code">{{ lay.code }}</span> {{ lay.name }}</p></a>
       {% if lt.detail %}<span class="text-sub">{{ lt.detail.name }} 칸</span>{% endif %}</li>
   {% endfor %}
   </ul>

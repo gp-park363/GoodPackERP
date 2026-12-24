@@ -287,14 +287,15 @@ def _md_menu(db: Session) -> list[Stat]:
 
 
 def _die_menu(db: Session) -> list[Stat]:
-    """디자인 메뉴의 목형(목형실) (12/14): 판 구성 작성 중, 목형 발주할 판 구성, 입고 대기 목형."""
+    """디자인 메뉴의 목형(목형실) (12/14): 판 확정 대기, 목형 발주할 판 구성, 입고 대기 목형."""
 
     def build() -> list[Stat]:
         ln, lid = _count_one(db, Layout, Layout.is_active.is_(True), Layout.status == "draft")
         board = design_dept.die_board(db)
         layouts = "/masterdata/layouts"
         return [
-            Stat("판 구성 작성 중", ln, layouts, (("status", "draft"),), "info",
+            # 견적 판(임시 코드)도 목형실이 확정한다 (판 대장 기본 보기에는 없어 같이 고른다)
+            Stat("판 확정 대기", ln, layouts, (("status", "draft"), ("quote", "on")), "info",
                  only=f"{layouts}/{lid}" if lid else None),
             Stat("목형 발주 대기", len(board.to_order), "/design/dies", (), "warn"),
             Stat("목형 입고 대기", len(board.tasks), "/design/dies", (), "info"),
@@ -344,12 +345,16 @@ def _items_tab(db: Session, category: str | None = None) -> list[Stat]:
 
 def _layouts_tab(db: Session) -> list[Stat]:
     def build() -> list[Stat]:
-        n = _by_status(db, Layout.status)
+        # 판 대장 (12/24): 정식 코드 판만 센다. 견적 판(임시 코드)은 따로
+        n = _by_status(db, Layout.status, Layout.code_pending.is_(False))
         p = "/masterdata/layouts"
         out = [Stat("전체", sum(n.values()), p)]
         out += [
             Stat(lb, n.get(s, 0), p, (("status", s),)) for s, lb in md_rules.LAYOUT_STATUS.items()
         ]
+        quote = _by_status(db, Layout.status, Layout.code_pending.is_(True))
+        live = sum(v for k, v in quote.items() if k != "stopped")
+        out.append(Stat("견적 판", live, p, (("quote", "on"), ("status", "draft")), "info"))
         return out
 
     return cached("tab.layouts", build)
@@ -749,7 +754,7 @@ TAB_STATS: dict[str, TabSpec] = {
         )
         for c in md_rules.CATEGORIES
     },
-    "/masterdata/layouts": TabSpec(md_perm.VIEW, {"status": ""}, _layouts_tab),
+    "/masterdata/layouts": TabSpec(md_perm.VIEW, {"status": "", "quote": ""}, _layouts_tab),
     "/production/jobs": TabSpec(prod_perm.JOB_VIEW, {"view": "open"}, _jobs_tab),
     "/purchase/orders": TabSpec(mat_perm.VIEW, {"view": "attention", "flag": ""}, _pos_tab),
     "/purchase/receiving": TabSpec(mat_perm.VIEW, {"late": ""}, _receiving_tab),

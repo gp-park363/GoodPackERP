@@ -1123,8 +1123,8 @@ def _detail_names(db: Session, codes: str | None) -> str:
     return ", ".join(out)
 
 
-def print_text(item: Item) -> str:
-    """인쇄 정보 한 줄: 오프셋 · 앞 4도+별색 1 · 뒤 1도."""
+def print_text(item: Item | Layout) -> str:
+    """인쇄 정보 한 줄: 오프셋 · 앞 4도+별색 1 · 뒤 1도. 판을 주면 그 판의 인쇄 사양."""
     if not item.print_method:
         return ""
     parts = [rules.PRINT_METHOD.get(item.print_method, item.print_method)]
