@@ -1,6 +1,6 @@
 """휴대폰 현장 입력: 작업지시서 QR, 담당 공정 먼저, 첫 화면.
 
-plan/모바일·포털 반응형 검토.md 2단계 (12/21)."""
+plan/old/모바일·포털 반응형 검토.md 2단계 (12/21)."""
 
 import re
 from collections.abc import Callable

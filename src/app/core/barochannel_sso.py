@@ -1,4 +1,4 @@
-"""바로채널 링크 로그인 (12/22, plan/sso_integration_guide.md).
+"""바로채널 링크 로그인 (12/22, plan/old/sso_integration_guide.md).
 
 ERP에 로그인한 사람의 이메일로 바로채널 /sso/erp 링크를 서명한다.
 링크는 60초만 쓸 수 있으므로 버튼을 누른 그때 만든다. 키는 서버에만 둔다.

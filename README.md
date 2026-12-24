@@ -1,7 +1,7 @@
 # 좋은상자 ERP
 
 내부 ERP와 협력사 포털. FastAPI + PostgreSQL + HTMX(서버 렌더링), 토스 스타일 디자인.
-기술·구현 계획은 [plan/ERP 개발 계획.md](plan/ERP%20개발%20계획.md)를 따른다.
+업무 흐름과 개발 현황은 [plan/ERP 전체 프로세스와 개발 현황.md](plan/ERP%20전체%20프로세스와%20개발%20현황.md)를 먼저 본다. 기술·구조의 자세한 내용은 [plan/old/ERP 개발 계획.md](plan/old/ERP%20개발%20계획.md)에 있다.
 
 ## 준비물
 

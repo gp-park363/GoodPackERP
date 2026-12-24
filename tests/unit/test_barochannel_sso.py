@@ -1,4 +1,4 @@
-"""바로채널 링크 서명 (12/22, plan/sso_integration_guide.md 3절)."""
+"""바로채널 링크 서명 (12/22, plan/old/sso_integration_guide.md 3절)."""
 
 import hashlib
 import hmac

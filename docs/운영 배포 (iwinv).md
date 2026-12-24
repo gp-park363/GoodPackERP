@@ -257,7 +257,7 @@ https://IP:9443 테스트 ERP   https://IP:9444 테스트 포털   /srv/goodpack
 - 테스트 서버는 **파일을 올릴 수 없다** (디자인·판배열·사진·첨부, "운영 서버에서 해 주세요" 안내). 기준정보 **엑셀 일괄 등록만 예외**(연습용).
   운영과 같은 디스크를 쓰므로 테스트 파일이 쌓이지 않게. `test-refresh.sh`로 가져온 운영 파일은 내려받아 볼 수 있다.
 - 테스트 서버는 **바로채널 알림을 보내지 않는다** (`GP_BAROCHANNEL_URL`에 값이 있으면 앱이 뜨지 않는다).
-- 바로채널 바로가기(링크 로그인)는 알림과 따로다. `GP_BAROCHANNEL_WEB_URL`(바로채널 화면 주소)과 `GP_BAROCHANNEL_SSO_SECRET`(바로채널 `BARO_ERP_SSO_SECRET`과 같은 키)이 둘 다 있으면 ERP 사용자 메뉴·포털 위쪽에 「바로채널」이 보인다. 본인 계정으로 들어가기만 하므로 테스트 서버에서도 켤 수 있다. 서버 시각이 60초 넘게 어긋나면 거절되니 NTP를 켜 둔다 (`plan/sso_integration_guide.md`).
+- 바로채널 바로가기(링크 로그인)는 알림과 따로다. `GP_BAROCHANNEL_WEB_URL`(바로채널 화면 주소)과 `GP_BAROCHANNEL_SSO_SECRET`(바로채널 `BARO_ERP_SSO_SECRET`과 같은 키)이 둘 다 있으면 ERP 사용자 메뉴·포털 위쪽에 「바로채널」이 보인다. 본인 계정으로 들어가기만 하므로 테스트 서버에서도 켤 수 있다. 서버 시각이 60초 넘게 어긋나면 거절되니 NTP를 켜 둔다 (`plan/old/sso_integration_guide.md`).
 - 서버 자원: 테스트 서버는 웹 프로세스 1개씩이라 메모리 약 1GB를 더 쓴다. 4GB 서버에서 함께 돌릴 수 있지만
   느려지면 테스트 서버를 꺼 둔다 (`docker compose -f compose.prod.yaml stop`, 테스트 폴더에서).
 
