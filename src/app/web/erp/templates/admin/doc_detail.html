@@ -73,6 +73,36 @@
   </form>
 </section>
 {% endif %}
+{% if reverts %}
+<section class="card" id="revert">
+  <h2 class="card-title">할 수 있는 처리</h2>
+  <p class="text-sub">담당자가 요청한 되돌리기만 해요. 진행 기록·감사 기록에 「관리자 처리」로 남고 담당자에게 알림이 가요.</p>
+  {% for o in reverts %}
+  <div class="mt-16">
+    <h3>{{ o.action.label }} <span class="text-sub">{{ o.before }} → {{ o.after }}</span></h3>
+    {% if o.blockers %}
+    <p>{{ status_chip("할 수 없음", "grey") }}</p>
+    <ul>{% for b in o.blockers %}<li>{{ b }}</li>{% endfor %}</ul>
+    {% else %}
+    {% if o.effects %}<ul>{% for e in o.effects %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    {% if can_revert %}
+    <form class="form mt-8 on-phone" method="post" action="/admin/docs/{{ doc.key }}/revert/{{ o.key }}"
+      hx-confirm="{{ doc.kind.label }} {{ doc.code }}: {{ o.action.label }} ({{ o.before }} → {{ o.after }}). 되돌릴까요?">
+      <textarea class="input" name="reason" rows="2" placeholder="예: 고객이 수량을 바꿔 다시 확정해야 함" aria-label="사유" required></textarea>
+      <div class="row gap-8 mt-8 wrap" style="align-items:center">
+        <select class="input" name="requester" aria-label="요청한 사람" required style="min-width:0;max-width:220px">
+          <option value="">요청한 사람</option>
+          {% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-primary" type="submit">{{ o.action.label }}</button>
+      </div>
+    </form>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 <section class="card">
   <div class="between">
     <h2 class="card-title">이력 <span class="chip chip-grey">{{ history | length }}</span></h2>

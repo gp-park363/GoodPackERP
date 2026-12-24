@@ -22,12 +22,13 @@ from sqlalchemy.orm import Session
 from app.core import activity, audit, clock, notify
 from app.core.audit import AuditLog
 from app.core.auth.models import AppUser
-from app.core.auth.permissions import ADMIN_AUDIT, ADMIN_DOCS
+from app.core.auth.permissions import ADMIN_AUDIT, ADMIN_DOCS, ADMIN_REVERT
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileDownloadLog, FileObject
 from app.domain.masterdata.models import Partner
 from app.domain.progress import docs as svc
+from app.domain.progress import revert
 from app.domain.progress import service as pg
 from app.web.erp import audit_view
 from app.web.erp.routers.masters import flash_redirect
@@ -96,6 +97,8 @@ def doc_page(
             "note_to": svc.doc_of(db, target.__tablename__, target) if target is not None else None,
             "can_open": any(auth.can(p) for p in doc.kind.perms),
             "can_audit": auth.can(ADMIN_AUDIT),
+            "can_revert": auth.can(ADMIN_REVERT),
+            "reverts": revert.options(db, doc),
             "depts": pg.DEPTS,
             "users": pg.internal_users(db),
             "kind_label": pg.KIND_LABEL,
@@ -133,6 +136,22 @@ def add_note(
             user_ids=users,
         )
     return flash_redirect(f"/admin/docs/{key}", "activity_log")
+
+
+@router.post("/docs/{key}/revert/{action}")
+def revert_doc(
+    key: str,
+    action: str,
+    db: DB,
+    reason: str = Form(""),
+    requester: str = Form(""),
+    _auth: AuthInfo = Depends(require(ADMIN_REVERT)),
+) -> Response:
+    """되돌리기 (관리자 처리, 4.5). 사유·요청한 사람 필수, 막는 이유가 있으면 못 한다."""
+    doc = _doc(db, key)
+    requester_id = int(requester) if requester.isdigit() and len(requester) <= 18 else None
+    revert.run(db, doc, action, reason, requester_id)
+    return flash_redirect(f"/admin/docs/{key}", "reverted")
 
 
 # ================================================================ 기록 조회
@@ -287,11 +306,13 @@ def _lines(db: Session, f: Query, rows: Iterable[Any]) -> list[Line]:
     users, partners = svc.actor_names(
         db, (a.actor_user_id for a in logs), (a.actor_partner_id for a in logs)
     )
+    admins = svc.admin_ids(db)
     return [
         Line(
             a.occurred_at,
             _who(users.get(a.actor_user_id or 0), partners.get(a.actor_partner_id or 0))
-            + (" (대리 입력)" if a.is_proxy else ""),
+            + (" (대리 입력)" if a.is_proxy else "")
+            + (svc.ADMIN_MARK if a.actor_user_id in admins else ""),
             a.ip or "",
             audit_view.entity_label(a.entity),
             audit_view.action_label(a.entity, a.action),

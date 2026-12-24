@@ -207,6 +207,7 @@ ACTION: dict[str, str] = {
     "reset_password": "비밀번호 변경 (관리자)",
     "logout_forced": "로그아웃시킴",
     "logout_all": "모든 화면 로그아웃",
+    "admin_revert": "관리자 처리 (되돌리기)",
     "set_roles": "역할 변경",
     "set_permissions": "권한 변경",
     "receipt_close": "입고 차이 종료",

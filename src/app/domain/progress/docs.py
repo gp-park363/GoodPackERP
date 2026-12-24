@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.core.activity import STATUS_PREFIX, ActivityLog
 from app.core.audit import AuditLog
-from app.core.auth.models import AppUser
+from app.core.auth.models import AppUser, Role, RolePermission, UserRole
 from app.core.auth.service import users_with_permission
 from app.domain.costing import permissions as cost_perm
 from app.domain.costing.models import SETTLEMENT_KIND_LABEL, SETTLEMENT_STATUS_LABEL, Settlement
@@ -1035,6 +1035,21 @@ def actor_names(
     )
 
 
+ADMIN_MARK = " (관리자 처리)"
+
+
+def admin_ids(db: Session) -> set[int]:
+    """전체 권한(*)을 가진 시스템 관리자. 이들이 한 일은 「관리자 처리」로 보인다 (3장 11번)."""
+    return set(
+        db.scalars(
+            select(UserRole.user_id)
+            .join(RolePermission, RolePermission.role_code == UserRole.role_code)
+            .join(Role, Role.code == UserRole.role_code)
+            .where(RolePermission.permission == "*", Role.is_active.is_(True))
+        )
+    )
+
+
 def history(db: Session, doc: Doc) -> list[Event]:
     """진행 기록과 감사 기록을 최근 것부터 합친다."""
     keys, parts = _own_keys(doc), _part_names(doc)
@@ -1057,10 +1072,13 @@ def history(db: Session, doc: Doc) -> list[Event]:
     users, partners = actor_names(
         db, (a.actor_user_id for a in audits), (a.actor_partner_id for a in audits)
     )
+    admins = admin_ids(db)
     events = [
         Event(
             lg.created_at,
-            lg.author.name if lg.author else "시스템",
+            (lg.author.name + (ADMIN_MARK if lg.author.id in admins else ""))
+            if lg.author
+            else "시스템",
             parts.get((lg.entity, lg.entity_id), ""),
             log=lg,
         )
@@ -1068,6 +1086,8 @@ def history(db: Session, doc: Doc) -> list[Event]:
     ]
     for a in audits:
         who = users.get(a.actor_user_id or 0, "시스템")
+        if a.actor_user_id in admins:
+            who += ADMIN_MARK
         if a.actor_partner_id in partners:
             who = f"{who} ({partners[a.actor_partner_id]})"
         events.append(
