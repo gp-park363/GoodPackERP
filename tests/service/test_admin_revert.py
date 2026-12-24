@@ -142,7 +142,7 @@ def test_request_unstop_and_return(demo: Session, asker: AppUser) -> None:
     rq.submit(demo, req)
     rq.stop(demo, req, "고객 보류")
     opt = _option(demo, "design_request", req, "request.unstop")
-    assert opt.after == "제출" and opt.blockers == []
+    assert opt.after == "의뢰" and opt.blockers == []
     # 같은 제품으로 다른 의뢰가 진행 중이면 막는다
     other = rq.create_from_items(demo, box.customer_id, [box.id], due)
     assert "진행 중인 의뢰" in _option(demo, "design_request", req, "request.unstop").blockers[0]
@@ -154,7 +154,7 @@ def test_request_unstop_and_return(demo: Session, asker: AppUser) -> None:
         .where(ActivityLog.entity == "design_request", ActivityLog.entity_id == req.id)
         .where(ActivityLog.content.like("관리자 처리%"))
     )
-    assert log is not None and "중지 → 제출" in log.content
+    assert log is not None and "중지 → 의뢰" in log.content
 
     # 접수한 의뢰 → 보완 요청 (디자인 작업 시작 전만)
     rq.accept(demo, req)
@@ -166,7 +166,7 @@ def test_request_unstop_and_return(demo: Session, asker: AppUser) -> None:
         roles=("design",),
     )  # fmt: skip
     rq.accept_and_start(demo, req, designer.id)
-    assert req.status == "done"
+    assert req.status == "working"
     opt = _option(demo, "design_request", req, "request.return")
     assert "디자인 작업" in opt.blockers[0]
 

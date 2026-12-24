@@ -289,26 +289,32 @@ class DesignProof(IdMixin, AuditMixin, Base):
 
 
 class DesignRequest(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
-    """디자인 의뢰: 업체 1곳 + 제품 여러 개. 견적에서 요청하면 그 견적 1건에만 연결한다."""
+    """디자인 의뢰(제품)·목형 의뢰(판) (12/24 분리): 업체 1곳 + 대상 여러 개.
+    의뢰 → 접수 → 작업 → 확정. 견적에서 요청하면 그 견적 1건에만 연결한다."""
 
     __tablename__ = "design_request"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('draft','submitted','accepted','returned','done','stopped')",
+            "status IN ('draft','submitted','accepted','working','confirmed','returned','stopped')",
             name="status",
         ),
-        # 견적 하나에 진행 중 의뢰는 하나 (12/15, 두 번 눌러도 중복이 생기지 않게)
+        CheckConstraint("kind IN ('design','die')", name="kind"),
+        # 견적 하나에 진행 중 의뢰는 종류마다 하나 (12/15, 두 번 눌러도 중복이 생기지 않게)
         Index(
             "uq_design_request_quote_active",
             "quote_id",
+            "kind",
             unique=True,
             postgresql_where=text(
-                "quote_id IS NOT NULL AND status IN ('draft','submitted','accepted','returned')"
+                "quote_id IS NOT NULL"
+                " AND status IN ('draft','submitted','accepted','working','returned')"
             ),
         ),
     )
 
-    code: Mapped[str] = mapped_column(Text, unique=True)  # DR-날짜-일련
+    code: Mapped[str] = mapped_column(Text, unique=True)  # 디자인 DR-날짜-일련, 목형 MR-날짜-일련
+    # design 디자인 의뢰(디자인부, 대상 제품) / die 목형 의뢰(목형실, 대상 판)
+    kind: Mapped[str] = mapped_column(Text, default="design", server_default="design")
     customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
     quote_id: Mapped[int | None] = mapped_column(ForeignKey("quote.id"), index=True)
     status: Mapped[str] = mapped_column(Text, default="draft")
@@ -320,6 +326,8 @@ class DesignRequest(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     assignee_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 작업
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 확정
     return_reason: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
 
@@ -333,34 +341,33 @@ class DesignRequest(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
 
 
 class DesignRequestItem(IdMixin, AuditMixin, Base):
-    """의뢰 제품. 사양은 품목에 있고(사양 차수), 여기에는 판 구성 요청값과 확인한 차수만 둔다."""
+    """의뢰 대상: 디자인 의뢰는 제품(item), 목형 의뢰는 판(layout) — 둘 중 하나 (12/24).
+    사양은 품목·판에 있고, 여기에는 예상 수량·메모·확인한 사양 차수·목형 구분만 둔다.
+    판 구성 요청값(독판·합판·조·시트)은 없앴다: 판은 영업이 견적·판 대장에서 정한다."""
 
     __tablename__ = "design_request_item"
     __table_args__ = (
         UniqueConstraint("request_id", "item_id"),
-        CheckConstraint("req_layout IN ('single','gang')", name="req_layout"),
+        UniqueConstraint("layout_id", "request_id"),  # 이름이 겹치지 않게 판 먼저
+        CheckConstraint("(item_id IS NULL) <> (layout_id IS NULL)", name="target"),
+        CheckConstraint(
+            "die_need IS NULL OR die_need IN ('new','reuse','modify')", name="die_need"
+        ),
     )
 
     request_id: Mapped[int] = mapped_column(ForeignKey("design_request.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=10)
-    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"), index=True)
+    layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"), index=True)
     quote_line_id: Mapped[int | None] = mapped_column(ForeignKey("quote_line.id"))
-    # 판 구성 요청값 (영업 판단, 디자인부가 판 구성으로 최종 확정)
-    req_layout: Mapped[str] = mapped_column(Text, default="single")
-    req_up: Mapped[int | None] = mapped_column(Integer)
-    req_sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
-    req_sheet_length: Mapped[int | None] = mapped_column(Integer)
-    req_sheet_width: Mapped[int | None] = mapped_column(Integer)
-    req_liner_length: Mapped[int | None] = mapped_column(Integer)  # 합지 원단 규격 (12/20)
-    req_liner_width: Mapped[int | None] = mapped_column(Integer)
+    # 목형 의뢰: 신규 제작 / 기존 목형 사용 / 수정
+    die_need: Mapped[str | None] = mapped_column(Text)
     est_qty: Mapped[str | None] = mapped_column(Text)  # 예상 수량 (견적 수량 구간)
     ack_rev: Mapped[int] = mapped_column(Integer, default=0)  # 디자인부가 확인한 사양 차수
     note: Mapped[str | None] = mapped_column(Text)
 
-    item: Mapped[Item] = relationship(foreign_keys=[item_id], lazy="joined")
-    req_sheet_item: Mapped[Item | None] = relationship(
-        foreign_keys=[req_sheet_item_id], lazy="joined"
-    )
+    item: Mapped[Item | None] = relationship(foreign_keys=[item_id], lazy="joined")
+    layout: Mapped[Layout | None] = relationship(foreign_keys=[layout_id], lazy="joined")
 
 
 # ---------------------------------------------------------------- 수주 (7·13.3)

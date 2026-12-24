@@ -280,7 +280,7 @@ def test_board_more_products_tooltip(client: TestClient, db: Session) -> None:  
 
 
 def test_preorder_cells_follow_each_step(db: Session) -> None:
-    """견적 → 의뢰 접수 → 디자인 → 디자인 확정 → 판 구성·칼사이즈 → 목형 발주·입고 (12/22)."""
+    """견적 → 의뢰 접수 → 디자인 → 디자인 확정 → 목형 의뢰 → 판 구성·칼사이즈 → 목형 발주·입고."""
     from datetime import timedelta
 
     from app.core.auth.service import create_user
@@ -297,7 +297,7 @@ def test_preorder_cells_follow_each_step(db: Session) -> None:
     q = sales.create_quote(db, {"customer_id": box.customer_id})
     l1 = sales.add_quote_line(db, q, box.id, tiers="1000")
     l2 = sales.add_quote_line(db, q, ins.id, tiers="1000")
-    # 속지만 견적 ②에서 따로 판 구성(독판, 임시 코드)을 지정 → 의뢰에 붙는다 (12/24 판 먼저)
+    # 속지만 견적 ②에서 따로 판(독판, 임시 코드)을 지정 → 목형 의뢰로 목형실에 (12/24 분리)
     rows = [sales.ComposeRow(l1.id, l1.up), sales.ComposeRow(l2.id, l2.up, group="A")]
     sales.compose_quote(db, q, rows)
     sales.transition_quote(db, q, "send")
@@ -323,7 +323,12 @@ def test_preorder_cells_follow_each_step(db: Session) -> None:
         sales.fix_design(db, d)
     assert cell("design") == ("done", "확정 2/2")
 
-    (lay,) = pg.layouts_of(db, [r.id])  # 속지 독판 (의뢰 판 구성 = 목형 발주 대상)
+    assert pg.layouts_of(db, [r.id]) == []  # 디자인 의뢰에는 판이 없다
+    mr = rq.create_die_from_quote(
+        db, q, [l2.layout_id or 0], {"due_date": clock.today() + timedelta(30)}
+    )
+    rq.accept(db, mr)
+    (lay,) = pg.layouts_of(db, [mr.id])  # 속지 독판 (목형 의뢰의 판 = 목형 발주 대상)
     base = db.get(Layout, l1.layout_id)
     assert base is not None
     if base.status == "draft":

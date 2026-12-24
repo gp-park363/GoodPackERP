@@ -152,7 +152,7 @@ KINDS: dict[str, Kind] = {
         off=("lost",),
     ),
     "design_request": Kind(
-        "디자인 의뢰",
+        "디자인·목형 의뢰",
         DesignRequest,
         sales_rules.REQUEST_STATUS,
         lambda r: f"/sales/requests/{r.id}",
@@ -167,7 +167,7 @@ KINDS: dict[str, Kind] = {
                 )
             ),
         ],
-        done=("done",),
+        done=("confirmed",),
         off=("stopped",),
     ),
     "design": Kind(

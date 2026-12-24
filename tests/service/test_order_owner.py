@@ -123,7 +123,6 @@ def test_die_receive_by_planning(
 ) -> None:
     seed_sales_demo(db)
     req = _accepted_request(db)
-    rq.create_layout(db, req, [ri.id for ri in req.items], "세트 판 구성")
     (lay,) = rq.layouts_of(db, req)
     assert isinstance(lay, Layout)
     md.confirm_layout(db, lay)

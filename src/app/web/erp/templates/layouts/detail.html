@@ -8,6 +8,9 @@
   {% if lay.status == "confirmed" and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/stop" hx-confirm="중지하면 새 작업에 쓸 수 없어요."><button class="btn btn-secondary" type="submit">중지</button></form>
   {% endif %}
+  {% if can_die_request and not die_request %}
+  <form method="post" action="/sales/requests/from-plate/{{ lay.id }}" hx-confirm="이 판으로 목형 의뢰를 만들까요? 의뢰 화면에서 정보를 채워 목형실에 의뢰해요."><button class="btn btn-secondary" type="submit">목형 의뢰</button></form>
+  {% endif %}
   {% if lay.status in ("confirmed", "stopped") and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/new-version"><button class="btn btn-weak" type="submit">새 버전 만들기</button></form>
   {% endif %}
@@ -17,7 +20,8 @@
   <span class="text-code">{{ lay.code }}</span><span>버전 {{ lay.layout_version }}</span>
   <span class="chip chip-grey">{{ rules.LAYOUT_TYPE[lay.layout_type] }} {{ lay.total_up or 0 }}조{% if lay.lines | length > 1 %} ({{ lay.lines | map(attribute="up") | join(" + ") }}){% endif %}</span>
   <span>고객 {{ lay.customer.name }} <span class="text-sub">({{ lay.customer.code }})</span></span>
-  {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
+  {% if die_request %}<span>목형 의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ sales_rules.REQUEST_STATUS[die_request.status] }}</span>
+  {% elif request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
 </p>
 {% if lay.code_pending %}<div class="notice" role="note">견적에서 지정한 판 구성이에요{% if lay.quote_id %} (<a href="/sales/quotes/{{ lay.quote_id }}">견적</a>){% endif %}. 목형실이 조·시트를 확인하고 확정하면 정식 판 구성 코드가 붙어요.</div>{% endif %}
 {% if change %}<div class="notice notice-warn" role="alert">원지·원단 발주 변경을 처리하고 있어요: {{ change.proposal }}. <a href="/masterdata/layouts/{{ lay.id }}?tab=usage">쓰인 곳</a>에서 처리해요.</div>{% endif %}

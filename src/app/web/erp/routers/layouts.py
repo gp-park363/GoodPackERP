@@ -23,6 +23,7 @@ from app.domain.production import rules as prod_rules
 from app.domain.production import tooling
 from app.domain.production.models import Job
 from app.domain.sales import permissions as sales_perm
+from app.domain.sales import request as req_svc
 from app.domain.sales import rules as sales_rules
 from app.domain.sales import sheet_change
 from app.domain.sales.models import (
@@ -467,6 +468,10 @@ def _detail(
             "sheet": db.get(Item, lay.sheet_item_id) if lay.sheet_item_id else None,
             "liner": db.get(Item, lay.liner_item_id) if lay.liner_item_id else None,
             "request_": db.get(DesignRequest, lay.request_id) if lay.request_id else None,
+            # 목형 의뢰 (12/24 분리): 진행 중이면 그 의뢰, 없으면 영업이 여기서 의뢰한다
+            "die_request": req_svc.active_die_request_of(db, lay.id),
+            "sales_rules": sales_rules,
+            "can_die_request": auth.can(sales_perm.REQUEST_EDIT) and lay.status != "stopped",
             "box_size": svc.box_size_text,
             "blank_size": svc.blank_size_text,
             # 발주 변경 (변경 검토 3.6)

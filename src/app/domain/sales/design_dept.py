@@ -21,7 +21,7 @@ from app.domain.masterdata.models import Asset, Customer, Item, Layout, LayoutLi
 from app.domain.production import die
 from app.domain.production.models import PrepTask
 from app.domain.sales import rules
-from app.domain.sales.models import CipData, Design, DesignRequest
+from app.domain.sales.models import CipData, Design, DesignRequest, DesignRequestItem
 from app.domain.sales.service import design_layouts, latest_design_id, needs_design
 
 
@@ -151,24 +151,33 @@ class DieBoard:
     requests: dict[int, DesignRequest]
     layouts: dict[int, Layout]  # 작업의 판 구성
     partners: dict[int, Partner]  # 작업의 목형 업체
+    plate_requests: dict[int, DesignRequest]  # 발주할 판의 목형 의뢰 (판 id별)
 
 
 def die_board(db: Session, *, show_done: bool = False) -> DieBoard:
     """목형 발주 화면: 발주할 판 구성과 목형 작업."""
     with_die = {t.layout_id for t in die.die_tasks(db) if t.status != "skipped"}
     with_asset = tools.layout_ids_using_kind(db, "MD")
+    # 목형실이 접수한 목형 의뢰의 확정 판 (12/24 의뢰 분리)
+    plate_requests: dict[int, DesignRequest] = {}
+    for lay, r in db.execute(
+        select(Layout, DesignRequest)
+        .join(DesignRequestItem, DesignRequestItem.layout_id == Layout.id)
+        .join(DesignRequest, DesignRequest.id == DesignRequestItem.request_id)
+        .where(
+            Layout.status == "confirmed",
+            DesignRequest.kind == "die",
+            DesignRequest.status.in_(("accepted", "working", "confirmed")),
+        )
+        .order_by(Layout.code, DesignRequest.id.desc())
+    ).tuples():
+        if lay.id not in with_die and lay.id not in with_asset:
+            plate_requests.setdefault(lay.id, r)
     to_order = [
         lay
         for lay in db.scalars(
-            select(Layout)
-            .join(DesignRequest, DesignRequest.id == Layout.request_id)
-            .where(
-                Layout.status == "confirmed",
-                DesignRequest.status.in_(("accepted", "done")),
-            )
-            .order_by(Layout.code)
+            select(Layout).where(Layout.id.in_(plate_requests)).order_by(Layout.code)
         )
-        if lay.id not in with_die and lay.id not in with_asset
     ]
     tasks = [
         t
@@ -177,9 +186,7 @@ def die_board(db: Session, *, show_done: bool = False) -> DieBoard:
         and not (t.status == "open" and t.layout_id is None)  # 발주 전 Job 목형은 따로 (12/17)
     ]
     tasks.sort(key=lambda t: (t.status in ("done", "skipped"), t.due_date or t.created_at.date()))
-    req_ids = {t.request_id for t in tasks if t.request_id} | {
-        lay.request_id for lay in to_order if lay.request_id
-    }
+    req_ids = {t.request_id for t in tasks if t.request_id}
     requests = {
         r.id: r for r in db.scalars(select(DesignRequest).where(DesignRequest.id.in_(req_ids)))
     }
@@ -187,7 +194,7 @@ def die_board(db: Session, *, show_done: bool = False) -> DieBoard:
     layouts = {lay.id: lay for lay in db.scalars(select(Layout).where(Layout.id.in_(lay_ids)))}
     p_ids = {t.partner_id for t in tasks if t.partner_id}
     partners = {p.id: p for p in db.scalars(select(Partner).where(Partner.id.in_(p_ids)))}
-    return DieBoard(to_order, tasks, requests, layouts, partners)
+    return DieBoard(to_order, tasks, requests, layouts, partners, plate_requests)
 
 
 # ================================================================ 출력실: 출력 데이터

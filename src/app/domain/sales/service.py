@@ -596,52 +596,43 @@ def quote_layouts(db: Session, q: Quote) -> list[Layout]:
 
 
 def link_quote_layouts(db: Session, q: Quote) -> None:
-    """견적에서 정한 판 구성을 그 견적의 디자인 의뢰에 연결 (12/15): 의뢰 화면과 목형 > 판 구성에서
-    같은 판 구성을 본다. 의뢰 제품이 들어 있는 판 구성만, 이미 다른 의뢰에 연결된 것은 그대로."""
+    """견적에서 판을 다시 짜면 (12/24 의뢰 분리) 진행 중인 목형 의뢰의 중지된 판을 같은 제품이 앉은
+    지금 판으로 바꾼다. 이미 그 의뢰에 든 판은 다시 넣지 않는다."""
     reqs = list(
         db.scalars(
             select(DesignRequest).where(
                 DesignRequest.quote_id == q.id,
-                DesignRequest.status.in_(("draft", "submitted", "accepted", "returned")),
+                DesignRequest.kind == "die",
+                DesignRequest.status.in_(rules.REQUEST_ACTIVE),
             )
         )
     )
     if not reqs:
         return
-    lays = quote_layouts(db, q)
-    for lay in lays:
-        if lay.request_id is not None:
-            continue
-        items = {ln.item_id for ln in lay.lines}
-        for r in reqs:
-            if items & {ri.item_id for ri in r.items}:
-                lay.request_id = r.id
-                break
-    # 합판 글자 없이 독판으로 둔 제품도 조·시트로 독판 구성을 만들어 목형실에 넘긴다.
-    # 견적 줄에는 붙이지 않는다 (견적 계산은 그대로)
-    by_line = {ln.id: ln for ln in q.lines}
+    current = [ln.layout for ln in q.lines if ln.layout is not None]
     for r in reqs:
+        have = {ri.layout_id for ri in r.items if ri.layout_id}
         for ri in r.items:
-            ln = by_line.get(ri.quote_line_id or 0)
-            if ln is None or ln.layout_id is not None:
+            old = ri.layout
+            if old is None or old.status != "stopped":
                 continue
-            if any(_solo_of(lay) == (ln.item_id, ln.up) for lay in lays):
+            items = {ll.item_id for ll in old.lines}
+            new = next(
+                (
+                    lay
+                    for lay in current
+                    if lay.id not in have
+                    and lay.status != "stopped"
+                    and items & {ll.item_id for ll in lay.lines}
+                ),
+                None,
+            )
+            if new is None:
                 continue
-            try:
-                lay = md.create_layout_from_items(
-                    db,
-                    q.customer_id,
-                    [(ln.item_id, ln.up)],
-                    sheet_length=ri.req_sheet_length,
-                    sheet_width=ri.req_sheet_width,
-                    liner_length=ri.req_liner_length,
-                    liner_width=ri.req_liner_width,
-                    quote=(q.id, q.code),
-                )
-            except BusinessError:
-                continue  # 원지·원단이 없는 등: 디자인부가 의뢰 화면에서 만든다
-            lay.request_id = r.id
-            lays.append(lay)
+            have.add(new.id)
+            ri.layout = new
+            if new.request_id is None:
+                new.request_id = r.id
     db.flush()
 
 
@@ -797,7 +788,7 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
     return made
 
 
-QUOTE_STEPS = {1: "고객", 2: "제품·판 구성", 3: "계산", 4: "디자인 의뢰", 5: "수주"}
+QUOTE_STEPS = {1: "고객", 2: "제품·판 구성", 3: "계산", 4: "디자인·목형 의뢰", 5: "수주"}
 
 
 def quote_step(q: Quote, has_request: bool) -> int:
@@ -1504,6 +1495,7 @@ def fix_design(db: Session, d: Design, fee: Decimal | None = None) -> None:
             if not same:
                 _tell_quotes_print_changed(db, d, before)
     add_design_log(db, d, f"디자인비 {d.design_fee:,.0f}원 기록 (청구는 영업)", kind="status")
+    _design_changed(db, d)
     # 영업이 견적·수주 줄에 정한 디자인비와 다를 때만 알린다 (12/24 준비비 한 번)
     differ = [ln for ln in _design_fee_lines(db, d) if ln.design_fee != d.design_fee]
     users = _design_sales_users(db, d)
@@ -1593,6 +1585,16 @@ def _design_sales_users(db: Session, d: Design) -> list[int]:
     return [u for u in dict.fromkeys(users) if u]
 
 
+# 디자인 작업 진행(시작·시안·회신·확정·중지) → 디자인 의뢰 단계 (request.py가 등록, 12/24)
+DESIGN_CHANGED_HOOKS: list[Callable[[Session, Design], None]] = []
+
+
+def _design_changed(db: Session, d: Design) -> None:
+    db.flush()
+    for hook in DESIGN_CHANGED_HOOKS:
+        hook(db, d)
+
+
 def transition_design(db: Session, d: Design, action: str) -> None:
     """작업 시작·확정·중지 (시안 발송·회신은 send_proof / reply_proof)."""
     if action not in ("start", "fix", "stop"):
@@ -1603,6 +1605,8 @@ def transition_design(db: Session, d: Design, action: str) -> None:
     audit.record(db, action, "design", d.id, summary=d.code)
     label = {"start": "작업 시작", "fix": "디자인 확정", "stop": "중지"}[action]
     add_design_log(db, d, label, kind="status")
+    if action != "fix":  # 확정은 인쇄 사양까지 맞춘 뒤 (fix_design)
+        _design_changed(db, d)
 
 
 def send_proof(
@@ -1620,6 +1624,7 @@ def send_proof(
     db.flush()
     audit.record(db, "send_proof", "design", d.id, summary=f"{d.code} {p.round}차 시안")
     add_design_log(db, d, f"{p.round}차 시안 고객 발송", kind="status", file=file)
+    _design_changed(db, d)
     return p
 
 
@@ -1661,6 +1666,7 @@ def reply_proof(
         add_design_log(db, d, f"{p.round}차 시안 고객 수정 요청: {changes}", kind="status")
     else:
         add_design_log(db, d, f"{p.round}차 시안 고객 컨펌 ({replied_by})", kind="confirm")
+    _design_changed(db, d)
 
 
 DESIGN_VERSION_KINDS = {"internal": "내부 수정 (뒷자리 +1)", "vendor": "업체 새 데이터 (앞자리 +1)"}

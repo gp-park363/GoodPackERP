@@ -34,7 +34,7 @@
   {% if board.to_order %}
   <table class="table mt-16">
     <thead><tr><th>판 구성</th><th>디자인 의뢰</th><th>시트</th>{% if can_order %}<th>목형 발주</th>{% endif %}</tr></thead>
-    <tbody>{% for lay in board.to_order %}{% set req = board.requests.get(lay.request_id) %}<tr>
+    <tbody>{% for lay in board.to_order %}{% set req = board.plate_requests.get(lay.id) %}<tr>
       <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}</td>
       <td>{% if req %}<a class="text-code" href="/sales/requests/{{ req.id }}">{{ req.code }}</a> {{ req.title or "" }}{% endif %}</td>
       <td class="nowrap">{{ lay.sizes_text }}</td>

@@ -118,17 +118,23 @@ def _request_designs(db: Session, req: DesignRequest) -> list[Design]:
 
 
 def _busy_elsewhere(db: Session, req: DesignRequest) -> list[str]:
-    """다시 진행 중이 되면 걸리는 것: 같은 제품·같은 견적의 다른 진행 중 의뢰."""
+    """다시 진행 중이 되면 걸리는 것: 같은 제품(판)·같은 견적의 다른 진행 중 의뢰 (같은 종류)."""
     out = []
     for ri in req.items:
-        other = req_svc.active_request_of(db, ri.item_id, exclude_request_id=req.id)
+        if req.kind == "die":
+            other = req_svc.active_die_request_of(db, ri.layout_id or 0, exclude_request_id=req.id)
+            code = req_svc.layout_of(ri).code
+        else:
+            other = req_svc.active_request_of(db, ri.item_id or 0, exclude_request_id=req.id)
+            code = req_svc.item_of(ri).code
         if other is not None:
-            out.append(f"{ri.item.code}이(가) 진행 중인 의뢰 {other.code}에 들어 있어요.")
+            out.append(f"{code}이(가) 진행 중인 의뢰 {other.code}에 들어 있어요.")
     if req.quote_id:
-        other = req_svc.active_request_of_quote(db, req.quote_id)
+        other = req_svc.active_request_of_quote(db, req.quote_id, req.kind)
         if other is not None and other.id != req.id:
             out.append(
-                f"같은 견적의 의뢰 {other.code}이(가) 진행 중이에요 (견적 하나에 의뢰 하나)."
+                f"같은 견적의 {req_svc.kind_label(req)} {other.code}이(가) 진행 중이에요"
+                " (견적 하나에 종류마다 의뢰 하나)."
             )
     return out
 
@@ -137,7 +143,7 @@ def _return_blockers(db: Session, req: DesignRequest) -> list[str]:
     started = [d.code for d in _request_designs(db, req)]
     if started:
         return [f"디자인 작업 {', '.join(started)}을(를) 이미 시작했어요."]
-    return _busy_elsewhere(db, req) if req.status == "done" else []
+    return _busy_elsewhere(db, req) if req.status == "confirmed" else []
 
 
 def _return_do(_db: Session, req: DesignRequest, reason: str) -> None:
@@ -451,7 +457,8 @@ ACTIONS: list[Action] = [
     ),
     Action(
         "request.return", "design_request", "보완 요청으로 되돌리기",
-        lambda r: r.status in ("accepted", "done"), _const("returned"),
+        lambda r: r.kind == "design" and r.status in ("accepted", "working", "confirmed"),
+        _const("returned"),
         _return_blockers,
         lambda _db, _r: ["사유가 보완 요청 내용으로 영업에 보여요."],
         _return_do, _request_people,

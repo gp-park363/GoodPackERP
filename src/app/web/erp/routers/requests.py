@@ -1,4 +1,5 @@
-"""디자인 의뢰 화면 (설계 v1.4 개정안 3.8): 견적에서 요청 / 제품에서 바로, 사양 변경 확인."""
+"""디자인·목형 의뢰 화면 (설계 v1.4 개정안 3.8, 12/24 분리): 디자인 의뢰(제품)·목형 의뢰(판).
+의뢰 → 접수 → 작업 → 확정. 견적에서 요청 / 제품·판에서 바로, 사양 변경 확인."""
 
 import re
 from typing import Any
@@ -14,7 +15,7 @@ from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Item
+from app.domain.masterdata.models import Item, Layout
 from app.domain.production import die
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as prod_rules
@@ -23,7 +24,7 @@ from app.domain.sales import request as svc
 from app.domain.sales import rules
 from app.domain.sales.models import DesignRequest, Quote, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, parse_row
-from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
+from app.web.erp.masters.specs import CUSTOMER, PRODUCT
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.routers.reviews import review_context
 from app.web.erp.templating import templates
@@ -33,7 +34,6 @@ from app.web.shared.templating import render
 
 router = APIRouter(prefix="/sales/requests")
 
-SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))
 HEADER_FIELDS = [
     Field("title", "의뢰 제목", help="비우면 '제품명-의뢰'로 만들어요"),
     Field("due_date", "희망 납기", "date", help="고객이 원하는 납기"),
@@ -41,16 +41,18 @@ HEADER_FIELDS = [
     Field("note", "요청 사항", "textarea", help="원고·참고 자료 위치, 고객 요청 등"),
 ]
 CUSTOMER_FIELD = Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER)
+LIST_PATH = {"design": "/sales/requests", "die": "/sales/requests/die"}
 
 
-def _header_fields(db: Session) -> list[Field]:
-    """의뢰 정보 + 디자인 담당자 요청 (12/15, 후보는 디자인 작업 권한이 있는 사람)."""
+def _header_fields(db: Session, kind: str = "design") -> list[Field]:
+    """의뢰 정보 + 담당자 요청 (12/15, 후보는 받는 쪽 권한이 있는 사람)."""
+    who = "디자인" if kind == "design" else "목형"
     designer = Field(
         "designer_id",
-        "디자인 담당자 (요청)",
+        f"{who} 담당자 (요청)",
         "choice",
-        choices={str(i): n for i, n in svc.designer_choices(db)},
-        help="비우면 디자인부가 접수할 때 정해요",
+        choices={str(i): n for i, n in svc.designer_choices(db, kind)},
+        help=f"비우면 {svc.RECEIVER[kind]}이 접수할 때 정해요",
     )
     return [*HEADER_FIELDS[:3], designer, *HEADER_FIELDS[3:]]
 
@@ -59,35 +61,15 @@ def _new_fields(db: Session) -> list[Field]:
     return [CUSTOMER_FIELD, *_header_fields(db)]
 
 
-ITEM_FIELDS = [
-    Field("req_layout", "판 구성 요청", "choice", required=True, choices=rules.REQ_LAYOUT),
-    Field("req_up", "예상 조", "int"),
-    Field("req_sheet_item_id", "희망 시트 자재", "ref", ref=SHEET),
-    Field("req_sheet_length", "시트 장(mm)", "int"),
-    Field("req_sheet_width", "시트 폭(mm)", "int"),
-    Field("req_liner_length", "합지 원단 장(mm)", "int"),
-    Field("req_liner_width", "합지 원단 폭(mm)", "int"),
-    Field("est_qty", "예상 수량", help="예: 1,000 / 3,000"),
-    Field("note", "메모"),
-]
 PRODUCT_FIELD = Field("item_id", "제품", "ref", ref=PRODUCT)
 
 
-def _item_view(ri: Any) -> dict[str, str]:
-    """판 구성 요청값 보기 (12/15: 의뢰 화면은 조회만). 희망 시트 코드는 sheet_code로 따로."""
-    sheet = ri.req_sheet_item
-    return {
-        "req_layout": rules.REQ_LAYOUT.get(ri.req_layout) or ri.req_layout,
-        "req_up": f"{ri.req_up}조" if ri.req_up else "",
-        "req_sheet_item_id": sheet.name if sheet else "",
-        "sheet_code": sheet.code if sheet else "",
-        "req_sheet_length": str(ri.req_sheet_length or ""),
-        "req_sheet_width": str(ri.req_sheet_width or ""),
-        "req_liner_length": str(ri.req_liner_length or ""),
-        "req_liner_width": str(ri.req_liner_width or ""),
-        "est_qty": ri.est_qty or "",
-        "note": ri.note or "",
-    }
+def _accept_perm(req: DesignRequest) -> str:
+    return perm.REQUEST_ACCEPT if req.kind == "design" else perm.DIE_REQUEST_ACCEPT
+
+
+def _back(req: DesignRequest, key: str) -> Response:
+    return flash_redirect(f"/sales/requests/{req.id}", key)
 
 
 def _request(db: Session, request_id: int) -> DesignRequest:
@@ -118,6 +100,34 @@ def _items_by_code(db: Session, text: str) -> list[int]:
 # ================================================================ 목록·만들기
 
 
+def _list(
+    request: Request, db: Session, auth: AuthInfo, kind: str, q: str | None, status: str,
+    reviews: str,
+) -> Response:  # fmt: skip
+    require_perm(auth, perm.DESIGN_VIEW)
+    reqs = svc.list_requests(db, q, status, kind=kind)
+    return render(
+        templates,
+        request,
+        "sales/requests/list.html",
+        {
+            "page_title": rules.REQUEST_KIND[kind],
+            "kind": kind,
+            "path": LIST_PATH[kind],
+            "reqs": reqs,
+            "q": q or "",
+            "status": status,
+            "rules": rules,
+            "unacked": {r.id: svc.unacked(r) for r in reqs},
+            "lost": {r.id: svc.lost_quote(r) for r in reqs},
+            "can_edit": auth.can(perm.REQUEST_EDIT),
+            # 디자인 검토 (12/17): 따로 있던 메뉴를 디자인 의뢰에 합쳤다
+            **(review_context(db, auth, reviews) if kind == "design" else {}),
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
+
+
 @router.get("")
 def list_requests(
     request: Request,
@@ -127,26 +137,19 @@ def list_requests(
     reviews: str = "open",
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.DESIGN_VIEW)
-    reqs = svc.list_requests(db, q, status)
-    return render(
-        templates,
-        request,
-        "sales/requests/list.html",
-        {
-            "page_title": "디자인 의뢰",
-            "reqs": reqs,
-            "q": q or "",
-            "status": status,
-            "rules": rules,
-            "unacked": {r.id: svc.unacked(r) for r in reqs},
-            "lost": {r.id: svc.lost_quote(r) for r in reqs},
-            "can_edit": auth.can(perm.REQUEST_EDIT),
-            # 디자인 검토 (12/17): 따로 있던 메뉴를 여기 합쳤다
-            **review_context(db, auth, reviews),
-        },
-        block="results" if request.headers.get("HX-Target") == "results" else "content",
-    )
+    return _list(request, db, auth, "design", q, status, reviews)
+
+
+@router.get("/die")
+def list_die_requests(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    status: str = "active",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """목형 의뢰 (12/24 분리): 목형실이 접수 → 판 구성·칼사이즈 작업 → 확정."""
+    return _list(request, db, auth, "die", q, status, "open")
 
 
 def _new_page(
@@ -235,7 +238,48 @@ async def create_from_quote(
     return flash_redirect(f"/sales/requests/{req.id}", "request_submit")  # 바로 접수 대기
 
 
+@router.post("/from-quote/{quote_id}/die")
+async def create_die_from_quote(
+    request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """견적 → 목형 의뢰 (고른 견적 판). 바로 목형실 접수 대기."""
+    require_perm(auth, perm.REQUEST_EDIT)
+    form = await request.form()
+    data = {k: v for k, v in form.items() if k != "plate" and isinstance(v, str)}
+    try:
+        values = parse_row(db, None, data, _header_fields(db, "die"), partial=False)
+    except FieldErrors as e:
+        raise BusinessError(" / ".join(e.errors.values())) from e
+    q = db.get(Quote, quote_id)
+    if q is None:
+        raise NotFoundError("견적을 찾을 수 없어요.")
+    req = svc.create_die_from_quote(db, q, _ids(form.getlist("plate")), values)
+    return flash_redirect(f"/sales/requests/{req.id}", "request_submit")
+
+
+@router.post("/from-plate/{layout_id}")
+def create_from_plate(layout_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    """판 대장 → 목형 의뢰 (작성 상태로 만들고 의뢰 화면에서 정보를 채워 의뢰)."""
+    require_perm(auth, perm.REQUEST_EDIT)
+    lay = db.get(Layout, layout_id)
+    if lay is None:
+        raise NotFoundError("판을 찾을 수 없어요.")
+    req = svc.create_die_from_layouts(db, lay.customer_id, [lay.id], {})
+    return flash_redirect(f"/sales/requests/{req.id}", "created")
+
+
 # ================================================================ 상세
+
+
+def _steps(req: DesignRequest) -> list[tuple[str, str, Any]]:
+    """의뢰 → 접수 → 작업 → 확정 띠: (상태, 이름, 시각)."""
+    at = {
+        "submitted": req.submitted_at,
+        "accepted": req.accepted_at,
+        "working": req.started_at,
+        "confirmed": req.confirmed_at,
+    }
+    return [(s, rules.REQUEST_STATUS[s], at[s]) for s in rules.REQUEST_STEPS]
 
 
 def _detail(
@@ -248,6 +292,8 @@ def _detail(
     error_item: int | None = None,
     status_code: int = 200,
 ) -> Response:
+    fields = _header_fields(db, req.kind)
+    die_kind = req.kind == "die"
     return render(
         templates,
         request,
@@ -256,15 +302,17 @@ def _detail(
             "page_title": req.title or req.code,
             "req": req,
             "rules": rules,
-            "header_fields": _header_fields(db),
-            "header_values": {f.name: getattr(req, f.name) for f in _header_fields(db)},
+            "kind_label": svc.kind_label(req),
+            "receiver": svc.RECEIVER[req.kind],
+            "list_path": LIST_PATH[req.kind],
+            "steps": _steps(req),
+            "header_fields": fields,
+            "header_values": {f.name: getattr(req, f.name) for f in fields},
             "designer": db.get(AppUser, req.designer_id) if req.designer_id else None,
-            "item_fields": ITEM_FIELDS,
-            "item_values": {ri.id: _item_view(ri) for ri in req.items},
-            "options": field_options(db, [*ITEM_FIELDS, *_header_fields(db), PRODUCT_FIELD]),
+            "options": field_options(db, [*fields, PRODUCT_FIELD]),
             "errors": errors or {},
             "error_item": error_item,
-            "designs": svc.designs_of(db, req),
+            "designs": svc.designs_of(db, req) if not die_kind else {},
             "unacked": svc.unacked(req),
             "item_unacked": {ri.id: svc.item_unacked(ri) for ri in req.items},
             "missing": svc.missing_for_submit(db, req)
@@ -278,11 +326,15 @@ def _detail(
             "active": req.status in rules.REQUEST_ACTIVE,
             "editable": req.status in rules.REQUEST_EDITABLE and auth.can(perm.REQUEST_EDIT),
             "can_edit": auth.can(perm.REQUEST_EDIT),
-            "can_accept": auth.can(perm.REQUEST_ACCEPT),
-            "designers": svc.designer_choices(db),
-            # 판 구성·목형 (v1.4 3.5·3.8·3.11)
+            "can_accept": auth.can(_accept_perm(req)),
+            "designers": svc.designer_choices(db, req.kind),
+            "done": {ri.id: svc.target_done(db, ri) for ri in req.items},
+            "addable": svc.unlinked_quote_plates(db, req.quote)
+            if die_kind and req.quote is not None and req.status in rules.REQUEST_ACTIVE
+            else [],
+            # 판·목형 (v1.4 3.5·3.8·3.11): 목형 의뢰는 그 판, 디자인 의뢰는 제품이 앉은 판 (보기만)
             "dies": die.summary_for_request(db, req),
-            "briefs": {ri.id: md.item_brief(db, ri.item) for ri in req.items},
+            "briefs": {ri.id: md.item_brief(db, ri.item) for ri in req.items if ri.item},
             "prod_rules": prod_rules,
             "md_rules": md_rules,
             "default_cost_option": setting.get(db, setting.DIE_COST_OPTION),
@@ -313,7 +365,7 @@ def update_request(
     require_perm(auth, perm.REQUEST_EDIT)
     req = _request(db, request_id)
     try:
-        values = parse_row(db, None, data, _header_fields(db), partial=False)
+        values = parse_row(db, None, data, _header_fields(db, req.kind), partial=False)
     except FieldErrors as e:
         return _detail(request, db, req, auth, errors=e.errors, status_code=422)
     svc.update_request(db, req, values)
@@ -329,6 +381,45 @@ async def link_lines(
     form = await request.form()
     svc.link_quote_lines(db, req, _ids(form.getlist("line")))
     return flash_redirect(f"/sales/requests/{req.id}", "item_added")
+
+
+@router.post("/{request_id}/plates")
+async def add_plates(
+    request: Request, request_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """목형 의뢰에 판 더하기 (견적 의뢰는 그 견적의 판)."""
+    require_perm(auth, perm.REQUEST_EDIT)
+    req = _request(db, request_id)
+    form = await request.form()
+    svc.add_plates(db, req, _ids(form.getlist("plate")))
+    return _back(req, "plate_added")
+
+
+@router.post("/{request_id}/items/{ri_id}")
+def update_item(
+    request_id: int,
+    ri_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """대상 줄: 목형 구분(신규·기존·수정, 목형실도 정한다)·예상 수량·메모."""
+    req = _request(db, request_id)
+    require_perm(auth, perm.REQUEST_EDIT, _accept_perm(req))
+    ri = svc.get_request_item(req, ri_id)
+    values = {k: (v.strip() or None) for k, v in data.items() if k in svc.ITEM_FIELDS}
+    svc.update_request_item(db, req, ri, values)
+    return _back(req, "saved")
+
+
+@router.post("/{request_id}/items/{ri_id}/remove")
+def remove_item(
+    request_id: int, ri_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.REQUEST_EDIT)
+    req = _request(db, request_id)
+    svc.remove_item(db, req, svc.get_request_item(req, ri_id))
+    return _back(req, "item_removed")
 
 
 def _die_of(db: Session, req: DesignRequest, task_id: int) -> Any:
@@ -370,12 +461,16 @@ def transition(
         case "stop":  # 영업만 (디자인부는 담당자 지정·접수만, 12/15)
             require_perm(auth, perm.REQUEST_EDIT)
             svc.stop(db, req, reason)
-        case "accept":
-            require_perm(auth, perm.REQUEST_ACCEPT)
-            svc.accept_and_start(db, req, designer_id)  # 접수 = 담당 지정 + 디자인 작업 시작
-        case "start-design":  # 제품마다 디자인 작업 열고 의뢰 마침
+        case "accept":  # 접수 = 담당 지정 (+ 디자인 의뢰는 제품마다 디자인 작업 시작)
+            require_perm(auth, _accept_perm(req))
+            svc.accept_and_start(db, req, designer_id)
+            action = f"accept_{req.kind}"
+        case "start-design":  # 접수한 디자인 의뢰: 제품마다 디자인 작업 열기
             require_perm(auth, perm.REQUEST_ACCEPT)
             svc.start_design_work(db, req, designer_id)
+        case "start":  # 목형 의뢰: 판 구성·칼사이즈 작업 시작
+            require_perm(auth, perm.DIE_REQUEST_ACCEPT)
+            svc.start_work(db, req)
         case _:
             raise NotFoundError("없는 동작이에요.")
     return flash_redirect(f"/sales/requests/{req.id}", f"request_{action}")

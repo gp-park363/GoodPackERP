@@ -25,8 +25,15 @@ ORDER_RELEASE = define(
 DESIGN_REVIEW = define(
     "sales.design.review", "디자인 검토 회신: 가능·조건부 가능·불가 (디자인부, 변경 검토 3.5)", G
 )
-REQUEST_EDIT = define("sales.request.edit", "디자인 의뢰 작성·제출 (견적·제품에서)", G)
-REQUEST_ACCEPT = define("sales.request.accept", "디자인 의뢰 접수·보완 요청·사양 변경 확인", G)
+REQUEST_EDIT = define(
+    "sales.request.edit", "디자인·목형 의뢰 작성·제출 (영업: 견적·제품·판에서)", G
+)
+REQUEST_ACCEPT = define(
+    "sales.request.accept", "디자인 의뢰 접수·작업·확정·보완 요청 (디자인부)", G
+)
+DIE_REQUEST_ACCEPT = define(
+    "sales.request.die", "목형 의뢰 접수·작업 (목형실, 확정은 판 구성·칼사이즈 확정)", G
+)
 INVOICE_EDIT = define(
     "sales.invoice.edit", "거래명세표 무상 수량·개발비 등 항목 (출하 확정 전, 변경 검토 3.8)", G
 )

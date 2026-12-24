@@ -60,6 +60,18 @@ def _die_code(db: Session, lay: Layout) -> str:
     return f"{lay.code}-{DIE}" + (f"-{n + 1}" if n else "")
 
 
+def die_request_for(db: Session, lay: Layout) -> DesignRequest | None:
+    """목형을 발주할 수 있는 이 판의 목형 의뢰: 접수·작업·확정 중 가장 최근."""
+    return next(
+        (
+            r
+            for r in req_svc.die_requests_of_layout(db, lay.id)
+            if r.status in ("accepted", "working", "confirmed")
+        ),
+        None,
+    )
+
+
 def order_die(
     db: Session,
     lay: Layout,
@@ -69,15 +81,13 @@ def order_die(
     due_date: date | None = None,
     note: str | None = None,
 ) -> PrepTask:
-    """목형 발주. 의뢰의 확정 판 구성만. 발주하면 판 구성이 잠긴다 (조·배치·시트)."""
-    if lay.request_id is None:
+    """목형 발주. 목형 의뢰(목형실 접수 뒤)의 확정 판만. 발주하면 판이 잠긴다 (조·배치·시트)."""
+    req = die_request_for(db, lay)
+    if req is None:
         raise BusinessError(
-            "디자인 의뢰에서 만든 판 구성에서 목형을 발주해요.",
-            "의뢰 화면에서 판 구성을 만들어 주세요.",
+            "목형실이 접수한 목형 의뢰의 판에서 목형을 발주해요.",
+            "판 대장에서 목형 의뢰를 만들거나, 의뢰를 먼저 접수해 주세요.",
         )
-    req = db.get(DesignRequest, lay.request_id)
-    if req is None or req.status not in ("accepted", "done"):
-        raise BusinessError("접수한 디자인 의뢰의 판 구성에서만 목형을 발주할 수 있어요.")
     if active_die(db, lay.id) is not None:
         raise BusinessError(f"{lay.code}에는 이미 목형 작업이 있어요.")
     if (have := tools.tool(db, lay.id, "MD")) is not None:
@@ -91,9 +101,9 @@ def order_die(
     task = PrepTask(
         code=_die_code(db, lay),
         task_code=DIE,
-        request_id=lay.request_id,
+        request_id=req.id,
         layout_id=lay.id,
-        reason=f"디자인 의뢰 {req.code} 판 구성 {lay.code} 기준 목형",
+        reason=f"목형 의뢰 {req.code} 판 {lay.code} 기준 목형",
         status="working",
         due_date=due_date,
         partner_id=partner.id,
@@ -297,27 +307,10 @@ def cost_decisions(db: Session, month: str | None = None) -> list[PrepTask]:
     return rows
 
 
-def _line_layouts(req: DesignRequest) -> list[int]:
-    """의뢰 제품의 견적 줄이 쓰는 판 구성 (기준 판 구성 등, 다른 의뢰 것이어도 보이기만)."""
-    if req.quote is None:
-        return []
-    ids = {ri.quote_line_id for ri in req.items}
-    return [ln.layout_id for ln in req.quote.lines if ln.id in ids and ln.layout_id]
-
-
 def summary_for_request(db: Session, req: DesignRequest) -> dict[str, Any]:
-    """의뢰 화면용: 판 구성별 목형 작업."""
-    # 견적에서 다시 묶어 중지된 임시 판 구성은 뺀다
-    lays = list(
-        db.scalars(
-            select(Layout)
-            .where(
-                (Layout.request_id == req.id) | Layout.id.in_(_line_layouts(req)),
-                ~(Layout.code_pending.is_(True) & (Layout.status == "stopped")),
-            )
-            .order_by(Layout.code)
-        )
-    )
+    """의뢰 화면용: 판별 목형 작업.
+    목형 의뢰는 그 의뢰의 판, 디자인 의뢰는 제품이 앉은 판 (보기만)."""
+    lays = req_svc.layouts_of(db, req)
     return {
         "layouts": lays,
         "dies": {lay.id: die_tasks(db, layout_id=lay.id) for lay in lays},
@@ -325,7 +318,9 @@ def summary_for_request(db: Session, req: DesignRequest) -> dict[str, Any]:
             t
             for t in die_tasks(db, request_id=req.id)
             if needs_cost_decision(t, req, job_cancelled(db, t))
-        ],
+        ]
+        if req.kind == "die"
+        else [],
     }
 
 

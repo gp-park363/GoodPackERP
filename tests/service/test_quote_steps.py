@@ -88,7 +88,7 @@ def test_quote_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
     r = client.post(f"/sales/quotes/{qid}/send", follow_redirects=False)
     assert r.status_code == 303 and "step=4" in r.headers["location"]
     page = ok(client, f"/sales/quotes/{qid}")
-    assert _current(page) == "디자인 의뢰" and "건너뛰기" in page
+    assert _current(page) == "디자인·목형 의뢰" and "건너뛰기" in page
     assert sales.quote_steps_done(q, False) == {1, 2, 3}
 
     # ⑤ 수주: 수량 구간을 골라 수주로

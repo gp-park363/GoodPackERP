@@ -107,6 +107,9 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
     "design_request": NumberFormat(
         "DR-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="디자인 의뢰", decision="미결 28"
     ),
+    "die_request": NumberFormat(
+        "MR-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="목형 의뢰", decision="12/24 확정"
+    ),
     "sales_order": NumberFormat(
         "SO-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="수주", decision="미결 28"
     ),

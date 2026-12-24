@@ -165,15 +165,21 @@ def test_request_layout_goes_to_order(
     db: Session,
     make_user: Callable[..., AppUser],
 ) -> None:
-    """견적에서 지정한 판 구성은 의뢰에 붙는다 → 수주 전환 때 가져오고, 목형실 확정 때 판 구성
-    없는 수주 줄에도 붙인다 (12/16)."""
+    """견적에서 지정한 판은 목형 의뢰에 붙는다 (12/24 분리) → 수주 전환 때 가져오고,
+    목형실 확정 때 판 구성 없는 수주 줄에도 붙인다 (12/16)."""
+    from datetime import timedelta
+
+    from app.core import clock
     from app.domain.masterdata import service as md
     from app.domain.masterdata.models import Layout
 
     q, _d = _quote_with_design(db, make_user(roles=("design",)), no_base_layout=True)
     ln = q.lines[0]
-    lay = db.scalar(select(Layout).where(Layout.request_id.is_not(None)))
-    assert lay is not None and ln.layout_id == lay.id  # 견적 판 (12/24 판 먼저 구조)
+    assert db.scalar(select(Layout).where(Layout.request_id.is_not(None))) is None
+    lay = ln.layout
+    assert lay is not None and lay.quote_id == q.id  # 견적 판 (12/24 판 먼저 구조)
+    rq.create_die_from_quote(db, q, [lay.id], {"due_date": clock.today() + timedelta(9)})
+    assert lay.request_id is not None
     assert lay.status == "draft"
     assert svc.request_layout_id(db, q, ln.item_id) == lay.id
     order = svc.quote_to_order(db, q, {ln.id: ln.tiers[0].id})

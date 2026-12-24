@@ -315,7 +315,7 @@
   </div>
   <div class="step-next">
   {% if q.status == "draft" and can_edit %}
-    <p class="text-sub" style="margin-right:auto">단가를 확인했으면 고객에게 제출해요. 제출하면 이 내용을 견적 차수로 남기고 ④ 디자인 의뢰로 넘어가요.</p>
+    <p class="text-sub" style="margin-right:auto">단가를 확인했으면 고객에게 제출해요. 제출하면 이 내용을 견적 차수로 남기고 ④ 디자인·목형 의뢰로 넘어가요.</p>
     <form method="post" action="/sales/quotes/{{ q.id }}/send"><button class="btn btn-primary" type="submit">제출하고 다음 →</button></form>
   {% else %}
     <p class="text-sub" style="margin-right:auto">{{ "제출한" if q.status == "sent" else rules.QUOTE_STATUS[q.status] }} 견적이에요. 고치려면 위의 '다시 작성'을 눌러요.</p>
@@ -342,18 +342,30 @@
 {% endif %}
 
 {% elif step == 4 %}
+{% macro request_header(prefix, people, who, receiver) %}
+    <div class="form-grid">
+      <div class="field"><label class="field-label" for="{{ prefix }}-title">의뢰 제목</label><input id="{{ prefix }}-title" class="input" name="title" placeholder="비우면 제품명-의뢰"></div>
+      <div class="field"><label class="field-label" for="{{ prefix }}-due">희망 납기{% if request_due_required %} <span class="req">*</span>{% endif %}</label><input id="{{ prefix }}-due" class="input" type="date" name="due_date"{% if request_due_required %} required{% endif %}></div>
+      <div class="field"><label class="field-label" for="{{ prefix }}-contact">고객 담당자</label><input id="{{ prefix }}-contact" class="input" name="contact_name"></div>
+      <div class="field"><label class="field-label" for="{{ prefix }}-designer">{{ who }} 담당자 (요청)</label>
+        <select id="{{ prefix }}-designer" class="input" name="designer_id"><option value="">{{ receiver }}이 정해요</option>{% for uid, name in people %}<option value="{{ uid }}">{{ name }}</option>{% endfor %}</select></div>
+      <div class="field field-wide"><label class="field-label" for="{{ prefix }}-note">요청 사항</label><textarea id="{{ prefix }}-note" class="input" name="note" rows="2"{% if prefix == "rq" %} placeholder="예: 업체 데이터로 별색 2도 인쇄가 되는지 같이 봐 주세요"{% else %} placeholder="예: 기존 목형 칼선 그대로, 접착 날개만 수정"{% endif %}></textarea>
+        {% if prefix == "rq" %}<p class="field-help">만들 수 있는지(디자인 검토)도 여기에 적어요. 디자인부가 접수하거나 보완을 요청하며 답해요.</p>{% endif %}</div>
+    </div>
+{% endmacro %}
 <section class="card">
-  <h2 class="card-title">④ 디자인 의뢰</h2>
-  <p class="text-sub">합판할 수 있다고 보는 제품을 골라 디자인부에 의뢰해요. 의뢰는 이 견적에만 연결되고, 견적 하나에 진행 중인 의뢰는 하나예요.</p>
+  <h2 class="card-title">④ 디자인·목형 의뢰</h2>
+  <p class="text-sub">디자인 의뢰(제품)는 디자인부에, 목형 의뢰(판)는 목형실에 따로 보내요. 둘 다 의뢰 → 접수 → 작업 → 확정 순서로 가고, 견적 하나에 종류마다 진행 중인 의뢰는 하나예요.</p>
   {% if requests %}
   <table class="table mt-16">
-    <thead><tr><th>의뢰</th><th>제목</th><th>제품</th><th>희망 납기</th><th>상태</th></tr></thead>
+    <thead><tr><th>의뢰</th><th>종류</th><th>제목</th><th>대상</th><th>희망 납기</th><th>상태</th></tr></thead>
     <tbody>
     {% for r in requests %}
-      <tr{% if r.status in ("done", "stopped") %} class="is-off"{% endif %}>
+      <tr{% if r.status in ("confirmed", "stopped") %} class="is-off"{% endif %}>
         <td class="text-code"><a href="/sales/requests/{{ r.id }}">{{ r.code }}</a></td>
+        <td>{{ rules.REQUEST_KIND[r.kind] }}</td>
         <td>{{ r.title or "" }}</td>
-        <td>{% for ri in r.items %}<span class="text-code">{{ ri.item.code }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
+        <td>{% for ri in r.items %}<span class="text-code">{{ ri.item.code if ri.item else ri.layout.code }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
         <td>{{ r.due_date or "" }}</td>
         <td>{% include "sales/requests/_status.html" %}</td>
       </tr>
@@ -361,9 +373,13 @@
     </tbody>
   </table>
   {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">디자인 의뢰 <span class="text-sub">제품 · 디자인부</span></h2>
   {% if can_request and open_request %}
   {% set addable = [] %}{% for ln in q.lines if not line_request[ln.id] %}{% set _ = addable.append(ln) %}{% endfor %}
-  <div class="notice mt-24" role="note">진행 중인 디자인 의뢰가 있어요 (<a class="text-code" href="/sales/requests/{{ open_request.id }}">{{ open_request.code }}</a>). 견적 하나에 진행 중인 의뢰는 하나라서, 제품을 더하려면 그 의뢰에 넣어요.</div>
+  <div class="notice mt-16" role="note">진행 중인 디자인 의뢰가 있어요 (<a class="text-code" href="/sales/requests/{{ open_request.id }}">{{ open_request.code }}</a>). 제품을 더하려면 그 의뢰에 넣어요.</div>
   {% if addable %}
   <form class="form mt-16" method="post" action="/sales/requests/{{ open_request.id }}/link">
     <div class="row gap-8">
@@ -373,7 +389,7 @@
   </form>
   {% else %}<p class="text-sub mt-16">이 견적의 제품이 모두 의뢰에 들어 있어요.</p>{% endif %}
   {% elif can_request %}
-  <form class="form mt-24" method="post" action="/sales/requests/from-quote/{{ q.id }}">
+  <form class="form mt-16" method="post" action="/sales/requests/from-quote/{{ q.id }}">
     <div class="row gap-8">
       {% for ln in q.lines %}
       {% set other = line_request[ln.id] %}
@@ -381,21 +397,44 @@
         {{ ln.item.name }} <span class="text-sub">({{ ln.item.code }})</span>{% if other %} <span class="text-sub">· {{ other.code }} 진행 중</span>{% endif %}</label>
       {% endfor %}
     </div>
-    <div class="form-grid">
-      <div class="field"><label class="field-label" for="rq-title">의뢰 제목</label><input id="rq-title" class="input" name="title" placeholder="비우면 제품명-의뢰"></div>
-      <div class="field"><label class="field-label" for="rq-due">희망 납기{% if request_due_required %} <span class="req">*</span>{% endif %}</label><input id="rq-due" class="input" type="date" name="due_date"{% if request_due_required %} required{% endif %}></div>
-      <div class="field"><label class="field-label" for="rq-contact">고객 담당자</label><input id="rq-contact" class="input" name="contact_name"></div>
-      <div class="field"><label class="field-label" for="rq-designer">디자인 담당자 (요청)</label>
-        <select id="rq-designer" class="input" name="designer_id"><option value="">디자인부가 정해요</option>{% for uid, name in designers %}<option value="{{ uid }}">{{ name }}</option>{% endfor %}</select></div>
-      <div class="field field-wide"><label class="field-label" for="rq-note">요청 사항</label><textarea id="rq-note" class="input" name="note" rows="2" placeholder="예: 업체 데이터로 별색 2도 인쇄가 되는지 같이 봐 주세요"></textarea>
-        <p class="field-help">만들 수 있는지(디자인 검토)도 여기에 적어요. 디자인부가 접수하거나 보완을 요청하며 답해요.</p></div>
-    </div>
+    {{ request_header("rq", designers, "디자인", "디자인부") }}
     <div><button class="btn btn-primary" type="submit">디자인 의뢰 요청</button> <span class="text-sub">요청하면 바로 디자인부 접수 대기로 가요.</span></div>
   </form>
-  {% endif %}
+  {% else %}<p class="text-sub mt-16">진행 중인 디자인 의뢰가 없어요.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">목형 의뢰 <span class="text-sub">판 · 목형실</span></h2>
+  {% if not plates %}
+  <p class="text-sub mt-16">이 견적에 판이 없어요. <a href="/sales/quotes/{{ q.id }}?step=2">② 제품·판 구성</a>에서 판을 정해요.</p>
+  {% elif can_request and open_die_request %}
+  {% set addable = [] %}{% for lay in plates if not plate_request[lay.id] %}{% set _ = addable.append(lay) %}{% endfor %}
+  <div class="notice mt-16" role="note">진행 중인 목형 의뢰가 있어요 (<a class="text-code" href="/sales/requests/{{ open_die_request.id }}">{{ open_die_request.code }}</a>). 판을 더하려면 그 의뢰에 넣어요.</div>
+  {% if addable %}
+  <form class="form mt-16" method="post" action="/sales/requests/{{ open_die_request.id }}/plates">
+    <div class="row gap-8">
+      {% for lay in addable %}<label class="check"><input type="checkbox" name="plate" value="{{ lay.id }}"> {{ lay.name }} <span class="text-sub">({{ lay.code }}){% if die_needed[lay.id] %} · {{ die_needed[lay.id] }}{% endif %}</span></label>{% endfor %}
+    </div>
+    <div><button class="btn btn-secondary" type="submit">{{ open_die_request.code }}에 더하기</button></div>
+  </form>
+  {% else %}<p class="text-sub mt-16">이 견적의 판이 모두 의뢰에 들어 있어요.</p>{% endif %}
+  {% elif can_request %}
+  <form class="form mt-16" method="post" action="/sales/requests/from-quote/{{ q.id }}/die">
+    <div class="row gap-8">
+      {% for lay in plates %}
+      {% set other = plate_request[lay.id] %}
+      <label class="check"><input type="checkbox" name="plate" value="{{ lay.id }}"{% if other %} disabled{% elif die_needed[lay.id] %} checked{% endif %}>
+        {{ lay.name }} <span class="text-sub">({{ lay.code }})</span>
+        {% if other %}<span class="text-sub">· {{ other.code }} 진행 중</span>{% elif die_needed[lay.id] %}<span class="chip chip-orange">{{ die_needed[lay.id] }}</span>{% else %}<span class="text-sub">· 확정·목형 있음</span>{% endif %}</label>
+      {% endfor %}
+    </div>
+    {{ request_header("mr", die_designers, "목형", "목형실") }}
+    <div><button class="btn btn-primary" type="submit">목형 의뢰 요청</button> <span class="text-sub">요청하면 바로 목형실 접수 대기로 가요.</span></div>
+  </form>
+  {% else %}<p class="text-sub mt-16">진행 중인 목형 의뢰가 없어요.</p>{% endif %}
 </section>
 <div class="step-next">{{ go(5, "다음 →" if requests else "건너뛰기 →", primary=requests|length > 0) }}</div>
-<p class="text-sub" style="text-align:right">재주문처럼 디자인이 필요 없으면 건너뛰어요.</p>
+<p class="text-sub" style="text-align:right">재주문처럼 디자인·목형이 필요 없으면 건너뛰어요.</p>
 
 {% else %}
 {% if orders %}

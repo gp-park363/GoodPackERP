@@ -43,7 +43,7 @@ def _preorder_loss(db: Session) -> Requirement:
 
 def _stopped_die(db: Session, option: str) -> PrepTask:
     req = _accepted_request(db)
-    lay = rq.create_layout(db, req)
+    (lay,) = rq.layouts_of(db, req)
     md.confirm_layout(db, lay)
     task = die.order_die(db, lay, partner_id=_partner(db).id, cost=DIE_COST)
     rq.stop(db, req, "실주")

@@ -283,6 +283,14 @@ def _detail(
             "line_request": {ln.id: req_svc.active_request_of(db, ln.item_id) for ln in q.lines},
             "open_request": req_svc.active_request_of_quote(db, q.id),
             "designers": req_svc.designer_choices(db),
+            # 목형 의뢰 (12/24 분리): 견적의 판마다 진행 중 목형 의뢰·의뢰가 필요한 까닭
+            "plates": req_svc.quote_plates(q),
+            "plate_request": {
+                lay.id: req_svc.active_die_request_of(db, lay.id) for lay in req_svc.quote_plates(q)
+            },
+            "die_needed": {lay.id: req_svc.die_needed(db, lay) for lay in req_svc.quote_plates(q)},
+            "open_die_request": req_svc.active_request_of_quote(db, q.id, "die"),
+            "die_designers": req_svc.designer_choices(db, "die"),
             "request_due_required": setting.get(db, setting.REQUEST_REQUIRE_DUE),
             # 목형실 수정 → 영업 확인 (12/15)
             "mold_changes": svc.unacked_layout_changes(db, q),

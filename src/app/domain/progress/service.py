@@ -39,6 +39,7 @@ from app.domain.sales import service as sales_svc
 from app.domain.sales.models import (
     Design,
     DesignRequest,
+    DesignRequestItem,
     Quote,
     SalesOrder,
     SalesOrderLine,
@@ -142,7 +143,7 @@ class Cell:
 
 
 Kind = Literal["order", "quote", "request"]
-KIND_LABEL = {"order": "수주", "quote": "견적", "request": "디자인 의뢰"}
+KIND_LABEL = {"order": "수주", "quote": "견적", "request": "의뢰"}
 
 
 @dataclass
@@ -611,11 +612,12 @@ def _quote_row(db: Session, q: Quote) -> Row:
         if why := sales_rules.lost_text(q.lost_kind, q.lost_reason):
             c.text += f" ({why})"
     requests = list(db.scalars(select(DesignRequest).where(DesignRequest.quote_id == q.id)))
+    design_reqs = [r for r in requests if r.kind == "design"]
     designs = sales_svc.designs_of_quote(db, q)
-    _design_cell(cells["design"], requests, designs)
-    if requests and cells["design"].url is None:
-        cells["design"].url = f"/sales/requests/{requests[0].id}"
-    # 판 구성: 의뢰에 붙은 것 + 견적 줄에 지정한 것 (확정된 기존 판 구성을 쓰는 견적)
+    _design_cell(cells["design"], design_reqs, designs)
+    if design_reqs and cells["design"].url is None:
+        cells["design"].url = f"/sales/requests/{design_reqs[0].id}"
+    # 판: 목형 의뢰의 판 + 견적 줄에 지정한 판 (확정된 기존 판을 쓰는 견적)
     layouts = {lay.id: lay for lay in layouts_of(db, [r.id for r in requests])}
     for ln in q.lines:
         if ln.layout_id and ln.layout_id not in layouts and (lay := db.get(Layout, ln.layout_id)):
@@ -640,14 +642,26 @@ def _quote_row(db: Session, q: Quote) -> Row:
 def _request_row(db: Session, r: DesignRequest) -> Row:
     cells = _cells()
     cells["quote"].state, cells["quote"].text = "na", "견적 없음"
-    designs = list(
-        db.scalars(
-            select(Design).where(Design.request_item_id.in_([it.id for it in r.items] or [0]))
+    if r.kind == "design":
+        designs = list(
+            db.scalars(
+                select(Design).where(Design.request_item_id.in_([it.id for it in r.items] or [0]))
+            )
         )
-    )
-    _design_cell(cells["design"], [r], designs, need=len(r.items))
-    if cells["design"].url is None:
-        cells["design"].url = f"/sales/requests/{r.id}"
+        _design_cell(cells["design"], [r], designs, need=len(r.items))
+        if cells["design"].url is None:
+            cells["design"].url = f"/sales/requests/{r.id}"
+        products = [it.item for it in r.items if it.item is not None]
+    else:
+        cells["design"].state, cells["design"].text = "na", "목형 의뢰"
+        products = list(
+            {
+                ll.item_id: ll.item
+                for it in r.items
+                if it.layout is not None
+                for ll in it.layout.lines
+            }.values()
+        )
     layouts = layouts_of(db, [r.id])
     if layouts:
         _layout_cell(db, cells["die"], layouts)
@@ -657,7 +671,7 @@ def _request_row(db: Session, r: DesignRequest) -> Row:
         obj=r,
         customer=r.customer,
         code=r.code,
-        products=[it.item for it in r.items],
+        products=products,
         due=r.due_date,
         owner=_user(db, r.created_by),
         cells=list(cells.values()),
@@ -668,7 +682,14 @@ def _request_row(db: Session, r: DesignRequest) -> Row:
 def layouts_of(db: Session, request_ids: list[int]) -> list[Layout]:
     if not request_ids:
         return []
-    return list(db.scalars(select(Layout).where(Layout.request_id.in_(request_ids))).unique())
+    """목형 의뢰에 든 판 (12/24 의뢰 분리: 판은 목형 의뢰의 대상)."""
+    return list(
+        db.scalars(
+            select(Layout)
+            .join(DesignRequestItem, DesignRequestItem.layout_id == Layout.id)
+            .where(DesignRequestItem.request_id.in_(request_ids))
+        ).unique()
+    )
 
 
 def _user(db: Session, uid: int | None) -> AppUser | None:
@@ -956,7 +977,7 @@ def related_docs(db: Session, row: Row) -> list[Doc]:
         add("quote", quote, "견적", "/sales/quotes/{}")
         requests = list(db.scalars(select(DesignRequest).where(DesignRequest.quote_id == quote.id)))
     for r in requests:
-        add("design_request", r, "디자인 의뢰", "/sales/requests/{}")
+        add("design_request", r, sales_rules.REQUEST_KIND[r.kind], "/sales/requests/{}")
     designs: list[Design] = []
     if quote is not None:
         designs += sales_svc.designs_of_quote(db, quote)

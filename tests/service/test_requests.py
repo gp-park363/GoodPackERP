@@ -94,19 +94,19 @@ def test_request_from_quote_and_one_active_per_item(demo: Session) -> None:
     req = rq.create_from_quote(demo, q, [_line_of(q, BOX)], {"title": "세트 박스", **_due()})
     assert req.quote_id == q.id and req.code.startswith("DR-")
     (ri,) = req.items
-    assert ri.item.code == BOX and ri.est_qty == "1,000, 3,000" and ri.quote_line_id
+    assert rq.item_of(ri).code == BOX and ri.est_qty == "1,000, 3,000" and ri.quote_line_id
     assert rq.requests_of_quote(demo, q.id) == [req]
     assert [ln.item.code for ln in rq.unlinked_quote_lines(demo, req)] == [INSERT]
 
     with pytest.raises(BusinessError, match="진행 중인 디자인 의뢰"):
         rq.create_from_quote(demo, q, [_line_of(q, BOX)])  # 견적 하나에 의뢰 하나
-    with pytest.raises(BusinessError, match="진행 중인 의뢰"):
+    with pytest.raises(BusinessError, match="진행 중인 디자인 의뢰"):
         rq.create_from_items(demo, q.customer_id, [_item(demo, BOX).id])
     with pytest.raises(BusinessError, match="견적에서 만든 의뢰"):
         rq.add_items(demo, req, [_item(demo, INSERT).id])  # 견적을 거쳐야 한다
 
     (added,) = rq.link_quote_lines(demo, req, [_line_of(q, INSERT)])
-    assert added.item.code == INSERT and rq.unlinked_quote_lines(demo, req) == []
+    assert rq.item_of(added).code == INSERT and rq.unlinked_quote_lines(demo, req) == []
     with pytest.raises(BusinessError, match="이미 이 의뢰"):
         rq.link_quote_lines(demo, req, [_line_of(q, INSERT)])
 
@@ -142,11 +142,9 @@ def test_submit_accept_track_spec_changes(demo: Session) -> None:
     with pytest.raises(BusinessError, match="빠진 정보"):
         rq.submit(demo, req)
     rq.update_request(demo, req, _due())
-    rq.update_request_item(demo, req, ri, {"req_layout": "gang"})
-    assert any("예상 조" in m for m in rq.missing_for_submit(demo, req))
-    with pytest.raises(BusinessError, match="1 이상"):
-        rq.update_request_item(demo, req, ri, {"req_up": 0})
-    rq.update_request_item(demo, req, ri, {"req_up": 4})
+    with pytest.raises(BusinessError, match="목형 의뢰에서만"):
+        rq.update_request_item(demo, req, ri, {"die_need": "new"})  # 판 요청은 목형 의뢰로
+    rq.update_request_item(demo, req, ri, {"est_qty": "3,000"})
     assert rq.missing_for_submit(demo, req) == []
 
     rq.submit(demo, req)
@@ -172,7 +170,7 @@ def test_submit_accept_track_spec_changes(demo: Session) -> None:
     assert rq.acknowledge(demo, req) == 1 and rq.unacked(req) == 0
 
     rq.finish(demo, req)
-    assert req.status == "done"
+    assert req.status == "confirmed" and req.confirmed_at is not None
     with pytest.raises(BusinessError, match="작성·보완"):
         rq.update_request(demo, req, {"note": "x"})
 
@@ -247,8 +245,8 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     demo: Session,
     client: TestClient,  # noqa: F811
 ) -> None:
-    """견적에서 정한 판 구성은 디자인 의뢰에 연결되고(목형 > 판 구성), 의뢰 화면에 박스 규격·인쇄,
-    판 구성 화면에 박스 규격·칼사이즈가 보인다 (12/15)."""
+    """견적에서 정한 판은 목형 의뢰로 목형실에 가고 (12/24 분리), 디자인 의뢰 화면에 박스 규격·인쇄,
+    판 화면에 박스 규격·칼사이즈가 보인다 (12/15)."""
     q = _new_quote(demo)
     box_ln, ins_ln = _line_of(q, BOX), _line_of(q, INSERT)
     rows = [
@@ -257,20 +255,25 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     ]
     (lay,) = svc.compose_quote(demo, q, rows)
     assert lay.request_id is None
-    req = rq.create_from_quote(demo, q, [box_ln, ins_ln], {"title": "세트", **_due()})
-    assert lay.request_id == req.id
-    # 의뢰 뒤에 판 구성을 다시 묶어도 새 판 구성이 의뢰에 붙는다
+    design_req = rq.create_from_quote(demo, q, [box_ln, ins_ln], {"title": "세트", **_due()})
+    assert lay.request_id is None  # 디자인 의뢰는 판을 가져가지 않는다
+    req = rq.create_die_from_quote(demo, q, [lay.id], _due())
+    assert req.kind == "die" and lay.request_id == req.id
+    # 의뢰 뒤에 판을 다시 묶으면 목형 의뢰의 판이 새 판으로 바뀐다
     rows[1] = svc.ComposeRow(ins_ln, 3, group="A")
     (lay2,) = svc.compose_quote(demo, q, rows)
     assert lay2.id != lay.id and lay2.request_id == req.id
+    assert rq.layouts_of(demo, req) == [lay2]
 
     box = _item(demo, BOX)
     brief = {r.label: r.value for r in md.item_brief(demo, box)}
     assert brief["박스 규격"] == f"{md.box_size_text(box)} mm" and "×" in brief["박스 규격"]
     assert "인쇄" in brief
-    page = ok(client, f"/sales/requests/{req.id}")
+    page = ok(client, f"/sales/requests/{design_req.id}")
     assert "박스 규격·인쇄" in page and md.box_size_text(box) in page
-    assert lay2.code in page
+    assert lay2.code in page  # 제품이 앉은 판 (보기만)
+    page = ok(client, f"/sales/requests/{req.id}")
+    assert lay2.code in page and "목형 구분" in page
     page = ok(client, f"/masterdata/layouts/{lay2.id}?tab=lines")
     assert "박스 규격(mm)" in page and md.box_size_text(box) in page
     assert f"/sales/requests/{req.id}" in page
@@ -280,8 +283,8 @@ def test_quote_layout_goes_to_request_with_box_and_print(
 
 
 def test_request_shows_product_plates_then_grouped_layout(demo: Session) -> None:
-    """판 먼저 구조 (12/24): 견적 줄은 제품의 기준 판을 쓴다 → 의뢰 화면에는 보이기만.
-    견적 ②에서 묶으면 묶은 판 구성(임시 코드)이 의뢰에 붙고, 다시 풀면 의뢰 화면에서 빠진다."""
+    """판 먼저 구조 (12/24): 디자인 의뢰 화면에는 제품이 앉은 판이 보이기만 한다.
+    견적 ②에서 묶은 판(임시 코드)도 보이지만 디자인 의뢰에 붙지는 않는다 (목형 의뢰로)."""
     from app.domain.production import die
 
     q = _new_quote(demo)
@@ -296,30 +299,28 @@ def test_request_shows_product_plates_then_grouped_layout(demo: Session) -> None
     # 묶으면 묶은 판 구성이 의뢰에 붙는다
     rows = [svc.ComposeRow(box_ln, 2, group="A"), svc.ComposeRow(ins_ln, 2, group="A")]
     (grp,) = svc.compose_quote(demo, q, rows)
-    assert grp.request_id == req.id and grp.code_pending
-    assert grp in die.summary_for_request(demo, req)["layouts"]
+    assert grp.request_id is None and grp.code_pending
+    summary = die.summary_for_request(demo, req)
+    assert grp in summary["layouts"] and summary["needs_decision"] == []
 
 
 def test_one_active_request_per_quote(
     demo: Session,
     client: TestClient,  # noqa: F811
 ) -> None:
-    """견적 하나에 진행 중 디자인 의뢰는 하나 (12/15). 더할 제품은 그 의뢰에 연결.
-    의뢰 화면의 판 구성 요청은 조회만."""
+    """견적 하나에 진행 중 디자인 의뢰는 하나 (12/15). 더할 제품은 그 의뢰에 연결."""
     q = _new_quote(demo)
     req = rq.create_from_quote(demo, q, [_line_of(q, BOX)], _due())
     with pytest.raises(BusinessError, match="진행 중인 디자인 의뢰"):
         rq.create_from_quote(demo, q, [_line_of(q, INSERT)], _due())
     page = ok(client, f"/sales/quotes/{q.id}?step=4")
     assert f"/sales/requests/{req.id}/link" in page and f"{req.code}에 더하기" in page
-    assert f"/sales/requests/from-quote/{q.id}" not in page
+    assert f'action="/sales/requests/from-quote/{q.id}"' not in page
     rq.link_quote_lines(demo, req, [_line_of(q, INSERT)])
     assert "모두 의뢰에 들어 있어요" in ok(client, f"/sales/quotes/{q.id}?step=4")
-    # 의뢰 화면: 판 구성 요청은 보기만
+    # 디자인 의뢰 화면에는 판 요청이 없다 (목형 의뢰로, 12/24)
     page = ok(client, f"/sales/requests/{req.id}")
-    assert "판 구성 요청 저장" not in page and "판 구성 요청" in page
-    r = client.post(f"/sales/requests/{req.id}/items/{req.items[0].id}", data={"req_up": "3"})
-    assert r.status_code in (404, 405)
+    assert "판 구성 요청" not in page and "목형 구분" not in page
     # 중지하면 새로 의뢰할 수 있다
     rq.stop(demo, req)
     demo.flush()

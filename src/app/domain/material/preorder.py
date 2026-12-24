@@ -35,7 +35,7 @@ from app.domain.masterdata.sheet_size import SHEET_CATEGORIES, SheetSize
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement
 from app.domain.production.models import Job
-from app.domain.sales.models import DesignRequestItem, Quote, QuoteTier, SalesOrder
+from app.domain.sales.models import Quote, QuoteTier, SalesOrder
 
 ZERO = Decimal(0)
 NOTE = "선발주 · 판 구성 미확정"
@@ -47,20 +47,8 @@ class Suggestion:
     item: Item
     size: SheetSize  # 비어 있으면 선발주할 때 직접 넣는다
     qty: int | None  # 견적 산출 시트 수 (없으면 직접 입력)
-    source: str  # "판 구성 확정값" / "의뢰 요청값" / "품목 기준 원지"
+    source: str  # "판 구성 확정값" / "작성 중 판 값" / "품목 기준 원지"
     lines: list[str]  # 근거 수주 라인 품목 코드
-
-
-def _requested_sheet(db: Session, item_id: int) -> DesignRequestItem | None:
-    return db.scalar(
-        select(DesignRequestItem)
-        .where(
-            DesignRequestItem.item_id == item_id,
-            DesignRequestItem.req_sheet_item_id.is_not(None),
-        )
-        .order_by(DesignRequestItem.id.desc())
-        .limit(1)
-    )
 
 
 def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
@@ -75,22 +63,16 @@ def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
         if lay is not None and lay.status == "confirmed" and lay.sheet_item_id:
             sheets = lay.sheets
             source = "판 구성 확정값"
+        elif lay is not None and lay.sheet_item_id:
+            sheets = lay.sheets  # 판 먼저 구조: 확정 전 판(견적 판)의 원지·규격 (12/24)
+            source = "작성 중 판 값"
         else:
-            req = _requested_sheet(db, ln.item_id)
-            base = ln.item.base_sheet_item_id
-            # 규격: 의뢰 요청값 → 작성 중 판 구성 → 제품 규격 (원지·원단 각각)
-            asked = SheetSize(req.req_sheet_length, req.req_sheet_width) if req else None
-            asked_liner = SheetSize(req.req_liner_length, req.req_liner_width) if req else None
-            size = asked or (lay.size if lay is not None else None) or ln.item.size
-            liner = (
-                asked_liner or (lay.liner_size if lay is not None else None) or ln.item.liner_size
-            )
             pairs = (
-                (req.req_sheet_item_id if req else base, size),
-                (ln.item.base_liner_item_id, liner),
+                (ln.item.base_sheet_item_id, ln.item.size),
+                (ln.item.base_liner_item_id, ln.item.liner_size),
             )
             sheets = [(i, sz) for i, sz in pairs if i]
-            source = "의뢰 요청값" if req else "품목 기준 원지"
+            source = "품목 기준 원지"
         if not sheets:
             continue
         tier = db.get(QuoteTier, ln.quote_tier_id) if ln.quote_tier_id else None

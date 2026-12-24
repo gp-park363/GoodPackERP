@@ -1,4 +1,5 @@
-"""v1.4 4단계: 판 구성 디자인부 일원화, 의뢰 → 판 구성, 목형 발주·잠금·Job 연결, 목형비 옵션."""
+"""v1.4 4단계: 판 구성 디자인부 일원화, 목형 의뢰(판) → 목형 발주·잠금·Job 연결, 목형비 옵션.
+12/24 의뢰 분리: 목형은 목형 의뢰(목형실 접수)의 판에서 발주한다."""
 
 from datetime import timedelta
 from decimal import Decimal as D
@@ -49,25 +50,37 @@ def _partner(db: Session) -> Partner:
     return p
 
 
-def _accepted_request(db: Session) -> DesignRequest:
+def _plate(db: Session, name: str | None = None) -> Layout:
+    """박스 2조 + 속지 4조 판 (판 대장에서 영업이 정한 판)."""
     box, insert = _item(db, BOX), _item(db, INSERT)
-    req = rq.create_from_items(
+    return md.create_layout_from_items(
+        db, box.customer_id or 0, [(box.id, 2), (insert.id, 4)], include_components=False, name=name
+    )
+
+
+def _accepted_request(db: Session, lay: Layout | None = None) -> DesignRequest:
+    """판 → 목형 의뢰 → 목형실 접수."""
+    lay = lay or _plate(db)
+    req = rq.create_die_from_layouts(
         db,
-        box.customer_id,
-        [box.id, insert.id],
+        lay.customer_id,
+        [lay.id],
         {"due_date": clock.today() + timedelta(days=20), "title": "세트 박스"},
     )
-    box_ri, ins_ri = req.items
-    rq.update_request_item(db, req, box_ri, {"req_layout": "gang", "req_up": 2})
-    rq.update_request_item(db, req, ins_ri, {"req_layout": "gang", "req_up": 4})
     rq.submit(db, req)
     rq.accept(db, req)
     return req
 
 
+def _lay(db: Session, req: DesignRequest) -> Layout:
+    (lay,) = rq.layouts_of(db, req)
+    return lay
+
+
 def test_layout_from_request_and_die_lock(demo: Session) -> None:
     req = _accepted_request(demo)
-    lay = rq.create_layout(demo, req)
+    lay = _lay(demo, req)
+    assert req.kind == "die" and req.code.startswith("MR-")
     assert lay.request_id == req.id and lay.status == "draft"
     assert lay.layout_type == "mixed"  # 박스 + 속지 = 합판 (12/21)
     assert sorted((ln.item.code, ln.up) for ln in lay.lines) == [(BOX, 2), (INSERT, 4)]
@@ -94,15 +107,17 @@ def test_layout_from_request_and_die_lock(demo: Session) -> None:
     assert task.status == "done" and task.asset_id == asset.id
 
 
-def test_request_layout_needs_accepted(demo: Session) -> None:
-    box = _item(demo, BOX)
-    req = rq.create_from_items(demo, box.customer_id, [box.id])
-    with pytest.raises(BusinessError, match="접수한 의뢰"):
-        rq.create_layout(demo, req)
+def test_die_needs_accepted_die_request(demo: Session) -> None:
     lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
-    with pytest.raises(BusinessError, match="디자인 의뢰에서 만든"):
+    with pytest.raises(BusinessError, match="목형실이 접수한 목형 의뢰"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)
+    req = rq.create_die_from_layouts(
+        demo, lay.customer_id, [lay.id], {"due_date": clock.today() + timedelta(days=9)}
+    )
+    rq.submit(demo, req)
+    with pytest.raises(BusinessError, match="목형실이 접수한 목형 의뢰"):
+        die.order_die(demo, lay, partner_id=_partner(demo).id)  # 의뢰만 하고 접수 전
 
 
 def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
@@ -111,8 +126,7 @@ def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
     assert lay is not None
     for a in demo.scalars(select(Asset).where(Asset.kind == "MD", Asset.layout_id == lay.id)):
         a.status = "disposed"  # 기존 목형이 없다고 치고
-    req = _accepted_request(demo)
-    lay.request_id = req.id
+    _accepted_request(demo, lay)
     task = die.order_die(demo, lay, partner_id=_partner(demo).id, cost=D(200000))
 
     o = demo.scalar(select(SalesOrder))
@@ -135,7 +149,7 @@ def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
 def test_stopped_request_die_cost_decision(demo: Session) -> None:
     boss = create_user(demo, "boss-t", "팀장", "test-password-1", roles=("sales", "sales_lead"))
     req = _accepted_request(demo)
-    lay = rq.create_layout(demo, req)
+    lay = _lay(demo, req)
     md.confirm_layout(demo, lay)
     task = die.order_die(demo, lay, partner_id=_partner(demo).id, cost=D(300000))
     assert die.pending_cost_decisions(demo) == []
@@ -164,7 +178,7 @@ def test_stopped_request_die_cost_decision(demo: Session) -> None:
 
 def test_charge_makes_customer_owned_die(demo: Session) -> None:
     req = _accepted_request(demo)
-    lay = rq.create_layout(demo, req)
+    lay = _lay(demo, req)
     md.confirm_layout(demo, lay)
     task = die.order_die(demo, lay, partner_id=_partner(demo).id, cost=D(100000))
     asset = die.complete_die(demo, task)
@@ -172,7 +186,7 @@ def test_charge_makes_customer_owned_die(demo: Session) -> None:
     die.decide_cost(demo, task, None, None)  # 비우면 기본값 = 회사 부담
     assert task.cost_option == "company" and asset.status == "active"
     req2 = _accepted_request(demo)  # 중지했으니 같은 제품으로 다시 의뢰할 수 있다
-    lay2 = rq.create_layout(demo, req2)
+    lay2 = _lay(demo, req2)
     md.confirm_layout(demo, lay2)
     t2 = die.order_die(demo, lay2, partner_id=_partner(demo).id, cost=D(100000))
     a2 = die.complete_die(demo, t2)
@@ -191,13 +205,12 @@ def web(client: TestClient, db: Session) -> TestClient:  # noqa: F811
 
 
 def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
-    req = _accepted_request(db)
-    # 의뢰 화면에서는 판 구성을 만들지 않는다 (12/15: 견적·목형에서)
+    req = _accepted_request(db, _plate(db, "세트 판 구성"))
+    # 의뢰 화면에서는 판 구성을 만들지 않는다 (12/15: 견적·판 대장에서)
     page = ok(web, f"/sales/requests/{req.id}")
     assert "판 구성 만들기" not in page
     assert web.post(f"/sales/requests/{req.id}/layouts", data={}).status_code in (404, 405)
-    rq.create_layout(db, req, [ri.id for ri in req.items], "세트 판 구성")
-    (lay,) = rq.layouts_of(db, req)
+    lay = _lay(db, req)
     assert lay.name == "세트 판 구성" and len(lay.lines) == 2
     layout_page = ok(web, f"/masterdata/layouts/{lay.id}")
     assert req.code in layout_page and "생산 확인" not in layout_page

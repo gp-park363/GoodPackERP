@@ -13,7 +13,7 @@ from app.web.erp.masters.specs import SPECS
 
 ENTITY: dict[str, str] = {
     "quote": "견적",
-    "design_request": "디자인 의뢰",
+    "design_request": "디자인·목형 의뢰",
     "design": "디자인",
     "design_review": "디자인 검토",
     "layout": "판 구성",
@@ -100,8 +100,8 @@ ACTION: dict[str, str] = {
     "submit": "제출",
     "return": "보완 요청",
     "acknowledge": "사양 변경 확인",
-    "add_item": "제품 추가",
-    "update_item": "제품 수정",
+    "add_item": "대상 추가",
+    "update_item": "대상 수정",
     "remove_item": "제품 빼기",
     "create_layout": "판 구성 만들기",
     "start_design": "디자인 작업 만들기",

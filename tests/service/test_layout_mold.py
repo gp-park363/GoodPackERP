@@ -164,7 +164,10 @@ def test_quote_shows_changes_and_reopen_after_design_and_mold(
         svc.send_proof(db, d)
         svc.reply_proof(db, d, "confirmed", replied_by="고객")
         svc.fix_design(db, d)
-    (lay,) = pg.layouts_of(db, [r.id])
+    assert pg.layouts_of(db, [r.id]) == []  # 디자인 의뢰에는 판이 없다 (12/24 분리)
+    db.refresh(l1)
+    lay = l1.layout
+    assert lay is not None
     md.update_layout_blank(db, lay, "301", "201")  # 목형실 칼사이즈 변경
     md.confirm_layout(db, lay)
     db.flush()

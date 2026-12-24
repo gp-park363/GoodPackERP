@@ -65,7 +65,7 @@ def test_request_screen_accept_then_start_design(
     assert "접수 (디자인 작업)" in page and 'name="designer_id" required' in page
     for gone in ("디자인 작업 없이 완료", "보완할 내용", f"/sales/requests/{req.id}/ack"):
         assert gone not in page
-    for action in ("done", "return", "ack"):
+    for action in ("done", "return", "ack", "confirm"):
         assert client.post(f"/sales/requests/{req.id}/{action}").status_code == 404
     # 제출 뒤에는 의뢰 정보를 고치지 못한다, 제품 더하기·빼기·판 구성 만들기 없음
     assert "의뢰 정보는 작성·보완 요청 상태에서 영업만 고쳐요" in page
@@ -89,7 +89,7 @@ def test_request_screen_accept_then_start_design(
     )
     assert r.status_code == 303
     db.refresh(req)
-    assert req.status == "done"
+    assert req.status == "working"  # 접수 + 디자인 작업 시작 → 작업 (12/24: 의뢰를 닫지 않는다)
     designs = rq.designs_of(db, req)
     assert all(designs[ri.id] for ri in req.items)
     d = designs[req.items[0].id][0]
@@ -100,8 +100,8 @@ def test_request_screen_accept_then_start_design(
 
 def test_finish_without_design(db: Session) -> None:
     req = _submitted(db)
-    rq.finish(db, req)  # 제출된 의뢰를 바로 (접수 + 완료)
-    assert req.status == "done" and not any(rq.designs_of(db, req).values())
+    rq.finish(db, req)  # 제출된 의뢰를 바로 (접수 + 확정)
+    assert req.status == "confirmed" and not any(rq.designs_of(db, req).values())
 
 
 def test_design_progress_log_and_confirm(
