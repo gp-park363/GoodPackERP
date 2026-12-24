@@ -5,6 +5,7 @@
 {% block content %}
 <section class="card" id="blank-spec">
   <h2 class="card-title">칼사이즈</h2>
+  {% if item.plate %}<p class="notice mt-8" role="note">판 <a class="text-code" href="/masterdata/layouts/{{ item.plate.id }}">{{ item.plate.code }}</a>에 저장돼요{% if plate_users | length > 1 %}: 같은 판의 {% for it in plate_users if it.id != item.id %}{{ it.name }}{% if not loop.last %}, {% endif %}{% endfor %}도 함께 확정돼요{% endif %}.</p>{% endif %}
   <p class="text-sub">지금 {{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm. 확정하면 칼사이즈·박스 규격·원지·원단과 그 규격·생산 타입·싸바리는 <strong>목형실만 고쳐요</strong> (영업은 품목 화면에서 변경 요청). 원지·원단을 바꿔야 하면 확정을 풀어 영업이 고치게 해요.</p>
   {% if can_confirm %}
   <form class="form mt-16" method="post" action="/design/blanks/{{ item.id }}">

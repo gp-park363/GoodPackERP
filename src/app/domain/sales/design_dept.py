@@ -41,10 +41,28 @@ def _products(db: Session) -> list[Item]:
 # ================================================================ 디자인실: 인쇄 사양
 
 
+def _by_plate(items: list[Item]) -> list[tuple[Layout | None, list[Item]]]:
+    """판 먼저 구조 (12/24): 인쇄 사양·칼사이즈 확정은 판에 하나 → 같은 판 제품을 한 줄로."""
+    groups: dict[int, list[Item]] = {}
+    plates: dict[int, Layout] = {}
+    out: list[tuple[Layout | None, list[Item]]] = []
+    for it in items:
+        lay = it.plate
+        if lay is None:
+            out.append((None, [it]))
+            continue
+        plates[lay.id] = lay
+        groups.setdefault(lay.id, []).append(it)
+    out += [(plates[k], v) for k, v in groups.items()]
+    return out
+
+
 @dataclass
 class PrintRow:
-    item: Item
+    item: Item  # 확정 화면을 여는 제품 (그 판의 첫 제품)
     design: Design | None  # 최근 디자인 버전
+    layout: Layout | None = None  # 판 (인쇄 사양은 판에 하나)
+    items: list[Item] = field(default_factory=list)  # 같은 판 제품
 
     @property
     def confirmed(self) -> bool:
@@ -52,13 +70,15 @@ class PrintRow:
 
 
 def print_queue(db: Session, *, show_all: bool = False) -> list[PrintRow]:
-    """인쇄 사양 확정 대상 (인쇄하는 품목). 기본은 확정 전만."""
+    """인쇄 사양 확정 대상 (인쇄하는 판). 기본은 확정 전만. 같은 판 제품은 한 줄."""
     rows = []
-    for it in _products(db):
-        if not needs_design(it) or (it.print_confirmed_at and not show_all):
+    printed = [it for it in _products(db) if needs_design(it)]
+    for lay, items in _by_plate(printed):
+        it = items[0]
+        if it.print_confirmed_at and not show_all:
             continue
         did = latest_design_id(db, it.id)
-        rows.append(PrintRow(it, db.get(Design, did) if did else None))
+        rows.append(PrintRow(it, db.get(Design, did) if did else None, lay, items))
     return sorted(rows, key=lambda r: (r.confirmed, r.item.code))
 
 
@@ -103,8 +123,10 @@ def item_layout_dies(db: Session, item: Item) -> list[LayoutDie]:
 
 @dataclass
 class BlankRow:
-    item: Item
+    item: Item  # 확정 화면을 여는 제품 (그 판의 첫 제품)
     layouts: list[LayoutDie]
+    layout: Layout | None = None  # 판 (칼사이즈는 목형과 1:1, 판에 하나)
+    items: list[Item] = field(default_factory=list)
 
     @property
     def confirmed(self) -> bool:
@@ -112,12 +134,13 @@ class BlankRow:
 
 
 def blank_queue(db: Session, *, show_all: bool = False) -> list[BlankRow]:
-    """칼사이즈 확정 대상. 기본은 확정 전만."""
-    rows = [
-        BlankRow(it, item_layout_dies(db, it))
-        for it in _products(db)
-        if show_all or it.blank_confirmed_at is None
-    ]
+    """칼사이즈 확정 대상 (판마다 한 줄). 기본은 확정 전만."""
+    rows = []
+    for lay, items in _by_plate(_products(db)):
+        it = items[0]
+        if lay is None or (it.blank_confirmed_at is not None and not show_all):
+            continue  # 판이 없는 제품(구매 구성품)은 칼사이즈가 없다
+        rows.append(BlankRow(it, item_layout_dies(db, it), lay, items))
     return sorted(rows, key=lambda r: (r.confirmed, r.item.code))
 
 

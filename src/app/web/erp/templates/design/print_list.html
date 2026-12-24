@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">영업이 넣은 인쇄 방식·도수(요청값)를 디자인실이 확정해요. 확정하면 견적 판 수·판비와 선발주가 확정값을 써요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">영업이 넣은 인쇄 방식·도수(요청값)를 디자인실이 판마다 확정해요. 같은 판의 제품은 한 줄이에요. 확정하면 견적 판 수·판비와 선발주가 확정값을 써요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="보기">
@@ -9,9 +9,9 @@
   </div>
   {% if rows %}
   <table class="table mt-16">
-    <thead><tr><th>품목</th><th>고객</th><th>인쇄 방식·도수</th><th>최근 디자인</th><th>상태</th></tr></thead>
+    <thead><tr><th>판 · 제품</th><th>고객</th><th>인쇄 방식·도수</th><th>최근 디자인</th><th>상태</th></tr></thead>
     <tbody>{% for r in rows %}{% set it = r.item %}<tr>
-      <td><a class="text-code" href="/design/print/{{ it.id }}">{{ it.code }}</a> {{ it.name }}</td>
+      <td>{% if r.layout %}<a class="text-code" href="/masterdata/layouts/{{ r.layout.id }}">{{ r.layout.code }}</a><br>{% endif %}{% for x in (r.items or [it]) %}<a href="/design/print/{{ it.id }}">{{ x.name }}</a> <span class="text-sub text-code">({{ x.code }})</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
       <td>{{ it.customer.name if it.customer else "" }}</td>
       <td>{{ rules.PRINT_METHOD.get(it.print_method, "—") }} · 앞 {{ it.front_colors or 0 }}{% if it.front_spot %}+별{{ it.front_spot }}{% endif %} / 뒤 {{ it.back_colors or 0 }}{% if it.back_spot %}+별{{ it.back_spot }}{% endif %}</td>
       <td>{% if r.design %}<a class="text-code" href="/sales/designs/{{ r.design.id }}">{{ r.design.code }}</a>{% else %}—{% endif %}</td>

@@ -132,6 +132,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         select(Item.id).where(Item.customer_id == first.id).limit(1)
     ):
         return []  # 제품까지 넣은 것 (reset-sales --products 뒤에는 고객을 그대로 다시 쓴다)
+    fresh = first is None  # 처음 넣기: 단가까지 (제품만 다시 넣을 때는 단가가 남아 있다)
     paper = db.scalar(select(Item).where(Item.name == "마닐라 350g").limit(1))
     liner = db.scalar(select(Item).where(Item.name == "E골 편면 K01").limit(1))
     v0001 = db.scalar(select(Partner).where(Partner.name == "A코팅"))
@@ -171,7 +172,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
         },
     )
     for mat, size, price in ((bboard, (1100, 1300), 420), (art, (545, 788), 60)):
-        db.add(svc.sheet_price_for(mat, v0004.id, size, D(price)))
+        if fresh:
+            db.add(svc.sheet_price_for(mat, v0004.id, size, D(price)))
     log.append(f"자재 {bboard.code} {bboard.name}, {art.code} {art.name}")
 
     # ---- 외주 단가: 라우팅을 만들 때 외주처가 정해진다 (공정단가표의 외주 단가)
@@ -183,6 +185,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
         ("OP01", "FLEXO", flexo, "SHT", 80, 100000),  # 플렉소 인쇄 (원단만)
         ("OP09", None, sabari, "EA", 350, 100000),  # 싸바리 (보드 외주사 조달)
     ):
+        if not fresh:
+            continue
         db.add(
             ProcessRate(
                 process_code=proc,

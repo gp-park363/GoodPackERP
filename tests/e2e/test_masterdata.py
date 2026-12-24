@@ -43,9 +43,11 @@ def test_layout_shows_utilization(logged_in: Page) -> None:
         return float(m[0])
 
     # 값은 데모 판 구성의 원지 규격에 따라 다르므로 화면의 면적으로 확인한다 (93.1은 서비스 테스트)
-    expected = stat("칼사이즈 합") / stat("시트 면적") * 100
+    expected = stat("칼사이즈 면적") / stat("시트 면적") * 100  # 칼사이즈는 판에 하나
     assert abs(stat("사용률") - expected) < 0.5
-    expect(panel.locator("#layout-body table").first).to_contain_text("100.0%")  # 조 수 배부
+    lines = panel.locator("section.card", has=page.get_by_role("heading", name="앉힌 품목"))
+    expect(lines.locator("table")).to_contain_text("100.0%")  # 조 수 배부
+    expect(panel.locator("#plate-spec")).to_contain_text("판 공정 (분할 전)")
 
 
 def test_master_list_and_import_page(logged_in: Page) -> None:

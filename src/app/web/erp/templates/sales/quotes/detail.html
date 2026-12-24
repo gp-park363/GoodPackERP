@@ -86,20 +86,28 @@
 {% elif step == 2 %}
 <section class="card">
   <h2 class="card-title">② 제품·판 구성</h2>
-  <p class="text-sub">같이 앉힐 제품은 <strong>합판 묶음</strong>에 같은 글자(A, B…)를 넣어요. 비우면 독판이에요 (제품에 기준 판 구성이 있으면 그 판 구성). 부속품은 원지 몫을 본체가 가져가요. 판 구성 코드는 목형실이 확정할 때 붙어요.</p>
+  <p class="text-sub">판마다 원지·원단, 인쇄, 공정(판 사양)이 있고 그 아래에 제품이 앉아요. 같이 앉힐 제품은 <strong>합판 묶음</strong>에 같은 글자(A, B…)를 넣어요. 비우면 제품의 기준 판(독판)이에요. 부속품은 원지 몫을 본체가 가져가요. 판 사양은 판 이름을 눌러 판 화면에서 고쳐요 (같은 판 제품이 함께 바뀌어요). 판 구성 코드는 목형실이 확정할 때 붙어요.</p>
   {% if q.lines %}
   {% set grid_id = "compose-" ~ q.id %}
   <form id="{{ grid_id }}" class="phone-view mt-16" hx-post="/sales/quotes/{{ q.id }}/compose" hx-target="#quote-body">
   <table class="table grid-edit">
-    <thead><tr><th>제품</th><th style="white-space:nowrap">지금 판 구성</th><th class="num">조</th><th>부속품</th><th>합판 묶음</th><th>수량 구간</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>판 · 제품</th><th class="num">조</th><th>부속품</th><th>합판 묶음</th><th>수량 구간</th>{% if editable %}<th></th>{% endif %}</tr></thead>
     <tbody>
-    {% for ln in q.lines %}
+    {% for plate, plines in quote_plates %}
+      <tr class="row-group">
+        <td colspan="{{ 6 if editable else 5 }}">
+          {% if plate %}<a class="text-code" href="/masterdata/layouts/{{ plate.id }}#plate-spec">{{ plate.code }}</a>{% if plate.code_pending %} <span class="chip chip-grey">임시</span>{% endif %}
+            <span class="chip chip-grey">{{ rules_md.LAYOUT_TYPE.get(plate.layout_type, plate.layout_type) }}</span>
+            <span class="text-sub">{{ plate_summary(plate) | join(" · ") }}</span>
+          {% else %}<span class="text-sub">판 없음 (구매품)</span>{% endif %}
+        </td>
+      </tr>
+    {% for ln in plines %}
       {% set ll = (ln.layout.lines | selectattr("item_id", "equalto", ln.item_id) | first) if ln.layout else none %}
       {% set tiers_text = ln.tiers | map(attribute="qty") | map("num") | join(" / ") %}
       <tr>
         <td><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a> {{ ln.item.name }}
           {% if ln.item.status == "quote" %}<span class="chip chip-orange">{{ "사양 변경" if ln.item.revision_of_id else "새 제품" }}</span>{% endif %}</td>
-        <td style="white-space:nowrap">{% if ln.layout %}<span class="text-code">{{ ln.layout.code }}</span>{% if ln.layout.code_pending %} <span class="chip chip-grey">임시</span>{% endif %}{% else %}<span class="text-sub">독판</span>{% endif %}</td>
         {% if editable %}
         <td class="num"><input class="input input-s" name="up-{{ ln.id }}" value="{{ ln.up }}" inputmode="numeric" aria-label="{{ ln.item.code }} 조" style="width:64px"></td>
         <td><label class="check"><input type="checkbox" name="acc-{{ ln.id }}"{% if ll and ll.is_accessory %} checked{% endif %}> 부속품</label></td>
@@ -113,6 +121,7 @@
         <td>{{ tiers_text }}</td>
         {% endif %}
       </tr>
+    {% endfor %}
     {% endfor %}
     </tbody>
   </table>

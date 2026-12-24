@@ -799,6 +799,21 @@ def unconfirm(db: Session, item: Item, group: str, reason: str) -> None:
         )
 
 
+def _check_plate_material(item: Item, values: dict[str, Any]) -> None:
+    """원지·원단이 바뀌면 판 새 버전 (12/24): 확정한 판에서는 바로 바꾸지 않는다."""
+    lay = item.plate
+    if lay is None or lay.status != "confirmed":
+        return
+    if any(k in values and values[k] != getattr(item, k) for k in PLATE_MATERIALS):
+        raise BusinessError(
+            f"확정한 판 {lay.code}의 원지·원단은 바로 바꿀 수 없어요.",
+            "판 화면에서 새 버전을 만들어 고쳐 주세요 (이 판을 쓰는 제품은 새 버전으로 옮겨요).",
+        )
+
+
+PLATE_MATERIALS = ("base_sheet_item_id", "base_liner_item_id")
+
+
 def update_item(
     db: Session,
     item: Item,
@@ -844,6 +859,7 @@ def update_item(
             raise DuplicateItemWarning(dups)
     spec_before = spec_snapshot(item)
     plate_values = {k: v for k, v in values.items() if k in PLATE_FIELDS}
+    _check_plate_material(item, values)
     if any(v not in (None, "", False) for v in plate_values.values()):
         attach_plate(db, item, {})
     # 같은 판을 기준 판으로 쓰는 다른 제품도 판 사양이 함께 바뀐다 (사양 차수도 함께)
@@ -2975,6 +2991,12 @@ def new_layout_version(db: Session, lay: Layout) -> Layout:
     db.add(new)
     db.flush()
     copy_plate_spec(db, lay, new)
+    for k in PRINT_CONFIRMS:  # 인쇄 사양은 그대로라 확정도 이어받는다 (칼사이즈는 다시 확정)
+        setattr(new, k, getattr(lay, k))
+    # 판 먼저 구조 (12/24): 이 판을 기준 판으로 쓰던 제품은 새 버전을 기준 판으로
+    for it in plate_users(db, lay.id):
+        it.base_layout_id = new.id
+    db.flush()
     recalc_layout(db, new)
     tools.copy_links(db, lay, new)  # 목형·판 연결을 이어받는다 (12/17, 목형실이 바꿀 수 있다)
     audit.record(db, "new_version", "layout", new.id, summary=f"{lay.code} → {code}")

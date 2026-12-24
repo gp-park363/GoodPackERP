@@ -4,6 +4,7 @@
 {% block content %}
 <section class="card" id="print-spec">
   <h2 class="card-title">인쇄 사양</h2>
+  {% if item.plate %}<p class="notice mt-8" role="note">판 <a class="text-code" href="/masterdata/layouts/{{ item.plate.id }}">{{ item.plate.code }}</a>에 저장돼요{% if plate_users | length > 1 %}: 같은 판의 {% for it in plate_users if it.id != item.id %}{{ it.name }}{% if not loop.last %}, {% endif %}{% endfor %}도 함께 확정돼요{% endif %}.</p>{% endif %}
   <p class="text-sub">영업이 넣은 인쇄 방식·도수·코팅·후가공은 요청값이에요. 디자인실이 확정하면 견적 판 수·판비와 선발주가 확정값을 쓰고, 이 칸들은 <strong>디자인실만 고쳐요</strong> (영업은 품목 화면에서 변경 요청). 다시 영업이 고치게 하려면 아래에서 확정을 풀어요.</p>
   {% if item.print_requested %}
   <div class="notice notice-warn">요청값과 다르게 확정했어요: {% for f, v in item.print_requested.items() if v != (item|attr(f)) %}{{ print_labels[f] }} {{ v if v is not none else "—" }} → {{ (item|attr(f)) if (item|attr(f)) is not none else "—" }}{% if not loop.last %}, {% endif %}{% endfor %}. 사유: {{ item.print_confirm_reason }}</div>

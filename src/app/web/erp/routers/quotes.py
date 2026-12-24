@@ -229,6 +229,7 @@ def _detail(
             "page_title": q.code,
             "q": q,
             "rules": rules,
+            "rules_md": md_rules,
             "warnings": svc.quote_warnings(db, q),
             "fields": EDIT_FIELDS,
             "values": {f.name: display_value(db, f, getattr(q, f.name)) for f in EDIT_FIELDS},
@@ -239,6 +240,8 @@ def _detail(
             "steps": svc.QUOTE_STEPS,
             "steps_done": svc.quote_steps_done(q, bool(requests)),
             "groups": svc.quote_groups(db, q),
+            "quote_plates": svc.quote_plates(q),
+            "plate_summary": lambda lay: svc.plate_summary(db, lay),
             "tiers_default": svc.quote_tiers(db, q),
             "orders": db.scalars(
                 select(SalesOrder).where(SalesOrder.quote_id == q.id).order_by(SalesOrder.id)

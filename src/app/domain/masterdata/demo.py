@@ -65,31 +65,38 @@ def _detail(db: Session, process_code: str, code: str) -> int:
 
 
 def seed_demo(db: Session) -> list[str]:
-    """넣은 것을 한 줄씩 돌려준다. 이미 있으면 빈 목록."""
-    if db.scalar(select(Customer.id).where(Customer.code == "00105")):
+    """넣은 것을 한 줄씩 돌려준다. 이미 있으면 빈 목록.
+    제품만 비운 뒤(reset-sales --products)에는 고객·협력사·단가는 두고
+    제품·판·목형만 다시 넣는다."""
+    have_cust = db.scalar(select(Customer).where(Customer.code == "00105"))
+    if have_cust is not None and db.scalar(
+        select(Item.id).where(Item.customer_id == have_cust.id).limit(1)
+    ):
         return []
+    fresh = have_cust is None  # 처음 넣기: 고객·단가까지
     log: list[str] = []
 
     # ---- 거래처 (고객 00105는 코드 예시 그대로, 일련을 올려 둔다)
     numbering.ensure_at_least(db, "customer", 105)
-    cust = Customer(code="00105", name="데모 화장품", closing_day="end")
+    cust = have_cust or Customer(code="00105", name="데모 화장품", closing_day="end")
     db.add(cust)
     db.flush()
-    db.add(CustomerContact(customer_id=cust.id, name="김담당", duty="발주"))
-    db.add(
-        CustomerAddress(
-            customer_id=cust.id,
-            kind="물류센터",
-            address="경기 화성시 데모로 1",
-            contact_name="이입고",
-            forklift="yes",
-            max_truck_ton=5,
-            lunch_start="12:00",
-            lunch_end="13:00",
-            receive_start="09:00",
-            receive_end="17:00",
+    if fresh:
+        db.add(CustomerContact(customer_id=cust.id, name="김담당", duty="발주"))
+        db.add(
+            CustomerAddress(
+                customer_id=cust.id,
+                kind="물류센터",
+                address="경기 화성시 데모로 1",
+                contact_name="이입고",
+                forklift="yes",
+                max_truck_ton=5,
+                lunch_start="12:00",
+                lunch_end="13:00",
+                receive_start="09:00",
+                receive_end="17:00",
+            )
         )
-    )
     partners: dict[str, Partner] = {}  # 데모 코드 → 협력사
     numbering.ensure_at_least(db, "partner", 5)
     for code, name, kind in [
@@ -113,7 +120,13 @@ def seed_demo(db: Session) -> list[str]:
 
     # ---- 자재 (원지 코드 = 지종·평량, 원단 코드 = 지종·골유형. 규격은 제품 쪽에)
     def item(category: str, values: dict[str, Any], code: str | None = None) -> Item:
-        have = db.scalar(select(Item).where(Item.code == code)) if code else None
+        have = (
+            db.scalar(select(Item).where(Item.code == code))
+            if code
+            else db.scalar(
+                select(Item).where(Item.category == category, Item.name == values["name"]).limit(1)
+            )
+        )
         if have is not None:  # 같은 코드의 자재가 이미 있으면 그대로 쓴다
             log.append(f"{have.code} {have.name} (있는 품목)")
             return have
@@ -269,116 +282,127 @@ def seed_demo(db: Session) -> list[str]:
         )
     log.append("공정: 박스 10줄, 속지 8줄 (Split 전 공정은 박스와 같음)")
 
-    # ---- 공정단가표 (4.5 로스율 예시: OP01 2%, OP02 1%, OP05 1.5%, OP06 0.5%)
-    for proc, unit, loss, base, price in [
-        ("OP00", "PLATE", None, 0, 15000),
-        ("OP01", "SHT", "0.02", 30000, 25),
-        ("OP04", "SHT", "0.01", 20000, 30),
-        ("OP05", "SHT", "0.015", 20000, 15),
-        ("OP06", "SHT", "0.005", 0, 5),
-        ("OP07", "EA", "0.005", 10000, 20),  # 단면접착 (기본). 삼면접착은 아래
-        ("OP10", "EA", None, 0, 10),
-    ]:
-        # 소부 = CTP판, 인쇄 = 오프셋 (사내 인쇄기, 12/17), 접착 = 단면접착 (12/18)
-        detail = {"OP00": "CTP", "OP01": "OFFSET", "OP07": "M1"}.get(proc)
-        detail = _detail(db, proc, detail) if detail else None
-        if _inhouse_rate(db, proc, detail):
-            continue
-        db.add(
-            ProcessRate(
-                process_code=proc,
-                process_detail_id=detail,
-                unit_code=unit,
-                base_fee=D(base),
-                unit_price=D(price),
-                min_charge=D(0),
-                std_loss_rate=D(loss) if loss else None,
+    if fresh:  # 제품만 다시 넣을 때는 단가가 남아 있다
+        # ---- 공정단가표 (4.5 로스율 예시: OP01 2%, OP02 1%, OP05 1.5%, OP06 0.5%)
+        for proc, unit, loss, base, price in [
+            ("OP00", "PLATE", None, 0, 15000),
+            ("OP01", "SHT", "0.02", 30000, 25),
+            ("OP04", "SHT", "0.01", 20000, 30),
+            ("OP05", "SHT", "0.015", 20000, 15),
+            ("OP06", "SHT", "0.005", 0, 5),
+            ("OP07", "EA", "0.005", 10000, 20),  # 단면접착 (기본). 삼면접착은 아래
+            ("OP10", "EA", None, 0, 10),
+        ]:
+            # 소부 = CTP판, 인쇄 = 오프셋 (사내 인쇄기, 12/17), 접착 = 단면접착 (12/18)
+            detail = {"OP00": "CTP", "OP01": "OFFSET", "OP07": "M1"}.get(proc)
+            detail = _detail(db, proc, detail) if detail else None
+            if _inhouse_rate(db, proc, detail):
+                continue
+            db.add(
+                ProcessRate(
+                    process_code=proc,
+                    process_detail_id=detail,
+                    unit_code=unit,
+                    base_fee=D(base),
+                    unit_price=D(price),
+                    min_charge=D(0),
+                    std_loss_rate=D(loss) if loss else None,
+                )
             )
-        )
-    # PS판 소부 단가 (필름 출력 포함). CTP는 위의 CTP 행
-    if not _inhouse_rate(db, "OP00", _detail(db, "OP00", "PS")):
-        db.add(
-            ProcessRate(
-                process_code="OP00",
-                process_detail_id=_detail(db, "OP00", "PS"),
-                unit_code="PLATE",
-                base_fee=D(0),
-                unit_price=D(12000),
-                min_charge=D(0),
+        # PS판 소부 단가 (필름 출력 포함). CTP는 위의 CTP 행
+        if not _inhouse_rate(db, "OP00", _detail(db, "OP00", "PS")):
+            db.add(
+                ProcessRate(
+                    process_code="OP00",
+                    process_detail_id=_detail(db, "OP00", "PS"),
+                    unit_code="PLATE",
+                    base_fee=D(0),
+                    unit_price=D(12000),
+                    min_charge=D(0),
+                )
             )
-        )
-    # 삼면접착 사내 단가 (12/18): 단면 20원 · 삼면 30원, 기본비·로스율은 같게
-    if not _inhouse_rate(db, "OP07", _detail(db, "OP07", "M3")):
-        db.add(
-            ProcessRate(
-                process_code="OP07",
-                process_detail_id=_detail(db, "OP07", "M3"),
-                unit_code="EA",
-                base_fee=D(10000),
-                unit_price=D(30),
-                min_charge=D(0),
-                std_loss_rate=D("0.005"),
+        # 삼면접착 사내 단가 (12/18): 단면 20원 · 삼면 30원, 기본비·로스율은 같게
+        if not _inhouse_rate(db, "OP07", _detail(db, "OP07", "M3")):
+            db.add(
+                ProcessRate(
+                    process_code="OP07",
+                    process_detail_id=_detail(db, "OP07", "M3"),
+                    unit_code="EA",
+                    base_fee=D(10000),
+                    unit_price=D(30),
+                    min_charge=D(0),
+                    std_loss_rate=D("0.005"),
+                )
             )
-        )
-    # 외주 단가: 코팅·후가공 외주처별 (OP03은 실크·은박 외주처가 다르다, 23.2 #22)
-    for proc, detail, partner, price, minimum, loss in [
-        ("OP02", "MATTE", "V0001", 40, 50000, D("0.01")),
-        ("OP03", "SILK", "V0002", 30, 40000, None),  # 로스율 미정 (예시값 없음)
-        ("OP03", "SILVER", "V0003", 55, 60000, None),
-    ]:
-        db.add(
-            ProcessRate(
-                process_code=proc,
-                process_detail_id=_detail(db, proc, detail),
-                partner_id=partners[partner].id,
-                unit_code="SHT",
-                base_fee=D(0),
-                unit_price=D(price),
-                min_charge=D(minimum),
-                std_loss_rate=loss,
+        # 외주 단가: 코팅·후가공 외주처별 (OP03은 실크·은박 외주처가 다르다, 23.2 #22)
+        for proc, detail, partner, price, minimum, loss in [
+            ("OP02", "MATTE", "V0001", 40, 50000, D("0.01")),
+            ("OP03", "SILK", "V0002", 30, 40000, None),  # 로스율 미정 (예시값 없음)
+            ("OP03", "SILVER", "V0003", 55, 60000, None),
+        ]:
+            db.add(
+                ProcessRate(
+                    process_code=proc,
+                    process_detail_id=_detail(db, proc, detail),
+                    partner_id=partners[partner].id,
+                    unit_code="SHT",
+                    base_fee=D(0),
+                    unit_price=D(price),
+                    min_charge=D(minimum),
+                    std_loss_rate=loss,
+                )
             )
-        )
-    # 금형 단가 (12/17, 예시값): 목형 = 목형실, 박·형압판·수지판 = 영업
-    for kind, basis, price, minimum in [
-        ("die", "area", 250000, 200000),  # 시트 ㎡당
-        ("foil", "fixed", 150000, 0),  # 건당
-        ("resin", "area_color", 90000, 80000),  # 시트 ㎡ × 도수
-    ]:
-        db.add(ToolingRate(kind=kind, basis=basis, unit_price=D(price), min_charge=D(minimum)))
-    # 자재 구매 단가 (부자재·부속품). 접착제는 원료비로 계산해 발주·원가에 영향 없음
-    glue = db.scalar(select(Item).where(Item.code == "RGL0001"))
-    if glue is not None:
-        db.add(
-            MaterialPrice(
-                item_id=glue.id,
-                partner_id=partners["V0004"].id,
-                price_unit="KG",
-                unit_price=D(3500),
+        # 금형 단가 (12/17, 예시값): 목형 = 목형실, 박·형압판·수지판 = 영업
+        for kind, basis, price, minimum in [
+            ("die", "area", 250000, 200000),  # 시트 ㎡당
+            ("foil", "fixed", 150000, 0),  # 건당
+            ("resin", "area_color", 90000, 80000),  # 시트 ㎡ × 도수
+        ]:
+            db.add(ToolingRate(kind=kind, basis=basis, unit_price=D(price), min_charge=D(minimum)))
+        # 자재 구매 단가 (부자재·부속품). 접착제는 원료비로 계산해 발주·원가에 영향 없음
+        glue = db.scalar(select(Item).where(Item.code == "RGL0001"))
+        if glue is not None:
+            db.add(
+                MaterialPrice(
+                    item_id=glue.id,
+                    partner_id=partners["V0004"].id,
+                    price_unit="KG",
+                    unit_price=D(3500),
+                )
             )
-        )
-    # 원지·원단 표준 단가 (12/14): 공급사 × 지종·평량(골)·규격. 규격 비우면 규격 무관
-    for pcode, cat, ptype, gsm, mix, flute, size, unit, price in (
-        ("V0004", "P", "MNL", 350, None, None, (788, 1091), "SHT", 180),
-        ("V0004", "S", None, None, "K01", "EF", (788, 1091), "SHT", 260),
-        ("V0005", "P", "MNL", 350, None, None, (788, 1091), "REAM", 95000),  # 매당 190원
-        ("V0005", "P", "MNL", 350, None, None, None, "KG", 640),  # 규격 무관 (kg)
-        ("V0005", "S", None, None, "K01", "EF", None, "M2", 310),  # 규격 무관 (㎡), 매당 266.5원
-    ):
-        db.add(
-            SheetPrice(
-                partner_id=partners[pcode].id,
-                category=cat,
-                paper_type=ptype,
-                gsm=gsm,
-                mix=mix,
-                flute=flute,
-                sheet_length=size[0] if size else None,
-                sheet_width=size[1] if size else None,
-                price_unit=unit,
-                unit_price=D(price),
+        # 원지·원단 표준 단가 (12/14): 공급사 × 지종·평량(골)·규격. 규격 비우면 규격 무관
+        for pcode, cat, ptype, gsm, mix, flute, size, unit, price in (
+            ("V0004", "P", "MNL", 350, None, None, (788, 1091), "SHT", 180),
+            ("V0004", "S", None, None, "K01", "EF", (788, 1091), "SHT", 260),
+            ("V0005", "P", "MNL", 350, None, None, (788, 1091), "REAM", 95000),  # 매당 190원
+            ("V0005", "P", "MNL", 350, None, None, None, "KG", 640),  # 규격 무관 (kg)
+            (
+                "V0005",
+                "S",
+                None,
+                None,
+                "K01",
+                "EF",
+                None,
+                "M2",
+                310,
+            ),  # 규격 무관 (㎡), 매당 266.5원
+        ):
+            db.add(
+                SheetPrice(
+                    partner_id=partners[pcode].id,
+                    category=cat,
+                    paper_type=ptype,
+                    gsm=gsm,
+                    mix=mix,
+                    flute=flute,
+                    sheet_length=size[0] if size else None,
+                    sheet_width=size[1] if size else None,
+                    price_unit=unit,
+                    unit_price=D(price),
+                )
             )
-        )
-    log.append("공정단가표 9줄, 원지·원단 표준 단가 5줄")
+        log.append("공정단가표 9줄, 원지·원단 표준 단가 5줄")
 
     # ---- 판 구성 L00105001201 (788×1091, 박스 2조 + 속지 4조 → 93.1%)
     numbering.ensure_at_least(db, "layout", 11, customer="00105")

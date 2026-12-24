@@ -21,8 +21,8 @@ from app.domain.production import tooling
 from app.domain.sales import permissions as sales_perm
 from app.domain.sales import sheet_change
 from app.domain.sales.models import DesignRequest, SheetChange
-from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
-from app.web.erp.masters.specs import CUSTOMER, Ref
+from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
+from app.web.erp.masters.specs import CUSTOMER, F_GROUP_NOTES, Ref, item_fields, item_groups
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -47,6 +47,68 @@ EDIT_FIELDS = HEADER_FIELDS[1:]
 # 목형실은 조·칼사이즈·시트 크기만 고친다 (12/15). 품목 구성·시트 자재는 영업(견적)이 정한다
 LOCKED_FIELDS = ["sheet_item_id", "liner_item_id"]
 MOLD_FIELDS = [f for f in EDIT_FIELDS if f.name not in LOCKED_FIELDS]
+
+
+# 판 사양 (12/24 판 먼저 구조): 품목 양식의 판 칸을 판 화면에서 고친다 (같은 판 제품이 함께)
+PLATE_FORM = (
+    "paper_item_id",
+    "paper_length",
+    "paper_width",
+    "board_item_id",
+    "board_length",
+    "board_width",
+    "sabari",
+    *rules.PRINT_FIELDS,
+    "resin_plate_supply",
+    "coating",
+    "finishes",
+)
+
+
+def _plate_ctx(
+    db: Session,
+    lay: Layout,
+    auth: AuthInfo,
+    values: dict[str, Any] | None = None,
+    errors: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """판 사양 칸: 이 판을 기준 판으로 쓰는 첫 제품의 양식으로 보이고 고친다 (값은 판에 있다)."""
+    users = svc.plate_users(db, lay.id)
+    if not users:
+        return {"plate_rep": None, "plate_users": []}
+    rep = users[0]
+    all_fields = [f for f in item_fields(rep.category) if f.name in PLATE_FORM]
+    locked = svc.locked_fields(rep)
+    state = svc.lock_state(rep)
+    groups = item_groups(rep.category, all_fields)
+    group_locks: dict[str, str] = {}
+    for title, gfields in groups:
+        names = {rules.LOCK_FORM_ALIASES.get(f.name, f.name) for f in gfields}
+        for g, lk in state.items():
+            if names & set(lk):
+                group_locks[title] = g
+                break
+    return {
+        "plate_rep": rep,
+        "plate_users": users,
+        "plate_groups": groups,
+        "plate_values": values
+        or {f.name: display_value(db, f, getattr(rep, f.name)) for f in all_fields},
+        "plate_errors": errors or {},
+        "plate_options": field_options(db, all_fields),
+        "plate_labels": {
+            f.name: label_value(db, f, getattr(rep, f.name))
+            for f in all_fields
+            if f.kind in ("ref", "code", "choice", "multi")
+        },
+        "plate_locked": sorted(locked),
+        "plate_group_locks": group_locks,
+        "plate_lock_groups": {g: rules.LOCK_GROUPS[g] for g in state},
+        "group_notes": F_GROUP_NOTES,
+        "can_plate": lay.status != "stopped" and auth.can(perm.ITEM_PERM[rep.category]),
+        "plate_steps": svc.plate_routing_lines(db, lay.id),
+        "routing_label": svc.routing_label,
+    }
 
 
 def _layout(db: Session, layout_id: int) -> Layout:
@@ -204,12 +266,15 @@ def _detail(
     errors: dict[str, str] | None = None,
     status_code: int = 200,
     toast: str | None = None,
+    plate_values: dict[str, Any] | None = None,
+    plate_errors: dict[str, str] | None = None,
 ) -> Response:
     return render(
         templates,
         request,
         "layouts/detail.html",
         {
+            **_plate_ctx(db, lay, auth, plate_values, plate_errors),
             "page_title": lay.name,
             "lay": lay,
             "rules": rules,
@@ -315,6 +380,37 @@ def update_blank(
     lay = _layout(db, layout_id)
     svc.update_layout_blank(db, lay, blank_length, blank_width)
     return _detail(request, db, lay, auth, toast="칼사이즈를 고쳤어요")
+
+
+@router.post("/{layout_id}/spec")
+def update_plate_spec(
+    request: Request,
+    layout_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """판 사양 고치기 (12/24): 이 판을 쓰는 제품이 함께 바뀌고 사양 차수가 오른다."""
+    lay = _layout(db, layout_id)
+    ctx = _plate_ctx(db, lay, auth)
+    rep: Item | None = ctx["plate_rep"]
+    if rep is None:
+        raise BusinessError("이 판을 기준 판으로 쓰는 제품이 없어요.")
+    require_perm(auth, perm.ITEM_PERM[rep.category])
+    if lay.status == "stopped":
+        raise BusinessError("중지된 판은 고칠 수 없어요.")
+    locked = set(ctx["plate_locked"])
+    fields = [f for _, fs in ctx["plate_groups"] for f in fs if f.name not in locked]
+    try:
+        values = parse_row(db, None, data, fields, partial=False)
+        svc.update_item(
+            db, rep, values, allow_duplicate=True, reason=data.get("spec_reason") or None
+        )
+    except FieldErrors as e:
+        return _detail(
+            request, db, lay, auth, plate_values=data, plate_errors=e.errors, status_code=422
+        )
+    return flash_redirect(f"/masterdata/layouts/{layout_id}", "saved")
 
 
 @router.post("/{layout_id}/sheet-change")

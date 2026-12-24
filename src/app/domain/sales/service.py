@@ -623,6 +623,42 @@ def _solo_of(lay: Layout) -> tuple[int, int] | None:
     return (main[0].item_id, main[0].up) if len(main) == 1 else None
 
 
+def quote_plates(q: Quote) -> list[tuple[Layout | None, list[QuoteLine]]]:
+    """② 판 먼저 보기 (12/24): 견적 줄을 판마다 묶는다 (처음 나온 순서). 판이 없으면 줄마다."""
+    out: list[tuple[Layout | None, list[QuoteLine]]] = []
+    at: dict[int, int] = {}
+    for ln in q.lines:
+        if ln.layout is None:
+            out.append((None, [ln]))
+        elif ln.layout.id in at:
+            out[at[ln.layout.id]][1].append(ln)
+        else:
+            at[ln.layout.id] = len(out)
+            out.append((ln.layout, [ln]))
+    return out
+
+
+def plate_summary(db: Session, lay: Layout) -> list[str]:
+    """판 사양 한 줄 요약: 원지·원단, 시트 규격, 인쇄, 코팅·후가공, 판 공정 수."""
+    parts: list[str] = []
+    for item_id in (lay.sheet_item_id, lay.liner_item_id):
+        it = db.get(Item, item_id) if item_id else None
+        if it is not None:
+            parts.append(it.name)
+    if lay.sheet_length and lay.sheet_width:
+        parts.append(f"시트 {lay.sheet_length}×{lay.sheet_width}")
+    if lay.print_method:
+        colors = f"앞 {lay.front_colors or 0} / 뒤 {lay.back_colors or 0}"
+        parts.append(f"{md_rules.PRINT_METHOD.get(lay.print_method, lay.print_method)} {colors}")
+    if lay.coating:
+        parts.append(f"코팅 {lay.coating}")
+    if lay.finishes:
+        parts.append(f"후가공 {lay.finishes}")
+    steps = md.plate_routing_lines(db, lay.id)
+    parts.append(f"판 공정 {len(steps)}개")
+    return parts
+
+
 def quote_groups(db: Session, q: Quote) -> dict[int, str]:
     """② 제품·판 구성 표의 합판 묶음 글자: 이 견적에서 만든 판 구성마다 A, B, C… (줄 id → 글자)."""
     # 독판(견적 판 포함)은 묶음이 아니다: 이 견적의 제품이 둘 이상 앉은 판만 글자 (12/24)

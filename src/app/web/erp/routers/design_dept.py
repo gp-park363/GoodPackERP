@@ -124,6 +124,7 @@ def print_detail(
             "finish_values": {f.name: display_value(db, f, getattr(item, f.name)) for f in finish},
             "finish_options": field_options(db, finish),
             "requests": md.change_requests(db, item, "print"),
+            "plate_users": md.plate_users(db, item.base_layout_id),
         },
     )
 
@@ -214,6 +215,7 @@ def blank_detail(
             "can_confirm": auth.can(md_perm.BLANK_CONFIRM),
             "can_unconfirm": can_unconfirm(auth, item, "blank"),
             "requests": md.change_requests(db, item, "blank"),
+            "plate_users": md.plate_users(db, item.base_layout_id),
         },
     )
 
