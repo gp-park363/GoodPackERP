@@ -47,6 +47,9 @@ def _jsonable(v: Any) -> Any:
     return v
 
 
+jsonable = _jsonable
+
+
 def snapshot(obj: Any, exclude: set[str] | None = None) -> dict[str, Any]:
     """ORM 객체의 컬럼 값을 JSON 저장용 dict로 만든다."""
     exclude = exclude or set()

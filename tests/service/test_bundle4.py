@@ -76,9 +76,7 @@ def _item(db: Session, code: str) -> Item:
 def _outsourcable_line(db: Session, item: Item) -> RoutingLine:
     ln = next(
         ln
-        for ln in db.scalars(
-            select(RoutingLine).where(RoutingLine.item_id == item.id).order_by(RoutingLine.seq)
-        )
+        for ln in md.routing_lines(db, item.id)  # 판 공정 + 제품 공정 (12/24)
         if ln.process.outsourcable and ln.process.inhouse_capable
     )
     return ln
@@ -103,7 +101,7 @@ def test_production_adjusts_routing_and_sales_is_told(demo: Session) -> None:
     was_out = ln.is_outsourced
     partner = _outsourcer(demo)
     values = {"is_outsourced": not was_out, "partner_id": partner.id if not was_out else None}
-    cr = changes.request_routing_adjust(demo, ln, values, "외주처 일정")
+    cr = changes.request_routing_adjust(demo, ln, values, "외주처 일정", item=box)
     assert cr is not None and ln.is_outsourced is was_out  # 승인 전에는 그대로
     assert "→" in cr.summary and changes.side_of(cr) == "sales"
     note = demo.scalar(
@@ -208,7 +206,10 @@ def test_routing_grid_edit(
     r = seller.post(f"/masterdata/items/{box.id}/routing", data=add, headers={"HX-Request": "true"})
     assert r.status_code == 200, r.text[:300]
     new = demo.scalar(
-        select(RoutingLine).where(RoutingLine.item_id == box.id, RoutingLine.seq == 995)
+        select(RoutingLine).where(
+            (RoutingLine.item_id == box.id) | (RoutingLine.layout_id == box.base_layout_id),
+            RoutingLine.seq == 995,
+        )
     )
     assert new is not None and new.is_outsourced and new.partner_id == partner.id
     assert new.note == "그리드 추가"

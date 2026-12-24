@@ -3,7 +3,7 @@
 {% block page_meta %}{% if lay.confirmed_at %}확정 {{ lay.confirmed_at | dt }}{% endif %}{% if lay.locked_at %} · 잠금 {{ lay.locked_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if lay.status == "draft" and can_edit %}
-  <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm" hx-confirm="{{ "확정하면 정식 판 구성 코드가 붙고, " if lay.code_pending else "확정하면 " }}품목의 칼사이즈도 함께 확정돼요. 확정할까요?"><button class="btn btn-primary" type="submit">{{ "확인·코드 확정" if lay.code_pending else "확정" }}</button></form>
+  <form method="post" action="/masterdata/layouts/{{ lay.id }}/confirm" hx-confirm="{{ "확정하면 정식 판 구성 코드가 붙고, " if lay.code_pending else "확정하면 " }}판의 칼사이즈도 함께 확정돼요. 확정할까요?"><button class="btn btn-primary" type="submit">{{ "확인·코드 확정" if lay.code_pending else "확정" }}</button></form>
   {% endif %}
   {% if lay.status == "confirmed" and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/stop" hx-confirm="중지하면 새 작업에 쓸 수 없어요."><button class="btn btn-secondary" type="submit">중지</button></form>
@@ -30,7 +30,7 @@
 <section class="card">
   <div class="stats">
     <div><p class="stat-label">시트 면적</p><p class="stat">{{ lay.sheet_area | num }}<span class="stat-unit">㎡</span></p></div>
-    <div><p class="stat-label">칼사이즈 합</p><p class="stat">{% if lay.effective_area is not none %}{{ lay.effective_area | num }}<span class="stat-unit">㎡</span>{% else %}—{% endif %}</p></div>
+    <div><p class="stat-label">칼사이즈 면적</p><p class="stat">{% if lay.effective_area is not none %}{{ lay.effective_area | num }}<span class="stat-unit">㎡</span>{% else %}—{% endif %}</p></div>
     <div><p class="stat-label">사용률</p><p class="stat">{% if lay.utilization is not none %}{{ (lay.utilization * 100) | round(1) }}<span class="stat-unit">%</span>{% else %}—{% endif %}</p></div>
     <div><p class="stat-label">총 조</p><p class="stat">{{ lay.total_up or 0 }}<span class="stat-unit">개</span></p></div>
   </div>
@@ -39,6 +39,17 @@
     <ul>{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>
   </div>
   {% endif %}
+  <div class="row gap-8 mt-16" style="align-items:center;flex-wrap:wrap">
+    <span>칼사이즈(mm)</span>
+    {% if editable %}
+    <form class="phone-view row gap-8" style="align-items:center;flex-wrap:nowrap" hx-post="/masterdata/layouts/{{ lay.id }}/blank" hx-target="#layout-body" hx-trigger="change">
+      <input class="input input-s" name="blank_length" value="{{ lay.blank_length | mm }}" inputmode="decimal" aria-label="칼사이즈 장" style="width:80px;flex:none">
+      <span>×</span>
+      <input class="input input-s" name="blank_width" value="{{ lay.blank_width | mm }}" inputmode="decimal" aria-label="칼사이즈 폭" style="width:80px;flex:none">
+    </form>
+    {% else %}<span>{{ blank_size(lay) or "—" }}</span>{% endif %}
+    {% if lay.blank_confirmed_at %}<span class="chip chip-green" title="{{ lay.blank_confirmed_at | dt }}">칼사이즈 확정</span>{% else %}<span class="chip chip-orange">칼사이즈 확정 전</span>{% endif %}
+  </div>
   <p class="text-sub mt-16">
     시트 {{ lay.sizes_text }} mm
     {% if sheet %} · 자재 {{ name_code(sheet.name, sheet.code, "/masterdata/items/" ~ sheet.id, br=false) }}{% endif %}
@@ -67,32 +78,21 @@
 
 <section class="card">
   <h2 class="card-title">앉힌 품목</h2>
-  <p class="text-sub">배부 비율 = 품목의 조 ÷ 판의 조 합계. 같은 판에 앉힌 부속품은 0이고 그 몫은 본체에 들어가요. 단 면적 비교는 (장 + 폭) × 2 × 고 × 조로 나눴다면의 비율이에요 (비교용). 사용률은 칼사이즈가 모두 있을 때만 계산해요.</p>
+  <p class="text-sub">배부 비율 = 품목의 조 ÷ 판의 조 합계. 같은 판에 앉힌 부속품은 0이고 그 몫은 본체에 들어가요. 단 면적 비교는 (장 + 폭) × 2 × 고 × 조로 나눴다면의 비율이에요 (비교용). 사용률 = 칼사이즈 면적 ÷ 시트 면적이에요. 칼사이즈는 목형과 1:1이라 판에 하나예요.</p>
   {% if lay.lines %}
   <table class="table mt-16">
-    <thead><tr><th>품목</th><th>박스 규격(mm)</th><th>칼사이즈(mm)</th><th class="num">조</th><th class="num">칼사이즈 면적(㎡)</th><th class="num">배부 비율</th><th class="num">단 면적 비교</th></tr></thead>
+    <thead><tr><th>품목</th><th>박스 규격(mm)</th><th class="num">조</th><th class="num">배부 비율</th><th class="num">단 면적 비교</th></tr></thead>
     <tbody>
     {% for ln in lay.lines %}
       <tr>
         <td>{{ name_code(ln.item.name, ln.item.code, "/masterdata/items/" ~ ln.item.id) }}{% if ln.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}</td>
         <td style="white-space:nowrap">{{ box_size(ln.item) or "—" }}</td>
-        <td style="white-space:nowrap">
-          {% if editable %}
-          <form class="phone-view" style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap" hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}/blank" hx-target="#layout-body" hx-trigger="change">
-            <input class="input input-s" name="blank_length" value="{{ ln.item.blank_length | mm }}" inputmode="decimal" aria-label="칼사이즈 장" style="width:80px;flex:none">
-            <span>×</span>
-            <input class="input input-s" name="blank_width" value="{{ ln.item.blank_width | mm }}" inputmode="decimal" aria-label="칼사이즈 폭" style="width:80px;flex:none">
-          </form>
-          {% else %}{{ blank_size(ln.item) or "—" }}{% endif %}
-          <div class="mt-8">{{ blank_chip(ln.item, "/design/blanks/" ~ ln.item.id) }}</div>
-        </td>
         <td class="num">
           {% if editable %}
           <input class="input input-s" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="조"
             hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}" hx-target="#layout-body" hx-trigger="change">
           {% else %}{{ ln.up }}{% endif %}
         </td>
-        <td class="num">{{ ln.piece_area | num if ln.piece_area is not none else "—" }}</td>
         <td class="num">{{ ((ln.allocation_ratio or 0) * 100) | round(1) }}%</td>
         <td class="num">{{ ((ln.compare_ratio * 100) | round(1)) ~ "%" if ln.compare_ratio is not none else "—" }}</td>
       </tr>
@@ -102,7 +102,7 @@
   {% else %}
   <div class="empty-state"><p class="empty-title">아직 품목이 없어요</p></div>
   {% endif %}
-  <p class="text-sub mt-16">목형실은 조·칼사이즈·시트 크기만 고쳐요. 품목 구성은 영업이 견적 ② 제품·판 구성에서 정해요. 칼사이즈를 고치면 품목 사양 차수가 오르고 목형 확정이 풀려요.</p>
+  <p class="text-sub mt-16">목형실은 조·칼사이즈·시트 크기만 고쳐요. 품목 구성은 영업이 견적 ② 제품·판 구성에서 정해요. 칼사이즈를 고치면 이 판을 쓰는 제품의 사양 차수가 오르고 칼사이즈 확정이 풀려요.</p>
 </section>
 
 <section class="card" id="tools">

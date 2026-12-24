@@ -19,7 +19,8 @@ from app.core.auth.models import AppUser
 from app.core.db import get_db
 from app.core.files import FileDownloadLog, LocalFileStorage
 from app.domain.costing.demo import _plan, _receive_materials
-from app.domain.masterdata.models import Item, RoutingLine
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Item
 from app.domain.material import service as mat
 from app.domain.material.models import PurchaseOrder, PurchaseOrderLine, Requirement, StockLot
 from app.domain.mes import service as mes
@@ -67,7 +68,7 @@ def test_portal_sabari_split_and_direct_delivery(
     login(erp, make_user(roles=("sysadmin",)))
     w = b.world(db)
     box, lay = _sabari(w, "15-싸바리박스 (포털)", SABARI)
-    for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == box.id)):
+    for ln in md.routing_lines(db, box.id):  # 판 공정 + 제품 공정 (12/24)
         if ln.process_code == "OP09":
             ln.partner_id = user.partner_id  # 로그인한 외주사가 싸바리 외주처
     o = b.order(w, [(box, 1000, 2500)], layout_of={box.id: lay})
@@ -223,7 +224,7 @@ def test_portal_direct_material_receipt(
     board = b.sheet(w, "S", "16-원단 (포털)", 420, flute="BD")
     steps: list[b.Step] = [("OP01", None, "V0002"), *b.OFFSET_STEPS[2:]]
     box = b.product(w, "16-원단 박스 (포털)", steps=steps, sheet_item=board)
-    for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == box.id)):
+    for ln in md.routing_lines(db, box.id):  # 판 공정 + 제품 공정 (12/24)
         if ln.process_code == "OP01":
             ln.partner_id = user.partner_id  # 로그인한 외주사가 외주 인쇄소
     b.confirm(w, box)

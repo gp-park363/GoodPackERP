@@ -155,6 +155,7 @@ def clear_products(db: Session) -> list[str]:
         ("목형 관리번호 이력", delete(AssetNumberLog).where(AssetNumberLog.asset_id.in_(die_ids))),
         ("목형 대장", delete(Asset).where(Asset.id.in_(die_ids))),
         ("판 구성 품목", delete(LayoutLine)),
+        ("판 공정", delete(RoutingLine).where(RoutingLine.layout_id.is_not(None))),
         ("판 구성", delete(Layout)),
         (
             "구성품 연결",

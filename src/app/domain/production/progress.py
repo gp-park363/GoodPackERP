@@ -182,11 +182,6 @@ class _Data:
     pieces: dict[int, PieceLot]
 
 
-def _main_item_id(job: Job) -> int | None:
-    """Split 전 공통 라우팅을 가져온 품목 (Job 확정 때 첫 품목, production.service)."""
-    return job.items[0].item_id if job.items else None
-
-
 def _load(db: Session, jobs: list[Job]) -> _Data:
     wos = [w for j in jobs for w in j.work_orders]
     ids = [w.id for w in wos]
@@ -217,28 +212,31 @@ def _load(db: Session, jobs: list[Job]) -> _Data:
         if piece_ids
         else {}
     )
-    # 품목 라우팅 비고: Split 전 = 공통 라우팅 품목, Split 뒤 = 그 개체 Lot 품목
+    # 공정 비고: Split 전 = 판의 공정 줄 (키: -판 id), Split 뒤 = 그 개체 Lot 품목의 줄 (12/24)
     keys: set[tuple[int, int]] = set()
+    lay_ids = {j.layout_id for j in jobs}
     for j in jobs:
-        main = _main_item_id(j)
         for w in j.work_orders:
-            item_id = pieces[w.piece_lot_id].item_id if w.piece_lot_id else main
-            if item_id:
-                keys.add((item_id, w.routing_seq))
-    notes = (
-        {
+            if w.piece_lot_id:
+                keys.add((pieces[w.piece_lot_id].item_id, w.routing_seq))
+    noted = (RoutingLine.note.is_not(None), RoutingLine.note != "")
+    notes = {
+        (-r.layout_id, r.seq): r.note or ""
+        for r in db.scalars(
+            select(RoutingLine).where(RoutingLine.layout_id.in_(lay_ids), *noted)
+        ).unique()
+        if r.layout_id
+    }
+    if keys:
+        notes |= {
             (r.item_id, r.seq): r.note or ""
             for r in db.scalars(
                 select(RoutingLine).where(
-                    tuple_(RoutingLine.item_id, RoutingLine.seq).in_(keys),
-                    RoutingLine.note.is_not(None),
-                    RoutingLine.note != "",
+                    tuple_(RoutingLine.item_id, RoutingLine.seq).in_(keys), *noted
                 )
             ).unique()
+            if r.item_id
         }
-        if keys
-        else {}
-    )
     return _Data(good, plans, os, notes, pieces)
 
 
@@ -290,7 +288,6 @@ def _line_state(
 
 def _steps(db: Session, job: Job, data: _Data) -> list[Step]:
     wos = [w for w in job.work_orders if w.status != "cancelled"]
-    main = _main_item_id(job)
     pre = sorted((w for w in wos if w.piece_lot_id is None), key=lambda w: w.routing_seq)
     post = [w for w in wos if w.piece_lot_id is not None]
     steps: list[Step] = []
@@ -304,7 +301,7 @@ def _steps(db: Session, job: Job, data: _Data) -> list[Step]:
             data.good.get(w.id),
             data.plans.get(w.id),
             data.os.get(w.id),
-            data.notes.get((main, w.routing_seq)) if main else None,
+            data.notes.get((-job.layout_id, w.routing_seq)),
         )
         name = w.process.name + (
             f" · {w.detail.name}" if w.detail and not w.detail.is_default else ""

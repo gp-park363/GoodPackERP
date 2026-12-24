@@ -10,6 +10,7 @@
 미결 값(마진율·수량 구간·청구 방식 …)은 core.setting에서 읽는다.
 """
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -89,14 +90,20 @@ def _product(db: Session, item_id: Any, customer_id: int | None = None) -> Item:
     return item
 
 
-def is_printed(item: Item) -> bool:
-    return item.print_method in PRINTED
+def is_printed(obj: Item | Layout) -> bool:
+    return obj.print_method in PRINTED
 
 
-def needs_design(item: Item) -> bool:
+def needs_design(obj: Item | Layout) -> bool:
     """디자인(시안 컨펌·디자인실 확정)이 필요한 품목: 인쇄하거나, 무지라도 후가공(박·형압 등)이
-    있으면. 코팅만 있는 무지는 필요 없다 (12/18). 디자인실이 인쇄 사양·코팅·후가공을 확정한다."""
-    return is_printed(item) or bool(item.finishes)
+    있으면. 코팅만 있는 무지는 필요 없다 (12/18). 디자인실이 인쇄 사양·코팅·후가공을 확정한다.
+    판 사양이라 판을 주면 그 판으로 본다 (12/24)."""
+    return is_printed(obj) or bool(obj.finishes)
+
+
+def plate_of(line: Any) -> Layout | None:
+    """견적 줄·수주 라인이 쓰는 판: 고른 판, 없으면 제품의 기준 판 (12/24 판 먼저 구조)."""
+    return line.layout if line.layout is not None else line.item.plate
 
 
 # ================================================================ 산출 입력 (13.2)
@@ -164,14 +171,14 @@ def plate_unit_price(db: Session, plate_type: str | None = None) -> Decimal:
     return r.unit_price + (r.material_price if r.material_basis == "plate" else Decimal(0))
 
 
-def plate_count(item: Item) -> int:
+def plate_count(obj: Item | Layout | None) -> int:
     """오프셋 계획 판 수 = Σ 면별 도수 (7.5). 플렉소 수지판은 자산이라 판비에 넣지 않는다."""
-    if item.print_method != "offset":
+    if obj is None or obj.print_method != "offset":
         return 0
     return job_calc.plate_count(
         [
-            job_calc.PrintSide(item.front_colors or 0, item.front_spot or 0),
-            job_calc.PrintSide(item.back_colors or 0, item.back_spot or 0),
+            job_calc.PrintSide(obj.front_colors or 0, obj.front_spot or 0),
+            job_calc.PrintSide(obj.back_colors or 0, obj.back_spot or 0),
         ]
     )
 
@@ -183,12 +190,14 @@ class RoutingCost:
     missing_rates: list[str]
 
 
-def routing_cost(db: Session, item_id: int) -> RoutingCost:
+def routing_cost(db: Session, item_id: int, layout_id: int | None = None) -> RoutingCost:
     """라우팅 줄마다 공정단가표를 찾아 견적 공정비 입력과 누적 수율을 만든다.
-    OP00(판)은 판비로 따로 계산한다. 로스율: 라우팅 줄 값 → 공정단가표 표준 로스율 (4.5)."""
-    lines = db.scalars(
-        select(RoutingLine).where(RoutingLine.item_id == item_id).order_by(RoutingLine.seq)
-    ).all()
+    OP00(판)은 판비로 따로 계산한다. 로스율: 라우팅 줄 값 → 공정단가표 표준 로스율 (4.5).
+    공정 = 판의 공정(layout_id, 없으면 기준 판) + 제품의 공정 (12/24)."""
+    if layout_id is None:
+        lines = md.routing_lines(db, item_id)
+    else:
+        lines = md.job_routing_lines(db, layout_id, item_id)
     procs: list[quote_calc.ProcessCost] = []
     losses: list[Decimal] = []
     missing: list[str] = []
@@ -235,11 +244,12 @@ def item_unit_cost(db: Session, item: Item, qty: int = REF_QTY) -> Decimal | Non
     liner = db.get(Item, lay.liner_item_id) if lay and lay.liner_item_id else None
     size = lay.size if lay else item.size
     liner_size = lay.liner_size if lay else item.liner_size
-    rc = routing_cost(db, item.id)
+    rc = routing_cost(db, item.id, lay.id if lay else None)
+    spec = lay or item
     try:
         r = quote_calc.estimate(
             quote_calc.QuoteInput(
-                colors=colors_of(item),
+                colors=colors_of(spec),
                 sheet_area=sheet_area_m2(size),
                 qty=qty,
                 up=up,
@@ -248,7 +258,7 @@ def item_unit_cost(db: Session, item: Item, qty: int = REF_QTY) -> Decimal | Non
                 sheet_price=sheet_unit_price(db, sheet, size),
                 liner_price=sheet_unit_price(db, liner, liner_size) if liner else Decimal(0),
                 allocation_ratio=Decimal(1),
-                plates=plate_count(item),
+                plates=plate_count(spec),
                 plate_price=plate_unit_price(db),
                 processes=rc.processes,
                 component_unit_cost=component_unit_cost(db, item),
@@ -266,13 +276,11 @@ def _material_basis(rate: ProcessRate) -> quote_calc.Basis | None:
     return b if b in ("plate", "sheet", "sheet_color", "m2", "ea") else None  # type: ignore[return-value]
 
 
-def colors_of(item: Item) -> int:
-    """인쇄 도수 합 (매×도수 기준). 무지면 0."""
-    if item.print_method not in ("offset", "flexo"):
+def colors_of(obj: Item | Layout | None) -> int:
+    """인쇄 도수 합 (매×도수 기준). 무지면 0. 판 사양이라 판을 주면 그 판의 도수 (12/24)."""
+    if obj is None or obj.print_method not in ("offset", "flexo"):
         return 0
-    return sum(
-        x or 0 for x in (item.front_colors, item.front_spot, item.back_colors, item.back_spot)
-    )
+    return sum(x or 0 for x in (obj.front_colors, obj.front_spot, obj.back_colors, obj.back_spot))
 
 
 def sheet_area_m2(size: SheetSize) -> Decimal:
@@ -450,7 +458,7 @@ def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> di
         "sheet_price": sheet_unit_price(db, sheet, size),
         "liner_item_id": liner.id if liner else None,
         "liner_price": sheet_unit_price(db, liner, liner_size),
-        "plates": plate_count(item),  # 디자인부 확정 도수 (없으면 요청값)
+        "plates": plate_count(lay or item),  # 판의 도수 (디자인부 확정값, 없으면 요청값)
         "plate_price": plate_unit_price(db, plate_type),
         "component_unit_cost": component_unit_cost(db, item),
         **_basis(item, lay),
@@ -458,9 +466,10 @@ def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> di
 
 
 def _basis(item: Item, lay: Layout | None) -> dict[str, Any]:
+    spec = lay or item
     return {
         "spec_rev": item.spec_rev,
-        "print_basis": md.print_source(item) if needs_design(item) else None,
+        "print_basis": md.print_source(spec) if needs_design(spec) else None,
         "layout_basis": ("confirmed" if lay.status == "confirmed" else "draft") if lay else None,
     }
 
@@ -487,8 +496,9 @@ def stale_reasons(line: QuoteLine) -> list[str]:
     liner = (line.layout.liner_size if line.layout else None) or line.item.liner_size
     if line.liner_item_id and line.liner_size != liner:
         out.append(f"원단 {line.liner_size.text or '규격 없음'} → {liner.text or '규격 없음'}")
-    if line.plates != plate_count(line.item):
-        out.append(f"판 수 {line.plates} → {plate_count(line.item)} (도수)")
+    now_plates = plate_count(plate_of(line))
+    if line.plates != now_plates:
+        out.append(f"판 수 {line.plates} → {now_plates} (도수)")
     return out
 
 
@@ -615,7 +625,10 @@ def _solo_of(lay: Layout) -> tuple[int, int] | None:
 
 def quote_groups(db: Session, q: Quote) -> dict[int, str]:
     """② 제품·판 구성 표의 합판 묶음 글자: 이 견적에서 만든 판 구성마다 A, B, C… (줄 id → 글자)."""
-    letters = {lay.id: chr(ord("A") + i) for i, lay in enumerate(quote_layouts(db, q)) if i < 26}
+    # 독판(견적 판 포함)은 묶음이 아니다: 이 견적의 제품이 둘 이상 앉은 판만 글자 (12/24)
+    count = Counter(ln.layout_id for ln in q.lines)
+    combined = [lay for lay in quote_layouts(db, q) if count[lay.id] > 1]
+    letters = {lay.id: chr(ord("A") + i) for i, lay in enumerate(combined) if i < 26}
     return {ln.id: letters[ln.layout_id] for ln in q.lines if ln.layout_id in letters}
 
 
@@ -651,13 +664,22 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
             groups.setdefault(g, []).append(r)
             continue
         if ln.layout is not None and ln.layout.quote_id == q.id:
-            base = ln.item.base_layout_id and db.get(Layout, ln.item.base_layout_id)
-            lay = base if base and base.status != "stopped" else None
+            base = ln.item.plate
+            if base is not None and (
+                base.status == "stopped" or any(ll.item_id != ln.item_id for ll in base.lines)
+            ):
+                # 합판에서 빼면 판 사양을 이어받은 독판(견적 판)을 새로 (12/24 판 먼저 구조)
+                base = md.new_plate(db, ln.item, quote=(q.id, q.code), copy_from=base)
+            lay = base
             ln.layout = lay
             for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
                 setattr(ln, k, v)
-        if ln.layout is None:
-            ln.up = r.up  # 독판은 조를 바로 (판 구성이 있으면 그 조)
+        if ln.layout is None or _solo_of(ln.layout) is not None:
+            # 독판은 조를 바로. 이 견적의 견적 판이면 판의 조도 함께 (12/24 판 먼저 구조)
+            ln.up = r.up
+            ll = layout_line_of(ln.layout, ln.item_id)
+            if ln.layout is not None and ln.layout.quote_id == q.id and ll and ll.up != r.up:
+                md.update_layout_line(db, ln.layout, ll, r.up)
     made: list[Layout] = []
     for g in sorted(groups):
         members = groups[g]
@@ -689,7 +711,7 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
     for lay in quote_layouts(db, q):
         # 의뢰 때 만든 독판 구성은 그 제품이 그대로 독판·같은 조면 둔다
         keep = lay.request_id is not None and _solo_of(lay) in solo
-        if lay.id not in used and not keep:
+        if lay.id not in used and not keep and not md.plate_users(db, lay.id):
             lay.status = "stopped"
     for r in rows:
         ln = by_id[r.line_id]
@@ -802,9 +824,9 @@ def set_tiers(db: Session, q: Quote, line: QuoteLine, text: str) -> None:
 
 
 def quote_input(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc.QuoteInput:
-    rc = routing_cost(db, line.item_id)
+    rc = routing_cost(db, line.item_id, line.layout_id)
     return quote_calc.QuoteInput(
-        colors=colors_of(line.item),
+        colors=colors_of(plate_of(line)),
         sheet_area=sheet_area_m2(line.size),
         qty=qty,
         up=line.up,
@@ -897,7 +919,7 @@ def quote_warnings(db: Session, q: Quote) -> list[str]:
                 f"{ln.item.code}: 제출 뒤 기준이 바뀌었어요 ({', '.join(why)}). "
                 "'다시 작성' → 다시 산출 → 제출하면 새 차수로 나가요."
             )
-        rc = routing_cost(db, ln.item_id)
+        rc = routing_cost(db, ln.item_id, ln.layout_id)
         if rc.missing_rates:
             out.append(
                 f"{ln.item.code}: 공정단가표에 없는 공정 {', '.join(rc.missing_rates)} (0원)"
@@ -1015,7 +1037,9 @@ def print_unsettled(db: Session, q: Quote) -> bool:
         d.item_id for d in designs_of_quote(db, q) if d.status not in ("fixed", "stopped")
     }
     return any(
-        needs_design(ln.item) and (ln.item.print_confirmed_at is None or ln.item_id in open_items)
+        (plate := plate_of(ln)) is not None
+        and needs_design(plate)
+        and (plate.print_confirmed_at is None or ln.item_id in open_items)
         for ln in q.lines
     )
 
@@ -2085,20 +2109,13 @@ class OrderCheck:
         return not self.errors
 
 
-def _pre_split_steps(db: Session, item_id: int) -> tuple[str, ...]:
-    return tuple(
-        ln.process_code
-        for ln in db.scalars(
-            select(RoutingLine).where(RoutingLine.item_id == item_id).order_by(RoutingLine.seq)
-        )
-        if not ln.process.after_split
-    )
-
-
 def design_ready(ln: SalesOrderLine) -> bool:
     """디자인이 필요한 품목(인쇄·후공정)이면 컨펌된 디자인 버전이 있어야 한다. 아니면 늘 준비됨."""
-    return not needs_design(ln.item) or (
-        ln.design is not None and ln.design.status in rules.DESIGN_USABLE
+    plate = plate_of(ln)
+    return (
+        plate is None
+        or not needs_design(plate)
+        or (ln.design is not None and ln.design.status in rules.DESIGN_USABLE)
     )
 
 
@@ -2131,8 +2148,8 @@ def check_order(
                 continue
         if item.is_incomplete:  # [확인] 단계 대신 필수 칸을 본다 (12/21)
             chk.errors.append(f"{item.code} 품목에 빈 필수 칸이 있어요: {item.missing_fields}")
-        # ⑦ 디자인 컨펌: 인쇄·후공정이 있는 품목(구성품 속지 포함)
-        if needs_design(item):
+        # ⑦ 디자인 컨펌: 인쇄·후공정이 있는 품목(구성품 속지 포함). 판 사양으로 본다
+        if (plate := plate_of(ln)) is not None and needs_design(plate):
             if ln.design is None:
                 chk.errors.append(
                     f"{item.code} 디자인 작업이 없어요. 디자인 의뢰·컨펌 뒤 확정할 수 있어요."
@@ -2168,16 +2185,12 @@ def check_order(
         for ln in glines:
             if ln.item_id not in lay_items:
                 chk.errors.append(f"{ln.item.code}이(가) 판 구성 {lay.code}에 없어요.")
-        # ③ 시트 자재 같음
-        for ln in glines:
-            base = ln.item.base_sheet_item_id
-            if lay.sheet_item_id and base and base != lay.sheet_item_id:
-                chk.errors.append(f"{ln.item.code}의 기준 원지·원단이 판 구성 시트 자재와 달라요.")
-        # ④ Split 전 공정 같음
-        steps = {ln.item_id: _pre_split_steps(db, ln.item_id) for ln in glines}
-        if len(set(steps.values())) > 1:
-            desc = ", ".join(f"{ln.item.code} {'>'.join(steps[ln.item_id])}" for ln in glines)
-            chk.errors.append(f"판 구성 {lay.code} 품목의 Split 전 공정이 달라요: {desc}")
+        # ③·④ 시트 자재·분할 전 공정: 판 사양이라 같은 판이면 같다 (12/24 판 먼저 구조)
+        if not lay.sheet_item_id:
+            chk.errors.append(f"판 구성 {lay.code}에 원지·원단이 없어요.")
+        steps = tuple(ln.process_code for ln in md.plate_routing_lines(db, lay.id))
+        if not steps:
+            chk.errors.append(f"판 구성 {lay.code}에 공정(분할 전)이 없어요.")
         # 한 Job은 판 종류 하나 (v1.4 3.6)
         if len({ln.plate_type for ln in glines}) > 1:
             desc = ", ".join(f"{ln.item.code} {ln.plate_type}" for ln in glines)
@@ -2186,7 +2199,7 @@ def check_order(
         valid = [ln for ln in glines if ln.item_id in lay_items]
         if not valid:
             continue
-        rc = routing_cost(db, valid[0].item_id)
+        rc = routing_cost(db, valid[0].item_id, lay.id)
         demands = [
             job_calc.ItemDemand(
                 ln.item.code,
@@ -2197,10 +2210,10 @@ def check_order(
         ]
         plan = job_calc.plan_input(demands, rc.yield_, spare)
         items = [JobItem(ln, p) for ln, p in zip(valid, plan.items, strict=True)]
-        plates = max((plate_count(ln.item) for ln in valid), default=0)
+        plates = plate_count(lay)
         jp = JobPlan(no, lay, rc.yield_, plan.input_sheets, spare, plates, items)
         jp.plate_type = valid[0].plate_type
-        if plates and md_rules.PLATE_PROCESS in steps[valid[0].item_id]:  # 사내 소부 (12/18)
+        if plates and md_rules.PLATE_PROCESS in steps:  # 사내 소부 (12/18)
             pd = md.plate_detail(db, jp.plate_type)
             if gap := md.plate_material_gap(db, pd.id if pd else None):
                 chk.warnings.append(f"{lay.code}: {gap}")
@@ -2234,7 +2247,7 @@ def check_order(
         # 판배열은 목형실이 확정한 판 구성(①)을 그대로 쓴다: 생산 준비 작업 아님 (12/17)
         # 판배열에 칸마다 연결된 목형·판 (12/17, n:1): 빈 칸이 있으면 준비 작업.
         # 수지판 조달 = 외주사 직접(원단 외주 인쇄)이면 수지판 칸이 없다
-        gaps = tools.missing(db, lay.id, tools.needed(db, [ln.item for ln in valid]))
+        gaps = tools.missing(db, lay.id, tools.needed(db, lay))
         if any(k == "MD" for k, _ in gaps):
             jp.prep.append(("PP03", "이 판 구성의 목형이 없어요"))
         foil = [pd.name for k, d in gaps if k == "MT" and d and (pd := db.get(ProcessDetail, d))]
@@ -2286,20 +2299,27 @@ def _needs_die(ln: SalesOrderLine) -> bool:
 
 
 def _needs_design(ln: SalesOrderLine) -> bool:
-    return needs_design(ln.item) and not (ln.demand_kind == "bom" and ln.supply == "buy")
+    plate = plate_of(ln)
+    return (
+        plate is not None
+        and needs_design(plate)
+        and not (ln.demand_kind == "bom" and ln.supply == "buy")
+    )
 
 
 def design_done(ln: SalesOrderLine) -> bool:
-    """디자인 확정 단계 끝: 컨펌된 디자인 버전 + 디자인실 인쇄 사양 확정 (12/18)."""
-    return design_ready(ln) and ln.item.print_confirmed_at is not None
+    """디자인 확정 단계 끝: 컨펌된 디자인 버전 + 디자인실 인쇄 사양 확정 (12/18).
+    인쇄 사양은 판에 하나 (12/24): 같은 판의 다른 제품으로 판 인쇄 사양을 확정했으면 그것으로."""
+    plate = plate_of(ln)
+    return design_ready(ln) and plate is not None and plate.print_confirmed_at is not None
 
 
 def die_done(ln: SalesOrderLine) -> bool:
-    """목형 확정 단계 끝: 판 구성 확정 + 목형실 칼사이즈 확정 (12/18)."""
+    """목형 확정 단계 끝: 판 구성 확정 + 목형실 칼사이즈 확정 (12/18, 칼사이즈는 판에 하나)."""
     return (
         ln.layout is not None
         and ln.layout.status == "confirmed"
-        and ln.item.blank_confirmed_at is not None
+        and ln.layout.blank_confirmed_at is not None
     )
 
 
@@ -2470,8 +2490,7 @@ def code_quote_items(
             out.append(f"{it.code} → {target.code} (그대로)")
             done[it.id] = target
             ln.item = target
-            if ln.layout_id is None and target.base_layout_id:
-                ln.layout_id = target.base_layout_id
+            _same_plate(db, ln, it, target)
         elif kind in ("new", "rev"):
             temp = md.code_quote_item(db, it, target if kind == "rev" else None)
             _recode_designs(db, it)
@@ -2481,6 +2500,33 @@ def code_quote_items(
             raise BusinessError(f"{it.code}의 코드 고르기를 알 수 없어요.")
     db.flush()
     return out
+
+
+def _same_plate(db: Session, ln: SalesOrderLine, it: Item, target: Item) -> None:
+    """견적품을 기존 제품 그대로 붙일 때의 판 (12/24): 견적 판의 견적품 자리를 그 제품으로 바꾼다.
+    독판이고 판 사양이 제품의 판과 같으면 제품의 판을 그대로 쓰고, 다르면(원지·원단 등)
+    견적 판이 그 제품의 새 기준 판이 된다 (제품 코드는 그대로, 판은 새 버전)."""
+    qp = ln.layout or it.plate
+    if qp is None:
+        ln.layout_id = target.base_layout_id
+        return
+    for ll in qp.lines:
+        if ll.item_id == it.id:
+            ll.item_id = target.id
+    if it.base_layout_id == qp.id:
+        it.base_layout_id = None
+    db.flush()
+    solo = all(ll.item_id == target.id for ll in qp.lines)
+    if solo and qp.id != target.base_layout_id and md.same_plate_spec(db, qp, target.plate):
+        ln.layout_id = target.base_layout_id
+        db.flush()
+        if not md.plate_users(db, qp.id) and not md.plate_used(db, qp):
+            qp.status = "stopped"
+        return
+    ln.layout_id = qp.id
+    if not md.same_plate_spec(db, qp, target.plate):
+        md.set_base_plate(db, target, qp)
+    db.flush()
 
 
 def confirm_order(
@@ -3023,3 +3069,20 @@ def short_close_line(db: Session, o: SalesOrder, line: SalesOrderLine, reason: s
             child.status = "shipped"
     db.flush()
     return short
+
+
+def _plate_in_use(db: Session, lay: Layout, quote_id: int | None) -> bool:
+    """판을 쓰는 곳 (12/24 판 먼저 구조): 다른 견적의 줄, 수주 라인. quote_id 견적은 뺀다.
+    Job은 생산이 따로 등록한다."""
+    q = select(QuoteLine.id).where(QuoteLine.layout_id == lay.id)
+    if quote_id is not None:
+        q = q.where(QuoteLine.quote_id != quote_id)
+    if db.scalar(q.limit(1)):
+        return True
+    return bool(
+        db.scalar(select(SalesOrderLine.id).where(SalesOrderLine.layout_id == lay.id).limit(1))
+    )
+
+
+if _plate_in_use not in md.PLATE_USED_CHECKS:
+    md.PLATE_USED_CHECKS.append(_plate_in_use)

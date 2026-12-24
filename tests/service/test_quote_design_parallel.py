@@ -37,10 +37,10 @@ def _quote_with_design(
         d.status = "stopped"
     box = db.scalar(select(Item).where(Item.code == BOX))
     assert box is not None
-    if no_base_layout:  # 새 제품: 견적 줄에 판 구성 없음 → 의뢰에서 독판 구성을 만든다
-        box.base_layout_id = None
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     svc.add_quote_line(db, q, box.id, tiers="1000")
+    if no_base_layout:  # 견적 ②에서 따로 판 구성(독판, 임시 코드)을 지정 → 의뢰에 붙는다
+        svc.compose_quote(db, q, [svc.ComposeRow(q.lines[0].id, 1, group="A")])
     req = rq.create_from_quote(db, q, [q.lines[0].id], {"due_date": q.valid_until})
     (d,) = rq.accept_and_start(db, req, designer.id)
     return q, d
@@ -164,16 +164,16 @@ def test_request_layout_goes_to_order(
     db: Session,
     make_user: Callable[..., AppUser],
 ) -> None:
-    """독판 제품 판 구성은 의뢰에만 붙는다 → 수주 전환 때 가져오고, 목형실 확정 때 판 구성 없는
-    수주 줄에도 붙인다 (12/16)."""
+    """견적에서 지정한 판 구성은 의뢰에 붙는다 → 수주 전환 때 가져오고, 목형실 확정 때 판 구성
+    없는 수주 줄에도 붙인다 (12/16)."""
     from app.domain.masterdata import service as md
     from app.domain.masterdata.models import Layout
 
     q, _d = _quote_with_design(db, make_user(roles=("design",)), no_base_layout=True)
     ln = q.lines[0]
-    assert ln.layout_id is None
     lay = db.scalar(select(Layout).where(Layout.request_id.is_not(None)))
-    assert lay is not None and lay.status == "draft"
+    assert lay is not None and ln.layout_id == lay.id  # 견적 판 (12/24 판 먼저 구조)
+    assert lay.status == "draft"
     assert svc.request_layout_id(db, q, ln.item_id) == lay.id
     order = svc.quote_to_order(db, q, {ln.id: ln.tiers[0].id})
     top = next(x for x in order.lines if x.item_id == ln.item_id)

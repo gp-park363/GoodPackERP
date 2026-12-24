@@ -35,14 +35,21 @@ def _item(db: Session, code: str) -> Item:
     return it
 
 
+def _quote_layout(db: Session, q: Quote) -> None:
+    """견적 ②에서 견적 줄을 모두 한 묶음(A)으로: 이 견적의 판 구성(임시 코드)이 생긴다."""
+    svc.compose_quote(db, q, [svc.ComposeRow(ln.id, ln.up, group="A") for ln in q.lines])
+
+
 def _solo_layout(db: Session) -> tuple[Quote, Layout]:
-    """견적 → 의뢰: 독판으로 둔 속지에 임시 독판 구성이 생긴다."""
+    """견적 → 의뢰: 견적에서 지정한 속지 판 구성(임시 코드)이 의뢰에 붙는다."""
     seed_demo(db)
     seed_sales_demo(db)
     box, insert = _item(db, BOX), _item(db, INSERT)
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     svc.add_quote_line(db, q, box.id, tiers="1000")
     svc.add_quote_line(db, q, insert.id, tiers="1000")
+    rows = [svc.ComposeRow(ln.id, ln.up, group="A" * (ln.item_id == insert.id)) for ln in q.lines]
+    svc.compose_quote(db, q, rows)
     q.created_by = db.scalar(select(AppUser.id).order_by(AppUser.id).limit(1))
     req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], {"due_date": q.valid_until})
     (lay,) = [lay for lay in die.summary_for_request(db, req)["layouts"] if lay.quote_id == q.id]
@@ -52,13 +59,13 @@ def _solo_layout(db: Session) -> tuple[Quote, Layout]:
 def test_mold_edits_then_sales_ack(client: TestClient, db: Session) -> None:  # noqa: F811
     q, lay = _solo_layout(db)
     (ln,) = lay.lines
-    up0, sheet0 = ln.up, (lay.sheet_length, lay.sheet_width)
+    up0, sheet0 = ln.up, (lay.sheet_length or 0, lay.sheet_width or 0)
     assert lay.origin is None and lay.changes is None
 
     # 품목 구성은 못 바꾼다 (넣기·빼기 없음)
     page = ok(client, f"/masterdata/layouts/{lay.id}")
     assert "/lines/" + str(ln.id) + "/delete" not in page and "넣기" not in page
-    assert f"/masterdata/layouts/{lay.id}/lines/{ln.id}/blank" in page
+    assert f"/masterdata/layouts/{lay.id}/blank" in page
     assert client.post(f"/masterdata/layouts/{lay.id}/lines", data={}).status_code in (404, 405)
 
     # 조·칼사이즈·시트 크기는 고친다
@@ -67,14 +74,14 @@ def test_mold_edits_then_sales_ack(client: TestClient, db: Session) -> None:  # 
     )
     assert r.status_code == 200
     r = client.post(
-        f"/masterdata/layouts/{lay.id}/lines/{ln.id}/blank",
+        f"/masterdata/layouts/{lay.id}/blank",
         data={"blank_length": "300.5", "blank_width": "200"},
         headers=HX,
     )
     assert r.status_code == 200
-    db.refresh(ln.item)
-    assert ln.item.blank_length == D("300.5") and ln.item.blank_confirmed_at is None
-    assert ln.piece_area == md.knife_area(ln.item)
+    db.refresh(lay)  # 칼사이즈는 판에 하나 (12/24)
+    assert lay.blank_length == D("300.5") and lay.blank_confirmed_at is None
+    assert lay.effective_area == md.knife_area(lay)
     sheet_type = lay.layout_type
     data = {
         "name": lay.name,
@@ -93,7 +100,7 @@ def test_mold_edits_then_sales_ack(client: TestClient, db: Session) -> None:  # 
 
     # 확정하면 바뀐 내용을 남기고 영업에 알린다
     md.confirm_layout(db, lay)
-    assert ln.item.blank_confirmed_at is not None  # 판 구성 확정 = 칼사이즈도 확정 (12/22)
+    assert lay.blank_confirmed_at is not None  # 판 구성 확정 = 칼사이즈도 확정 (12/22)
     changes = lay.changes or []
     assert any(f"조 {up0} → {up0 + 1}" in c for c in changes)
     assert any("칼사이즈" in c and "300.5×200" in c for c in changes)
@@ -147,6 +154,7 @@ def test_quote_shows_changes_and_reopen_after_design_and_mold(
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     l1 = svc.add_quote_line(db, q, box.id, tiers="1000")
     l2 = svc.add_quote_line(db, q, insert.id, tiers="1000")
+    _quote_layout(db, q)
     svc.transition_quote(db, q, "send")
     r = rq.create_from_quote(db, q, [l1.id, l2.id], {"due_date": clock.today() + timedelta(30)})
     rq.accept(db, r)
@@ -157,7 +165,7 @@ def test_quote_shows_changes_and_reopen_after_design_and_mold(
         svc.reply_proof(db, d, "confirmed", replied_by="고객")
         svc.fix_design(db, d)
     (lay,) = pg.layouts_of(db, [r.id])
-    md.update_layout_blank(db, lay, lay.lines[0], "301", "201")  # 목형실 칼사이즈 변경
+    md.update_layout_blank(db, lay, "301", "201")  # 목형실 칼사이즈 변경
     md.confirm_layout(db, lay)
     db.flush()
 

@@ -1208,6 +1208,12 @@ _PRODUCT_FIELDS = [
     Field("back_spot", "뒷면 별색", "int"),
     Field("coating", "코팅", "multi", detail_of="OP02"),
     Field("finishes", "후가공", "multi", detail_of="OP03"),
+    Field(
+        "finish_design",
+        "후가공 디자인 정보",
+        "textarea",
+        help="제품마다 다른 박·형압 위치·내용 (디자인 확인). 후가공 종류는 판 사양",
+    ),
     Field("board_spec", "싸바리 보드 사양", help="두께·재질·규격 (싸바리)"),
     Field("board_supply", "보드 조달", "choice", choices=rules.BOARD_SUPPLY),
     Field(
@@ -1270,19 +1276,23 @@ F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
             "resin_plate_supply",
         ),
     ),
-    ("가공 정보", ("coating", "finishes")),
+    ("가공 정보", ("coating", "finishes", "finish_design")),
     ("결속단위", ("bundle_qty", "pallet_bundles")),
     ("비고", ("last_order_date", "note")),
 ]
 # 묶음 제목 옆 설명 (완제품·구성품)
+# 판 사양 (12/24 판 먼저 구조): 기준 판에 저장돼 같은 판의 제품이 함께 쓴다
+PLATE_NOTE = "판 사양이라 같은 판의 제품도 함께 바뀌어요"
 F_GROUP_NOTES = {
     "품목": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지). "
-    "규격은 재단해 받는 시트 크기로, 견적·발주·재고에 써요",
+    "규격은 재단해 받는 시트 크기로, 견적·발주·재고에 써요. " + PLATE_NOTE,
     "싸바리": "원지만 고를 때 쓸 수 있어요. 보드 사양·조달은 싸바리일 때만 (보드 사양은 선택)",
     "박스 규격": "소수 2자리까지",
-    "칼사이즈": "소수 2자리까지, 목형실 최종 확정",
-    "인쇄 정보": "디자인실 최종 확정",
-    "가공 정보": "여러 개 고를 수 있어요. 선택한 순서대로 공정에 반영돼요.",
+    "칼사이즈": "소수 2자리까지, 목형실 최종 확정. 목형과 1:1이라 " + PLATE_NOTE,
+    "인쇄 정보": "디자인실 최종 확정. " + PLATE_NOTE,
+    "가공 정보": "여러 개 고를 수 있어요. 선택한 순서대로 공정에 반영돼요. 코팅·후가공은 "
+    + PLATE_NOTE
+    + ", 후가공 디자인 정보는 제품마다",
 }
 # 구성품도 같은 형태 (12/14). 조달은 구매·제조·혼용, 기본 묶음에 판매 가능
 _I_PICKS = [
@@ -1371,8 +1381,11 @@ def _component_create(db: Session, values: dict[str, Any], options: dict[str, bo
 def _routing_create(db: Session, values: dict[str, Any], options: dict[str, bool]) -> Any:
     item = db.get(Item, values.pop("item_id"))
     assert item is not None
+    # 분할 전 공정은 기준 판의 줄, 분할 뒤 공정은 제품의 줄 (12/24)
+    owner = svc.routing_owner(db, item, values["process_code"])
+    col = RoutingLine.layout_id if isinstance(owner, Layout) else RoutingLine.item_id
     existing = db.scalar(
-        select(RoutingLine).where(RoutingLine.item_id == item.id, RoutingLine.seq == values["seq"])
+        select(RoutingLine).where(col == owner.id, RoutingLine.seq == values["seq"])
     )
     if existing:
         changes = {k: v for k, v in values.items() if v is not None}

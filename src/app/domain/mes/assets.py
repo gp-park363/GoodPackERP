@@ -57,7 +57,7 @@ def os_assets(db: Session, os: OutsourceOrder) -> list[tuple[Asset, AssetMove | 
 
 def resin_by_partner(job: Job) -> bool:
     """수지판을 외주사가 직접 조달 (품목 '수지판 조달', 원단 외주 인쇄). 사급하지 않는다."""
-    return any(ji.item.resin_plate_supply == "partner" for ji in job.items)
+    return job.layout.resin_plate_supply == "partner"  # 판 사양 (12/24)
 
 
 def ship(

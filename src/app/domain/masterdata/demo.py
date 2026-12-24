@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import numbering
+from app.core import clock, numbering
 from app.domain.masterdata import rules, tools
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
@@ -23,6 +23,7 @@ from app.domain.masterdata.models import (
     CustomerAddress,
     CustomerContact,
     Item,
+    Layout,
     Location,
     MaterialPrice,
     PalletType,
@@ -396,7 +397,12 @@ def seed_demo(db: Session) -> list[str]:
     )
     svc.add_layout_line(db, lay, box.id, 2)
     svc.add_layout_line(db, lay, insert.id, 4)
-    box.base_layout_id = lay.id
+    # 판 먼저 구조 (12/24): 박스·속지가 이 판의 사양을 함께 쓴다. 칼사이즈는 목형과 1:1 (판에 하나)
+    svc.set_base_plate(db, box, lay)
+    svc.set_base_plate(db, insert, lay)
+    # 시연 처음 값 (목형실 수정 기록 없이)
+    lay.blank_length, lay.blank_width = Decimal(800), Decimal(1000)
+    svc.recalc_layout(db, lay)
     log.append(f"판 구성 {lay.code} 사용률 {lay.utilization}")
 
     # ---- 창고·목형
@@ -475,19 +481,37 @@ def seed_demo(db: Session) -> list[str]:
     return log
 
 
-def confirm_specs(db: Session, items: Iterable[Item]) -> int:
+def confirm_specs(db: Session, items: Iterable[Item | Layout | None]) -> int:
     """데모·시험: 생산 확정할 제품은 이미 만들어 온 제품(재주문)이라 보고 인쇄 사양·칼사이즈를
-    디자인부가 확정해 둔다. 생산 확정은 두 확정이 끝나야 내려간다 (12/18)."""
+    디자인부가 확정해 둔다. 생산 확정은 두 확정이 끝나야 내려간다 (12/18).
+    판 먼저 구조 (12/24): 확정은 판에 있다. 제품은 기준 판을, 판(수주 라인의 판)은 그 판을."""
     n = 0
-    for it in {i.id: i for i in items}.values():
-        if it.category not in rules.SPEC_CATEGORIES:
+    seen: set[int] = set()
+    for obj in items:
+        if obj is None:
             continue
-        if rules.is_bought(it.category, {"procurement": it.procurement}):
+        if isinstance(obj, Item):
+            if obj.category not in rules.SPEC_CATEGORIES or obj.plate is None:
+                continue  # 구매품은 판이 없다
+            if obj.plate.id in seen:
+                continue
+            seen.add(obj.plate.id)
+            if obj.print_confirmed_at is None:
+                svc.confirm_print(db, obj, svc.print_values(obj), reason="데모: 기존 제품")
+                n += 1
+            if obj.blank_confirmed_at is None and all(getattr(obj, f) for f in rules.BLANK_FIELDS):
+                svc.confirm_blank(db, obj, None, reason="데모: 기존 제품")
+                n += 1
             continue
-        if it.print_confirmed_at is None:
-            svc.confirm_print(db, it, svc.print_values(it), reason="데모: 기존 제품")
+        if obj.id in seen:
+            continue
+        seen.add(obj.id)
+        now = clock.now()
+        if obj.print_confirmed_at is None:
+            obj.print_confirmed_at = now
             n += 1
-        if it.blank_confirmed_at is None and all(getattr(it, f) for f in rules.BLANK_FIELDS):
-            svc.confirm_blank(db, it, None, reason="데모: 기존 제품")
+        if obj.blank_confirmed_at is None and obj.blank_length and obj.blank_width:
+            obj.blank_confirmed_at = now
             n += 1
+    db.flush()
     return n

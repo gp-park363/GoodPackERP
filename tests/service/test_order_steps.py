@@ -58,8 +58,9 @@ def test_order_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
         follow_redirects=False,
     )
     db.refresh(o)
-    # 고객 컨펌만으로는 디자인 확정 전: 디자인실 디자인 확정(인쇄 사양 확정)까지 (12/18)
-    assert not svc.order_steps(o)[1].complete
+    # 인쇄 사양 확정은 판에 하나 (12/24 판 먼저 구조): 데모 박스·속지는 한 판이라 박스 쪽에서
+    # 이미 확정한 판의 인쇄 사양을 속지도 쓴다 → 고객 컨펌으로 디자인 확정 단계가 끝난다
+    assert svc.order_steps(o)[1].complete
     svc.fix_design(db, d)
     steps = svc.order_steps(o)
     assert steps[1].complete and steps[2].complete and svc.order_step_now(steps) == 4

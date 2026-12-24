@@ -59,27 +59,22 @@ class Slot:
         return a if a is not None and a.status != "disposed" else None
 
 
-def needed(db: Session, items: Iterable[Item]) -> list[SlotKey]:
-    """품목들이 쓰는 칸: 목형 + 박·형압 후가공 세부 공정마다 + 수지판(플렉소, 회사 공급)."""
-    items = list(items)
+def needed(db: Session, lay: Layout) -> list[SlotKey]:
+    """판이 쓰는 칸: 목형 + 박·형압 후가공 세부 공정마다 + 수지판(플렉소, 회사 공급).
+    후가공·인쇄는 판 사양 (판의 공정 줄, 12/24 판 먼저 구조)."""
     keys: list[SlotKey] = [("MD", None)]
-    ids = [it.id for it in items]
-    details = (
-        db.scalars(
-            select(ProcessDetail)
-            .join(RoutingLine, RoutingLine.process_detail_id == ProcessDetail.id)
-            .where(
-                RoutingLine.item_id.in_(ids),
-                RoutingLine.process_code == FOIL_PROCESS,
-                ProcessDetail.code.in_(FOIL_DETAILS),
-            )
-            .order_by(ProcessDetail.id)
-        ).unique()
-        if ids
-        else []
-    )
+    details = db.scalars(
+        select(ProcessDetail)
+        .join(RoutingLine, RoutingLine.process_detail_id == ProcessDetail.id)
+        .where(
+            RoutingLine.layout_id == lay.id,
+            RoutingLine.process_code == FOIL_PROCESS,
+            ProcessDetail.code.in_(FOIL_DETAILS),
+        )
+        .order_by(ProcessDetail.id)
+    ).unique()
     keys += [("MT", d.id) for d in details]
-    if any(it.print_method == "flexo" and it.resin_plate_supply != "partner" for it in items):
+    if lay.print_method == "flexo" and lay.resin_plate_supply != "partner":
         keys.append(("MP", None))
     return keys
 
@@ -116,7 +111,7 @@ def missing(db: Session, layout_id: int, keys: Iterable[SlotKey]) -> list[SlotKe
 def slots(db: Session, lay: Layout) -> list[Slot]:
     """판배열 화면: 필요한 칸 + 연결은 있지만 지금 품목에 필요 없는 칸."""
     by = {(lt.kind, lt.process_detail_id): lt for lt in links(db, lay.id)}
-    keys = needed(db, layout_items(lay))
+    keys = needed(db, lay)
     out = [Slot(k[0], db.get(ProcessDetail, k[1]) if k[1] else None, by.pop(k, None)) for k in keys]
     out += [
         Slot(k[0], db.get(ProcessDetail, k[1]) if k[1] else None, lt, required=False)

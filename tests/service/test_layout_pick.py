@@ -40,6 +40,8 @@ def test_create_from_items_rules(demo: Session) -> None:  # noqa: F811
     paper = demo.get(Item, box.base_sheet_item_id)
     board = demo.get(Item, box.base_liner_item_id)
     assert paper is not None and board is not None
+    # 판 먼저 구조 (12/24): 데모는 박스·속지가 한 판을 쓴다. 규격 규칙을 보려고 속지 판을 따로 둔다
+    md.new_plate(demo, insert, copy_from=insert.plate)
     box.sheet_length, box.sheet_width = 900, 1200  # 속지는 788×1091: 규격이 달라 판 구성 따로
     off = md.create_layout_from_items(demo, cid, [(box.id, 1)])
     assert [ln.item_id for ln in off.lines] == [box.id] and off.size == (900, 1200)

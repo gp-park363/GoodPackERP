@@ -144,7 +144,9 @@ def test_revision_copies_components_and_routing(demo: Session) -> None:
     assert rev.code == "F001050002301" and rev.status == "draft"
     count = lambda model, col, id_: len(demo.scalars(select(model).where(col == id_)).all())  # noqa: E731
     assert count(ProductComponent, ProductComponent.parent_item_id, rev.id) == 2
-    assert count(RoutingLine, RoutingLine.item_id, rev.id) == 10  # 포장은 공정이 아니다 (12/23)
+    # 포장은 공정이 아니다 (12/23). 분할 전 공정은 판의 줄이라 리비전이 함께 쓴다 (12/24)
+    assert count(RoutingLine, RoutingLine.item_id, rev.id) == 2
+    assert len(svc.routing_lines(demo, rev.id)) == 10
 
 
 def _link(db: Session, parent: Item, child: Item, **extra: object) -> ProductComponent:

@@ -103,24 +103,16 @@ def _product(db: Session, category: str, values: dict[str, Any]) -> Item:
 def _layout(
     db: Session, cust: Customer, name: str, size: tuple[int, int], lines: list[tuple[Item, int]]
 ) -> Layout:
-    first = lines[0][0]
-    lay = svc.create_layout(
+    # 판 먼저 구조 (12/24): 첫 제품의 판 사양으로 판을 만들고, 앉힌 제품이 그 판을 함께 쓴다
+    return svc.create_layout_from_items(
         db,
-        {
-            "customer_id": cust.id,
-            "name": name,
-            "sheet_item_id": first.base_sheet_item_id,
-            "liner_item_id": first.base_liner_item_id,
-            "sheet_length": size[0],
-            "sheet_width": size[1],
-            "liner_length": first.liner_length,
-            "liner_width": first.liner_width,
-        },
+        cust.id,
+        [(it.id, up) for it, up in lines],
+        include_components=False,
+        name=name,
+        sheet_length=size[0],
+        sheet_width=size[1],
     )
-    for it, up in lines:
-        svc.add_layout_line(db, lay, it.id, up)
-    first.base_layout_id = lay.id
-    return lay
 
 
 def seed_catalog_demo(db: Session) -> list[str]:
@@ -366,11 +358,9 @@ def seed_catalog_demo(db: Session) -> list[str]:
 
     # ---- 판 구성 (판배열)
     lay_snack = _layout(db, food, "과자 단상자 A·B 혼합", (788, 1091), [(snack_a, 2), (snack_b, 2)])
-    snack_b.base_layout_id = lay_snack.id
     lay_sauce = _layout(db, food, "무지 소스 단상자 2조", (788, 1091), [(sauce, 2)])
     lay_gift = _layout(db, food, "선물세트 박스 + 패딩", (788, 1091), [(gift, 1), (gift_pad, 2)])
     lay_outer = _layout(db, elec, "외박스 소·대 혼합", (1100, 1300), [(outer_s, 2), (outer_l, 2)])
-    outer_l.base_layout_id = lay_outer.id
     lay_parts = _layout(db, elec, "부품 박스 2조", (1100, 1300), [(parts, 2)])
     lay_case = _layout(db, elec, "싸바리 케이스 2조", (545, 788), [(case, 2)])
     layouts = [lay_snack, lay_sauce, lay_gift, lay_outer, lay_parts, lay_case]

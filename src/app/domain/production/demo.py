@@ -35,7 +35,7 @@ def seed_production_demo(db: Session) -> list[str]:
     log: list[str] = []
     log += _ensure_sheet_prices(db)
     # 데모 제품은 기존 제품: 인쇄 사양·칼사이즈 확정 (생산 확정 조건, 12/18)
-    md_demo.confirm_specs(db, [ln.item for ln in order.lines])
+    md_demo.confirm_specs(db, [x for ln in order.lines for x in (ln.item, ln.layout)])
     if order.status == "draft":
         if insert.status == "sent":
             sales.reply_proof(db, insert, "confirmed", replied_by="김담당")

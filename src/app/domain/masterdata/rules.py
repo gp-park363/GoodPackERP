@@ -249,7 +249,9 @@ class RoutingState:
 def missing_fields(category: str, values: dict[str, object], routing: RoutingState) -> list[str]:
     """비어 있는 필수 칸의 이름 목록 (미완 표시용)."""
     bought = is_bought(category, values)
-    skip = ("production_type", "print_method") if bought else ()
+    # 구매품(구매 제품·구매 구성품)은 판이 없어 판 사양(생산 타입·인쇄 방식)을 보지 않는다 (12/24)
+    no_plate = bought or (category == "I" and values.get("procurement") == "buy")
+    skip = ("production_type", "print_method") if no_plate else ()
     missing = [
         f for f in REQUIRED_FIELDS[category] if f not in skip and values.get(f) in (None, "")
     ]
@@ -350,6 +352,7 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "sabari": ("판 구성·목형", "견적"),
     "coating": ("디자인", "견적"),
     "finishes": ("디자인", "판 구성·목형", "견적"),
+    "finish_design": ("디자인",),  # 제품의 후가공 디자인 정보 (12/24, 디자인 확인)
     "board_spec": ("견적",),
     "board_supply": ("견적",),
     "resin_plate_supply": ("견적",),

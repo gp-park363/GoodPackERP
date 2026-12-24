@@ -301,20 +301,19 @@ def update_line(
     return _detail(request, db, lay, auth)
 
 
-@router.post("/{layout_id}/lines/{line_id}/blank")
+@router.post("/{layout_id}/blank")
 def update_blank(
     request: Request,
     layout_id: int,
-    line_id: int,
     db: DB,
     blank_length: str = Form(""),
     blank_width: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형실: 판 구성에서 칼사이즈 고치기 (12/15)."""
+    """목형실: 판의 칼사이즈 고치기 (12/24 칼사이즈는 목형과 1:1, 판에 하나)."""
     require_perm(auth, perm.LAYOUT_EDIT)
     lay = _layout(db, layout_id)
-    svc.update_layout_blank(db, lay, _line(lay, line_id), blank_length, blank_width)
+    svc.update_layout_blank(db, lay, blank_length, blank_width)
     return _detail(request, db, lay, auth, toast="칼사이즈를 고쳤어요")
 
 

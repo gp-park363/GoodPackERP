@@ -106,9 +106,9 @@ def test_panel_notes_and_log(
     wo = planning.wo_of(job, planning.PRINT)
     assert wo is not None
     # 품목 라우팅 비고도 같이 보인다
-    rl = db.scalar(
+    rl = db.scalar(  # 인쇄는 판 공정 (12/24 판 먼저 구조)
         select(RoutingLine).where(
-            RoutingLine.item_id == job.items[0].item_id, RoutingLine.seq == wo.routing_seq
+            RoutingLine.layout_id == job.layout_id, RoutingLine.seq == wo.routing_seq
         )
     )
     assert rl is not None

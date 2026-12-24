@@ -294,10 +294,10 @@ def _layout_cell(
     c.url = f"/masterdata/layouts/{first.id}"
     if c.state != "done":
         return
-    blank = [ln.item for lay in live for ln in lay.lines if ln.item.blank_confirmed_at is None]
+    blank = [lay for lay in live if lay.blank_confirmed_at is None]  # 칼사이즈는 판에 하나
     if blank:
-        c.state, c.text = "doing", f"칼사이즈 확정 전 {len({it.id for it in blank})}"
-        c.url = f"/design/blanks/{blank[0].id}"
+        c.state, c.text = "doing", f"칼사이즈 확정 전 {len(blank)}"
+        c.url = f"/masterdata/layouts/{blank[0].id}"
         return
     to_order: list[Layout] = []
     ordered: list[PrepTask] = []
@@ -410,7 +410,8 @@ def _order_row(db: Session, o: SalesOrder, data: _OrderData) -> Row:
                 for ln in st.lines
                 if ln.design is not None
                 and ln.design.status in sales_rules.DESIGN_USABLE
-                and ln.item.print_confirmed_at is None
+                and (plate := sales_svc.plate_of(ln)) is not None
+                and plate.print_confirmed_at is None
             ]
             d.text = _design_text(designs) or (
                 f"디자인 없음: {missing[0].name}"

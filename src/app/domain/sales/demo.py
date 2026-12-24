@@ -13,43 +13,16 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Customer, Item, Layout, RoutingLine
+from app.domain.masterdata.models import Customer, Item, Layout
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, Quote
 
-PRE_SPLIT = 8  # 박스 라우팅 OP00~OP06 줄 수 (masterdata.demo)
 DEMO_PO = "PO-DEMO-0001"  # 데모 수주 (생산·출하 데모는 이 고객의 수주만 다룬다)
 DEMO_CUSTOMER = "00105"
 
 
-def _align_insert_routing(db: Session, box: Item, insert: Item) -> bool:
-    """예전 데모(속지 표준 라우팅 INSERT)로 만든 DB면
-    속지의 Split 전 공정을 박스와 맞춘다 (7.3 ④)."""
-    box_lines = md.routing_lines(db, box.id)[:PRE_SPLIT]
-    ins_lines = md.routing_lines(db, insert.id)
-    if [ln.process_code for ln in ins_lines] == [ln.process_code for ln in box_lines]:
-        return False
-    for ln in ins_lines:
-        db.delete(ln)
-    db.flush()
-    for ln in box_lines:
-        db.add(
-            RoutingLine(
-                item_id=insert.id,
-                seq=ln.seq,
-                process_code=ln.process_code,
-                process_detail_id=ln.process_detail_id,
-                is_outsourced=ln.is_outsourced,
-                partner_id=ln.partner_id,
-            )
-        )
-    db.flush()
-    md.refresh_completeness(db, insert)
-    return True
-
-
 def seed_product_demo(db: Session) -> list[str]:
-    """제품 기준정보 쪽: 속지 라우팅 맞춤, 품목 확정, 판 구성 확정, 디자인 버전.
+    """제품 기준정보 쪽: 품목 확정, 판 구성 확정, 디자인 버전.
     견적·수주 없이 기준정보만 넣을 때도 쓴다 (seed-demo --master). 디자인이 있으면 건너뛴다."""
     box = db.scalar(select(Item).where(Item.code == "F001050002300"))
     insert = db.scalar(select(Item).where(Item.code == "I001050005100"))
@@ -61,8 +34,7 @@ def seed_product_demo(db: Session) -> list[str]:
     log: list[str] = []
     today = clock.today()
 
-    if _align_insert_routing(db, box, insert):
-        log.append("속지 공정을 박스 Split 전 공정과 맞춤")
+    # 속지 Split 전 공정은 박스와 같은 판의 공정 (12/24 판 먼저 구조: 맞출 것이 없다)
     # 수주 이력이 있는 품목으로 두고 판 구성을 확정한다
     for it in (box, insert):
         if it.status == "draft" and not it.is_incomplete:

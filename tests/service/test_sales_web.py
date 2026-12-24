@@ -77,11 +77,8 @@ def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
     assert r.status_code == 303 and d.status == "confirmed"
 
     box = next(ln for ln in o.lines if ln.parent_line_id is None)
-    # 고객 컨펌만으로는 납기 확정 안 됨: 디자인실 디자인 확정(인쇄 사양 확정)까지 (12/18)
-    assert sales.post(f"/sales/orders/{o.id}/lines/{box.id}/due-confirm").status_code == 422
-    from app.domain.sales import service as svc
-
-    svc.fix_design(db, d)
+    # 인쇄 사양은 판에 하나 (12/24): 데모 박스·속지는 한 판이라 박스로 확정한 판 인쇄 사양을
+    # 속지도 쓴다 → 고객 컨펌이면 납기 확정
     r = sales.post(f"/sales/orders/{o.id}/lines/{box.id}/due-confirm")
     assert r.status_code == 200 and box.due_confirmed_at is not None
 

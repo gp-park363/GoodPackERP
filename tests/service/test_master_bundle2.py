@@ -142,7 +142,6 @@ def test_rename_confirmed_item_needs_permission(demo: Session) -> None:
         serial=999,
         revision=0,
         base_unit=box.base_unit,
-        production_type=box.production_type,
     )
     demo.add(other)
     demo.flush()

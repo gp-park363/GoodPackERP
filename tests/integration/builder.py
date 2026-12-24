@@ -194,23 +194,18 @@ def layout(
     liner: Item | None = None,
     name: str = "시나리오 판 구성",
 ) -> Layout:
-    lay = md.create_layout(
+    # 판 먼저 구조 (12/24): 첫 제품의 판 사양으로 판을 만들고 앉힌 제품이 함께 쓴다
+    lay = md.create_layout_from_items(
         w.db,
-        {
-            "customer_id": w.cust.id,
-            "name": name,
-            "sheet_item_id": sheet_item.id,
-            "liner_item_id": liner.id if liner else None,
-            "sheet_length": SHEET[0],
-            "sheet_width": SHEET[1],
-            "liner_length": LINER[0] if liner else None,
-            "liner_width": LINER[1] if liner else None,
-        },
+        w.cust.id,
+        [(it.id, up) for it, up in items],
+        include_components=False,
+        name=name,
+        sheet_length=SHEET[0],
+        sheet_width=SHEET[1],
+        liner_length=LINER[0] if liner else None,
+        liner_width=LINER[1] if liner else None,
     )
-    for it, up in items:
-        md.add_layout_line(w.db, lay, it.id, up)
-        if it.base_layout_id is None:
-            it.base_layout_id = lay.id
     md.confirm_layout(w.db, lay)
     return lay
 
@@ -233,7 +228,7 @@ def order(
         w.db, {"customer_id": w.cust.id, "due_date": clock.today() + timedelta(days=20)}
     )
     # 시나리오 제품은 디자인부가 인쇄 사양·칼사이즈를 확정해 둔 제품 (생산 확정 조건, 12/18)
-    confirm_specs(w.db, [it for it, _, _ in lines])
+    confirm_specs(w.db, [it for it, _, _ in lines] + list((layout_of or {}).values()))
     for it, qty, price in lines:
         values: dict[str, Any] = {"item_id": it.id, "qty": D(qty), "unit_price": D(price)}
         if layout_of and it.id in layout_of:

@@ -554,7 +554,9 @@ def test_s10b_lines_released_separately(db: Session) -> None:
     o = b.order(w, [(box_a, 1000, 100), (box_b, 1000, 100)], layout_of={box_a.id: lay_a},
                 confirm_now=False)  # fmt: skip
     line_a, line_b = o.lines
-    assert line_b.layout_id is None
+    # 판 먼저 구조 (12/24): 나는 등록 때 생긴 작성 중 독판 → 목형 미확정
+    assert line_b.layout is not None and line_b.layout.id == box_b.base_layout_id
+    assert line_b.layout.status == "draft"
     assert sales.confirm_order(db, o) == [line_a]  # 가는 기다릴 것이 없어 납기까지
     assert sales.line_tags(o, line_b) == ["due", "die"]
 

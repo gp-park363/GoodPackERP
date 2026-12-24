@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 from app.calc import layout as layout_calc
 from app.calc import routing as routing_calc
 from app.core import audit, clock, notify, numbering, setting
-from app.core.audit import snapshot
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
@@ -26,6 +25,7 @@ from app.domain.masterdata import rules, tools
 from app.domain.masterdata.models import (
     EQUIPMENT_LOG_KIND,
     EQUIPMENT_STATUS,
+    PLATE_FIELDS,
     Asset,
     AssetNumberLog,
     CodeValue,
@@ -51,6 +51,7 @@ from app.domain.masterdata.models import (
     SheetPrice,
     SpecRevision,
     Warehouse,
+    plate_attr,
 )
 from app.domain.masterdata.sheet_size import (
     NO_SIZE,
@@ -61,6 +62,18 @@ from app.domain.masterdata.sheet_size import (
 
 MM2_PER_M2 = Decimal(1_000_000)
 MAX_REVISION = 99  # 품목코드 리비전 2자리 (변경 검토 2.1)
+
+
+def snapshot(obj: Any, exclude: set[str] | None = None) -> dict[str, Any]:
+    """audit.snapshot + 품목이면 판 사양 칸 (값은 기준 판에 있다, 12/24 판 먼저 구조)."""
+    out = audit.snapshot(obj, exclude)
+    if isinstance(obj, Item):
+        out |= {
+            f: audit.jsonable(getattr(obj, f))
+            for f in PLATE_FIELDS
+            if not exclude or f not in exclude
+        }
+    return out
 
 
 class DuplicateItemWarning(BusinessError):
@@ -226,9 +239,7 @@ def item_tags(item: Item) -> list[str]:
 def routing_state(db: Session, item_id: int | None) -> rules.RoutingState:
     if item_id is None:
         return rules.RoutingState(False, False)
-    lines = db.scalars(
-        select(RoutingLine).where(RoutingLine.item_id == item_id).order_by(RoutingLine.seq)
-    ).all()
+    lines = routing_lines(db, item_id)
     # 마지막 공정은 탈지·접착·조립·싸바리 (12/23). 포장은 공정이 아니다 (마지막 공정 실적에서 입력)
     bad_last = bool(lines) and (
         lines[-1].process_code not in rules.LAST_PROCESSES
@@ -251,7 +262,8 @@ def refresh_completeness(db: Session, item: Item) -> None:
     item.missing_fields = rules.labels(missing) or None
 
 
-ITEM_FIELDS = {
+# 품목 테이블의 칸 (판 사양 칸은 빼고)
+ITEM_COLUMNS = {
     c.key
     for c in Item.__table__.columns
     if c.key
@@ -273,10 +285,18 @@ ITEM_FIELDS = {
         "updated_by",
         "row_version",
         "spec_rev",
-        "blank_confirmed_at",
-        "blank_confirmed_by",
     }
 }
+# 품목 화면·이관에서 넣는 판 사양 칸 (기준 판에 저장된다). 확정 칸은 확정 화면에서만
+PLATE_INPUT = set(PLATE_FIELDS) - {
+    "blank_confirmed_at",
+    "blank_confirmed_by",
+    "print_confirmed_at",
+    "print_confirmed_by",
+    "print_requested",
+    "print_confirm_reason",
+}
+ITEM_FIELDS = ITEM_COLUMNS | PLATE_INPUT
 # 화면의 원지·원단 선택(12/14)과 규격(12/20): 저장 칸이 아니고 _apply_materials가 저장 칸으로 바꾼다
 MATERIAL_PICKS = {
     "paper_item_id",
@@ -325,10 +345,14 @@ def create_item(
     allow_duplicate: bool = False,
     code: str | None = None,
     quote_code: str | None = None,
+    quote_id: int | None = None,
     source: Item | None = None,
 ) -> Item:
     """품목 등록. code를 주면 그 코드로 등록한다 (프로젝트팀이 미리 채번한 이관 데이터, J26).
-    이때 코드가 형식·고객·구조와 맞는지 확인하고, 다음 자동 일련이 겹치지 않게 올려 둔다."""
+    이때 코드가 형식·고객·구조와 맞는지 확인하고, 다음 자동 일련이 겹치지 않게 올려 둔다.
+
+    완제품·구성품(생산)은 기준 판을 함께 만든다 (독판, 작성 상태, 12/24 판 먼저 구조).
+    원지·원단·인쇄·칼사이즈 같은 판 사양은 그 판에 저장된다."""
     if category not in rules.CATEGORIES:
         raise BusinessError(f"알 수 없는 품목 분류예요: {category}")
     if quote_code and category not in rules.SPEC_CATEGORIES:
@@ -347,8 +371,9 @@ def create_item(
         values["procurement"] = "make"
     _apply_materials(db, category, values)
     _check_product_spec(db, category, values, values)
+    plate_values = {k: values.pop(k) for k in list(values) if k in PLATE_FIELDS}
     if quote_code:
-        return _create_quote_item(db, category, values, quote_code, source)
+        return _create_quote_item(db, category, values, plate_values, quote_code, quote_id, source)
 
     ctx = _code_context(db, category, values)
     fmt = numbering.get_format(db, f"item.{category}")
@@ -368,7 +393,7 @@ def create_item(
             )
         serial = None
     else:
-        if not allow_duplicate and (dups := find_duplicates(db, category, values)):
+        if not allow_duplicate and (dups := find_duplicates(db, category, values | plate_values)):
             raise DuplicateItemWarning(dups)
         if code:
             serial, revision = _adopt_code(db, fmt, f"item.{category}", code, ctx)
@@ -377,6 +402,8 @@ def create_item(
 
     item = Item(code=code, category=category, serial=serial, revision=revision, **values)
     db.add(item)
+    db.flush()
+    attach_plate(db, item, plate_values)
     refresh_completeness(db, item)
     audit.record(db, "create", "item", item.id, after=snapshot(item), summary=code)
     record_spec(db, item, None, "등록")
@@ -392,7 +419,13 @@ def quote_item_code(db: Session, quote_code: str) -> str:
 
 
 def _create_quote_item(
-    db: Session, category: str, values: dict[str, Any], quote_code: str, source: Item | None
+    db: Session,
+    category: str,
+    values: dict[str, Any],
+    plate_values: dict[str, Any],
+    quote_code: str,
+    quote_id: int | None,
+    source: Item | None,
 ) -> Item:
     """견적품 (변경 검토 3.9): 코드 없이 견적한다. 구매 품목은 미리 등록한 품목으로 (R5).
     기존 제품 사양 변경이면 source = 원래 품목 (수주 1차 확정 때 그 품목의 리비전이 된다)."""
@@ -412,6 +445,14 @@ def _create_quote_item(
     )
     db.add(item)
     db.flush()
+    # 견적품의 판은 견적 판 (임시 코드). 사양 변경이면 원래 품목의 판을 복사해 바꾼다
+    attach_plate(
+        db,
+        item,
+        plate_values,
+        quote=(quote_id, quote_code),
+        copy_from=source.plate if source is not None else None,
+    )
     refresh_completeness(db, item)
     audit.record(db, "create", "item", item.id, after=snapshot(item), summary=f"견적품 {item.code}")
     record_spec(db, item, None, f"견적품 ({source.code} 사양 변경)" if source else "견적품")
@@ -422,10 +463,15 @@ def _create_quote_item(
     return item
 
 
+# 제품 칸 (판 사양 칸과 기준 판 빼고): 바뀌면 같은 제품이 아니다
+PRODUCT_SPEC_FIELDS = set(rules.SPEC_FIELDS) - set(PLATE_FIELDS) - {"base_layout_id"}
+
+
 def same_spec(db: Session, a: Item, b: Item) -> bool:
     """사양 변경 견적품이 원래 품목과 같은지: 사양·구성품·공정 (같으면 수주 때 원래 품목 그대로)."""
-    # 기준 판 구성은 견적품에 복사하지 않는다 (판 구성은 견적에서 따로 지정, 3.9 R2)
-    keys = (set(rules.SPEC_FIELDS) - {"base_layout_id"}) | {"name", "customer_id", "category"}
+    # 판 사양(원지·인쇄·칼사이즈·분할 전 공정)은 보지 않는다: 판이 바뀌어도 제품 코드는 그대로
+    # (12/24). 제품 칸(박스 규격·결속·구성품·분할 뒤 공정)이 바뀌면 리비전
+    keys = PRODUCT_SPEC_FIELDS | {"name", "customer_id", "category"}
     sa, sb = snapshot(a), snapshot(b)
     if any(sa.get(k) != sb.get(k) for k in keys):
         return False
@@ -434,7 +480,7 @@ def same_spec(db: Session, a: Item, b: Item) -> bool:
         return [tuple(getattr(c, k) for k in _COMP_COPY) for c in components(db, i.id)]
 
     def steps(i: Item) -> list[tuple[Any, ...]]:
-        return [tuple(getattr(ln, k) for k in _ROUTING_COPY) for ln in routing_lines(db, i.id)]
+        return [tuple(getattr(ln, k) for k in _ROUTING_COPY) for ln in item_routing_lines(db, i.id)]
 
     return comps(a) == comps(b) and steps(a) == steps(b)
 
@@ -797,6 +843,13 @@ def update_item(
         if dups := find_duplicates(db, item.category, merged_all, exclude_id=item.id):
             raise DuplicateItemWarning(dups)
     spec_before = spec_snapshot(item)
+    plate_values = {k: v for k, v in values.items() if k in PLATE_FIELDS}
+    if any(v not in (None, "", False) for v in plate_values.values()):
+        attach_plate(db, item, {})
+    # 같은 판을 기준 판으로 쓰는 다른 제품도 판 사양이 함께 바뀐다 (사양 차수도 함께)
+    siblings = [
+        (it, spec_snapshot(it)) for it in plate_users(db, item.base_layout_id) if it.id != item.id
+    ]
     for k, v in values.items():
         setattr(item, k, v)
     if item.print_confirmed_at and any(
@@ -816,6 +869,8 @@ def update_item(
         db, "update", "item", item.id, before=before, after=snapshot(item), summary=item.code
     )
     record_spec(db, item, spec_before, (reason or "").strip() or None, reason_kind or None)
+    for it, it_before in siblings:
+        record_spec(db, it, it_before, f"같은 판 {item.code}에서 판 사양 변경", reason_kind or None)
     ensure_default_routing(db, item)
     return item
 
@@ -827,7 +882,7 @@ def print_values(item: Item) -> dict[str, Any]:
     return {f: getattr(item, f) for f in rules.PRINT_FIELDS}
 
 
-def print_source(item: Item) -> str:
+def print_source(item: Item | Layout) -> str:
     """견적·선발주가 쓰는 인쇄 사양: 'confirmed'(디자인부 확정) / 'requested'(요청값)."""
     return "confirmed" if item.print_confirmed_at else "requested"
 
@@ -1037,11 +1092,11 @@ def box_size_text(item: Item) -> str:
     return "×".join(_mm_short(v) for v in (item.length, item.width, item.height))
 
 
-def blank_size_text(item: Item) -> str:
-    """칼사이즈 장×폭 (없으면 빈 문자열)."""
-    if item.blank_length is None and item.blank_width is None:
+def blank_size_text(obj: Item | Layout) -> str:
+    """칼사이즈 장×폭 (없으면 빈 문자열). 제품이면 기준 판의 칼사이즈."""
+    if obj.blank_length is None and obj.blank_width is None:
         return ""
-    return "×".join(_mm_short(v) for v in (item.blank_length, item.blank_width))
+    return "×".join(_mm_short(v) for v in (obj.blank_length, obj.blank_width))
 
 
 def _detail_names(db: Session, codes: str | None) -> str:
@@ -1147,7 +1202,7 @@ def revise_item(db: Session, item: Item) -> Item:
         )
     ctx = _code_context(db, item.category, snapshot(item)) | {"seq": item.serial, "rev": rev}
     code = numbering.render(numbering.get_format(db, f"item.{item.category}"), **ctx)
-    copy = {k: getattr(item, k) for k in ITEM_FIELDS}
+    copy = {k: getattr(item, k) for k in ITEM_COLUMNS}  # 기준 판(판 사양)은 함께 쓴다
     new = Item(
         code=code,
         category=item.category,
@@ -1160,7 +1215,7 @@ def revise_item(db: Session, item: Item) -> Item:
     db.flush()
     for c in components(db, item.id):
         db.add(ProductComponent(parent_item_id=new.id, **{k: getattr(c, k) for k in _COMP_COPY}))
-    for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == item.id)):
+    for ln in item_routing_lines(db, item.id):
         db.add(RoutingLine(item_id=new.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
     refresh_completeness(db, new)
     audit.record(db, "revise", "item", new.id, summary=f"{item.code} → {code}")
@@ -1169,14 +1224,15 @@ def revise_item(db: Session, item: Item) -> Item:
 
 
 def copy_structure(db: Session, source: Item, new: Item) -> None:
-    """품목 복사 (12/15): 원본의 구성품·공정을 새 품목에 복사한다. 저장 때 만든 기본 공정 대신
-    원본 공정을 쓴다. 디자인·목형·판 구성은 복사하지 않는다 (새 품목은 새로 확정)."""
+    """품목 복사 (12/15): 원본의 구성품·분할 뒤 공정을 새 품목에 복사한다. 저장 때 만든 기본 공정
+    대신 원본 공정을 쓴다. 판 사양·판 공정은 새 품목의 판을 만들 때 복사했다 (attach_plate).
+    디자인·목형은 복사하지 않는다 (새 품목은 새로 확정)."""
     if new.category not in rules.SPEC_CATEGORIES or source.category != new.category:
         return
-    clear_routing(db, new)
+    clear_routing(db, new, plate=False)
     for c in components(db, source.id):
         db.add(ProductComponent(parent_item_id=new.id, **{k: getattr(c, k) for k in _COMP_COPY}))
-    for ln in db.scalars(select(RoutingLine).where(RoutingLine.item_id == source.id)):
+    for ln in item_routing_lines(db, source.id):
         db.add(RoutingLine(item_id=new.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
     db.flush()
     refresh_completeness(db, new)
@@ -1358,8 +1414,11 @@ _ROUTING_COPY = (
 )
 
 
-def _check_routing(db: Session, item: Item, values: dict[str, Any], line_id: int | None) -> None:
-    if item.category not in ("F", "I"):
+def _check_routing(
+    db: Session, owner: Item | Layout, values: dict[str, Any], line_id: int | None
+) -> None:
+    """공정 줄 검사. owner = 제품(분할 뒤 공정) 또는 판(분할 전 공정, 12/24)."""
+    if isinstance(owner, Item) and owner.category not in ("F", "I"):
         raise BusinessError("공정은 완제품·구성품에만 만들 수 있어요.")
     proc = _get(db, Process, values["process_code"], "공정")
     if proc.code == rules.PACK_PROCESS:  # 12/23
@@ -1372,7 +1431,7 @@ def _check_routing(db: Session, item: Item, values: dict[str, Any], line_id: int
         detail = _get(db, ProcessDetail, detail_id, "세부 공정")
         if detail.process_code != proc.code:
             raise BusinessError(f"{detail.name}은(는) {proc.name} 공정의 세부 공정이 아니에요.")
-    elif (default_id := default_detail_id(db, proc.code, item.print_method)) is not None:
+    elif (default_id := default_detail_id(db, proc.code, owner.print_method)) is not None:
         # 비우면 기본 세부 공정 (12/18): 소부 = 판 종류 설정, 인쇄 = 인쇄 방식, 그 밖 = 「기본」
         values["process_detail_id"] = default_id
     elif proc.requires_detail:
@@ -1389,37 +1448,84 @@ def _check_routing(db: Session, item: Item, values: dict[str, Any], line_id: int
         if not proc.inhouse_capable:
             raise BusinessError(f"{proc.name} 공정은 외주로만 할 수 있어요.")
         values["partner_id"] = None
-    dup = select(RoutingLine.id).where(
-        RoutingLine.item_id == item.id, RoutingLine.seq == values["seq"]
-    )
+    col = RoutingLine.item_id if isinstance(owner, Item) else RoutingLine.layout_id
+    dup = select(RoutingLine.id).where(col == owner.id, RoutingLine.seq == values["seq"])
     if line_id:
         dup = dup.where(RoutingLine.id != line_id)
     if db.scalar(dup):
         raise BusinessError(f"순번 {values['seq']}이(가) 이미 있어요.")
 
 
+def is_plate_step(db: Session, process_code: str) -> bool:
+    """판의 공정(분할 전: 소부~탈지·싸바리)인지. 분할 뒤 공정(접착·조립)은 제품의 공정 (12/24)."""
+    proc = db.get(Process, process_code)
+    return proc is not None and not proc.after_split
+
+
+def routing_owner(db: Session, item: Item, process_code: str) -> Item | Layout:
+    """제품 화면에서 공정을 더할 때 그 줄의 주인: 분할 전이면 기준 판, 뒤면 제품."""
+    if not is_plate_step(db, process_code):
+        return item
+    plate = attach_plate(db, item, {})
+    if plate is None:
+        raise BusinessError(f"{item.code}은(는) 판이 없어 분할 전 공정을 넣을 수 없어요.")
+    return plate
+
+
+def _line_owner(db: Session, line: RoutingLine) -> Item | Layout:
+    if line.item_id is not None:
+        return _get(db, Item, line.item_id, "품목")
+    return _get(db, Layout, line.layout_id, "판")
+
+
+def _line_items(db: Session, line: RoutingLine) -> list[Item]:
+    """공정 줄이 바뀌면 다시 볼 제품: 제품 줄은 그 제품, 판 줄은 그 판을 기준 판으로 쓰는 제품."""
+    if line.item_id is not None:
+        return [_get(db, Item, line.item_id, "품목")]
+    return plate_users(db, line.layout_id)
+
+
+def line_of_item(item: Item, line: RoutingLine) -> bool:
+    """제품 화면에서 고칠 수 있는 줄: 제품 줄이나 기준 판의 줄."""
+    return line.item_id == item.id or (
+        line.layout_id is not None and line.layout_id == item.base_layout_id
+    )
+
+
+def _owner_label(owner: Item | Layout) -> str:
+    return f"item#{owner.id} {owner.code}" if isinstance(owner, Item) else f"판 {owner.code}"
+
+
 def prepare_routing_line(db: Session, item: Item, values: dict[str, Any]) -> dict[str, Any]:
-    """공정 추가 값 채우기·검사 (순번·기본 세부 공정). 변경 요청 때 미리 검사하려고 따로 둔다."""
+    """공정 추가 값 채우기·검사 (순번·기본 세부 공정). 변경 요청 때 미리 검사하려고 따로 둔다.
+    분할 전 공정은 기준 판의 줄, 분할 뒤 공정은 제품의 줄이 된다 (12/24)."""
+    owner = routing_owner(db, item, values["process_code"])
     if values.get("seq") in (None, ""):
-        last = db.scalar(select(func.max(RoutingLine.seq)).where(RoutingLine.item_id == item.id))
-        values["seq"] = (last or 0) + 10
+        # 판 줄은 판 줄 뒤에, 제품 줄은 판·제품 줄 모두의 뒤에
+        lines = (
+            routing_lines(db, item.id)
+            if isinstance(owner, Item)
+            else (plate_routing_lines(db, owner.id))
+        )
+        values["seq"] = max((ln.seq for ln in lines), default=0) + 10
     if not values.get("process_detail_id"):  # 소부 = 기본 판 종류, 인쇄 = 인쇄 방식
         values["process_detail_id"] = default_detail_id(
-            db, values["process_code"], item.print_method
+            db, values["process_code"], owner.print_method
         )
-    _check_routing(db, item, values, None)
+    _check_routing(db, owner, values, None)
     return values
 
 
 def check_routing_update(db: Session, line: RoutingLine, values: dict[str, Any]) -> None:
     """공정 줄 변경 값 검사만 (변경 요청 때)."""
-    item = _get(db, Item, line.item_id, "품목")
-    _check_routing(db, item, {k: getattr(line, k) for k in _ROUTING_COPY} | values, line.id)
+    owner = _line_owner(db, line)
+    _check_routing(db, owner, {k: getattr(line, k) for k in _ROUTING_COPY} | values, line.id)
 
 
 def add_routing_line(db: Session, item: Item, values: dict[str, Any]) -> RoutingLine:
     prepare_routing_line(db, item, values)
-    line = RoutingLine(item_id=item.id, **values)
+    owner = routing_owner(db, item, values["process_code"])
+    line = RoutingLine(**_owner_key(owner), **values)
     db.add(line)
     db.flush()
     audit.record(
@@ -1428,16 +1534,21 @@ def add_routing_line(db: Session, item: Item, values: dict[str, Any]) -> Routing
         "routing_line",
         line.id,
         after=snapshot(line),
-        summary=f"item#{item.id} {item.code}",
+        summary=_owner_label(owner),
     )
-    refresh_completeness(db, item)
+    for it in _line_items(db, line):
+        refresh_completeness(db, it)
     return line
 
 
+def _owner_key(owner: Item | Layout) -> dict[str, int]:
+    return {"item_id": owner.id} if isinstance(owner, Item) else {"layout_id": owner.id}
+
+
 def update_routing_line(db: Session, line: RoutingLine, values: dict[str, Any]) -> RoutingLine:
-    item = _get(db, Item, line.item_id, "품목")
+    owner = _line_owner(db, line)
     merged = {k: getattr(line, k) for k in _ROUTING_COPY} | values
-    _check_routing(db, item, merged, line.id)
+    _check_routing(db, owner, merged, line.id)
     before = snapshot(line)
     for k in _ROUTING_COPY:
         setattr(line, k, merged[k])
@@ -1450,9 +1561,10 @@ def update_routing_line(db: Session, line: RoutingLine, values: dict[str, Any]) 
         line.id,
         before=before,
         after=snapshot(line),
-        summary=f"item#{item.id} {item.code}",
+        summary=_owner_label(owner),
     )
-    refresh_completeness(db, item)
+    for it in _line_items(db, line):
+        refresh_completeness(db, it)
     return line
 
 
@@ -1484,22 +1596,26 @@ def adjust_routing_line(db: Session, line: RoutingLine, values: dict[str, Any]) 
 
 
 def delete_routing_line(db: Session, line: RoutingLine) -> None:
-    item = _get(db, Item, line.item_id, "품목")
+    owner = _line_owner(db, line)
+    items = _line_items(db, line)
     audit.record(
         db,
         "delete",
         "routing_line",
         line.id,
         before=snapshot(line),
-        summary=f"item#{item.id} {item.code}",
+        summary=_owner_label(owner),
     )
     db.delete(line)
-    refresh_completeness(db, item)
+    db.flush()
+    for it in items:
+        refresh_completeness(db, it)
 
 
 def apply_routing_template(db: Session, item: Item, template_code: str) -> list[RoutingLine]:
-    """표준 라우팅으로 시작 (J36). 기존 줄이 있으면 쓰지 않는다 (덮어쓰기 방지)."""
-    if db.scalar(select(RoutingLine.id).where(RoutingLine.item_id == item.id)):
+    """표준 라우팅으로 시작 (J36). 기존 줄이 있으면 쓰지 않는다 (덮어쓰기 방지).
+    분할 전 공정은 기준 판, 분할 뒤 공정은 제품의 줄 (12/24)."""
+    if routing_lines(db, item.id):
         raise BusinessError(
             "이미 공정 줄이 있어요.", "줄을 지운 뒤 표준 공정 순서를 적용해 주세요."
         )
@@ -1509,8 +1625,9 @@ def apply_routing_template(db: Session, item: Item, template_code: str) -> list[
     for i, code in enumerate(steps, start=1):
         if db.get(Process, code) is None:
             raise BusinessError(f"표준 공정 순서에 없는 공정이 있어요: {code}")
+        owner = routing_owner(db, item, code)
         ln = RoutingLine(
-            item_id=item.id,
+            **_owner_key(owner),
             seq=i * 10,
             process_code=code,
             process_detail_id=default_detail_id(db, code, item.print_method),
@@ -1672,7 +1789,7 @@ def sync_print_detail(db: Session, item: Item) -> None:
     detail_id = default_detail_id(db, routing_calc.PRINT, item.print_method)
     if detail_id is None:
         return
-    for ln in routing_lines(db, item.id):
+    for ln in plate_routing_lines(db, item.base_layout_id):
         if ln.process_code == routing_calc.PRINT and ln.process_detail_id != detail_id:
             ln.process_detail_id = detail_id
 
@@ -1763,11 +1880,21 @@ def _rate_partner(db: Session, process_code: str, detail_id: int | None) -> int 
     return pick.partner_id if pick else None
 
 
-def generate_routing(db: Session, item: Item, *, replace: bool = False) -> list[RoutingLine]:
+def generate_routing(
+    db: Session, item: Item, *, replace: bool = False, plate_part: bool = True
+) -> list[RoutingLine]:
     """사양에서 라우팅을 만든다. 기존 줄이 있으면 replace=True일 때만 지우고 새로 만든다.
-    만든 뒤에는 사용자가 고칠 수 있고, 고친 내용은 그 품목의 라우팅으로 남는다."""
+    만든 뒤에는 사용자가 고칠 수 있고, 고친 내용은 그 품목의 라우팅으로 남는다.
+
+    분할 전 공정은 기준 판의 줄 (같은 판의 제품이 함께 쓴다), 분할 뒤 공정은 제품의 줄 (12/24).
+    plate_part=False면 제품 줄만 만든다 (같은 판의 다른 제품이 판 공정을 이미 만들었을 때)."""
     steps = suggest_routing(db, item)
-    existing = routing_lines(db, item.id)
+    plate = attach_plate(db, item, {})
+    if plate is None:
+        raise BusinessError(f"{item.code}은(는) 판이 없어 공정을 만들 수 없어요.")
+    existing = item_routing_lines(db, item.id) + (
+        plate_routing_lines(db, plate.id) if plate_part else []
+    )
     if existing and not replace:
         raise BusinessError(
             "이미 공정 줄이 있어요.", "다시 만들면 지금 줄을 지우고 사양 기준으로 새로 만들어요."
@@ -1779,6 +1906,9 @@ def generate_routing(db: Session, item: Item, *, replace: bool = False) -> list[
     partners = {p.code: p.id for p in db.scalars(select(Partner))}
     lines = []
     for i, st in enumerate(steps, start=1):
+        on_plate = is_plate_step(db, st.process_code)
+        if on_plate and not plate_part:
+            continue
         detail_id = details.get((st.process_code, st.detail)) if st.detail else None
         if detail_id is None:  # 소부는 기본 판 종류 (12/16), 인쇄는 인쇄 방식 (12/17)
             detail_id = default_detail_id(db, st.process_code, item.print_method)
@@ -1788,7 +1918,7 @@ def generate_routing(db: Session, item: Item, *, replace: bool = False) -> list[
                 db, st.process_code, detail_id
             )
         ln = RoutingLine(
-            item_id=item.id,
+            **({"layout_id": plate.id} if on_plate else {"item_id": item.id}),
             seq=i * 10,
             process_code=st.process_code,
             process_detail_id=detail_id,
@@ -1805,21 +1935,27 @@ def generate_routing(db: Session, item: Item, *, replace: bool = False) -> list[
         None,
         summary=f"item#{item.id} {item.code} ← 사양 ({len(lines)}줄)",
     )
-    refresh_completeness(db, item)
+    for it in {item, *plate_users(db, plate.id)} if plate_part else {item}:
+        refresh_completeness(db, it)
     return lines
 
 
-def clear_routing(db: Session, item: Item) -> None:
-    """라우팅 줄을 모두 지운다 (데모·이관처럼 라우팅을 직접 넣을 때, 기본 라우팅 대신)."""
-    for ln in routing_lines(db, item.id):
+def clear_routing(db: Session, item: Item, *, plate: bool = True) -> None:
+    """라우팅 줄을 모두 지운다 (데모·이관처럼 라우팅을 직접 넣을 때, 기본 라우팅 대신).
+    plate=False면 제품 줄(분할 뒤)만."""
+    lines = routing_lines(db, item.id) if plate else item_routing_lines(db, item.id)
+    for ln in lines:
         db.delete(ln)
     db.flush()
 
 
 def ensure_default_routing(db: Session, item: Item) -> list[RoutingLine]:
     """라우팅이 없는 완제품·구성품은 사양으로 기본 라우팅을 만든다 (12/15).
-    이미 있으면 그대로 (사용자가 고친 라우팅을 덮지 않는다). 사양이 모자라면 넘어간다 (미완)."""
-    if item.category not in rules.SPEC_CATEGORIES or routing_lines(db, item.id):
+    판 공정이든 제품 공정이든 줄이 있으면 그대로 (사용자가 고친 라우팅을 덮지 않는다).
+    사양이 모자라면 넘어간다 (미완)."""
+    if item.category not in rules.SPEC_CATEGORIES or item.plate is None:
+        return []
+    if routing_lines(db, item.id):
         return []
     db.flush()
     try:
@@ -1839,11 +1975,35 @@ def parse_steps(steps: str) -> list[str]:
 
 
 def routing_lines(db: Session, item_id: int) -> list[RoutingLine]:
+    """제품의 공정 = 기준 판의 공정(분할 전) + 제품의 공정(분할 뒤) (12/24)."""
+    item = db.get(Item, item_id)
+    plate = plate_routing_lines(db, item.base_layout_id) if item and item.base_layout_id else []
+    return plate + item_routing_lines(db, item_id)
+
+
+def item_routing_lines(db: Session, item_id: int) -> list[RoutingLine]:
+    """제품 자신의 공정 줄 (분할 뒤: 접착·조립)."""
     return list(
         db.scalars(
             select(RoutingLine).where(RoutingLine.item_id == item_id).order_by(RoutingLine.seq)
         )
     )
+
+
+def plate_routing_lines(db: Session, layout_id: int | None) -> list[RoutingLine]:
+    """판의 공정 줄 (분할 전: 소부~탈지·싸바리). 같은 판의 제품은 같은 공정."""
+    if layout_id is None:
+        return []
+    return list(
+        db.scalars(
+            select(RoutingLine).where(RoutingLine.layout_id == layout_id).order_by(RoutingLine.seq)
+        )
+    )
+
+
+def job_routing_lines(db: Session, layout_id: int | None, item_id: int) -> list[RoutingLine]:
+    """수주·Job에서 그 판으로 만들 때의 공정: 그 판의 공정 + 제품의 공정."""
+    return plate_routing_lines(db, layout_id) + item_routing_lines(db, item_id)
 
 
 def finishing_summary(lines: Iterable[RoutingLine]) -> str:
@@ -1856,16 +2016,168 @@ def finishing_summary(lines: Iterable[RoutingLine]) -> str:
 
 # ================================================================ 판 구성
 
-LAYOUT_FIELDS = (
-    "name",
+# 판 사양 칸 (판을 복사하거나 새 버전을 만들 때 그대로 가져간다). 확정 칸은 가져가지 않는다
+PLATE_SPEC = (
     "sheet_item_id",
     "liner_item_id",
     "sheet_length",
     "sheet_width",
     "liner_length",
     "liner_width",
-    "note",
+    "production_type",
+    "sabari",
+    "print_method",
+    "front_colors",
+    "front_spot",
+    "back_colors",
+    "back_spot",
+    "coating",
+    "finishes",
+    "resin_plate_supply",
+    "blank_length",
+    "blank_width",
 )
+PLATE_CONFIRMS = (
+    "print_confirmed_at",
+    "print_confirmed_by",
+    "print_requested",
+    "print_confirm_reason",
+    "blank_confirmed_at",
+    "blank_confirmed_by",
+)
+LAYOUT_FIELDS = ("name", *PLATE_SPEC, "note")
+
+
+# ------------------------------------------------------------ 판 사양 (12/24 판 먼저 구조)
+
+
+def needs_plate(category: str, values: dict[str, Any]) -> bool:
+    """판(판 사양)이 있는 품목: 완제품·구성품 중 생산하는 것. 구매 제품·구매 속지는 없다."""
+    if category not in rules.SPEC_CATEGORIES or rules.is_bought(category, values):
+        return False
+    return not (category == "I" and values.get("procurement") == "buy")
+
+
+def plate_users(db: Session, layout_id: int | None) -> list[Item]:
+    """이 판을 기준 판으로 쓰는 제품 (판 사양을 함께 쓴다)."""
+    if layout_id is None:
+        return []
+    return list(db.scalars(select(Item).where(Item.base_layout_id == layout_id).order_by(Item.id)))
+
+
+def copy_plate_spec(db: Session, src: Layout, dst: Layout, *, confirms: bool = False) -> None:
+    """판 사양과 판 공정 줄을 복사한다 (합판 만들기·견적 사양 변경·새 버전)."""
+    for k in PLATE_SPEC + (PLATE_CONFIRMS if confirms else ()):
+        setattr(dst, k, getattr(src, k))
+    for ln in plate_routing_lines(db, dst.id):
+        db.delete(ln)
+    db.flush()
+    for ln in plate_routing_lines(db, src.id):
+        db.add(RoutingLine(layout_id=dst.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
+    db.flush()
+
+
+def same_plate_spec(db: Session, a: Layout | None, b: Layout | None) -> bool:
+    """두 판의 판 사양·판 공정이 같은지 (견적품을 기존 제품 그대로 붙일 때 판도 그대로 쓸지)."""
+    if a is None or b is None:
+        return a is b
+    if any(getattr(a, k) != getattr(b, k) for k in PLATE_SPEC):
+        return False
+
+    def steps(lay: Layout) -> list[tuple[Any, ...]]:
+        lines = plate_routing_lines(db, lay.id)
+        return [tuple(getattr(ln, k) for k in _ROUTING_COPY) for ln in lines]
+
+    return steps(a) == steps(b)
+
+
+def new_plate(
+    db: Session,
+    item: Item,
+    *,
+    quote: tuple[int | None, str] | None = None,
+    copy_from: Layout | None = None,
+) -> Layout:
+    """제품의 독판(조 1, 작성)을 만들고 기준 판으로 정한다. quote = (견적 id, 견적번호): 견적 판
+    (임시 코드, 목형실 확정 때 정식 코드). copy_from = 판 사양·판 공정을 복사할 판."""
+    cust = _customer(db, item.customer_id)
+    if quote is not None:
+        code, serial = quote_layout_code(db, quote[1]), 0
+        extra: dict[str, Any] = {"quote_id": quote[0], "code_pending": True}
+    else:
+        code, serial = numbering.allocate(db, "layout", customer=cust.code, ver=1)
+        extra = {}
+    lay = Layout(
+        code=code,
+        name=default_layout_name([item.name]),
+        customer_id=cust.id,
+        serial=serial or 0,
+        layout_version=1,
+        status="draft",
+        **extra,
+    )
+    db.add(lay)
+    db.flush()
+    if copy_from is not None:
+        copy_plate_spec(db, copy_from, lay)
+    lay.lines.append(LayoutLine(item_id=item.id, up=1, seq=10))
+    item.base_layout_id = lay.id
+    db.flush()
+    recalc_layout(db, lay)
+    audit.record(
+        db, "create", "layout", lay.id, after=snapshot(lay), summary=f"{code} ({item.code})"
+    )
+    return lay
+
+
+def attach_plate(
+    db: Session,
+    item: Item,
+    values: dict[str, Any],
+    *,
+    quote: tuple[int | None, str] | None = None,
+    copy_from: Layout | None = None,
+) -> Layout | None:
+    """판 사양 값을 기준 판에 넣는다. 판이 없는 생산 제품이면 독판을 만든다.
+    판이 없는 품목(구매 등)의 판 사양 값은 쓰지 않는다. 기준 판을 돌려준다."""
+    if not needs_plate(item.category, snapshot(item)):
+        return item.plate
+    lay = item.plate or new_plate(db, item, quote=quote, copy_from=copy_from)
+    for k, v in values.items():
+        setattr(lay, plate_attr(k), v)
+    db.flush()
+    return lay
+
+
+def set_base_plate(db: Session, item: Item, lay: Layout) -> None:
+    """기준 판을 바꾼다. 예전 판이 이 제품만 쓰던 작성 중 독판이고 쓰는 곳이 없으면 중지한다."""
+    old = item.plate
+    if old is not None and old.id == lay.id:
+        return
+    item.base_layout_id = lay.id
+    db.flush()
+    if old is not None and _spare_plate(db, old, lay.quote_id):
+        old.status = "stopped"
+        audit.record(db, "stop", "layout", old.id, summary=f"{old.code} ({item.code} 판 옮김)")
+
+
+# 판을 쓰는 곳 (sales·production이 등록): 수주 라인·견적 줄·Job이 이 판을 쓰면 True.
+# 세 번째 인자 = 빼고 볼 견적 id (그 견적의 ② 판 구성을 다시 짜는 중이면 그 견적 줄은 안 센다)
+PLATE_USED_CHECKS: list[Callable[[Session, Layout, int | None], bool]] = []
+
+
+def plate_used(db: Session, lay: Layout, quote_id: int | None = None) -> bool:
+    """견적 줄(quote_id 견적은 빼고)·수주 라인·Job이 이 판을 쓰는지."""
+    return any(check(db, lay, quote_id) for check in PLATE_USED_CHECKS)
+
+
+def _spare_plate(db: Session, lay: Layout, quote_id: int | None = None) -> bool:
+    """버려도 되는 판: 작성 중, 기준 판으로 쓰는 제품 없음, 목형·판 연결 없음, 쓰는 곳 없음."""
+    if lay.status != "draft" or plate_users(db, lay.id):
+        return False
+    if db.scalar(select(LayoutTool.id).where(LayoutTool.layout_id == lay.id).limit(1)):
+        return False
+    return not plate_used(db, lay, quote_id)
 
 
 def _check_sheet_item(db: Session, item_id: Any, what: str) -> None:
@@ -2179,10 +2491,17 @@ def create_layout_from_items(
             ),
         },
     )
+    # 판 사양·판 공정은 기준 제품의 판에서 (12/24). 시트 규격은 위에서 정한 값
+    if ref.plate is not None:
+        copy_plate_spec(db, ref.plate, lay)
+        lay.sheet_length, lay.sheet_width = size.length, size.width
+        lay.liner_length, lay.liner_width = liner_size.length, liner_size.width
+        _carry_print_confirm(lay, ref.plate, [it.plate for it, _ in chosen])
     for it, up in chosen:
         ll = add_layout_line(db, lay, it.id, up, check_fit=False)  # 위에서 확인
         if it.id in accessory_ids:
             ll.is_accessory = True
+        adopt_plate(db, it, lay)
     if accessory_ids:
         recalc_layout(db, lay)
     if include_components:
@@ -2199,7 +2518,41 @@ def create_layout_from_items(
                     continue  # 유형·원지·원단·공정이 다른 구성품은 판 구성 따로 (경고로 알린다)
                 ids.add(child.id)
                 add_layout_line(db, lay, child.id, max(1, math.ceil(up * b.qty)), check_fit=False)
+                adopt_plate(db, child, lay)
     return lay
+
+
+PRINT_CONFIRMS = ("print_confirmed_at", "print_confirmed_by", "print_requested")
+PRINT_CONFIRMS += ("print_confirm_reason",)
+
+
+def _carry_print_confirm(lay: Layout, ref: Layout, plates: list[Layout | None]) -> None:
+    """새 판의 인쇄 사양 확정은 이어받는다: 앉힌 제품의 판이 모두 디자인부 확정이고 인쇄 사양
+    (인쇄·도수·코팅·후가공)이 같으면. 칼사이즈 확정은 목형과 1:1이라 이어받지 않는다 (12/24)."""
+    group = rules.LOCK_GROUPS["print"][2]
+    for p in plates:
+        if p is None or p.print_confirmed_at is None:
+            return
+        if any(getattr(p, plate_attr(f)) != getattr(ref, plate_attr(f)) for f in group):
+            return
+    for k in PRINT_CONFIRMS:
+        setattr(lay, k, getattr(ref, k))
+
+
+def adopt_plate(db: Session, item: Item, lay: Layout) -> None:
+    """새로 만든 판에 앉힌 제품의 기준 판이 아직 혼자 쓰는 작성 중 독판이면 이 판으로 옮긴다
+    (합판을 만들면 같은 판 제품이 판 사양을 함께 쓴다, 12/24). 확정했거나 다른 곳에서 쓰는
+    판이면 기준 판은 그대로 둔다 (이 판은 따로 쓰는 판)."""
+    old = item.plate
+    if old is None or old.id == lay.id or old.status != "draft" or old.locked_at is not None:
+        return
+    # 같은 견적에서 다시 짜는 견적 판이면 합판이어도 옮긴다 (견적 ② 묶음 바꾸기)
+    regroup = old.quote_id is not None and old.quote_id == lay.quote_id
+    if not regroup and any(ln.item_id != item.id for ln in old.lines):
+        return
+    if plate_used(db, old, lay.quote_id):
+        return
+    set_base_plate(db, item, lay)
 
 
 def _editable(lay: Layout) -> None:
@@ -2256,11 +2609,26 @@ def add_layout_line(
         _check_line_fit(db, lay, item)
     else:
         _check_line_material(lay, item)
+    if not lay.lines and _blank_spec(db, lay) and item.plate is not None and item.plate is not lay:
+        # 빈 판에 처음 앉히는 제품: 판 사양·판 공정은 그 제품의 판에서 (시트 규격은 이 판 값)
+        sizes = {k: getattr(lay, k) for k in SHEET_SIZE_FIELDS}
+        copy_plate_spec(db, item.plate, lay)
+        for k, v in sizes.items():
+            setattr(lay, k, v if v else getattr(lay, k))
     seq = max((ln.seq for ln in lay.lines), default=0) + 10
-    line = LayoutLine(item_id=item.id, up=up, piece_area=knife_area(item), seq=seq)
+    line = LayoutLine(item_id=item.id, up=up, seq=seq)
     lay.lines.append(line)
     recalc_layout(db, lay)
     return line
+
+
+def _blank_spec(db: Session, lay: Layout) -> bool:
+    """판 사양이 아직 비어 있다 (원지·원단 조합·인쇄 방식·판 공정이 없음)."""
+    return (
+        lay.production_type is None
+        and lay.print_method is None
+        and not plate_routing_lines(db, lay.id)
+    )
 
 
 def update_layout_line(db: Session, lay: Layout, line: LayoutLine, up: int) -> None:
@@ -2273,40 +2641,28 @@ def update_layout_line(db: Session, lay: Layout, line: LayoutLine, up: int) -> N
     _after_mold_edit(db, lay)
 
 
-def update_layout_blank(
-    db: Session, lay: Layout, line: LayoutLine, length: Any, width: Any
-) -> None:
-    """목형실이 판 구성에서 칼사이즈를 고친다 (12/15). 품목 사양이 바뀌고(차수 +1)
-    칼사이즈 목형 확정은 풀린다. 이 품목이 들어간 잠기지 않은 판 구성의 면적도 다시 계산."""
+def update_layout_blank(db: Session, lay: Layout, length: Any, width: Any) -> None:
+    """목형실이 판의 칼사이즈를 고친다 (칼사이즈는 목형과 1:1, 판에 하나, 12/24).
+    칼사이즈 확정은 풀리고(판 구성 확정 때 다시) 기준 판으로 쓰는 제품의 사양 차수가 오른다."""
     _editable(lay)
     values = {"blank_length": mm(length, "칼사이즈 장"), "blank_width": mm(width, "칼사이즈 폭")}
-    item = line.item
-    if all(getattr(item, k) == v for k, v in values.items()):
+    if all(getattr(lay, k) == v for k, v in values.items()):
         return
     keep_layout_origin(lay)
-    update_item(
+    users = [(it, spec_snapshot(it)) for it in plate_users(db, lay.id)]
+    for k, v in values.items():
+        setattr(lay, k, v)
+    lay.blank_confirmed_at = lay.blank_confirmed_by = None
+    for it, before in users:
+        record_spec(db, it, before, f"판 {lay.code}에서 목형실 수정", "design")
+    recalc_layout(db, lay)
+    audit.record(
         db,
-        item,
-        values,
-        allow_duplicate=True,
-        reason=f"판 구성 {lay.code}에서 목형실 수정",
-        reason_kind="design",
-        owner="blank",  # 목형실 = 칼사이즈 담당. 고치면 확정 풀림 → 판 구성 확정 때 다시 (12/22)
+        "blank_edit",
+        "layout",
+        lay.id,
+        summary=f"{lay.code} 칼사이즈 {_mm_text(lay.blank_length)}×{_mm_text(lay.blank_width)}",
     )
-    others = db.scalars(
-        select(Layout)
-        .join(LayoutLine, LayoutLine.layout_id == Layout.id)
-        .where(
-            LayoutLine.item_id == item.id,
-            Layout.status != "stopped",
-            Layout.locked_at.is_(None),
-        )
-    ).unique()
-    for other in {lay, *others}:
-        for ll in other.lines:
-            if ll.item_id == item.id:
-                ll.piece_area = knife_area(item)
-        recalc_layout(db, other)
     _after_mold_edit(db, lay)
 
 
@@ -2315,11 +2671,11 @@ def layout_state(lay: Layout) -> dict[str, Any]:
     return {
         "sheet": [lay.sheet_length, lay.sheet_width],
         "liner": [lay.liner_length, lay.liner_width],
+        "blank": blank_size_text(lay),
         "lines": {
             str(ll.item_id): {
                 "name": ll.item.name,
                 "up": ll.up,
-                "blank": blank_size_text(ll.item),
             }
             for ll in lay.lines
         },
@@ -2345,16 +2701,15 @@ def layout_changes(lay: Layout) -> list[str]:
     was_liner, liner = SheetSize(*lay.origin.get("liner", now["liner"])), lay.liner_size
     if was_liner != liner:
         out.append(f"합지 원단 {was_liner.text or '없음'} → {liner.text or '없음'} mm")
+    was_blank = lay.origin.get("blank", now["blank"])
+    if was_blank != now["blank"]:
+        out.append(f"칼사이즈 {was_blank or '없음'} → {now['blank'] or '없음'} mm")
     for key, cur in now["lines"].items():
         was = lay.origin["lines"].get(key)
         if was is None:
             continue
         if was["up"] != cur["up"]:
             out.append(f"{cur['name']}: 조 {was['up']} → {cur['up']}")
-        if was["blank"] != cur["blank"]:
-            out.append(
-                f"{cur['name']}: 칼사이즈 {was['blank'] or '없음'} → {cur['blank'] or '없음'} mm"
-            )
     return out
 
 
@@ -2396,11 +2751,11 @@ def remove_layout_line(db: Session, lay: Layout, line: LayoutLine) -> None:
     recalc_layout(db, lay)
 
 
-def knife_area(item: Item) -> Decimal | None:
+def knife_area(obj: Item | Layout) -> Decimal | None:
     """칼사이즈 면적 (㎡) = 칼사이즈 장 × 폭. 없으면 None (사용률을 계산하지 않음)."""
-    if not item.blank_length or not item.blank_width:
+    if not obj.blank_length or not obj.blank_width:
         return None
-    return Decimal(item.blank_length) * Decimal(item.blank_width) / MM2_PER_M2
+    return Decimal(obj.blank_length) * Decimal(obj.blank_width) / MM2_PER_M2
 
 
 def _side_area(item: Item | None) -> Decimal | None:
@@ -2421,10 +2776,13 @@ def layout_components(db: Session, item_ids: set[int]) -> set[int]:
 
 
 def recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
-    """유형(독판·합판)·사용률·배부 비율(조 수)·비교 비율(단 면적)을 정해 저장한다 (calc.layout)."""
+    """유형(독판·합판)·사용률·배부 비율(조 수)·비교 비율(단 면적)을 정해 저장한다 (calc.layout).
+    사용률 = 칼사이즈(목형, 판에 하나) 면적 ÷ 시트 면적 (12/24). 시트 규격이 없으면 비운다."""
     lay.layout_type = "mixed" if len(lay.lines) > 1 else "single"
+    sized = bool(lay.sheet_length and lay.sheet_width)
+    sheet_area = lay.size.area_m2 if sized else None
     if not lay.lines:
-        lay.sheet_area = Decimal(lay.sheet_length) * Decimal(lay.sheet_width) / MM2_PER_M2
+        lay.sheet_area = sheet_area
         lay.effective_area = lay.utilization = None
         lay.total_up = 0
         db.flush()
@@ -2432,22 +2790,24 @@ def recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
     items = {ln.item_id: db.get(Item, ln.item_id) for ln in lay.lines}
     comps = layout_components(db, set(items))
     result = layout_calc.analyze(
-        lay.sheet_length,
-        lay.sheet_width,
+        lay.sheet_length or 1,  # 시트 규격이 없으면 1×1로 계산하고 면적은 비운다
+        lay.sheet_width or 1,
         [
             layout_calc.LayoutLine(
                 str(ln.item_id),
                 ln.up,
-                piece_area=ln.piece_area,
                 side_area=_side_area(items[ln.item_id]),
                 component=ln.item_id in comps or ln.is_accessory,
             )
             for ln in lay.lines
         ],
     )
-    lay.sheet_area = result.sheet_area
-    lay.effective_area = result.effective_area
-    lay.utilization = result.utilization
+    blank = knife_area(lay)
+    lay.sheet_area = sheet_area
+    lay.effective_area = blank
+    lay.utilization = (
+        layout_calc.ratio(blank / sheet_area) if blank is not None and sheet_area else None
+    )
     lay.total_up = result.total_up
     for ln, r in zip(lay.lines, result.lines, strict=True):
         ln.occupied_area = r.occupied_area
@@ -2461,10 +2821,10 @@ def layout_warnings(db: Session, lay: Layout) -> list[str]:
     """사용률 초과, 세트 조 비율이 구성품 개수와 다름 (설계서 6.2), 판 구성 기준이 다른 품목."""
     warns: list[str] = []
     if lay.utilization and lay.utilization > 1:
-        warns.append("칼사이즈 합이 시트 면적보다 커요. 조·칼사이즈를 확인해 주세요.")
+        warns.append("칼사이즈가 시트 면적보다 커요. 칼사이즈·시트 규격을 확인해 주세요.")
     liner_area = lay.liner_size.area_m2
     if liner_area and lay.effective_area and lay.effective_area > liner_area:
-        warns.append("칼사이즈 합이 합지 원단 면적보다 커요. 원단 규격을 확인해 주세요.")
+        warns.append("칼사이즈가 합지 원단 면적보다 커요. 원단 규격을 확인해 주세요.")
     by_item = {ln.item_id: ln for ln in lay.lines}
     ref = lay.lines[0].item if lay.lines else None
     for ln in lay.lines:
@@ -2517,21 +2877,14 @@ def confirm_layout(db: Session, lay: Layout) -> None:
     for check in LAYOUT_CONFIRM_CHECKS:
         if why := check(db, lay):
             raise BusinessError(why)
-    # 판 구성 확정 = 그 품목들의 칼사이즈도 확정 (디자인 확정 → 인쇄 사양 확정처럼, 12/22)
-    to_blank = list(
-        {
-            ln.item_id: ln.item
-            for ln in lay.lines
-            if ln.item.category in rules.SPEC_CATEGORIES and not ln.item.blank_confirmed_at
-        }.values()
-    )
-    if missing := [
-        it.code for it in to_blank if not all(getattr(it, f) for f in rules.BLANK_FIELDS)
-    ]:
+    # 판 구성 확정 = 판의 칼사이즈도 확정 (칼사이즈는 목형과 1:1, 판에 하나, 12/24)
+    if not all(getattr(lay, f) for f in rules.BLANK_FIELDS):
         raise BusinessError(
-            f"칼사이즈 장·폭이 없는 품목이 있어요: {', '.join(missing)}",
+            "판의 칼사이즈 장·폭이 없어요.",
             "칼사이즈를 넣은 뒤 판 구성을 확정해 주세요. 확정하면 칼사이즈도 함께 확정돼요.",
         )
+    if not lay.sheet_length or not lay.sheet_width:
+        raise BusinessError("시트 장·폭을 넣은 뒤 판 구성을 확정해 주세요.")
     if lay.code_pending:  # 견적 판 구성: 목형실 확정 때 정식 코드 (3.9 R2)
         temp = lay.code
         lay.code, serial = numbering.allocate(db, "layout", customer=lay.customer.code, ver=1)
@@ -2542,8 +2895,19 @@ def confirm_layout(db: Session, lay: Layout) -> None:
     lay.confirmed_at = clock.now()
     lay.confirmed_by = current_actor().user_id
     audit.record(db, "confirm", "layout", lay.id, summary=lay.code)
-    for it in to_blank:
-        confirm_blank(db, it, reason=f"판 구성 {lay.code} 확정")
+    if lay.blank_confirmed_at is None:
+        lay.blank_confirmed_at = clock.now()
+        lay.blank_confirmed_by = current_actor().user_id
+        audit.record(
+            db,
+            "blank_confirm",
+            "layout",
+            lay.id,
+            summary=f"{lay.code} 칼사이즈 확정 {_mm_text(lay.blank_length)}×"
+            f"{_mm_text(lay.blank_width)} (판 구성 확정)",
+        )
+        for it in plate_users(db, lay.id):
+            _spec_confirmed(db, it)
     _refresh_changes(db, lay)
     db.flush()
     for hook in LAYOUT_CONFIRMED_HOOKS:
@@ -2607,11 +2971,10 @@ def new_layout_version(db: Session, lay: Layout) -> Layout:
         request_id=lay.request_id,
         **{k: getattr(lay, k) for k in LAYOUT_FIELDS},
     )
-    new.lines = [
-        LayoutLine(item_id=ln.item_id, up=ln.up, piece_area=ln.piece_area, seq=ln.seq)
-        for ln in lay.lines
-    ]
+    new.lines = [LayoutLine(item_id=ln.item_id, up=ln.up, seq=ln.seq) for ln in lay.lines]
     db.add(new)
+    db.flush()
+    copy_plate_spec(db, lay, new)
     recalc_layout(db, new)
     tools.copy_links(db, lay, new)  # 목형·판 연결을 이어받는다 (12/17, 목형실이 바꿀 수 있다)
     audit.record(db, "new_version", "layout", new.id, summary=f"{lay.code} → {code}")

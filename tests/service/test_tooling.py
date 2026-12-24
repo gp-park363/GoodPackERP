@@ -55,7 +55,7 @@ def _partner(db: Session, code: str = "V0001") -> Partner:
 
 def test_default_price_from_tooling_rates(job: Job, db: Session) -> None:
     lay = job.layout
-    area = D(lay.sheet_length) * D(lay.sheet_width) / D(1_000_000)
+    area = D(lay.sheet_length or 0) * D(lay.sheet_width or 0) / D(1_000_000)
     p = tooling.default_price(db, "die", None, lay)
     assert p.source == "general"  # 데모: 공통 목형 단가 25만/㎡, 최소 20만
     assert p.amount == max((D(250000) * area.quantize(D("0.0001"))).quantize(D(1)), D(200000))

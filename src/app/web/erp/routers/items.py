@@ -263,7 +263,9 @@ def create_item(
             # 견적품: 임시 코드, 견적 줄로 바로 넣는다 (12/15, 3.9)
             if source is not None and source.customer_id != q.customer_id:
                 raise BusinessError(f"견적 고객({q.customer.name})의 제품만 사양 변경할 수 있어요.")
-            item = svc.create_item(db, category, values, quote_code=q.code, source=source)
+            item = svc.create_item(
+                db, category, values, quote_code=q.code, quote_id=q.id, source=source
+            )
             sales_svc.add_quote_line(db, q, item.id)
             return flash_redirect(f"/sales/quotes/{q.id}?step=2", "quote_item_added")
         item = svc.create_item(
@@ -705,7 +707,7 @@ def update_routing(
 ) -> Response:
     item = _item(db, item_id)
     line = db.get(RoutingLine, line_id)
-    if line is None or line.item_id != item.id:
+    if line is None or not svc.line_of_item(item, line):
         raise NotFoundError("공정 줄을 찾을 수 없어요.")
     # 생산 확정된 품목은 영업이 못 고친다 (12/18): 공정 조정 권한(생산관리)이면 조정 요청으로
     full = auth.can(perm.ROUTING_EDIT)
@@ -737,7 +739,10 @@ def update_routing(
         values = parse_row(db, ROUTING, {"seq": line.seq, **data}, fields, partial=False)
         values.pop("process_code")
         # 생산의 공정 조정도 영업 승인 뒤 반영 (12/18)
-        if changes.request_routing_adjust(db, line, values, _change_reason(data)) is None:
+        if (
+            changes.request_routing_adjust(db, line, values, _change_reason(data), item=item)
+            is None
+        ):
             return _detail(request, db, item, auth, "routing", toast="바뀐 칸이 없어요")
         return _detail(request, db, item, auth, "routing", toast=ADJUST_REQUESTED)
     _no_sales_routing(db, item)
@@ -781,7 +786,7 @@ def delete_routing(
     require_perm(auth, perm.ROUTING_EDIT)
     item = _item(db, item_id)
     line = db.get(RoutingLine, line_id)
-    if line is None or line.item_id != item.id:
+    if line is None or not svc.line_of_item(item, line):
         raise NotFoundError("공정 줄을 찾을 수 없어요.")
     _no_sales_routing(db, item)
     svc.delete_routing_line(db, line)

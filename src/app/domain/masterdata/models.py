@@ -7,7 +7,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, overload
 
 from sqlalchemy import (
     BigInteger,
@@ -26,7 +26,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, object_session, relationship
 
 from app.core.activity import track_status
 from app.core.auth.models import AppUser
@@ -463,30 +463,99 @@ class EquipmentLog(IdMixin, AuditMixin, Base):
 # ---------------------------------------------------------------- 품목
 
 
-class Item(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
-    """품목 (설계서 3.1·3.4). 분류별 칸이 달라 분류에 없는 칸은 비워 둔다."""
+class PlateField[T]:
+    """품목의 판 사양 칸 (12/24 판 먼저 구조): 값은 기준 판(Layout)에 있고 품목은 그 값을 읽고 쓴다.
+
+    같은 판을 기준 판으로 쓰는 제품은 판 사양을 함께 쓴다 (한 제품에서 고치면 같이 바뀐다).
+    기준 판이 없는 품목(원지·원단·부자재·부속품·구매 제품)은 비어 있고, 값을 넣으면 막는다."""
+
+    def __init__(self, default: Any = None) -> None:
+        self.default = default
+        self.name = ""
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.name = name
+
+    @overload
+    def __get__(self, obj: None, owner: type) -> PlateField[T]: ...
+    @overload
+    def __get__(self, obj: Item, owner: type) -> T: ...
+    def __get__(self, obj: Item | None, owner: type) -> PlateField[T] | T:
+        if obj is None:
+            return self
+        lay = obj.plate
+        return self.default if lay is None else getattr(lay, self.name)
+
+    def __set__(self, obj: Item, value: T) -> None:
+        lay = obj.plate
+        if lay is None:
+            if value in (None, "", self.default):
+                return
+            raise ValueError(f"{obj.code}: 기준 판이 없어 판 사양({self.name})을 넣을 수 없어요")
+        setattr(lay, self.name, value)
+
+
+# 품목에서 읽고 쓰는 판 사양 칸 (품목 쪽 이름, 값은 Layout에 있다)
+PLATE_FIELDS = (
+    "production_type",
+    "sabari",
+    "base_sheet_item_id",
+    "base_liner_item_id",
+    "sheet_length",
+    "sheet_width",
+    "liner_length",
+    "liner_width",
+    "print_method",
+    "front_colors",
+    "front_spot",
+    "back_colors",
+    "back_spot",
+    "coating",
+    "finishes",
+    "resin_plate_supply",
+    "blank_length",
+    "blank_width",
+    "blank_confirmed_at",
+    "blank_confirmed_by",
+    "print_confirmed_at",
+    "print_confirmed_by",
+    "print_requested",
+    "print_confirm_reason",
+)
+# 품목 쪽 이름 → 판 칸 이름 (같으면 적지 않는다)
+PLATE_ALIASES = {"base_sheet_item_id": "sheet_item_id", "base_liner_item_id": "liner_item_id"}
+
+
+def plate_attr(field: str) -> str:
+    """품목의 판 사양 칸 이름 → 판(Layout)의 칸 이름."""
+    return PLATE_ALIASES.get(field, field)
+
+
+class _AliasField[T](PlateField[T]):
+    def __init__(self, target: str) -> None:
+        super().__init__()
+        self.target = target
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.name = self.target
+
+
+class Item(IdMixin, AuditMixin, VersionMixin, Base):
+    """품목 (설계서 3.1·3.4). 분류별 칸이 달라 분류에 없는 칸은 비워 둔다.
+
+    판 먼저 구조 (12/24): 완제품·구성품의 원지·원단·규격·칼사이즈·인쇄·코팅·후가공 공정·확정은
+    기준 판(base_layout)에 있다 (PlateField). 품목에는 박스 규격·결속·구성품·분할 뒤 공정·디자인이
+    남는다."""
 
     __tablename__ = "item"
     __table_args__ = (
-        CheckConstraint(LINER_PAIR, name="liner_size"),
         CheckConstraint("category IN ('P','S','R','A','I','F')", name="category"),
         CheckConstraint("status IN ('quote','draft','confirmed')", name="status"),
         CheckConstraint(
             "procurement IS NULL OR procurement IN ('buy','make','mixed')", name="procurement"
         ),
         CheckConstraint(
-            "print_method IS NULL OR print_method IN ('offset','flexo','none')", name="print_method"
-        ),
-        CheckConstraint(
-            "production_type IS NULL OR production_type IN ('paper','board','paper_board')",
-            name="production_type",
-        ),
-        CheckConstraint(
             "board_supply IS NULL OR board_supply IN ('partner','company')", name="board_supply"
-        ),
-        CheckConstraint(
-            "resin_plate_supply IS NULL OR resin_plate_supply IN ('company','partner')",
-            name="resin_plate_supply",
         ),
     )
 
@@ -523,49 +592,20 @@ class Item(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
     flute: Mapped[str | None] = mapped_column(Text)  # 골종류
     mix: Mapped[str | None] = mapped_column(Text)  # 지종배합
 
-    # 완제품·구성품의 원지·원단 규격 (시트 장·폭, 12/20). 화면은 원지 규격·원단 규격으로
-    # 나눈다. 원지·원단 품목은 규격이 없다 (비움)
-    sheet_length: Mapped[int | None] = mapped_column(Integer)  # 장 (결 방향)
-    sheet_width: Mapped[int | None] = mapped_column(Integer)
-
     # 부자재(R)·부속품(A)
     sub_category: Mapped[str | None] = mapped_column(Text)
 
     # 완제품(F)·구성품(I)
-    # 자재 조합 (12/11 변경 검토 2.2): 원지 / 원단 / 원지+원단. 싸바리·조달과 함께 품목 태그가
-    # 정해진다 (rules.item_tags). 박스 유형·지기구조 칸은 두지 않는다
-    production_type: Mapped[str | None] = mapped_column(Text)
-    sabari: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    coating: Mapped[str | None] = mapped_column(Text)  # 코팅 (OP02 세부 공정 코드)
-    finishes: Mapped[str | None] = mapped_column(Text)  # 후가공 (OP03 세부 공정 코드, 쉼표)
     board_spec: Mapped[str | None] = mapped_column(Text)  # 싸바리 보드 사양 (두께·재질·규격)
     board_supply: Mapped[str | None] = mapped_column(Text)  # 싸바리 보드 조달: 외주사 / 사급
-    resin_plate_supply: Mapped[str | None] = mapped_column(Text)  # 원단 외주 인쇄 수지판
+    # 후가공 디자인 정보 (12/24): 박 종류·위치·면적 등. 후가공 공정은 판에, 이 정보는 제품에
+    finish_design: Mapped[str | None] = mapped_column(Text)
     procurement: Mapped[str | None] = mapped_column(Text)  # F: 생산/구매, I: 구매/제조/혼용
     sellable: Mapped[bool] = mapped_column(Boolean, default=False)
     # 박스 규격·칼사이즈 mm, 소수 2자리까지 (12/14)
     length: Mapped[Decimal | None] = mapped_column(MM)  # 박스 규격 장 mm (미결 26 종결)
     width: Mapped[Decimal | None] = mapped_column(MM)
     height: Mapped[Decimal | None] = mapped_column(MM)
-    # 칼사이즈 (칼선 외곽 장 × 폭, 목형실). 시트 사용률 참고용, 필수 아님 (변경 검토 2.6)
-    blank_length: Mapped[Decimal | None] = mapped_column(MM)
-    blank_width: Mapped[Decimal | None] = mapped_column(MM)
-    # 칼사이즈 목형 확정 (목형실, 12/14). 확정 뒤 칼사이즈가 바뀌면 확정이 풀린다
-    blank_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    blank_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
-    base_sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 기준 원지
-    base_liner_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 합지 원단
-    print_method: Mapped[str | None] = mapped_column(Text)
-    front_colors: Mapped[int | None] = mapped_column(Integer)
-    front_spot: Mapped[int | None] = mapped_column(Integer)
-    back_colors: Mapped[int | None] = mapped_column(Integer)
-    back_spot: Mapped[int | None] = mapped_column(Integer)
-    # 인쇄 사양 확정 (v1.4 3.2): 영업이 넣은 값이 요청값, 디자인부가 확정하면 그 값이 확정값.
-    # 확정 때 바꿨으면 원래 요청값과 사유를 남긴다. 확정 뒤 인쇄 칸이 바뀌면 확정이 풀린다
-    print_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    print_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
-    print_requested: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    print_confirm_reason: Mapped[str | None] = mapped_column(Text)
     bundle_qty: Mapped[int | None] = mapped_column(Integer)  # 결속단위 EA/속
     pallet_bundles: Mapped[int | None] = mapped_column(Integer)  # 파레트 적재수 (속)
     base_layout_id: Mapped[int | None] = mapped_column(
@@ -574,10 +614,48 @@ class Item(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
 
     customer: Mapped[Customer | None] = relationship(lazy="joined")
 
+    # ------------------------------------------------ 판 사양 (기준 판에 있다, 12/24)
+    production_type: PlateField[str | None] = PlateField()
+    sabari: PlateField[bool] = PlateField(False)
+    base_sheet_item_id: PlateField[int | None] = _AliasField("sheet_item_id")
+    base_liner_item_id: PlateField[int | None] = _AliasField("liner_item_id")
+    sheet_length: PlateField[int | None] = PlateField()
+    sheet_width: PlateField[int | None] = PlateField()
+    liner_length: PlateField[int | None] = PlateField()
+    liner_width: PlateField[int | None] = PlateField()
+    print_method: PlateField[str | None] = PlateField()
+    front_colors: PlateField[int | None] = PlateField()
+    front_spot: PlateField[int | None] = PlateField()
+    back_colors: PlateField[int | None] = PlateField()
+    back_spot: PlateField[int | None] = PlateField()
+    coating: PlateField[str | None] = PlateField()
+    finishes: PlateField[str | None] = PlateField()
+    resin_plate_supply: PlateField[str | None] = PlateField()
+    blank_length: PlateField[Decimal | None] = PlateField()
+    blank_width: PlateField[Decimal | None] = PlateField()
+    blank_confirmed_at: PlateField[datetime | None] = PlateField()
+    blank_confirmed_by: PlateField[int | None] = PlateField()
+    print_confirmed_at: PlateField[datetime | None] = PlateField()
+    print_confirmed_by: PlateField[int | None] = PlateField()
+    print_requested: PlateField[dict[str, Any] | None] = PlateField()
+    print_confirm_reason: PlateField[str | None] = PlateField()
+
+    @property
+    def plate(self) -> Layout | None:
+        """기준 판 (판 사양). 완제품·구성품(생산)만 있다."""
+        if not self.base_layout_id:
+            return None
+        s = object_session(self)
+        return s.get(Layout, self.base_layout_id) if s is not None else None
+
     @property
     def size(self) -> SheetSize:
         """완제품·구성품의 기준 시트 규격 (원지, 원단만이면 원단). 합지 원단은 liner_size."""
         return SheetSize(self.sheet_length, self.sheet_width)
+
+    @property
+    def liner_size(self) -> SheetSize:
+        return SheetSize(self.liner_length, self.liner_width)
 
     # 화면의 원지·원단 선택 (12/14): 저장은 원지·원단 조합 + 기준 원지·원단 / 합지 원단 칸
     @property
@@ -690,12 +768,23 @@ class ProductComponent(IdMixin, AuditMixin, Base):
 
 
 class RoutingLine(IdMixin, AuditMixin, Base):
-    """품목 기본 라우팅 줄 (설계서 4.4 ①). 같은 공정이 여러 줄에 나올 수 있다."""
+    """기본 라우팅 줄 (설계서 4.4 ①). 같은 공정이 여러 줄에 나올 수 있다.
+
+    판 먼저 구조 (12/24): 분할 전 공정(소부~탈지·싸바리)은 판의 줄(layout_id), 분할 뒤 공정
+    (접착·조립)은 제품의 줄(item_id). 제품의 공정 = 기준 판 줄 + 제품 줄."""
 
     __tablename__ = "routing_line"
-    __table_args__ = (UniqueConstraint("item_id", "seq"),)
+    __table_args__ = (
+        UniqueConstraint("item_id", "seq"),
+        UniqueConstraint("layout_id", "seq"),
+        CheckConstraint("(item_id IS NULL) <> (layout_id IS NULL)", name="owner"),
+    )
 
-    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"), index=True)
+    layout_id: Mapped[int | None] = mapped_column(
+        ForeignKey("layout.id", use_alter=True, name="fk_routing_line_layout_id_layout"),
+        index=True,
+    )
     seq: Mapped[int] = mapped_column(Integer)  # 10, 20, 30 …
     process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
     process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
@@ -818,9 +907,13 @@ class SheetPrice(IdMixin, AuditMixin, SheetSizeMixin, Base):
 
 
 class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
-    """판 구성 (설계서 6장, v1.4 3.5). 디자인부가 작성 → 확정 (→ 중지).
+    """판 (설계서 6장, v1.4 3.5, 12/24 판 먼저 구조). 머리 = 판 사양, 줄(LayoutLine) = 판 구성.
 
+    판 사양: 원지·원단·합지, 시트 규격, 칼사이즈(목형과 1:1), 인쇄 방식·도수, 코팅·후가공,
+    분할 전 공정(RoutingLine.layout_id). 같은 판의 제품은 같은 공정으로 만든다.
+    영업이 견적·품목 등록에서 만들고(작성), 목형실이 시트 규격·칼사이즈·목형을 맞춰 확정한다.
     확정 뒤에도 목형을 발주하기 전에는 같은 버전 안에서 고칠 수 있다. 목형을 발주하면 잠긴다.
+    원지·원단이 바뀌면 새 버전 (12/24).
     """
 
     __tablename__ = "layout"
@@ -828,6 +921,17 @@ class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
         CheckConstraint(LINER_PAIR, name="liner_size"),
         CheckConstraint("layout_type IN ('single','mixed')", name="layout_type"),
         CheckConstraint("status IN ('draft','confirmed','stopped')", name="status"),
+        CheckConstraint(
+            "print_method IS NULL OR print_method IN ('offset','flexo','none')", name="print_method"
+        ),
+        CheckConstraint(
+            "production_type IS NULL OR production_type IN ('paper','board','paper_board')",
+            name="production_type",
+        ),
+        CheckConstraint(
+            "resin_plate_supply IS NULL OR resin_plate_supply IN ('company','partner')",
+            name="resin_plate_supply",
+        ),
     )
 
     code: Mapped[str] = mapped_column(Text, unique=True)
@@ -839,8 +943,30 @@ class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
     layout_type: Mapped[str] = mapped_column(Text, default="single", server_default="single")
     sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
     liner_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 합지 원단
-    sheet_length: Mapped[int] = mapped_column(Integer)
-    sheet_width: Mapped[int] = mapped_column(Integer)
+    # 시트 규격 = 제품의 원지 규격 (원단만이면 원단 규격). 작성 중에는 비어 있을 수 있다
+    sheet_length: Mapped[int | None] = mapped_column(Integer)
+    sheet_width: Mapped[int | None] = mapped_column(Integer)
+    # 원지·원단 조합 (원지만 / 원단만 / 원지+원단)과 싸바리: 판의 공정이 정해진다
+    production_type: Mapped[str | None] = mapped_column(Text)
+    sabari: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # 인쇄 (v1.4 3.2): 영업이 넣은 값이 요청값, 디자인부가 확정한다. 확정 뒤 바뀌면 확정이 풀린다
+    print_method: Mapped[str | None] = mapped_column(Text)
+    front_colors: Mapped[int | None] = mapped_column(Integer)
+    front_spot: Mapped[int | None] = mapped_column(Integer)
+    back_colors: Mapped[int | None] = mapped_column(Integer)
+    back_spot: Mapped[int | None] = mapped_column(Integer)
+    print_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    print_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    print_requested: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    print_confirm_reason: Mapped[str | None] = mapped_column(Text)
+    coating: Mapped[str | None] = mapped_column(Text)  # 코팅 (OP02 세부 공정 코드, 쉼표)
+    finishes: Mapped[str | None] = mapped_column(Text)  # 후가공 (OP03 세부 공정 코드, 쉼표)
+    resin_plate_supply: Mapped[str | None] = mapped_column(Text)  # 원단 외주 인쇄 수지판
+    # 칼사이즈 (목형과 1:1, 판에 하나, 12/24). 목형실이 확정하고, 확정 뒤 바뀌면 풀린다
+    blank_length: Mapped[Decimal | None] = mapped_column(MM)
+    blank_width: Mapped[Decimal | None] = mapped_column(MM)
+    blank_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    blank_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     sheet_area: Mapped[Decimal | None] = mapped_column(AREA)
     effective_area: Mapped[Decimal | None] = mapped_column(AREA)
     utilization: Mapped[Decimal | None] = mapped_column(RATE)

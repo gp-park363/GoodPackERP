@@ -278,37 +278,25 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     assert lay2.code in page and md.box_size_text(box) in page
 
 
-def test_solo_line_gets_single_layout_on_request(demo: Session) -> None:
-    """독판 제품도 의뢰 때 독판 구성(임시)을 만든다. 견적 줄은 그대로 (12/15).
-    기준 판 구성을 쓰는 제품은 그 판 구성을 의뢰 화면에 같이 보인다."""
+def test_request_shows_product_plates_then_grouped_layout(demo: Session) -> None:
+    """판 먼저 구조 (12/24): 견적 줄은 제품의 기준 판을 쓴다 → 의뢰 화면에는 보이기만.
+    견적 ②에서 묶으면 묶은 판 구성(임시 코드)이 의뢰에 붙고, 다시 풀면 의뢰 화면에서 빠진다."""
     from app.domain.production import die
 
     q = _new_quote(demo)
     box_ln, ins_ln = _line_of(q, BOX), _line_of(q, INSERT)
     box = next(x for x in q.lines if x.id == box_ln)
     ins = next(x for x in q.lines if x.id == ins_ln)
-    assert box.layout is not None and ins.layout is None  # 박스는 기준 판 구성, 속지는 독판
-    before = (ins.layout_id, ins.up, ins.sheet_price)
+    assert box.layout is not None and box.layout_id == ins.layout_id  # 데모: 박스·속지 한 판
     req = rq.create_from_quote(demo, q, [box_ln, ins_ln], _due())
     lays = die.summary_for_request(demo, req)["layouts"]
-    assert box.layout in lays and box.layout.request_id != req.id  # 기준 판 구성은 보이기만
-    (solo,) = [lay for lay in lays if lay.quote_id == q.id]
-    assert solo.layout_type == "single" and solo.code_pending and solo.request_id == req.id
-    assert [(ll.item_id, ll.up) for ll in solo.lines] == [(ins.item_id, ins.up)]
-    ri = next(r for r in req.items if r.item_id == ins.item_id)
-    assert (solo.sheet_length, solo.sheet_width) == (ri.req_sheet_length, ri.req_sheet_width)
-    assert solo.liner_size == (ri.req_liner_length, ri.req_liner_width) == (788, 1091)
-    assert (ins.layout_id, ins.up, ins.sheet_price) == before
-    # 그대로 다시 계산하면 그 판 구성을 둔다
-    svc.compose_quote(demo, q, [svc.ComposeRow(box_ln, box.up), svc.ComposeRow(ins_ln, ins.up)])
-    assert solo.status != "stopped"
-    assert solo in die.summary_for_request(demo, req)["layouts"]
-    # 묶으면 독판 구성은 중지되고(의뢰 화면에서 빠짐) 묶은 합판이 의뢰에 붙는다
+    assert box.layout in lays and box.layout.request_id != req.id  # 기준 판은 보이기만
+    assert not [lay for lay in lays if lay.quote_id == q.id]
+    # 묶으면 묶은 판 구성이 의뢰에 붙는다
     rows = [svc.ComposeRow(box_ln, 2, group="A"), svc.ComposeRow(ins_ln, 2, group="A")]
     (grp,) = svc.compose_quote(demo, q, rows)
-    assert solo.status == "stopped" and grp.request_id == req.id
-    lays = die.summary_for_request(demo, req)["layouts"]
-    assert grp in lays and solo not in lays
+    assert grp.request_id == req.id and grp.code_pending
+    assert grp in die.summary_for_request(demo, req)["layouts"]
 
 
 def test_one_active_request_per_quote(
@@ -328,7 +316,7 @@ def test_one_active_request_per_quote(
     assert "모두 의뢰에 들어 있어요" in ok(client, f"/sales/quotes/{q.id}?step=4")
     # 의뢰 화면: 판 구성 요청은 보기만
     page = ok(client, f"/sales/requests/{req.id}")
-    assert "판 구성 요청 저장" not in page and "판 구성 요청" in page and "독판" in page
+    assert "판 구성 요청 저장" not in page and "판 구성 요청" in page
     r = client.post(f"/sales/requests/{req.id}/items/{req.items[0].id}", data={"req_up": "3"})
     assert r.status_code in (404, 405)
     # 중지하면 새로 의뢰할 수 있다

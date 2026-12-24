@@ -193,7 +193,9 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     db.refresh(la)
     lay = lm.layout
     assert lay is not None and la.layout_id == lay.id
-    assert lay.code_pending and lay.code == f"{q.code}-L1" and lay.quote_id == q.id
+    # 견적품마다 먼저 견적 판(L1·L2, 독판)이 생기고, 묶으면 합판(L3)으로 옮긴다 (12/24 판 먼저)
+    assert lay.code_pending and lay.code == f"{q.code}-L3" and lay.quote_id == q.id
+    assert main.base_layout_id == acc.base_layout_id == lay.id
     assert lm.up == 4 and lm.allocation_ratio == 1  # 부속품 몫까지 본체로
     assert la.allocation_ratio == 0
     assert [t.qty for t in lm.tiers] == [1000, 3000]
@@ -209,9 +211,13 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     assert r.status_code == 200, r.text[:300]
     db.refresh(lm)
     db.refresh(la)
-    assert la.layout_id is None and la.up == 2 and la.allocation_ratio == 1
-    assert lm.layout is not None and lm.layout.code == f"{q.code}-L2"
-    assert lay.status == "stopped" and [x.id for x in sales.quote_layouts(db, q)] == [lm.layout.id]
+    # 부속품은 판 사양을 이어받은 새 독판(견적 판), 본체는 새 판 구성
+    assert la.layout is not None and la.layout.code == f"{q.code}-L4" and la.up == 2
+    assert la.allocation_ratio == 1 and [ll.up for ll in la.layout.lines] == [2]
+    assert lm.layout is not None and lm.layout.code == f"{q.code}-L5"
+    assert lay.status == "stopped"
+    assert [x.id for x in sales.quote_layouts(db, q)] == [la.layout.id, lm.layout.id]
+    assert sales.quote_groups(db, q) == {}
     # 목형실 확정 → 정식 코드
     new = lm.layout
     md.confirm_layout(db, new)

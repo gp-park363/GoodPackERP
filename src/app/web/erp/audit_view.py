@@ -129,6 +129,7 @@ ACTION: dict[str, str] = {
     "change_request": "사양 변경 요청",
     "print_confirm": "인쇄 사양 확정",
     "blank_confirm": "칼사이즈 확정",
+    "blank_edit": "칼사이즈 수정",
     "unconfirm_print": "인쇄 사양 확정 해제",
     "unconfirm_blank": "칼사이즈 확정 해제",
     "design_file": "디자인 파일 올림",

@@ -15,7 +15,7 @@ from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import RoutingLine
+from app.domain.masterdata.models import Layout
 from app.domain.material import preorder
 from app.domain.material import service as material
 from app.domain.mes import service as mes
@@ -60,12 +60,8 @@ def create_jobs(
                 )
             )
             it.line.status = "preparing"
-        # 확정 라우팅: Split 전 공통 구간 (같은 Job 품목은 같다는 것을 확정 검증 ④가 보장)
-        for ln in db.scalars(
-            select(RoutingLine)
-            .where(RoutingLine.item_id == jp.items[0].line.item_id)
-            .order_by(RoutingLine.seq)
-        ):
+        # 확정 라우팅: Split 전 공통 구간 = 판의 공정 (같은 판은 같은 공정, 12/24 판 먼저 구조)
+        for ln in md.plate_routing_lines(db, jp.layout.id):
             if ln.process.after_split:
                 continue
             detail_id = ln.process_detail_id
@@ -311,6 +307,13 @@ def on_plate_type(
     return out
 
 
+def _plate_has_job(db: Session, lay: Layout, quote_id: int | None) -> bool:
+    """판을 쓰는 Job이 있는지 (판 먼저 구조 12/24: 기준 판을 함부로 중지하지 않게)."""
+    return bool(db.scalar(select(Job.id).where(Job.layout_id == lay.id).limit(1)))
+
+
+if _plate_has_job not in md.PLATE_USED_CHECKS:
+    md.PLATE_USED_CHECKS.append(_plate_has_job)
 if material.component_stock not in sales.COMPONENT_STOCK_CHECKS:
     sales.COMPONENT_STOCK_CHECKS.append(material.component_stock)
 if create_jobs not in sales.ORDER_RELEASED_HOOKS:

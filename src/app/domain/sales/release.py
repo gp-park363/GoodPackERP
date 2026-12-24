@@ -68,9 +68,10 @@ def units(o: SalesOrder) -> list[list[SalesOrderLine]]:
 def _wait_label(ln: SalesOrderLine, tag: str) -> str:
     """대기 이유에 빠진 확정을 붙인다 (12/18): 인쇄 사양·칼사이즈 확정 전."""
     label = WAIT_LABELS[tag]
-    if tag == "design" and svc.design_ready(ln) and ln.item.print_confirmed_at is None:
+    plate = svc.plate_of(ln)
+    if tag == "design" and svc.design_ready(ln) and plate and plate.print_confirmed_at is None:
         return f"{label} (인쇄 사양 확정 전)"
-    if tag == "die" and ln.item.blank_confirmed_at is None:
+    if tag == "die" and (ln.layout is None or ln.layout.blank_confirmed_at is None):
         return f"{label} (칼사이즈 확정 전)"
     return label
 
@@ -271,7 +272,7 @@ def confirm_and_release(db: Session, o: SalesOrder) -> ReleaseRun:
     품목 인쇄 사양·칼사이즈는 기존 제품으로 보고 확정해 둔다. 다 내려가지 않으면 오류."""
     from app.domain.masterdata.demo import confirm_specs
 
-    confirm_specs(db, [ln.item for ln in o.lines])
+    confirm_specs(db, [x for ln in o.lines for x in (ln.item, ln.layout)])
     if o.status == "draft":
         svc.confirm_order(db, o)
     r = run(db, order=o)

@@ -354,7 +354,12 @@ def _routing_line(db: Session, line_id: int | None) -> RoutingLine:
 
 
 def request_routing_adjust(
-    db: Session, line: RoutingLine, values: dict[str, Any], reason: str | None = None
+    db: Session,
+    line: RoutingLine,
+    values: dict[str, Any],
+    reason: str | None = None,
+    *,
+    item: Item | None = None,
 ) -> ChangeRequest | None:
     """생산관리의 공정 조정 → 영업 승인 (12/18). 바뀌는 게 없으면 요청하지 않는다."""
     extra = sorted(k for k in values if k not in md.ROUTING_ADJUSTABLE)
@@ -367,8 +372,7 @@ def request_routing_adjust(
         return None
     md.check_routing_update(db, line, dict(values))
     _no_dup(db, routing_line_id=line.id)
-    item = db.get(Item, line.item_id)
-    assert item is not None
+    item = item if item is not None and md.line_of_item(item, line) else _line_item(db, line)
     after = {k: getattr(line, k) for k in ("seq", "process_code", "process_detail_id")}
     after |= {"is_outsourced": line.is_outsourced, "partner_id": line.partner_id} | values
     summary = f"{item.code} {item.name} 공정 조정: {md.routing_label(line)}"
@@ -384,6 +388,18 @@ def request_routing_adjust(
             reason=_reason(reason),
         ),
     )
+
+
+def _line_item(db: Session, line: RoutingLine) -> Item:
+    """공정 줄의 제품: 판의 줄(분할 전)이면 그 판을 기준 판으로 쓰는 첫 제품 (12/24).
+    화면에서 연 제품이 있으면 그 제품 (request_routing_adjust의 item)."""
+    item = db.get(Item, line.item_id) if line.item_id else None
+    if item is None:
+        users = md.plate_users(db, line.layout_id)
+        if not users:
+            raise BusinessError("이 공정 줄을 쓰는 제품이 없어요.")
+        item = users[0]
+    return item
 
 
 def _cost_preview(db: Session, item: Item, line: RoutingLine, values: dict[str, Any]) -> str:

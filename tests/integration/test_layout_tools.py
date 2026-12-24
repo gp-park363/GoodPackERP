@@ -52,7 +52,7 @@ def test_slots_per_layout_and_foil_detail(db: Session) -> None:
     """빈 칸마다 준비 작업: 목형, 박판은 금박·형압 각각. 입고하면 칸마다 판 하나씩 연결."""
     w, box = _setup(db)
     lay = b.layout(w, [(box, 2)], sheet_item=w.paper)
-    keys = tools.needed(db, [box])
+    keys = tools.needed(db, lay)
     assert [k for k, _ in keys] == ["MD", "MT", "MT"]
     (job,) = b.jobs_of(w, b.order(w, [(box, 1000, 900)], layout_of={box.id: lay}))
     preps = _preps(job)

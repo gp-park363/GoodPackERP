@@ -297,6 +297,9 @@ def test_preorder_cells_follow_each_step(db: Session) -> None:
     q = sales.create_quote(db, {"customer_id": box.customer_id})
     l1 = sales.add_quote_line(db, q, box.id, tiers="1000")
     l2 = sales.add_quote_line(db, q, ins.id, tiers="1000")
+    # 속지만 견적 ②에서 따로 판 구성(독판, 임시 코드)을 지정 → 의뢰에 붙는다 (12/24 판 먼저)
+    rows = [sales.ComposeRow(l1.id, l1.up), sales.ComposeRow(l2.id, l2.up, group="A")]
+    sales.compose_quote(db, q, rows)
     sales.transition_quote(db, q, "send")
     r = rq.create_from_quote(db, q, [l1.id, l2.id], {"due_date": clock.today() + timedelta(30)})
 

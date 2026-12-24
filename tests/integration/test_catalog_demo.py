@@ -45,13 +45,17 @@ def test_catalog_demo(db: Session) -> None:
     assert {bool(it.coating) for it in items} == {True, False}
     assert {bool(it.finishes) for it in items} == {True, False}
 
-    layouts = db.scalars(select(Layout).where(Layout.customer_id.in_(cust_ids))).all()
+    # 제품 등록 때 생긴 독판은 판 구성으로 옮겨 중지된다 (12/24 판 먼저 구조)
+    layouts = db.scalars(
+        select(Layout).where(Layout.customer_id.in_(cust_ids), Layout.status != "stopped")
+    ).all()
+    assert all(it.plate in layouts for it in items)
     shapes = Counter(_shape(db, lay) for lay in layouts if lay.layout_version == 1)
     assert shapes["제품 1 + 패딩 2"] >= 2 and shapes["제품 2"] >= 2 and shapes["두 제품 각 2"] >= 2
     for lay in layouts:
         assert lay.status == "confirmed"
         assert md.layout_warnings(db, lay) == [], lay.code
-        assert tools.missing(db, lay.id, tools.needed(db, tools.layout_items(lay))) == [], lay.code
+        assert tools.missing(db, lay.id, tools.needed(db, lay)) == [], lay.code
 
     # n : 1: 2판 판배열이 1판의 목형을 같이 쓴다
     v2 = next(lay for lay in layouts if lay.layout_version == 2)

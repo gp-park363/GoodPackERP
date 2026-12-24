@@ -21,7 +21,7 @@ def test_clear_sales_data_keeps_master(db: Session) -> None:
     kept = {m: _count(db, m) for m in (Item, Customer, Partner, Layout, Asset)}
     assert _count(db, Quote) and _count(db, SalesOrder) and _count(db, Design)
     confirmed = db.scalar(
-        select(func.count()).select_from(Item).where(Item.blank_confirmed_at.is_not(None))
+        select(func.count()).select_from(Layout).where(Layout.blank_confirmed_at.is_not(None))
     )
 
     log = clear_sales_data(db)
@@ -31,7 +31,7 @@ def test_clear_sales_data_keeps_master(db: Session) -> None:
         assert db.scalar(select(func.count()).select_from(t)) == 0, t.name
     assert {m: _count(db, m) for m in kept} == kept
     assert confirmed == db.scalar(
-        select(func.count()).select_from(Item).where(Item.blank_confirmed_at.is_not(None))
+        select(func.count()).select_from(Layout).where(Layout.blank_confirmed_at.is_not(None))
     )
     assert db.scalar(select(func.count()).where(Layout.quote_id.is_not(None))) == 0
     assert not db.scalar(select(NumberSequence).where(NumberSequence.scope == "quote"))

@@ -62,13 +62,10 @@ def _rates(db: Session, kind: str, on: date) -> list[ToolingRate]:
 
 
 def colors_of(job: Job) -> int:
-    """도수 (수지판 기준): 품목 중 가장 많은 앞+뒤 도수(별색 포함)."""
-    best = 0
-    for ji in job.items:
-        it = ji.item
-        n = sum(x or 0 for x in (it.front_colors, it.front_spot, it.back_colors, it.back_spot))
-        best = max(best, n)
-    return best or 1
+    """도수 (수지판 기준): 판의 앞+뒤 도수(별색 포함). 도수는 판 사양 (12/24)."""
+    lay = job.layout
+    n = sum(x or 0 for x in (lay.front_colors, lay.front_spot, lay.back_colors, lay.back_spot))
+    return n or 1
 
 
 def basis_qty(basis: str, lay: Layout | None, colors: int) -> Decimal:
@@ -221,8 +218,7 @@ def _register_plates(db: Session, task: PrepTask, lay: Layout, job: Job | None) 
     """판배열의 빈 칸마다 판 하나를 대장에 등록하고 연결 (12/17). 박·형압판은 후가공 세부 공정
     (금박·형압 …)마다 따로. 발주 금액은 나눠 넣는다."""
     kind = ASSET_OF_TASK[task.task_code]
-    items = [ji.item for ji in job.items] if job is not None else tools.layout_items(lay)
-    gaps = [k for k in tools.missing(db, lay.id, tools.needed(db, items)) if k[0] == kind]
+    gaps = [k for k in tools.missing(db, lay.id, tools.needed(db, lay)) if k[0] == kind]
     gaps = gaps or [(kind, None)]
     total = task.cost or Decimal(0)
     share = (total / len(gaps)).quantize(Decimal(1), ROUND_HALF_UP)
@@ -352,7 +348,7 @@ def close_filled(db: Session, lay: Layout) -> list[str]:
         select(Job).where(Job.layout_id == lay.id, Job.status.notin_(("closed", "cancelled")))
     ).unique()
     for job in jobs:
-        keys = tools.needed(db, [ji.item for ji in job.items])
+        keys = tools.needed(db, job.layout)
         gaps = {k for k, _ in tools.missing(db, lay.id, keys)}
         for t in job.prep_tasks:
             kind = KIND_OF_TASK.get(t.task_code)
