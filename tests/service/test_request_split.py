@@ -86,23 +86,37 @@ def test_die_request_from_plate_to_confirmed(
     assert r.status_code == 303 and req.status == "submitted"
     page = ok(client, f"/sales/requests/{req.id}")
     assert "의뢰 단계" in page and "목형 구분" in page and "목형실" in page
-    assert die_user.id in {i for i, _ in rq.designer_choices(db, "die")}
-    assert die_user.id not in {i for i, _ in rq.designer_choices(db, "design")}
+    assert die_user.id not in {i for i, _ in rq.designer_choices(db)}  # 담당 지정은 디자인만
+    assert "designer_id" not in page and "목형 담당자" not in page
     with pytest.raises(BusinessError, match="보완 요청이 없어요"):
         rq.return_request(db, req, "칼선 확인")  # 보완 요청은 디자인 의뢰만 (답글 방식은 나중에)
 
-    r = client.post(
-        f"/sales/requests/{req.id}/accept",
-        data={"designer_id": str(die_user.id)},
-        follow_redirects=False,
-    )
-    assert r.status_code == 303 and req.status == "accepted" and req.assignee_id == die_user.id
+    r = client.post(f"/sales/requests/{req.id}/accept", follow_redirects=False)  # 담당 지정 없이
+    assert r.status_code == 303 and req.status == "accepted" and req.designer_id is None
     r = client.post(f"/sales/requests/{req.id}/items/{ri.id}", data={"die_need": "modify"})
     assert ri.die_need == "modify"
     r = client.post(f"/sales/requests/{req.id}/start", follow_redirects=False)
     assert r.status_code == 303 and req.status == "working" and req.started_at is not None
 
-    md.confirm_layout(db, lay)  # 판 구성·칼사이즈 확정 → 의뢰 확정
+    # 작업 화면 안에서 판마다 칼사이즈·판 구성 확정 (12/24, 칼사이즈 확정 화면을 옮겼다)
+    page = ok(client, f"/sales/requests/{req.id}")
+    assert f"/sales/requests/{req.id}/plates/{ri.id}/blank" in page and "판 구성 확정" in page
+    box = _item(db, BOX)
+    base_blank = box.blank_length
+    r = client.post(
+        f"/sales/requests/{req.id}/plates/{ri.id}/blank",
+        data={"blank_length": "640", "blank_width": "480"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and lay.blank_confirmed_at is not None
+    assert lay.blank_length == 640 and box.blank_length == base_blank  # 기준 판은 그대로
+    assert req.status == "working"  # 판 구성 확정 전
+    r = client.post(
+        f"/masterdata/layouts/{lay.id}/confirm",
+        data={"next": f"/sales/requests/{req.id}"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/sales/requests/{req.id}")
     assert lay.blank_confirmed_at is not None
     assert req.status == "confirmed" and req.confirmed_at is not None
     board = design_dept.die_board(db)

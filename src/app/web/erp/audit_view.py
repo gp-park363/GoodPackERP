@@ -68,6 +68,7 @@ ACTION: dict[str, str] = {
     "delete": "삭제",
     "activate": "다시 사용",
     "deactivate": "사용 안 함",
+    "seat": "판에 앉히기",
     "confirm": "확정",
     "cancel": "취소",
     "stop": "중지",

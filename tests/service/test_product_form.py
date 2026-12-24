@@ -95,14 +95,16 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
         "board_width",
     ]
     assert names[10] == "sabari" and names[-1] == "note"
+    # 판 정보(판 대장에 저장) → 박스 정보 (12/24 판 대장·박스 정보 분리)
     assert [t for t, _ in F_GROUPS] == [
         "기본",
-        "품목",
-        "싸바리",
-        "박스 규격",
+        "원지·원단",
         "칼사이즈",
         "인쇄 정보",
-        "가공 정보",
+        "코팅·후가공",
+        "박스 규격",
+        "싸바리 보드",
+        "후가공 디자인",
         "결속단위",
         "비고",
     ]
@@ -119,12 +121,14 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
             ">원단<",
             "원단 규격 장",
             "원단 규격 폭",
-            ">싸바리</h3>",
-            'for="f-board_supply"',
-            "박스 규격",
+            'for="f-sabari"',
             "칼사이즈",
             "인쇄 정보",
-            "가공 정보",
+            "코팅·후가공",
+            ">박스 정보",
+            "박스 규격",
+            'for="f-board_supply"',
+            "후가공 디자인",
             "결속단위",
             ">비고<",
         )
@@ -134,7 +138,8 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
     # 상세: 원지+원단 품목은 두 칸에 지금 값이 보인다
     box = db.scalar(select(Item).where(Item.code == "F001050002300"))
     assert box is not None
-    detail = ok(client, f"/masterdata/items/{box.id}")
+    assert box.plate is not None  # 합판·확정 판의 판 정보는 판 대장 판 사양 탭에서 고친다 (12/24)
+    detail = ok(client, f"/masterdata/layouts/{box.plate.id}?tab=spec")
     assert f'name="paper_item_id" value="{PAPER}"' in detail
     assert f'name="board_item_id" value="{BOARD}"' in detail
 
@@ -211,8 +216,9 @@ def test_tabs_and_blank_confirm(
     assert "<form" not in design.split('id="blank-spec"')[1].split('id="item-dies"')[0]
     assert ok(client, f"/masterdata/items/{box.id}?tab=dies")  # 예전 탭 주소는 기본 정보로
 
-    # 목형실 칼사이즈 확정 화면
-    assert box.code in ok(client, "/design/blanks")
+    # 목형실 칼사이즈 확정 화면 (목록은 목형 의뢰로 옮겼다, 12/24)
+    r = client.get("/design/blanks", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/sales/requests/die"
     r = client.post(
         f"/design/blanks/{box.id}",
         data={"blank_length": "999", "blank_width": str(box.blank_width or "")},
@@ -266,7 +272,8 @@ def test_coating_multi_and_code_names(client: TestClient, db: Session) -> None: 
     steps = [(s.process_code, s.detail) for s in md.suggest_routing(db, box)]
     assert ("OP02", "MATTE") in steps and ("OP02", "SPOT_UV") in steps
 
-    page = ok(client, f"/masterdata/items/{box.id}")
+    assert box.plate is not None  # 판 정보는 판 대장 판 사양 탭에서 (12/24)
+    page = ok(client, f"/masterdata/layouts/{box.plate.id}?tab=spec")
     # 여러 개 선택: 코드 + 이름 체크 칸, 고른 것은 체크
     # 고른 순서 번호가 붙는다 (12/15: 선택 순서 = 라우팅 순서)
     assert '<input type="checkbox" value="SPOT_UV" checked' in page
@@ -282,8 +289,8 @@ def test_coating_multi_and_code_names(client: TestClient, db: Session) -> None: 
 
 
 def test_sabari_group_and_board_fields(client: TestClient, db: Session) -> None:  # noqa: F811
-    assert [t for t, _ in F_GROUPS][:3] == ["기본", "품목", "싸바리"]
-    assert dict(F_GROUPS)["싸바리"] == ("sabari", "board_spec", "board_supply")
+    assert dict(F_GROUPS)["싸바리 보드"] == ("board_spec", "board_supply")
+    assert "sabari" in dict(F_GROUPS)["원지·원단"]  # 싸바리 여부는 판 정보
     item = _new(db, paper_item_id=_id(db, PAPER), sabari=True, board_spec="2mm 회색 보드")
     assert item.board_supply is not None  # 설정 기본값
     # 싸바리를 끄면 보드 사양·조달도 비운다
@@ -336,10 +343,16 @@ def test_component_same_form(client: TestClient, db: Session) -> None:  # noqa: 
     from app.web.erp.masters.specs import I_GROUPS
 
     assert [t for t, _ in I_GROUPS] == [t for t, _ in F_GROUPS]
-    assert dict(I_GROUPS)["기본"] == ("code", "customer_id", "procurement", "sellable")
+    assert dict(I_GROUPS)["기본"] == ("code", "customer_id", "procurement", "sellable", "name")
     page = ok(client, "/masterdata/items/new?category=I")
     page = page[page.index('action="/masterdata/items/new"') :]
-    for t in (">품목</h3>", ">싸바리</h3>", ">가공 정보</h3>", "원지만 → 원지", "판매 가능"):
+    for t in (
+        ">원지·원단</h3>",
+        ">싸바리 보드</h3>",
+        ">코팅·후가공</h3>",
+        "원지만 → 원지",
+        "판매 가능",
+    ):
         assert t in page
     assert 'name="paper_item_id"' in page and "원지·원단</label>" not in page
     assert ">혼용<" in page  # 구성품 조달 선택지
@@ -391,7 +404,7 @@ def _form_data(html: str, action: str) -> dict[str, str]:
             name = a.get("name")
             if tag == "input" and name:
                 kind = a.get("type", "text")
-                if kind == "checkbox":
+                if kind in ("checkbox", "radio"):
                     if "checked" in a:
                         out[name] = a.get("value") or "on"
                 else:

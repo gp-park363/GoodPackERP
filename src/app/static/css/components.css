@@ -110,6 +110,8 @@ input[type="file"].input { line-height: calc(var(--control-h) - 2px); }  /* íŒŒì
 .form-group + .form-group { margin-top: var(--sp-32); padding-top: var(--sp-32); border-top: 1px solid var(--grey-200); }
 .form-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-12); margin-bottom: var(--sp-16); }
 .form-group-title { font-size: var(--fs-17); font-weight: var(--fw-bold); }
+.form-section { font-size: var(--fs-15, 15px); font-weight: var(--fw-bold); color: var(--grey-700); padding-bottom: var(--sp-8); border-bottom: 2px solid var(--grey-300); margin-bottom: var(--sp-16); }
+.form-section .text-sub { font-weight: normal; font-size: var(--fs-13); margin-left: var(--sp-8); }
 .field-help { color: var(--grey-500); font-size: var(--fs-13); margin: 0; }
 .req { color: var(--red-500); }
 textarea.input { height: auto; min-height: 80px; padding: var(--sp-12) var(--sp-16); }

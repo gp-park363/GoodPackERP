@@ -302,7 +302,10 @@ def test_component_and_routing_screens(client: TestClient, db: Session) -> None:
     r = client.post(f"{url}/routing/generate", data={"replace": "true"}, headers=hx)
     assert r.status_code == 200 and "HX-Trigger" in r.headers
     basic = ok(client, f"{url}?tab=basic")  # 완제품 입력 묶음 (12/14): 원지·원단은 품목으로 고른다
-    assert 'name="paper_item_id"' in basic and 'name="board_item_id"' in basic
+    assert ">판 정보" in basic and ">박스 정보" in basic
+    assert box.plate is not None  # 합판·확정 판의 원지·원단은 판 대장 판 사양 탭에서 (12/24)
+    spec = ok(client, f"/masterdata/layouts/{box.plate.id}?tab=spec")
+    assert 'name="paper_item_id"' in spec and 'name="board_item_id"' in spec
     rates = ok(client, "/masterdata/process-rates")
     assert "원료비 단가" in rates
 

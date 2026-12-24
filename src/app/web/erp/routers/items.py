@@ -17,6 +17,7 @@ from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
     Customer,
     Item,
+    Layout,
     Process,
     ProcessDetail,
     ProductComponent,
@@ -31,6 +32,8 @@ from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_
 from app.web.erp.masters.specs import (
     COMPONENTS,
     F_GROUP_NOTES,
+    PLATE_GROUP_FIELDS,
+    PLATE_GROUPS,
     ROUTING,
     item_fields,
     item_groups,
@@ -58,6 +61,34 @@ def _item(db: Session, item_id: int) -> Item:
     if item is None:
         raise NotFoundError("품목을 찾을 수 없어요.")
     return item
+
+
+def _plate_choices(db: Session, customer_id: int | None = None) -> list[tuple[str, str]]:
+    """앉힐 수 있는 판 (판 대장의 정식 코드 판, 중지 빼고). 고객을 알면 그 고객 것만."""
+    stmt = select(Layout.code, Layout.name).where(
+        Layout.status != "stopped", Layout.code_pending.is_(False), Layout.locked_at.is_(None)
+    )
+    if customer_id is not None:
+        stmt = stmt.where(Layout.customer_id == customer_id)
+    return [(c, n) for c, n in db.execute(stmt.order_by(Layout.code)).all()]
+
+
+def _plate_by_code(db: Session, code: Any) -> Layout:
+    text = str(code or "").split()[0].strip() if str(code or "").strip() else ""
+    lay = db.scalar(select(Layout).where(Layout.code == text)) if text else None
+    if lay is None:
+        raise BusinessError("앉힐 판을 판 대장에서 골라 주세요.")
+    return lay
+
+
+def plate_editable(db: Session, item: Item) -> bool:
+    """품목 화면에서 판 정보를 고칠 수 있나 (12/24): 판이 없거나, 이 제품만 앉은 작성 중 독판.
+    합판·확정 판은 판 대장에서 고친다."""
+    lay = item.plate
+    if lay is None:
+        return True
+    mates = {ll.item_id for ll in lay.lines} | {u.id for u in svc.plate_users(db, lay.id)}
+    return lay.status == "draft" and mates <= {item.id}
 
 
 def _fields(category: str, *, editing: bool) -> list[Field]:
@@ -159,6 +190,10 @@ def _new_page(
             "fields": fields,
             "groups": item_groups(category, fields),
             "group_notes": F_GROUP_NOTES,
+            "plate_titles": PLATE_GROUPS,
+            # 판 고르기 (12/24 판 대장): 새 독판(기본) / 판 대장의 판에 앉히기. 견적품은 견적 ②에서
+            "plate_pick": category in rules.SPEC_CATEGORIES and quote is None,
+            "plate_choices": _plate_choices(db) if category in rules.SPEC_CATEGORIES else [],
             "values": values or {"base_unit": rules.DEFAULT_UNIT[category] or ""},
             "errors": errors or {},
             "duplicates": duplicates or [],
@@ -268,8 +303,22 @@ def create_item(
             )
             sales_svc.add_quote_line(db, q, item.id)
             return flash_redirect(f"/sales/quotes/{q.id}?step=2", "quote_item_added")
+        plate = None
+        up = 1
+        if category in rules.SPEC_CATEGORIES and data.get("plate_mode") == "existing":
+            plate = _plate_by_code(db, data.get("plate_code"))
+            up_text = str(data.get("plate_up") or "1").strip()
+            if not up_text.isdigit() or int(up_text) < 1:
+                raise FieldErrors({"plate_up": "조는 1 이상 숫자로 넣어 주세요."})
+            up = int(up_text)
         item = svc.create_item(
-            db, category, values, allow_duplicate=data.get("allow_duplicate") == "on", code=code
+            db,
+            category,
+            values,
+            allow_duplicate=data.get("allow_duplicate") == "on",
+            code=code,
+            plate=plate,
+            up=up,
         )
         if source is not None:
             svc.copy_structure(db, source, item)
@@ -277,6 +326,10 @@ def create_item(
         return _new_page(request, db, category, data, e.errors, status_code=422)
     except svc.DuplicateItemWarning as e:
         return _new_page(request, db, category, data, duplicates=e.duplicates, status_code=422)
+    except BusinessError as e:
+        if data.get("plate_mode") != "existing":
+            raise
+        return _new_page(request, db, category, data, {"plate_code": e.display()}, status_code=422)
     return flash_redirect(f"/masterdata/items/{item.id}", "created")
 
 
@@ -329,9 +382,22 @@ def _detail(
         ctx["layout_dies"] = dept.item_layout_dies(db, item)
     if tab == "basic":
         ctx["die_locked"] = svc.locked_layouts_of(db, item.id)
+        # 판 카드 (12/24 판 대장): 판 요약·같은 판의 제품, 판 정보는 독판·작성 중일 때만 여기서
+        lay = item.plate
+        ctx["plate"] = lay
+        ctx["plate_titles"] = PLATE_GROUPS
+        ctx["plate_editable"] = plate_editable(db, item)
+        if lay is not None:
+            ctx["plate_summary"] = sales_svc.plate_summary(db, lay)
+            ctx["plate_mates"] = [ll for ll in lay.lines if ll.item_id != item.id]
+            ctx["plate_choices"] = [
+                (c, n) for c, n in _plate_choices(db, item.customer_id) if c != lay.code
+            ]
         # 담당 잠금 (12/18): 디자인부가 확정한 묶음은 읽기 전용, 묶음 제목에 [변경 요청]
         state = svc.lock_state(item)
-        ctx["locked_fields"] = sorted(svc.locked_fields(item))
+        ctx["locked_fields"] = sorted(
+            svc.locked_fields(item) | (set() if ctx["plate_editable"] else PLATE_GROUP_FIELDS)
+        )
         ctx["lock_groups"] = {g: rules.LOCK_GROUPS[g] for g in state}
         group_locks: dict[str, str] = {}
         for title, gfields in item_groups(item.category, fields):
@@ -482,6 +548,8 @@ def update_item(
     # 디자인부가 확정해 잠긴 칸은 화면에서 읽기 전용이라 오지 않는다:
     # 빈 값으로 덮지 않게 뺀다 (12/18)
     locked = svc.locked_fields(item)
+    if not plate_editable(db, item):  # 합판·확정 판의 판 정보는 판 대장에서 (12/24)
+        locked |= PLATE_GROUP_FIELDS
     fields = [f for f in _fields(item.category, editing=True) if f.name not in locked]
     try:
         values = parse_row(db, None, data, fields, partial=False)
@@ -503,6 +571,21 @@ def update_item(
             request, db, item, auth, "basic", values=data, duplicates=e.duplicates, status_code=422
         )
     return flash_redirect(f"/masterdata/items/{item.id}", "saved")
+
+
+@router.post("/{item_id}/plate")
+def change_plate(
+    item_id: int,
+    db: DB,
+    plate_code: str = Form(""),
+    up: int = Form(1),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """기준 판 바꾸기: 판 대장의 같은 고객 판에 앉힌다 (12/24)."""
+    item = _item(db, item_id)
+    require_perm(auth, perm.ITEM_PERM[item.category])
+    svc.seat_on_plate(db, item, _plate_by_code(db, plate_code), up)
+    return flash_redirect(f"/masterdata/items/{item.id}", "plate_changed")
 
 
 @router.post("/{item_id}/change-request")

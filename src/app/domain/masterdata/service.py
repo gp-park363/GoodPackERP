@@ -347,12 +347,19 @@ def create_item(
     quote_code: str | None = None,
     quote_id: int | None = None,
     source: Item | None = None,
+    plate: Layout | None = None,
+    up: int = 1,
 ) -> Item:
     """품목 등록. code를 주면 그 코드로 등록한다 (프로젝트팀이 미리 채번한 이관 데이터, J26).
     이때 코드가 형식·고객·구조와 맞는지 확인하고, 다음 자동 일련이 겹치지 않게 올려 둔다.
 
     완제품·구성품(생산)은 기준 판을 함께 만든다 (독판, 작성 상태, 12/24 판 먼저 구조).
-    원지·원단·인쇄·칼사이즈 같은 판 사양은 그 판에 저장된다."""
+    원지·원단·인쇄·칼사이즈 같은 판 사양은 그 판에 저장된다.
+    plate를 주면 새 독판 대신 그 판에 up조로 앉힌다 (판 사양은 그 판 것, 12/24 판 대장)."""
+    if plate is not None:
+        drop = {*PLATE_FIELDS, *SIZE_PICKS, "paper_item_id", "board_item_id"}
+        values = {k: v for k, v in values.items() if k not in drop}
+        values.update(plate_spec_values(plate))
     if category not in rules.CATEGORIES:
         raise BusinessError(f"알 수 없는 품목 분류예요: {category}")
     if quote_code and category not in rules.SPEC_CATEGORIES:
@@ -403,7 +410,10 @@ def create_item(
     item = Item(code=code, category=category, serial=serial, revision=revision, **values)
     db.add(item)
     db.flush()
-    attach_plate(db, item, plate_values)
+    if plate is not None:
+        seat_on_plate(db, item, plate, up)
+    else:
+        attach_plate(db, item, plate_values)
     refresh_completeness(db, item)
     audit.record(db, "create", "item", item.id, after=snapshot(item), summary=code)
     record_spec(db, item, None, "등록")
@@ -2165,6 +2175,40 @@ def attach_plate(
     return lay
 
 
+# 판 사양 중 값 칸 (확정 기록은 빼고): 기존 판에 앉힐 때 제품 값으로 쓴다
+_PLATE_VALUE_FIELDS = tuple(
+    f
+    for f in PLATE_FIELDS
+    if f not in ("blank_confirmed_at", "blank_confirmed_by", "print_confirmed_at",
+                 "print_confirmed_by", "print_requested", "print_confirm_reason")
+)  # fmt: skip
+
+
+def plate_spec_values(lay: Layout) -> dict[str, Any]:
+    """판의 판 사양 값 (품목 쪽 칸 이름)."""
+    return {f: getattr(lay, plate_attr(f)) for f in _PLATE_VALUE_FIELDS}
+
+
+def seat_on_plate(db: Session, item: Item, lay: Layout, up: int = 1) -> None:
+    """제품을 그 판에 앉히고 기준 판으로 정한다 (판 대장의 판, 12/24). 같은 고객의 판만,
+    잠긴(목형 발주한) 판은 새 버전으로. 이미 앉아 있으면 기준 판만 바꾼다."""
+    if lay.customer_id != item.customer_id:
+        raise BusinessError(f"{lay.code}은(는) 다른 고객의 판이에요.")
+    if lay.status == "stopped":
+        raise BusinessError(f"{lay.code}은(는) 중지된 판이에요.")
+    if not needs_plate(item.category, snapshot(item)):
+        raise BusinessError("구매 품목은 판에 앉히지 않아요.")
+    if up < 1:
+        raise BusinessError("조는 1 이상이어야 해요.")
+    if item.base_layout_id is None:  # 새 제품: 판 사양(유형·원지)을 그 판에서 읽게 먼저
+        item.base_layout_id = lay.id
+        db.flush()
+    if not any(ll.item_id == item.id for ll in lay.lines):
+        add_layout_line(db, lay, item.id, up)
+    set_base_plate(db, item, lay)
+    audit.record(db, "seat", "item", item.id, summary=f"{item.code} → 판 {lay.code} {up}조")
+
+
 def set_base_plate(db: Session, item: Item, lay: Layout) -> None:
     """기준 판을 바꾼다. 예전 판이 이 제품만 쓰던 작성 중 독판이고 쓰는 곳이 없으면 중지한다."""
     old = item.plate
@@ -2680,6 +2724,27 @@ def update_layout_blank(db: Session, lay: Layout, length: Any, width: Any) -> No
         summary=f"{lay.code} 칼사이즈 {_mm_text(lay.blank_length)}×{_mm_text(lay.blank_width)}",
     )
     _after_mold_edit(db, lay)
+
+
+def confirm_layout_blank(db: Session, lay: Layout, length: Any = None, width: Any = None) -> None:
+    """판의 칼사이즈만 확정 (목형 의뢰 작업 화면, 12/24): 기준 판이 아닌 판(견적 판·새 버전)용.
+    값을 바꾸면 먼저 고치고(사양 차수), 판 구성 확정 전이어도 칼사이즈는 확정해 둔다."""
+    if length not in (None, "") or width not in (None, ""):
+        update_layout_blank(db, lay, length or lay.blank_length, width or lay.blank_width)
+    if not (lay.blank_length and lay.blank_width):
+        raise BusinessError("칼사이즈 장·폭을 넣은 뒤 확정해 주세요.")
+    lay.blank_confirmed_at = clock.now()
+    lay.blank_confirmed_by = current_actor().user_id
+    audit.record(
+        db,
+        "blank_confirm",
+        "layout",
+        lay.id,
+        summary=f"{lay.code} 칼사이즈 확정 "
+        f"{_mm_text(lay.blank_length)}×{_mm_text(lay.blank_width)}",
+    )
+    for ll in lay.lines:
+        _spec_confirmed(db, ll.item)
 
 
 def layout_state(lay: Layout) -> dict[str, Any]:

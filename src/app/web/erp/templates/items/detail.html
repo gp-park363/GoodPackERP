@@ -45,7 +45,7 @@
 <section class="card">
   <div id="tab">
   {% block tab %}
-  {% from "masters/_macros.html" import field_input, errors_notice %}
+  {% from "masters/_macros.html" import field_input, errors_notice, name_code %}
   {% if tab == "basic" %}
     {% if die_locked %}
     <div class="notice notice-warn" role="alert">목형을 발주한 판 구성에 들어간 제품이에요:
@@ -57,6 +57,31 @@
       {% for label, value in locked %}<div><dt>{{ label }}</dt><dd>{{ value or "—" }}</dd></div>{% endfor %}
     </dl>
     <p class="text-sub">위 칸은 코드에 들어가서 고칠 수 없어요. 바뀌면 새 품목(또는 리비전)으로 등록해요.</p>
+    {% endif %}
+    {% if plate %}
+    {# 판 카드 (12/24 판 대장): 판 사양은 판에 있고 같은 판의 제품이 함께 쓴다 #}
+    <section class="card mt-16" id="plate-card" style="background:var(--grey-50)">
+      <div class="between">
+        <h3>판 {{ name_code(plate.name, plate.code, "/masterdata/layouts/" ~ plate.id) }}</h3>
+        <p class="row gap-8">{% with lay=plate %}{% include "layouts/_status.html" %}{% endwith %}
+          {% if plate.locked_at %}<span class="chip chip-orange">잠금</span>{% endif %}
+          <a class="btn btn-secondary btn-s" href="/masterdata/layouts/{{ plate.id }}">판 열기</a></p>
+      </div>
+      <p class="meta-row">{% for p in plate_summary %}<span>{{ p }}</span>{% endfor %}</p>
+      {% if plate_mates %}<p class="text-sub">같은 판: {% for ll in plate_mates %}{{ ll.item.name }} {{ ll.up }}조{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      <p class="text-sub">{% if plate_editable %}이 제품만 앉은 작성 중 독판이라 아래 판 정보를 여기서도 고쳐요.{% else %}판 정보는 <a href="/masterdata/layouts/{{ plate.id }}">판 대장</a>에서 고쳐요 (합판·확정 판). 아래는 보기만.{% endif %}</p>
+      {% if can_edit and plate_choices %}
+      <details class="inline-edit mt-8">
+        <summary class="btn btn-weak btn-s">기준 판 바꾸기</summary>
+        <form class="menu-pop form" method="post" action="/masterdata/items/{{ item.id }}/plate" style="padding:var(--sp-12);min-width:22rem" hx-confirm="고른 판에 앉히고 기준 판으로 정할까요? 판 사양은 그 판 것을 써요.">
+          {% from "masters/_macros.html" import combo %}
+          <label class="field"><span class="field-label">판</span>{{ combo("plate_code", plate_choices, "", placeholder="같은 고객의 판 이름·코드", aria="판") }}</label>
+          <label class="field"><span class="field-label">조</span><input class="input" name="up" inputmode="numeric" value="1"></label>
+          <button class="btn btn-primary btn-s" type="submit">바꾸기</button>
+        </form>
+      </details>
+      {% endif %}
+    </section>
     {% endif %}
     <form class="phone-view form mt-24" method="post" action="/masterdata/items/{{ item.id }}">
       {{ errors_notice(errors) }}

@@ -48,14 +48,13 @@ def _receiver_perm(kind: str) -> str:
     return perm.REQUEST_ACCEPT if kind == "design" else perm.DIE_REQUEST_ACCEPT
 
 
-def designer_choices(db: Session, kind: str = "design") -> list[tuple[int, str]]:
-    """담당자로 요청·지정할 수 있는 사람.
-    디자인 의뢰 = 디자인 작업 권한, 목형 의뢰 = 목형 의뢰 권한.
+def designer_choices(db: Session) -> list[tuple[int, str]]:
+    """디자인 담당자로 요청·지정할 수 있는 사람: 디자인 작업 권한.
+    담당자 지정은 디자인 의뢰만 (12/24).
 
     시스템 관리자('*')는 권한만으로는 담당자가 아니라서 뺀다 (12/16).
     """
-    code = perm.DESIGN_EDIT if kind == "design" else perm.DIE_REQUEST_ACCEPT
-    ids = users_with_permission(db, code, explicit=True)
+    ids = users_with_permission(db, perm.DESIGN_EDIT, explicit=True)
     if not ids:
         return []
     rows = db.execute(select(AppUser.id, AppUser.name).where(AppUser.id.in_(ids))).all()
@@ -64,6 +63,9 @@ def designer_choices(db: Session, kind: str = "design") -> list[tuple[int, str]]
 
 def _check_designer(db: Session, values: dict[str, Any], kind: str = "design") -> None:
     v = values.get("designer_id")
+    if kind == "die" and "designer_id" in values:
+        values["designer_id"] = None  # 담당자 지정은 디자인 의뢰만 (12/24)
+        return
     if v in (None, ""):
         values["designer_id"] = None
         return
@@ -71,9 +73,8 @@ def _check_designer(db: Session, values: dict[str, Any], kind: str = "design") -
         uid = int(v)
     except TypeError, ValueError:
         raise BusinessError("담당자를 목록에서 골라 주세요.") from None
-    if uid not in {i for i, _ in designer_choices(db, kind)}:
-        who = "디자인 작업" if kind == "design" else "목형 의뢰"
-        raise BusinessError(f"{who} 권한이 있는 사람만 담당자로 요청할 수 있어요.")
+    if uid not in {i for i, _ in designer_choices(db)}:
+        raise BusinessError("디자인 작업 권한이 있는 사람만 담당자로 요청할 수 있어요.")
     values["designer_id"] = uid
 
 
@@ -99,6 +100,13 @@ def item_of(ri: DesignRequestItem) -> Item:
     """디자인 의뢰 대상 제품."""
     assert ri.item is not None, "디자인 의뢰 대상은 제품이에요"
     return ri.item
+
+
+def plate_item(lay: Layout) -> Item | None:
+    """판의 대표 제품: 칼사이즈는 판에 하나라서 본체 제품 하나로 확정한다."""
+    main = [ll for ll in lay.lines if not ll.is_accessory and ll.allocation_ratio != 0]
+    first = (main or list(lay.lines) or [None])[0]
+    return first.item if first is not None else None
 
 
 def layout_of(ri: DesignRequestItem) -> Layout:
@@ -694,10 +702,11 @@ def accept_and_start(db: Session, req: DesignRequest, designer_id: Any) -> list[
     의뢰는 닫지 않고 작업 → 확정까지 이 화면에서 본다 (12/24)."""
     if req.status != "submitted":
         raise BusinessError("의뢰된 건만 접수할 수 있어요.")
+    if req.kind == "die":  # 목형 의뢰는 담당 지정 없이 목형실이 접수 (12/24)
+        accept(db, req)
+        return []
     assign_designer(db, req, designer_id)
     accept(db, req)
-    if req.kind == "die":
-        return []
     return start_design_work(db, req)
 
 

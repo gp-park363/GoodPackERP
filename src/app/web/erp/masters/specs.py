@@ -1287,22 +1287,22 @@ _F_PICKS = [
     Field("bundle_qty", "결속단위(EA/속)", "int"),
     Field("pallet_bundles", "파레트 적재수(속)", "int"),
 ]
+# 판 정보 / 박스 정보 (12/24 판 대장·박스 정보 분리): 판 정보 묶음은 판(판 대장)에 저장돼
+# 같은 판의 제품이 함께 쓰고, 박스 정보는 제품마다
 F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
-    ("기본", ("code", "customer_id", "procurement")),
+    ("기본", ("code", "customer_id", "procurement", "name")),
     (
-        "품목",
+        "원지·원단",
         (
-            "name",
             "paper_item_id",
             "paper_length",
             "paper_width",
             "board_item_id",
             "board_length",
             "board_width",
+            "sabari",
         ),
     ),
-    ("싸바리", ("sabari", "board_spec", "board_supply")),
-    ("박스 규격", ("length", "width", "height")),
     ("칼사이즈", ("blank_length", "blank_width")),
     (
         "인쇄 정보",
@@ -1315,23 +1315,27 @@ F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
             "resin_plate_supply",
         ),
     ),
-    ("가공 정보", ("coating", "finishes", "finish_design")),
+    ("코팅·후가공", ("coating", "finishes")),
+    ("박스 규격", ("length", "width", "height")),
+    ("싸바리 보드", ("board_spec", "board_supply")),
+    ("후가공 디자인", ("finish_design",)),
     ("결속단위", ("bundle_qty", "pallet_bundles")),
     ("비고", ("last_order_date", "note")),
 ]
+# 판 정보 묶음 (판 대장에 저장)
+PLATE_GROUPS = ("원지·원단", "칼사이즈", "인쇄 정보", "코팅·후가공")
+PLATE_GROUP_FIELDS = frozenset(n for t, names in F_GROUPS if t in PLATE_GROUPS for n in names)
 # 묶음 제목 옆 설명 (완제품·구성품)
-# 판 사양 (12/24 판 먼저 구조): 기준 판에 저장돼 같은 판의 제품이 함께 쓴다
-PLATE_NOTE = "판 사양이라 같은 판의 제품도 함께 바뀌어요"
+PLATE_NOTE = "판 사양이라 같은 판의 제품이 함께 써요"
 F_GROUP_NOTES = {
-    "품목": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지). "
-    "규격은 재단해 받는 시트 크기로, 견적·발주·재고에 써요. " + PLATE_NOTE,
-    "싸바리": "원지만 고를 때 쓸 수 있어요. 보드 사양·조달은 싸바리일 때만 (보드 사양은 선택)",
+    "원지·원단": "원지만 → 원지, 원단만 → 원단(골판지), 둘 다 → 원지+원단(합지). "
+    "규격은 재단해 받는 시트 크기로, 견적·발주·재고에 써요. 싸바리는 원지만 고를 때. " + PLATE_NOTE,
+    "싸바리 보드": "보드 사양·조달은 싸바리일 때만 (보드 사양은 선택)",
     "박스 규격": "소수 2자리까지",
     "칼사이즈": "소수 2자리까지, 목형실 최종 확정. 목형과 1:1이라 " + PLATE_NOTE,
     "인쇄 정보": "디자인실 최종 확정. " + PLATE_NOTE,
-    "가공 정보": "여러 개 고를 수 있어요. 선택한 순서대로 공정에 반영돼요. 코팅·후가공은 "
-    + PLATE_NOTE
-    + ", 후가공 디자인 정보는 제품마다",
+    "코팅·후가공": "여러 개 고를 수 있어요. 선택한 순서대로 공정에 반영돼요. " + PLATE_NOTE,
+    "후가공 디자인": "박 종류·위치·면적 등 제품마다",
 }
 # 구성품도 같은 형태 (12/14). 조달은 구매·제조·혼용, 기본 묶음에 판매 가능
 _I_PICKS = [
@@ -1339,7 +1343,9 @@ _I_PICKS = [
     Field("sellable", "판매 가능", "bool"),
 ]
 I_GROUPS = [
-    ("기본", ("code", "customer_id", "procurement", "sellable")) if t == "기본" else (t, names)
+    ("기본", ("code", "customer_id", "procurement", "sellable", "name"))
+    if t == "기본"
+    else (t, names)
     for t, names in F_GROUPS
 ]
 PRODUCT_GROUPS = {"F": F_GROUPS, "I": I_GROUPS}

@@ -52,7 +52,7 @@ def test_screens_open_after_clear(client, db: Session) -> None:  # noqa: F811
         "/sales/orders",
         "/design/register",
         "/design/dies",
-        "/design/blanks",
+        "/sales/requests/die",
         "/design/output",
         "/production/jobs",
         "/production/plan",
@@ -97,6 +97,6 @@ def test_clear_products_keeps_materials(client, db: Session) -> None:  # noqa: F
         "/design/dies",
         "/masterdata/plate-assets",
         "/sales/quotes",
-        "/design/blanks",
+        "/sales/requests/die",
     ):
         ok(client, path)

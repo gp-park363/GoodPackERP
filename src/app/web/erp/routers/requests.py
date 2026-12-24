@@ -13,6 +13,7 @@ from app.core import setting
 from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, Layout
@@ -25,6 +26,7 @@ from app.domain.sales import rules
 from app.domain.sales.models import DesignRequest, Quote, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT
+from app.web.erp.routers.design_dept import parse_blank
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.routers.reviews import review_context
 from app.web.erp.templating import templates
@@ -45,14 +47,16 @@ LIST_PATH = {"design": "/sales/requests", "die": "/sales/requests/die"}
 
 
 def _header_fields(db: Session, kind: str = "design") -> list[Field]:
-    """의뢰 정보 + 담당자 요청 (12/15, 후보는 받는 쪽 권한이 있는 사람)."""
-    who = "디자인" if kind == "design" else "목형"
+    """의뢰 정보 + 디자인 담당자 요청 (12/15, 후보는 디자인 작업 권한이 있는 사람).
+    목형 의뢰는 담당자 지정이 없다 (12/24: 목형실이 접수)."""
+    if kind == "die":
+        return list(HEADER_FIELDS)
     designer = Field(
         "designer_id",
-        f"{who} 담당자 (요청)",
+        "디자인 담당자 (요청)",
         "choice",
-        choices={str(i): n for i, n in svc.designer_choices(db, kind)},
-        help=f"비우면 {svc.RECEIVER[kind]}이 접수할 때 정해요",
+        choices={str(i): n for i, n in svc.designer_choices(db)},
+        help="비우면 디자인부가 접수할 때 정해요",
     )
     return [*HEADER_FIELDS[:3], designer, *HEADER_FIELDS[3:]]
 
@@ -327,7 +331,14 @@ def _detail(
             "editable": req.status in rules.REQUEST_EDITABLE and auth.can(perm.REQUEST_EDIT),
             "can_edit": auth.can(perm.REQUEST_EDIT),
             "can_accept": auth.can(_accept_perm(req)),
-            "designers": svc.designer_choices(db, req.kind),
+            "designers": svc.designer_choices(db) if not die_kind else [],
+            # 목형 의뢰 작업 (12/24): 판마다 칼사이즈 확정·판 구성 확정을 이 화면에서
+            "plate_items": {
+                ri.id: svc.plate_item(ri.layout) for ri in req.items if ri.layout is not None
+            },
+            "blank_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.BLANK_FIELDS},
+            "can_blank": auth.can(md_perm.BLANK_CONFIRM),
+            "can_layout": auth.can(md_perm.LAYOUT_EDIT),
             "done": {ri.id: svc.target_done(db, ri) for ri in req.items},
             "addable": svc.unlinked_quote_plates(db, req.quote)
             if die_kind and req.quote is not None and req.status in rules.REQUEST_ACTIVE
@@ -410,6 +421,30 @@ def update_item(
     values = {k: (v.strip() or None) for k, v in data.items() if k in svc.ITEM_FIELDS}
     svc.update_request_item(db, req, ri, values)
     return _back(req, "saved")
+
+
+@router.post("/{request_id}/plates/{ri_id}/blank")
+def plate_blank(
+    request_id: int,
+    ri_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """목형 의뢰 작업: 판의 칼사이즈 확정 (12/24, 칼사이즈 확정 화면을 여기로 옮겼다)."""
+    require_perm(auth, md_perm.BLANK_CONFIRM)
+    req = _request(db, request_id)
+    ri = svc.get_request_item(req, ri_id)
+    lay = svc.layout_of(ri)
+    item = svc.plate_item(lay)
+    if item is None:
+        raise BusinessError("판에 앉은 제품이 없어요.")
+    if item.base_layout_id == lay.id:  # 기준 판: 칼사이즈·박스 규격·원지 규격까지 (품목 사양)
+        md.confirm_blank(db, item, parse_blank(data), data.get("reason"))
+    else:  # 견적 판·새 버전: 판의 칼사이즈만
+        md.confirm_layout_blank(db, lay, data.get("blank_length"), data.get("blank_width"))
+    svc.refresh(db, req)
+    return flash_redirect(f"/sales/requests/{req.id}#plate-{ri.id}", "blank_confirmed")
 
 
 @router.post("/{request_id}/items/{ri_id}/remove")

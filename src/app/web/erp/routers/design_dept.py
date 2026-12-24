@@ -6,7 +6,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -69,13 +69,13 @@ INDEX_NOTES = {
     "디자인": "디자인실 업무",
     "목형": "목형실 업무",
     "출력": "출력실 업무",
-    "/sales/requests": "영업 의뢰 접수, 의뢰 제품·판 구성 요청값, 디자인 검토 회신",
+    "/sales/requests": "디자인 의뢰 접수 → 작업 → 확정, 디자인 검토 회신",
     "/sales/designs": "디자인 작업(D01-00), 고객 컨펌",
     "/design/register": "컨펌·확정된 디자인 버전, 컨펌 파일·교정지 번호",
     "/design/print": "인쇄 방식·도수 요청값 → 확정값",
     "/sales/tooling": "박·형압판·수지판 발주·입고 (영업 업무, 추가 역할)",
     "/masterdata/layouts": "같은 고객·유형·원지·원단·공정끼리 판 구성, 사용률",
-    "/design/blanks": "칼사이즈 확정, 판 구성별 목형 상태",
+    "/sales/requests/die": "목형 의뢰: 접수 → 판 구성·칼사이즈 확정",
     "/design/dies": "판 구성마다 목형 발주·입고",
     "/masterdata/assets": "목형 ID·관리번호·보관 위치",
     "/masterdata/plate-assets": "박·형압판·수지판 ID·관리번호·보관 위치 (영업 업무, 추가 역할)",
@@ -183,18 +183,30 @@ def print_unconfirm(
 # ================================================================ 목형실: 칼사이즈
 
 
+def parse_blank(data: dict[str, Any]) -> dict[str, Any]:
+    """칼사이즈 확정 값: 칼사이즈·박스 규격(12/18)·원지·원단 규격(12/20). 빈 칸은 그대로 둔다."""
+    values: dict[str, Any] = {}
+    for f in md_rules.BLANK_FIELDS:
+        raw = str(data.get(f) or "").strip()
+        values[f] = md.mm(raw, md_rules.FIELD_LABELS[f]) if raw else None
+    for f in ("length", "width", "height"):
+        raw = str(data.get(f) or "").strip()
+        if raw:
+            values[f] = md.mm(raw, md_rules.FIELD_LABELS.get(f, f))
+    for f in md.SHEET_SIZE_FIELDS:
+        raw = str(data.get(f) or "").replace(",", "").strip()
+        if raw:
+            if not raw.isdigit():
+                raise BusinessError(f"{md_rules.FIELD_LABELS[f]}은(는) mm 정수로 넣어 주세요.")
+            values[f] = int(raw)
+    return values
+
+
 @router.get("/blanks")
-def blank_list(
-    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
-) -> Response:
+def blank_list(auth: AuthInfo = Depends(current_auth)) -> Response:
+    """칼사이즈 확정은 목형 의뢰 작업 화면 안으로 옮겼다 (12/24). 예전 주소는 목형 의뢰로."""
     require_perm(auth, perm.DESIGN_VIEW)
-    rows = dept.blank_queue(db, show_all=view == "all")
-    return render(
-        templates,
-        request,
-        "design/blank_list.html",
-        {"page_title": "칼사이즈 확정", "rows": rows, "view": view},
-    )
+    return RedirectResponse("/sales/requests/die", status_code=303)
 
 
 @router.get("/blanks/{item_id}")
@@ -229,21 +241,7 @@ def blank_confirm(
 ) -> Response:
     """목형실 칼사이즈 확정 (12/14)."""
     require_perm(auth, md_perm.BLANK_CONFIRM)
-    values: dict[str, Any] = {}
-    for f in md_rules.BLANK_FIELDS:
-        raw = str(data.get(f) or "").strip()
-        values[f] = md.mm(raw, md_rules.FIELD_LABELS[f]) if raw else None
-    for f in ("length", "width", "height"):  # 박스 규격도 목형실이 고쳐서 확정 (12/18)
-        raw = str(data.get(f) or "").strip()
-        if raw:
-            values[f] = md.mm(raw, md_rules.FIELD_LABELS.get(f, f))
-    for f in md.SHEET_SIZE_FIELDS:  # 원지·원단 규격 (12/20)
-        raw = str(data.get(f) or "").replace(",", "").strip()
-        if raw:
-            if not raw.isdigit():
-                raise BusinessError(f"{md_rules.FIELD_LABELS[f]}은(는) mm 정수로 넣어 주세요.")
-            values[f] = int(raw)
-    md.confirm_blank(db, _product(db, item_id), values, data.get("reason"))
+    md.confirm_blank(db, _product(db, item_id), parse_blank(data), data.get("reason"))
     return flash_redirect(f"/design/blanks/{item_id}", "blank_confirmed")
 
 

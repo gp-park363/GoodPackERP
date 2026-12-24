@@ -135,6 +135,7 @@ FLASH_MESSAGES = {
     "design_uploaded": "데이터를 올렸어요. 좋은상자 디자인부가 검수해요",
     # 디자인 의뢰 (v1.4)
     "item_added": "제품을 넣었어요",
+    "plate_changed": "판에 앉히고 기준 판으로 정했어요",
     "item_removed": "의뢰에서 뺐어요",
     "plate_added": "판을 넣었어요",
     "request_submit": "의뢰했어요. 받는 쪽에 알렸어요",

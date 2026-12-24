@@ -730,6 +730,8 @@ def transition(
         case "confirm":
             require_perm(auth, perm.LAYOUT_EDIT)
             svc.confirm_layout(db, lay)
+            if next.startswith("/") and not next.startswith("//"):  # 목형 의뢰 화면으로 (12/24)
+                return flash_redirect(next, "confirm")
         case "stop":
             require_perm(auth, perm.LAYOUT_EDIT)
             svc.stop_layout(db, lay)

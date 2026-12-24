@@ -347,8 +347,8 @@
       <div class="field"><label class="field-label" for="{{ prefix }}-title">의뢰 제목</label><input id="{{ prefix }}-title" class="input" name="title" placeholder="비우면 제품명-의뢰"></div>
       <div class="field"><label class="field-label" for="{{ prefix }}-due">희망 납기{% if request_due_required %} <span class="req">*</span>{% endif %}</label><input id="{{ prefix }}-due" class="input" type="date" name="due_date"{% if request_due_required %} required{% endif %}></div>
       <div class="field"><label class="field-label" for="{{ prefix }}-contact">고객 담당자</label><input id="{{ prefix }}-contact" class="input" name="contact_name"></div>
-      <div class="field"><label class="field-label" for="{{ prefix }}-designer">{{ who }} 담당자 (요청)</label>
-        <select id="{{ prefix }}-designer" class="input" name="designer_id"><option value="">{{ receiver }}이 정해요</option>{% for uid, name in people %}<option value="{{ uid }}">{{ name }}</option>{% endfor %}</select></div>
+      {% if prefix == "rq" %}<div class="field"><label class="field-label" for="{{ prefix }}-designer">{{ who }} 담당자 (요청)</label>
+        <select id="{{ prefix }}-designer" class="input" name="designer_id"><option value="">{{ receiver }}이 정해요</option>{% for uid, name in people %}<option value="{{ uid }}">{{ name }}</option>{% endfor %}</select></div>{% endif %}
       <div class="field field-wide"><label class="field-label" for="{{ prefix }}-note">요청 사항</label><textarea id="{{ prefix }}-note" class="input" name="note" rows="2"{% if prefix == "rq" %} placeholder="예: 업체 데이터로 별색 2도 인쇄가 되는지 같이 봐 주세요"{% else %} placeholder="예: 기존 목형 칼선 그대로, 접착 날개만 수정"{% endif %}></textarea>
         {% if prefix == "rq" %}<p class="field-help">만들 수 있는지(디자인 검토)도 여기에 적어요. 디자인부가 접수하거나 보완을 요청하며 답해요.</p>{% endif %}</div>
     </div>
@@ -428,7 +428,7 @@
         {% if other %}<span class="text-sub">· {{ other.code }} 진행 중</span>{% elif die_needed[lay.id] %}<span class="chip chip-orange">{{ die_needed[lay.id] }}</span>{% else %}<span class="text-sub">· 확정·목형 있음</span>{% endif %}</label>
       {% endfor %}
     </div>
-    {{ request_header("mr", die_designers, "목형", "목형실") }}
+    {{ request_header("mr", [], "목형", "목형실") }}
     <div><button class="btn btn-primary" type="submit">목형 의뢰 요청</button> <span class="text-sub">요청하면 바로 목형실 접수 대기로 가요.</span></div>
   </form>
   {% else %}<p class="text-sub mt-16">진행 중인 목형 의뢰가 없어요.</p>{% endif %}

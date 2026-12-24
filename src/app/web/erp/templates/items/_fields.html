@@ -16,8 +16,15 @@
     const r = $el.querySelector('[name=resin_plate_supply]');
     if (r) r.disabled = !(p.value.trim() === '' && b.value.trim() !== '');
   } }" x-init="sync()" @input="sync()" @change="sync()">
+{% set sec = namespace(cur="") %}
 {% for title, gfields in groups %}
-  <div class="form-group">
+  {# 판 정보 / 박스 정보 (12/24 판 대장): 판 정보는 판에 저장돼 같은 판의 제품이 함께 쓴다 #}
+  {% set is_plate = title in (plate_titles | default(())) %}
+  {% set want = "plate" if is_plate else ("box" if title != "기본" else "") %}
+  {% if plate_titles is defined and want and want != sec.cur %}{% set sec.cur = want %}
+  <h3 class="form-section mt-24"{% if is_plate and plate_pick | default(false) %} x-show="plateMode === 'new'"{% endif %}>{{ "판 정보" if is_plate else "박스 정보" }}{% if is_plate %} <span class="text-sub">판 대장에 저장돼 같은 판의 제품이 함께 써요</span>{% endif %}</h3>
+  {% endif %}
+  <div class="form-group"{% if is_plate and plate_pick | default(false) %} x-show="plateMode === 'new'"{% endif %}>
   {% if title %}
   <div class="form-group-head">
     <h3 class="form-group-title">{{ title }}</h3>

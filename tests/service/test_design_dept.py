@@ -15,8 +15,8 @@ def test_design_dept_screens_open(client: TestClient, db: Session) -> None:  # n
     for path in (
         "/design/print",
         "/design/print?view=all",
-        "/design/blanks",
-        "/design/blanks?view=all",
+        "/sales/requests/die",
+        "/sales/requests/die?status=",
         "/design/dies",
         "/design/dies?view=all",
         "/design/output",
@@ -39,7 +39,7 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     assert 'class="tab is-active" href="/sales/requests/die" aria-current="true">목형</a>' in tabs
     assert 'class="tab" href="/design/output">출력</a>' in tabs
     sub = page.split('aria-label="목형 하위 메뉴"')[1].split("</nav>")[0]
-    for href in ("/sales/requests/die", "/design/blanks", "/masterdata/assets"):
+    for href in ("/sales/requests/die", "/masterdata/assets"):
         assert f'class="" href="{href}"' in sub
     assert 'class="is-active" href="/design/dies" aria-current="page">목형 발주</a>' in sub
     assert 'href="/sales/requests"' not in sub and "/design/output" not in sub
@@ -94,7 +94,7 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
 
 def test_die_room_role(client: TestClient, make_user) -> None:  # noqa: F811
     c = login_as(("design_die",), make_user)
-    for path in ("/design/dies", "/design/blanks"):
+    for path in ("/design/dies", "/sales/requests/die"):
         assert '<h1 class="page-title">디자인</h1>' in ok(c, path), path
     assert '<h1 class="page-title">기준정보</h1>' in ok(c, "/masterdata/layouts")  # 판 대장
 

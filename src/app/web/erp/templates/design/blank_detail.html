@@ -8,25 +8,7 @@
   {% if item.plate %}<p class="notice mt-8" role="note">판 <a class="text-code" href="/masterdata/layouts/{{ item.plate.id }}">{{ item.plate.code }}</a>에 저장돼요{% if plate_users | length > 1 %}: 같은 판의 {% for it in plate_users if it.id != item.id %}{{ it.name }}{% if not loop.last %}, {% endif %}{% endfor %}도 함께 확정돼요{% endif %}.</p>{% endif %}
   <p class="text-sub">지금 {{ item.blank_length | mm or "—" }} × {{ item.blank_width | mm or "—" }} mm. 확정하면 칼사이즈·박스 규격·원지·원단과 그 규격·생산 타입·싸바리는 <strong>목형실만 고쳐요</strong> (영업은 품목 화면에서 변경 요청). 원지·원단을 바꿔야 하면 확정을 풀어 영업이 고치게 해요.</p>
   {% if can_confirm %}
-  <form class="form mt-16" method="post" action="/design/blanks/{{ item.id }}">
-    <div class="form-grid">
-      {% for f in ("blank_length", "blank_width") %}
-      <div class="field"><label class="field-label" for="bc-{{ f }}">{{ blank_labels[f] }}(mm)</label>
-        <input id="bc-{{ f }}" class="input" name="{{ f }}" inputmode="decimal" value="{{ (item|attr(f)) | mm }}"></div>
-      {% endfor %}
-      {% for f, lb in (("length", "장"), ("width", "폭"), ("height", "고")) %}
-      <div class="field"><label class="field-label" for="bc-{{ f }}">박스 {{ lb }}(mm)</label>
-        <input id="bc-{{ f }}" class="input" name="{{ f }}" inputmode="decimal" value="{{ (item|attr(f)) | mm }}"></div>
-      {% endfor %}
-      {% for f, lb in (("sheet_length", item.size_label ~ " 장"), ("sheet_width", item.size_label ~ " 폭")) + ((("liner_length", "원단 규격 장"), ("liner_width", "원단 규격 폭")) if item.base_liner_item_id else ()) %}
-      <div class="field"><label class="field-label" for="bc-{{ f }}">{{ lb }}(mm)</label>
-        <input id="bc-{{ f }}" class="input" name="{{ f }}" inputmode="numeric" value="{{ (item|attr(f)) or '' }}"></div>
-      {% endfor %}
-      <div class="field field-wide"><label class="field-label" for="bc-reason">사유 (바꿔서 확정할 때)</label>
-        <input id="bc-reason" class="input" name="reason" placeholder="예: 접착날개 5mm 추가"></div>
-    </div>
-    <div><button class="btn btn-primary" type="submit">칼사이즈 확정</button></div>
-  </form>
+  {% set blank_action = "/design/blanks/" ~ item.id %}{% set blank_only = false %}{% set bc = "bc" %}{% include "design/_blank_form.html" %}
   {% endif %}
 </section>
 {% set req_title = "칼사이즈" %}{% set unconfirm_url = "/design/blanks/" ~ item.id ~ "/unconfirm" %}{% set confirmed_at = item.blank_confirmed_at %}

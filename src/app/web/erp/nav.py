@@ -210,7 +210,6 @@ NAV: tuple[NavSection, ...] = (
                         part="디자인",
                     ),
                     NavItem("목형 의뢰", "/sales/requests/die", part="목형"),
-                    NavItem("칼사이즈 확정", "/design/blanks", part="목형"),
                     NavItem("목형 발주", "/design/dies", part="목형"),
                     NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),
                     NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
