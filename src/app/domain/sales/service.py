@@ -901,6 +901,65 @@ def seat_quote_item(db: Session, q: Quote, lay: Layout, item_id: int, up: int = 
     return line
 
 
+# ------------------------------------------------ 견적 ②의 구성품·부속품 (12/24 D)
+
+
+def quote_components(db: Session, q: Quote) -> dict[int, list[ProductComponent]]:
+    """견적 줄 id → 그 제품의 구성품·부속품."""
+    return {ln.id: _components(db, ln.item_id) for ln in q.lines}
+
+
+def _component_line(q: Quote, line: QuoteLine) -> None:
+    _quote_editable(q)
+    if line.quote_id != q.id:
+        raise NotFoundError("견적 줄을 찾을 수 없어요.")
+    if line.item.status != "quote":
+        raise BusinessError(
+            f"{line.item.name}은(는) 기준정보 제품이에요.", "구성품은 품목 화면에서 고쳐요."
+        )
+
+
+def _refresh_component_cost(db: Session, q: Quote, line: QuoteLine) -> None:
+    line.component_unit_cost = component_unit_cost(db, line.item)
+    db.flush()
+    recalc_line(db, q, line)
+
+
+def add_quote_component(
+    db: Session,
+    q: Quote,
+    line: QuoteLine,
+    child_item_id: int,
+    qty: Decimal,
+    packing: str = "input",
+    input_process_code: str | None = None,
+) -> ProductComponent:
+    """견적 제품(견적품)에 구성품·부속품을 붙인다. 구매 부속품이면 구성비가 단가에 들어간다."""
+    _component_line(q, line)
+    comp = md.add_component(
+        db,
+        line.item,
+        {
+            "child_item_id": child_item_id,
+            "qty": qty,
+            "packing": packing,
+            "input_process_code": input_process_code,
+        },
+    )
+    _refresh_component_cost(db, q, line)
+    return comp
+
+
+def remove_quote_component(db: Session, q: Quote, line: QuoteLine, comp_id: int) -> None:
+    _component_line(q, line)
+    comp = db.get(ProductComponent, comp_id)
+    if comp is None or comp.parent_item_id != line.item_id:
+        raise NotFoundError("구성품을 찾을 수 없어요.")
+    md.delete_component(db, comp)
+    db.flush()
+    _refresh_component_cost(db, q, line)
+
+
 def load_plate(db: Session, q: Quote, lay: Layout) -> list[QuoteLine]:
     """② [+ 기존 판 불러오기] (12/25): 이 고객의 판에 앉은 제품을 그 판 그대로 견적 줄로 넣는다
     (재수주·같은 합판 재견적). 같은 판 구성품(속지 등)은 본체 몫이라 줄로 넣지 않는다."""

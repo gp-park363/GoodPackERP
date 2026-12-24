@@ -1575,7 +1575,22 @@ COMPONENTS = MasterSpec(
             choices=rules.COMPONENT_SUPPLY,
             help="비우면 부속품·구매 속지 = 구매, 그 외 = 같은 판",
         ),
-        Field("input_process_code", "결합 공정", "ref", required=True, ref=PROCESS),
+        Field(
+            "packing",
+            "포장 방식",
+            "choice",
+            choices=rules.COMPONENT_PACKING,
+            default="input",
+            help="공정 투입 = 결합 공정에 넣어 같이 포장. 별도 포장 = 공정에 넣지 않고 따로 포장"
+            "(구매 부속품은 출하에서 같이 포장), 완제품 출하 때 재고 차감",
+        ),
+        Field(
+            "input_process_code",
+            "결합 공정",
+            "ref",
+            ref=PROCESS,
+            help="공정 투입일 때만 (예: 접착, 조립). 비우면 마지막 공정",
+        ),
         Field("seq", "순번", "int"),
         NOTE,
     ],

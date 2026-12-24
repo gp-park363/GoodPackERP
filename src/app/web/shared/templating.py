@@ -204,6 +204,7 @@ FLASH_MESSAGES = {
     "ship_created": "출하 지시를 만들었어요. 완제품 Lot을 할당했어요",
     "loaded": "적재를 확인했어요",
     "ship_confirmed": "출하를 확정했어요. 매출이 잡히고 거래명세서를 발행할 수 있어요",
+    "ship_confirmed_short": "출하를 확정했어요. 별도 포장 재고가 모자라 있는 만큼만 차감했어요",
     "settle_built": "정산서를 만들었어요",
     "close_step": "마감 단계를 끝냈어요",
     "charge_billed": "목형비를 청구했어요. 청구일 매출로 잡혔어요",

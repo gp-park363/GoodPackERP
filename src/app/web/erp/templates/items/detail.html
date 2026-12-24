@@ -163,6 +163,14 @@
     </section>
 
   {% elif tab == "components" %}
+    {% macro comp_packing_inputs(c) %}
+    <select class="input input-s" name="packing" aria-label="포장 방식">
+      {% for k, v in rules.COMPONENT_PACKING.items() %}<option value="{{ k }}"{% if k == c.packing %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+    {% if c.packing == "input" %}<select class="input input-s" name="input_process_code" aria-label="결합 공정">
+      {% for code, name in process_names.items() %}<option value="{{ code }}"{% if code == c.input_process_code %} selected{% endif %}>{{ name }} ({{ code }})</option>{% endfor %}
+    </select>{% endif %}
+    {% endmacro %}
     <p class="text-sub">한 단계 구성품이에요. 속지·인서트(구성품)와 패드 등 부속품만 넣어요. 개수는 상위 1EA당이에요.
       원지·원단은 기본 정보의 기준 원지·원단 칸에서, 잉크·접착제는 공정단가표 원료비로 계산해요.</p>
     {% if parents %}
@@ -188,7 +196,7 @@
     {% endif %}
     {% if comps %}
     <table class="table mt-16">
-      <thead><tr><th>구성품</th><th class="num">개수</th><th>조달</th><th>결합 공정</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+      <thead><tr><th>구성품</th><th class="num">개수</th><th>조달</th><th>포장 방식</th><th>결합 공정</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
       <tbody>
       {% for c in comps %}
         <tr>
@@ -198,19 +206,21 @@
             {% if c.child.is_incomplete %}<span class="chip chip-orange">미완</span>{% endif %}
           </td>
           {% if can_edit and not comp_locked %}
-          <td class="num" colspan="2">
+          <td class="num" colspan="4">
             <form class="row gap-8" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}" hx-target="#tab" hx-trigger="change">
               <input class="input input-s" name="qty" value="{{ c.qty | num }}" inputmode="decimal" aria-label="개수">
               <select class="input input-s" name="supply" aria-label="조달"{% if c.child.category == "A" %} disabled{% endif %}>
                 {% for k, v in rules.COMPONENT_SUPPLY.items() %}<option value="{{ k }}"{% if k == c.supply %} selected{% endif %}>{{ v }}</option>{% endfor %}
               </select>
+              {{ comp_packing_inputs(c) }}
             </form>
           </td>
           {% else %}
           <td class="num">{{ c.qty | num }}</td>
           <td>{{ rules.COMPONENT_SUPPLY[c.supply] }}</td>
+          <td>{% if c.packing == "separate" %}<span class="chip chip-blue">별도 포장</span>{% else %}공정 투입{% endif %}</td>
+          <td>{% if c.input_process_code %}{{ process_names.get(c.input_process_code, "") }} <span class="text-code text-sub">({{ c.input_process_code }})</span>{% else %}<span class="text-sub">—</span>{% endif %}</td>
           {% endif %}
-          <td>{{ c.input_process_code }} {{ process_names.get(c.input_process_code, "") }}</td>
           {% if can_edit and not comp_locked %}<td>
             <button class="btn btn-secondary btn-s" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}/delete" hx-target="#tab" hx-confirm="이 구성품을 뺄까요?">빼기</button>
           </td>{% elif can_edit %}<td>
@@ -221,6 +231,7 @@
                 {% if c.child.category != "A" %}<select class="input input-s" name="supply" aria-label="조달">
                   {% for k, v in rules.COMPONENT_SUPPLY.items() %}<option value="{{ k }}"{% if k == c.supply %} selected{% endif %}>{{ v }}</option>{% endfor %}
                 </select>{% endif %}
+                {{ comp_packing_inputs(c) }}
                 <input class="input" name="change_reason" required placeholder="사유" aria-label="변경 사유">
                 <button class="btn btn-primary btn-s" type="submit">변경 요청</button>
               </form>

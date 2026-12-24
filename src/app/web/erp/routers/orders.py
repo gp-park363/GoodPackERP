@@ -331,6 +331,11 @@ def _detail(
         "tabs": tabs,
         "rules": rules,
         "chk": chk,
+        # 포장 방식 (12/24 D): 생산 확정 전 확인 목록에 구성품마다
+        "packing_rows": [(ln, c) for ln in o.lines for c in md.components(db, ln.item_id)]
+        if tab == "check"
+        else [],
+        "process_names": md.process_names(db) if tab == "check" else {},
         "flags": svc.order_flags(db, o),
         "flag_labels": FLAG_LABELS,
         "total": svc.order_total(o),

@@ -73,6 +73,14 @@ def ready(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> R
             "addresses": {
                 cid: md.customer_addresses(db, cid) for cid in {r.order.customer_id for r in rows}
             },
+            # 별도 포장 (12/24 D): 같이 실을 구성품·부속품과 사내 재고
+            "separate": {
+                item_id: [
+                    (c, shipping.in_house_stock(db, c.child_item_id))
+                    for c in md.separate_components(db, item_id)
+                ]
+                for item_id in {r.line.item_id for r in rows}
+            },
             "today": clock.today(),
             "can_edit": auth.can(perm.EDIT),
         },
@@ -190,6 +198,8 @@ def detail(
             "charge_details": CHARGE_DETAILS,
             # 파렛트 (12/23): 줄마다 실리는 파렛트, 확정 뒤 회수 대상
             "line_pallets": packing.shipment_pallets(db, sh),
+            # 별도 포장 구성품·부속품: 완제품과 같이 싣고 출하 확정 때 재고 차감
+            "separate_parts": shipping.separate_parts(db, sh),
             "returns": packing.return_rows(db, sh) if sh.status == "confirmed" else [],
             "can_return": auth.can(mes_perm.PALLET_EDIT) or auth.can(perm.EDIT),
             "today": clock.today(),
@@ -327,12 +337,13 @@ def confirm(
     require_perm(auth, perm.EDIT)
     sh = _shipment(db, shipment_id)
     if sh.direct_partner_id:  # 외주처 직납: 인수 증빙을 전화로 받아 대리 입력
-        shipping.confirm_direct(
+        short = shipping.confirm_direct(
             db, sh, None, auth.user_id, receiver_name=str(data.get("receiver_name") or "")
         )
     else:
-        shipping.confirm(db, sh, auth.user_id)
-    return flash_redirect(f"/shipping/shipments/{shipment_id}", "ship_confirmed")
+        short = shipping.confirm(db, sh, auth.user_id)
+    msg = "ship_confirmed_short" if short else "ship_confirmed"
+    return flash_redirect(f"/shipping/shipments/{shipment_id}", msg)
 
 
 @router.get("/shipping/shipments/{shipment_id}/proof")

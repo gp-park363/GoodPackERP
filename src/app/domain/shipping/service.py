@@ -20,7 +20,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import period
 from app.domain.costing import service as costing
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Item, Partner
+from app.domain.masterdata.models import Item, Partner, ProductComponent
 from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.material.models import StockLot
 from app.domain.mes.models import LotMove, PieceLot
@@ -293,8 +293,66 @@ def _lot_cost(db: Session, lot: StockLot) -> Decimal:
     return costing.lot_unit_cost(db, None, lot.item)
 
 
-def confirm(db: Session, sh: Shipment, user_id: int | None) -> None:
-    """출하 확정 = 매출 확정: Lot 차감, 매출 원가, 수주 라인 출하 완료, 거래명세서 발행."""
+# ============================================= 별도 포장 구성품·부속품 (12/24 결정 4, 12/25)
+
+
+@dataclass
+class SeparatePart:
+    """출하 줄의 별도 포장 구성품·부속품: 완제품과 같이 실어 보내고 출하 확정 때 재고 차감."""
+
+    line: ShipmentLine
+    comp: ProductComponent
+    need: Decimal  # 출하 수량(무상 포함) × 개수
+    on_hand: Decimal  # 사내 재고 (다른 출하 지시가 잡은 몫 빼고)
+    taken: Decimal  # 출하 확정 때 차감한 수량
+
+    @property
+    def short(self) -> Decimal:
+        done = self.taken if self.taken else min(self.need, self.on_hand)
+        return max(self.need - done, ZERO)
+
+
+def in_house_stock(db: Session, item_id: int) -> Decimal:
+    """출하에 쓸 수 있는 사내 재고 (다른 출하 지시가 잡은 몫 빼고)."""
+    return sum((f for _, f in free_lots(db, item_id)), ZERO)
+
+
+def separate_parts(db: Session, sh: Shipment) -> list[SeparatePart]:
+    out = []
+    for sl in sh.lines:
+        for comp in md.separate_components(db, sl.item_id):
+            need = (sl.qty + (sl.free_qty or ZERO)) * comp.qty
+            taken = sum((p.qty for p in sl.picks if p.lot.item_id == comp.child_item_id), ZERO)
+            on_hand = in_house_stock(db, comp.child_item_id)
+            out.append(SeparatePart(sl, comp, need, on_hand, taken))
+    return out
+
+
+def _take_separate(db: Session, sh: Shipment, sl: ShipmentLine) -> tuple[Decimal, list[str]]:
+    """출하 확정: 별도 포장 구성품·부속품을 사내 재고에서 먼저 들어온 순으로 차감한다.
+    모자라면 있는 만큼 차감하고 알린다 (출하는 막지 않는다). 쓴 Lot은 출하 줄의 Lot으로 남긴다."""
+    cost, short = ZERO, []
+    for comp in md.separate_components(db, sl.item_id):
+        left = (sl.qty + (sl.free_qty or ZERO)) * comp.qty
+        for lot, free in free_lots(db, comp.child_item_id):
+            if left <= 0:
+                break
+            take = min(free, left)
+            lot.qty -= take
+            left -= take
+            cost += take * _lot_cost(db, lot)
+            sl.picks.append(
+                ShipmentPick(stock_lot_id=lot.id, qty=take, loaded_at=clock.now(), lot=lot)
+            )
+        if left > 0:
+            child = comp.child
+            short.append(f"{child.name} {left:,.0f}{child.base_unit} 모자람")
+    return cost, short
+
+
+def confirm(db: Session, sh: Shipment, user_id: int | None) -> list[str]:
+    """출하 확정 = 매출 확정: Lot 차감, 매출 원가, 수주 라인 출하 완료, 거래명세서 발행.
+    별도 포장 구성품·부속품도 차감한다 (모자라면 있는 만큼, 모자란 것을 돌려준다)."""
     if sh.status != "draft":
         raise BusinessError("출하 지시 상태에서만 확정할 수 있어요.")
     period.ensure_open(db, sh.ship_date, "출하 확정")
@@ -303,6 +361,7 @@ def confirm(db: Session, sh: Shipment, user_id: int | None) -> None:
     left = [p.lot.lot_no for sl in sh.lines for p in sl.picks if p.loaded_at is None]
     if left:
         raise BusinessError(f"적재 스캔하지 않은 Lot이 있어요: {', '.join(left[:3])}")
+    shorts: list[str] = []
     for sl in sh.lines:
         cost = ZERO
         for p in sl.picks:
@@ -310,14 +369,20 @@ def confirm(db: Session, sh: Shipment, user_id: int | None) -> None:
                 raise BusinessError(f"Lot {p.lot.lot_no} 재고가 모자라요.")
             p.lot.qty -= p.qty
             cost += p.qty * _lot_cost(db, p.lot)
-        sl.cost_amount = costing.won(cost)
+        part_cost, short = _take_separate(db, sh, sl)
+        shorts += short
+        sl.cost_amount = costing.won(cost + part_cost)
         ol = db.get(SalesOrderLine, sl.order_line_id)
         assert ol is not None
         if shipped_qty(db, ol.id) + sl.qty >= ol.qty:
             ol.status = "shipped"
     sh.status, sh.confirmed_at, sh.confirmed_by = "confirmed", clock.now(), user_id
     db.flush()
-    audit.record(db, "confirm", "shipment", sh.id, summary=f"{sh.code} 매출 {sh.supply:,.0f}원")
+    extra = f" (별도 포장 {', '.join(shorts)})" if shorts else ""
+    audit.record(
+        db, "confirm", "shipment", sh.id, summary=f"{sh.code} 매출 {sh.supply:,.0f}원{extra}"
+    )
+    return shorts
 
 
 # ============================================= 거래명세표: 무상 수량·품목 없는 줄 (변경 검토 3.8)
@@ -526,7 +591,7 @@ def confirm_direct(
     *,
     receiver_name: str | None,
     proof_file_id: int | None = None,
-) -> None:
+) -> list[str]:
     """인수 증빙(인수자 성명 또는 사진) → 출하 확정(매출)·거래명세서. partner_id None = 대리."""
     if sh.direct_partner_id is None or (
         partner_id is not None and sh.direct_partner_id != partner_id
@@ -536,7 +601,7 @@ def confirm_direct(
     if not receiver_name and proof_file_id is None:
         raise BusinessError("인수자 이름이나 인수 사진을 올려 주세요.")
     sh.receiver_name, sh.proof_file_id = receiver_name, proof_file_id
-    confirm(db, sh, user_id)
+    shorts = confirm(db, sh, user_id)
     ids = users_with_permission(db, "shipping.edit")
     if ids:
         notify.notify(
@@ -550,6 +615,7 @@ def confirm_direct(
             entity_id=sh.id,
             user_ids=ids,
         )
+    return shorts
 
 
 def cancel(db: Session, sh: Shipment) -> None:

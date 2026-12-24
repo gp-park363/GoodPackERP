@@ -698,16 +698,23 @@ def update_component(
     db: DB,
     qty: str = Form(...),
     supply: str = Form(""),
+    packing: str = Form(""),
+    input_process_code: str = Form(""),
     change_reason: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     item = _item(db, item_id)
     require_perm(auth, perm.ITEM_PERM[item.category])
     comp = _comp(db, item, comp_id)
-    fields = [COMPONENTS.field("qty"), COMPONENTS.field("supply")]
-    values = parse_row(db, COMPONENTS, {"qty": qty, "supply": supply}, fields, partial=False)
-    if not values.get("supply"):
-        values.pop("supply", None)
+    names = ("qty", "supply", "packing", "input_process_code")
+    fields = [COMPONENTS.field(n) for n in names]
+    # 보내지 않은 칸(변경 요청 양식 등)은 그대로 둔다
+    sent = dict(zip(names, (qty, supply, packing, input_process_code), strict=True))
+    raw = {k: v for k, v in sent.items() if k == "qty" or v}
+    values = parse_row(db, COMPONENTS, raw, fields, partial=False)
+    if values.get("packing", comp.packing) == "input" and not values.get("input_process_code"):
+        # 공정 투입으로 돌리면 전 결합 공정, 없으면 마지막 공정 (서비스에서)
+        values["input_process_code"] = comp.input_process_code
     if changes.routing_locked(db, item.id):  # 생산 중 품목 (12/18): 생산리더 승인
         changes.request_component(db, item, "update", values, comp, change_reason)
         return _detail(request, db, item, auth, "components", toast=COMP_REQUESTED)

@@ -17,6 +17,7 @@ from app.core import clock
 from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import service as md
 from app.domain.material import rules as mat_rules
 from app.domain.mes import service as mes
 from app.domain.production import permissions as perm
@@ -561,6 +562,10 @@ def print_job(
             "job": job,
             "plan": plan,
             "unmet": {w.id: planning.start_conditions(db, w) for w in job.work_orders},
+            # 별도 포장 구성품·부속품: 공정에 넣지 않고 따로 포장해 출하 때 같이
+            "separate": [
+                (ji, c) for ji in job.items for c in md.separate_components(db, ji.item_id)
+            ],
             "rules": rules,
             "mat_rules": mat_rules,
             "printed_at": clock.now(),

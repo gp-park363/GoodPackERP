@@ -457,6 +457,18 @@
     <ul>{% for w in chk.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
   </div>
   {% endif %}
+  {% if packing_rows %}
+  <h3 class="mt-16">포장 방식</h3>
+  <table class="table table-cards mt-8">
+    <thead><tr><th>제품</th><th>구성품·부속품</th><th class="num">1EA당</th><th>포장 방식</th></tr></thead>
+    <tbody>{% for ln, c in packing_rows %}<tr>
+      <td class="card-head">{{ ln.item.name }}</td>
+      <td>{{ c.child.name }} <span class="text-code text-sub">({{ c.child.code }})</span></td>
+      <td class="num">{{ c.qty | num }}{{ c.child.base_unit }}</td>
+      <td>{% if c.packing == "separate" %}<span class="chip chip-blue">별도 포장</span> <span class="text-sub">{{ "출하에서 같이 포장" if c.child.category == "A" else "탈지 뒤 따로 포장" }}</span>{% else %}공정 투입 <span class="text-sub">{{ process_names.get(c.input_process_code, c.input_process_code) }}</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
   <ol class="text-sub mt-24">
     <li>판 구성이 확정 상태</li>
     <li>판 구성 품목 = 수주 라인·구성품</li>

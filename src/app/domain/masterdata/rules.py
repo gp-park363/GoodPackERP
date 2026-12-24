@@ -173,6 +173,10 @@ PLATE_TYPE = {"CTP": "CTP판", "PS": "PS판"}
 PLATE_PROCESS = "OP00"
 # 구성품 (v1.4 3.3): 한 단계. 속지·인서트(I)는 같은 판/별도 생산/구매, 부속품(A)은 구매
 COMPONENT_SUPPLY = {"same_sheet": "같은 판", "make": "별도 생산", "buy": "구매"}
+# 구성품 포장 방식 (12/24 결정 4): 공정 투입 = 결합 공정(접착·조립 등)에 넣어 같이 포장.
+# 별도 포장 = 공정에 넣지 않음. 자체 생산 구성품은 탈지 뒤 따로 포장, 구매 부속품은 출하에서
+# 같이 포장. 둘 다 완제품을 출하할 때 재고를 차감한다
+COMPONENT_PACKING = {"input": "공정 투입", "separate": "별도 포장"}
 COMPONENT_CATEGORIES = ("I", "A")
 # 공정 원료비 기준 (v1.4 3.4)
 MATERIAL_BASIS = {

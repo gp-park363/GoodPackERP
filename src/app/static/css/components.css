@@ -450,3 +450,6 @@ a.step:hover { background: var(--grey-200); }
 .layout-login:has(.announce-list) { align-content: center; row-gap: var(--sp-16, 16px); grid-template-columns: minmax(0, 400px); justify-content: center; }
 .layout-login .announce-list { width: 100%; max-width: 400px; border-radius: 10px; overflow: hidden; }
 .layout-login .announce { padding-left: 14px; padding-right: 10px; }
+
+/* 칩 안의 빼기 버튼 (견적 ② 구성품) */
+.chip .chip-x { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0 0 0 4px; }

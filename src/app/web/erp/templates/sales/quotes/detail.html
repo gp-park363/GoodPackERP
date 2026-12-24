@@ -159,6 +159,44 @@
           <td>{{ tiers_text }}</td>
           {% endif %}
         </tr>
+        {% set comps = line_comps.get(ln.id, []) %}
+        {% set comp_edit = editable and ln.item.status == "quote" %}
+        {% if comps or comp_edit %}
+        <tr>
+          <td colspan="{{ 6 if editable else 5 }}">
+            <div class="row gap-8" style="flex-wrap:wrap;align-items:center">
+              <span class="text-sub">구성품</span>
+              {% for c in comps %}
+              <span class="chip chip-{{ 'blue' if c.packing == 'separate' else 'grey' }}">{{ c.child.name }} {{ c.qty | num }}{{ c.child.base_unit }} · {{ rules_md.COMPONENT_PACKING[c.packing] }}{% if c.input_process_code %} {{ (after_split | selectattr(0, "equalto", c.input_process_code) | map(attribute=1) | first) or c.input_process_code }}{% endif %}
+                {% if comp_edit %}<button class="chip-x" type="button" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/components/{{ c.id }}/delete" hx-target="#quote-body" hx-confirm="{{ c.child.name }}을(를) 구성품에서 뺄까요?" aria-label="{{ c.child.name }} 빼기">×</button>{% endif %}</span>
+              {% else %}<span class="text-sub">없음</span>{% endfor %}
+              {% if comp_edit %}
+              <details class="inline-edit">
+                <summary class="btn btn-weak btn-s">구성품 넣기</summary>
+                <form class="form menu-pop" style="padding:var(--sp-12);min-width:26rem" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/components" hx-target="#quote-body">
+                  <label class="field"><span class="field-label">구성품·부속품</span>{{ combo("child", comp_items, "", placeholder="이름·코드로 검색 (없으면 아래에 새로)", aria=ln.item.name ~ " 구성품") }}</label>
+                  <details class="mt-8"><summary class="text-sub">목록에 없는 구매 부속품 바로 등록</summary>
+                    <div class="row gap-8 mt-8" style="flex-wrap:wrap">
+                      <label class="field"><span class="field-label">이름 (규격까지)</span><input class="input input-s" name="new_name" placeholder="예: 로고 스티커 50×30"></label>
+                      <label class="field"><span class="field-label">분류</span><select class="input input-s" name="new_sub">{% for c2, n2 in a_categories %}<option value="{{ c2 }}">{{ n2 }}</option>{% endfor %}</select></label>
+                      <label class="field"><span class="field-label">단가 (원/EA)</span><input class="input input-s" name="new_price" inputmode="decimal" style="width:6rem"></label>
+                      <label class="field"><span class="field-label">구매처 (단가 넣으면)</span><select class="input input-s" name="new_partner"><option value="">—</option>{% for pid, pn in suppliers %}<option value="{{ pid }}">{{ pn }}</option>{% endfor %}</select></label>
+                    </div>
+                  </details>
+                  <div class="row gap-8 mt-8" style="flex-wrap:wrap">
+                    <label class="field"><span class="field-label">개수 (제품 1EA당)</span><input class="input input-s" name="qty" value="1" inputmode="decimal" style="width:5rem" required></label>
+                    <label class="field"><span class="field-label">포장 방식</span><select class="input input-s" name="packing">{% for k, v in rules_md.COMPONENT_PACKING.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+                    <label class="field"><span class="field-label">결합 공정 (공정 투입일 때)</span><select class="input input-s" name="process"><option value="">마지막 공정</option>{% for pc, pn in after_split %}<option value="{{ pc }}">{{ pn }}</option>{% endfor %}</select></label>
+                  </div>
+                  <p class="text-sub mt-8">공정 투입 = 접착·조립 등에 넣어 같이 포장. 별도 포장 = 공정에 넣지 않고 따로 포장해 출하 때 같이 (구매 부속품은 출하에서 포장).</p>
+                  <button class="btn btn-primary btn-s mt-8" type="submit">넣기</button>
+                </form>
+              </details>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endif %}
       {% endfor %}
       </tbody>
     </table>

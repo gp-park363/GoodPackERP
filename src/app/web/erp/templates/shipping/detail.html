@@ -128,7 +128,7 @@
   <table class="table table-cards mt-16">
     <thead><tr><th>완제품 Lot</th><th class="num">할당</th><th>적재</th><th></th></tr></thead>
     <tbody>
-    {% for p in sl.picks %}
+    {% for p in sl.picks if p.lot.item_id == sl.item_id %}
       <tr><td class="card-head"><span class="text-code">{{ p.lot.lot_no }}</span>{% if p.lot.location %} <span class="text-sub">@{{ p.lot.location.label }}</span>{% endif %}</td><td class="num">{{ p.qty | int | num }}</td>
         <td>{% if p.loaded_at %}<span class="chip chip-green">적재 {{ p.loaded_at | dt }}</span>{% else %}<span class="chip chip-grey">대기</span>{% endif %}</td>
         <td><a href="/shipping/lots/{{ p.stock_lot_id }}/label" target="_blank">라벨</a></td></tr>
@@ -138,6 +138,22 @@
   {% set lp = line_pallets.get(sl.id) %}
   {% if lp %}{{ pack.pallet_table(lp.pallets) }}
   {% if lp.partial %}<p class="text-sub mt-8">할당한 Lot 일부만 나가요. 실제로 싣는 파렛트는 현장에서 확인해 주세요.</p>{% endif %}{% endif %}
+  {% set parts = separate_parts | selectattr("line", "equalto", sl) | list %}
+  {% if parts %}
+  <h3 class="mt-16">별도 포장 <span class="text-sub">완제품과 같이 실어요 · 출하 확정 때 재고 차감</span></h3>
+  <table class="table table-cards mt-8">
+    <thead><tr><th>구성품·부속품</th><th class="num">필요</th><th class="num">{{ "차감" if sh.status == "confirmed" else "사내 재고" }}</th><th></th></tr></thead>
+    <tbody>
+    {% for sp in parts %}
+      {% set c = sp.comp.child %}
+      <tr><td class="card-head">{{ c.name }}<br><span class="text-code text-sub">({{ c.code }})</span></td>
+        <td class="num">{{ sp.need | int | num }}{{ c.base_unit }}</td>
+        <td class="num">{{ (sp.taken if sh.status == "confirmed" else sp.on_hand) | int | num }}{{ c.base_unit }}</td>
+        <td>{% if sp.short > 0 %}<span class="chip chip-red">{{ sp.short | int | num }}{{ c.base_unit }} 모자람</span>{% else %}<span class="chip chip-green">{{ "차감함" if sh.status == "confirmed" else "충분" }}</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
 </section>
 {% endfor %}
 

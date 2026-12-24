@@ -17,7 +17,7 @@ from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Customer, Item, Layout
+from app.domain.masterdata.models import CodeValue, Customer, Item, Layout, Partner, Process
 from app.domain.sales import permissions as perm
 from app.domain.sales import prep, reorder, rules
 from app.domain.sales import request as req_svc
@@ -207,6 +207,39 @@ def _load_choices(db: Session, q: Quote) -> list[tuple[str, str]]:
     return [(c, n) for i, c, n in rows if i not in used]
 
 
+def _component_choices(db: Session, q: Quote) -> dict[str, Any]:
+    """구성품 넣기 후보: 부속품 전부 + 이 고객의 구성품(속지), 부속품 분류, 공급 거래처, 공정."""
+    items = db.execute(
+        select(Item.code, Item.name)
+        .where(
+            Item.is_active.is_(True),
+            or_(
+                Item.category == "A",
+                (Item.category == "I") & (Item.customer_id == q.customer_id),
+            ),
+        )
+        .order_by(Item.category, Item.name)
+    ).all()
+    return {
+        "comp_items": [(c, n) for c, n in items],
+        "a_categories": db.execute(
+            select(CodeValue.code, CodeValue.name)
+            .where(CodeValue.type == "a_category", CodeValue.is_active.is_(True))
+            .order_by(CodeValue.sort_order, CodeValue.code)
+        ).all(),
+        "suppliers": db.execute(
+            select(Partner.id, Partner.name)
+            .where(Partner.kind.in_(md_rules.SUPPLIER_KINDS), Partner.is_active.is_(True))
+            .order_by(Partner.name)
+        ).all(),
+        "after_split": db.execute(
+            select(Process.code, Process.name)
+            .where(Process.after_split.is_(True))
+            .order_by(Process.code)
+        ).all(),
+    }
+
+
 def _line_values(db: Session, line: QuoteLine) -> dict[str, Any]:
     vals = {
         f.name: display_value(db, f, getattr(line, f.name))
@@ -285,6 +318,9 @@ def _detail(
             "tier_price": svc.tier_price,
             "editable": q.status == "draft" and auth.can(perm.QUOTE_EDIT),
             # 기존 제품 사양 변경 후보 (12/15, 3.9): 이 고객의 정식 품목
+            # 구성품·부속품 (12/24 D): 견적품 줄마다 넣고 빼기, 구매 부속품은 바로 등록
+            "line_comps": svc.quote_components(db, q) if step == 2 else {},
+            **(_component_choices(db, q) if step == 2 else {}),
             "customer_items": db.execute(
                 select(Item.code, Item.name)
                 .where(
@@ -454,6 +490,63 @@ def delete_line(
     return _detail(request, db, q, auth, toast="제품을 뺐어요", step=2)
 
 
+@router.post("/{quote_id}/lines/{line_id}/components")
+def add_component(
+    request: Request,
+    quote_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """② 제품 줄 [구성품 넣기] (12/24 D): 기존 구성품·부속품, 또는 구매 부속품을 바로 등록."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    line = _line(q, line_id)
+    qty = _decimal(data.get("qty"), "개수")
+    if qty is None or qty <= 0:
+        raise BusinessError("개수를 넣어 주세요 (제품 1EA당).")
+    code = str(data.get("child") or "").strip()
+    new_name = str(data.get("new_name") or "").strip()
+    if code:
+        child = db.scalar(select(Item).where(Item.code == code))
+        if child is None:
+            raise BusinessError("구성품을 찾을 수 없어요.")
+    elif new_name:
+        sub = str(data.get("new_sub") or "").strip()
+        if not sub:
+            raise BusinessError("부속품 분류를 골라 주세요.")
+        partner = str(data.get("new_partner") or "").strip()
+        child = md.quick_accessory(
+            db,
+            new_name,
+            sub,
+            _decimal(data.get("new_price"), "단가"),
+            int(partner) if partner.isdigit() else None,
+        )
+    else:
+        raise BusinessError("구성품을 고르거나 새 부속품 이름을 넣어 주세요.")
+    packing = str(data.get("packing") or "input")
+    process = str(data.get("process") or "").strip() or None
+    svc.add_quote_component(db, q, line, child.id, qty, packing, process)
+    return _detail(request, db, q, auth, toast=f"{child.name}을(를) 넣었어요", step=2)
+
+
+@router.post("/{quote_id}/lines/{line_id}/components/{comp_id}/delete")
+def remove_component(
+    request: Request,
+    quote_id: int,
+    line_id: int,
+    comp_id: int,
+    db: DB,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    svc.remove_quote_component(db, q, _line(q, line_id), comp_id)
+    return _detail(request, db, q, auth, toast="구성품을 뺐어요", step=2)
+
+
 @router.post("/{quote_id}/tiers/{tier_id}/price")
 def set_price(
     request: Request,
@@ -522,6 +615,16 @@ def _layout(db: Session, layout_id: Any) -> Layout:
     if lay is None:
         raise NotFoundError("판을 찾을 수 없어요.")
     return lay
+
+
+def _decimal(value: Any, label: str) -> Decimal | None:
+    text = str(value or "").replace(",", "").strip()
+    if not text:
+        return None
+    try:
+        return Decimal(text)
+    except ArithmeticError:
+        raise BusinessError(f"{label}은(는) 숫자로 넣어 주세요.") from None
 
 
 def _up(value: Any) -> int:

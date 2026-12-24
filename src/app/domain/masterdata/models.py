@@ -754,6 +754,10 @@ class ProductComponent(IdMixin, AuditMixin, Base):
         UniqueConstraint("parent_item_id", "child_item_id"),
         CheckConstraint("supply IN ('same_sheet','make','buy')", name="supply"),
         CheckConstraint("parent_item_id <> child_item_id", name="not_self"),
+        CheckConstraint("packing IN ('input','separate')", name="packing"),
+        CheckConstraint(
+            "(packing = 'input') = (input_process_code IS NOT NULL)", name="packing_process"
+        ),
     )
 
     parent_item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
@@ -761,7 +765,10 @@ class ProductComponent(IdMixin, AuditMixin, Base):
     child_item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
     qty: Mapped[Decimal] = mapped_column(BOM_QTY)  # 상위 1EA당 개수
     supply: Mapped[str] = mapped_column(Text)  # 같은 판 / 별도 생산 / 구매
-    input_process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))  # 결합 공정
+    # 포장 방식 (12/24 결정 4): input 공정 투입(결합 공정에 넣어 같이 포장) / separate 별도 포장
+    packing: Mapped[str] = mapped_column(Text, default="input", server_default="input")
+    # 결합 공정: 공정 투입일 때만
+    input_process_code: Mapped[str | None] = mapped_column(ForeignKey("process.code"))
     note: Mapped[str | None] = mapped_column(Text)
 
     child: Mapped[Item] = relationship(foreign_keys=[child_item_id], lazy="joined")

@@ -45,6 +45,12 @@
     <thead><tr><th>품목</th><th class="num">조</th><th class="num">필요 수량</th><th class="num">예상 생산</th><th>디자인</th></tr></thead>
     <tbody>{% for ji in job.items %}<tr><td>{{ ji.item.code }} {{ ji.item.name }}</td><td class="num">{{ ji.up }}</td><td class="num">{{ ji.required_qty | int | num }}</td><td class="num">{{ ji.expected_qty | int | num }}</td><td>{{ ji.design.code if ji.design else "" }}</td></tr>{% endfor %}</tbody>
   </table>
+  {% if separate %}
+  <table class="table mt-16">
+    <thead><tr><th>별도 포장 (공정에 넣지 않음, 따로 포장해 출하 때 같이)</th><th>제품</th><th class="num">1EA당</th><th class="num">필요 수량</th></tr></thead>
+    <tbody>{% for ji, c in separate %}<tr><td>{{ c.child.name }} ({{ c.child.code }})</td><td>{{ ji.item.name }}</td><td class="num">{{ c.qty | num }}</td><td class="num">{{ (ji.required_qty * c.qty) | int | num }}{{ c.child.base_unit }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
   <table class="table wo-table mt-24">
     <thead><tr><th>휴대폰</th><th>작업지시</th><th>공정</th><th>구분</th><th class="num">계획 수량</th><th>착수 조건</th><th class="sign">작업자</th><th class="sign">완료</th></tr></thead>
     <tbody>

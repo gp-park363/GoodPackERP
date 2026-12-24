@@ -76,6 +76,7 @@
   {% if unmet %}<div class="notice notice-warn mt-16">착수 조건: {{ unmet | join(", ") }}</div>{% endif %}
   {% if plate_gap %}<div class="notice notice-warn mt-16">{{ plate_gap }}</div>{% endif %}
   {% if startable is not none %}<p class="text-sub mt-16">착수 가능 수량 <strong>{{ startable | int | num }}EA</strong> (본체·구성품 가용 재고 기준{% if done %}, 넣은 양품 뺌{% endif %})</p>{% endif %}
+  {% if separate %}<div class="notice mt-16">별도 포장: {% for c in separate %}{{ c.child.name }} {{ c.qty | num }}{{ c.child.base_unit }}/EA{% if not loop.last %}, {% endif %}{% endfor %} — 공정에 넣지 않고 따로 포장해 출하 때 같이 실어요.</div>{% endif %}
   {% if is_pack %}
     {% if can_split_entry %}<details class="mt-16"{% if done %} open{% endif %}><summary><strong>중간 실적</strong> (교대·일자별, 포장 전)</summary>{{ result_inputs(True) }}</details>{% endif %}
     <h3 class="card-title mt-16">마감 · 포장 정보</h3>

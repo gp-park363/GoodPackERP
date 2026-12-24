@@ -40,6 +40,7 @@ from app.domain.masterdata.models import (
     LayoutLine,
     LayoutTool,
     Location,
+    MaterialPrice,
     Partner,
     Process,
     ProcessDetail,
@@ -1303,7 +1304,7 @@ def open_order_usage(db: Session, item_id: int) -> list[str]:
 
 # ================================================================ 구성품 (v1.4 3.3)
 
-_COMP_COPY = ("seq", "child_item_id", "qty", "supply", "input_process_code", "note")
+_COMP_COPY = ("seq", "child_item_id", "qty", "supply", "packing", "input_process_code", "note")
 
 
 def components(db: Session, item_id: int) -> list[ProductComponent]:
@@ -1352,7 +1353,21 @@ def _check_component(
     if child.category == "A" and supply != "buy":
         raise BusinessError("부속품은 구매로만 조달해요.")
     values["supply"] = supply
-    if db.get(Process, values["input_process_code"]) is None:
+    packing = values.get("packing") or "input"
+    if packing not in rules.COMPONENT_PACKING:
+        raise BusinessError(f"알 수 없는 포장 방식이에요: {packing}")
+    values["packing"] = packing
+    if packing == "separate":
+        values["input_process_code"] = None  # 별도 포장은 공정에 넣지 않는다
+    elif not values.get("input_process_code") and (steps := routing_lines(db, parent.id)):
+        values["input_process_code"] = steps[-1].process_code  # 비우면 마지막 공정에 넣는다
+    code = values.get("input_process_code")
+    if packing == "input" and not code:
+        raise BusinessError(
+            "공정 투입이면 결합 공정을 골라 주세요.",
+            "공정에 넣지 않으면 포장 방식을 별도 포장으로.",
+        )
+    if code and db.get(Process, code) is None:
         raise BusinessError("결합 공정을 찾을 수 없어요.")
     dup = select(ProductComponent.id).where(
         ProductComponent.parent_item_id == parent.id,
@@ -1398,6 +1413,58 @@ def add_component(db: Session, parent: Item, values: dict[str, Any]) -> ProductC
         summary=f"item#{parent.id} {parent.code} + {child.code}",
     )
     return comp
+
+
+def quick_accessory(
+    db: Session,
+    name: str,
+    sub_category: str,
+    unit_price: Decimal | None = None,
+    partner_id: int | None = None,
+) -> Item:
+    """견적에서 구매 부속품(스티커 등)을 이름·분류·단가만으로 바로 등록한다 (12/24 D).
+    단가를 넣으면 그 구매처의 단가(EA)로 남겨 구성비·발주 단가가 된다."""
+    if not name.strip():
+        raise BusinessError("부속품 이름을 넣어 주세요.")
+    if unit_price is not None and unit_price < 0:
+        raise BusinessError("단가는 0 이상으로 넣어 주세요.")
+    partner = None
+    if unit_price:
+        if partner_id is None:
+            raise BusinessError("단가를 넣으면 구매처도 골라 주세요.")
+        partner = _get(db, Partner, partner_id, "구매처")
+        if partner.kind not in rules.SUPPLIER_KINDS:
+            raise BusinessError(f"{partner.name}은(는) 공급 거래처가 아니에요.")
+    item = create_item(db, "A", {"name": name.strip(), "sub_category": sub_category})
+    if partner is not None and unit_price:
+        price = MaterialPrice(
+            item_id=item.id,
+            partner_id=partner.id,
+            price_unit=item.base_unit,
+            unit_price=unit_price,
+            valid_from=clock.today(),
+        )
+        db.add(price)
+        db.flush()
+        audit.record(
+            db,
+            "create",
+            "material_price",
+            price.id,
+            after=snapshot(price),
+            summary=f"{item.code} {partner.name} {unit_price:,.0f}원",
+        )
+    return item
+
+
+def process_names(db: Session) -> dict[str, str]:
+    """공정 코드 → 이름."""
+    return {c: n for c, n in db.execute(select(Process.code, Process.name))}
+
+
+def separate_components(db: Session, item_id: int) -> list[ProductComponent]:
+    """별도 포장 구성품·부속품: 공정에 넣지 않고 따로 포장해 완제품 출하 때 같이 보낸다."""
+    return [c for c in components(db, item_id) if c.packing == "separate"]
 
 
 def update_component(

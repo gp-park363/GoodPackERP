@@ -206,6 +206,8 @@ def _wo_page(
             "pack_target": expected - (done.defect_qty if done else Decimal(0)),
             "can_split_entry": mes.can_split_entry(wo),
             "startable": mes.startable_qty(db, wo),
+            # 포장하는 공정이면 별도 포장 구성품·부속품을 알려 준다 (공정에 넣지 않음)
+            "separate": md.separate_components(db, piece.item_id) if piece and is_pack else [],
             "input_items": mes.input_items(db, wo),
             "unmet": planning.start_conditions(db, wo) if wo.piece_lot_id is None else [],
             "die_info": tooling.die_info(db, job)

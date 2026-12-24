@@ -14,7 +14,8 @@
       <tbody>
       {% for r in rows %}
         <tr>
-          <td class="card-head"><span class="text-code">{{ r.line.item.code }}</span> {{ r.line.item.name }}{% if r.line.item.bundle_qty %} <span class="text-sub">· {{ r.line.item.bundle_qty }}EA/속</span>{% endif %}</td>
+          <td class="card-head"><span class="text-code">{{ r.line.item.code }}</span> {{ r.line.item.name }}{% if r.line.item.bundle_qty %} <span class="text-sub">· {{ r.line.item.bundle_qty }}EA/속</span>{% endif %}
+            {% for c, stock in separate.get(r.line.item_id, []) %}<br><span class="text-sub">별도 포장: {{ c.child.name }} {{ c.qty | num }}{{ c.child.base_unit }}/EA · 재고 {{ stock | int | num }}</span>{% if stock < r.remaining * c.qty %} <span class="chip chip-red">모자람</span>{% endif %}{% endfor %}</td>
           <td class="num">{{ r.line.qty | int | num }}</td>
           <td class="num">{{ r.shipped | int | num }}</td>
           <td class="num"><strong>{{ r.remaining | int | num }}</strong></td>

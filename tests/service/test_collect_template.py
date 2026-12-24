@@ -153,3 +153,10 @@ def test_example_rows_register(db: Session, sheets: dict[str, list[dict[str, Any
         select(CustomerManager).where(CustomerManager.customer_id == cust.id)
     ).one()
     assert manager.user.login == "example-manager"
+    # 구성품 포장 방식 (12/25): 스티커는 별도 포장, 결합 공정 없음
+    from app.domain.masterdata.models import ProductComponent
+
+    comps = select(ProductComponent).where(ProductComponent.parent_item_id == box.id)
+    kinds = {c.child.name: (c.packing, c.input_process_code) for c in db.scalars(comps)}
+    assert kinds["예시 봉인 스티커"] == ("separate", None)
+    assert kinds["선물세트 패딩"][0] == "input" and kinds["선물세트 패딩"][1]
