@@ -42,7 +42,7 @@ from app.domain.masterdata.models import (
 )
 
 D = Decimal
-FIRST_CUSTOMER = "데모 식품"  # 이 고객이 있으면 이미 넣은 것
+FIRST_CUSTOMER = "데모 식품"  # 이 고객의 제품이 있으면 이미 넣은 것
 OUTSOURCED_FINISHING = ("OP02", "OP03")  # 코팅·후가공은 외주 (데모 화장품과 같게)
 
 
@@ -54,6 +54,16 @@ def _detail(db: Session, process_code: str, code: str) -> ProcessDetail:
     )
     assert d is not None, f"세부 공정이 없어요: {process_code}/{code}"
     return d
+
+
+def _customer(db: Session, name: str) -> Customer:
+    have = db.scalar(select(Customer).where(Customer.name == name))
+    if have is not None:
+        return have
+    c = Customer(code=numbering.next_number(db, "customer"), name=name)
+    db.add(c)
+    db.flush()
+    return c
 
 
 def _partner(db: Session, name: str, kind: str) -> Partner:
@@ -117,8 +127,11 @@ def _layout(
 
 def seed_catalog_demo(db: Session) -> list[str]:
     """넣은 것을 한 줄씩 돌려준다. 기준정보 데모가 없거나 이미 넣었으면 빈 목록."""
-    if db.scalar(select(Customer.id).where(Customer.name == FIRST_CUSTOMER)):
-        return []
+    first = db.scalar(select(Customer).where(Customer.name == FIRST_CUSTOMER))
+    if first is not None and db.scalar(
+        select(Item.id).where(Item.customer_id == first.id).limit(1)
+    ):
+        return []  # 제품까지 넣은 것 (reset-sales --products 뒤에는 고객을 그대로 다시 쓴다)
     paper = db.scalar(select(Item).where(Item.name == "마닐라 350g").limit(1))
     liner = db.scalar(select(Item).where(Item.name == "E골 편면 K01").limit(1))
     v0001 = db.scalar(select(Partner).where(Partner.name == "A코팅"))
@@ -130,10 +143,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
     log: list[str] = []
 
     # ---- 고객 2곳 (데모 화장품 00105와 함께 3곳)
-    food = Customer(code=numbering.next_number(db, "customer"), name="데모 식품")
-    elec = Customer(code=numbering.next_number(db, "customer"), name="데모 전자")
-    db.add_all([food, elec])
-    db.flush()
+    food, elec = (_customer(db, name) for name in ("데모 식품", "데모 전자"))
     log.append(f"고객 {food.code} {food.name}, {elec.code} {elec.name}")
 
     # ---- 협력사: 골판지 인쇄(플렉소 외주), 싸바리
@@ -370,6 +380,13 @@ def seed_catalog_demo(db: Session) -> list[str]:
     plate_loc = _location(db, "WH03", "B02")
 
     def asset(kind: str, name: str, cust: Customer, mgmt: str, **kw: Any) -> Asset:
+        # 제품만 비운 뒤(reset-sales --products)에는 박·수지판 대장이 남아 있다: 다시 연결
+        have = db.scalar(select(Asset).where(Asset.kind == kind, Asset.mgmt_no == mgmt))
+        if have is not None and have.status != "disposed":
+            for k, v in kw.items():
+                setattr(have, k, v)
+            db.flush()
+            return have
         return svc.create_asset(
             db,
             {
@@ -432,6 +449,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
 
     proxy = mes.Actor(None, method="proxy", is_proxy=True)
     for plate, to in ((plates[1], v0003), (plates[3], flexo)):
+        if plate.holder_partner_id == to.id:
+            continue  # 남아 있던 판이 이미 그 외주처에 있다
         mv = consign.ship(db, plate, proxy, to_partner_id=to.id, note="데모: 사급 보관")
         consign.receive(db, mv, proxy)
     log.append(f"사급: {plates[1].code} → {v0003.name}, {plates[3].code} → {flexo.name}")
