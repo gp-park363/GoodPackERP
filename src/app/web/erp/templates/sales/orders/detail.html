@@ -140,9 +140,6 @@
 {% endif %}
 
 {% if tab == "lines" %}
-{% if unbilled_fees %}
-<div class="notice">아직 청구하지 않은 디자인비(별도 청구): {% for d in unbilled_fees %}<a href="/sales/designs/{{ d.id }}">{{ d.item.name }}</a> <strong>{{ d.design_fee | int | num }}원</strong>{% if not loop.last %}, {% endif %}{% endfor %}. 출하의 거래명세표에서 '개발비로 넣기'를 눌러요.</div>
-{% endif %}
 {% if customer_stock %}
 <div class="notice">이 고객의 사용 가능한 재고: {% for it, size, q in customer_stock %}<strong>{{ it.code }}</strong> {{ size.text }} {{ q | num }}{{ it.base_unit }}{% if not loop.last %}, {% endif %}{% endfor %} (선발주 남은 원지·원단)</div>
 {% endif %}
@@ -277,6 +274,30 @@
   </div>
   {% endif %}
 
+  {% if reorder %}
+  <form class="form card mt-24" id="reorder" style="background:var(--grey-50)" hx-post="/sales/orders/{{ o.id }}/reorder" hx-target="#tab">
+    <h3>지난 수주 불러오기</h3>
+    <p class="text-sub">이 고객이 전에 주문한 제품이에요 (제품마다 마지막 수주). 고르고 수량·납기만 넣으면 지금 쓰는 판 구성·디자인으로 줄을 만들어요. 단가는 유효한 견적의 그 수량 구간 단가, 없으면 직전 수주 단가예요. 디자인·목형·판이 그대로면 준비비는 0원이에요.</p>
+    <table class="table table-cards mt-8">
+      <thead><tr><th></th><th>제품</th><th>직전 수주</th>{% if can_price %}<th class="num">직전 단가</th>{% endif %}<th>바뀐 것</th><th class="num">수량(EA)</th><th>납기</th></tr></thead>
+      <tbody>
+      {% for c in reorder %}{% set ln = c.line %}
+        <tr>
+          <td><input type="checkbox" name="pick-{{ ln.id }}" aria-label="{{ ln.item.name }} 고르기"></td>
+          <td class="card-head">{{ ln.item.name }}<br><span class="text-code text-sub">({{ ln.item.code }})</span></td>
+          <td><a class="text-code" href="/sales/orders/{{ c.order.id }}">{{ c.order.code }}</a><br><span class="text-sub">{{ ln.qty | int | num }}EA · {{ ln.due_date or c.order.due_date or "" }}</span></td>
+          {% if can_price %}<td class="num">{{ ln.unit_price | round(0) | int | num }}</td>{% endif %}
+          <td>{% for ch in c.changes %}<span class="chip chip-orange">{{ ch }}</span> {% else %}<span class="text-sub">그대로</span>{% endfor %}</td>
+          <td class="num"><input class="input input-s" name="qty-{{ ln.id }}" placeholder="{{ ln.qty | int }}" inputmode="numeric" aria-label="{{ ln.item.name }} 수량"></td>
+          <td><input class="input input-s" type="date" name="due-{{ ln.id }}" value="{{ o.due_date or '' }}" aria-label="{{ ln.item.name }} 납기"></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div><button class="btn btn-primary" type="submit">고른 제품 넣기</button></div>
+  </form>
+  {% endif %}
+
   {% if open %}
   <form class="form card mt-24" style="background:var(--grey-50)" hx-post="/sales/orders/{{ o.id }}/lines" hx-target="#tab">
     <h3>품목 넣기</h3>
@@ -288,6 +309,34 @@
   </form>
   {% endif %}
 </section>
+
+{% if prep_lines and can_price %}
+<section class="card" id="prep">
+  <h2 class="card-title">준비비</h2>
+  <p class="text-sub">디자인비·목형비·박·수지판비는 영업이 정해요 (견적에서 넘어온 값). 별도 청구는 첫 출하 거래명세서에 개발비로 저절로 들어가고, 거래명세서에 넣은 칸은 여기서 고칠 수 없어요.</p>
+  <table class="table table-cards mt-8">
+    <thead><tr><th>제품</th>{% for k in prep_kinds %}<th class="num">{{ prep_label[k] }}</th>{% endfor %}<th>청구</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for ln in prep_lines %}
+      <tr>
+        <td class="card-head">{{ ln.item.name }}<br><span class="text-code text-sub">({{ ln.item.code }})</span></td>
+        {% for k in prep_kinds %}<td class="num">{{ ln[prep_field[k]] | int | num }}{% if (ln.id, k) in prep_billed %}<br><span class="chip chip-green">명세서에 넣음</span>{% endif %}</td>{% endfor %}
+        <td>{{ rules.BILLING[ln.prep_billing] }}</td>
+        {% if can_edit %}<td>
+          <details class="inline-edit"><summary>고치기</summary>
+            <form class="row gap-8 mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/prep" hx-target="#tab">
+              {% for k in prep_kinds %}<label class="field"><span class="field-label">{{ prep_label[k] }} (원)</span><input class="input" name="{{ prep_field[k] }}" value="{{ ln[prep_field[k]] | int }}" inputmode="numeric" style="width:8rem"{% if (ln.id, k) in prep_billed %} readonly{% endif %}></label>{% endfor %}
+              <label class="field"><span class="field-label">청구</span><select class="input" name="prep_billing">{% for v, label in rules.BILLING.items() %}<option value="{{ v }}"{% if v == ln.prep_billing %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+              <button class="btn btn-primary btn-s" type="submit" style="align-self:flex-end">저장</button>
+            </form>
+          </details>
+        </td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 <section class="card">
   <h2 class="card-title">기본 정보</h2>

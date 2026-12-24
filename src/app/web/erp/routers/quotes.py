@@ -19,8 +19,8 @@ from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Customer, Item, Layout
 from app.domain.sales import permissions as perm
+from app.domain.sales import prep, reorder, rules
 from app.domain.sales import request as req_svc
-from app.domain.sales import rules
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, DesignRequest, Quote, QuoteLine, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
@@ -66,8 +66,6 @@ LINE_FIELDS = [
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="바꾸면 판 단가도"),
     Field("plate_price", "판 단가(원)", "decimal", help="판재 + 소부"),
     Field("component_unit_cost", "구성비(원/개)", "decimal", help="구매 속지·부속품"),
-    Field("prep_cost", "준비 비용(원)", "decimal", help="디자인·목형·판 제작"),
-    Field("prep_billing", "준비 비용 청구", "choice", choices=rules.BILLING),
     Field("design_id", "디자인 작업", "ref", ref=DESIGN),
     Field("tiers", "수량 구간"),
     Field("note", "비고"),
@@ -248,6 +246,18 @@ def _detail(
             ).all(),
             "line_fields": LINE_FIELDS,
             "line_values": {ln.id: _line_values(db, ln) for ln in q.lines},
+            # 준비비 (12/24): 세 칸 + 참고 값(디자인부·목형·박·수지판 단가)
+            "prep_kinds": prep.KINDS,
+            "prep_field": prep.FIELD,
+            "prep_label": prep.LABEL,
+            "prep_refs": {ln.id: prep.refs(db, ln.item, ln.layout) for ln in q.lines}
+            if step == 3
+            else {},
+            "prep_rates": {k: prep.rate(db, k) for k in prep.KINDS} if step == 3 else {},
+            # 재주문 (12/24): 이 고객의 직전 수주 단가를 참고로
+            "last_orders": {ln.id: _last_order(db, q.customer_id, ln.item_id) for ln in q.lines}
+            if step == 3
+            else {},
             "errors": errors or {},
             "error_line": error_line,
             "options": field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS),
@@ -378,6 +388,33 @@ def update_line(
         )
     svc.update_quote_line(db, q, line, values, values.pop("tiers", None))
     return _detail(request, db, q, auth, toast="다시 계산했어요", step=3)
+
+
+def _last_order(db: Session, customer_id: int, item_id: int) -> tuple[str, Decimal] | None:
+    last = reorder.last_line(db, customer_id, item_id)
+    if last is None or not last.unit_price:
+        return None
+    o = db.get(SalesOrder, last.order_id)
+    return (o.code if o else "", last.unit_price)
+
+
+@router.post("/{quote_id}/lines/{line_id}/prep")
+def set_prep(
+    request: Request,
+    quote_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """준비비 (영업, 12/24): 세 칸 + 청구 방식. [이 값 쓰기]는 한 칸만 보낸다."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    line = _line(q, line_id)
+    values = prep.parse_fees(data)
+    billing = str(data.get("prep_billing") or "") or None
+    svc.set_quote_prep(db, q, line, values, billing)
+    return _detail(request, db, q, auth, toast="준비비를 저장했어요", step=3)
 
 
 @router.post("/{quote_id}/lines/{line_id}/delete")

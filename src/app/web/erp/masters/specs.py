@@ -34,6 +34,7 @@ from app.domain.masterdata.models import (
     MaterialPrice,
     PalletType,
     Partner,
+    PrepRate,
     Process,
     ProcessDetail,
     ProcessMaterial,
@@ -768,6 +769,44 @@ PLATE_TOOL_RATES = MasterSpec(
     fields=_tooling_fields({k: v for k, v in rules.TOOLING_KIND.items() if k != "die"}),
 )
 
+PREP_RATES = MasterSpec(
+    key="prep-rates",
+    title="준비비 기준 단가",
+    model=PrepRate,
+    edit_perm=perm.TOOLING_PLATE,
+    view_perm="data.price",
+    description="고객에게 청구하는 디자인비·목형비·박·수지판비의 기본값, 영업이 관리해요. "
+    "견적·수주 줄에 새로 만들 디자인·목형·판이 있을 때만 이 값이 들어가고 "
+    "(박·수지판비는 판 하나마다), "
+    "이미 쓸 수 있는 것이 있거나 기준 단가가 없으면 0원이에요. 영업이 줄에서 고칠 수 있어요. "
+    "같은 종류가 여럿이면 적용 시작일이 늦은 것을 써요.",
+    search=("note",),
+    order_by=("kind", "valid_from", "id"),
+    key_fields=(),
+    fields=[
+        Field(
+            "kind",
+            "종류",
+            "choice",
+            required=True,
+            choices=rules.PREP_KIND,
+            in_list=True,
+            default="design",
+        ),
+        Field(
+            "amount",
+            "금액(원)",
+            "decimal",
+            default=0,
+            in_list=True,
+            help="박·수지판비는 판 하나 금액",
+        ),
+        Field("valid_from", "적용 시작일", "date", in_list=True),
+        Field("is_active", "사용", "bool", default=True, form=False),
+        NOTE,
+    ],
+)
+
 
 PROCESS_MATERIALS = MasterSpec(
     key="process-materials",
@@ -1499,6 +1538,7 @@ SPECS: dict[str, MasterSpec] = {
         OUTSOURCE_RATES,
         DIE_RATES,
         PLATE_TOOL_RATES,
+        PREP_RATES,
         PROCESS_MATERIALS,
         MATERIAL_PRICES,
         SHEET_PRICES,

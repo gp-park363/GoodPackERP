@@ -110,6 +110,7 @@ ACTION: dict[str, str] = {
     "fix": "디자인 확정",
     "fee": "디자인비 변경",
     "fee_billing": "디자인비 청구 방법",
+    "prep": "준비비",
     "output_data": "출력 데이터",
     "cip": "CIP 데이터",
     # 판 구성·품목·금형

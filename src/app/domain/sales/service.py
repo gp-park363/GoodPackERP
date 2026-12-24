@@ -45,7 +45,7 @@ from app.domain.masterdata.models import (
 )
 from app.domain.masterdata.sheet_size import NO_SIZE, SheetSize
 from app.domain.sales import permissions as perm
-from app.domain.sales import rules
+from app.domain.sales import prep, rules
 from app.domain.sales.models import (
     CipData,
     DeliveryCall,
@@ -429,9 +429,39 @@ def add_quote_line(
     )
     q.lines.append(line)
     db.flush()
+    prep.fill_defaults(db, q.lines)  # 준비비 기준 단가 (12/24)
     set_tiers(db, q, line, tiers or quote_tiers(db, q))
     audit.record(db, "add_line", "quote", q.id, summary=f"{q.code} {item.code}")
     return line
+
+
+def refresh_prep(db: Session, q: Quote) -> None:
+    """판 묶음이 바뀐 뒤 영업이 고치지 않은 줄의 준비비를 기준 단가로 다시 채운다 (12/24)."""
+    for ln in prep.fill_defaults(db, q.lines):
+        if isinstance(ln, QuoteLine) and ln.prep_billing == "included":
+            recalc_line(db, q, ln)
+
+
+def set_quote_prep(
+    db: Session, q: Quote, line: QuoteLine, values: dict[str, Any], billing: str | None
+) -> None:
+    """견적 줄 준비비 (영업, 12/24): 세 칸 + 청구 방식. 고친 줄은 기준 단가로 다시 채우지 않는다."""
+    _quote_editable(q)
+    before = prep.total(line), line.prep_billing
+    prep.set_fees(line, values, billing)
+    line.prep_manual = True
+    db.flush()
+    recalc_line(db, q, line)
+    if (prep.total(line), line.prep_billing) != before:
+        audit.record(
+            db,
+            "prep",
+            "quote",
+            q.id,
+            summary=f"{q.code} {line.item.code} 준비비 "
+            + " · ".join(f"{prep.LABEL[k]} {v:,.0f}" for k, v in prep.fees(line).items())
+            + f" ({rules.BILLING[line.prep_billing]})",
+        )
 
 
 def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> dict[str, Any]:
@@ -761,6 +791,7 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> list[Layout]
                 continue
         recalc_line(db, q, ln)
     db.flush()
+    refresh_prep(db, q)
     audit.record(db, "compose", "quote", q.id, summary=f"{q.code} 제품·판 구성 반영")
     link_quote_layouts(db, q)
     return made
@@ -802,8 +833,6 @@ LINE_EDITABLE = (
     "plates",
     "plate_price",
     "component_unit_cost",
-    "prep_cost",
-    "prep_billing",
     "design_id",
     "note",
 )
@@ -1163,6 +1192,8 @@ def quote_snapshot(q: Quote) -> dict[str, Any]:
                 "spec_rev": ln.spec_rev,
                 "plate_type": ln.plate_type,
                 "prep_cost": str(ln.prep_cost) if ln.prep_billing == "separate" else "0",
+                "prep": {k: str(v) for k, v in prep.fees(ln).items()},
+                "prep_billing": ln.prep_billing,
                 "tiers": [
                     {"qty": t.qty, "unit_price": str(tier_price(t)), "amount": str(t.amount)}
                     for t in ln.tiers
@@ -1260,6 +1291,9 @@ def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOr
                 "design_id": ln.design_id,
                 "plate_type": ln.plate_type,
                 "quote_tier_id": tier.id,
+                # 준비비 (12/24): 견적에서 정한 금액·청구 방식을 그대로
+                "prep": prep.fees(ln),
+                "prep_billing": ln.prep_billing,
             },
         )
         for hook in QUOTE_LINE_CONVERTED_HOOKS:  # 디자인 검토 이어 붙이기 (3.5)
@@ -1470,18 +1504,53 @@ def fix_design(db: Session, d: Design, fee: Decimal | None = None) -> None:
             if not same:
                 _tell_quotes_print_changed(db, d, before)
     add_design_log(db, d, f"디자인비 {d.design_fee:,.0f}원 기록 (청구는 영업)", kind="status")
+    # 영업이 견적·수주 줄에 정한 디자인비와 다를 때만 알린다 (12/24 준비비 한 번)
+    differ = [ln for ln in _design_fee_lines(db, d) if ln.design_fee != d.design_fee]
     users = _design_sales_users(db, d)
-    if users and d.design_fee:
+    if users and differ:
+        ln = differ[0]
+        where = _fee_line_code(db, ln) or "견적·수주"
         notify.notify(
             db,
             "design_fee",
             f"디자인 {d.code} 확정: 디자인비 {d.design_fee:,.0f}원",
-            body="청구 방식을 정해 주세요.",
+            body=f"{where}의 디자인비는 {ln.design_fee:,.0f}원이에요. 필요하면 고쳐 주세요.",
             link=f"/sales/designs/{d.id}#fee",
             entity="design",
             entity_id=d.id,
             user_ids=users,
         )
+
+
+def _design_fee_lines(db: Session, d: Design) -> list[QuoteLine | SalesOrderLine]:
+    """그 디자인의 디자인비를 영업이 정한 줄: 의뢰한 견적의 그 품목 줄, 아직 출하 전인 수주 줄."""
+    out: list[QuoteLine | SalesOrderLine] = []
+    if d.request_item_id:
+        ri = db.get(DesignRequestItem, d.request_item_id)
+        req = db.get(DesignRequest, ri.request_id) if ri else None
+        if req and req.quote_id:
+            out += db.scalars(
+                select(QuoteLine).where(
+                    QuoteLine.quote_id == req.quote_id, QuoteLine.item_id == d.item_id
+                )
+            )
+    out += db.scalars(
+        select(SalesOrderLine).where(
+            SalesOrderLine.item_id == d.item_id,
+            SalesOrderLine.demand_kind == "order",
+            SalesOrderLine.status.not_in(("shipped", "cancelled")),
+            SalesOrderLine.design_id.is_(None) | (SalesOrderLine.design_id == d.id),
+        )
+    )
+    return out
+
+
+def _fee_line_code(db: Session, ln: QuoteLine | SalesOrderLine) -> str | None:
+    if isinstance(ln, QuoteLine):
+        q = db.get(Quote, ln.quote_id)
+        return f"견적 {q.code}" if q else None
+    o = db.get(SalesOrder, ln.order_id)
+    return f"수주 {o.code}" if o else None
 
 
 def set_design_file(db: Session, d: Design, file: FileObject) -> None:
@@ -1509,20 +1578,6 @@ def set_design_fee(db: Session, d: Design, fee: Decimal) -> None:
     d.design_fee = fee
     audit.record(db, "fee", "design", d.id, summary=f"{d.code} 디자인비 {before:,.0f} → {fee:,.0f}")
     add_design_log(db, d, f"디자인비 {fee:,.0f}원 저장", kind="status")
-
-
-def set_fee_billing(db: Session, d: Design, billing: str) -> None:
-    """디자인비 청구 방식 (영업, 12/15). 디자인 확정 뒤에도 정한다."""
-    if billing not in rules.BILLING:
-        raise BusinessError("청구 방식을 골라 주세요.")
-    if d.status == "stopped":
-        raise BusinessError("중지된 디자인이에요.")
-    before = d.fee_billing
-    d.fee_billing = billing
-    audit.record(
-        db, "fee_billing", "design", d.id, summary=f"{d.code} 디자인비 청구 {before} → {billing}"
-    )
-    add_design_log(db, d, f"디자인비 청구: {rules.BILLING[billing]} (영업)", kind="status")
 
 
 def _design_sales_users(db: Session, d: Design) -> list[int]:
@@ -1896,9 +1951,24 @@ def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesO
         quote_tier_id=values.get("quote_tier_id"),
         note=values.get("note"),
         split_delivery=bool(values.get("split_delivery")),
+        spec_rev=item.spec_rev,
         status="registered",
     )
     line.amount = (line.unit_price * qty).quantize(Decimal(1))
+    # 준비비 (12/24): 견적에서 넘어온 값, 없으면 새로 만들 디자인·목형·판만 기준 단가
+    fees = values.get("prep")
+    if fees is None:
+        lay = db.get(Layout, layout_id) if layout_id else None
+        first = layout_id is None or all(
+            x.layout_id != layout_id for x in _active(o) if x.demand_kind == "order"
+        )
+        bought = item.category == "F" and item.procurement == "buy"
+        fees = {} if bought else prep.defaults(db, item, lay, first=first)
+    prep.set_fees(
+        line,
+        dict(fees),
+        values.get("prep_billing") or setting.get(db, setting.PREP_COST_BILLING),
+    )
     o.lines.append(line)
     db.flush()
     if not bought_product(line):  # 사서 파는 완제품은 구성품을 따로 잡지 않는다
@@ -1952,6 +2022,41 @@ ORDER_LINE_EDITABLE = (
     "note",
     "split_delivery",
 )
+
+
+def set_order_prep(
+    db: Session,
+    o: SalesOrder,
+    line: SalesOrderLine,
+    values: dict[str, Any],
+    billing: str | None,
+) -> None:
+    """수주 줄 준비비 (영업, 12/24). 생산 확정 뒤에도 고친다. 이미 명세서에 넣은 칸은 못 고친다."""
+    if o.status == "cancelled" or line.status == "cancelled":
+        raise BusinessError("취소된 수주·라인은 고칠 수 없어요.")
+    if line.demand_kind != "order":
+        raise BusinessError("구성품 줄은 준비비를 따로 두지 않아요. 상위 제품 줄에 넣어 주세요.")
+    done = {k for _, k in prep.billed(db, [line.id])}
+    before = prep.fees(line), line.prep_billing
+    for k in done:
+        v = values.get(k)
+        if (v is not None and v != before[0][k]) or (billing and billing != line.prep_billing):
+            raise BusinessError(
+                f"{prep.LABEL[k]}는 이미 거래명세서에 넣었어요.",
+                "출하의 거래명세서에서 그 줄을 뺀 뒤 고쳐 주세요.",
+            )
+    prep.set_fees(line, values, billing)
+    db.flush()
+    if (prep.fees(line), line.prep_billing) != before:
+        audit.record(
+            db,
+            "prep",
+            "sales_order",
+            o.id,
+            summary=f"{o.code} {line.item.code} 준비비 "
+            + " · ".join(f"{prep.LABEL[k]} {v:,.0f}" for k, v in prep.fees(line).items())
+            + f" ({rules.BILLING[line.prep_billing]})",
+        )
 
 
 def released(o: SalesOrder, line: SalesOrderLine) -> bool:

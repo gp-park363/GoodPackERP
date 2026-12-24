@@ -111,7 +111,7 @@ def test_designer_saves_fee_while_working(
     db: Session,
     make_user: Callable[..., AppUser],
 ) -> None:
-    """작업 시작 뒤 디자인이 사양·컨펌·디자인비를 남긴다 (12/16). 청구 방식은 영업."""
+    """작업 시작 뒤 디자인이 사양·컨펌·디자인비를 남긴다 (12/16). 청구는 영업 준비비."""
     from tests.service.test_masterdata_web import login_as
 
     designer = make_user(roles=("design",))
@@ -120,18 +120,19 @@ def test_designer_saves_fee_while_working(
     c = login_as(("design",), make_user)
     page = c.get(f"/sales/designs/{d.id}").text
     assert 'name="design_fee"' in page and "컨펌 기록" in page
-    r = c.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "150000", "fee_billing": "free"})
+    r = c.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "150000"})
     assert r.status_code == 200, r.text[:300]
     db.refresh(d)
-    assert d.design_fee == Decimal(150000) and d.fee_billing != "free"  # 청구 방식은 그대로
+    assert d.design_fee == Decimal(150000)
     r = c.post(f"/sales/designs/{d.id}", data={"source": "inhouse", "front_colors": "4"})
     assert r.status_code == 200
     db.refresh(d)
     assert d.front_colors == 4
+    # 청구 금액·방식은 영업이 견적·수주 준비비에서 (12/24): 디자인비 금액은 디자인만
     sales = login_as(("sales",), make_user)
-    sales.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1", "fee_billing": "free"})
+    assert sales.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1"}).status_code == 403
     db.refresh(d)
-    assert d.design_fee == Decimal(150000) and d.fee_billing == "free"
+    assert d.design_fee == Decimal(150000)
 
 
 def test_order_line_without_design_goes_to_request(

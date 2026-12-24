@@ -83,8 +83,7 @@ def seed_sales_demo(db: Session) -> list[str]:
     # ---- 견적: 세트 박스 (박스 + 속지 같은 판), 수량 구간 4개
     q = svc.create_quote(db, {"customer_id": cust.id, "note": "데모: 칼라합지 세트 박스"})
     line = svc.add_quote_line(db, q, box.id, lay.id, tiers="1,000 / 1,900 / 3,000 / 5,000")
-    line.prep_cost = Decimal(300000)  # 디자인비 (별도 청구)
-    svc.recalc_line(db, q, line)
+    svc.set_quote_prep(db, q, line, {"design": Decimal(300000)}, "separate")  # 디자인비
     svc.transition_quote(db, q, "send")
     tier = next(t for t in line.tiers if t.qty == 1900)
     log.append(f"견적 {q.code}: 1,900개 단가 {tier.unit_price:,.0f}원")

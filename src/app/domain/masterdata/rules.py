@@ -183,6 +183,7 @@ MATERIAL_BASIS = {
     "ea": "EA",
 }
 # 금형 단가 (12/17): 종류와 기준 수량. 목형 = 목형실, 박·형압판·수지판 = 영업
+PREP_KIND = {"design": "디자인비", "die": "목형비", "plate": "박·수지판비"}
 TOOLING_KIND = {"die": "목형", "foil": "박·형압판", "resin": "수지판"}
 TOOLING_OF_TASK = {"PP03": "die", "PP04": "foil", "PP05": "resin"}
 TOOLING_BASIS = {"fixed": "건당", "area": "시트 ㎡", "area_color": "시트 ㎡ × 도수"}

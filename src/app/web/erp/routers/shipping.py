@@ -24,7 +24,8 @@ from app.domain.mes import packing
 from app.domain.mes import permissions as mes_perm
 from app.domain.mes.models import PieceLot
 from app.domain.sales import permissions as sales_perm
-from app.domain.sales.models import ChangeCost, Design, SalesOrder
+from app.domain.sales import prep
+from app.domain.sales.models import ChangeCost, SalesOrder
 from app.domain.shipping import permissions as perm
 from app.domain.shipping import service as shipping
 from app.domain.shipping.models import CHARGE_DETAILS, CHARGE_NAMES, Shipment
@@ -180,10 +181,11 @@ def detail(
             "can_price": auth.can(DATA_PRICE),
             "can_bill": auth.can(sales_perm.INVOICE_EDIT) and sh.status == "draft",
             "unbilled": shipping.unbilled_costs(db, sh.order_id) if sh.status == "draft" else [],
-            # 별도 청구 디자인비 → 개발비 (12/16)
-            "unbilled_fees": shipping.unbilled_design_fees(db, sh.order_id)
+            # 별도 청구 준비비 → 개발비 (12/24): 출하 지시 때 저절로, 뺐으면 여기서 다시
+            "unbilled_prep": shipping.unbilled_prep(db, sh.order_id)
             if sh.status == "draft"
             else [],
+            "prep_label": prep.LABEL,
             "charge_names": CHARGE_NAMES,
             "charge_details": CHARGE_DETAILS,
             # 파렛트 (12/23): 줄마다 실리는 파렛트, 확정 뒤 회수 대상
@@ -259,11 +261,19 @@ def add_charge(
         cost = db.get(ChangeCost, int(str(data["change_cost_id"])))
         if cost is None:
             raise NotFoundError("변경 비용을 찾을 수 없어요.")
-    design = None
-    if data.get("design_id"):
-        design = db.get(Design, int(str(data["design_id"])))
-        if design is None:
-            raise NotFoundError("디자인 작업을 찾을 수 없어요.")
+    due = None
+    if data.get("order_line_id") and data.get("prep_kind"):
+        line_id, kind = int(str(data["order_line_id"])), str(data["prep_kind"])
+        due = next(
+            (
+                x
+                for x in shipping.unbilled_prep(db, sh.order_id)
+                if x.line.id == line_id and x.kind == kind
+            ),
+            None,
+        )
+        if due is None:
+            raise NotFoundError("청구할 준비비를 찾을 수 없어요. 화면을 새로 고쳐 주세요.")
     raw = str(data.get("amount") or "").replace(",", "").strip()
     try:
         amount = Decimal(raw) if raw else Decimal(0)
@@ -276,7 +286,7 @@ def add_charge(
         amount,
         detail=str(data.get("detail") or ""),
         change_cost=cost,
-        design=design,
+        prep_due=due,
     )
     return flash_redirect(f"/shipping/shipments/{shipment_id}", "saved")
 

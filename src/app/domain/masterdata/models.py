@@ -803,6 +803,21 @@ class RoutingLine(IdMixin, AuditMixin, Base):
 # ---------------------------------------------------------------- 단가
 
 
+class PrepRate(IdMixin, AuditMixin, Base):
+    """준비비 기준 단가 (12/24): 고객에게 청구하는 디자인비·목형비·박·수지판비의 기본값.
+    영업이 관리한다. 견적·수주 줄에 디자인·목형·판이 새로 필요할 때 이 값이 들어가고, 없으면 0원.
+    박·수지판비는 판 하나(필요한 박·형압판·수지판 칸 하나)마다. 적용 시작일이 늦은 것이 우선."""
+
+    __tablename__ = "prep_rate"
+    __table_args__ = (CheckConstraint("kind IN ('design','die','plate')", name="kind"),)
+
+    kind: Mapped[str] = mapped_column(Text, index=True)  # design / die / plate
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=0)
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
 class ToolingRate(IdMixin, AuditMixin, Base):
     """금형 단가 (12/17): 목형은 목형실, 박·형압판·수지판은 영업이 관리한다.
     발주 금액 기본값 = MAX(단가 × 기준 수량, 최소 금액). 협력사를 비우면 모든 업체 공통."""

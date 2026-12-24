@@ -103,6 +103,11 @@ class ShipmentCharge(IdMixin, AuditMixin, Base):
     design_id가 있으면 그 디자인 작업의 디자인비(별도 청구)를 청구한 줄 (한 번만, 12/16)."""
 
     __tablename__ = "shipment_charge"
+    __table_args__ = (
+        CheckConstraint(
+            "prep_kind IS NULL OR prep_kind IN ('design','die','plate')", name="prep_kind"
+        ),
+    )
 
     shipment_id: Mapped[int] = mapped_column(ForeignKey("shipment.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=10)
@@ -113,6 +118,9 @@ class ShipmentCharge(IdMixin, AuditMixin, Base):
         ForeignKey("change_cost.id"), unique=True, index=True
     )
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"), unique=True, index=True)
+    # 준비비 (12/24): 그 수주 줄의 준비비(design/die/plate)를 청구한 줄. 취소한 출하 밖에서 한 번만
+    order_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_line.id"), index=True)
+    prep_kind: Mapped[str | None] = mapped_column(Text)
 
 
 class ShipmentPick(IdMixin, Base):

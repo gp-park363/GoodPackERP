@@ -91,9 +91,11 @@ def test_ship_confirm_is_revenue(done_job: Job, db: Session) -> None:
     assert lot.qty == before - qty and sh.status == "confirmed"
     assert sh.lines[0].cost_amount and sh.lines[0].cost_amount > 0
     month = period.month_of(clock.today())
-    assert costing.revenue(db, month) == sh.lines[0].amount
+    # 매출 = 출하 금액 + 명세서의 개발비 (견적에서 정한 별도 청구 준비비가 저절로 들어감, 12/24)
+    charges = sum((c.amount for c in sh.charges), D(0))
+    assert costing.revenue(db, month) == sh.lines[0].amount + charges
     rows = costing.pnl(db, month, "order")
-    assert rows[0].revenue == sh.lines[0].amount and rows[0].margin is not None
+    assert rows[0].revenue == sh.lines[0].amount + charges and rows[0].margin is not None
     # 견적 대비 실제: 견적 구간이 있는 라인은 두 쪽 모두 나온다
     cmp = costing.compare_line(db, line, costing.job_cost(db, done_job))
     assert cmp.quote["total"] > 0 and cmp.actual["total"] > 0

@@ -41,7 +41,9 @@
       </tr>
     {% endfor %}
     {% if ln.prep_billing == "separate" and ln.prep_cost %}
-      <tr><td class="indent-1 text-sub">준비 비용 (디자인·목형·판 제작, 별도)</td><td class="num">1식</td><td class="num">{{ ln.prep_cost | num }}</td><td class="num">{{ ln.prep_cost | num }}</td></tr>
+      {% for label, v in [("디자인비", ln.design_fee), ("목형비", ln.die_fee), ("박·수지판비", ln.plate_fee)] if v %}
+      <tr><td class="indent-1 text-sub">{{ label }} (별도)</td><td class="num">1식</td><td class="num">{{ v | num }}</td><td class="num">{{ v | num }}</td></tr>
+      {% endfor %}
     {% endif %}
     {% endfor %}
     </tbody>

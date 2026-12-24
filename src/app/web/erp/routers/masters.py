@@ -138,6 +138,7 @@ _PART_OF = {
     "plate-assets": "금형 대장",
     "die-rates": "금형 대장",
     "plate-tool-rates": "금형 대장",
+    "prep-rates": "금형 대장",
     "sheet-prices": "자재 단가 대장",
     "material-prices": "자재 단가 대장",
     "warehouses": "창고 대장",

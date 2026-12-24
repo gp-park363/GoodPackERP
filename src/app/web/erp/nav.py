@@ -169,6 +169,12 @@ NAV: tuple[NavSection, ...] = (
                         perm="data.price",
                         part="단가 관리",
                     ),
+                    NavItem(
+                        "준비비 기준 단가",
+                        "/masterdata/prep-rates",
+                        perm="data.price",
+                        part="단가 관리",
+                    ),
                 ),
             ),
             # 디자인 (12/14): 디자인 = 디자인실, 목형 = 목형실, 출력 = 출력실 업무 (한 대메뉴)

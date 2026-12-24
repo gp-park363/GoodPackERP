@@ -104,8 +104,14 @@ class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     # 판 종류 (v1.4 3.6): 판 단가가 달라진다. 수주 라인으로 이어진다
     plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     component_unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
-    prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))  # 디자인·목형·판 제작
+    # 준비비 (12/24): 디자인비·목형비·박·수지판비는 영업이 정한다. prep_cost = 세 값의 합
+    design_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    die_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    plate_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     prep_billing: Mapped[str] = mapped_column(Text, default="separate")  # 미결 20
+    # 영업이 준비비를 직접 고쳤으면 True: 판 묶음이 바뀌어도 기준 단가로 다시 채우지 않는다
+    prep_manual: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"))
     note: Mapped[str | None] = mapped_column(Text)
     # 산출 기준 (v1.4 3.12): 그때의 사양 차수, 인쇄 사양(confirmed/requested),
@@ -399,6 +405,7 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
         CheckConstraint("demand_kind IN ('order','bom')", name="demand_kind"),
         CheckConstraint("supply IS NULL OR supply IN ('same_sheet','buy','make')", name="supply"),
         CheckConstraint("plate_type IN ('CTP','PS')", name="plate_type"),
+        CheckConstraint("prep_billing IN ('separate','included','free')", name="prep_billing"),
         CheckConstraint(
             "status IN ('registered','confirmed','preparing','ready','producing',"
             "'produced','shipped','cancelled')",
@@ -421,6 +428,13 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     # 판 종류 (v1.4 3.6): 한 Job은 한 종류. 소부 시작 전까지 바꿀 수 있다
     plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     quote_tier_id: Mapped[int | None] = mapped_column(ForeignKey("quote_tier.id"))
+    # 준비비 (12/24): 견적에서 넘어오거나 수주 화면에서 넣는다. 별도 청구면 첫 출하 명세서에 저절로
+    design_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    die_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    plate_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    prep_billing: Mapped[str] = mapped_column(Text, default="separate", server_default="separate")
+    # 수주할 때의 품목 사양 차수 (12/24): 재수주 때 사양이 바뀌었는지 본다
+    spec_rev: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(Text, default="registered")
     on_hold: Mapped[bool] = mapped_column(Boolean, default=False)  # 수주 후 디자인 변경 (7.8)
     hold_reason: Mapped[str | None] = mapped_column(Text)

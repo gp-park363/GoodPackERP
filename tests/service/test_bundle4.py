@@ -21,7 +21,7 @@ from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import CustomerAddress, Item, Layout, Partner, RoutingLine
 from app.domain.material import preorder
-from app.domain.sales import review, sheet_change
+from app.domain.sales import prep, review, sheet_change
 from app.domain.sales import service as sales
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import QuoteLine, SalesOrder, SalesOrderLine
@@ -416,6 +416,9 @@ def test_invoice_free_qty_and_charges(
     line.qty = qty - 30
     sh = shipping.create_shipment(db, order, {line.id: qty})
     sl = sh.lines[0]
+    # 견적에서 정한 별도 청구 준비비(데모 디자인비)는 출하 지시 때 저절로 들어간다 (12/24)
+    auto = sum((c.amount for c in sh.charges if c.prep_kind), D(0))
+    assert auto == D(300000)
     assert (sl.qty, sl.free_qty) == (qty - 30, D(30))
     assert sl.amount == costing.won((qty - 30) * line.unit_price)
     assert sum(p.qty for p in sl.picks) == qty  # 재고는 납품 + 무상
@@ -436,7 +439,7 @@ def test_invoice_free_qty_and_charges(
     assert shipping.unbilled_costs(db, order.id) == []
     with pytest.raises(BusinessError, match="이미"):
         shipping.add_charge(db, sh, "", D(0), change_cost=cost)
-    assert sh.supply == sl.amount + 350000
+    assert sh.supply == sl.amount + 350000 + auto
     # 무상 공급액은 별도 금액: 공급가액·부가세에 넣지 않는다
     assert sl.free_amount == (10 * line.unit_price).quantize(D(1)) == sh.free_amount
 
@@ -709,32 +712,45 @@ def test_customer_trade_terms(
     assert md.vat_of(cust, D(1005)) == (10, D(100))
 
 
-def test_invoice_design_fee(
+def test_invoice_prep_fees(
     shippable: tuple[SalesOrderLine, D], db: Session, as_role: Callable[..., TestClient]
 ) -> None:
-    """별도 청구 디자인비 → 거래명세표 개발비 (12/16): 한 번만, 확정·별도 청구만."""
-    from app.domain.sales.models import Design
+    """별도 청구 준비비 → 첫 출하 거래명세서 개발비 (12/24): 저절로, 한 번만, 빼면 다시 넣는다."""
     from app.domain.shipping import service as shipping
 
     line, qty = shippable
     order = db.get(SalesOrder, line.order_id)
     assert order is not None
-    for d in db.scalars(select(Design)):  # 데모 디자인은 빼고 본다
-        d.fee_billing = "included"
-    d = sales.create_design(db, {"item_id": line.item_id, "design_fee": D(200000)})
-    d.fee_billing = "separate"
-    line.design_id = d.id
-    db.flush()
-    assert shipping.unbilled_design_fees(db, order.id) == []  # 확정 전
-    d.status = "fixed"
-    assert shipping.unbilled_design_fees(db, order.id) == [d]
-    assert "아직 청구하지 않은 디자인비" in as_role("sales").get(f"/sales/orders/{order.id}").text
+    sales.set_order_prep(db, order, line, {"design": D(200000), "die": D(50000)}, "separate")
+    assert {(x.kind, x.amount) for x in shipping.unbilled_prep(db, order.id)} >= {
+        ("design", D(200000)),
+        ("die", D(50000)),
+    }
     sh = shipping.create_shipment(db, order, {line.id: qty})
+    mine = {c.prep_kind: c for c in sh.charges if c.order_line_id == line.id}
+    assert set(mine) == {"design", "die"}
+    c = mine["design"]
+    assert (c.description, c.amount) == ("개발비", D(200000))
+    assert c.detail is not None and "디자인비" in c.detail and line.item.name in c.detail
+    assert shipping.unbilled_prep(db, order.id) == []
+    # 넣은 칸은 수주에서 못 고친다
+    with pytest.raises(BusinessError, match="이미 거래명세서"):
+        sales.set_order_prep(db, order, line, {"die": D(1)}, None)
+    # 빼면 다시 넣을 수 있다 (명세서 화면의 [개발비로 넣기])
+    shipping.remove_charge(db, sh, mine["die"].id)
     page = as_role("sales").get(f"/shipping/shipments/{sh.id}").text
-    assert "개발비로 넣기" in page and f'name="design_id" value="{d.id}"' in page
-    c = shipping.add_charge(db, sh, "", D(0), design=d)
-    assert (c.description, c.amount, c.design_id) == ("개발비", D(200000), d.id)
-    assert c.detail is not None and d.code in c.detail
-    assert shipping.unbilled_design_fees(db, order.id) == []
+    assert "개발비로 넣기" in page and f'name="order_line_id" value="{line.id}"' in page
+    r = as_role("sales").post(
+        f"/shipping/shipments/{sh.id}/charges",
+        data={"order_line_id": str(line.id), "prep_kind": "die"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text[:300]
+    db.refresh(sh)
+    assert any(c.prep_kind == "die" and c.amount == D(50000) for c in sh.charges)
     with pytest.raises(BusinessError, match="이미 넣은"):
-        shipping.add_charge(db, sh, "", D(0), design=d)
+        shipping.add_charge(db, sh, "", D(0), prep_due=prep.Due(line, "die", D(50000)))
+    # 출하를 취소하면 다음 출하 명세서에 다시 들어간다
+    shipping.cancel(db, sh)
+    left = {x.kind for x in shipping.unbilled_prep(db, order.id) if x.line.id == line.id}
+    assert left == {"design", "die"}

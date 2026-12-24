@@ -57,7 +57,6 @@ SPEC_FIELDS = [
 ]
 FEE_FIELDS = [
     Field("design_fee", "디자인비(원)", "decimal"),
-    Field("fee_billing", "디자인비 청구", "choice", choices=rules.BILLING),
 ]
 NEW_FIELDS = [
     Field("item_id", "품목", "ref", required=True, ref=PRODUCT, help="번호 = 품목코드-Dnn"),
@@ -159,8 +158,7 @@ def _new_page(
             "desc": "품목코드가 먼저 있어야 해요 (디자인 번호 = 품목코드-Dnn). "
             "인쇄 사양은 품목 값을 가져와요.",
             "fields": NEW_FIELDS,
-            "values": values
-            or {"source": "inhouse", "fee_billing": setting.get(db, setting.PREP_COST_BILLING)},
+            "values": values or {"source": "inhouse"},
             "errors": errors or {},
             "options": field_options(db, NEW_FIELDS),
         },
@@ -179,11 +177,7 @@ def new_design(
         page = _new_page(
             request,
             db,
-            {
-                "item_id": item,
-                "source": "inhouse",
-                "fee_billing": setting.get(db, setting.PREP_COST_BILLING),
-            },
+            {"item_id": item, "source": "inhouse"},
         )
     return page
 
@@ -240,8 +234,7 @@ def _detail(
             "editable": editable,
             "fee_fields": FEE_FIELDS,
             # 디자인비는 디자인이 작업 중에, 청구 방식은 영업이 (12/16)
-            "fee_amount_editable": _fee_rights(d, auth)[0],
-            "fee_editable": _fee_rights(d, auth)[1],
+            "fee_amount_editable": _fee_editable(d, auth),
             # 진행 기록은 지정된 담당자가 남긴다 (12/15)
             "can_log": open_ and svc.is_design_owner(d, auth.user_id, auth.can(perm.DESIGN_EDIT)),
             "can_customer_confirm": auth.can(perm.DESIGN_CONFIRM)
@@ -302,30 +295,23 @@ def update_fee(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """디자인비 금액은 디자인이 작업 중에 남기고, 청구 방식은 영업이 정한다 (12/16)."""
+    """디자인비 금액은 디자인이 작업 중에 남긴다. 청구 금액·방식은 영업이 견적·수주 줄에서
+    정한다 (12/24 준비비 한 번): 여기 금액은 그 줄의 참고 값."""
     d = _design(db, design_id)
-    can_fee, can_billing = _fee_rights(d, auth)
-    if not (can_fee or can_billing):
-        require_perm(auth, perm.QUOTE_EDIT)  # 권한 없음 → 403
-    allowed = {"design_fee": can_fee, "fee_billing": can_billing}
-    fields = [f for f in FEE_FIELDS if allowed[f.name]]
+    if not _fee_editable(d, auth):
+        require_perm(auth, perm.DESIGN_EDIT)  # 권한 없음 → 403
+        raise BusinessError("확정·중지된 디자인은 디자인비를 고칠 수 없어요.")
     try:
-        values = parse_row(db, None, data, fields, partial=False)
+        values = parse_row(db, None, data, FEE_FIELDS, partial=False)
     except FieldErrors as e:
         return _detail(request, db, d, auth, errors=e.errors, status_code=422)
-    if can_fee:
-        svc.set_design_fee(db, d, values.get("design_fee") or Decimal(0))
-    if can_billing and values.get("fee_billing"):
-        svc.set_fee_billing(db, d, values["fee_billing"])
+    svc.set_design_fee(db, d, values.get("design_fee") or Decimal(0))
     return _detail(request, db, d, auth, toast="디자인비를 저장했어요")
 
 
-def _fee_rights(d: Design, auth: AuthInfo) -> tuple[bool, bool]:
-    """(디자인비 금액: 디자인 작업 권한·확정 전, 청구 방식: 영업·중지 전)."""
-    return (
-        d.status not in ("fixed", "stopped") and auth.can(perm.DESIGN_EDIT),
-        d.status != "stopped" and auth.can(perm.QUOTE_EDIT),
-    )
+def _fee_editable(d: Design, auth: AuthInfo) -> bool:
+    """디자인비 금액: 디자인 작업 권한, 확정 전."""
+    return d.status not in ("fixed", "stopped") and auth.can(perm.DESIGN_EDIT)
 
 
 def _upload(db: Session, file: UploadFile | None) -> files.FileObject | None:

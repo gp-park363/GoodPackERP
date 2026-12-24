@@ -56,13 +56,13 @@
 {% if sh.charges or can_bill %}
 <section class="card">
   <h2 class="card-title">거래명세표 추가 항목</h2>
-  <p class="text-sub mt-8">개발비처럼 품목이 없는 줄이에요. 공급가액(매출)에 더해지고 부가세가 붙어요. 개발비는 세부 항목(디자인비·목형비·금형비 등)을 적어요.</p>
+  <p class="text-sub mt-8">개발비처럼 품목이 없는 줄이에요. 공급가액(매출)에 더해지고 부가세가 붙어요. 개발비는 세부 항목(디자인비·목형비·금형비 등)을 적어요. 수주에서 별도 청구로 정한 준비비(디자인비·목형비·박·수지판비)는 출하 지시를 만들 때 저절로 들어가요. 빼면 다음 출하 명세서에 다시 들어가니, 청구하지 않을 거면 수주에서 청구 방식을 바꿔 주세요.</p>
   {% if sh.charges %}
   <table class="table table-cards mt-16">
     <thead><tr><th>항목</th><th class="num">금액</th><th></th></tr></thead>
     <tbody>
     {% for c in sh.charges %}
-      <tr><td class="card-head">{{ c.description }}{% if c.detail %} · {{ c.detail }}{% endif %}{% if c.change_cost_id %} <span class="chip chip-grey">변경 비용</span>{% endif %}{% if c.design_id %} <span class="chip chip-grey">디자인비</span>{% endif %}</td><td class="num">{{ c.amount | int | num }}</td>
+      <tr><td class="card-head">{{ c.description }}{% if c.detail %} · {{ c.detail }}{% endif %}{% if c.change_cost_id %} <span class="chip chip-grey">변경 비용</span>{% endif %}{% if c.prep_kind %} <span class="chip chip-grey">준비비 (수주)</span>{% elif c.design_id %} <span class="chip chip-grey">디자인비</span>{% endif %}</td><td class="num">{{ c.amount | int | num }}</td>
         <td>{% if can_bill %}<form method="post" action="/shipping/shipments/{{ sh.id }}/charges/{{ c.id }}/delete"><button class="btn btn-ghost btn-s" type="submit">삭제</button></form>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
@@ -76,10 +76,11 @@
     <button class="btn btn-secondary btn-s" type="submit">이 명세표에 넣기</button>
   </form>
   {% endfor %}
-  {% for d in unbilled_fees %}
+  {% for due in unbilled_prep %}
   <form class="row gap-8 mt-8" method="post" action="/shipping/shipments/{{ sh.id }}/charges">
-    <input type="hidden" name="design_id" value="{{ d.id }}">
-    <span>디자인비 (별도 청구) <strong>{{ d.design_fee | int | num }}원</strong> <span class="text-sub">{{ d.item.name }} ({{ d.code }})</span></span>
+    <input type="hidden" name="order_line_id" value="{{ due.line.id }}">
+    <input type="hidden" name="prep_kind" value="{{ due.kind }}">
+    <span>{{ prep_label[due.kind] }} (별도 청구) <strong>{{ due.amount | int | num }}원</strong> <span class="text-sub">{{ due.line.item.name }} ({{ due.line.item.code }})</span></span>
     <button class="btn btn-secondary btn-s" type="submit">개발비로 넣기</button>
   </form>
   {% endfor %}

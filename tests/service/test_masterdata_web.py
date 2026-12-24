@@ -92,7 +92,8 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
             if first:  # 수정 화면 (데모 데이터가 있는 기준정보)
                 ok(client, first.group(1))
             else:
-                assert key == "equipment", f"{key}: 데모 데이터가 없어요"
+                # 준비비 기준 단가는 시연 데이터에 넣지 않는다 (없으면 0원, 12/24)
+                assert key in ("equipment", "prep-rates"), f"{key}: 데모 데이터가 없어요"
     ok(
         client,
         "/masterdata/customers/00105".replace(

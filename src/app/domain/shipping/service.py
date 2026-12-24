@@ -25,11 +25,9 @@ from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.material.models import StockLot
 from app.domain.mes.models import LotMove, PieceLot
 from app.domain.production.models import Job
+from app.domain.sales import prep
 from app.domain.sales.models import (
     ChangeCost,
-    Design,
-    DesignRequest,
-    DesignRequestItem,
     SalesOrder,
     SalesOrderLine,
 )
@@ -223,7 +221,23 @@ def create_shipment(
         sh.lines.append(sl)
     db.flush()
     audit.record(db, "create", "shipment", sh.id, summary=f"{sh.code} {order.code}")
+    add_prep_charges(db, sh)
     return sh
+
+
+def unbilled_prep(db: Session, order_id: int) -> list[prep.Due]:
+    """아직 거래명세표에 넣지 않은 별도 청구 준비비 (12/24)."""
+    order = db.get(SalesOrder, order_id)
+    return prep.unbilled(db, order.lines) if order else []
+
+
+def add_prep_charges(db: Session, sh: Shipment) -> list[ShipmentCharge]:
+    """출하 지시를 만들면 아직 청구하지 않은 별도 청구 준비비를 개발비 줄로 넣는다 (12/24).
+    영업은 확인만 하고 뺄 수 있다 (빼면 다음 출하 명세서에 다시 들어간다)."""
+    return [
+        add_charge(db, sh, "개발비", due.amount, prep_due=due)
+        for due in unbilled_prep(db, sh.order_id)
+    ]
 
 
 def _pick(
@@ -386,41 +400,6 @@ def unbilled_costs(db: Session, order_id: int) -> list[ChangeCost]:
     )
 
 
-def unbilled_design_fees(db: Session, order_id: int) -> list[Design]:
-    """아직 거래명세표에 넣지 않은 디자인비 (12/16): 이 수주 품목의 확정 디자인 작업 중
-    영업이 '별도 청구'로 정한 것. 수주 줄에 연결된 디자인, 또는 수주의 견적에서 의뢰한 디자인."""
-    order = db.get(SalesOrder, order_id)
-    if order is None:
-        return []
-    item_ids = {ln.item_id for ln in order.lines}
-    ids = {ln.design_id for ln in order.lines if ln.design_id}
-    if order.quote_id and item_ids:
-        ids |= set(
-            db.scalars(
-                select(Design.id)
-                .join(DesignRequestItem, DesignRequestItem.id == Design.request_item_id)
-                .join(DesignRequest, DesignRequest.id == DesignRequestItem.request_id)
-                .where(DesignRequest.quote_id == order.quote_id, Design.item_id.in_(item_ids))
-            )
-        )
-    if not ids:
-        return []
-    billed = select(ShipmentCharge.design_id).where(ShipmentCharge.design_id.is_not(None))
-    return list(
-        db.scalars(
-            select(Design)
-            .where(
-                Design.id.in_(ids),
-                Design.status == "fixed",
-                Design.fee_billing == "separate",
-                Design.design_fee > 0,
-                Design.id.not_in(billed),
-            )
-            .order_by(Design.id)
-        )
-    )
-
-
 def add_charge(
     db: Session,
     sh: Shipment,
@@ -429,17 +408,25 @@ def add_charge(
     *,
     detail: str | None = None,
     change_cost: ChangeCost | None = None,
-    design: Design | None = None,
+    prep_due: prep.Due | None = None,
 ) -> ShipmentCharge:
     """품목 없는 줄: 개발비(세부 항목: 디자인비·목형비·금형비 등), 또는 고객 청구 변경 비용.
-    design을 주면 그 디자인비(별도 청구)를 개발비·디자인비로 넣는다 (한 번만, 12/16)."""
+    prep_due를 주면 그 수주 줄의 준비비(별도 청구)를 개발비로 넣는다 (한 번만, 12/24)."""
     _draft(sh)
-    if design is not None:
-        if design not in unbilled_design_fees(db, sh.order_id):
-            raise BusinessError("이 수주에서 청구할 디자인비가 아니거나 이미 넣은 디자인비예요.")
+    if prep_due is not None:
+        due = next(
+            (
+                x
+                for x in unbilled_prep(db, sh.order_id)
+                if x.line.id == prep_due.line.id and x.kind == prep_due.kind
+            ),
+            None,
+        )
+        if due is None:
+            raise BusinessError("이 수주에서 청구할 준비비가 아니거나 이미 넣은 준비비예요.")
         description = description or "개발비"
-        detail = detail or f"디자인비 {design.item.name} ({design.code})"
-        amount = amount or design.design_fee
+        detail = detail or due.detail
+        amount = amount or due.amount
     if change_cost is not None:
         if change_cost.order_id != sh.order_id or change_cost.kind != "charge":
             raise BusinessError("이 수주의 고객 청구 비용이 아니에요.")
@@ -461,7 +448,8 @@ def add_charge(
         detail=detail,
         amount=costing.won(amount),
         change_cost_id=change_cost.id if change_cost else None,
-        design_id=design.id if design else None,
+        order_line_id=prep_due.line.id if prep_due else None,
+        prep_kind=prep_due.kind if prep_due else None,
     )
     sh.charges.append(c)
     db.flush()

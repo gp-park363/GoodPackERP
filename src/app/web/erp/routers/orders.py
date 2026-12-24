@@ -31,7 +31,7 @@ from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
 from app.domain.production.models import Job
-from app.domain.sales import buy, release, review, rules, sheet_change
+from app.domain.sales import buy, prep, release, reorder, review, rules, sheet_change
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
 from app.domain.sales import service as svc
@@ -408,8 +408,18 @@ def _detail(
             for ln in lines
         }
         ctx["options"] = field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS)
-        # 별도 청구 디자인비 (12/16): 출하 거래명세표에서 개발비로 넣는다
-        ctx["unbilled_fees"] = shipping.unbilled_design_fees(db, o.id)
+        # 준비비 (12/24): 제품 줄마다 세 칸 + 청구 방식, 거래명세서에 넣었는지
+        ctx["prep_lines"] = [
+            ln for ln in ctx["roots"] if ln.demand_kind == "order" and ln.status != "cancelled"
+        ]
+        ctx["prep_billed"] = prep.billed(db, (ln.id for ln in ctx["prep_lines"]))
+        ctx["prep_kinds"] = prep.KINDS
+        ctx["prep_field"] = prep.FIELD
+        ctx["prep_label"] = prep.LABEL
+        # 재수주 (12/24): 등록 상태 수주에서 지난 수주 줄을 불러온다
+        ctx["reorder"] = (
+            reorder.candidates(db, o) if o.status == "draft" and ctx["can_edit"] else []
+        )
     elif ctx["tab"] == "jobs":
         ctx["real_jobs"] = prod.order_jobs(db, o.id)
         ctx["jobs"] = {j.layout_id: j for j in ctx["real_jobs"] if j.status != "cancelled"}
@@ -629,6 +639,53 @@ def update_line(
     if values:
         warnings += svc.update_order_line(db, o, line, values)
     return _detail(request, db, o, auth, toast=warnings[0] if warnings else "저장했어요")
+
+
+@router.post("/{order_id}/lines/{line_id}/prep")
+def set_prep(
+    request: Request,
+    order_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """준비비 (영업, 12/24): 세 칸 + 청구 방식. 이미 거래명세서에 넣은 칸은 못 고친다."""
+    require_perm(auth, perm.ORDER_EDIT)
+    o = _order(db, order_id)
+    line = _line(o, line_id)
+    billing = str(data.get("prep_billing") or "") or None
+    svc.set_order_prep(db, o, line, prep.parse_fees(data), billing)
+    return _detail(request, db, o, auth, toast="준비비를 저장했어요")
+
+
+@router.post("/{order_id}/reorder")
+def add_from_last(
+    request: Request,
+    order_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """지난 수주 불러오기 (12/24): pick-{줄 id} 체크, qty-{줄 id}, due-{줄 id}."""
+    require_perm(auth, perm.ORDER_EDIT)
+    o = _order(db, order_id)
+    picks: list[reorder.Pick] = []
+    for key in data:
+        if not key.startswith("pick-"):
+            continue
+        line_id = int(key.removeprefix("pick-"))
+        raw = str(data.get(f"qty-{line_id}") or "").replace(",", "").strip()
+        due = str(data.get(f"due-{line_id}") or "").strip()
+        try:
+            qty = Decimal(raw) if raw else Decimal(0)
+            day = date.fromisoformat(due) if due else None
+        except ArithmeticError, ValueError:
+            raise BusinessError("수량은 숫자로, 납기는 날짜로 넣어 주세요.") from None
+        picks.append(reorder.Pick(line_id, qty, day))
+    made = reorder.add_from_last(db, o, picks)
+    sources = ", ".join(f"{ln.item.name} {src}" for ln, src in made)
+    return _detail(request, db, o, auth, toast=f"{len(made)}개 품목을 넣었어요 (단가: {sources})")
 
 
 @router.post("/{order_id}/lines/{line_id}/delete")
