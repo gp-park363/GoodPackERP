@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.core import audit, clock, notify, setting
 from app.core.context import current_actor
 from app.core.errors import BusinessError
+from app.domain.sales import notes as order_notes
 from app.domain.sales import service as svc
 from app.domain.sales.models import ReleaseRun, SalesOrder, SalesOrderLine
 
@@ -135,6 +136,7 @@ def release_order(db: Session, o: SalesOrder, run: ReleaseRun) -> list[dict[str,
         ready.append(unit)
     if not ready:
         return results
+    order_notes.ensure(db, o)  # 비고를 아직 복사하지 않은 판·제품 (12/26)
     lines = [ln for unit in ready for ln in unit]
     chk = svc.check_order(db, o, lines)
     if chk.errors:  # 단위별로는 통과했는데 함께 묶어 걸리는 경우 (같은 판 종류 등)

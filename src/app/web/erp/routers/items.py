@@ -59,6 +59,23 @@ COMP_FORM = [COMPONENTS.field(n) for n in ("child_item_id", "qty", "packing")]
 ROUTING_FORM = [f for f in ROUTING.fields if f.name != "item_id"]
 
 
+def note_rows(form: Any, pre: str = "") -> list[tuple[str, str]]:
+    """비고 탭 폼의 공정 비고 줄 (공정, 글) (12/26). pre = 칸 이름 앞머리 (수주 비고 탭)."""
+    codes, texts = form.getlist(f"{pre}process_code"), form.getlist(f"{pre}text")
+    return [(str(c), str(t)) for c, t in zip(codes, texts, strict=False)]
+
+
+def _notes_ctx(db: Session, ctx: dict[str, Any], owner: Item | Layout, can: bool) -> None:
+    ctx["notes"] = svc.process_notes(db, owner)
+    ctx["base_note"] = owner.note
+    ctx["can_notes"] = can
+    ctx["note_processes"] = db.execute(
+        select(Process.code, Process.name)
+        .where(Process.is_active.is_(True))
+        .order_by(Process.sort_order, Process.code)
+    ).all()
+
+
 def _item(db: Session, item_id: int) -> Item:
     item = db.get(Item, item_id)
     if item is None:
@@ -107,6 +124,8 @@ def _fields(category: str, *, editing: bool) -> list[Field]:
     fields = item_fields(category)
     if editing:
         locked = set(rules.CODE_LOCKED[category]) | {"code"}
+        if category in ("F", "I"):  # 제품 비고는 비고 탭에서 (12/26)
+            locked.add("note")
         fields = [f for f in fields if f.name not in locked]
     return fields
 
@@ -508,6 +527,12 @@ def _detail(
         except BusinessError as e:
             ctx["suggested"] = []
             ctx["suggest_error"] = e.message
+    elif tab == "notes":
+        _notes_ctx(db, ctx, item, auth.can(perm.ITEM_PERM[item.category]))
+        ctx["notes_url"] = f"/masterdata/items/{item.id}/notes"
+        ctx["notes_hint"] = (
+            "제품 비고: 이 제품에만 해당하는 비고예요. 판 전체에 해당하면 판의 비고 탭에 적어요."
+        )
     elif tab == "history":
         ctx["logs"] = svc.item_history(db, item.id)
     elif tab == "revisions":
@@ -575,6 +600,7 @@ def item_detail(
         "design",
         "components",
         "routing",
+        "notes",
         "history",
         "spec",
         "board",
@@ -650,6 +676,18 @@ def revise(
     require_perm(auth, perm.ITEM_PERM[item.category])
     new = svc.revise_item(db, item, reason)
     return flash_redirect(f"/masterdata/items/{new.id}", "revised")
+
+
+@router.post("/{item_id}/notes")
+async def save_notes(
+    request: Request, item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """비고 탭 저장 (12/26): 기본 비고 + 공정 비고. 생산에 쓰인 제품도 고칠 수 있다."""
+    item = _item(db, item_id)
+    require_perm(auth, perm.ITEM_PERM[item.category])
+    form = await request.form()
+    svc.save_notes(db, item, str(form.get("note") or ""), note_rows(form))
+    return _detail(request, db, item, auth, "notes", toast="비고를 저장했어요")
 
 
 @router.post("/{item_id}/active")
@@ -839,7 +877,6 @@ def update_routing(
             "partner_id",
             "loss_rate",
             "lead_time_days",
-            "note",
         )
     ]
     if data.get("grid"):

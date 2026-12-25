@@ -611,6 +611,32 @@
   {% endif %}
 </section>
 
+{% elif tab == "notes" %}
+{% from "masters/_note_macros.html" import note_inputs, note_view %}
+<section class="card">
+  <h2 class="card-title">비고</h2>
+  <p class="text-sub">제품을 넣을 때 판·제품의 비고(기준정보)를 이 수주로 복사했어요. 여기서 고치면 이 수주에만 바뀌고, 작업지시에는 판 기본 → 판 그 공정 → 제품 기본 → 제품 그 공정 비고가 보여요.</p>
+  {% if plate_notes or line_notes %}
+  {% set editing = can_notes %}
+  {% if editing %}<form hx-post="/sales/orders/{{ o.id }}/notes" hx-target="#tab">{% endif %}
+  {% for title, sets in [("판 비고", plate_notes), ("제품 비고", line_notes)] if sets %}
+  <h3 class="card-title mt-24">{{ title }}</h3>
+  {% for ns in sets %}
+  <div class="card mt-8" id="note-{{ ns.prefix }}">
+    <p><strong>{{ ns.title }}</strong> <span class="text-code">({{ ns.code }})</span>{% if ns.sub %} <span class="text-sub">· {{ ns.sub }}</span>{% endif %}</p>
+    <div class="mt-8">{% if editing %}{{ note_inputs(ns.prefix, ns.base, ns.rows, note_processes) }}{% else %}{{ note_view(ns.base, ns.rows) }}{% endif %}</div>
+  </div>
+  {% endfor %}
+  {% endfor %}
+  {% if editing %}
+  <div class="mt-16"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
+  </form>
+  {% endif %}
+  {% else %}
+  <div class="empty-state"><p class="empty-title">비고가 없어요</p><p class="text-sub">제품을 넣으면 판·제품의 비고가 복사돼요.</p></div>
+  {% endif %}
+</section>
+
 {% elif tab == "activity" %}
 {% from "_activity.html" import activity_card with context %}
 {{ activity_card(o, next="/sales/orders/" ~ o.id ~ "?tab=activity") }}

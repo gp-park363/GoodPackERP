@@ -14,19 +14,20 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import func, or_, select, tuple_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core import audit, clock
 from app.core.errors import BusinessError
 from app.domain.masterdata import tools
-from app.domain.masterdata.models import Customer, Item, RoutingLine
+from app.domain.masterdata.models import Customer, Item
 from app.domain.masterdata.service import blank_size_text, box_size_text, print_text
 from app.domain.mes import rules as mes_rules
 from app.domain.mes.models import OutsourceOrder, PieceLot, WorkResult
 from app.domain.production import planning, rules, tooling
 from app.domain.production.models import Job, JobItem, WorkOrder, WorkPlan
 from app.domain.sales.models import SalesOrder
+from app.domain.sales.notes import NoteBook, piece_line
 
 State = Literal["todo", "ready", "doing", "done", "blocked"]
 STATE_LABEL: dict[str, str] = {
@@ -59,7 +60,7 @@ class Line:
     good: Decimal | None = None  # 실적 양품 합계
     plan: WorkPlan | None = None
     os: OutsourceOrder | None = None
-    item_note: str | None = None  # 품목 라우팅 비고 (기준정보)
+    plan_notes: list[str] = field(default_factory=list)  # 판·제품 공정 비고 (수주 비고, 12/26)
     piece: PieceLot | None = None
 
 
@@ -95,10 +96,10 @@ class Step:
 
     @property
     def notes(self) -> list[str]:
-        """품목 비고 → 작업 비고 순, 같은 글은 한 번."""
+        """공정 비고(판·제품) → 작업 비고 순, 같은 글은 한 번."""
         out: list[str] = []
         for ln in self.lines:
-            for n in (ln.item_note, ln.wo.note):
+            for n in (*ln.plan_notes, ln.wo.note):
                 if n and n.strip() and n.strip() not in out:
                     out.append(n.strip())
         return out
@@ -136,6 +137,18 @@ class JobRow:
     @property
     def url(self) -> str:
         return f"/production/progress/{self.job.id}"
+
+    @property
+    def common_notes(self) -> list[str]:
+        """모든 공정에 보이는 비고 (판·제품 기본 비고): 목록에서는 한 번만 (12/26)."""
+        lists = [s.notes for s in self.steps]
+        if len(lists) < 2:
+            return []
+        return [n for n in lists[0] if all(n in other for other in lists[1:])]
+
+    def step_notes(self, step: Step) -> list[str]:
+        common = self.common_notes
+        return [n for n in step.notes if n not in common]
 
     @property
     def now(self) -> list[Step]:
@@ -178,7 +191,7 @@ class _Data:
     good: dict[int, Decimal]
     plans: dict[int, WorkPlan]
     os: dict[int, OutsourceOrder]
-    notes: dict[tuple[int, int], str]
+    notes: NoteBook
     pieces: dict[int, PieceLot]
 
 
@@ -186,7 +199,7 @@ def _load(db: Session, jobs: list[Job]) -> _Data:
     wos = [w for j in jobs for w in j.work_orders]
     ids = [w.id for w in wos]
     if not ids:
-        return _Data({}, {}, {}, {}, {})
+        return _Data({}, {}, {}, NoteBook(db, []), {})
     good = dict(
         db.execute(
             select(WorkResult.work_order_id, func.sum(WorkResult.good_qty))
@@ -212,31 +225,7 @@ def _load(db: Session, jobs: list[Job]) -> _Data:
         if piece_ids
         else {}
     )
-    # 공정 비고: Split 전 = 판의 공정 줄 (키: -판 id), Split 뒤 = 그 개체 Lot 품목의 줄 (12/24)
-    keys: set[tuple[int, int]] = set()
-    lay_ids = {j.layout_id for j in jobs}
-    for j in jobs:
-        for w in j.work_orders:
-            if w.piece_lot_id:
-                keys.add((pieces[w.piece_lot_id].item_id, w.routing_seq))
-    noted = (RoutingLine.note.is_not(None), RoutingLine.note != "")
-    notes = {
-        (-r.layout_id, r.seq): r.note or ""
-        for r in db.scalars(
-            select(RoutingLine).where(RoutingLine.layout_id.in_(lay_ids), *noted)
-        ).unique()
-        if r.layout_id
-    }
-    if keys:
-        notes |= {
-            (r.item_id, r.seq): r.note or ""
-            for r in db.scalars(
-                select(RoutingLine).where(
-                    tuple_(RoutingLine.item_id, RoutingLine.seq).in_(keys), *noted
-                )
-            ).unique()
-            if r.item_id
-        }
+    notes = NoteBook(db, jobs)  # 공정 비고: 수주 비고 (판·제품, 12/26)
     return _Data(good, plans, os, notes, pieces)
 
 
@@ -301,7 +290,7 @@ def _steps(db: Session, job: Job, data: _Data) -> list[Step]:
             data.good.get(w.id),
             data.plans.get(w.id),
             data.os.get(w.id),
-            data.notes.get((-job.layout_id, w.routing_seq)),
+            data.notes.for_wo(job, w.process_code),
         )
         name = w.process.name + (
             f" · {w.detail.name}" if w.detail and not w.detail.is_default else ""
@@ -319,7 +308,7 @@ def _steps(db: Session, job: Job, data: _Data) -> list[Step]:
         done_before = prev_done
         for w in chain:
             state, text = _line_state(db, job, w, done_before, data)
-            note = data.notes.get((piece.item_id, w.routing_seq)) if piece else None
+            note = data.notes.for_wo(job, w.process_code, piece_line(job, piece))
             ln = Line(
                 w, state, text, data.good.get(w.id), data.plans.get(w.id), data.os.get(w.id),
                 note, piece,

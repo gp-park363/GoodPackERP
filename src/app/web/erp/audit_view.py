@@ -132,6 +132,7 @@ ACTION: dict[str, str] = {
     "sheet_change_done": "발주 변경 처리",
     "copy": "복사",
     "unhold": "보류 풀기",
+    "note": "비고 수정",
     "revise": "새 리비전",
     "same": "기존 품목으로 연결",
     "change_request": "사양 변경 요청",

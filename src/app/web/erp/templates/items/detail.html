@@ -30,7 +30,7 @@
 {% endblock %}
 {% block page_tabs %}
 <nav class="tabs" hx-target="#tab" hx-push-url="true">
-  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인부"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차")] + ([("components", "구성품")] if item.category == "F" else []) + [("routing", "공정")] if has_product_tabs else []) + ([("revisions", "리비전 이력")] if item.serial is not none else []) + [("history", "변경 이력"), ("board", "게시판")] %}
+  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인부"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차")] + ([("components", "구성품")] if item.category == "F" else []) + [("routing", "공정"), ("notes", "비고")] if has_product_tabs else []) + ([("revisions", "리비전 이력")] if item.serial is not none else []) + [("history", "변경 이력"), ("board", "게시판")] %}
   {% for key, label in tabs %}
   <a class="tab{% if tab == key %} is-active{% endif %}" href="/masterdata/items/{{ item.id }}?tab={{ key }}"
     hx-get="/masterdata/items/{{ item.id }}?tab={{ key }}"
@@ -275,7 +275,7 @@
     <table class="table mt-16 grid-edit">
       <thead><tr><th>순번</th><th>공정</th><th>세부 공정</th><th>작업처</th><th class="num">로스율(%)</th><th class="num">리드타임(일)</th>{% if can_routing %}<th></th>{% endif %}</tr></thead>
       {% for ln in lines %}
-      {# 그리드에서 고치기: 바꾼 공정(두 줄: 칸 + 비고)을 표시해 두고 아래 [저장]으로 한 번에 (12/26) #}
+      {# 그리드에서 고치기: 바꾼 공정을 표시해 두고 아래 [저장]으로 한 번에 (12/26) #}
       <tbody class="grid-line"{% if grid %} data-batch-row="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}"{% endif %}>
         <tr>
           <td>
@@ -311,15 +311,6 @@
           </td>
           {% if can_routing %}<td><button class="btn btn-secondary btn-s" type="button" hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 공정을 뺄까요?">빼기</button></td>{% endif %}
         </tr>
-        {% if can_routing or ln.note %}
-        <tr class="grid-note">
-          <td colspan="6">
-            {% if can_routing %}<textarea class="input input-note" name="note" rows="{{ (ln.note or '').count('\n') + 1 }}" aria-label="비고" placeholder="비고는 여러 줄로 적을 수 있어요">{{ ln.note or "" }}</textarea>
-            {% else %}<span class="pre-line text-sub">{{ ln.note }}</span>{% endif %}
-          </td>
-          {% if can_routing %}<td></td>{% endif %}
-        </tr>
-        {% endif %}
       </tbody>
       {% else %}
       <tbody><tr><td colspan="7" class="text-sub">공정이 없어요. 사양에서 만들거나 표준 공정을 적용하거나 아래에서 추가해 주세요.</td></tr></tbody>
@@ -353,18 +344,17 @@
           <td class="num"><input class="input input-s" form="rt-add" name="lead_time_days" value="{{ nv.get('lead_time_days') or '' }}" inputmode="decimal" aria-label="리드타임"></td>
           <td><button class="btn btn-primary btn-s" type="submit" form="rt-add">추가</button></td>
         </tr>
-        <tr class="grid-note">
-          <td colspan="6"><textarea class="input input-note" form="rt-add" name="note" rows="1" aria-label="비고" placeholder="비고는 여러 줄로 적을 수 있어요">{{ nv.get('note') or '' }}</textarea></td>
-          <td></td>
-        </tr>
       </tfoot>
       {% endif %}
     </table>
     {% if grid %}<div class="mt-8"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div></form>{% endif %}
-    <p class="text-sub mt-8">{% if can_routing %}칸을 바꾸고 아래 [저장]을 누르면 저장돼요. 로스율을 비우면 공정단가표 기본값을 써요. 코팅(OP02)·후가공(OP03)은 세부 공정을 꼭 골라요. 싸바리(OP09)는 외주만 돼요.{% elif can_adjust %}작업처(자체/외주)·세부 공정·순번만 고쳐요. 바꾸면 <strong>영업 승인 요청</strong>이 되고, 영업이 승인하면 반영돼요 (다음 오더부터 적용). 공정을 더하거나 빼려면 영업에 요청해 주세요.{% endif %}</p>
+    <p class="text-sub mt-8">{% if can_routing %}칸을 바꾸고 아래 [저장]을 누르면 저장돼요. 로스율을 비우면 공정단가표 기본값을 써요. 코팅(OP02)·후가공(OP03)은 세부 공정을 꼭 골라요. 싸바리(OP09)는 외주만 돼요. 공정 비고는 <a href="/masterdata/items/{{ item.id }}?tab=notes" hx-get="/masterdata/items/{{ item.id }}?tab=notes" hx-target="#tab">비고 탭</a>에서 적어요.{% elif can_adjust %}작업처(자체/외주)·세부 공정·순번만 고쳐요. 바꾸면 <strong>영업 승인 요청</strong>이 되고, 영업이 승인하면 반영돼요 (다음 오더부터 적용). 공정을 더하거나 빼려면 영업에 요청해 주세요.{% endif %}</p>
     {% else %}
     <div class="empty-state"><p class="empty-title">공정이 없어요</p><p class="text-sub">영업에서 공정을 넣어요.</p></div>
     {% endif %}
+
+  {% elif tab == "notes" %}
+    {% include "masters/_notes.html" %}
 
   {% elif tab == "spec" %}
     <p class="text-sub">사양이 바뀔 때마다 차수가 올라가요. 견적·디자인 의뢰·시안이 어느 차수를 기준으로 했는지 이 번호로 맞춰 봐요.</p>

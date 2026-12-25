@@ -20,10 +20,12 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import service as md
 from app.domain.material import rules as mat_rules
 from app.domain.mes import service as mes
+from app.domain.mes.models import PieceLot
 from app.domain.production import permissions as perm
 from app.domain.production import planning, rules
 from app.domain.production.models import Job, WorkOrder, WorkPlan
 from app.domain.sales import permissions as sales_perm
+from app.domain.sales.notes import NoteBook, piece_line
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -515,6 +517,17 @@ def work_orders(
         by_process[key] = by_process.get(key, 0) + 1
     wos = [w for w in in_view if not process or w.process_code == process]
     jobs = {w.job_id: db.get(Job, w.job_id) for w in wos}
+    book = NoteBook(db, [j for j in jobs.values() if j is not None])
+    wo_notes = {
+        w.id: book.for_wo(
+            jobs[w.job_id],
+            w.process_code,
+            piece_line(jobs[w.job_id], db.get(PieceLot, w.piece_lot_id))
+            if w.piece_lot_id
+            else None,
+        )
+        for w in wos
+    }
     return render(
         templates,
         request,
@@ -523,6 +536,7 @@ def work_orders(
             "page_title": "작업지시",
             "wos": wos,
             "jobs": jobs,
+            "wo_notes": wo_notes,  # 공정 비고 (12/26)
             "unmet": unmet,
             "view": view,
             "views": WO_VIEWS,

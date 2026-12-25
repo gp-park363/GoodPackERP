@@ -10,7 +10,7 @@ from __future__ import annotations
 import warnings
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, Table, delete, func, select, text, update
+from sqlalchemy import CheckConstraint, CursorResult, Table, delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 import app.core.models  # noqa: F401  모든 테이블 등록
@@ -30,6 +30,7 @@ from app.domain.masterdata.models import (
     LayoutTool,
     MaterialPrice,
     ProcessMaterial,
+    ProcessNote,
     ProductComponent,
     RoutingLine,
     SpecRevision,
@@ -98,8 +99,13 @@ def clear_sales_data(db: Session) -> list[str]:
 
     # 2) 지우는 표끼리 서로 가리키는 칸(순환)을 먼저 비우고, 의존 역순으로 지운다
     for t in gone:
+        checked = " ".join(  # 검사 조건에 쓰인 칸(예: 판 또는 라인 하나)은 비우지 않는다
+            str(c.sqltext) for c in t.constraints if isinstance(c, CheckConstraint)
+        )
         for fk in t.foreign_keys:
             if fk.column.table.name in names and fk.parent.nullable:
+                if fk.parent.name in checked:
+                    continue
                 db.execute(update(t).values({fk.parent.name: None}))
     for t in reversed(gone):
         n = _run(db, delete(t))
@@ -155,6 +161,7 @@ def clear_products(db: Session) -> list[str]:
         ("목형 관리번호 이력", delete(AssetNumberLog).where(AssetNumberLog.asset_id.in_(die_ids))),
         ("목형 대장", delete(Asset).where(Asset.id.in_(die_ids))),
         ("판 구성 품목", delete(LayoutLine)),
+        ("판 공정 비고", delete(ProcessNote).where(ProcessNote.layout_id.is_not(None))),
         ("판 공정", delete(RoutingLine).where(RoutingLine.layout_id.is_not(None))),
         ("판 구성", delete(Layout)),
         (
@@ -165,6 +172,7 @@ def clear_products(db: Session) -> list[str]:
             ),
         ),
         ("품목 라우팅", delete(RoutingLine).where(RoutingLine.item_id.in_(item_ids))),
+        ("품목 공정 비고", delete(ProcessNote).where(ProcessNote.item_id.in_(item_ids))),
         ("사양 차수", delete(SpecRevision).where(SpecRevision.item_id.in_(item_ids))),
         ("단위 환산", delete(ItemUnitConversion).where(ItemUnitConversion.item_id.in_(item_ids))),
         ("자재 단가", delete(MaterialPrice).where(MaterialPrice.item_id.in_(item_ids))),

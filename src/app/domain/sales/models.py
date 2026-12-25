@@ -36,6 +36,7 @@ from app.domain.masterdata.models import (
     Customer,
     Item,
     Layout,
+    Process,
 )
 from app.domain.masterdata.sheet_size import (
     LINER_PAIR,
@@ -432,6 +433,26 @@ class SalesOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
         order_by="[SalesOrderLine.seq, SalesOrderLine.id]",
         lazy="selectin",
     )
+
+
+class OrderNote(IdMixin, AuditMixin, Base):
+    """수주 비고 (12/26): 제품을 넣을 때 판·제품의 비고(기본 + 공정 비고)를 복사하고 수주에서
+    고친다.
+    판 비고 = 수주 + 판(layout_id), 제품 비고 = 수주 라인(order_line_id). process_code가 비면 기본
+    비고이고, 복사할 때 기본 줄은 비어 있어도 만든다(복사했다는 표시)."""
+
+    __tablename__ = "order_note"
+    __table_args__ = (
+        CheckConstraint("(layout_id IS NULL) <> (order_line_id IS NULL)", name="owner"),
+    )
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("sales_order.id"), index=True)
+    layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"))
+    order_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_line.id"), index=True)
+    process_code: Mapped[str | None] = mapped_column(ForeignKey("process.code"))
+    text: Mapped[str] = mapped_column(Text, default="")
+
+    process: Mapped[Process | None] = relationship(lazy="joined")
 
 
 class SalesOrderLine(IdMixin, AuditMixin, Base):

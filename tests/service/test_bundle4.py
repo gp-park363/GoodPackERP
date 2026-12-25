@@ -190,7 +190,7 @@ def test_routing_grid_edit(
     assert r.status_code == 200 and toast == "공정 줄을 고쳤어요"
     assert ln.is_outsourced and ln.partner_id == partner.id
     assert str(ln.seq) == form["seq"] and float(ln.loss_rate or 0) == 0.03
-    assert ln.note == "첫 줄\n둘째 줄"  # 공정마다 비고 여러 줄
+    assert ln.note is None and 'name="note"' not in page
     r = seller.post(url, data={**form, "partner_id": ""}, headers={"HX-Request": "true"})
     demo.refresh(ln)
     assert r.status_code == 200 and not ln.is_outsourced and ln.partner_id is None
@@ -203,7 +203,6 @@ def test_routing_grid_edit(
         "partner_id": partner.code,
         "loss_rate": "",
         "lead_time_days": "",
-        "note": "그리드 추가",
     }
     r = seller.post(f"/masterdata/items/{box.id}/routing", data=add, headers={"HX-Request": "true"})
     assert r.status_code == 200, r.text[:300]
@@ -214,7 +213,7 @@ def test_routing_grid_edit(
         )
     )
     assert new is not None and new.is_outsourced and new.partner_id == partner.id
-    assert new.note == "그리드 추가"
+    assert new.note is None
 
 
 # ---------------------------------------------------------------- 3.5 디자인 검토

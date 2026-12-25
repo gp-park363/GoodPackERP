@@ -18,19 +18,19 @@
           {% if w.done_at %}<br><span class="text-sub">완료 {{ w.done_at | dt }}</span>{% endif %}</td>
         <td class="num nowrap">{{ (ln.good or 0) | int | num }} / {{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
         <td class="pp-note-cell">
-          {% if ln.item_note %}<p class="text-sub" title="품목 공정 비고 (기준정보 › 품목 라우팅)">품목: {{ ln.item_note }}</p>{% endif %}
+          {% for n in ln.plan_notes %}<p class="text-sub pre-line" title="공정 비고 (수주 › 비고: 판·제품)">{{ n }}</p>{% endfor %}
           {% if can_note %}
           <form class="pp-note-form phone-view" hx-post="/production/progress/{{ job.id }}/wo/{{ w.id }}/note" hx-target="#pp-steps" hx-swap="outerHTML">
             <input class="input" name="note" value="{{ w.note or '' }}" maxlength="{{ note_max }}" placeholder="작업 비고" aria-label="{{ s.name }} 작업 비고">
             <button class="btn btn-secondary btn-sm" type="submit">저장</button>
           </form>
           {% elif w.note %}<p>{{ w.note }}</p>
-          {% elif not ln.item_note %}<span class="text-sub">—</span>{% endif %}
+          {% elif not ln.plan_notes %}<span class="text-sub">—</span>{% endif %}
         </td>
       </tr>
     {% endfor %}{% endfor %}
     </tbody>
   </table></div>
   {% if not row.steps %}<div class="empty-state"><p class="empty-title">작업지시가 아직 없어요</p><p class="text-sub">분할 납품 확인 대기면 생산관리가 확인한 뒤 생겨요.</p></div>{% endif %}
-  <p class="text-sub mt-8">품목 비고는 품목 라우팅(기준정보)에서, 작업 비고는 여기서 고쳐요. 작업 비고는 실적 입력·작업지시 화면에도 보여요.</p>
+  <p class="text-sub mt-8">공정 비고(판·제품)는 수주 › 비고 탭에서, 작업 비고는 여기서 고쳐요. 작업 비고는 실적 입력·작업지시 화면에도 보여요.</p>
 </section>

@@ -108,17 +108,23 @@
   <h2 class="card-title">판 공정 (분할 전)</h2>
   {% if plate_steps %}
   <table class="table mt-8">
-    <thead><tr><th class="num">순서</th><th>공정</th><th>사내/외주</th><th>비고</th></tr></thead>
+    <thead><tr><th class="num">순서</th><th>공정</th><th>사내/외주</th></tr></thead>
     <tbody>
     {% for ln in plate_steps %}
-      <tr><td class="num">{{ ln.seq }}</td><td>{{ routing_label(ln) }}</td><td>{{ "외주" if ln.is_outsourced else "사내" }}</td><td>{{ ln.note or "" }}</td></tr>
+      <tr><td class="num">{{ ln.seq }}</td><td>{{ routing_label(ln) }}</td><td>{{ "외주" if ln.is_outsourced else "사내" }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
-  {% if plate_rep %}<p class="text-sub mt-8">공정은 <a href="/masterdata/items/{{ plate_rep.id }}?tab=routing">제품 공정 화면</a>에서 고쳐요. 분할 전 공정은 이 판에 저장돼 같은 판 제품이 함께 써요.</p>{% endif %}
+  {% if plate_rep %}<p class="text-sub mt-8">공정은 <a href="/masterdata/items/{{ plate_rep.id }}?tab=routing">제품 공정 화면</a>에서 고쳐요. 분할 전 공정은 이 판에 저장돼 같은 판 제품이 함께 써요. 공정 비고는 비고 탭에서 적어요.</p>{% endif %}
   {% else %}
   <p class="text-sub mt-8">판 공정이 없어요.</p>
   {% endif %}
+</section>
+
+{% elif tab == "notes" %}
+<section class="card" id="plate-notes">
+  <h2 class="card-title">비고</h2>
+  {% include "masters/_notes.html" %}
 </section>
 
 {% elif tab == "lines" %}

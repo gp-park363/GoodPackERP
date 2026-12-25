@@ -34,8 +34,11 @@
         <div class="text-sub pp-spec-line">{{ s.box ~ " mm" if s.box else "규격 —" }} · 칼선 {{ s.blank or "—" }} · {{ s.printing or "인쇄 —" }}</div></div>{% endfor %}
         {% if r.die %}<div class="pp-die" style="margin-top:4px"><span class="chip chip-{{ r.die.tone }}" title="{{ r.die.name }}">목형 {{ r.die.text }}</span></div>{% endif %}</td>
       <td><a class="pg-link" href="{{ r.url }}" data-ui-panel>{{ pband(r, state_label) }}</a>
-        {% set noted = r.steps | selectattr("notes") | list %}
-        {% if noted %}<ul class="pp-notes">{% for s in noted %}<li><b>{{ s.name }}</b> {{ s.notes | join(" / ") }}</li>{% endfor %}</ul>{% endif %}</td>
+        {% set common = r.common_notes %}
+        {% if common or r.steps | map(attribute="notes") | select | list %}<ul class="pp-notes">
+          {% for n in common %}<li><b>전체</b> {{ n }}</li>{% endfor %}
+          {% for s in r.steps %}{% set ns = r.step_notes(s) %}{% if ns %}<li><b>{{ s.name }}</b> {{ ns | join(" / ") }}</li>{% endif %}{% endfor %}
+        </ul>{% endif %}</td>
       <td class="nowrap">{{ due(r) }}</td>
       <td class="pg-turn">{% if r.done %}<span class="chip chip-green">공정 완료</span>
         {% else %}{% for s in r.now %}<span class="chip {{ 'chip-red' if s.state == 'blocked' else 'chip-blue' }}" title="{{ s.text }}">{{ s.name }}{% if s.partners %} · {{ s.partners[0] }}{% if s.partners | length > 1 %} 외 {{ s.partners | length - 1 }}{% endif %}{% endif %}</span> {% endfor %}{% endif %}</td>

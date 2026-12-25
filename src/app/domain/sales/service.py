@@ -44,6 +44,7 @@ from app.domain.masterdata.models import (
     RoutingLine,
 )
 from app.domain.masterdata.sheet_size import NO_SIZE, SheetSize
+from app.domain.sales import notes as order_notes
 from app.domain.sales import permissions as perm
 from app.domain.sales import prep, rules
 from app.domain.sales.models import (
@@ -2254,6 +2255,7 @@ def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesO
     db.flush()
     if not bought_product(line):  # 사서 파는 완제품은 구성품을 따로 잡지 않는다
         _add_bom_children(db, o, line)
+    order_notes.ensure(db, o)  # 판·제품 비고를 수주로 복사 (12/26)
     audit.record(db, "add_line", "sales_order", o.id, summary=f"{o.code} {item.code} {qty:g}")
     return line
 
@@ -2414,6 +2416,9 @@ def update_order_line(
                 f"{line.item.code} 수량 {old_qty:g} → {line.qty:g}: Job 투입 시트를 다시 계산해요. "
                 "이미 발주했거나 작업에 들어갔다면 구매·생산 담당자에게 알려 주세요."
             )
+    if "layout_id" in changed:  # 새 판의 비고 (12/26)
+        db.flush()
+        order_notes.ensure(db, o)
     db.flush()
     audit.record(
         db,
@@ -2588,6 +2593,7 @@ def swap_line_revision(
     o.lines.append(swapped)
     db.flush()
     _add_bom_children(db, o, swapped)
+    order_notes.ensure(db, o)  # 새 리비전의 비고 (12/26)
     audit.record(
         db, "add_line", "sales_order", o.id, summary=f"{o.code} {line.item.code} → {new.code}"
     )

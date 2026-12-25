@@ -30,6 +30,7 @@ from app.domain.production import changes, planning, tooling
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, WorkOrder
+from app.domain.sales.notes import NoteBook, piece_line
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -193,6 +194,8 @@ def _wo_page(
             "wo": wo,
             "job": job,
             "piece": piece,
+            # 공정 비고 (12/26): 판 기본 → 판 이 공정 → 제품 기본 → 제품 이 공정 (수주 비고)
+            "plan_notes": NoteBook(db, [job]).for_wo(job, wo.process_code, piece_line(job, piece)),
             "flow": flow,
             "results": results,
             "entries": entries,

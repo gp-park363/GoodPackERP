@@ -1640,7 +1640,8 @@ ROUTING = MasterSpec(
     edit_perm=perm.ROUTING_EDIT,
     screens=False,
     key_fields=(),
-    description="품목 기본 공정 줄. 순번은 10 단위. 같은 품목·순번 줄이 있으면 고쳐요.",
+    description="품목 기본 공정 줄. 순번은 10 단위. 같은 품목·순번 줄이 있으면 고쳐요. "
+    "비고는 품목·판의 비고 탭에서 공정을 골라 적어요 (12/26).",
     create=_routing_create,
     fields=[
         Field("item_id", "품목", "ref", required=True, ref=PRODUCT),
@@ -1651,7 +1652,6 @@ ROUTING = MasterSpec(
         Field("partner_id", "외주처", "ref", ref=OUTSOURCER),
         Field("loss_rate", "로스율(%)", "percent", help="비우면 공정단가표 기본값"),
         Field("lead_time_days", "리드타임(일)", "decimal"),
-        NOTE,
     ],
 )
 

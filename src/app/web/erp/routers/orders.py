@@ -20,7 +20,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.costing import service as costing
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Customer, Item, Layout, Partner
+from app.domain.masterdata.models import Customer, Item, Layout, Partner, Process
 from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.material import permissions as mat_perm
 from app.domain.material import preorder
@@ -32,6 +32,7 @@ from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
 from app.domain.production.models import Job
 from app.domain.sales import buy, prep, release, reorder, review, rules, sheet_change
+from app.domain.sales import notes as order_notes
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
 from app.domain.sales import service as svc
@@ -39,6 +40,7 @@ from app.domain.sales.models import DeliveryCall, Design, SalesOrder, SalesOrder
 from app.domain.shipping import service as shipping
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
+from app.web.erp.routers.items import note_rows
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -90,6 +92,7 @@ LINE_FIELDS = [
 TABS = [
     ("lines", "품목"),
     ("jobs", "판 구성"),
+    ("notes", "비고"),  # 12/26 판·제품 비고 (복사본)
     ("check", "확정 검증"),
     ("preorder", "선발주"),
     ("activity", "게시판·기록"),  # 12/25 게시판
@@ -490,6 +493,16 @@ def _detail(
     elif ctx["tab"] == "check":
         ctx["release_state"] = release.STATE
         ctx["runs"] = release.order_results(db, o.id)
+    elif ctx["tab"] == "notes":
+        if o.status != "cancelled":
+            order_notes.ensure(db, o)
+        ctx["plate_notes"], ctx["line_notes"] = order_notes.note_sets(db, o)
+        ctx["note_processes"] = db.execute(
+            select(Process.code, Process.name)
+            .where(Process.is_active.is_(True))
+            .order_by(Process.sort_order, Process.code)
+        ).all()
+        ctx["can_notes"] = ctx["can_edit"] and o.status != "cancelled"
     elif ctx["tab"] == "history":
         ctx["logs"] = _history(db, o)
     elif ctx["tab"] == "losses":
@@ -621,6 +634,28 @@ def preorder_leftover(
     o = _order(db, order_id)
     preorder.decide_leftover(db, _preorder(o, db, req_id), option)
     return _detail(request, db, o, auth, "preorder", toast="남는 수량 처리를 바꿨어요")
+
+
+@router.post("/{order_id}/notes")
+async def save_notes(
+    request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """수주 비고 탭 저장 (12/26): 판·제품마다 기본 비고 + 공정 비고. 기준정보는 그대로."""
+    require_perm(auth, perm.ORDER_EDIT)
+    o = _order(db, order_id)
+    if o.status == "cancelled":
+        raise BusinessError("취소된 수주예요.")
+    order_notes.ensure(db, o)
+    form = await request.form()
+    plates, lines = order_notes.note_sets(db, o)
+    n = 0
+    for ns in (*plates, *lines):
+        if f"{ns.prefix}note" not in form:
+            continue
+        base = str(form.get(f"{ns.prefix}note") or "")
+        n += order_notes.save(db, o, ns.kind, ns.key, base, note_rows(form, ns.prefix))
+    toast = "비고를 저장했어요" if n else "바뀐 비고가 없어요"
+    return _detail(request, db, o, auth, "notes", toast=toast)
 
 
 @router.post("/{order_id}/lines")

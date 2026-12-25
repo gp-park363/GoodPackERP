@@ -809,6 +809,29 @@ class RoutingLine(IdMixin, AuditMixin, Base):
     partner: Mapped[Partner | None] = relationship(lazy="joined")
 
 
+class ProcessNote(IdMixin, AuditMixin, Base):
+    """공정 비고 (12/26): 판·제품의 비고 탭에서 공정을 골라 적는다. 기본 비고는 판·품목의 비고 칸.
+    공정 줄마다 적던 비고(routing_line.note)는 여기로 옮겼다. 수주에 제품을 넣으면 수주 비고
+    (order_note)로 복사되고, 작업지시에는 그 공정의 비고가 보인다."""
+
+    __tablename__ = "process_note"
+    __table_args__ = (
+        UniqueConstraint("item_id", "process_code"),
+        UniqueConstraint("layout_id", "process_code"),
+        CheckConstraint("(item_id IS NULL) <> (layout_id IS NULL)", name="owner"),
+    )
+
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"), index=True)
+    layout_id: Mapped[int | None] = mapped_column(
+        ForeignKey("layout.id", use_alter=True, name="fk_process_note_layout_id_layout"),
+        index=True,
+    )
+    process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
+    text: Mapped[str] = mapped_column(Text)
+
+    process: Mapped[Process] = relationship(lazy="joined")
+
+
 # ---------------------------------------------------------------- 단가
 
 

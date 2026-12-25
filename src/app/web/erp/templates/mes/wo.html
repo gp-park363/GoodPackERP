@@ -8,6 +8,7 @@
   {% if piece %}<span>개체 Lot {{ piece.code }} ({{ piece.item.name }} {{ piece.qty | int | num }}EA)</span>{% endif %}
   <span>재공 위치 {{ "사내" if holder_id is none else "외주처" }}</span>
 </p>
+{% for n in plan_notes %}<p class="page-desc pre-line" title="공정 비고 (수주 비고: 판·제품)">비고: {{ n }}</p>{% endfor %}
 {% if wo.note %}<p class="page-desc text-warn">비고: {{ wo.note }}</p>{% endif %}{# 생산관리 › 진행 현황에서 남긴 작업 비고 (12/23) #}
 {% endblock %}
 {% block content %}

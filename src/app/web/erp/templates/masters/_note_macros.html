@@ -1,0 +1,45 @@
+{# 공정 비고 입력 (12/26): 기본 비고 + 공정을 골라 적는 공정 비고 줄. 판·제품·수주 비고 탭 공통.
+   pre = 칸 이름 앞머리 (수주는 판·라인마다 p12_ / l34_), rows = [process_code·text 있는 줄],
+   processes = [(코드, 이름)] #}
+{% macro note_inputs(pre, base, rows, processes, base_label="기본 비고") %}
+<div x-data="{ keep: {{ range(rows | length) | list | tojson | forceescape }}, added: [], n: 0 }">
+  <div class="field">
+    <label class="field-label" for="{{ pre }}notes-base">{{ base_label }} <span class="text-sub">(모든 공정)</span></label>
+    <textarea id="{{ pre }}notes-base" class="input input-note" name="{{ pre }}note" rows="{{ [(base or '').count('\n') + 2, 3] | max }}" placeholder="모든 공정에 보일 비고">{{ base or "" }}</textarea>
+  </div>
+  <table class="table grid-edit mt-8">
+    <thead><tr><th style="width:14rem">공정</th><th>공정 비고</th><th></th></tr></thead>
+    <tbody>
+      {% for n in rows %}
+      <tr x-show="keep.includes({{ loop.index0 }})">
+        <td><select class="input" name="{{ pre }}process_code" aria-label="공정" style="min-width:12rem">
+          {% for code, name in processes %}<option value="{{ code }}"{% if code == n.process_code %} selected{% endif %}>{{ name }} ({{ code }})</option>{% endfor %}
+        </select></td>
+        <td><textarea class="input input-note" name="{{ pre }}text" rows="{{ (n.text or '').count('\n') + 1 }}" aria-label="공정 비고">{{ n.text or "" }}</textarea></td>
+        <td><button class="btn btn-secondary btn-s" type="button"
+          @click="$el.closest('tr').querySelector('textarea').value = ''; keep = keep.filter(k => k !== {{ loop.index0 }}); $el.closest('form').dispatchEvent(new Event('input', { bubbles: true }))">빼기</button></td>
+      </tr>
+      {% endfor %}
+      <template x-for="k in added" :key="k">
+        <tr>
+          <td><select class="input" name="{{ pre }}process_code" aria-label="공정" style="min-width:12rem">
+            <option value="">골라 주세요</option>
+            {% for code, name in processes %}<option value="{{ code }}">{{ name }} ({{ code }})</option>{% endfor %}
+          </select></td>
+          <td><textarea class="input input-note" name="{{ pre }}text" rows="1" aria-label="공정 비고"></textarea></td>
+          <td><button class="btn btn-secondary btn-s" type="button" @click="added = added.filter(x => x !== k)">빼기</button></td>
+        </tr>
+      </template>
+      <tr x-show="!keep.length && !added.length"><td colspan="3" class="text-sub">공정 비고가 없어요.</td></tr>
+    </tbody>
+  </table>
+  <button class="btn btn-weak btn-s mt-8" type="button" @click="added.push(n++)">공정 비고 추가</button>
+</div>
+{% endmacro %}
+
+{% macro note_view(base, rows) %}
+<dl class="kv">
+  <div><dt>기본 비고</dt><dd class="pre-line">{{ base or "—" }}</dd></div>
+  {% for n in rows %}<div><dt>{{ n.process.name if n.process else n.process_code }}</dt><dd class="pre-line">{{ n.text }}</dd></div>{% endfor %}
+</dl>
+{% endmacro %}

@@ -37,6 +37,7 @@ from app.domain.sales.models import (
 from app.web.erp import audit_view
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
 from app.web.erp.masters.specs import CUSTOMER, F_GROUP_NOTES, Ref, item_fields, item_groups
+from app.web.erp.routers.items import _notes_ctx, note_rows
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -57,7 +58,7 @@ HEADER_FIELDS = [
     Field("liner_width", "합지 원단 폭(mm)", "int"),
     Field("note", "비고", "textarea"),
 ]
-EDIT_FIELDS = HEADER_FIELDS[1:]
+EDIT_FIELDS = [f for f in HEADER_FIELDS[1:] if f.name != "note"]  # 판 비고는 비고 탭에서 (12/26)
 # 목형실은 조·칼사이즈·시트 크기만 고친다 (12/15). 품목 구성·시트 자재는 영업(견적)이 정한다
 LOCKED_FIELDS = ["sheet_item_id", "liner_item_id"]
 MOLD_FIELDS = [f for f in EDIT_FIELDS if f.name not in LOCKED_FIELDS]
@@ -308,6 +309,7 @@ async def create_layout(
 TABS = (
     ("spec", "판 사양"),
     ("routing", "판 공정"),
+    ("notes", "비고"),  # 12/26
     ("lines", "앉은 제품"),
     ("tools", "목형·판"),
     ("usage", "쓰인 곳"),
@@ -426,6 +428,13 @@ def _detail(
     extra: dict[str, Any] = {}
     if tab == "usage":
         extra["usage"] = _usage(db, lay)
+    elif tab == "notes":
+        _notes_ctx(db, extra, lay, _can_notes(db, lay, auth))
+        extra["notes_url"] = f"/masterdata/layouts/{lay.id}/notes"
+        extra["notes_hint"] = (
+            "판 비고: 이 판의 모든 제품에 해당하는 비고예요. "
+            "한 제품에만 해당하면 그 제품의 비고 탭에 적어요."
+        )
     elif tab == "history":
         extra |= {
             "versions": _versions(db, lay),
@@ -524,6 +533,27 @@ def _line(lay: Layout, line_id: int) -> LayoutLine:
     if line is None:
         raise NotFoundError("판 구성 줄을 찾을 수 없어요.")
     return line
+
+
+def _can_notes(db: Session, lay: Layout, auth: AuthInfo) -> bool:
+    """판 비고는 판을 고치는 쪽(목형실)과 판을 쓰는 제품을 고치는 쪽(영업)이 적는다 (12/26)."""
+    if lay.status == "stopped":
+        return False
+    users = svc.plate_users(db, lay.id)
+    return auth.can(perm.LAYOUT_EDIT) or any(auth.can(perm.ITEM_PERM[u.category]) for u in users)
+
+
+@router.post("/{layout_id}/notes")
+async def save_notes(
+    request: Request, layout_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """비고 탭 저장 (12/26): 기본 비고 + 공정 비고. 생산에 쓰인 판도 고칠 수 있다."""
+    lay = _layout(db, layout_id)
+    if not _can_notes(db, lay, auth):
+        require_perm(auth, perm.LAYOUT_EDIT)
+    form = await request.form()
+    svc.save_notes(db, lay, str(form.get("note") or ""), note_rows(form))
+    return _detail(request, db, lay, auth, "notes", toast="비고를 저장했어요")
 
 
 @router.post("/{layout_id}/lines/{line_id}")

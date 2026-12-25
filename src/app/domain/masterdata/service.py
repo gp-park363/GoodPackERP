@@ -45,6 +45,7 @@ from app.domain.masterdata.models import (
     Process,
     ProcessDetail,
     ProcessMaterial,
+    ProcessNote,
     ProcessRate,
     ProductComponent,
     RoutingLine,
@@ -1254,6 +1255,8 @@ def revise_item(db: Session, item: Item, reason: str | None = None) -> Item:
         db.add(ProductComponent(parent_item_id=new.id, **{k: getattr(c, k) for k in _COMP_COPY}))
     for ln in item_routing_lines(db, item.id):
         db.add(RoutingLine(item_id=new.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
+    db.flush()
+    copy_notes(db, item, new)
     # 리비전의 판 (12/25): 앞 판의 새 버전에 앞 리비전 대신 앉는다. 앞 판은 앞 리비전이 그대로 쓴다
     if item.plate is not None and any(ll.item_id == item.id for ll in item.plate.lines):
         new_layout_version(db, item.plate, revision=(item, new))
@@ -1341,6 +1344,7 @@ def copy_structure(db: Session, source: Item, new: Item) -> None:
     for ln in item_routing_lines(db, source.id):
         db.add(RoutingLine(item_id=new.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
     db.flush()
+    copy_notes(db, source, new)
     refresh_completeness(db, new)
     audit.record(db, "copy", "item", new.id, summary=f"{source.code} → {new.code}")
 
@@ -2253,6 +2257,80 @@ def copy_plate_spec(db: Session, src: Layout, dst: Layout, *, confirms: bool = F
     db.flush()
     for ln in plate_routing_lines(db, src.id):
         db.add(RoutingLine(layout_id=dst.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
+    db.flush()
+    copy_notes(db, src, dst)
+
+
+# ------------------------------------------------------------ 공정 비고 (12/26)
+
+
+def _note_owner(owner: Item | Layout) -> Any:
+    return (
+        ProcessNote.item_id == owner.id
+        if isinstance(owner, Item)
+        else (ProcessNote.layout_id == owner.id)
+    )
+
+
+def process_notes(db: Session, owner: Item | Layout) -> list[ProcessNote]:
+    """판·제품의 공정 비고 (공정 순서). 기본 비고는 판·품목의 비고 칸(note)."""
+    return list(
+        db.scalars(
+            select(ProcessNote)
+            .join(Process, Process.code == ProcessNote.process_code)
+            .where(_note_owner(owner))
+            .order_by(Process.sort_order, Process.code)
+        )
+    )
+
+
+def save_notes(
+    db: Session, owner: Item | Layout, base: str | None, rows: Iterable[tuple[str, str]]
+) -> None:
+    """비고 탭 저장 (12/26): 기본 비고 + 공정 비고 줄 전체를 바꾼다. 글이 빈 줄은 지운다.
+    같은 공정을 두 번 고르면 한 줄로 합친다. 생산에 쓰인 판·제품도 고칠 수 있다 (사양이 아님)."""
+    merged: dict[str, list[str]] = {}
+    for code, text in rows:
+        code, text = (code or "").strip(), (text or "").strip()
+        if not code or not text:
+            continue
+        if db.get(Process, code) is None:
+            raise BusinessError(f"없는 공정이에요: {code}")
+        merged.setdefault(code, []).append(text)
+    before = {n.process_code: n.text for n in process_notes(db, owner)}
+    before_base = owner.note
+    owner.note = (base or "").strip() or None
+    after = {k: "\n".join(v) for k, v in merged.items()}
+    for n in process_notes(db, owner):
+        if n.process_code in after:
+            n.text = after.pop(n.process_code)
+        else:
+            db.delete(n)
+    key = {"item_id": owner.id} if isinstance(owner, Item) else {"layout_id": owner.id}
+    for code, text in after.items():
+        db.add(ProcessNote(process_code=code, text=text, **key))
+    db.flush()
+    now = {n.process_code: n.text for n in process_notes(db, owner)}
+    if now != before or owner.note != before_base:
+        audit.record(  # 품목·판 변경 이력에 보이게 (동작 = 비고 수정)
+            db,
+            "note",
+            "item" if isinstance(owner, Item) else "layout",
+            owner.id,
+            before={"note": before_base, **before},
+            after={"note": owner.note, **now},
+            summary=f"{owner.code} 비고",
+        )
+
+
+def copy_notes(db: Session, src: Item | Layout, dst: Item | Layout) -> None:
+    """공정 비고 복사 (리비전·판 새 버전·품목 복사). 기본 비고는 note 칸이라 함께 복사된다."""
+    key = {"item_id": dst.id} if isinstance(dst, Item) else {"layout_id": dst.id}
+    for n in db.scalars(select(ProcessNote).where(_note_owner(dst))):
+        db.delete(n)
+    db.flush()
+    for n in process_notes(db, src):
+        db.add(ProcessNote(process_code=n.process_code, text=n.text, **key))
     db.flush()
 
 

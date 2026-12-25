@@ -9,13 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth.models import AppUser
-from app.domain.masterdata.models import RoutingLine
 from app.domain.masterdata.service import box_size_text
 from app.domain.production import planning
 from app.domain.production import progress as svc
 from app.domain.production.demo import seed_production_demo
 from app.domain.production.models import Job
 from app.domain.production.plan_demo import seed_planning_demo
+from app.domain.sales import notes as order_notes
 from app.domain.sales.demo import seed_sales_demo
 from tests.service.test_masterdata_web import client, login_as, ok  # noqa: F401  같은 픽스처
 
@@ -105,19 +105,16 @@ def test_panel_notes_and_log(
     job = _job(db)
     wo = planning.wo_of(job, planning.PRINT)
     assert wo is not None
-    # 품목 라우팅 비고도 같이 보인다
-    rl = db.scalar(  # 인쇄는 판 공정 (12/24 판 먼저 구조)
-        select(RoutingLine).where(
-            RoutingLine.layout_id == job.layout_id, RoutingLine.seq == wo.routing_seq
-        )
+    # 공정 비고 (12/26): 수주 비고(판 이 공정)도 같이 보인다
+    order_notes.ensure(db, job.order)
+    order_notes.save(
+        db, job.order, "plate", job.layout_id, "", [(wo.process_code, "별색 잉크 고객 견본 맞춤")]
     )
-    assert rl is not None
-    rl.note = "별색 잉크 고객 견본 맞춤"
     db.flush()
 
     panel = ok(m4, f"/production/progress/{job.id}")
     assert wo.code in panel and "제품 사양" in panel and "박스 규격" in panel
-    assert "품목: 별색 잉크 고객 견본 맞춤" in panel
+    assert "별색 잉크 고객 견본 맞춤" in panel
     assert f"/production/progress/{job.id}/wo/{wo.id}/note" in panel
 
     r = m4.post(f"/production/progress/{job.id}/wo/{wo.id}/note", data={"note": "1호기만 사용"})
@@ -128,8 +125,10 @@ def test_panel_notes_and_log(
     board = ok(m4, "/production/progress")
     assert "1호기만 사용" in board and "별색 잉크 고객 견본 맞춤" in board
     # 현장 화면에도 보인다
-    assert "비고: 1호기만 사용" in ok(m4, f"/mes/wo/{wo.id}")
-    assert "비고: 1호기만 사용" in ok(m4, "/production/work-orders")
+    mes_page = ok(m4, f"/mes/wo/{wo.id}")
+    assert "비고: 1호기만 사용" in mes_page and "비고: 별색 잉크 고객 견본 맞춤" in mes_page
+    wo_list = ok(m4, "/production/work-orders")
+    assert "비고: 1호기만 사용" in wo_list and "별색 잉크 고객 견본 맞춤" in wo_list
 
     too_long = m4.post(
         f"/production/progress/{job.id}/wo/{wo.id}/note", data={"note": "가" * (svc.NOTE_MAX + 1)}

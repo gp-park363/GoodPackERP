@@ -1,0 +1,13 @@
+{# 비고 탭 (12/26): 판·제품 공통. notes_url = 저장 주소, base_note = 기본 비고, notes = 공정 비고,
+   note_processes = [(코드, 이름)], can_notes = 고칠 수 있는지, notes_hint = 위 안내 #}
+{% from "masters/_note_macros.html" import note_inputs, note_view %}
+<p class="text-sub mt-0">{{ notes_hint }} 수주에 제품을 넣으면 수주로 복사되고, 수주에서 고칠 수 있어요. 작업지시에는 기본 비고와 그 공정의 비고가 보여요.</p>
+{% if can_notes %}
+<form class="mt-16" hx-post="{{ notes_url }}" hx-target="#tab">
+  {{ note_inputs("", base_note, notes, note_processes) }}
+  <div class="mt-16"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
+  <p class="text-sub mt-8">고친 뒤 아래 [저장]을 누르면 저장돼요. 글을 비운 공정 비고는 지워요. 같은 공정을 두 번 고르면 한 줄로 합쳐요.</p>
+</form>
+{% else %}
+<div class="mt-16">{{ note_view(base_note, notes) }}</div>
+{% endif %}

@@ -26,7 +26,7 @@
       <tr>
         <td class="card-head text-code"><a class="card-link" href="/mes/wo/{{ w.id }}">{{ w.code }}</a></td>
         <td data-label="고객·제품">{{ job_who(j) }}</td>
-        <td><span class="text-code">{{ w.process_code }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}{% if w.note %}<br><span class="text-warn" title="작업 비고">비고: {{ w.note }}</span>{% endif %}</td>
+        <td><span class="text-code">{{ w.process_code }}</span> {{ w.process.name }}{% if w.detail %} · {{ w.detail.name }}{% endif %}{% for n in wo_notes.get(w.id, []) %}<br><span class="text-sub pre-line" title="공정 비고 (수주 비고)">{{ n }}</span>{% endfor %}{% if w.note %}<br><span class="text-warn" title="작업 비고">비고: {{ w.note }}</span>{% endif %}</td>
         <td>{% if w.is_outsourced %}외주{% if w.partner %} · {{ w.partner.name }}{% endif %}{% else %}사내{% endif %}</td>
         <td class="num">{{ w.planned_qty | int | num }}{{ w.unit_code }}</td>
         <td class="nowrap">{{ j.due_date or "" }}</td>
