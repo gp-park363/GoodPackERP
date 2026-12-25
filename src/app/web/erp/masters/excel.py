@@ -130,6 +130,9 @@ def read_rows(spec: MasterSpec, data: bytes) -> tuple[list[str], list[Row]]:
     except StopIteration:
         raise BusinessError("빈 파일이에요.") from None
     by_label = {f.label: f for f in spec.excel_fields}
+    for f in spec.excel_fields:  # 예전 칸 이름 (12/25 결속단위 → 박스당 개수 등)
+        for a in f.aliases:
+            by_label.setdefault(a, f)
     unknown = [h for h in headers if h and h not in by_label]
     if unknown:
         raise BusinessError(

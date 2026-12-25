@@ -238,7 +238,9 @@ def _wo_page(
             "is_pack": is_pack,
             "pallet_types": packing.types(db) if is_pack else [],
             "pallet_stock": packing.stock(db) if is_pack else {},
-            "pack_defaults": packing.defaults(piece.item) if is_pack and piece else (None, None),
+            "pack_defaults": packing.defaults(piece.item)
+            if is_pack and piece
+            else (None, None, None),
             "pallets": pallets,
         },
         status_code=status_code,

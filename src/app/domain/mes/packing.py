@@ -7,7 +7,8 @@
   · 외주로 끝나는 공정(싸바리 등)은 입력하지 않는다. 파렛트는 파렛트 재고에서 그 외주처로
     출고(용도: 외주 공정용·고객 납품용)한다.
 - 파렛트마다 박스 입수(EA/박스)·박스 수·낱개, 쓴 파렛트 종류, 포장된 장·폭·고.
-  박스 입수·파렛트당 박스 수 기본값은 제품 정보(결속단위 EA/속·파레트 적재수 속).
+  박스 입수·파렛트당 박스 수·파렛트 기본값은 제품 정보의 포장단위
+  (박스당 개수·파렛트당 박스 수·기준 파렛트).
 - 쓴 파렛트는 종류별로 재고에서 빠진다(포장 사용). 입고·출고·조정은 파렛트 재고 화면에서.
 """
 
@@ -174,9 +175,9 @@ class PalletRow:
         return self.boxes * self.box_qty + self.loose
 
 
-def defaults(item: Item) -> tuple[int | None, int | None]:
-    """제품 정보의 (박스 입수, 파렛트당 박스 수): 결속단위(EA/속)·파레트 적재수(속)."""
-    return item.bundle_qty, item.pallet_bundles
+def defaults(item: Item) -> tuple[int | None, int | None, int | None]:
+    """제품 정보의 포장단위 (박스 입수, 파렛트당 박스 수, 기준 파렛트 id) (12/25)."""
+    return item.bundle_qty, item.pallet_bundles, item.base_pallet_id
 
 
 def check_rows(db: Session, rows: list[PalletRow]) -> dict[int, PalletType]:

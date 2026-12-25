@@ -1,12 +1,13 @@
 {# 포장 정보 (12/23 수정): 포장은 공정이 아니다. 사내 마지막 공정(접착·조립) 실적, 또는 탈지가 마지막이면
    Split 뒤 품목별로 파렛트 줄마다 파렛트 종류·박스 입수·박스 수·낱개·파렛트 수·포장된 장폭고를 넣는다.
-   박스 입수·파렛트당 박스 수 기본값 = 제품 정보(결속단위 EA/속·파레트 적재수 속). #}
+   박스 입수·파렛트당 박스 수·파렛트 기본값 = 제품 정보의 포장단위(박스당 개수·파렛트당 박스 수·기준 파렛트, 12/25). #}
 
 {% macro pack_script() %}
 <script>
-function packForm(types, target, boxQty, perPallet) {
+function packForm(types, target, boxQty, perPallet, basePallet) {
   let seq = 0;
-  const one = types.length === 1 ? types[0] : null;
+  /* 제품의 기준 파렛트가 있으면 그것, 파렛트 종류가 하나뿐이면 그것 (12/25) */
+  const one = types.find((t) => String(t.id) === String(basePallet || "")) || (types.length === 1 ? types[0] : null);
   const row = (count, boxes, loose) => ({
     key: ++seq, pallet: one ? one.id : "", count, box_qty: boxQty || "", boxes, loose,
     length: one ? one.length : "", width: one ? one.width : "", height: "",
@@ -52,7 +53,7 @@ function packForm(types, target, boxQty, perPallet) {
 {# 마지막 공정(접착·조립) 실적 + 포장 정보: 양품 = 파렛트 합계, 불량은 따로 #}
 {% macro result_form(wo, target, defaults, pallet_types, pallet_stock, equipments, rules) %}
 <form class="form mt-16 on-phone" data-live-hold method="post" action="/mes/wo/{{ wo.id }}"
-  x-data='packForm({{ pallet_types_js(pallet_types, pallet_stock) | trim }}, {{ target | int }}, {{ defaults[0] or 0 }}, {{ defaults[1] or 0 }})'>
+  x-data='packForm({{ pallet_types_js(pallet_types, pallet_stock) | trim }}, {{ target | int }}, {{ defaults[0] or 0 }}, {{ defaults[1] or 0 }}, {{ defaults[2] or 0 }})'>
   <p class="text-sub">마지막 공정이에요. 실적과 함께 <strong>포장 정보</strong>를 넣어요 (양품 = 파렛트 합계). 이번 공정 수량 <strong>{{ target | int | num }}EA</strong>{% if defaults[0] %} · 제품 정보: 한 박스 {{ defaults[0] | num }}개{% endif %}{% if defaults[1] %}, 파렛트당 {{ defaults[1] | num }}박스{% endif %}.
     같은 구성 파렛트는 한 줄에 <strong>파렛트 수</strong>로 묶고, 끝수 파렛트는 다음 줄에 넣어요.</p>
   {{ _no_types(pallet_types) }}
@@ -97,7 +98,7 @@ function packForm(types, target, boxQty, perPallet) {
 {# 탈지가 마지막 공정: Split 뒤 품목(개체 Lot)별 포장 정보. 파렛트 합계 = 그 품목 양품 #}
 {% macro piece_form(job, piece, defaults, pallet_types, pallet_stock) %}
 <form class="form mt-16" data-live-hold method="post" action="/mes/split/{{ job.id }}/pack/{{ piece.id }}"
-  x-data='packForm({{ pallet_types_js(pallet_types, pallet_stock) | trim }}, {{ piece.qty | int }}, {{ defaults[0] or 0 }}, {{ defaults[1] or 0 }})'>
+  x-data='packForm({{ pallet_types_js(pallet_types, pallet_stock) | trim }}, {{ piece.qty | int }}, {{ defaults[0] or 0 }}, {{ defaults[1] or 0 }}, {{ defaults[2] or 0 }})'>
   <p class="text-sub"><strong>{{ piece.item.name }}</strong> {{ piece.code }} · 양품 <strong>{{ piece.qty | int | num }}EA</strong>{% if defaults[0] %} · 제품 정보: 한 박스 {{ defaults[0] | num }}개{% endif %}{% if defaults[1] %}, 파렛트당 {{ defaults[1] | num }}박스{% endif %}</p>
   {{ _no_types(pallet_types) }}
   <table class="table mt-16 grid-edit pack-rows">

@@ -165,10 +165,7 @@
     <div class="form-grid">
       <div class="field"><label class="field-label" for="pc-print_method">인쇄 방식</label>
         <select id="pc-print_method" class="input" name="print_method">{% for k, v in print_method_names.items() %}<option value="{{ k }}"{% if print_item.print_method == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-      {% for f in ("front_colors", "front_spot", "back_colors", "back_spot") %}
-      <div class="field"><label class="field-label" for="pc-{{ f }}">{{ print_labels[f] }}</label>
-        <input id="pc-{{ f }}" class="input" name="{{ f }}" type="number" min="0" value="{{ (print_item|attr(f)) if (print_item|attr(f)) is not none else '' }}"></div>
-      {% endfor %}
+      {% from "masters/_macros.html" import print_colors %}{{ print_colors(print_item) }}
       {% from "masters/_macros.html" import field_input as fi2 %}
       {% for f in finish_fields %}{{ fi2(f, finish_values, {}, finish_options, prefix="pc-") }}{% endfor %}
       <div class="field field-wide"><label class="field-label" for="pc-reason">사유 (값을 바꿀 때)</label><input id="pc-reason" class="input" name="reason" placeholder="예: 영업 요청으로 무광 코팅 추가"></div>

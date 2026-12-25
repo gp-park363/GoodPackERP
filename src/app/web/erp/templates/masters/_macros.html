@@ -84,14 +84,17 @@
 {%- endif %}
 {%- endmacro %}
 
-{# 장×폭×고 한 줄 (12/25): engine.FieldRow. 항목 이름은 하나, 칸은 나란히. 칸 이름(name)은 그대로 #}
+{# 한 줄 묶음 (12/25): engine.FieldRow. 항목 이름은 하나, 칸은 나란히. 칸 이름(name)은 그대로.
+   dims = 장×폭×고 (칸 사이 ×), inline = 칸 앞뒤 글자 (박스당 [ ]개 · 파렛트당 [ ]박스) #}
 {% macro field_row(row, values, errors, readonly=false, prefix="") -%}
 <div class="field field-dims">
   <label class="field-label" for="{{ prefix }}f-{{ row.name }}">{{ row.label }}{% if row.required %} <span class="req">*</span>{% endif %}</label>
-  <div class="dims">
+  <div class="dims{{ ' dims-inline' if row.kind == 'inline' }}">
     {%- for f in row.members %}
     {%- set raw = values.get(f.name) %}
-    {%- if not loop.first %}<span class="dims-x" aria-hidden="true">×</span>{% endif %}
+    {%- set before, after = row.texts[loop.index0] %}
+    {%- if row.kind == "dims" and not loop.first %}<span class="dims-x" aria-hidden="true">×</span>{% endif %}
+    {%- if row.kind == "inline" and before %}<span class="dims-t{{ ' dims-gap' if not loop.first }}" aria-hidden="true">{{ before }}</span>{% endif %}
     {%- set v = "" if raw is none else raw %}
     {%- if readonly %}
     <input id="{{ prefix }}f-{{ f.name }}" class="input" value="{{ v }}" disabled aria-label="{{ f.label }}" placeholder="{{ row.words[loop.index0] }}">
@@ -99,11 +102,25 @@
     <input id="{{ prefix }}f-{{ f.name }}" class="input" name="{{ f.name }}" value="{{ v }}" inputmode="decimal"
       aria-label="{{ f.label }}" placeholder="{{ row.words[loop.index0] }}"{% if f.required %} required{% endif %}>
     {%- endif %}
+    {%- if row.kind == "inline" and after %}<span class="dims-t" aria-hidden="true">{{ after }}</span>{% endif %}
     {%- endfor %}
   </div>
   {%- if row.help %}<p class="field-help" data-help="{{ row.help }}">{{ row.help }}</p>{% endif %}
   {%- for f in row.members if errors.get(f.name) %}<p class="field-error">{{ errors[f.name] }}</p>{% endfor %}
 </div>
+{%- endmacro %}
+
+{# 도수·별색 한 줄 (12/25): 손으로 짠 인쇄 확정 양식용. 면마다 「도수 [ ] 별색 [ ]」 #}
+{% macro print_colors(obj, prefix="pc-") -%}
+{%- for side, lb in (("front", "앞면"), ("back", "뒷면")) %}
+<div class="field field-dims"><label class="field-label" for="{{ prefix }}{{ side }}_colors">{{ lb }} 도수·별색</label>
+  <div class="dims dims-inline">
+    {%- for f, w in ((side ~ "_colors", "도수"), (side ~ "_spot", "별색")) %}{% set v = obj | attr(f) %}
+    <span class="dims-t{{ ' dims-gap' if not loop.first }}" aria-hidden="true">{{ w }}</span>
+    <input id="{{ prefix }}{{ f }}" class="input" name="{{ f }}" type="number" min="0" aria-label="{{ lb }} {{ w }}" value="{{ v if v is not none else '' }}">
+    {%- endfor %}
+  </div></div>
+{%- endfor %}
 {%- endmacro %}
 
 {% macro pager(page, pages, url, target="#results", include="#search") -%}

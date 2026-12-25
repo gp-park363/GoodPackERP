@@ -33,7 +33,7 @@
       {% if sh.vehicle %}<p class="text-sub">차량 {{ sh.vehicle }}</p>{% endif %}</div>
   </div>
   <table class="table">
-    <thead><tr><th>품목코드</th><th>품명</th><th class="num">납품수량 (EA)</th><th class="num">무상 (EA)</th><th class="num">속</th><th class="num">단가</th><th class="num">공급가액</th><th class="num">무상 공급액</th><th>비고</th></tr></thead>
+    <thead><tr><th>품목코드</th><th>품명</th><th class="num">납품수량 (EA)</th><th class="num">무상 (EA)</th><th class="num">박스</th><th class="num">단가</th><th class="num">공급가액</th><th class="num">무상 공급액</th><th>비고</th></tr></thead>
     <tbody>
     {% for sl in sh.lines %}{% set tq = sl.total_qty %}
       <tr><td class="text-code">{{ sl.item.code }}</td><td>{{ sl.item.name }}</td><td class="num">{{ sl.qty | int | num }}</td>

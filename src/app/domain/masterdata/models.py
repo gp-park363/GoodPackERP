@@ -606,8 +606,10 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     length: Mapped[Decimal | None] = mapped_column(MM)  # 박스 규격 장 mm (미결 26 종결)
     width: Mapped[Decimal | None] = mapped_column(MM)
     height: Mapped[Decimal | None] = mapped_column(MM)
-    bundle_qty: Mapped[int | None] = mapped_column(Integer)  # 결속단위 EA/속
-    pallet_bundles: Mapped[int | None] = mapped_column(Integer)  # 파레트 적재수 (속)
+    # 포장단위 (12/25 결속단위 → 포장단위): 박스당 개수 · 파렛트당 박스 수 · 기준 파렛트
+    bundle_qty: Mapped[int | None] = mapped_column(Integer)  # 박스당 개수 (EA)
+    pallet_bundles: Mapped[int | None] = mapped_column(Integer)  # 파렛트당 박스 수
+    base_pallet_id: Mapped[int | None] = mapped_column(ForeignKey("pallet_type.id"))
     base_layout_id: Mapped[int | None] = mapped_column(
         ForeignKey("layout.id", use_alter=True, name="fk_item_base_layout_id_layout")
     )

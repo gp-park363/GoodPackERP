@@ -100,7 +100,7 @@
   <div class="between">
     <h2 class="card-title"><span class="text-code">{{ sl.item.code }}</span> {{ sl.item.name }}</h2>
     {% set tq = sl.total_qty %}
-    <span><strong>{{ tq | int | num }}EA</strong>{% if sl.item.bundle_qty %} <span class="text-sub">({{ (tq // sl.item.bundle_qty) | int }}속{% if tq % sl.item.bundle_qty %} + {{ (tq % sl.item.bundle_qty) | int }}EA{% endif %})</span>{% endif %}
+    <span><strong>{{ tq | int | num }}EA</strong>{% if sl.item.bundle_qty %} <span class="text-sub">({{ (tq // sl.item.bundle_qty) | int }}박스{% if tq % sl.item.bundle_qty %} + {{ (tq % sl.item.bundle_qty) | int }}EA{% endif %})</span>{% endif %}
       {% if sl.free_qty > 0 %}<span class="chip chip-blue">납품 {{ sl.qty | int | num }} · 무상 {{ sl.free_qty | int | num }}</span>{% endif %}</span>
   </div>
   {% if can_edit and sh.status == "draft" %}

@@ -22,7 +22,7 @@
   <div class="label">
     <p class="text-sub">(주)좋은상자 · {{ customer }}</p>
     <p><strong>{{ lot.item.name }}</strong> <span class="text-code">{{ lot.item.code }}</span></p>
-    <p class="big">{{ lot.qty | int | num }} EA{% if bundles is not none %} <span class="text-sub">= {{ bundles }}속{% if rest %} + {{ rest }}EA{% endif %} ({{ bundle }}EA/속)</span>{% endif %}</p>
+    <p class="big">{{ lot.qty | int | num }} EA{% if bundles is not none %} <span class="text-sub">= {{ bundles }}박스{% if rest %} + {{ rest }}EA{% endif %} (박스당 {{ bundle }}개)</span>{% endif %}</p>
     <div class="bc">{{ barcode(lot.lot_no) }}</div>
     <p class="lot">{{ lot.lot_no }}</p>
     <p class="text-sub">{% if piece %}Job {{ piece.code.rsplit("-", 1)[0] }} · {% endif %}포장 {{ lot.received_on or today }}</p>

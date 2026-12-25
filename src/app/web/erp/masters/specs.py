@@ -1252,10 +1252,11 @@ _PRODUCT_FIELDS = [
         help="원지+원단만",
     ),
     Field("print_method", "인쇄 방식", "choice", choices=rules.PRINT_METHOD),
-    Field("front_colors", "앞면 도수", "int"),
-    Field("front_spot", "앞면 별색", "int"),
-    Field("back_colors", "뒷면 도수", "int"),
-    Field("back_spot", "뒷면 별색", "int"),
+    # 도수·별색은 면마다 한 줄 (12/25)
+    Field("front_colors", "앞면 도수", "int", row="앞면 도수·별색", inline="도수 {}"),
+    Field("front_spot", "앞면 별색", "int", row="앞면 도수·별색", inline="별색 {}"),
+    Field("back_colors", "뒷면 도수", "int", row="뒷면 도수·별색", inline="도수 {}"),
+    Field("back_spot", "뒷면 별색", "int", row="뒷면 도수·별색", inline="별색 {}"),
     Field("coating", "코팅", "multi", detail_of="OP02"),
     Field("finishes", "후가공", "multi", detail_of="OP03"),
     Field(
@@ -1295,8 +1296,30 @@ _F_PICKS = [
     Field("board_length", "원단 규격 장(mm)", "int", help="원지 규격과 달라도 돼요"),
     Field("board_width", "원단 규격 폭(mm)", "int"),
     Field("sabari", "싸바리", "bool", help="탈지 후 싸바리 외주"),
-    Field("bundle_qty", "결속단위(EA/속)", "int"),
-    Field("pallet_bundles", "파레트 적재수(속)", "int"),
+    # 포장단위 (12/25 결속단위 → 포장단위): 「박스당 N개 · 파렛트당 N박스」 한 줄 + 기준 파렛트
+    Field(
+        "bundle_qty",
+        "박스당 개수(EA)",
+        "int",
+        row="포장 수량",
+        inline="박스당 {}개",
+        aliases=("결속단위(EA/속)",),
+    ),
+    Field(
+        "pallet_bundles",
+        "파렛트당 박스 수",
+        "int",
+        row="포장 수량",
+        inline="파렛트당 {}박스",
+        aliases=("파레트 적재수(속)",),
+    ),
+    Field(
+        "base_pallet_id",
+        "기준 파렛트",
+        "ref",
+        ref=Ref(PalletType, where=lambda m: m.is_active),
+        help="기준정보 › 파렛트에서 골라요. 포장 정보를 넣을 때 먼저 골라져요",
+    ),
 ]
 # 판 정보 / 박스 정보 (12/24 판 대장·박스 정보 분리): 판 정보 묶음은 판(판 대장)에 저장돼
 # 같은 판의 제품이 함께 쓰고, 박스 정보는 제품마다
@@ -1319,18 +1342,18 @@ F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
         "인쇄 정보",
         (
             "print_method",
+            "resin_plate_supply",
             "front_colors",
             "front_spot",
             "back_colors",
             "back_spot",
-            "resin_plate_supply",
         ),
     ),
     ("코팅·후가공", ("coating", "finishes")),
     ("박스 규격", ("length", "width", "height")),
     ("싸바리 보드", ("board_spec", "board_supply")),
     ("후가공 디자인", ("finish_design",)),
-    ("결속단위", ("bundle_qty", "pallet_bundles")),
+    ("포장단위", ("bundle_qty", "pallet_bundles", "base_pallet_id")),
     ("비고", ("last_order_date", "note")),
 ]
 # 판 정보 묶음 (판 대장에 저장)

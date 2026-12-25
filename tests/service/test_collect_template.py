@@ -96,6 +96,7 @@ def test_headers_match_upload_forms(sheets: dict[str, list[dict[str, Any]]]) -> 
                 back = {v: k for k, v in rename.items()}
                 fields = SPECS[key].excel_fields
                 known |= {back.get(f.label, f.label) for f in fields}
+                known |= {a for f in fields for a in f.aliases}  # 예전 칸 이름 (12/25)
                 required = {back.get(f.label, f.label) for f in fields if f.required and not f.auto}
                 missing = required - set(sheets[title][0])
                 assert missing <= {"구분"}, f"{title}: 업로드 필수 칸이 없음 {missing}"

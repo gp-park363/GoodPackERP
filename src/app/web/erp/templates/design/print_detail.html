@@ -14,10 +14,7 @@
     <div class="form-grid">
       <div class="field"><label class="field-label" for="pc-print_method">인쇄 방식</label>
         <select id="pc-print_method" class="input" name="print_method">{% for k, v in rules.PRINT_METHOD.items() %}<option value="{{ k }}"{% if item.print_method == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-      {% for f in ("front_colors", "front_spot", "back_colors", "back_spot") %}
-      <div class="field"><label class="field-label" for="pc-{{ f }}">{{ print_labels[f] }}</label>
-        <input id="pc-{{ f }}" class="input" name="{{ f }}" type="number" min="0" value="{{ (item|attr(f)) if (item|attr(f)) is not none else '' }}"></div>
-      {% endfor %}
+      {% from "masters/_macros.html" import print_colors %}{{ print_colors(item) }}
       {% from "masters/_macros.html" import field_input %}
       {% for f in finish_fields | form_units %}{{ field_input(f, finish_values, {}, finish_options, prefix="pc-") }}{% endfor %}
       <div class="field field-wide"><label class="field-label" for="pc-reason">사유 (요청값과 다르게 확정할 때)</label>

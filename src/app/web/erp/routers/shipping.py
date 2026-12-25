@@ -401,7 +401,7 @@ def invoice(
 def label(
     request: Request, lot_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """포장·결속 라벨: Lot 번호(Code128 바코드)·품목·수량(EA·속)."""
+    """포장 라벨: Lot 번호(Code128 바코드)·품목·수량(EA·박스)."""
     require_perm(auth, perm.VIEW)
     lot = db.get(StockLot, lot_id)
     if lot is None:

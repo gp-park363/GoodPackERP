@@ -111,6 +111,9 @@ input[type="file"].input { line-height: calc(var(--control-h) - 2px); }  /* íŒŒì
 .dims { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dims > .input { flex: 1 1 0; min-width: 0; max-width: 7.5rem; padding-left: var(--sp-8, 8px); padding-right: var(--sp-8, 8px); }
 .dims-x { flex: none; color: var(--grey-400); font-size: var(--fs-13); }
+.dims-t { flex: none; color: var(--grey-600); font-size: var(--fs-13); white-space: nowrap; }
+.dims-t.dims-gap { margin-left: var(--sp-12, 12px); }
+.dims-inline > .input { max-width: 5.5rem; }
 .form-rows .field .dims > .input { width: auto; }
 .form-group + .form-group { margin-top: var(--sp-32); padding-top: var(--sp-32); border-top: 1px solid var(--grey-200); }
 .form-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-12); margin-bottom: var(--sp-16); }

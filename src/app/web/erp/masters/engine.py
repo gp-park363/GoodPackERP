@@ -69,6 +69,11 @@ class Field:
     excel: bool = True
     chips: Mapping[str, str] | None = None  # 목록에 태그로: 값 → 색 (예: 설비 상태)
     detail_of: str | None = None  # kind="multi": 세부 공정 목록을 가져올 공정 코드
+    # 한 줄 묶기 (12/25): 이어 있는 칸의 row가 같으면 「row」 이름 하나에 칸을 나란히.
+    # inline = 칸 앞뒤 글자, {}가 칸 자리 (예: "박스당 {}개")
+    row: str | None = None
+    inline: str | None = None
+    aliases: tuple[str, ...] = ()  # 엑셀: 예전 칸 이름도 받는다 (이름을 바꿨을 때)
 
 
 @dataclass(frozen=True)
@@ -315,7 +320,7 @@ class FieldRow:
 
     label: str
     members: tuple[Field, ...]
-    kind: str = "dims"
+    kind: str = "dims"  # dims = 장×폭×고 (칸 사이 ×), inline = 칸 앞뒤 글자 (Field.inline)
 
     @property
     def name(self) -> str:
@@ -327,8 +332,19 @@ class FieldRow:
 
     @property
     def words(self) -> tuple[str, ...]:
-        """칸마다 안내 글자: 장·폭·고."""
+        """칸마다 안내 글자: 장·폭·고 (inline 묶음은 없음)."""
+        if self.kind != "dims":
+            return tuple("" for _ in self.members)
         return tuple(_DIM_SUFFIX[f.name.rpartition("_")[2]] for f in self.members)
+
+    @property
+    def texts(self) -> tuple[tuple[str, str], ...]:
+        """칸마다 (앞 글자, 뒤 글자). '박스당 {}개' → ('박스당', '개')."""
+        out = []
+        for f in self.members:
+            before, _, after = (f.inline or "{}").partition("{}")
+            out.append((before.strip(), after.strip()))
+        return tuple(out)
 
     @property
     def required(self) -> bool:
@@ -369,6 +385,16 @@ def form_units(fields: Sequence[Any]) -> list[Any]:
     i = 0
     while i < len(fields):
         f = fields[i]
+        if getattr(f, "row", None):
+            group = [f]
+            while (
+                i + len(group) < len(fields)
+                and getattr(fields[i + len(group)], "row", None) == f.row
+            ):
+                group.append(fields[i + len(group)])
+            out.append(FieldRow(f.row, tuple(group), kind="inline"))
+            i += len(group)
+            continue
         key = _dim_parts(f)
         if key and f.name.endswith("length"):
             group = [f]

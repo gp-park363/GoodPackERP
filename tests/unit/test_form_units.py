@@ -53,3 +53,23 @@ def test_not_joined_when_label_or_order_differs() -> None:
         "blank_length",
         "blank_width",
     ]
+
+
+def test_excel_accepts_old_labels() -> None:
+    """결속단위 → 포장단위 (12/25): 예전 양식의 칸 이름도 받는다."""
+    import io
+
+    from openpyxl import Workbook
+
+    from app.web.erp.masters.excel import read_rows
+    from app.web.erp.masters.specs import SPECS
+
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.append(["품목명 *", "결속단위(EA/속)", "파레트 적재수(속)"])
+    ws.append(["시험", 50, 40])
+    buf = io.BytesIO()
+    wb.save(buf)
+    _, rows = read_rows(SPECS["items-F"], buf.getvalue())
+    assert rows[0].raw == {"name": "시험", "bundle_qty": 50, "pallet_bundles": 40}

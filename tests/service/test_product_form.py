@@ -105,7 +105,7 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
         "박스 규격",
         "싸바리 보드",
         "후가공 디자인",
-        "결속단위",
+        "포장단위",
         "비고",
     ]
     page = ok(client, "/masterdata/items/new?category=F")
@@ -129,7 +129,7 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
             "박스 규격",
             'for="f-board_supply"',
             "후가공 디자인",
-            "결속단위",
+            "포장단위",
             ">비고<",
         )
     ]
@@ -464,3 +464,40 @@ def test_copy_item_with_components_and_routing(client: TestClient, db: Session) 
         ]
 
     assert kids(new) == kids(src) and steps(new) == steps(src)
+
+
+def test_pack_unit_and_base_pallet(client: TestClient, db: Session) -> None:  # noqa: F811
+    """포장단위 (12/25): 박스당 N개 · 파렛트당 N박스 한 줄, 기준 파렛트는 기준정보 파렛트에서."""
+    from app.domain.masterdata.models import PalletType
+    from app.domain.mes import packing
+
+    pt = PalletType(code="T-BASE", name="기준 시험 파렛트", kind="KCC", length=1100, width=1100)
+    db.add(pt)
+    db.flush()
+    page = ok(client, "/masterdata/items/new?category=F")
+    page = page[page.index('action="/masterdata/items/new"') :]
+    assert ">포장단위</h3>" in page and "결속단위" not in page
+    # 한 줄: 박스당 [ ]개 · 파렛트당 [ ]박스, 도수·별색도 면마다 한 줄
+    row = page[page.index('for="f-bundle_qty"') :][:1500]
+    assert row.index("박스당") < row.index('name="bundle_qty"') < row.index("파렛트당")
+    assert row.index('name="pallet_bundles"') < row.index(">박스<")
+    assert "앞면 도수·별색" in page and "뒷면 도수·별색" in page
+    assert "기준 시험 파렛트" in page  # 기준 파렛트 고르기 목록
+    data = _form_data(page, "/masterdata/items/new")
+    cust = db.scalar(select(Item).where(Item.category == "F"))
+    assert cust is not None and cust.customer is not None
+    data |= {
+        "name": "포장단위 시험",
+        "customer_id": cust.customer.code,
+        "bundle_qty": "50",
+        "pallet_bundles": "40",
+        "base_pallet_id": "T-BASE",
+        "allow_duplicate": "on",
+    }
+    r = client.post("/masterdata/items/new", data=data, follow_redirects=False)
+    assert r.status_code == 303, r.text[:500]
+    item = db.scalar(select(Item).where(Item.name == "포장단위 시험"))
+    assert item is not None
+    assert (item.bundle_qty, item.pallet_bundles, item.base_pallet_id) == (50, 40, pt.id)
+    # 포장 정보 기본값: 박스 입수·파렛트당 박스 수·기준 파렛트
+    assert packing.defaults(item) == (50, 40, pt.id)
