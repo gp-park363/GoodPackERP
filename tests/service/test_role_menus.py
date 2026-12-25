@@ -59,7 +59,7 @@ def test_role_menu_access(client: TestClient, make_user, role: str) -> None:  # 
 
 def test_design_role_menus(client: TestClient, make_user) -> None:  # noqa: F811
     page = login_as(("design_output",), make_user).get("/design/output").text
-    assert 'href="/sales/requests"' in page and 'href="/sales/quotes"' not in page
+    assert 'href="/sales/designs"' in page and 'href="/sales/quotes"' not in page
     assert 'href="/production/plates"' in page  # 출력 파트의 소부 작업
     assert 'href="/production/jobs"' not in page
 

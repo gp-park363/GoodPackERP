@@ -272,3 +272,22 @@ def design_register(
         for d in designs
         if show_all or latest[d.item_id] == d.id
     ]
+
+
+def orders_of_designs(db: Session, design_ids: list[int]) -> dict[int, list[tuple[int, str]]]:
+    """디자인 대장 「쓰인 곳」 (12/25): 디자인 id → 그 디자인으로 받은 수주 (id, 코드)."""
+    from app.domain.sales.models import SalesOrder, SalesOrderLine
+
+    out: dict[int, list[tuple[int, str]]] = {}
+    if not design_ids:
+        return out
+    for did, oid, code in db.execute(
+        select(SalesOrderLine.design_id, SalesOrder.id, SalesOrder.code)
+        .join(SalesOrder, SalesOrder.id == SalesOrderLine.order_id)
+        .where(SalesOrderLine.design_id.in_(design_ids))
+        .distinct()
+        .order_by(SalesOrder.code.desc())
+    ):
+        if did is not None:
+            out.setdefault(did, []).append((oid, code))
+    return out

@@ -1756,9 +1756,16 @@ def _design_action(d: Design, action: str) -> str:
     return nxt
 
 
-def fix_design(db: Session, d: Design, fee: Decimal | None = None) -> None:
+def fix_design(
+    db: Session,
+    d: Design,
+    fee: Decimal | None = None,
+    *,
+    finish: dict[str, str | None] | None = None,
+) -> None:
     """디자인 확정 (12/15): 디자인비(금액)를 남기고, 디자인 버전의 인쇄 사양으로 품목의 인쇄 사양을
-    확정한다 (요청값과 다르면 품목 사양이 바뀌고 차수 +1). 청구 방식은 영업이 정한다 → 알림."""
+    확정한다 (요청값과 다르면 품목 사양이 바뀌고 차수 +1). 청구 방식은 영업이 정한다 → 알림.
+    finish: 확정 화면에서 고친 판의 코팅·후가공 (12/25, 디자인 확정 = 인쇄 사양 확정)."""
     if fee is not None:
         if fee < 0:
             raise BusinessError("디자인비는 0 이상이어야 해요.")
@@ -1766,8 +1773,9 @@ def fix_design(db: Session, d: Design, fee: Decimal | None = None) -> None:
     transition_design(db, d, "fix")
     item = d.item
     if item.category in md_rules.SPEC_CATEGORIES:
-        values = {f: getattr(d, f) for f in md_rules.PRINT_FIELDS}
-        same = all(values[f] == getattr(item, f) for f in md_rules.PRINT_FIELDS)
+        values: dict[str, Any] = {f: getattr(d, f) for f in md_rules.PRINT_FIELDS}
+        values |= {k: v for k, v in (finish or {}).items() if k in ("coating", "finishes")}
+        same = all(values[f] == getattr(item, f) for f in values)
         if not (same and item.print_confirmed_at):
             before = {f: getattr(item, f) for f in md_rules.PRINT_FIELDS}
             md.confirm_print(db, item, values, reason=f"디자인 {d.code} 확정")
@@ -1823,19 +1831,6 @@ def _fee_line_code(db: Session, ln: QuoteLine | SalesOrderLine) -> str | None:
         return f"견적 {q.code}" if q else None
     o = db.get(SalesOrder, ln.order_id)
     return f"수주 {o.code}" if o else None
-
-
-def set_design_file(db: Session, d: Design, file: FileObject) -> None:
-    """디자인 파일 (원본 데이터, 12/22): 디자인 대장에서 올린다. 새로 올리면 바꾼다.
-    확정 뒤에도 올린다 (대장 기록용). 중지된 버전은 못 올린다."""
-    if d.status == "stopped":
-        raise BusinessError("중지된 디자인 버전이에요.")
-    replaced = d.design_file_id is not None
-    d.design_file_id = file.id
-    audit.record(
-        db, "design_file", "design", d.id, summary=f"{d.code} 디자인 파일 {file.original_name}"
-    )
-    add_design_log(db, d, f"디자인 파일 {'바꿈' if replaced else '올림'}", kind="status", file=file)
 
 
 def set_design_fee(db: Session, d: Design, fee: Decimal) -> None:

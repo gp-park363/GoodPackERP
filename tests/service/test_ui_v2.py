@@ -161,10 +161,11 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     assert 'class="tab-stat is-active" href="/sales/orders"' in tab and "납기 위험" in tab
     tab = ok(v2, "/ui/stats/tab?t=/sales/orders&flag=risk")
     assert 'is-active" href="/sales/orders?flag=risk"' in tab
-    designs = ok(v2, "/ui/stats/tab?t=/sales/designs&view=all&status=sent&who=all")
-    assert 'is-active" href="/sales/designs?view=all&amp;status=sent&amp;who=all"' in designs
+    designs = ok(v2, "/ui/stats/tab?t=/sales/designs&tab=sent&who=all")
+    assert 'is-active" href="/sales/designs?tab=sent&amp;who=all"' in designs
+    assert "새 의뢰" in designs and "확정 대기" in designs
     # 디자인 목록 상태 필터 (탭 지표에서 누를 때)
-    assert ok(v2, "/sales/designs?view=all&status=sent")
+    assert ok(v2, "/sales/designs?tab=all&status=revision")
     # 지표가 없는 대메뉴·탭, 모르는 값
     assert "stat-pill" not in ok(v2, "/ui/stats/menu?m=시스템 관리")
     assert "tab-stat" not in ok(v2, "/ui/stats/tab?t=/nope")

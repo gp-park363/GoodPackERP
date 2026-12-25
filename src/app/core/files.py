@@ -108,21 +108,34 @@ class FileDownloadLog(IdMixin, Base):
     purpose: Mapped[str | None] = mapped_column(Text)
 
 
+class _TooLarge(Exception):
+    pass
+
+
 class _HashingReader:
-    def __init__(self, raw: BinaryIO) -> None:
+    def __init__(self, raw: BinaryIO, max_bytes: int | None = None) -> None:
         self.raw, self.size, self.hash = raw, 0, hashlib.sha256()
+        self.max_bytes = max_bytes
 
     def read(self, n: int = -1) -> bytes:
         chunk = self.raw.read(n)
         self.size += len(chunk)
+        if self.max_bytes is not None and self.size > self.max_bytes:
+            raise _TooLarge
         self.hash.update(chunk)
         return chunk
 
 
 def store(
-    db: Session, data: BinaryIO, original_name: str, category: str, content_type: str | None = None
+    db: Session,
+    data: BinaryIO,
+    original_name: str,
+    category: str,
+    content_type: str | None = None,
+    max_bytes: int | None = None,
 ) -> FileObject:
-    """파일을 저장하고 file_object 행을 만든다. 키는 원본 이름과 무관하게 만든다."""
+    """파일을 저장하고 file_object 행을 만든다. 키는 원본 이름과 무관하게 만든다.
+    max_bytes를 넘으면 받다가 멈추고 지운다 (디자인 파일 한도, 12/25)."""
     if get_settings().env == "staging" and category not in STAGING_ALLOWED:
         # 테스트 서버는 파일을 받지 않는다 (12/16): 디자인·판배열·사진·첨부. 엑셀 일괄 등록만 예외.
         # 운영과 같은 서버 디스크라 테스트 파일이 쌓이지 않게. 운영에서 복사해 온 파일은 볼 수 있다
@@ -131,9 +144,16 @@ def store(
         )
     suffix = PurePosixPath(original_name).suffix.lower()[:16]
     key = f"{category}/{clock.today():%Y/%m}/{uuid.uuid4().hex}{suffix}"
-    reader = _HashingReader(data)
+    reader = _HashingReader(data, max_bytes)
     storage = get_storage()
-    storage.save(key, reader)  # type: ignore[arg-type]
+    try:
+        storage.save(key, reader)  # type: ignore[arg-type]
+    except _TooLarge:
+        storage.delete(key)
+        mb = (max_bytes or 0) // (1024 * 1024)
+        raise BusinessError(
+            f"파일이 너무 커요: {original_name}", f"한 파일에 {mb:,}MB까지 올릴 수 있어요."
+        ) from None
     obj = FileObject(
         storage_key=key,
         category=category,

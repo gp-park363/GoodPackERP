@@ -11,6 +11,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from time import monotonic
 from typing import Any
 from urllib.parse import urlencode
@@ -40,7 +41,7 @@ from app.domain.sales import design_dept
 from app.domain.sales import permissions as sales_perm
 from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
-from app.domain.sales.models import Design, DesignRequest, Quote, SalesOrder
+from app.domain.sales.models import Design, DesignRequest, DesignRequestItem, Quote, SalesOrder
 from app.domain.shipping import permissions as ship_perm
 from app.domain.shipping import service as shipping
 from app.domain.shipping.models import Shipment
@@ -162,10 +163,10 @@ def _design_menu(db: Session) -> list[Stat]:
         dn, did = _count_one(db, Design, Design.status.in_(sales_rules.DESIGN_OPEN))
         return [
             Stat(
-                "의뢰 접수 대기",
+                "새 의뢰",
                 rn,
-                "/sales/requests",
-                (("status", "submitted"),),
+                "/sales/designs",
+                (("tab", "new"),),
                 "warn",
                 only=f"/sales/requests/{rid}" if rid else None,
             ),
@@ -227,25 +228,47 @@ def _die_requests_tab(db: Session) -> list[Stat]:
 
 
 def _designs_tab(db: Session, designer_id: int | None = None) -> list[Stat]:
-    """designer_id를 주면 그 사람에게 할당된 디자인 작업만 센다 (목록 '내 작업', 12/15)."""
+    """디자인 작업 목록 탭 (12/25): 새 의뢰 · 작업 중 · 컨펌 대기 · 확정 대기 · 끝 · 전체.
+    designer_id를 주면 그 사람에게 할당된 디자인 작업만 센다 (목록 '내 작업', 12/15).
+    새 의뢰는 아직 담당이 없어 모두 센다."""
 
     def build() -> list[Stat]:
         where = [Design.designer_id == designer_id] if designer_id is not None else []
         n = _by_status(db, Design.status, *where)
+        since = clock.now() - timedelta(days=sales_rules.DESIGN_DONE_DAYS)
+        done = (
+            db.scalar(
+                select(func.count()).where(
+                    Design.status.in_(sales_rules.DESIGN_TAB_STATUS["done"]),
+                    Design.updated_at >= since,
+                    *where,
+                )
+            )
+            or 0
+        )
+        new = (
+            db.scalar(
+                select(func.count())
+                .select_from(DesignRequestItem)
+                .join(DesignRequest, DesignRequest.id == DesignRequestItem.request_id)
+                .where(DesignRequest.kind == "design", DesignRequest.status == "submitted")
+            )
+            or 0
+        )
         p = "/sales/designs"
-        out = [Stat("컨펌 대기", sum(n.get(s, 0) for s in sales_rules.DESIGN_OPEN), p)]
-        out += [
-            Stat(lb, n.get(s, 0), p, (("view", "all"), ("status", s)))
-            for s, lb in sales_rules.DESIGN_STATUS.items()
-            if s != "revision"
-        ]
-        out.append(Stat("전체", sum(n.values()), p, (("view", "all"),)))
+        out = [Stat("새 의뢰", new, p, (("tab", "new"),), "warn" if new else "")]
+        for t, lb in sales_rules.DESIGN_TABS.items():
+            if t in ("new", "all"):
+                continue
+            c = done if t == "done" else sum(n.get(s, 0) for s in sales_rules.DESIGN_TAB_STATUS[t])
+            out.append(Stat(lb, c, p, (("tab", t),)))
+        out.append(Stat("전체", sum(n.values()), p, (("tab", "all"),)))
         out.append(
             Stat(
                 "수정 요청",
                 n.get("revision", 0),
                 p,
-                (("view", "all"), ("status", "revision")),
+                (("tab", "all"), ("status", "revision")),
                 "warn",
                 "flag",
             )
@@ -761,7 +784,10 @@ TAB_STATS: dict[str, TabSpec] = {
     "/sales/requests": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _requests_tab),
     "/sales/requests/die": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _die_requests_tab),
     "/sales/designs": TabSpec(
-        sales_perm.DESIGN_VIEW, {"view": "open", "status": ""}, _designs_tab, sales_perm.DESIGN_EDIT
+        sales_perm.DESIGN_VIEW,
+        {"tab": "working", "status": ""},
+        _designs_tab,
+        sales_perm.DESIGN_EDIT,
     ),
     "/sales/orders": TabSpec(sales_perm.VIEW, {"status": "", "flag": ""}, _orders_tab),
     "/masterdata/items": TabSpec(md_perm.VIEW, {"use": "on", "incomplete": ""}, _items_tab),

@@ -189,6 +189,8 @@ class PrepTask(IdMixin, AuditMixin, Base):
     billed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     # 예전 판배열(PP02) 파일 이력. 12/17부터 판배열 파일은 판 구성(layout.file_id)에
     file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
+    # 박·수지판 발주에 연결한 후가공 금형 파일 (12/25): 디자인 파일에서 고른다
+    design_file_id: Mapped[int | None] = mapped_column(ForeignKey("design_file.id"))
     reason: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="open")
     due_date: Mapped[date | None] = mapped_column(Date)

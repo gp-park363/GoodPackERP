@@ -131,10 +131,13 @@ def order(
     due_date: date | None = None,
     note: str | None = None,
     deliver_partner_id: int | None = None,
+    design_file_id: int | None = None,
 ) -> PrepTask:
     """박·형압판·수지판 발주 (영업). 열린 준비 작업만, 업체·금액은 꼭.
-    납품처(deliver_partner_id)가 있으면 판 업체가 그 외주처로 바로 보낸다 (12/17)."""
+    납품처(deliver_partner_id)가 있으면 판 업체가 그 외주처로 바로 보낸다 (12/17).
+    design_file_id: 디자인부가 올린 후가공 금형 파일을 발주에 연결 (12/25, 그 Job 제품의 파일만)."""
     from app.domain.production import service as prod  # 순환 참조 피하기
+    from app.domain.sales import design_files as dfiles
 
     if task.task_code not in SALES_TASKS:
         raise BusinessError("영업이 발주하는 금형(박·형압판·수지판)이 아니에요.")
@@ -145,6 +148,11 @@ def order(
     if task.task_code == prod.RESIN:
         prod.check_resin_duplicate(db, task, job)
     dest = db.get(Partner, deliver_partner_id) if deliver_partner_id else None
+    if design_file_id is not None:
+        allowed = {f.id for f in dfiles.tooling_choices(db, job_item_ids(job))}
+        if design_file_id not in allowed:
+            raise BusinessError("이 Job 제품의 후가공 금형 파일만 연결할 수 있어요.")
+    task.design_file_id = design_file_id
     task.partner_id, task.cost, task.due_date = partner.id, cost, due_date
     task.deliver_partner_id = dest.id if dest else None
     task.ordered_at, task.status = clock.now(), "working"
@@ -309,6 +317,10 @@ def order_job_die(
         summary=f"{task.code} {partner.name} {cost:,.0f}원 (판 구성 잠금)",
     )
     return task
+
+
+def job_item_ids(job: Job | None) -> list[int]:
+    return [ji.item_id for ji in job.items] if job is not None else []
 
 
 def sales_tasks(db: Session, *, show_done: bool = False) -> list[PrepTask]:

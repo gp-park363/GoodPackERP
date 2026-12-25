@@ -16,6 +16,7 @@ ENTITY: dict[str, str] = {
     "design_request": "디자인·목형 의뢰",
     "design": "디자인",
     "design_review": "디자인 검토",
+    "design_file": "디자인 파일",
     "layout": "판 구성",
     "sales_order": "수주",
     "sales_order_line": "수주 라인",
@@ -64,6 +65,8 @@ ENTITY: dict[str, str] = {
 
 ACTION: dict[str, str] = {
     "create": "등록",
+    "file_add": "파일 첨부",
+    "file_retire": "지난 파일로",
     "update": "수정",
     "delete": "삭제",
     "activate": "다시 사용",

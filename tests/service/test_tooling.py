@@ -212,7 +212,10 @@ def test_plate_receive_registers_plate_asset(
     # 고치는 부서: 영업·추가 역할 = 박·수지판, 목형실 = 목형
     assert sales.get("/masterdata/plate-assets/new").status_code == 200
     assert sales.get("/masterdata/assets/new").status_code == 403
-    assert login_as(("design",), make_user).get("/masterdata/plate-assets/new").status_code == 200
+    # 디자인은 조회만 (12/25 디자인 메뉴 정리)
+    design = login_as(("design",), make_user)
+    assert asset.code in ok(design, "/masterdata/plate-assets")
+    assert design.get("/masterdata/plate-assets/new").status_code == 403
     assert room.get("/masterdata/plate-assets/new").status_code == 403
     assert room.get("/masterdata/assets/new").status_code == 200
 

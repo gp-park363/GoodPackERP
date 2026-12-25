@@ -25,6 +25,22 @@ DESIGN_STATUS = {
 # 수주 확정에 쓸 수 있는 디자인 상태 (7.3: 컨펌 완료가 아니면 확정 불가)
 DESIGN_USABLE = ("confirmed", "fixed")
 DESIGN_OPEN = ("received", "working", "sent", "revision")  # 컨펌 대기
+# 디자인 작업 목록 탭 (12/25 디자인 메뉴 정리): 새 의뢰 → 작업 → 컨펌 → 확정을 한 메뉴에서
+DESIGN_TABS = {
+    "new": "새 의뢰",
+    "working": "작업 중",
+    "sent": "컨펌 대기",
+    "confirmed": "확정 대기",
+    "done": "끝",
+    "all": "전체",
+}
+DESIGN_TAB_STATUS: dict[str, tuple[str, ...]] = {
+    "working": ("received", "working", "revision"),
+    "sent": ("sent",),
+    "confirmed": ("confirmed",),
+    "done": ("fixed", "stopped"),
+}
+DESIGN_DONE_DAYS = 30  # 끝 탭은 최근 30일
 DESIGN_SOURCE = {"inhouse": "사내 디자인", "outsource": "외주 디자인", "customer": "고객 제공"}
 BILLING = {"separate": "별도 청구", "included": "단가 포함", "free": "무상(회사 부담)"}
 

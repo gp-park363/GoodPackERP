@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ tasks | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">생산 확정 때 생긴 박·형압판·수지판 준비 작업을 영업이 발주하고 입고해요. 디자인부는 박·수지판 사양과 대장을 봐요. 금액은 박·수지판 단가(그 업체 → 공통 단가)로 미리 채워지고 고칠 수 있어요. 입고하면 그 공정의 착수 조건이 풀리고 박·수지판 대장에 등록돼요 (같은 판 구성은 다음에 다시 발주하지 않아요). 판을 쓰는 공정(수지판 = 인쇄, 박·형압판 = 후가공)이 외주면 납품처가 그 외주처로 미리 골라져요. 판 업체가 바로 보내고, 외주처가 포털에서 수령 확인해요. 목형은 목형실이 디자인 › 목형 발주에서 해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">생산 확정 때 생긴 박·형압판·수지판 준비 작업을 영업이 발주하고 입고해요. 디자인부가 디자인 작업에 올린 후가공 금형 파일을 골라 함께 발주해요 (파일은 디자인 › 디자인 파일). 금액은 박·수지판 단가(그 업체 → 공통 단가)로 미리 채워지고 고칠 수 있어요. 입고하면 그 공정의 착수 조건이 풀리고 박·수지판 대장에 등록돼요 (같은 판 구성은 다음에 다시 발주하지 않아요). 판을 쓰는 공정(수지판 = 인쇄, 박·형압판 = 후가공)이 외주면 납품처가 그 외주처로 미리 골라져요. 판 업체가 바로 보내고, 외주처가 포털에서 수령 확인해요. 목형은 목형실이 디자인 › 목형 발주에서 해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="보기">
@@ -30,12 +30,17 @@
               <option value="">납품: 사내</option>
               {% for p in partners %}<option value="{{ p.code }}"{% if delivers.get(t.id) == p.id %} selected{% endif %}>납품: {{ p.name }}{% if delivers.get(t.id) == p.id %} (외주 공정){% endif %}</option>{% endfor %}
             </select>
+            {% set fs = files.get(t.id, []) %}
+            <select class="input input-s" name="design_file_id" aria-label="후가공 금형 파일">
+              <option value="">{{ "금형 파일 선택" if fs else "금형 파일 없음" }}</option>
+              {% for f in fs %}<option value="{{ f.id }}"{% if loop.first and fs | length == 1 %} selected{% endif %}>{{ f.file.original_name }}{% if f.note %} · {{ f.note }}{% endif %}</option>{% endfor %}
+            </select>
           </form>
         </td>
         <td><span class="chip chip-orange">발주 전</span></td>
         <td><button class="btn btn-primary btn-s" type="submit" form="order-{{ t.id }}">발주</button></td>
         {% else %}
-        <td>{{ partner_names.get(t.partner_id, "—") }}{% if t.deliver_partner_id %}<br><span class="text-sub">→ {{ partner_names.get(t.deliver_partner_id) }} 납품</span>{% endif %}</td>
+        <td>{{ partner_names.get(t.partner_id, "—") }}{% if t.deliver_partner_id %}<br><span class="text-sub">→ {{ partner_names.get(t.deliver_partner_id) }} 납품</span>{% endif %}{% set lf = linked.get(t.id) %}{% if lf %}<br><a class="text-sub" href="/design/files/{{ lf.id }}/download">금형 파일: {{ lf.file.original_name }}</a>{% endif %}</td>
         <td class="num">{{ (t.cost or 0) | num if t.partner_id else "—" }}</td>
         <td style="white-space:nowrap">{{ t.due_date or "" }}</td>
         <td style="white-space:nowrap">{% if t.status == "done" %}<span class="chip chip-green">입고</span>{% elif t.status == "working" %}<span class="chip chip-blue">발주함</span>{% elif t.status == "skipped" %}<span class="chip chip-grey">생략</span>{% else %}<span class="chip chip-orange">발주 전</span>{% endif %}</td>

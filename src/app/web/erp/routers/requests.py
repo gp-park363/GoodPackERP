@@ -20,6 +20,7 @@ from app.domain.masterdata.models import Item, Layout
 from app.domain.production import die
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as prod_rules
+from app.domain.sales import design_files as dfiles
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as svc
 from app.domain.sales import rules
@@ -328,6 +329,12 @@ def _detail(
             "box_size": md.box_size_text,
             "blank_size": md.blank_size_text,
             "active": req.status in rules.REQUEST_ACTIVE,
+            # 고객 파일 (12/25): 영업이 의뢰를 쓸 때(작성·보완 요청) 첨부
+            "customer_files": dfiles.current(db, request_id=req.id) if not die_kind else [],
+            "can_attach": not die_kind
+            and req.status in rules.REQUEST_EDITABLE
+            and auth.can(perm.REQUEST_EDIT),
+            "max_mb": dfiles.max_bytes(db) // (1024 * 1024),
             "editable": req.status in rules.REQUEST_EDITABLE and auth.can(perm.REQUEST_EDIT),
             "can_edit": auth.can(perm.REQUEST_EDIT),
             "can_accept": auth.can(_accept_perm(req)),
@@ -486,6 +493,7 @@ def transition(
     db: DB,
     reason: str | None = Form(None),
     designer_id: str | None = Form(None),
+    back: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     req = _request(db, request_id)
@@ -508,4 +516,6 @@ def transition(
             svc.start_work(db, req)
         case _:
             raise NotFoundError("없는 동작이에요.")
-    return flash_redirect(f"/sales/requests/{req.id}", f"request_{action}")
+    # 디자인 작업 목록 「새 의뢰」에서 접수하면 그 목록으로 (12/25)
+    target = back if back and back.startswith("/") and not back.startswith("//") else None
+    return flash_redirect(target or f"/sales/requests/{req.id}", f"request_{action}")

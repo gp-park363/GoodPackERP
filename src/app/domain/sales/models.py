@@ -27,6 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.activity import ActivityMixin, track_status
 from app.core.db import AuditMixin, Base, IdMixin, VersionMixin
+from app.core.files import FileObject
 from app.domain.masterdata.models import (
     MONEY,
     QTY,
@@ -233,8 +234,7 @@ class Design(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by_name: Mapped[str | None] = mapped_column(Text)  # 고객 담당자
     confirmed_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
-    # 디자인 파일 (원본 데이터, 12/22): 디자인 대장에서 디자인부가 올린다. 컨펌본과 따로
-    design_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))
+    # 디자인 파일(원본 데이터)은 12/25부터 design_file (디자인 › 디자인 파일)
     fixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
 
@@ -283,6 +283,31 @@ class DesignProof(IdMixin, AuditMixin, Base):
     changes: Mapped[str | None] = mapped_column(Text)  # 수정 요청 내용
     replied_by: Mapped[str | None] = mapped_column(Text)  # 고객 담당자
     spec_rev: Mapped[int | None] = mapped_column(Integer)  # 시안 기준 사양 차수 (v1.4 3.2)
+
+
+class DesignFile(IdMixin, AuditMixin, Base):
+    """디자인 파일 (12/25 디자인 메뉴 정리): 고객 파일은 의뢰에(영업이 의뢰할 때 첨부),
+    디자인 파일·후가공 금형 파일·기타는 디자인 작업에 붙는다. 고객·제품에는 붙이지 않는다.
+    다시 올려도 지우지 않고, 바뀐 파일은 replaced_at이 찬다 (지난 파일)."""
+
+    __tablename__ = "design_file"
+    __table_args__ = (
+        CheckConstraint("kind IN ('customer','design','tooling','etc')", name="kind"),
+        CheckConstraint(
+            "(kind = 'customer' AND request_id IS NOT NULL)"
+            " OR (kind <> 'customer' AND design_id IS NOT NULL)",
+            name="owner",
+        ),
+    )
+
+    kind: Mapped[str] = mapped_column(Text)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("design_request.id"), index=True)
+    design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"), index=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("file_object.id"))
+    note: Mapped[str | None] = mapped_column(Text)
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    file: Mapped[FileObject] = relationship(lazy="joined")
 
 
 # ---------------------------------------------------------------- 디자인 의뢰 (v1.4 3.8)

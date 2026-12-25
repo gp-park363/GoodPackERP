@@ -345,6 +345,13 @@ DESIGN_CONFIRM_LEAD_DAYS = define(
     "디자인 컨펌 대기 경고: 희망 납기 − 생산 리드타임(일) 이 다가오면 경고 (가정값)",
     "확정 필요 (10.2)",
 )
+DESIGN_FILE_MAX_MB = define(
+    "design.file_max_mb",
+    int,
+    200,
+    "디자인 파일(고객 파일·디자인 파일·후가공 금형 파일) 한 파일의 최대 크기(MB)",
+    "12/25 디자인 메뉴 정리 확인 7",
+)
 DESIGN_WARN_BEFORE_DAYS = define(
     "sales.design_warn_before_days", int, 3, "컨펌 기한 며칠 전부터 경고할지 (가정값)", "확정 필요"
 )

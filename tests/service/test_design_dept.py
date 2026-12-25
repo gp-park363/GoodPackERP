@@ -34,7 +34,7 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     page = ok(v2, "/design/dies")
     assert '<h1 class="page-title">디자인</h1>' in page
     tabs = page.split('aria-label="디자인 묶음"')[1].split("</nav>")[0]
-    assert 'class="tab" href="/sales/requests">디자인</a>' in tabs  # 묶음 탭 = 첫 하위 메뉴로
+    assert 'class="tab" href="/sales/designs">디자인</a>' in tabs  # 묶음 탭 = 첫 하위 메뉴로
     # 목형 묶음 탭 = 첫 하위 메뉴 목형 의뢰 (12/24 의뢰 분리)
     assert 'class="tab is-active" href="/sales/requests/die" aria-current="true">목형</a>' in tabs
     assert 'class="tab" href="/design/output">출력</a>' in tabs
@@ -45,12 +45,14 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     assert 'href="/sales/requests"' not in sub and "/design/output" not in sub
     assert 'href="/design">디자인 전체</a>' in page  # 탭이 아니라 버튼
 
-    page = ok(v2, "/sales/requests")
+    # 12/25 디자인 메뉴 정리: 작업 · 대장 · 파일 (의뢰 받기·인쇄 사양 확정은 디자인 작업 안에서)
+    page = ok(v2, "/sales/designs")
     sub = page.split('aria-label="디자인 하위 메뉴"')[1].split("</nav>")[0]
-    for label in ("디자인 의뢰", "디자인 작업", "인쇄 사양 확정"):
+    for label in ("디자인 작업", "디자인 대장", "디자인 파일", "박·수지판 대장"):
         assert f">{label}</a>" in sub
-    assert ">디자인 검토</a>" not in sub  # 12/17 디자인 의뢰 화면에 합쳤다
-    assert 'class="tab is-active" href="/sales/requests" aria-current="true">디자인</a>' in page
+    for label in ("디자인 의뢰", "인쇄 사양 확정", "디자인 검토"):
+        assert f">{label}</a>" not in sub
+    assert 'class="tab is-active" href="/sales/designs" aria-current="true">디자인</a>' in page
     assert 'aria-label="출력 하위 메뉴"' in ok(v2, "/design/output")
     page = ok(v2, "/sales/requests/die")
     assert 'class="tab is-active" href="/sales/requests/die" aria-current="true">목형</a>' in page
@@ -132,33 +134,42 @@ def test_output_data_in_output_menu(client: TestClient, db: Session) -> None:  #
 
 
 def test_register_design_file_upload(client: TestClient, db: Session) -> None:  # noqa: F811
-    """디자인 대장에서 디자인 파일(원본 데이터)을 올리고 바꾼다 (12/22). 컨펌본과 따로."""
+    """디자인 파일은 디자인 작업에 올리고 (12/25 디자인 메뉴 정리), 새 디자인 파일을 올리면
+    전 파일은 지난 파일이 된다. 대장에는 파일 링크, 디자인 파일 메뉴에서 모아 본다."""
+    from app.domain.sales import design_files as dfiles
     from app.domain.sales import rules as sales_rules
     from app.domain.sales.models import Design
 
     assert seed_sales_demo(db)
     d = db.scalars(select(Design).where(Design.status.in_(sales_rules.DESIGN_USABLE))).first()
-    assert d is not None and d.design_file_id is None
-    page = ok(client, "/design/register")
-    assert f'action="/design/register/{d.id}/file"' in page
+    assert d is not None and not dfiles.current(db, design_id=d.id, kind="design")
 
     r = client.post(
-        f"/design/register/{d.id}/file",
+        f"/sales/designs/{d.id}/files",
+        data={"kind": "design", "note": "원본"},
         files={"file": ("box.ai", b"%!PS-Adobe", "application/postscript")},
         follow_redirects=False,
     )
     assert r.status_code == 303
-    db.refresh(d)
-    first = d.design_file_id
-    assert first is not None and first != d.confirmed_file_id
-    r = client.get(f"/sales/designs/{d.id}/files/{first}")
+    (first,) = dfiles.current(db, design_id=d.id, kind="design")
+    assert first.file_id != d.confirmed_file_id
+    r = client.get(f"/design/files/{first.id}/download")
     assert r.status_code == 200 and r.content == b"%!PS-Adobe"
     assert "box.ai" in ok(client, f"/sales/designs/{d.id}")
+    assert f'href="/design/files/{first.id}/download"' in ok(client, "/design/register")
+    assert "box.ai" in ok(client, f"/design/files?q={d.code}")
 
     r = client.post(
-        f"/design/register/{d.id}/file",
+        "/design/files",
+        data={"design": d.code, "kind": "design"},
         files={"file": ("box-v2.ai", b"v2", "application/postscript")},
         follow_redirects=False,
     )
-    db.refresh(d)
-    assert r.status_code == 303 and d.design_file_id not in (None, first)
+    assert r.status_code == 303
+    (now,) = dfiles.current(db, design_id=d.id, kind="design")
+    db.refresh(first)
+    assert now.id != first.id and first.replaced_at is not None
+    page = ok(client, f"/design/files?q={d.code}")
+    old_link = f'href="/design/files/{first.id}/download"'
+    assert "box-v2.ai" in page and old_link not in page
+    assert old_link in ok(client, f"/design/files?q={d.code}&view=all")

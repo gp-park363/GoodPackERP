@@ -5,12 +5,12 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import files, setting
+from app.core import setting
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as md_perm
@@ -22,6 +22,7 @@ from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, PrepTask
 from app.domain.sales import design_dept as dept
+from app.domain.sales import design_files as dfiles
 from app.domain.sales import permissions as perm
 from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
@@ -70,15 +71,16 @@ INDEX_NOTES = {
     "목형": "목형실 업무",
     "출력": "출력실 업무",
     "/sales/requests": "디자인 의뢰 접수 → 작업 → 확정, 디자인 검토 회신",
-    "/sales/designs": "디자인 작업(D01-00), 고객 컨펌",
-    "/design/register": "컨펌·확정된 디자인 버전, 컨펌 파일·교정지 번호",
+    "/sales/designs": "새 의뢰 접수 → 시안·컨펌 → 인쇄 사양까지 확정, 제품마다 한 줄",
+    "/design/register": "확정된 디자인과 파일·쓰인 수주",
+    "/design/files": "고객 파일·디자인 파일·후가공 금형 파일을 한곳에서",
     "/design/print": "인쇄 방식·도수 요청값 → 확정값",
     "/sales/tooling": "박·형압판·수지판 발주·입고 (영업 업무, 추가 역할)",
     "/masterdata/layouts": "같은 고객·유형·원지·원단·공정끼리 판 구성, 사용률",
     "/sales/requests/die": "목형 의뢰: 접수 → 판 구성·칼사이즈 확정",
     "/design/dies": "판 구성마다 목형 발주·입고",
     "/masterdata/assets": "목형 ID·관리번호·보관 위치",
-    "/masterdata/plate-assets": "박·형압판·수지판 ID·관리번호·보관 위치 (영업 업무, 추가 역할)",
+    "/masterdata/plate-assets": "박·형압판·수지판 ID·관리번호·보관 위치 (영업 관리, 디자인 조회)",
     "/production/plates": "인쇄 계획 순서대로 판 필요 시각(인쇄 시작 − 소부 리드타임)순",
     "/design/output": "교정지 번호·별색 데이터·CIP",
 }
@@ -153,7 +155,13 @@ def print_confirm(
         if f in data:
             values[f] = str(data.get(f) or "").strip() or None
     md.confirm_print(db, _product(db, item_id), values, data.get("reason"))
-    return flash_redirect(f"/design/print/{item_id}", "print_confirmed")
+    return flash_redirect(_back(data.get("back"), f"/design/print/{item_id}"), "print_confirmed")
+
+
+def _back(back: Any, default: str) -> str:
+    """디자인 작업 화면에서 고쳤으면 그 화면으로 (12/25). 다른 사이트 주소는 받지 않는다."""
+    text = str(back or "")
+    return text if text.startswith("/") and not text.startswith("//") else default
 
 
 def can_unconfirm(auth: AuthInfo, item: Item, group: str) -> bool:
@@ -170,14 +178,18 @@ def can_unconfirm(auth: AuthInfo, item: Item, group: str) -> bool:
 
 @router.post("/print/{item_id}/unconfirm")
 def print_unconfirm(
-    item_id: int, db: DB, reason: str = Form(""), auth: AuthInfo = Depends(current_auth)
+    item_id: int,
+    db: DB,
+    reason: str = Form(""),
+    back: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     """인쇄 사양 확정 해제 (사유): 다시 영업이 고칠 수 있다 (12/18)."""
     item = _product(db, item_id)
     if not can_unconfirm(auth, item, "print"):
         require_perm(auth, md_perm.DESIGN_UNCONFIRM)  # 권한 없음 응답
     md.unconfirm(db, item, "print", reason)
-    return flash_redirect(f"/design/print/{item_id}", "unconfirmed")
+    return flash_redirect(_back(back, f"/design/print/{item_id}"), "unconfirmed")
 
 
 # ================================================================ 목형실: 칼사이즈
@@ -432,6 +444,7 @@ def register(
     """디자인 대장: 품목마다 사용 중 디자인 버전 (전체 = 지난 컨펌 버전까지)."""
     require_perm(auth, perm.DESIGN_VIEW)
     rows = dept.design_register(db, q=q, show_all=view == "all")
+    ids = [r.design.id for r in rows]
     return render(
         templates,
         request,
@@ -443,27 +456,13 @@ def register(
             "view": view,
             "rules": md_rules,
             "sales_rules": sales_rules,
-            "can_upload": auth.can(perm.DESIGN_EDIT),
+            # 파일은 디자인 › 디자인 파일에서 올린다 (12/25). 대장은 지금 파일만 보여 준다
+            "dfiles": dfiles.current_by_design(db, ids),
+            "kinds": dfiles.KIND,
+            "used": dept.orders_of_designs(db, ids),
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
-
-
-@router.post("/register/{design_id}/file")
-def register_file(
-    design_id: int,
-    db: DB,
-    file: UploadFile | None = File(None),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """디자인 대장: 디자인 파일(원본 데이터) 올리기·바꾸기 (12/22). 디자인 작업 권한."""
-    require_perm(auth, perm.DESIGN_EDIT)
-    d = _design(db, design_id)
-    if file is None or not file.filename:
-        raise BusinessError("파일을 골라 주세요.")
-    obj = files.store(db, file.file, file.filename, "design", file.content_type)
-    sales_svc.set_design_file(db, d, obj)
-    return flash_redirect("/design/register", "design_file")
 
 
 # ================================================================ 출력실: 출력 데이터

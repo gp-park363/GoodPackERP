@@ -112,6 +112,31 @@
 </section>
 {% endif %}
 
+{% if req.kind == "design" %}
+<section class="card" id="files">
+  <h2 class="card-title">고객 파일 <span class="chip chip-grey">{{ customer_files | length }}</span></h2>
+  <p class="text-sub">고객이 보낸 원고·로고·데이터를 의뢰할 때 첨부해요. 디자인실은 디자인 작업과 디자인 파일 메뉴에서 받아요.{% if not can_attach %} 의뢰한 뒤에 받은 파일은 디자인실이 디자인 작업에 기타로 올려요.{% endif %}</p>
+  {% if customer_files %}
+  <table class="table mt-8">
+    <thead><tr><th>파일</th><th>올린 때</th><th></th></tr></thead>
+    <tbody>{% for f in customer_files %}
+      <tr><td><a href="/design/files/{{ f.id }}/download" hx-boost="false">{{ f.file.original_name }}</a>{% if f.note %} <span class="text-sub">{{ f.note }}</span>{% endif %}</td>
+        <td style="white-space:nowrap">{{ f.created_at | dt }}</td>
+        <td>{% if can_attach %}<form method="post" action="/design/files/{{ f.id }}/retire" hx-confirm="{{ f.file.original_name }}을(를) 빼까요? 지우지는 않고 지난 파일로 남아요."><input type="hidden" name="back" value="/sales/requests/{{ req.id }}"><button class="btn btn-weak btn-s" type="submit">빼기</button></form>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% endif %}
+  {% if can_attach %}
+  <form class="row gap-8 mt-16" method="post" action="/sales/requests/{{ req.id }}/files" enctype="multipart/form-data" hx-boost="false" style="flex-wrap:wrap">
+    <input class="input" type="file" name="file" required aria-label="고객 파일">
+    <input class="input" name="note" placeholder="메모 (예: 로고 AI, 지난번 인쇄물 사진)" aria-label="메모">
+    <button class="btn btn-secondary" type="submit">첨부</button>
+    <span class="text-sub">한 파일에 {{ max_mb | num }}MB까지</span>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card" id="layouts">
   {% if req.kind == "die" %}
   <h2 class="card-title">판 <span class="chip chip-grey">{{ req.items | length }}개</span></h2>

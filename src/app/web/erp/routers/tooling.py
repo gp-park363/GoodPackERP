@@ -18,7 +18,9 @@ from app.domain.masterdata.models import Partner
 from app.domain.production import permissions as perm
 from app.domain.production import tooling
 from app.domain.production.models import Job, PrepTask
+from app.domain.sales import design_files as dfiles
 from app.domain.sales import rules as sales_rules
+from app.domain.sales.models import DesignFile
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -55,6 +57,11 @@ def partner_id(db: DB, code: Any) -> int | None:
     return p.id if p else None
 
 
+def _int(raw: Any) -> int | None:
+    text = str(raw or "").strip()
+    return int(text) if text.isdigit() else None
+
+
 @router.get("")
 def tooling_list(
     request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
@@ -71,6 +78,13 @@ def tooling_list(
             prices[t.id] = tooling.price_table(db, kind, ps, job.layout, tooling.colors_of(job))
     names = {p.id: p.name for p in db.scalars(select(Partner))}
     delivers = {t.id: tooling.default_deliver(db, t) for t in tasks if t.status == "open"}
+    # 후가공 금형 파일 (12/25): 디자인부가 디자인 작업에 올린 파일을 골라 발주에 연결
+    files = {
+        t.id: dfiles.tooling_choices(db, tooling.job_item_ids(jobs.get(t.id)))
+        for t in tasks
+        if t.status == "open"
+    }
+    linked = {t.id: db.get(DesignFile, t.design_file_id) for t in tasks if t.design_file_id}
     return render(
         templates,
         request,
@@ -83,6 +97,8 @@ def tooling_list(
             "partner_names": names,
             "prices": prices,
             "delivers": delivers,
+            "files": files,
+            "linked": linked,
             "view": view,
             "task_names": sales_rules.PREP_TASKS,
             "can": {
@@ -118,6 +134,7 @@ def tooling_order(
         due_date=date.fromisoformat(due) if due else None,
         note=str(data.get("note") or "").strip() or None,
         deliver_partner_id=partner_id(db, data.get("deliver_partner_id")),
+        design_file_id=_int(data.get("design_file_id")),
     )
     return flash_redirect("/sales/tooling", "saved")
 

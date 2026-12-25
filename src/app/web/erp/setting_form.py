@@ -26,6 +26,7 @@ from app.domain.production import rules as prod_rules
 GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("회사 정보", ("company",)),
     ("영업", ("sales",)),
+    ("디자인", ("design",)),
     ("기준정보", ("masterdata",)),
     ("자재 구매", ("purchase", "material")),
     ("생산 계획", ("plan",)),

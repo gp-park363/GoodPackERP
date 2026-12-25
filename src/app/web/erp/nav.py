@@ -199,16 +199,12 @@ NAV: tuple[NavSection, ...] = (
                 "pen",
                 perm="design.view",
                 items=(
-                    NavItem("디자인 의뢰", "/sales/requests", part="디자인"),
+                    # 디자인 (12/25): 작업(의뢰 받기→접수→작업→확정) · 대장 · 파일
                     NavItem("디자인 작업", "/sales/designs", part="디자인"),
                     NavItem("디자인 대장", "/design/register", part="디자인"),
-                    NavItem("인쇄 사양 확정", "/design/print", part="디자인"),
-                    NavItem(
-                        "박·수지판 대장",
-                        "/masterdata/plate-assets",
-                        perm="masterdata.asset.plate",
-                        part="디자인",
-                    ),
+                    NavItem("디자인 파일", "/design/files", part="디자인"),
+                    # 박·수지판 대장은 영업이 관리, 디자인은 조회
+                    NavItem("박·수지판 대장", "/masterdata/plate-assets", part="디자인"),
                     NavItem("목형 의뢰", "/sales/requests/die", part="목형"),
                     NavItem("목형 발주", "/design/dies", part="목형"),
                     NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),

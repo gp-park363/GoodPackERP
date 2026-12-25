@@ -3,6 +3,7 @@
 목록(컨펌 기한순) → 시안 발송 → 고객 회신(수정 요청/컨펌) → 확정.
 """
 
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
@@ -12,19 +13,24 @@ from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.core import files, setting
+from app.core import clock, files, setting
 from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import permissions as md_perm
+from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Customer, Item
-from app.domain.masterdata.rules import PRINT_METHOD
+from app.domain.masterdata.rules import FIELD_LABELS, PRINT_FIELDS, PRINT_METHOD, SPEC_CATEGORIES
+from app.domain.sales import design_files as dfiles
 from app.domain.sales import permissions as perm
+from app.domain.sales import request as req_svc
 from app.domain.sales import rules
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, DesignRequest, DesignRequestItem
 from app.web.erp import stats
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
-from app.web.erp.masters.specs import PRODUCT
+from app.web.erp.masters.specs import PRODUCT, item_fields
+from app.web.erp.routers.design_dept import can_unconfirm
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -69,7 +75,7 @@ NEW_FIELDS = [
 def _file_ids(d: Design) -> set[int]:
     """이 디자인의 파일: 진행 현황 로그·시안 발송(포털)·컨펌본."""
     ids = {p.file_id for p in d.proofs if p.file_id} | {lg.file_id for lg in d.logs if lg.file_id}
-    return ids | {f for f in (d.confirmed_file_id, d.design_file_id) if f}
+    return ids | {f for f in (d.confirmed_file_id,) if f}
 
 
 def _design(db: Session, design_id: int) -> Design:
@@ -79,39 +85,83 @@ def _design(db: Session, design_id: int) -> Design:
     return d
 
 
-@router.get("")
-def list_designs(
-    request: Request,
-    db: DB,
-    q: str | None = None,
-    view: str = "open",
-    status: str | None = None,
-    who: str | None = None,
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """기본은 컨펌 대기(접수~수정 요청)만, 컨펌 기한이 빠른 순.
+# 디자인 작업 목록 탭 (12/25): 제품(디자인 작업)마다 한 줄, 출처만 표시
+TABS = rules.DESIGN_TABS
+TAB_STATUS = rules.DESIGN_TAB_STATUS
+DONE_DAYS = rules.DESIGN_DONE_DAYS
 
-    status를 주면 그 상태만 (화면 v2 탭 지표에서 누를 때).
-    who: mine = 나에게 할당된 작업만(디자인 작업 권한이 있으면 기본), all = 전체 (12/15)."""
-    require_perm(auth, perm.DESIGN_VIEW)
-    who = stats.who_of({"who": who or ""}, auth.can, perm.DESIGN_EDIT)
+
+def _design_query(who: str, user_id: int | None, q: str | None) -> Any:
     stmt = select(Design).join(Item).outerjoin(Customer, Item.customer_id == Customer.id)
     if who == "mine":
-        stmt = stmt.where(Design.designer_id == auth.user_id)
+        stmt = stmt.where(Design.designer_id == user_id)
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(
             or_(Design.code.ilike(like), Item.name.ilike(like), Customer.name.ilike(like))
         )
-    if status in rules.DESIGN_STATUS:
-        stmt = stmt.where(Design.status == status)
-    elif view == "open":
-        stmt = stmt.where(Design.status.in_(rules.DESIGN_OPEN))
-    designs = list(
-        db.scalars(stmt.order_by(Design.due_date.nulls_last(), Design.id.desc()).limit(300))
-        .unique()
-        .all()
+    return stmt
+
+
+def _new_rows(db: Session, q: str | None) -> list[tuple[DesignRequest, DesignRequestItem]]:
+    """새 의뢰: 아직 접수하지 않은 디자인 의뢰의 제품."""
+    stmt = (
+        select(DesignRequest, DesignRequestItem)
+        .join(DesignRequestItem, DesignRequestItem.request_id == DesignRequest.id)
+        .join(Item, Item.id == DesignRequestItem.item_id)
+        .outerjoin(Customer, Customer.id == DesignRequest.customer_id)
+        .where(DesignRequest.kind == "design", DesignRequest.status == "submitted")
     )
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(DesignRequest.code.ilike(like), Item.name.ilike(like), Customer.name.ilike(like))
+        )
+    order = (DesignRequest.due_date.nulls_last(), DesignRequest.id, DesignRequestItem.seq)
+    return [(r, ri) for r, ri in db.execute(stmt.order_by(*order)).all()]
+
+
+def _tab_filter(stmt: Any, tab: str) -> Any:
+    if tab == "done":
+        since = clock.now() - timedelta(days=DONE_DAYS)
+        return stmt.where(Design.status.in_(TAB_STATUS["done"]), Design.updated_at >= since)
+    if tab in TAB_STATUS:
+        return stmt.where(Design.status.in_(TAB_STATUS[tab]))
+    return stmt
+
+
+@router.get("")
+def list_designs(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    tab: str | None = None,
+    status: str | None = None,
+    who: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """디자인 작업 (12/25 디자인 메뉴 정리): 의뢰 받기 → 접수 → 작업(시안·컨펌) → 확정을
+    이 메뉴 하나에서. 제품(디자인 작업)마다 한 줄, 「출처」에 의뢰 번호·고객 제공 등.
+
+    status를 주면 그 상태만 (탭 지표에서 누를 때).
+    who: mine = 나에게 할당된 작업만(디자인 작업 권한이 있으면 기본), all = 전체 (12/15)."""
+    require_perm(auth, perm.DESIGN_VIEW)
+    who = stats.who_of({"who": who or ""}, auth.can, perm.DESIGN_EDIT)
+    if tab not in TABS:
+        tab = "working"
+    new_rows = _new_rows(db, q) if tab == "new" else []
+    designs: list[Design] = []
+    if tab != "new":
+        stmt = _design_query(who, auth.user_id, q)
+        if status in rules.DESIGN_STATUS:
+            stmt = stmt.where(Design.status == status)
+        else:
+            stmt = _tab_filter(stmt, tab)
+        designs = list(
+            db.scalars(stmt.order_by(Design.due_date.nulls_last(), Design.id.desc()).limit(300))
+            .unique()
+            .all()
+        )
     lead = setting.get(db, setting.DESIGN_CONFIRM_LEAD_DAYS)
     return render(
         templates,
@@ -120,8 +170,10 @@ def list_designs(
         {
             "page_title": "디자인 작업",
             "designs": designs,
+            "new_rows": new_rows,
+            "tab": tab,
+            "tabs": TABS,
             "q": q or "",
-            "view": view,
             "who": who,
             "designer_names": dict(
                 db.execute(
@@ -135,10 +187,21 @@ def list_designs(
             "lead": lead,
             "deadline": {d.id: svc.confirm_deadline(d, lead) for d in designs},
             "alerts": {d.id: svc.design_alert(db, d) for d in designs},
+            "origins": {d.id: _origin(db, d) for d in designs},
             "can_edit": auth.can(perm.DESIGN_EDIT),
+            "can_accept": auth.can(perm.REQUEST_ACCEPT),
+            "designer_choices": req_svc.designer_choices(db) if tab == "new" else [],
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
+
+
+def _origin(db: Session, d: Design) -> tuple[str, str | None]:
+    """출처 표시: 의뢰 번호(링크) 또는 고객 제공·사내·외주 디자인."""
+    req = _request_of(db, d)
+    if req is not None:
+        return (req.code, f"/sales/requests/{req.id}")
+    return (rules.DESIGN_SOURCE.get(d.source, d.source), None)
 
 
 def _new_page(
@@ -253,11 +316,41 @@ def _detail(
             "versions": db.scalars(
                 select(Design).where(Design.item_id == d.item_id).order_by(Design.version)
             ).all(),
+            # 파일 (12/25): 의뢰의 고객 파일 + 이 버전의 디자인·후가공 금형·기타
+            "dfiles": dfiles.of_design(db, d),
+            "file_kinds": dfiles.KIND,
+            "upload_kinds": {k: dfiles.KIND[k] for k in dfiles.DESIGN_KINDS},
+            "max_mb": dfiles.max_bytes(db) // (1024 * 1024),
+            # 확정 = 인쇄 사양 확정 (12/25): 판의 코팅·후가공도 이 화면에서 보고 고쳐 확정
+            **_print_ctx(db, d, auth),
         },
         status_code=status_code,
         block="design_body" if request.headers.get("HX-Target") == "design-body" else "content",
         toast=toast,
     )
+
+
+FINISH = ("coating", "finishes")
+
+
+def _print_ctx(db: Session, d: Design, auth: AuthInfo) -> dict[str, Any]:
+    item = d.item
+    if item.category not in SPEC_CATEGORIES:
+        return {"finish_fields": [], "print_item": None}
+    finish = [f for f in item_fields(item.category) if f.name in FINISH]
+    return {
+        "print_item": item,
+        "print_labels": {f: FIELD_LABELS.get(f, f) for f in PRINT_FIELDS},
+        "print_fields": PRINT_FIELDS,
+        "finish_fields": finish,
+        "finish_values": {f.name: display_value(db, f, getattr(item, f.name)) for f in finish},
+        "finish_options": field_options(db, finish),
+        "print_requests": md.change_requests(db, item, "print"),
+        "can_print_confirm": auth.can(md_perm.PRINT_CONFIRM),
+        "can_unconfirm": can_unconfirm(auth, item, "print"),
+        "plate_users": md.plate_users(db, item.base_layout_id),
+        "print_method_names": PRINT_METHOD,
+    }
 
 
 @router.get("/{design_id}")
@@ -340,17 +433,19 @@ def customer_confirm(
 def fix(
     design_id: int,
     db: DB,
-    design_fee: str = Form(""),
+    data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """디자인 확정: 디자인비를 남기고 품목 인쇄 사양도 확정 (12/15)."""
+    """디자인 확정 = 인쇄 사양 확정 (12/25): 디자인비를 남기고, 디자인의 인쇄 방식·도수와
+    이 화면에서 고친 판의 코팅·후가공으로 품목(판) 인쇄 사양을 확정한다."""
     require_perm(auth, perm.DESIGN_CONFIRM)
-    text = design_fee.replace(",", "").strip()
+    text = str(data.get("design_fee") or "").replace(",", "").strip()
     try:
         fee = Decimal(text) if text else None
     except InvalidOperation as e:
         raise BusinessError("디자인비는 숫자로 넣어 주세요.") from e
-    svc.fix_design(db, _design(db, design_id), fee)
+    finish = {f: str(data.get(f) or "").strip() or None for f in FINISH if f in data}
+    svc.fix_design(db, _design(db, design_id), fee, finish=finish)
     return flash_redirect(f"/sales/designs/{design_id}", "fix")
 
 

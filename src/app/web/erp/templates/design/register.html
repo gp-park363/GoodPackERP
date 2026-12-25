@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">고객이 컨펌한 디자인 버전 기록이에요 (목형 대장처럼 품목별). 기본은 품목마다 지금 쓰는 버전 하나, '지난 버전 포함'이면 예전 컨펌 버전까지 보여요. 디자인 번호를 누르면 디자인 작업(컨펌 기록·파일)으로 가요. 디자인 파일(원본 데이터)은 여기서 올리고, 새로 올리면 바뀌어요 (진행 기록에 남아요).</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">고객이 컨펌한 디자인 버전 기록이에요 (목형 대장처럼 품목별). 기본은 품목마다 지금 쓰는 버전 하나, '지난 버전 포함'이면 예전 컨펌 버전까지 보여요. 디자인 번호를 누르면 디자인 작업(컨펌 기록·파일)으로 가요. 파일은 디자인 파일 메뉴나 디자인 작업에서 올리고, 여기서는 지금 파일을 받아요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/design/register" hx-target="#results"
@@ -16,7 +16,7 @@
   {% from "masters/_macros.html" import name_code %}
   {% if rows %}
   <table class="table">
-    <thead><tr style="white-space:nowrap"><th>품목</th><th>고객</th><th>디자인 번호</th><th>출처</th><th>인쇄 방식·도수</th><th>컨펌</th><th>컨펌 파일</th><th>디자인 파일</th><th>교정지 번호</th><th>상태</th></tr></thead>
+    <thead><tr style="white-space:nowrap"><th>품목</th><th>고객</th><th>디자인 번호</th><th>출처</th><th>인쇄 방식·도수</th><th>컨펌</th><th>컨펌본</th><th>파일</th><th>쓰인 수주</th><th>교정지 번호</th><th>상태</th></tr></thead>
     <tbody>{% for r in rows %}{% set d = r.design %}{% set it = d.item %}
       <tr{% if not r.current %} class="is-off"{% endif %}>
         <td>{{ name_code(it.name, it.code, "/masterdata/items/" ~ it.id) }}</td>
@@ -26,10 +26,9 @@
         <td style="white-space:nowrap">{% set pm = d.print_method or it.print_method %}{{ rules.PRINT_METHOD.get(pm, "—") if pm else "—" }}{% if pm and pm != "none" %} · 앞 {{ d.front_colors or 0 }}{% if d.front_spot %}+별{{ d.front_spot }}{% endif %} / 뒤 {{ d.back_colors or 0 }}{% if d.back_spot %}+별{{ d.back_spot }}{% endif %}{% endif %}</td>
         <td style="white-space:nowrap">{{ d.confirmed_at | dt if d.confirmed_at else "—" }}{% if d.confirmed_by_name %}<br><span class="text-sub">{{ d.confirmed_by_name }}</span>{% endif %}</td>
         <td style="white-space:nowrap">{% if d.confirmed_file_id %}<a href="/sales/designs/{{ d.id }}/files/{{ d.confirmed_file_id }}" hx-boost="false">받기</a>{% else %}<span class="text-sub">없음</span>{% endif %}</td>
-        <td style="white-space:nowrap">{% if d.design_file_id %}<a href="/sales/designs/{{ d.id }}/files/{{ d.design_file_id }}" hx-boost="false">받기</a>{% else %}<span class="text-sub">없음</span>{% endif %}
-          {% if can_upload and d.status != "stopped" %}<form style="display:inline" method="post" action="/design/register/{{ d.id }}/file" enctype="multipart/form-data" hx-boost="false">
-            <label class="btn btn-weak btn-s">{{ "바꾸기" if d.design_file_id else "올리기" }}<input type="file" name="file" hidden aria-label="디자인 파일 {{ d.code }}" onchange="this.form.submit()"></label>
-          </form>{% endif %}</td>
+        <td>{% for f in dfiles.get(d.id, []) %}<a href="/design/files/{{ f.id }}/download" hx-boost="false">{{ kinds[f.kind] }}</a>{% if not loop.last %} · {% endif %}{% else %}<span class="text-sub">없음</span>{% endfor %}
+          <br><a class="text-sub" href="/design/files?q={{ d.code | urlencode }}">파일 보기</a></td>
+        <td>{% for oid, code in used.get(d.id, [])[:2] %}<a class="text-code" href="/sales/orders/{{ oid }}">{{ code }}</a>{% if not loop.last %}<br>{% endif %}{% else %}<span class="text-sub">—</span>{% endfor %}{% if used.get(d.id, []) | length > 2 %}<br><span class="text-sub">외 {{ used[d.id] | length - 2 }}</span>{% endif %}</td>
         <td>{{ d.proof_no or "—" }}</td>
         <td style="white-space:nowrap">{% if r.current %}<span class="chip chip-green">사용 중</span>{% else %}<span class="chip chip-grey">지난 버전</span>{% endif %}{% if d.status == "fixed" %} <span class="chip chip-blue">확정</span>{% endif %}</td>
       </tr>{% endfor %}</tbody>

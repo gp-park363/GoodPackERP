@@ -35,10 +35,10 @@ def test_sales_screens_open(sales: TestClient, db: Session) -> None:
     page = ok(sales, f"/sales/quotes/{q.id}?step=3")
     assert "1,900" in page and "공정비 산출 근거" in page
     ok(sales, "/sales/quotes/new")
-    designs = ok(sales, "/sales/designs?who=all")
-    # 컨펌 대기만 (담당은 전체)
+    designs = ok(sales, "/sales/designs?tab=sent&who=all")
+    # 컨펌 대기 탭만 (담당은 전체)
     assert "I001050005100-D01-00" in designs and "F001050002300-D01-00" not in designs
-    assert "F001050002300-D01-00" in ok(sales, "/sales/designs?view=all&who=all")
+    assert "F001050002300-D01-00" in ok(sales, "/sales/designs?tab=all&who=all")
     page = ok(sales, f"/sales/designs/{d.id}")
     assert "진행 현황" in page and "컨펌 기록" in page and "회신 기록" not in page
     ok(sales, "/sales/designs/new?item=F001050002300")
