@@ -1,0 +1,27 @@
+{# 문서 화면의 게시판 (12/25): 그 문서(수주는 이어진 품목·판·Job·출하까지)에 걸린 글과 글쓰기.
+   obj = 대상 문서 (수주·견적·품목·판·Job 등), related = 수주면 이어진 대상까지 #}
+{% macro board_card(obj, related=false, card=true, title="게시판") %}
+{% set entity, entity_id = obj.__tablename__, obj.id %}
+{% set order = related and entity == "sales_order" %}
+{% set posts = board_posts(obj, related) %}
+<section class="{{ 'card' if card else '' }}" id="board">
+  <div class="between">
+    <h2 class="card-title">{{ title }} <span class="chip chip-grey">{{ posts | length }}</span></h2>
+    <a class="btn btn-secondary btn-s" href="/board/new?entity={{ entity }}&amp;entity_id={{ entity_id }}">글쓰기</a>
+  </div>
+  <p class="text-sub">의견·요청·전달 사항은 게시판에 남겨요. 받는 부서에 알림이 가고 모든 부서가 함께 봐요.{% if order %} 이 수주의 품목·판·Job·출하에 걸린 글도 함께 보여요.{% endif %}</p>
+  {% if posts %}
+  <table class="table table-cards mt-8">
+    <thead><tr><th>분류</th><th>제목</th>{% if order %}<th>대상</th>{% endif %}<th>쓴 사람</th><th>상태</th></tr></thead>
+    <tbody>{% for p in posts %}
+      <tr{% if p.status in ("done", "cancelled") %} class="is-off"{% endif %}>
+        <td class="nowrap" data-label="분류"><span class="chip {{ p.category_chip }}">{{ p.category_label }}</span></td>
+        <td class="card-head"><a href="/board/{{ p.id }}">{{ p.title }}</a>{% if p.replies %} <span class="text-sub">답글 {{ p.replies }}</span>{% endif %}</td>
+        {% if order %}<td data-label="대상">{{ p.entity_label or "" }}</td>{% endif %}
+        <td class="nowrap" data-label="쓴 사람">{{ p.author }}<br><span class="text-sub">{{ p.created_at | dt }}</span></td>
+        <td class="nowrap" data-label="상태">{% if p.status_label %}<span class="chip {{ p.status_chip }}">{{ p.status_label }}</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+</section>
+{% endmacro %}

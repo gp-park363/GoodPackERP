@@ -1,11 +1,16 @@
-{# 진행 기록 공통 카드 (12/15): 시간 · 작성자 · 내용 · 파일. 쓰기는 /activity/{entity}/{id} #}
+{# 진행 기록 공통 카드 (12/15): 시간 · 작성자 · 내용 · 파일.
+   12/25 (게시판 검토 Q1): 메모는 게시판에 남긴다. 디자인 작업(담당자 작업 기록·컨펌본)만 여기서 쓰고,
+   다른 문서는 게시판 카드를 위에 두고 진행 기록은 저절로 남는 기록(상태·컨펌)과 지난 메모만 보여 준다 #}
+{% from "board/_card.html" import board_card %}
 {% macro activity_card(obj, can_write=true, title="진행 기록", hint=none, action=none, next=none, placeholder=none, confirmed_file_id=none, card=true) %}
 {% set entity = obj.__tablename__ %}
+{% set memo = entity == "design" %}
+{% if not memo %}{{ board_card(obj, related=entity == "sales_order", card=card) }}{% endif %}
 <section class="{{ 'card' if card else '' }}" id="activity">
   <h2 class="card-title">{{ title }} <span class="chip chip-grey">{{ obj.logs | length }}</span></h2>
-  <p class="text-sub">{{ hint or "진행 상황·전달 사항을 한 줄씩 남겨요. 상태가 바뀌면 저절로 남아요." }}</p>
+  <p class="text-sub">{{ hint or ("진행 상황·전달 사항을 한 줄씩 남겨요. 상태가 바뀌면 저절로 남아요." if memo else "상태 변경·컨펌처럼 저절로 남는 기록이에요. 의견·전달 사항은 위 게시판에 남겨요.") }}</p>
   {{ caller() if caller else "" }}
-  {% if can_write %}
+  {% if can_write and memo %}
   <form class="form mt-16 on-phone" method="post" action="{{ action or '/activity/' ~ entity ~ '/' ~ obj.id }}" enctype="multipart/form-data">
     <input type="hidden" name="next" value="{{ next or request.url.path }}">
     <div class="row gap-8" style="align-items:flex-start">

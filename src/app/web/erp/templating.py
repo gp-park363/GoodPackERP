@@ -60,5 +60,21 @@ env.globals.update(
     # 로그인 화면 "테스트 서버로 / 운영 서버로" (ERP만: 포털에는 테스트 서버를 안내하지 않는다)
     other_server_url=get_settings().other_server_url,
 )
+
+
+def board_posts(obj: object, related: bool = False) -> list:
+    """문서 화면 게시판 (12/25): 그 문서에 걸린 글. related면 수주에 이어진 품목·판·Job·출하까지.
+    문서를 읽은 요청의 세션으로 읽는다."""
+    from sqlalchemy.orm import object_session
+
+    from app.domain.board import service as board
+
+    db = object_session(obj)
+    if db is None:
+        return []
+    return board.posts_for(db, obj.__tablename__, obj.id, related=related)  # type: ignore[attr-defined]
+
+
+env.globals["board_posts"] = board_posts
 # 장·폭·고 칸을 한 줄로 묶기 (12/25): {% for f in fields | form_units %}
 env.filters["form_units"] = form_units

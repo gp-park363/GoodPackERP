@@ -30,7 +30,7 @@
 {% endblock %}
 {% block page_tabs %}
 <nav class="tabs" hx-target="#tab" hx-push-url="true">
-  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인부"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("components", "구성품"), ("routing", "공정")] if has_product_tabs else []) + [("history", "변경 이력")] %}
+  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인부"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("components", "구성품"), ("routing", "공정")] if has_product_tabs else []) + [("history", "변경 이력"), ("board", "게시판")] %}
   {% for key, label in tabs %}
   <a class="tab{% if tab == key %} is-active{% endif %}" href="/masterdata/items/{{ item.id }}?tab={{ key }}"
     hx-get="/masterdata/items/{{ item.id }}?tab={{ key }}"
@@ -475,6 +475,8 @@
     {% else %}
     <div class="empty-state"><p class="empty-title">변경 이력이 없어요</p></div>
     {% endif %}
+  {% elif tab == "board" %}
+    {% from "board/_card.html" import board_card %}{{ board_card(item, card=false) }}
   {% endif %}
   {% endblock %}
   </div>

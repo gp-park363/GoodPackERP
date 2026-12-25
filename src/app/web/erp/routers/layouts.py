@@ -321,6 +321,7 @@ TABS = (
     ("tools", "목형·판"),
     ("usage", "쓰인 곳"),
     ("history", "이력"),
+    ("board", "게시판"),  # 12/25
 )
 TAB_KEYS = {k for k, _ in TABS}
 

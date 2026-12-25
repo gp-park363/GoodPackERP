@@ -89,6 +89,9 @@ def _can(request: Request, code: str) -> bool:
 FLASH_MESSAGES = {
     "created": "등록했어요",
     "saved": "저장했어요",
+    "board_posted": "게시판에 올렸어요. 받는 부서에 알렸어요",
+    "board_replied": "답글을 달았어요",
+    "withdrawn": "요청을 철회했어요",
     "design_file": "디자인 파일을 올렸어요",
     "file_uploaded": "파일을 올렸어요",
     "file_retired": "지난 파일로 돌렸어요",

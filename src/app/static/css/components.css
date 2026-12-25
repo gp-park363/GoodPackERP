@@ -466,3 +466,7 @@ a.step:hover { background: var(--grey-200); }
 
 /* 칩 안의 빼기 버튼 (견적 ② 구성품) */
 .chip .chip-x { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0 0 0 4px; }
+
+/* 게시판 답글 (12/25) */
+.board-reply { padding: var(--sp-12) 0; border-bottom: 1px solid var(--grey-100); display: flex; flex-direction: column; gap: 4px; }
+.board-reply.is-system { color: var(--grey-600); }

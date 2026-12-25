@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.auth.permissions import ADMIN_SETTINGS
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError
+from app.domain.board import service as board_svc
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as md_svc
@@ -127,6 +128,15 @@ def todo(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
             "late_jobs": prod_svc.late_jobs(db) if auth.can(prod_perm.JOB_VIEW) else [],
             "can_confirm_layout": auth.can(md_perm.LAYOUT_EDIT),
             "rules": rules,
+            # 게시판 (12/25): 내 부서로 온 열린 변경 요청
+            "board_open": board_svc.rows(
+                db,
+                board_svc.listing(
+                    db,
+                    auth.user_id,
+                    board_svc.Filter(view="mine", category="change", status="open"),
+                ),
+            ),
         },
     )
 

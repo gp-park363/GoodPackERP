@@ -316,6 +316,8 @@
   </table>
   {% else %}<p class="text-sub mt-16">기록이 없어요.</p>{% endif %}
 </section>
+{% elif tab == "board" %}
+{% from "board/_card.html" import board_card %}{{ board_card(lay) }}
 {% endif %}
 {% endblock %}
 </div>

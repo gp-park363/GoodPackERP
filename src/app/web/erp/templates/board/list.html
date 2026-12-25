@@ -1,0 +1,52 @@
+{% extends "layout.html" %}
+{# 게시판 목록 (12/25): 내 부서로 온 글 · 내가 쓴 글 · 전체. 분류·상태·대상 종류로 거르고 제목·내용·대상으로 찾는다 #}
+{% block page_status %}{% if open_count %}<span class="chip chip-orange">내 부서 열린 변경 요청 {{ open_count | num }}건</span>{% endif %}{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="/board/new">글쓰기</a>{% endblock %}
+{% block page_desc %}<p class="page-desc">모든 부서가 함께 쓰는 게시판이에요. 수주·품목·판 같은 대상을 골라 변경 요청·문의·공유를 남기면 받는 부서에 알림이 가요. 수량·납기·취소 같은 승인 요청도 여기 글로 올라오고, 그 글에서 승인·반려해요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="seg" role="radiogroup" aria-label="보기">
+    {% for k, v in views.items() %}<a class="{{ 'is-active' if f.view == k }}" href="/board?view={{ k }}">{{ v }}</a>{% endfor %}
+  </div>
+  {% if f.view == "mine" %}<p class="text-sub mt-8">{% if my_depts %}내 부서: {{ dept_labels(my_depts) }}{% else %}받는 부서에 해당하는 역할이 없어요. 전체에서 보세요.{% endif %}</p>{% endif %}
+  <form id="search" class="toolbar mt-16" hx-get="/board" hx-target="#results" hx-select="#results" hx-swap="outerHTML"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <input type="hidden" name="view" value="{{ f.view }}">
+    <input class="input" type="search" name="q" value="{{ f.q or '' }}" placeholder="제목·내용·대상" aria-label="검색">
+    <select class="input" name="category" aria-label="분류" style="min-width:0">
+      <option value="">분류 전체</option>
+      {% for k, v in categories.items() %}<option value="{{ k }}"{% if f.category == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+    <select class="input" name="status" aria-label="상태" style="min-width:0">
+      <option value="">상태 전체</option>
+      <option value="open"{% if f.status == "open" %} selected{% endif %}>열린 글만</option>
+    </select>
+    <select class="input" name="entity" aria-label="대상 종류" style="min-width:0">
+      <option value="">대상 전체</option>
+      {% for k, t in targets.items() %}<option value="{{ k }}"{% if f.entity == k %} selected{% endif %}>{{ t.label }}</option>{% endfor %}
+    </select>
+  </form>
+  <div id="results">
+  {% if posts %}
+  <table class="table table-cards mt-16" id="board-list">
+    <thead><tr><th>분류</th><th>제목</th><th>대상</th><th>받는 부서</th><th>쓴 사람</th><th class="num">답글</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for p in posts %}
+      <tr{% if p.status in ("done", "cancelled") %} class="is-off"{% endif %}>
+        <td class="nowrap" data-label="분류"><span class="chip {{ category_chips[p.category] }}">{{ categories[p.category] }}</span></td>
+        <td class="card-head"><a href="/board/{{ p.id }}">{{ p.title }}</a></td>
+        <td data-label="대상">{% if p.entity %}<span class="text-sub">{{ targets[p.entity].label }}</span> {% set u = target_url(p) %}{% if u %}<a href="{{ u }}">{{ p.entity_label }}</a>{% else %}{{ p.entity_label }}{% endif %}{% endif %}</td>
+        <td data-label="받는 부서">{{ dept_labels(p.depts) }}</td>
+        <td class="nowrap" data-label="쓴 사람">{{ p.author.name if p.author else "" }}<br><span class="text-sub">{{ p.created_at | dt }}</span></td>
+        <td class="num" data-label="답글">{{ p.replies | selectattr("kind", "equalto", "reply") | list | length or "" }}</td>
+        <td class="nowrap" data-label="상태">{% if statuses[p.status] %}<span class="chip {{ status_chips[p.status] }}">{{ statuses[p.status] }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">글이 없어요</p><p class="text-sub">글쓰기로 수주·품목 같은 대상을 골라 남겨 보세요.</p></div>
+  {% endif %}
+  </div>
+</section>
+{% endblock %}

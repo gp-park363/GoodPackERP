@@ -272,11 +272,11 @@
 
   {% if changes %}
   <div class="mt-24" id="order-changes">
-    <h3>생산 변경 요청 <span class="text-sub">생산 확정 뒤 수량·납기 변경과 취소는 생산관리 승인 뒤 반영돼요{% if can_approve %} · <a href="/production/changes">변경 승인</a>{% endif %}</span></h3>
+    <h3>생산 변경 요청 <span class="text-sub">생산 확정 뒤 수량·납기 변경과 취소는 생산관리 승인 뒤 반영돼요 · 요청마다 게시판 글에서 의견을 나누고 승인·반려해요</span></h3>
     <table class="table table-cards mt-8">
       <thead><tr><th>요청</th><th>내용</th><th>사유</th><th>상태</th><th>요청일</th><th></th></tr></thead>
       <tbody>{% for c in changes %}<tr>
-        <td class="card-head">{{ change_kind[c.kind] }}</td>
+        <td class="card-head"><a href="/board/change/{{ c.id }}">{{ change_kind[c.kind] }}</a></td>
         <td>{{ c.summary }}{% if c.result %}<br><span class="text-sub">{{ c.result }}</span>{% endif %}</td>
         <td>{{ c.reason or "" }}</td>
         <td><span class="chip {{ change_chip[c.status] }}">{{ change_status[c.status] }}</span>{% if c.decision_note %}<br><span class="text-sub">{{ c.decision_note }}</span>{% endif %}</td>

@@ -12,6 +12,7 @@ production_change)가 Job·발주를 보고 승인하면 그때 반영하고, �
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -74,6 +75,16 @@ SIDE_KINDS = {
     "sales": ("routing_adjust", "wo_outsource"),
 }
 SIDE_LABEL = {"production": "생산관리", "sales": "영업"}
+
+# 게시판 (12/25 결정 Q2): 요청이 생기면 게시판 글이 생기고, 승인·반려·철회하면 그 글에 남는다.
+# 게시판이 등록한다 (board/hooks.py). (db, 요청)
+CREATED_HOOKS: list[Callable[[Session, ChangeRequest], None]] = []
+DECIDED_HOOKS: list[Callable[[Session, ChangeRequest], None]] = []
+
+
+def board_link(cr: ChangeRequest) -> str:
+    """요청 알림이 여는 곳: 그 요청의 게시판 글."""
+    return f"/board/change/{cr.id}"
 
 
 def side_of(cr: ChangeRequest) -> str:
@@ -240,8 +251,9 @@ def _no_dup_line(db: Session, line_id: int, kind: str) -> None:
 def _create(db: Session, cr: ChangeRequest) -> ChangeRequest:
     db.add(cr)
     db.flush()
+    for hook in CREATED_HOOKS:
+        hook(db, cr)
     me = current_actor().user_id
-    side = side_of(cr)
     ids = [u for u in deciders(db, cr) if u != me]
     if ids:
         notify.notify(
@@ -249,7 +261,7 @@ def _create(db: Session, cr: ChangeRequest) -> ChangeRequest:
             "production.change_request",
             f"변경 승인 요청 ({KIND[cr.kind]}): {cr.summary}",
             body=cr.reason,
-            link="/production/changes" if side == "production" else "/sales/changes",
+            link=board_link(cr),
             entity="change_request",
             entity_id=cr.id,
             user_ids=ids,
@@ -531,7 +543,7 @@ def _apply_now(db: Session, cr: ChangeRequest) -> ChangeRequest:
             "production.change_applied",
             f"생산관리가 바꿨어요 ({KIND[cr.kind]}): {cr.summary}",
             body=" / ".join(x for x in (cr.reason, cr.result) if x) or None,
-            link=f"/sales/orders/{cr.order_id}" if cr.order_id else "/sales/changes",
+            link=board_link(cr),
             entity="change_request",
             entity_id=cr.id,
             user_ids=ids,
@@ -616,23 +628,18 @@ def _decide(db: Session, cr: ChangeRequest, status: str, note: str | None) -> No
     cr.decided_at = clock.now()
     cr.decision_note = _reason(note)
     db.flush()
+    for hook in DECIDED_HOOKS:
+        hook(db, cr)
 
 
 def _tell_requester(db: Session, cr: ChangeRequest, title: str) -> None:
     if cr.created_by and cr.created_by != current_actor().user_id:
-        link = (
-            f"/production/jobs/{(cr.payload or {}).get('job_id')}"
-            if cr.kind == "supplement"
-            else f"/sales/orders/{cr.order_id}"
-            if cr.order_id
-            else f"/masterdata/items/{cr.item_id}?tab=routing"
-        )
         notify.notify(
             db,
             "production.change_decided",
             title,
             body=cr.decision_note or cr.result,
-            link=link,
+            link=board_link(cr),  # 게시판 글에 결과가 남는다 (12/25)
             entity="change_request",
             entity_id=cr.id,
             user_ids=[cr.created_by],

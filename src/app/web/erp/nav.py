@@ -58,6 +58,8 @@ NAV: tuple[NavSection, ...] = (
                 ),
             ),
             NavGroup("확인할 일", "check", href="/todo"),
+            # 게시판 (12/25): 모든 부서 공통 소통 채널. 변경 요청·문의·공유, 승인 요청도 여기서
+            NavGroup("게시판", "chat", href="/board"),
         ),
     ),
     NavSection(
@@ -141,7 +143,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("수주", "/sales/orders", part="수주 관리"),
                     NavItem("생산 확정", "/sales/release", part="수주 관리"),
                     NavItem("변경 비용", "/sales/change-costs", part="수주 관리"),
-                    NavItem("공정 조정 승인", "/sales/changes", part="수주 관리"),
+                    # 공정 조정 승인은 게시판 변경 요청 글에서 (12/25)
                     NavItem(
                         "원지·원단 발주",
                         "/sales/sheet-orders",
@@ -260,7 +262,7 @@ NAV: tuple[NavSection, ...] = (
                         perm=("purchase.view", SHEET),
                         part="원지·원단",
                     ),
-                    NavItem("변경 승인", "/production/changes", perm="production.job.view"),
+                    # 변경 승인은 게시판 변경 요청 글에서 (12/25)
                     # 생산 확정 수동 실행 (12/18): 생산리더 (영업 조회 없이)
                     NavItem("생산 확정", "/sales/release", perm="sales.order.release"),
                 ),

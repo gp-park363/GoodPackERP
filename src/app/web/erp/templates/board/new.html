@@ -1,0 +1,33 @@
+{% extends "layout.html" %}
+{# 게시판 글쓰기 (12/25): 분류 · 대상(선택) · 받는 부서 · 제목 · 내용 · 첨부 #}
+{% block page_desc %}<p class="page-desc">대상을 고르면 그 문서 화면의 게시판에도 보여요. 받는 부서 사람에게 알림이 가요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form class="form" method="post" action="/board/new" enctype="multipart/form-data">
+    <div class="form-grid">
+      <div class="field field-wide"><span class="field-label">분류 <span class="req">*</span></span>
+        <div class="row gap-16">{% for k, v in categories.items() %}<label class="check"><input type="radio" name="category" value="{{ k }}"{% if values.category == k %} checked{% endif %}> {{ v }}</label>{% endfor %}</div>
+        <p class="field-help">변경 요청·문의는 받는 부서나 쓴 사람이 완료로 닫아요. 공유는 상태가 없어요.</p></div>
+      <div class="field"><label class="field-label" for="f-entity">대상 종류</label>
+        <select id="f-entity" class="input" name="entity" hx-get="/board/targets" hx-target="#target-pick" hx-trigger="change" hx-swap="innerHTML">
+          <option value="">대상 없음</option>
+          {% for k, t in targets.items() %}<option value="{{ k }}"{% if values.entity == k %} selected{% endif %}>{{ t.label }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><span class="field-label">대상</span>
+        <div id="target-pick">
+          {% if values.entity %}<input type="hidden" name="entity_id" value="{{ values.entity_id }}"><input class="input" value="{{ values.entity_label }}" disabled aria-label="대상">
+          {% else %}<input type="hidden" name="entity_id" value=""><span class="text-sub">대상 종류를 먼저 골라요</span>{% endif %}
+        </div></div>
+      <div class="field field-wide"><span class="field-label">받는 부서</span>
+        <div class="row gap-16" style="flex-wrap:wrap">{% for k, d in depts.items() %}<label class="check"><input type="checkbox" name="depts" value="{{ k }}"{% if k in values.depts %} checked{% endif %}> {{ d.label }}</label>{% endfor %}</div></div>
+      <div class="field field-wide"><label class="field-label" for="f-title">제목 <span class="req">*</span></label>
+        <input id="f-title" class="input" name="title" required maxlength="200" placeholder="예: 납기 하루 당겨 달라는 고객 요청"></div>
+      <div class="field field-wide"><label class="field-label" for="f-body">내용</label>
+        <textarea id="f-body" class="input" name="body" rows="6"></textarea></div>
+      <div class="field field-wide"><label class="field-label" for="f-files">첨부</label>
+        <input id="f-files" class="input" type="file" name="attachments" multiple></div>
+    </div>
+    <div><button class="btn btn-primary" type="submit" data-foot-save>올리기</button></div>
+  </form>
+</section>
+{% endblock %}

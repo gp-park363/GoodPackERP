@@ -82,7 +82,7 @@
 {% if sup_lines or sup_jobs or sup_pending %}
 <section class="card" id="supplement">
   <h2 class="card-title">부족분 추가 생산 <span class="text-sub">불량으로 수주 수량이 모자라면 생산리더 승인을 받아 같은 판 구성으로 보충 Job을 만들어요</span></h2>
-  {% if sup_pending %}<div class="notice notice-warn mt-8">생산리더 승인 대기: {% for cr in sup_pending %}{{ cr.order_line.item.name if cr.order_line else "" }} {{ cr.payload.qty | int | num }}개 <span class="text-sub">({{ cr.reason or "" }})</span>{{ " · " if not loop.last }}{% endfor %} — <a href="/production/changes">변경 승인</a></div>{% endif %}
+  {% if sup_pending %}<div class="notice notice-warn mt-8">생산리더 승인 대기: {% for cr in sup_pending %}{{ cr.order_line.item.name if cr.order_line else "" }} {{ cr.payload.qty | int | num }}개 <span class="text-sub">({{ cr.reason or "" }})</span>{{ " · " if not loop.last }}{% endfor %} — <a href="/board?category=change&amp;status=open">게시판 변경 요청</a></div>{% endif %}
   {% if sup_lines %}
   <table class="table table-cards table-compact mt-8">
     <thead><tr><th>품목</th><th class="num">수주</th><th class="num">완성</th><th class="num">진행 중 예상</th><th class="num">부족</th><th></th></tr></thead>

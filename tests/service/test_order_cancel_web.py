@@ -56,7 +56,7 @@ def test_cancel_popup_request_and_approve(
     )
     assert note is not None and "영향" in (note.body or "")
     assert "수주 취소 승인 대기" in ok(client, f"/sales/orders/{o.id}")
-    assert "취소 영향" in ok(client, "/production/changes")
+    assert "취소 영향" in ok(client, f"/board/change/{cr.id}")  # 게시판 변경 요청 글 (12/25)
 
     r = client.post(f"/production/changes/{cr.id}/approve", data={"note": ""})
     assert r.status_code in (200, 303) and cr.status == "approved" and o.status == "cancelled"

@@ -1,0 +1,81 @@
+{% extends "layout.html" %}
+{# 게시판 글 (12/25): 글 · 승인 요청(있으면 승인·반려·철회) · 답글 · 완료/취소 #}
+{% block page_status %}<span class="chip {{ category_chips[post.category] }}">{{ categories[post.category] }}</span>{% if statuses[post.status] %} <span class="chip {{ status_chips[post.status] }}">{{ statuses[post.status] }}</span>{% endif %}{% endblock %}
+{% block page_actions %}<a class="btn btn-secondary" href="/board">게시판</a>{% endblock %}
+{% block content %}
+{% macro file_links(fs) %}{% if fs %}<ul class="mt-8">{% for bf in fs %}<li><a href="/board/files/{{ bf.id }}" hx-boost="false">{{ bf.file.original_name }}</a></li>{% endfor %}</ul>{% endif %}{% endmacro %}
+<section class="card" id="post">
+  <dl class="kv">
+    <div><dt>쓴 사람</dt><dd>{{ post.author.name if post.author else "" }} <span class="text-sub">{{ post.created_at | dt }}</span></dd></div>
+    {% if post.entity %}<div><dt>대상</dt><dd><span class="text-sub">{{ targets[post.entity].label }}</span> {% set u = target_url(post) %}{% if u %}<a href="{{ u }}">{{ post.entity_label }}</a>{% else %}{{ post.entity_label }}{% endif %}</dd></div>{% endif %}
+    <div><dt>받는 부서</dt><dd>{{ dept_labels(post.depts) or "—" }}</dd></div>
+    {% if post.closed_at %}<div><dt>닫음</dt><dd>{{ post.closed_at | dt }}</dd></div>{% endif %}
+  </dl>
+  {% if post.body %}<div class="mt-16" style="white-space:pre-wrap">{{ post.body }}</div>{% endif %}
+  {{ file_links(post.files) }}
+  {% if can_edit %}
+  <details class="mt-16"><summary class="text-sub">글 고치기 (답글이 달리기 전까지)</summary>
+    <form class="form mt-8" method="post" action="/board/{{ post.id }}/edit">
+      <input class="input" name="title" value="{{ post.title }}" aria-label="제목" required maxlength="200">
+      <textarea class="input mt-8" name="body" rows="4" aria-label="내용">{{ post.body or "" }}</textarea>
+      <div class="mt-8"><button class="btn btn-secondary" type="submit">저장</button></div>
+    </form></details>
+  {% endif %}
+</section>
+
+{% if cr %}
+<section class="card" id="change-request">
+  <h2 class="card-title">승인 요청 <span class="chip {{ cr_chips[cr.status] }}">{{ cr_statuses[cr.status] }}</span></h2>
+  <dl class="kv">
+    <div><dt>종류</dt><dd>{{ cr_kinds[cr.kind] }}</dd></div>
+    <div><dt>내용</dt><dd>{{ cr.summary }}</dd></div>
+    {% if cr.reason %}<div><dt>사유</dt><dd>{{ cr.reason }}</dd></div>{% endif %}
+    {% if cr.status == "pending" and deciders %}<div><dt>승인할 사람</dt><dd>{{ deciders.values() | join(", ") }}</dd></div>{% endif %}
+    {% if cr.decision_note %}<div><dt>메모</dt><dd>{{ cr.decision_note }}</dd></div>{% endif %}
+    {% if cr.result %}<div><dt>반영</dt><dd>{{ cr.result }}</dd></div>{% endif %}
+  </dl>
+  {% if cr.payload and cr.payload.impact %}<details class="mt-8"{% if cr.status == "pending" %} open{% endif %}><summary class="text-sub">취소 영향 {{ cr.payload.impact | length }}건</summary><ul>{% for i in cr.payload.impact %}<li class="text-sub">{{ i }}</li>{% endfor %}</ul></details>{% endif %}
+  <p class="text-sub mt-8">{% if cr.order_id %}<a href="/sales/orders/{{ cr.order_id }}?tab=jobs">수주 Job 보기</a>{% endif %}{% if cr.item_id %}{% if cr.order_id %} · {% endif %}<a href="/masterdata/items/{{ cr.item_id }}?tab=routing">품목 공정</a>{% endif %}</p>
+  {% if may_decide %}
+  <form class="row gap-8 mt-16 on-phone" method="post" action="/board/{{ post.id }}/decide" hx-confirm="승인하면 바로 반영돼요. 승인할까요?">
+    <input class="input" name="note" placeholder="메모 (반려는 사유 필수)" aria-label="메모" style="flex:1;min-width:12rem">
+    <button class="btn btn-primary" type="submit" name="action" value="approve">승인</button>
+    <button class="btn btn-secondary" type="submit" name="action" value="reject" data-confirm="반려하면 요청한 사람에게 알려요. 반려할까요?">반려</button>
+  </form>
+  {% elif may_withdraw %}
+  <form class="mt-16" method="post" action="/board/{{ post.id }}/decide" hx-confirm="요청을 철회할까요?">
+    <button class="btn btn-weak" type="submit" name="action" value="withdraw">요청 철회</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card" id="replies">
+  <h2 class="card-title">답글 <span class="chip chip-grey">{{ post.replies | selectattr("kind", "equalto", "reply") | list | length }}</span></h2>
+  {% for r in post.replies %}
+  <div class="board-reply{{ ' is-system' if r.kind == 'system' }}" id="r{{ r.id }}">
+    <div class="text-sub">{% if r.kind == "system" %}<span class="chip chip-grey">처리</span> {% endif %}{{ r.author.name if r.author else "" }} · {{ r.created_at | dt }}</div>
+    <div style="white-space:pre-wrap">{{ r.body }}</div>
+    {{ file_links(r.files) }}
+  </div>
+  {% else %}
+  <p class="text-sub">아직 답글이 없어요.</p>
+  {% endfor %}
+  <form class="form mt-16 on-phone" method="post" action="/board/{{ post.id }}/reply" enctype="multipart/form-data">
+    <textarea class="input" name="body" rows="3" placeholder="답글" aria-label="답글"></textarea>
+    <div class="row gap-8 mt-8">
+      <input class="input" type="file" name="attachments" multiple aria-label="첨부" style="max-width:320px">
+      <button class="btn btn-primary" type="submit">답글 달기</button>
+    </div>
+  </form>
+  {% if can_close %}
+  <form class="row gap-8 mt-16" method="post" action="/board/{{ post.id }}/status">
+    <input class="input" name="note" placeholder="처리 내용 (선택)" aria-label="처리 내용" style="flex:1;min-width:12rem">
+    <button class="btn btn-secondary" type="submit" name="status" value="done">완료</button>
+    <button class="btn btn-weak" type="submit" name="status" value="cancelled" data-confirm="이 글을 취소로 닫을까요?">취소</button>
+  </form>
+  {% elif can_reopen %}
+  <form class="mt-16" method="post" action="/board/{{ post.id }}/status"><button class="btn btn-weak" type="submit" name="status" value="open">다시 열기</button></form>
+  {% endif %}
+</section>
+{% endblock %}

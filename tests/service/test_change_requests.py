@@ -63,8 +63,8 @@ def test_order_line_requests_via_screen(client: TestClient, db: Session) -> None
     )
     assert approver.id in to and planner.id not in to
 
-    page = ok(client, "/production/changes")
-    assert cr.summary in page and "/approve" in page
+    page = ok(client, f"/board/change/{cr.id}")  # 게시판 변경 요청 글에서 승인 (12/25)
+    assert cr.summary in page and 'value="approve"' in page
     r = client.post(f"/production/changes/{cr.id}/approve", follow_redirects=False)
     assert r.status_code == 303 and box.qty == old + 500 and cr.status == "approved"
 

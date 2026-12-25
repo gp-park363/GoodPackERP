@@ -554,7 +554,7 @@ def item_detail(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
-    if tab not in ("basic", "design", "components", "routing", "history", "spec"):
+    if tab not in ("basic", "design", "components", "routing", "history", "spec", "board"):
         tab = "basic"
     item = _item(db, item_id)
     compare = (from_, to) if from_ is not None and to is not None else None

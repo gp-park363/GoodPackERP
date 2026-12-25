@@ -254,7 +254,7 @@ def test_wo_outsource_change_screens(
     assert "영업 승인 대기" in ok(planner, f"/production/jobs/{job.id}")
 
     sales = login_as(("sales",), make_user)
-    assert cr.summary in ok(sales, "/sales/changes")
+    assert cr.summary in ok(sales, f"/board/change/{cr.id}")  # 게시판 변경 요청 글 (12/25)
     r = m3.post(f"/sales/changes/{cr.id}/approve", follow_redirects=False)  # 관리자
     assert r.status_code == 303 and cr.status == "approved"
     db.refresh(wo)

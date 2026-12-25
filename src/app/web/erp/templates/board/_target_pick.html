@@ -1,0 +1,6 @@
+{# 게시판 대상 고르기: 종류를 고르면 이름으로 검색 (최근 것부터). 서버로는 ID #}
+{% block content %}
+{% from "masters/_macros.html" import combo %}
+{% if entity %}{{ combo("entity_id", options, "", id="f-entity_id", placeholder="이름·코드로 검색", required=true, aria="대상") }}
+{% else %}<input type="hidden" name="entity_id" value=""><span class="text-sub">대상 없이 올려요</span>{% endif %}
+{% endblock %}

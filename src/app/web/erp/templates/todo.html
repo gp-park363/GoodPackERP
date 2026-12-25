@@ -19,6 +19,20 @@
   </table>
   {% else %}<div class="empty-state"><p class="empty-title">{{ empty }}</p></div>{% endif %}
 {% endmacro %}
+{% if board_open %}
+<section class="card" id="todo-board">
+  <div class="row gap-8"><h2 class="card-title">게시판 변경 요청</h2><span class="chip chip-orange">{{ board_open | length }}건</span></div>
+  <p class="text-sub">내 부서로 온 열린 변경 요청이에요. 승인 요청은 글에서 승인·반려해요.</p>
+  <table class="table table-cards mt-16">
+    <thead><tr><th>제목</th><th>대상</th><th>쓴 사람</th></tr></thead>
+    <tbody>{% for p in board_open %}<tr>
+      <td class="card-head"><a class="card-link" href="/board/{{ p.id }}">{{ p.title }}</a></td>
+      <td>{{ p.entity_label or "" }}</td>
+      <td class="nowrap">{{ p.author }} <span class="text-sub">{{ p.created_at | dt }}</span></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
 {% if sales %}
 {% if can_design %}
 <section class="card">

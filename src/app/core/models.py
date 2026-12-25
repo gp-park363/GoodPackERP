@@ -17,6 +17,8 @@ from app.core import (
 )
 from app.core.auth import models as auth_models
 from app.core.db import Base
+from app.domain.board import hooks as _board_hooks  # noqa: F401  승인 요청 → 게시판 글
+from app.domain.board import models as board_models
 from app.domain.costing import models as costing_models
 from app.domain.masterdata import models as masterdata_models
 from app.domain.material import models as material_models
@@ -36,6 +38,7 @@ __all__ = [
     "announce",
     "audit",
     "auth_models",
+    "board_models",
     "costing_models",
     "errorlog",
     "files",

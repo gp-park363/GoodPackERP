@@ -60,9 +60,9 @@ def test_write_note_on_documents(
     assert r.status_code == 303 and r.headers["location"].endswith("msg=activity_log#activity")
     page = ok(client, f"/sales/quotes/{q.id}")
     assert 'id="activity"' in page and "고객이 단가 다시 물어봄" in page and "memo.txt" in page
-    # 기록 폼은 htmx로 보낸다: 일반 폼 전송은 CSRF 헤더가 없어 '요청이 만료됐어요'가 된다
-    form = page.split(f'action="/activity/quote/{q.id}"')[1].split(">")[0]
-    assert 'hx-boost="false"' not in form
+    # 12/25 (게시판 Q1): 메모 입력은 게시판 글쓰기로. 지난 메모는 진행 기록에 그대로 보인다
+    assert f'action="/activity/quote/{q.id}"' not in page
+    assert f"/board/new?entity=quote&amp;entity_id={q.id}" in page
     log = q.logs[0]
     assert log.author is not None and log.author.name in page
     assert client.get(f"/activity/files/{log.id}").status_code == 200
@@ -71,7 +71,7 @@ def test_write_note_on_documents(
     o = db.scalars(select(SalesOrder)).first()
     assert o is not None
     page = ok(client, f"/sales/orders/{o.id}?tab=activity")
-    assert "진행 기록" in page and f"/activity/sales_order/{o.id}" in page
+    assert "진행 기록" in page and f"/board/new?entity=sales_order&amp;entity_id={o.id}" in page
     r = client.post(
         f"/activity/sales_order/{o.id}",
         data={"content": "납기 하루 당김 요청", "next": f"/sales/orders/{o.id}?tab=activity"},
