@@ -1,4 +1,4 @@
-{# 고객에 딸린 여러 줄 정보 한 묶음. 칸을 바꾸면 바로 저장, 아래 한 줄로 추가, 빼기.
+{# 고객에 딸린 여러 줄 정보 한 묶음. 칸을 고치고 [저장]으로 한 번에 (12/26), 아래 한 줄로 추가, 빼기.
    part = specs.customer_part(): key, spec, main(표 칸), more(둘째 줄 칸), rows, options #}
 {% block content %}
 {% from "masters/_customer_macros.html" import cell, more_fields %}
@@ -23,10 +23,11 @@
       {% for f in part.main + part.more %}{% set v = r.labels.get(f.name) %}{% if v and v != r.title %}<p><span class="text-sub">{{ f.label }}</span> {{ v }}</p>{% endif %}{% endfor %}</div></li>
     {% else %}<li class="text-sub">아직 없어요.</li>{% endfor %}
   </ul>
+  {% if edit and not fixed %}<form id="{{ box }}-batch" data-batch data-batch-target="#{{ box }}" data-batch-swap="outerHTML">{% endif %}
   <table class="table mt-16 grid-edit pc-only">
     <thead><tr>{% for f in part.main %}<th{% if f.name == "address" %} style="width:45%"{% endif %}>{{ f.label }}{% if edit and f.required %} <span class="req">*</span>{% endif %}</th>{% endfor %}{% if edit %}<th></th>{% endif %}</tr></thead>
     {% for r in part.rows %}
-    <tbody{% if edit and not fixed %} hx-post="{{ base }}/{{ r.id }}" hx-trigger="change" hx-include="this"{% endif %}>
+    <tbody{% if edit and not fixed %} data-batch-row="{{ base }}/{{ r.id }}"{% endif %}>
       <tr>
         {% for f in part.main %}<td>{% if edit and not fixed %}{{ cell(f, r["values"].get(f.name), part, r.id) }}{% else %}{{ r.labels.get(f.name) or "" }}{% endif %}</td>{% endfor %}
         {% if edit %}<td><button class="btn btn-secondary btn-s" type="button" hx-post="{{ base }}/{{ r.id }}/delete" hx-confirm="{{ r.title }}을(를) 뺄까요?">빼기</button></td>{% endif %}
@@ -47,5 +48,6 @@
     </tfoot>
     {% endif %}
   </table>
+  {% if edit and not fixed %}{% if part.rows %}<div class="mt-8 pc-only"><button class="btn btn-primary btn-s" type="submit">{{ part.title }} 저장</button></div>{% endif %}</form>{% endif %}
 </section>
 {% endblock %}

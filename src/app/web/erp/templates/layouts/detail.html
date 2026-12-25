@@ -76,10 +76,11 @@
   <div class="row gap-8 mt-16" style="align-items:center;flex-wrap:wrap">
     <span>칼사이즈(mm)</span>
     {% if editable %}
-    <form class="phone-view row gap-8" style="align-items:center;flex-wrap:nowrap" hx-post="/masterdata/layouts/{{ lay.id }}/blank" hx-target="#tab" hx-trigger="change">
+    <form class="phone-view row gap-8" style="align-items:center;flex-wrap:nowrap" hx-post="/masterdata/layouts/{{ lay.id }}/blank" hx-target="#tab">
       <input class="input input-s" name="blank_length" value="{{ lay.blank_length | mm }}" inputmode="decimal" aria-label="칼사이즈 장" style="width:80px;flex:none">
       <span>×</span>
       <input class="input input-s" name="blank_width" value="{{ lay.blank_width | mm }}" inputmode="decimal" aria-label="칼사이즈 폭" style="width:80px;flex:none">
+      <button class="btn btn-secondary btn-s" type="submit">칼사이즈 저장</button>
     </form>
     {% else %}<span>{{ blank_size(lay) or "—" }}</span>{% endif %}
     {% if lay.blank_confirmed_at %}<span class="chip chip-green" title="{{ lay.blank_confirmed_at | dt }}">칼사이즈 확정</span>{% else %}<span class="chip chip-orange">칼사이즈 확정 전</span>{% endif %}
@@ -144,17 +145,17 @@
   <h2 class="card-title">앉은 제품</h2>
   <p class="text-sub">배부 비율 = 품목의 조 ÷ 판의 조 합계. 같은 판에 앉힌 부속품은 0이고 그 몫은 본체에 들어가요. 단 면적 비교는 (장 + 폭) × 2 × 고 × 조로 나눴다면의 비율이에요 (비교용). 사용률 = 칼사이즈 면적 ÷ 시트 면적이에요. 칼사이즈는 목형과 1:1이라 판에 하나예요.</p>
   {% if lay.lines %}
+  {% if editable %}<form id="lay-lines" data-batch data-batch-target="#tab" data-batch-reload="/masterdata/layouts/{{ lay.id }}?tab=lines">{% endif %}
   <table class="table mt-16">
     <thead><tr><th>품목</th><th>박스 규격(mm)</th><th class="num">조</th><th class="num">배부 비율</th><th class="num">단 면적 비교</th></tr></thead>
     <tbody>
     {% for ln in lay.lines %}
-      <tr>
+      <tr{% if editable %} data-batch-row="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}"{% endif %}>
         <td>{{ name_code(ln.item.name, ln.item.code, "/masterdata/items/" ~ ln.item.id) }}{% if ln.is_accessory %} <span class="chip chip-grey">부속품</span>{% endif %}</td>
         <td style="white-space:nowrap">{{ box_size(ln.item) or "—" }}</td>
         <td class="num">
           {% if editable %}
-          <input class="input input-s" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="조"
-            hx-post="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}" hx-target="#tab" hx-trigger="change">
+          <input class="input input-s field-num" name="up" value="{{ ln.up }}" inputmode="numeric" aria-label="{{ ln.item.name }} 조">
           {% else %}{{ ln.up }}{% endif %}
         </td>
         <td class="num">{{ ((ln.allocation_ratio or 0) * 100) | round(1) }}%</td>
@@ -163,6 +164,7 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if editable %}<div class="mt-8"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div></form>{% endif %}
   {% else %}
   <div class="empty-state"><p class="empty-title">아직 품목이 없어요</p></div>
   {% endif %}

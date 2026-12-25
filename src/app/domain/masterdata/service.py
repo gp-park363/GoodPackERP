@@ -1387,10 +1387,17 @@ def components(db: Session, item_id: int) -> list[ProductComponent]:
     )
 
 
-def default_supply(child: Item) -> str:
-    """부속품은 구매, 속지는 조달 구분(구매 → 구매, 그 외 → 같은 판)."""
+def default_supply(child: Item, parent: Item | None = None) -> str:
+    """부속품·구매 속지는 구매. 만드는 속지는 판에서 (12/26): 상위 제품과 같은 판이면 같은 판,
+    다른 판이면 별도 생산. 판을 아직 모르면 같은 판."""
     if child.category == "A" or child.procurement == "buy":
         return "buy"
+    if parent is not None and parent.base_layout_id and child.base_layout_id:
+        lay = parent.plate
+        same = child.base_layout_id == parent.base_layout_id or (
+            lay is not None and any(ll.item_id == child.id for ll in lay.lines)
+        )
+        return "same_sheet" if same else "make"
     return "same_sheet"
 
 
@@ -1417,7 +1424,7 @@ def _check_component(
         raise BusinessError("구성품은 한 단계만 둘 수 있어요 (구성품의 구성품은 안 돼요).")
     if Decimal(values["qty"]) <= 0:
         raise BusinessError("개수는 0보다 커야 해요.")
-    supply = values.get("supply") or default_supply(child)
+    supply = values.get("supply") or default_supply(child, parent)
     if supply not in rules.COMPONENT_SUPPLY:
         raise BusinessError(f"알 수 없는 조달 방법이에요: {supply}")
     if child.category == "A" and supply != "buy":

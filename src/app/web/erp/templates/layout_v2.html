@@ -163,11 +163,14 @@
       {% else %}
       {{ self.page_tabs() }}
       {% endif %}
+      {# 상세 화면의 탭(기본 정보·구성품 …)과 그 위 설명까지 머리에 둬 위에 고정한다 (12/26) #}
+      {% set page_tabs_html = self.page_tabs() if menu and menu.tabs else "" %}
+      {% if page_tabs_html | trim %}<div class="v2-pagehead">{{ self.page_desc() }}{{ page_tabs_html }}</div>{% endif %}
     </header>
     <main id="content" class="erp-content{{ ' has-tab-stats' if tab_stats }}">
       {% include "_phone_note.html" %}
-      {% block page_desc %}{% endblock %}
-      {% if menu and menu.tabs %}{% block page_tabs %}{% endblock %}{% endif %}
+      {% if not page_tabs_html | trim %}{% block page_desc %}{% endblock %}{% endif %}
+      {% if false %}{% block page_tabs %}{% endblock %}{% endif %}
       {% block content %}{% endblock %}
     </main>
     {# 전체 화면도 패널·팝업과 같게: 아래 고정 [닫기][저장] (12/17). 저장 버튼(data-foot-save)이 있을 때만 ui-v2.js가 보인다 #}

@@ -139,7 +139,7 @@ def test_item_codes_show_names(client: TestClient, db: Session) -> None:
     assert "합지</span>" in listing
     assert f"{box.customer.code}</span> {box.customer.name}" in listing
     comps = ok(client, f"/masterdata/items/{box.id}?tab=components")
-    assert re.search(r"selected>\S+ \(OP\d\d\)</option>", comps)  # 결합 공정 이름 (코드)
+    assert "에 투입</span>" in comps  # 공정 투입이면 투입 공정 이름 (12/26 고르지 않는다)
 
 
 def test_create_customer_by_form(client: TestClient, db: Session) -> None:

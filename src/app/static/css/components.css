@@ -470,3 +470,6 @@ a.step:hover { background: var(--grey-200); }
 /* 게시판 답글 (12/25) */
 .board-reply { padding: var(--sp-12) 0; border-bottom: 1px solid var(--grey-100); display: flex; flex-direction: column; gap: 4px; }
 .board-reply.is-system { color: var(--grey-600); }
+/* 줄마다 고치는 표 (12/26): 바꾼 줄·저장 못 한 줄 */
+[data-batch-row].is-dirty > td { background: var(--blue-50, #EEF4FF); }
+[data-batch-row].is-error > td { background: #FEECEE; }

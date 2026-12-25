@@ -426,3 +426,60 @@ document.addEventListener("click", (e) => {
   document.cookie = `gp-theme=${dark ? "dark" : "light"}; path=/; max-age=31536000; samesite=lax`;
   syncPortalTheme();
 });
+
+// 줄마다 고치는 표 (12/26): 칸을 바꿔도 바로 저장하지 않는다. 바뀐 줄만 표시해 두고 아래 [저장]을
+// 누르면 바뀐 줄을 차례로 보낸다(각 줄의 data-batch-row 주소). 다 보내면 data-batch-target을
+// data-batch-reload로 다시 읽는다. 한 줄이라도 실패하면 거기서 멈추고 그 줄을 표시한다.
+function batchDirty(e) {
+  const row = e.target.closest && e.target.closest("[data-batch-row]");
+  if (row && row.closest("form[data-batch]")) row.classList.add("is-dirty");
+}
+document.addEventListener("input", batchDirty, true);
+document.addEventListener("change", batchDirty, true);
+function batchToast(message, tone) {
+  document.dispatchEvent(new CustomEvent("toast", { detail: { message, tone } }));
+}
+document.addEventListener("submit", async (e) => {
+  const form = e.target;
+  if (!form.matches || !form.matches("form[data-batch]")) return;
+  e.preventDefault();
+  e.stopPropagation(); // hx-boost가 양식을 GET으로 보내지 않게 (먼저 잡는다)
+  const rows = [...form.querySelectorAll("[data-batch-row].is-dirty")];
+  if (!rows.length) { batchToast("바뀐 칸이 없어요"); return; }
+  const target = form.dataset.batchTarget || "#tab";
+  let token = "";
+  try { token = JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch { /* 없음 */ }
+  let lastHtml = "";
+  for (const row of rows) {
+    const body = new URLSearchParams();
+    row.querySelectorAll("input[name], select[name], textarea[name]").forEach((el) => {
+      if (el.disabled || ((el.type === "checkbox" || el.type === "radio") && !el.checked)) return;
+      body.append(el.name, el.value);
+    });
+    const extra = row.dataset.batchVals ? JSON.parse(row.dataset.batchVals) : {};
+    Object.entries(extra).forEach(([k, v]) => body.append(k, v));
+    let res;
+    try {
+      res = await fetch(row.dataset.batchRow, {
+        method: "POST", body,
+        headers: { "HX-Request": "true", "HX-Target": target.replace("#", ""), "X-CSRF-Token": token },
+      });
+    } catch { batchToast("서버에 닿지 못했어요. 잠시 뒤 다시 해 주세요.", "error"); return; }
+    if (!res.ok) {
+      row.classList.add("is-error");
+      let msg = "저장하지 못한 줄이 있어요. 표시한 줄을 확인해 주세요.";
+      try { msg = JSON.parse(res.headers.get("HX-Trigger") || "{}").toast.message || msg; } catch { /* 기본 문구 */ }
+      batchToast(msg, "error");
+      return;
+    }
+    row.classList.remove("is-dirty", "is-error");
+    lastHtml = await res.text();
+  }
+  // 다시 읽을 주소가 있으면 읽고, 없으면 마지막 응답(지금 상태를 그린 조각)으로 바꾼다
+  const reload = form.dataset.batchReload;
+  if (reload && window.htmx) await htmx.ajax("GET", reload, { target, swap: "innerHTML" });
+  else if (window.htmx && document.querySelector(target)) {
+    htmx.swap(document.querySelector(target), lastHtml, { swapStyle: form.dataset.batchSwap || "innerHTML" });
+  } else location.reload();
+  batchToast(`${rows.length}줄을 저장했어요`);
+}, true);

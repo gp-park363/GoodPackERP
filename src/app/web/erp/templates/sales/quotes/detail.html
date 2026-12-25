@@ -167,7 +167,7 @@
             <div class="row gap-8" style="flex-wrap:wrap;align-items:center">
               <span class="text-sub">구성품</span>
               {% for c in comps %}
-              <span class="chip chip-{{ 'blue' if c.packing == 'separate' else 'grey' }}">{{ c.child.name }} {{ c.qty | num }}{{ c.child.base_unit }} · {{ rules_md.COMPONENT_PACKING[c.packing] }}{% if c.input_process_code %} {{ (after_split | selectattr(0, "equalto", c.input_process_code) | map(attribute=1) | first) or c.input_process_code }}{% endif %}
+              <span class="chip chip-{{ 'blue' if c.packing == 'separate' else 'grey' }}">{{ c.child.name }} {{ c.qty | num }}{{ c.child.base_unit }} · {{ rules_md.COMPONENT_PACKING[c.packing] }}
                 {% if comp_edit %}<button class="chip-x" type="button" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/components/{{ c.id }}/delete" hx-target="#quote-body" hx-confirm="{{ c.child.name }}을(를) 구성품에서 뺄까요?" aria-label="{{ c.child.name }} 빼기">×</button>{% endif %}</span>
               {% else %}<span class="text-sub">없음</span>{% endfor %}
               {% if comp_edit %}
@@ -186,9 +186,8 @@
                   <div class="row gap-8 mt-8" style="flex-wrap:wrap">
                     <label class="field"><span class="field-label">개수 (제품 1EA당)</span><input class="input input-s" name="qty" value="1" inputmode="decimal" style="width:5rem" required></label>
                     <label class="field"><span class="field-label">포장 방식</span><select class="input input-s" name="packing">{% for k, v in rules_md.COMPONENT_PACKING.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
-                    <label class="field"><span class="field-label">결합 공정 (공정 투입일 때)</span><select class="input input-s" name="process"><option value="">마지막 공정</option>{% for pc, pn in after_split %}<option value="{{ pc }}">{{ pn }}</option>{% endfor %}</select></label>
                   </div>
-                  <p class="text-sub mt-8">공정 투입 = 접착·조립 등에 넣어 같이 포장. 별도 포장 = 공정에 넣지 않고 따로 포장해 출하 때 같이 (구매 부속품은 출하에서 포장).</p>
+                  <p class="text-sub mt-8">공정 투입 = 제품의 마지막 공정(접착·조립 등)에 넣어 같이 포장. 별도 포장 = 공정에 넣지 않고 따로 포장해 출하 때 같이 (구매 부속품은 출하에서 포장).</p>
                   <button class="btn btn-primary btn-s mt-8" type="submit">넣기</button>
                 </form>
               </details>

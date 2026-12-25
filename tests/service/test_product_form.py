@@ -327,16 +327,17 @@ def test_box_and_blank_size_two_decimals(client: TestClient, db: Session) -> Non
 
 
 def test_component_same_form(client: TestClient, db: Session) -> None:  # noqa: F811
-    """구성품도 완제품과 같은 묶음·원지·원단 선택 (12/14). 조달은 구매·제조·혼용, 판매 가능."""
-    from app.web.erp.masters.specs import I_GROUPS
+    """구성품도 완제품과 같은 묶음·원지·원단 선택 (12/14). 조달은 구매·제조·혼용, 판매 가능.
+    박스 정보는 장·폭·고만 (12/26): 싸바리 보드·후가공 디자인·포장단위는 없다."""
+    from app.web.erp.masters.specs import I_GROUPS, I_SKIP_GROUPS
 
-    assert [t for t, _ in I_GROUPS] == [t for t, _ in F_GROUPS]
+    assert [t for t, _ in I_GROUPS] == [t for t, _ in F_GROUPS if t not in I_SKIP_GROUPS]
     assert dict(I_GROUPS)["기본"] == ("code", "customer_id", "procurement", "sellable", "name")
     page = ok(client, "/masterdata/items/new?category=I")
     page = page[page.index('action="/masterdata/items/new"') :]
     for t in (
         ">원지·원단</h3>",
-        ">싸바리 보드</h3>",
+        ">박스 규격</h3>",
         ">코팅·후가공</h3>",
         "원지만 → 원지",
         "판매 가능",

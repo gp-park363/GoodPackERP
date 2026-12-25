@@ -376,3 +376,12 @@ body.v2-locked { overflow: hidden; }
 
 /* 화면 자동 갱신 (12/22): 상태 칸 감싸개는 배치에 끼지 않는다 */
 .page-status, [data-live] { display: contents; }
+
+/* 머리 고정 (12/26): 제목·메뉴 탭·상세 탭(기본 정보·구성품 …)까지 위에 붙어 있고 본문만 스크롤 */
+.v2-pagehead { border-top: 1px solid var(--line); padding-top: var(--sp-12); }
+.v2-pagehead > .page-desc { margin: 0 0 var(--sp-8); }
+.v2-pagehead > .tabs { margin: 0; }
+@media (min-width: 961px) {
+  .v2-head { position: sticky; top: 60px; z-index: 20; }
+  .panel-body > .tabs { position: sticky; top: calc(-1 * var(--sp-20)); z-index: 5; background: var(--bg-card); margin-top: calc(-1 * var(--sp-20)); padding-top: var(--sp-20); }
+}

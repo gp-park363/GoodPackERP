@@ -54,7 +54,8 @@ from app.web.shared.templating import render
 
 router = APIRouter(prefix="/masterdata/items")
 
-COMP_FORM = [f for f in COMPONENTS.fields if f.name != "parent_item_id"]
+# 구성품 넣기 (12/26): 구성품·개수·포장 방식만. 조달은 판에서, 투입 공정은 제품의 마지막 공정
+COMP_FORM = [COMPONENTS.field(n) for n in ("child_item_id", "qty", "packing")]
 ROUTING_FORM = [f for f in ROUTING.fields if f.name != "item_id"]
 
 
@@ -475,6 +476,8 @@ def _detail(
         # 생산에 쓰인 품목 (12/25): 공정은 리비전에서. 생산 중 공정 조정은 생산관리가 (요청)
         ctx["routing_locked"] = ctx["in_production"]
         ctx["producing"] = changes.routing_locked(db, item.id)
+        if item.category == "I":  # 구성품 공정은 판을 따른다 (12/26): 보기만
+            ctx["can_routing"] = ctx["can_adjust"] = False
         if ctx["routing_locked"]:
             ctx["can_routing"] = False
         ctx["routing_changes"] = changes.for_item(db, item.id)

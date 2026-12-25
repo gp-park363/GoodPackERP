@@ -30,7 +30,7 @@
 {% endblock %}
 {% block page_tabs %}
 <nav class="tabs" hx-target="#tab" hx-push-url="true">
-  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인부"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("components", "구성품"), ("routing", "공정")] if has_product_tabs else []) + ([("revisions", "리비전 이력")] if item.serial is not none else []) + [("history", "변경 이력"), ("board", "게시판")] %}
+  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인부"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차")] + ([("components", "구성품")] if item.category == "F" else []) + [("routing", "공정")] if has_product_tabs else []) + ([("revisions", "리비전 이력")] if item.serial is not none else []) + [("history", "변경 이력"), ("board", "게시판")] %}
   {% for key, label in tabs %}
   <a class="tab{% if tab == key %} is-active{% endif %}" href="/masterdata/items/{{ item.id }}?tab={{ key }}"
     hx-get="/masterdata/items/{{ item.id }}?tab={{ key }}"
@@ -148,16 +148,8 @@
     </section>
 
   {% elif tab == "components" %}
-    {% macro comp_packing_inputs(c) %}
-    <select class="input input-s" name="packing" aria-label="포장 방식">
-      {% for k, v in rules.COMPONENT_PACKING.items() %}<option value="{{ k }}"{% if k == c.packing %} selected{% endif %}>{{ v }}</option>{% endfor %}
-    </select>
-    {% if c.packing == "input" %}<select class="input input-s" name="input_process_code" aria-label="결합 공정">
-      {% for code, name in process_names.items() %}<option value="{{ code }}"{% if code == c.input_process_code %} selected{% endif %}>{{ name }} ({{ code }})</option>{% endfor %}
-    </select>{% endif %}
-    {% endmacro %}
     <p class="text-sub">한 단계 구성품이에요. 속지·인서트(구성품)와 패드 등 부속품만 넣어요. 개수는 상위 1EA당이에요.
-      원지·원단은 기본 정보의 기준 원지·원단 칸에서, 잉크·접착제는 공정단가표 원료비로 계산해요.</p>
+      구성품의 생산 공정은 판을 따르고, 넣을 때는 <strong>별도 포장</strong>인지 <strong>공정 투입</strong>(제품의 마지막 공정에 넣어 같이 포장)인지만 정해요.</p>
     {% if parents %}
     <p class="mt-8">이 품목은 구성품이에요:
       {% for p in parents %}<a class="text-code" href="/masterdata/items/{{ p.id }}?tab=components">{{ p.code }}</a> {{ p.name }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
@@ -178,39 +170,35 @@
     </div>
     {% endif %}
     {% if comps %}
+    {% set comp_edit = can_edit and not comp_locked %}
+    {# 칸을 바꾸면 줄만 표시해 두고 아래 [저장]으로 한 번에 (12/26) #}
+    <form id="comp-batch" data-batch data-batch-target="#tab" data-batch-reload="/masterdata/items/{{ item.id }}?tab=components">
     <table class="table mt-16">
-      <thead><tr><th>구성품</th><th class="num">개수</th><th>조달</th><th>포장 방식</th><th>결합 공정</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+      <thead><tr><th>구성품</th><th class="num">개수 (1EA당)</th><th>포장 방식</th>{% if comp_edit %}<th></th>{% endif %}</tr></thead>
       <tbody>
       {% for c in comps %}
-        <tr>
+        <tr{% if comp_edit %} data-batch-row="/masterdata/items/{{ item.id }}/components/{{ c.id }}"{% endif %}>
           <td>
             <a class="text-code" href="/masterdata/items/{{ c.child.id }}">{{ c.child.code }}</a> {{ c.child.name }}
-            <span class="text-sub">{{ rules.CATEGORIES[c.child.category] }}</span>
+            <span class="text-sub">{{ rules.CATEGORIES[c.child.category] }} · {{ rules.COMPONENT_SUPPLY[c.supply] }}</span>
             {% if c.child.is_incomplete %}<span class="chip chip-orange">미완</span>{% endif %}
           </td>
-          {% if can_edit and not comp_locked %}
-          <td class="num" colspan="4">
-            <form class="row gap-8" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}" hx-target="#tab" hx-trigger="change">
-              <input class="input input-s" name="qty" value="{{ c.qty | num }}" inputmode="decimal" aria-label="개수">
-              <select class="input input-s" name="supply" aria-label="조달"{% if c.child.category == "A" %} disabled{% endif %}>
-                {% for k, v in rules.COMPONENT_SUPPLY.items() %}<option value="{{ k }}"{% if k == c.supply %} selected{% endif %}>{{ v }}</option>{% endfor %}
-              </select>
-              {{ comp_packing_inputs(c) }}
-            </form>
-          </td>
+          {% if comp_edit %}
+          <td class="num"><input class="input input-s field-num" name="qty" value="{{ c.qty | num }}" inputmode="decimal" aria-label="{{ c.child.name }} 개수"></td>
+          <td><select class="input input-s" name="packing" aria-label="{{ c.child.name }} 포장 방식">
+            {% for k, v in rules.COMPONENT_PACKING.items() %}<option value="{{ k }}"{% if k == c.packing %} selected{% endif %}>{{ v }}</option>{% endfor %}
+          </select>{% if c.packing == "input" and c.input_process_code %} <span class="text-sub">{{ process_names.get(c.input_process_code, c.input_process_code) }}에 투입</span>{% endif %}</td>
+          <td><button class="btn btn-secondary btn-s" type="button" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}/delete" hx-target="#tab" hx-confirm="이 구성품을 뺄까요?">빼기</button></td>
           {% else %}
           <td class="num">{{ c.qty | num }}</td>
-          <td>{{ rules.COMPONENT_SUPPLY[c.supply] }}</td>
-          <td>{% if c.packing == "separate" %}<span class="chip chip-blue">별도 포장</span>{% else %}공정 투입{% endif %}</td>
-          <td>{% if c.input_process_code %}{{ process_names.get(c.input_process_code, "") }} <span class="text-code text-sub">({{ c.input_process_code }})</span>{% else %}<span class="text-sub">—</span>{% endif %}</td>
+          <td>{% if c.packing == "separate" %}<span class="chip chip-blue">별도 포장</span>{% else %}공정 투입{% if c.input_process_code %} <span class="text-sub">{{ process_names.get(c.input_process_code, c.input_process_code) }}</span>{% endif %}{% endif %}</td>
           {% endif %}
-          {% if can_edit and not comp_locked %}<td>
-            <button class="btn btn-secondary btn-s" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}/delete" hx-target="#tab" hx-confirm="이 구성품을 뺄까요?">빼기</button>
-          </td>{% elif can_edit %}<td></td>{% endif %}
         </tr>
       {% endfor %}
       </tbody>
     </table>
+    {% if comp_edit %}<div class="mt-8"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
+    </form>
     {% else %}
     <div class="empty-state"><p class="empty-title">구성품이 없어요</p><p class="text-sub">속지·인서트나 패드가 들어가는 제품만 넣어요.</p></div>
     {% endif %}
@@ -226,6 +214,7 @@
     {% endif %}
 
   {% elif tab == "routing" %}
+    {% if item.category == "I" %}<div class="notice mt-0">구성품의 생산 공정은 판을 따라요 (보기만). 판 공정은 {% if item.plate %}<a href="/masterdata/layouts/{{ item.plate.id }}">판 대장</a>{% else %}판 대장{% endif %}에서 고쳐요. 상위 제품에는 별도 포장이나 공정 투입으로 들어가요.</div>{% endif %}
     {% if routing_locked %}{% include "items/_in_production.html" %}
     {% if producing %}<p class="text-sub mt-8">지금 생산 중이라 공정은 생산관리가 조정해요. 외주를 자체로 돌리거나 업체를 바꿀 때는 영업 승인을 받아요.</p>{% endif %}
     {% endif %}
@@ -282,11 +271,12 @@
     <form id="rt-add" hx-post="/masterdata/items/{{ item.id }}/routing" hx-target="#tab"></form>
     <div class="mt-16">{{ errors_notice(errors) }}</div>
     {% endif %}
+    {% if grid %}<form id="rt-batch" data-batch data-batch-target="#tab" data-batch-reload="/masterdata/items/{{ item.id }}?tab=routing">{% endif %}
     <table class="table mt-16 grid-edit">
       <thead><tr><th>순번</th><th>공정</th><th>세부 공정</th><th>작업처</th><th class="num">로스율(%)</th><th class="num">리드타임(일)</th>{% if can_routing %}<th></th>{% endif %}</tr></thead>
       {% for ln in lines %}
-      {# 그리드에서 바로 고치기 (12/15): 칸을 바꾸면 그 공정(두 줄: 칸 + 비고)을 저장한다 #}
-      <tbody class="grid-line"{% if grid %} hx-post="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}" hx-target="#tab" hx-trigger="change" hx-include="this"{% endif %}>
+      {# 그리드에서 고치기: 바꾼 공정(두 줄: 칸 + 비고)을 표시해 두고 아래 [저장]으로 한 번에 (12/26) #}
+      <tbody class="grid-line"{% if grid %} data-batch-row="/masterdata/items/{{ item.id }}/routing/{{ ln.id }}"{% endif %}>
         <tr>
           <td>
             {% if grid %}<input type="hidden" name="grid" value="1">
@@ -370,7 +360,8 @@
       </tfoot>
       {% endif %}
     </table>
-    <p class="text-sub mt-8">{% if can_routing %}칸을 바꾸면 바로 저장돼요. 로스율을 비우면 공정단가표 기본값을 써요. 코팅(OP02)·후가공(OP03)은 세부 공정을 꼭 골라요. 싸바리(OP09)는 외주만 돼요.{% elif can_adjust %}작업처(자체/외주)·세부 공정·순번만 고쳐요. 바꾸면 <strong>영업 승인 요청</strong>이 되고, 영업이 승인하면 반영돼요 (다음 오더부터 적용). 공정을 더하거나 빼려면 영업에 요청해 주세요.{% endif %}</p>
+    {% if grid %}<div class="mt-8"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div></form>{% endif %}
+    <p class="text-sub mt-8">{% if can_routing %}칸을 바꾸고 아래 [저장]을 누르면 저장돼요. 로스율을 비우면 공정단가표 기본값을 써요. 코팅(OP02)·후가공(OP03)은 세부 공정을 꼭 골라요. 싸바리(OP09)는 외주만 돼요.{% elif can_adjust %}작업처(자체/외주)·세부 공정·순번만 고쳐요. 바꾸면 <strong>영업 승인 요청</strong>이 되고, 영업이 승인하면 반영돼요 (다음 오더부터 적용). 공정을 더하거나 빼려면 영업에 요청해 주세요.{% endif %}</p>
     {% else %}
     <div class="empty-state"><p class="empty-title">공정이 없어요</p><p class="text-sub">영업에서 공정을 넣어요.</p></div>
     {% endif %}

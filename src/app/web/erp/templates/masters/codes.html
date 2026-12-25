@@ -17,10 +17,11 @@
   {% set base = "/masterdata/codes/" ~ code_type ~ "/rows" %}
   <div hx-target="#code-table">
   {% if can_edit %}<form id="code-add" hx-post="{{ base }}"></form>{% endif %}
+  {% if can_edit %}<form id="code-batch" data-batch data-batch-target="#code-table" data-batch-reload="/masterdata/codes?type={{ code_type }}">{% endif %}
   <table class="table grid-edit">
     <thead><tr><th>코드</th><th>이름</th><th>정렬</th><th>비고</th><th>사용</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
     {% for cv in rows %}
-    <tbody{% if can_edit %} hx-post="{{ base }}/{{ cv.code }}" hx-trigger="change" hx-include="this"{% endif %}{% if not cv.is_active %} class="is-off"{% endif %}>
+    <tbody{% if can_edit %} data-batch-row="{{ base }}/{{ cv.code }}"{% endif %}{% if not cv.is_active %} class="is-off"{% endif %}>
       <tr>
         <td class="text-code">{{ cv.code }}</td>
         {% if can_edit %}
@@ -51,7 +52,8 @@
     </tfoot>
     {% endif %}
   </table>
-  {% if can_edit %}<p class="text-sub mt-8">칸을 바꾸면 바로 저장돼요. 품목 등에서 쓰고 있는 코드는 뺄 수 없어요. 그때는 '사용'을 꺼 주세요.</p>{% endif %}
+  {% if can_edit %}<div class="mt-8"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div></form>{% endif %}
+  {% if can_edit %}<p class="text-sub mt-8">칸을 바꾸고 [저장]을 누르면 저장돼요. 품목 등에서 쓰고 있는 코드는 뺄 수 없어요. 그때는 '사용'을 꺼 주세요.</p>{% endif %}
   </div>
   {% endblock %}
   </div>

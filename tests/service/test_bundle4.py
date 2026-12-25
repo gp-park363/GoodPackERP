@@ -173,7 +173,8 @@ def test_routing_grid_edit(
     seller = as_role("sales")
     url = f"/masterdata/items/{box.id}/routing/{ln.id}"
     page = seller.get(f"/masterdata/items/{box.id}?tab=routing").text
-    assert f'hx-post="{url}"' in page and 'name="grid"' in page and "공정 추가" in page
+    # 바꾼 줄은 아래 [저장]으로 한 번에 (12/26): 줄마다 보낼 주소
+    assert f'data-batch-row="{url}"' in page and 'name="grid"' in page and "공정 추가" in page
     form = {
         "grid": "1",
         "seq": str(ln.seq + 1),

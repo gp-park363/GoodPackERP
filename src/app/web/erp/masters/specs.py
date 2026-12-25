@@ -1371,7 +1371,9 @@ F_GROUP_NOTES = {
     "코팅·후가공": "여러 개 고를 수 있어요. 선택한 순서대로 공정에 반영돼요. " + PLATE_NOTE,
     "후가공 디자인": "박 종류·위치·면적 등 제품마다",
 }
-# 구성품도 같은 형태 (12/14). 조달은 구매·제조·혼용, 기본 묶음에 판매 가능
+# 구성품도 같은 형태 (12/14). 조달은 구매·제조·혼용, 기본 묶음에 판매 가능.
+# 박스 정보는 장·폭·고만 (12/26): 생산 공정은 판을 따르고 나머지는 상위 제품에 투입·포장된다
+I_SKIP_GROUPS = ("싸바리 보드", "후가공 디자인", "포장단위")
 _I_PICKS = [
     Field("procurement", "조달 방식", "choice", choices=rules.PROCUREMENT),
     Field("sellable", "판매 가능", "bool"),
@@ -1381,6 +1383,7 @@ I_GROUPS = [
     if t == "기본"
     else (t, names)
     for t, names in F_GROUPS
+    if t not in I_SKIP_GROUPS
 ]
 PRODUCT_GROUPS = {"F": F_GROUPS, "I": I_GROUPS}
 _PRODUCT_ALL = {

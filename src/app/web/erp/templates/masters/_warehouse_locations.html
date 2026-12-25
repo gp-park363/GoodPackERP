@@ -1,4 +1,4 @@
-{# 창고 상세의 위치 (12/15): 표에서 바로 고치고, 아래 한 줄로 추가, 빼기. 칸을 바꾸면 바로 저장 #}
+{# 창고 상세의 위치 (12/15): 표에서 고치고 [위치 저장]으로 한 번에 (12/26), 아래 한 줄로 추가, 빼기 #}
 {% block content %}
 {% set wh_edit = can(request, "masterdata.warehouse.edit") %}
 {% set base = "/masterdata/warehouses/" ~ obj.id ~ "/locations" %}
@@ -8,10 +8,11 @@
     <span class="text-sub">위치 키 = {{ obj.code }}-위치 코드</span>
   </div>
   {% if wh_edit %}<form id="loc-add" hx-post="{{ base }}"></form>{% endif %}
+  {% if wh_edit %}<form id="loc-batch" data-batch data-batch-target="#wh-locations" data-batch-swap="outerHTML">{% endif %}
   <table class="table mt-16 grid-edit">
     <thead><tr><th>위치 코드</th><th>이름</th><th>위치 키</th><th>사용</th>{% if wh_edit %}<th></th>{% endif %}</tr></thead>
     {% for loc in detail.locations %}
-    <tbody{% if wh_edit %} hx-post="{{ base }}/{{ loc.id }}" hx-trigger="change" hx-include="this"{% endif %}>
+    <tbody{% if wh_edit %} data-batch-row="{{ base }}/{{ loc.id }}"{% endif %}>
       <tr>
         <td>{% if wh_edit %}<input class="input input-s" name="code" value="{{ loc.code }}" aria-label="위치 코드">{% else %}{{ loc.code }}{% endif %}</td>
         <td>{% if wh_edit %}<input class="input" name="name" value="{{ loc.name or '' }}" aria-label="이름" placeholder="예: 선반 1">{% else %}{{ loc.name or "" }}{% endif %}</td>
@@ -35,6 +36,7 @@
     </tfoot>
     {% endif %}
   </table>
-  {% if wh_edit %}<p class="text-sub mt-8">칸을 바꾸면 바로 저장돼요. 재고·자산 기록에 쓴 위치는 뺄 수 없어요. 그때는 '사용'을 꺼 주세요.</p>{% endif %}
+  {% if wh_edit %}<div class="mt-8"><button class="btn btn-primary btn-s" type="submit">위치 저장</button></div></form>{% endif %}
+  {% if wh_edit %}<p class="text-sub mt-8">칸을 바꾸고 [위치 저장]을 누르면 저장돼요. 재고·자산 기록에 쓴 위치는 뺄 수 없어요. 그때는 '사용'을 꺼 주세요.</p>{% endif %}
 </section>
 {% endblock %}
