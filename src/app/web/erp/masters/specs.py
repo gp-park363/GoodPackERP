@@ -3,6 +3,7 @@
 엑셀 일괄 등록(정제 데이터 적재, 개발 계획 F8·M1)도 같은 정의를 쓴다.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import select
@@ -69,7 +70,9 @@ PROCESS = Ref(Process, id_attr="code")
 UNIT = Ref(Unit, id_attr="code")
 ITEM = Ref(Item)
 MATERIAL = Ref(Item, where=lambda m: m.category.in_(("P", "S", "R", "A")))
-PRICED = Ref(Item, where=lambda m: m.category.in_(("R", "A")))  # 원지·원단은 표준 단가 (12/20)
+# 원지·원단은 표준 단가 (12/20). 부자재 = 관리, 부속품 = 영업 (12/26)
+SUB_PRICED = Ref(Item, where=lambda m: m.category == "R")
+ACC_PRICED = Ref(Item, where=lambda m: m.category == "A")
 PRODUCT = Ref(Item, where=lambda m: m.category.in_(("F", "I")))
 DETAIL = Ref(ProcessDetail, scope_field="process_code")
 FOIL_DETAIL = Ref(ProcessDetail, where=lambda m: m.process_code == "OP03")  # 박·형압 세부 공정
@@ -680,15 +683,15 @@ _RATE_DESC = (
     "과금 단위 SHTC = 매×도수, M2 = ㎡. 적용 시작일이 지난 것 중 가장 최근 것을 써요."
 )
 
-# 공정단가표를 부서별로 나눈다 (12/17): 사내 공정 단가 = 생산관리, 외주처 단가 = 영업
+# 공정단가표를 사내·외주로 나눈다 (12/17). 단가는 모두 영업이 관리 (12/26 영업 › 단가 관리)
 PROCESS_RATES = MasterSpec(
     key="process-rates",
     title="사내 공정 단가",
     model=ProcessRate,
-    edit_perm=perm.PROCESS_EDIT,
+    edit_perm=perm.RATE_INHOUSE,
     view_perm="data.price",
     description="사내(설비) 공정 + 세부 공정 단가와 표준 로스율, "
-    "생산관리가 관리. "
+    "영업이 관리해요. "
     "외주처가 없을 때 외주 발주·견적의 일반 단가로도 써요. " + _RATE_DESC,
     search=("process_code", "note"),
     order_by=("process_code", "id"),
@@ -747,7 +750,7 @@ DIE_RATES = MasterSpec(
     model=ToolingRate,
     edit_perm=perm.TOOLING_DIE,
     view_perm="data.price",
-    description="목형 발주 금액 기준, 목형실이 관리해요. " + _TOOLING_DESC,
+    description="목형 발주 금액 기준, 영업이 관리해요. " + _TOOLING_DESC,
     search=("note",),
     order_by=("partner_id", "valid_from", "id"),
     key_fields=(),
@@ -849,27 +852,57 @@ PROCESS_MATERIALS = MasterSpec(
     ],
 )
 
+_PRICE_FIELDS = (
+    Field("partner_id", "공급사", "ref", required=True, ref=PARTNER, in_list=True),
+    Field("price_unit", "단가 단위", "ref", required=True, ref=UNIT, in_list=True),
+    Field("unit_price", "단가(원)", "decimal", required=True, in_list=True),
+    Field("valid_from", "적용 시작일", "date", in_list=True),
+    Field("is_active", "사용", "bool", default=True, form=False),
+    NOTE,
+)
+
+
+def _price_scope(category: str) -> Callable[[Any], Any]:
+    return lambda m: m.item_id.in_(select(Item.id).where(Item.category == category))
+
+
+# 자재 구매 단가를 둘로 나눈다 (12/26): 부자재 = 관리, 부속품 = 영업 (단가 관리)
 MATERIAL_PRICES = MasterSpec(
     key="material-prices",
-    title="자재 구매 단가",
+    title="부자재 구매 단가",
     model=MaterialPrice,
     edit_perm=perm.PRICE_EDIT,
     view_perm="data.price",
-    description="부자재·부속품 공급사별 현재 단가. 원지·원단은 규격마다 달라 "
-    "원지·원단 표준 단가에 넣어요.",
+    description="부자재(잉크·접착제·판재 등) 공급사별 현재 단가, 관리가 관리해요. "
+    "부속품·원지·원단 단가는 영업 › 단가 관리에 넣어요.",
     create=_material_price_create,
     update=_material_price_update,
     search=("note",),
     order_by=("item_id", "partner_id"),
     key_fields=("item_id", "partner_id", "valid_from"),
+    scope=_price_scope("R"),
     fields=[
-        Field("item_id", "품목", "ref", required=True, ref=PRICED, in_list=True),
-        Field("partner_id", "공급사", "ref", required=True, ref=PARTNER, in_list=True),
-        Field("price_unit", "단가 단위", "ref", required=True, ref=UNIT, in_list=True),
-        Field("unit_price", "단가(원)", "decimal", required=True, in_list=True),
-        Field("valid_from", "적용 시작일", "date", in_list=True),
-        Field("is_active", "사용", "bool", default=True, form=False),
-        NOTE,
+        Field("item_id", "품목", "ref", required=True, ref=SUB_PRICED, in_list=True),
+        *_PRICE_FIELDS,
+    ],
+)
+ACCESSORY_PRICES = MasterSpec(
+    key="accessory-prices",
+    title="부속품 구매 단가",
+    model=MaterialPrice,
+    edit_perm=perm.ACCESSORY_PRICE,
+    view_perm="data.price",
+    description="부속품(패드·스티커 등 사서 넣는 것) 공급사별 현재 단가, 영업이 관리해요. "
+    "부속품 발주가 이 단가를 써요.",
+    create=_material_price_create,
+    update=_material_price_update,
+    search=("note",),
+    order_by=("item_id", "partner_id"),
+    key_fields=("item_id", "partner_id", "valid_from"),
+    scope=_price_scope("A"),
+    fields=[
+        Field("item_id", "품목", "ref", required=True, ref=ACC_PRICED, in_list=True),
+        *_PRICE_FIELDS,
     ],
 )
 
@@ -1709,6 +1742,7 @@ SPECS: dict[str, MasterSpec] = {
         PREP_RATES,
         PROCESS_MATERIALS,
         MATERIAL_PRICES,
+        ACCESSORY_PRICES,
         SHEET_PRICES,
         ASSETS,
         PLATE_ASSETS,

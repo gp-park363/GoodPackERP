@@ -73,14 +73,14 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
     assert labels == [
         "품목 대장", "판 대장", "거래처 대장", "공정 대장", "설비 대장", "금형 대장",
-        "자재 단가 대장", "창고 대장",
+        "창고 대장",
     ]  # fmt: skip
     active = 'class="tab is-active" href="/masterdata/customers" aria-current="true">거래처 대장'
     assert active in md
     sub = md.split('aria-label="거래처 대장 하위 메뉴"')[1].split("</nav>")[0]
     assert ">고객</a>" in sub and ">협력사</a>" in sub
     prices = ok(v2, "/masterdata/material-prices")
-    assert ">자재 구매 단가</a>" in prices and 'aria-label="자재 단가 대장 하위 메뉴"' in prices
+    assert ">단가</a>" in prices and 'aria-label="부자재 하위 메뉴"' in prices  # 관리 › 부자재
     # 품목 대장 › 분류 하위 메뉴 (12/17): 같은 목록, 주소의 category로 하위 메뉴가 정해진다
     items = ok(v2, "/masterdata/items?category=P")
     sub = items.split('aria-label="품목 대장 하위 메뉴"')[1].split("</nav>")[0]

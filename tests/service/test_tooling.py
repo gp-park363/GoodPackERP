@@ -159,19 +159,24 @@ def test_rate_screens_split_by_department(
     assert ext is not None and own is not None
     assert client.get(f"/masterdata/process-rates/{ext.id}").status_code == 404  # 다른 화면 행
     assert client.get(f"/masterdata/outsource-rates/{own.id}").status_code == 404
-    # 영업: 외주 단가·박·수지판 단가는 고치고, 사내 공정 단가·목형 단가는 못 고친다
+    # 단가 관리 (12/26): 부자재를 뺀 단가는 모두 영업이 고친다. 생산관리·목형실은 못 고친다
     sales = login_as(("sales",), make_user)
-    assert sales.get("/masterdata/outsource-rates/new").status_code == 200
-    assert sales.get("/masterdata/plate-tool-rates/new").status_code == 200
-    assert sales.get("/masterdata/process-rates/new").status_code == 403
-    assert sales.get("/masterdata/die-rates/new").status_code == 403
+    for key in (
+        "outsource-rates", "plate-tool-rates", "prep-rates", "process-rates", "die-rates",
+        "sheet-prices", "accessory-prices",
+    ):  # fmt: skip
+        assert sales.get(f"/masterdata/{key}/new").status_code == 200, key
+    assert sales.get("/masterdata/material-prices/new").status_code == 403
     room = login_as(("design_die",), make_user)
-    assert room.get("/masterdata/die-rates/new").status_code == 200
+    assert room.get("/masterdata/die-rates/new").status_code == 403
     planner = login_as(("planning",), make_user)
-    assert planner.get("/masterdata/process-rates/new").status_code == 200
+    assert planner.get("/masterdata/process-rates/new").status_code == 403
     assert planner.get("/masterdata/outsource-rates/new").status_code == 403
+    manager = login_as(("management",), make_user)
+    assert manager.get("/masterdata/material-prices/new").status_code == 200
+    assert manager.get("/masterdata/accessory-prices/new").status_code == 403
     # 사내 화면에서 등록하면 외주처 없이
-    r = planner.post(
+    r = sales.post(
         "/masterdata/process-rates/new",
         data={"process_code": "OP02", "unit_code": "SHT", "unit_price": "11"},
         follow_redirects=False,

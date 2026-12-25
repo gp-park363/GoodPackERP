@@ -28,14 +28,20 @@ ROUTING_ADJUST = define(
     "제품 공정 정보 조정: 사내/외주·외주처·세부 공정·순서 (생산관리, 영업 승인)",
     G,
 )
-PROCESS_EDIT = define("masterdata.process.edit", "공정·사내 공정 단가 등록·수정 (생산관리)", G)
-# 단가 관리 부서 (12/17): 외주처 단가 = 영업, 목형 = 목형실, 박·형압판·수지판 = 영업
+PROCESS_EDIT = define(
+    "masterdata.process.edit", "공정·세부 공정·공정 소모 자재 등록·수정 (생산관리)", G
+)
+# 단가 관리 (12/26): 부자재·설비를 뺀 모든 단가는 영업 › 단가 관리에서 영업이 관리한다
+RATE_INHOUSE = define("masterdata.rate.inhouse", "사내 공정 단가 등록·수정 (영업)", G)
 RATE_OUTSOURCE = define(
     "masterdata.rate.outsource", "외주 단가 (공정별 외주처 단가) 등록·수정 (영업)", G
 )
-TOOLING_DIE = define("masterdata.tooling.die", "목형 단가 등록·수정 (목형실)", G)
-TOOLING_PLATE = define("masterdata.tooling.plate", "박·형압판·수지판 단가 등록·수정 (영업)", G)
-PRICE_EDIT = define("masterdata.price.edit", "자재 단가 등록·수정", G)
+TOOLING_DIE = define("masterdata.tooling.die", "목형 단가 등록·수정 (영업)", G)
+TOOLING_PLATE = define(
+    "masterdata.tooling.plate", "박·형압판·수지판·준비비 단가 등록·수정 (영업)", G
+)
+PRICE_EDIT = define("masterdata.price.edit", "부자재 구매 단가 등록·수정 (관리)", G)
+ACCESSORY_PRICE = define("masterdata.price.accessory", "부속품 구매 단가 등록·수정 (영업)", G)
 SHEET_PRICE_EDIT = define(
     "masterdata.sheet_price.edit", "원지·원단 표준 단가 등록·수정 (영업, 12/14)", G
 )

@@ -28,7 +28,12 @@ CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     # 관리: 부자재·부속품 구매 + 설비, 부자재 매입 정산
     "management": (
-        ("/purchase/subs", "/costing/settlements", "/equipment/logs"),
+        (
+            "/purchase/subs",
+            "/costing/settlements",
+            "/equipment/logs",
+            "/masterdata/material-prices",
+        ),
         ("/purchase/sheets", "/costing/close", "/sales/orders", "/costing/jobs"),
     ),
     "finance": (("/costing/jobs", "/costing/close"), ("/production/jobs", "/sales/orders")),

@@ -372,14 +372,14 @@ def seed_demo(db: Session) -> list[str]:
                     std_loss_rate=loss,
                 )
             )
-        # 금형 단가 (12/17, 예시값): 목형 = 목형실, 박·형압판·수지판 = 영업
+        # 금형 단가 (12/17, 예시값): 12/26부터 모두 영업
         for kind, basis, price, minimum in [
             ("die", "area", 250000, 200000),  # 시트 ㎡당
             ("foil", "fixed", 150000, 0),  # 건당
             ("resin", "area_color", 90000, 80000),  # 시트 ㎡ × 도수
         ]:
             db.add(ToolingRate(kind=kind, basis=basis, unit_price=D(price), min_charge=D(minimum)))
-        # 자재 구매 단가 (부자재·부속품). 접착제는 원료비로 계산해 발주·원가에 영향 없음
+        # 부자재 구매 단가 (관리). 접착제는 원료비로 계산해 발주·원가에 영향 없음
         glue = db.scalar(select(Item).where(Item.code == "RGL0001"))
         if glue is not None:
             db.add(

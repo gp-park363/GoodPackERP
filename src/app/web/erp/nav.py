@@ -70,8 +70,8 @@ NAV: tuple[NavSection, ...] = (
                 "database",
                 perm=MASTER,
                 items=(
-                    # 묶음 (12/17): 거래처·공정·금형·자재 단가 관리. 묶음 없는 메뉴는 단독 탭
-                    # 단가: 사내 공정 = 생산관리, 외주·박·수지판 = 영업, 목형 = 목형실
+                    # 묶음 (12/17): 거래처·공정·금형 대장. 묶음 없는 메뉴는 단독 탭
+                    # 단가 (12/26): 기준정보에 없음. 영업 › 단가 관리, 부자재는 관리 › 부자재
                     # 설비 대장(자재구매)·목형 대장(디자인 › 목형)도 여기에. 같은 화면
                     # 품목 대장 (12/17, 이름 12/21): 분류별 하위 메뉴 (주소의 category로 구분)
                     # 12/21 전체 숨김: 탭에는 없고, 지표·현황·검색 링크로 열면 품목 대장
@@ -87,43 +87,10 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("공정", "/masterdata/processes", part="공정 대장"),
                     NavItem("세부 공정", "/masterdata/process-details", part="공정 대장"),
                     NavItem("공정 소모 자재", "/masterdata/process-materials", part="공정 대장"),
-                    NavItem(
-                        "사내 공정 단가",
-                        "/masterdata/process-rates",
-                        perm="data.price",
-                        part="공정 대장",
-                    ),
-                    NavItem(
-                        "외주 공정 단가",
-                        "/masterdata/outsource-rates",
-                        perm="data.price",
-                        part="공정 대장",
-                    ),
                     NavItem("설비", "/masterdata/equipment", part="설비 대장"),
                     NavItem("수리 내역", "/equipment/logs", part="설비 대장"),
                     NavItem("목형 대장", "/masterdata/assets", part="금형 대장"),
                     NavItem("박·수지판 대장", "/masterdata/plate-assets", part="금형 대장"),
-                    NavItem(
-                        "목형 단가", "/masterdata/die-rates", perm="data.price", part="금형 대장"
-                    ),
-                    NavItem(
-                        "박·수지판 단가",
-                        "/masterdata/plate-tool-rates",
-                        perm="data.price",
-                        part="금형 대장",
-                    ),
-                    NavItem(
-                        "원지·원단 표준 단가",
-                        "/masterdata/sheet-prices",
-                        perm="data.price",
-                        part="자재 단가 대장",
-                    ),
-                    NavItem(
-                        "자재 구매 단가",
-                        "/masterdata/material-prices",
-                        perm="data.price",
-                        part="자재 단가 대장",
-                    ),
                     NavItem("창고", "/masterdata/warehouses", part="창고 대장"),
                     NavItem("위치", "/masterdata/locations", part="창고 대장"),
                     NavItem("파렛트", "/masterdata/pallets", part="창고 대장"),
@@ -175,11 +142,33 @@ NAV: tuple[NavSection, ...] = (
                         perm=MASTER,
                         part="발주 관리",
                     ),
+                    # 단가 관리 (12/26): 부자재·설비를 뺀 모든 단가. 등록·수정은 영업
+                    NavItem(
+                        "원지·원단 표준 단가",
+                        "/masterdata/sheet-prices",
+                        perm="data.price",
+                        part="단가 관리",
+                    ),
+                    NavItem(
+                        "부속품 구매 단가",
+                        "/masterdata/accessory-prices",
+                        perm="data.price",
+                        part="단가 관리",
+                    ),
+                    NavItem(
+                        "사내 공정 단가",
+                        "/masterdata/process-rates",
+                        perm="data.price",
+                        part="단가 관리",
+                    ),
                     NavItem(
                         "외주 공정 단가",
                         "/masterdata/outsource-rates",
                         perm="data.price",
                         part="단가 관리",
+                    ),
+                    NavItem(
+                        "목형 단가", "/masterdata/die-rates", perm="data.price", part="단가 관리"
                     ),
                     NavItem(
                         "박·수지판 단가",
@@ -211,7 +200,6 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("목형 작업", "/design/dies", part="목형"),
                     NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
                     NavItem("목형 파일", "/design/die-files", part="목형"),
-                    NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),
                     # 출력 (12/25): 출력 작업(소부, 12/16 출력실) 먼저, 교정지·CIP 따로
                     NavItem("출력 작업", "/production/plates", part="출력"),
                     NavItem("교정지", "/design/proofs", part="출력"),
@@ -318,6 +306,9 @@ NAV: tuple[NavSection, ...] = (
                         "/purchase/subs/stock",
                         perm=("purchase.view", SUB),
                         part="부자재",
+                    ),
+                    NavItem(
+                        "단가", "/masterdata/material-prices", perm="data.price", part="부자재"
                     ),
                     # 12/17 전체 메뉴 숨김: 탭에는 없고, 지표·알림·발주서 링크로 열면 관리
                     NavItem(

@@ -93,7 +93,10 @@ def test_every_screen_opens(client: TestClient, db: Session) -> None:
                 ok(client, first.group(1))
             else:
                 # 준비비 기준 단가는 시연 데이터에 넣지 않는다 (없으면 0원, 12/24)
-                assert key in ("equipment", "prep-rates"), f"{key}: 데모 데이터가 없어요"
+                # 부속품 구매 단가도 넣지 않는다: 넣으면 데모 발주(공급사)가 바뀐다 (12/26)
+                assert key in ("equipment", "prep-rates", "accessory-prices"), (
+                    f"{key}: 데모 데이터가 없어요"
+                )
     ok(
         client,
         "/masterdata/customers/00105".replace(

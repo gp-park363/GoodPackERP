@@ -33,19 +33,27 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
             "부속품 발주",
             "박·수지판 대장",
         ],
-        "/masterdata/outsource-rates": ["외주 공정 단가", "박·수지판 단가", "준비비 기준 단가"],
+        "/masterdata/outsource-rates": [
+            "원지·원단 표준 단가",
+            "부속품 구매 단가",
+            "사내 공정 단가",
+            "외주 공정 단가",
+            "목형 단가",
+            "박·수지판 단가",
+            "준비비 기준 단가",
+        ],
     }
-    c.cookies.set("gp-menu", quote("영업"))  # 영업 메뉴에서 누른 것처럼 (단가는 기준정보에도)
+    c.cookies.set("gp-menu", quote("영업"))  # 영업 메뉴에서 누른 것처럼
     for url, want in subs.items():
         page = ok(c, url)
         seg = page.split('class="v2-subtabs"')[1].split("</nav>")[0]
         assert [t.split(">")[-1] for t in seg.split("</a>")[:-1]] == want, url
-    # 영업에서 고른 단가 화면은 영업 메뉴 안에서 (기준정보에도 같은 화면이 있다, 12/17)
+    # 단가는 영업 › 단가 관리에만 (12/26): 기준정보 메뉴에서 열어도 영업 메뉴 안에서
     both = login_as(("sales", "masterdata_admin"), make_user)
     for menu in ("영업", "기준정보"):
         both.cookies.set("gp-menu", quote(menu))
-        for url in ("/masterdata/outsource-rates", "/masterdata/plate-tool-rates"):
-            assert f'<h1 class="page-title">{menu}</h1>' in ok(both, url)
+        for url in ("/masterdata/outsource-rates", "/masterdata/die-rates"):
+            assert '<h1 class="page-title">영업</h1>' in ok(both, url)
 
     page = ok(c, "/sales/sheet-orders?view=all")
     assert f'href="/sales/sheet-orders/{sheet.id}"' in page
