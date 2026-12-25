@@ -44,7 +44,8 @@ def test_packing_rules(seeded: Session) -> None:  # noqa: F811
                   "input_process_code": "OP10"},
     )  # fmt: skip
     assert comp.packing == "separate" and comp.input_process_code is None  # 공정에 넣지 않음
-    assert [c.id for c in md.separate_components(db, box.id)] == [comp.id]
+    # 데모 박스는 봉인 스티커가 이미 별도 포장 (12/26 데모)
+    assert comp.id in [c.id for c in md.separate_components(db, box.id)]
     # 공정 투입으로 돌리면서 공정을 비우면 마지막 공정
     md.update_component(db, comp, {"packing": "input"})
     assert comp.input_process_code == md.routing_lines(db, box.id)[-1].process_code
@@ -99,7 +100,7 @@ def test_separate_parts_ship_with_box(client: TestClient, db: Session) -> None: 
     lot = StockLot(lot_no="T-STK-1", item_id=st.id, qty=need - 5, unit_cost=D(10))
     db.add(lot)
     db.flush()
-    (part,) = shipping.separate_parts(db, sh)
+    (part,) = [p for p in shipping.separate_parts(db, sh) if p.comp.child_item_id == st.id]
     assert (part.need, part.on_hand, part.short) == (need, need - 5, 5)
     page = ok(client, f"/shipping/shipments/{sh.id}")
     assert "별도 포장" in page and "5EA 모자람" in page
@@ -109,7 +110,7 @@ def test_separate_parts_ship_with_box(client: TestClient, db: Session) -> None: 
     assert sh.status == "confirmed" and lot.qty == 0  # 있는 만큼 차감
     assert any(p.lot.id == lot.id and p.qty == need - 5 for p in sl.picks)
     assert sl.cost_amount is not None and sl.cost_amount >= (need - 5) * 10
-    (part,) = shipping.separate_parts(db, sh)
+    (part,) = [p for p in shipping.separate_parts(db, sh) if p.comp.child_item_id == st.id]
     assert part.taken == need - 5 and part.short == 5
     page = ok(client, f"/shipping/shipments/{sh.id}")
     assert "T-STK-1" not in page  # 완제품 Lot 표에는 안 나온다

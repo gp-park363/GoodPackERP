@@ -19,6 +19,7 @@ from app.domain.masterdata import rules, tools
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
     Asset,
+    CodeValue,
     Customer,
     CustomerAddress,
     CustomerContact,
@@ -64,6 +65,24 @@ def _detail(db: Session, process_code: str, code: str) -> int:
     return pid
 
 
+# 데모가 쓰는 코드표 값 (12/26): 코드표를 정리한 DB(골유형 2자리 E0·B0 등)에도 넣을 수 있게,
+# 없는 값만 더한다. 있는데 사용 안 함이면 그대로 둔다 (그 DB의 결정)
+DEMO_CODES: tuple[tuple[str, str, str], ...] = (
+    ("flute", "E0", "E골"),
+    ("flute", "B0", "B골"),
+    ("mix", "K01", "K.B"),
+    ("paper_type", "MNL", "마닐라"),
+    ("paper_type", "ART", "아트"),
+)
+
+
+def ensure_codes(db: Session) -> None:
+    for type_, code, name in DEMO_CODES:
+        if db.get(CodeValue, (type_, code)) is None:
+            db.add(CodeValue(type=type_, code=code, name=name, sort_order=900))
+    db.flush()
+
+
 def seed_demo(db: Session) -> list[str]:
     """넣은 것을 한 줄씩 돌려준다. 이미 있으면 빈 목록.
     제품만 비운 뒤(reset-sales --products)에는 고객·협력사·단가는 두고
@@ -75,6 +94,7 @@ def seed_demo(db: Session) -> list[str]:
         return []
     fresh = have_cust is None  # 처음 넣기: 고객·단가까지
     log: list[str] = []
+    ensure_codes(db)
 
     # ---- 거래처 (고객 00105는 코드 예시 그대로, 일련을 올려 둔다)
     numbering.ensure_at_least(db, "customer", 105)
@@ -147,7 +167,7 @@ def seed_demo(db: Session) -> list[str]:
         "S",
         {
             "name": "E골 편면 K01",
-            "flute": "EF",
+            "flute": "E0",
             "mix": "K01",
         },
     )
@@ -373,7 +393,7 @@ def seed_demo(db: Session) -> list[str]:
         # 원지·원단 표준 단가 (12/14): 공급사 × 지종·평량(골)·규격. 규격 비우면 규격 무관
         for pcode, cat, ptype, gsm, mix, flute, size, unit, price in (
             ("V0004", "P", "MNL", 350, None, None, (788, 1091), "SHT", 180),
-            ("V0004", "S", None, None, "K01", "EF", (788, 1091), "SHT", 260),
+            ("V0004", "S", None, None, "K01", "E0", (788, 1091), "SHT", 260),
             ("V0005", "P", "MNL", 350, None, None, (788, 1091), "REAM", 95000),  # 매당 190원
             ("V0005", "P", "MNL", 350, None, None, None, "KG", 640),  # 규격 무관 (kg)
             (
@@ -382,7 +402,7 @@ def seed_demo(db: Session) -> list[str]:
                 None,
                 None,
                 "K01",
-                "EF",
+                "E0",
                 None,
                 "M2",
                 310,
@@ -502,7 +522,42 @@ def seed_demo(db: Session) -> list[str]:
         "박판 MT000003 (금형창고 B01)"
     )
     db.flush()
+    log += _recent_master(db, box, insert)
     return log
+
+
+def _recent_master(db: Session, box: Item, insert: Item) -> list[str]:
+    """12/25~26 바뀐 기준정보: 기준 파렛트, 구성품 포장 방식(공정 투입 / 별도 포장), 판·제품 비고.
+    비고는 수주를 넣기 전에 적어 두어 데모 수주로 복사된다."""
+    kcc = db.scalar(select(PalletType).where(PalletType.code == "PLT-KCC"))
+    box.base_pallet_id = kcc.id if kcc else None
+    for comp in svc.components(db, box.id):
+        if comp.child_item_id == insert.id:  # 패딩은 박스 조립(OP10)에 넣는다
+            comp.packing, comp.input_process_code = "input", "OP10"
+        else:  # 봉인 스티커는 출하 때 박스와 따로 포장
+            comp.packing, comp.input_process_code = "separate", None
+    db.flush()
+    plate = db.get(Layout, box.base_layout_id) if box.base_layout_id else None
+    if plate is not None:
+        svc.save_notes(
+            db,
+            plate,
+            "박스 1조 + 패딩 4조 합판. 재단 뒤 패딩은 따로 묶어 조립으로 보낸다",
+            [
+                ("OP01", "고객 색 견본(12월 시안) 기준으로 4도 색 맞춤"),
+                ("OP05", "패딩 칼선 깊이 먼저 확인"),
+            ],
+        )
+    svc.save_notes(
+        db,
+        box,
+        "바코드 위치는 고객 견본과 같게",
+        [("OP10", "패딩 2장 넣은 뒤 덮개 닫기, 봉인 스티커는 별도 포장")],
+    )
+    return [
+        f"{box.code} 기준 파렛트 {kcc.name if kcc else '-'}, 구성품 포장 방식(패딩=공정 투입,"
+        " 스티커=별도 포장), 판·제품 비고 (12/26)"
+    ]
 
 
 def confirm_specs(db: Session, items: Iterable[Item | Layout | None]) -> int:

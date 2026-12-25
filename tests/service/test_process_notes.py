@@ -77,9 +77,10 @@ def test_order_copy_edit_and_work_orders(demo: Session) -> None:  # noqa: F811
     md.save_notes(db, box, "제품 기본", [("OP05", "제품 탈지")])
     md.save_notes(db, box.plate, "판 기본", [("OP01", "판 인쇄")])
     o, job = _released(db)
-    # 데모 수주는 비고를 넣기 전에 만들어져 이미 복사됐다 (빈 기본 줄) → 기준정보를 고쳐도 그대로
+    # 데모 수주는 데모 비고(12/26 데모)를 넣을 때 복사됐다 → 기준정보를 고쳐도 그대로
     plates, _ = order_notes.note_sets(db, o)
-    assert plates and all(ns.base == "" and not ns.rows for ns in plates)
+    assert plates and all(ns.base not in ("판 기본", "제품 기본") for ns in plates)
+    assert any("합판" in ns.base for ns in plates)
     line = _line(o, BOX)
     # 수주에서 고치기
     assert order_notes.save(

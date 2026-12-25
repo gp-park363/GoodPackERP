@@ -423,7 +423,7 @@
     {% endif %}
   {% elif tab == "revisions" %}
     {# 리비전 이력 (12/25): 생산에 쓰인 품목은 고치지 않고 리비전을 만든다 #}
-    <p class="text-sub">생산에 쓰인 품목은 고치지 않고 리비전을 만들어 고쳐요. 리비전마다 앞 리비전과 달라진 칸, 사유, 쓰인 수주·Job이에요.</p>
+    <p class="text-sub">생산에 쓰인 품목은 비고·포장 정보만 고치고, 사양은 리비전을 만들어 고쳐요. 리비전마다 앞 리비전과 달라진 칸, 사유, 쓰인 수주·Job이에요.</p>
     <table class="table table-cards mt-8">
       <thead><tr><th>리비전</th><th>바뀐 칸 (앞 → 이 리비전)</th><th>사유</th><th>만든 사람</th><th>수주 · Job</th></tr></thead>
       <tbody>{% for r in rev_rows %}

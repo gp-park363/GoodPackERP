@@ -29,6 +29,7 @@ DEFAULT_UNIT: dict[str, str | None] = {
 }
 
 FIELD_LABELS: dict[str, str] = {
+    "note": "기본 비고",  # 품목·판 비고 탭의 기본 비고 (12/26)
     "name": "품목명",
     "base_unit": "기준 단위",
     "customer_id": "고객사",

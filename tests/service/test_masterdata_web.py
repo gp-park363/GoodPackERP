@@ -164,7 +164,7 @@ def test_item_create_warns_duplicate_then_allows(client: TestClient, db: Session
         "name": "칼라합지박스 (패딩 2장 세트)",
         "customer_id": "00105",
         "paper_item_id": "PMNL350",  # 원지 + 원단 → 합지 (12/14)
-        "board_item_id": "SK01EF",
+        "board_item_id": "SK01E0",
         "length": "150",
         "width": "100",
         "height": "120",

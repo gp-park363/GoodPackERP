@@ -73,6 +73,7 @@ def _seed(db: Any, master: bool) -> list[str]:
     from app.domain.production.demo import seed_production_demo
     from app.domain.production.plan_demo import seed_equipment_demo, seed_planning_demo
     from app.domain.progress.demo import seed_progress_demo
+    from app.domain.progress.recent_demo import seed_recent_demo
     from app.domain.sales.demo import seed_product_demo, seed_sales_demo
 
     log = seed_demo(db)
@@ -86,6 +87,7 @@ def _seed(db: Any, master: bool) -> list[str]:
     log += seed_costing_demo(db)  # 두 번째 수주 끝까지 → 출하·정산 (M6)
     log += seed_catalog_demo(db)  # 고객 3곳·생산 유형·판 구성 모양 (12/17), 데모 흐름 뒤에
     log += seed_progress_demo(db)  # 식품·전자 견적·수주 단계별 3건씩 (12/18, 진행 현황)
+    log += seed_recent_demo(db)  # 수주 비고·게시판·생산 뒤 리비전 (12/26)
     return log
 
 

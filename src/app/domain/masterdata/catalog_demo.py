@@ -35,6 +35,7 @@ from app.domain.masterdata.models import (
     Item,
     Layout,
     Location,
+    PalletType,
     Partner,
     ProcessDetail,
     ProcessRate,
@@ -158,7 +159,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         "S",
         {
             "name": "B골 양면 K01",
-            "flute": "BD",
+            "flute": "B0",
             "mix": "K01",
         },
     )
@@ -282,7 +283,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         db,
         gift,
         {"child_item_id": gift_pad.id, "qty": D(2), "supply": "same_sheet",
-         "input_process_code": "OP10"},
+         "packing": "input", "input_process_code": "OP10"},
     )  # fmt: skip
     svc.generate_routing(db, gift, replace=True)  # 조립(OP10)이 들어간다
     _outsource_finishing(db, gift)
@@ -459,6 +460,10 @@ def seed_catalog_demo(db: Session) -> list[str]:
         consign.receive(db, mv, proxy)
     log.append(f"사급: {plates[1].code} → {v0003.name}, {plates[3].code} → {flexo.name}")
 
+    log += _recent_catalog(
+        db, (snack_a, gift, gift_pad, outer_l, case), (lay_snack, lay_gift, lay_outer)
+    )
+
     # ---- 설비: 인쇄기 말고 (설비 ID 자동 = 구분 + 일련 6, 관리번호)
     for kind, name, proc, mgmt, sph in (
         ("PL", "CTP 출력기", "OP00", "PL-01", None),
@@ -475,3 +480,33 @@ def seed_catalog_demo(db: Session) -> list[str]:
         log.append(f"설비 {eq.code} {name} (관리번호 {mgmt})")
     db.flush()
     return log
+
+
+def _recent_catalog(db: Session, items: tuple[Item, ...], plates: tuple[Layout, ...]) -> list[str]:
+    """12/25~26 바뀐 기준정보: 기준 파렛트(박스당·파렛트당), 판·제품 비고 (기본 + 공정).
+    수주보다 먼저 적어 진행 현황 데모 수주로 복사된다."""
+    snack, gift, gift_pad, outer, case = items
+    lay_snack, lay_gift, lay_outer = plates
+    pallets = {p.code: p for p in db.scalars(select(PalletType))}
+    kcc, plastic = pallets.get("PLT-KCC"), pallets.get("PLT-PL")
+    for it, per_pallet, pt in ((snack, 60, kcc), (gift, 24, plastic), (outer, 30, kcc)):
+        it.pallet_bundles = per_pallet
+        it.base_pallet_id = pt.id if pt else None
+    db.flush()
+    notes: list[tuple[Item | Layout, str, list[tuple[str, str]]]] = [
+        (lay_snack, "A·B 혼합판: 톰슨 뒤 품목별로 나눠 적재", [
+            ("OP01", "B 품목 빨강은 별색 견본 맞춤"),
+            ("OP03", "금박 위치 ±1mm"),
+        ]),
+        (snack, "식품 포장재: 인쇄면 오염 주의", []),
+        (lay_gift, "", [("OP03", "형압 깊이 시안 견본과 같게")]),
+        (gift, "명절 납품: 박스 겉면 긁힘 없이", [("OP10", "패딩 2장을 위아래로")]),
+        (gift_pad, "", [("OP06", "탈지 뒤 패딩은 100장씩 묶기")]),
+        (lay_outer, "플렉소 2도, 외주 인쇄", [("OP01", "수지판은 사급 보관분 사용")]),
+        (case, "싸바리 외주: 보드 조달은 외주사", [("OP09", "모서리 접착 들뜸 확인")]),
+    ]  # fmt: skip
+    n = 0
+    for owner, base, rows in notes:
+        svc.save_notes(db, owner, base or owner.note, rows)
+        n += 1
+    return [f"기준 파렛트 3개 제품, 판·제품 비고 {n}곳 (12/26)"]
