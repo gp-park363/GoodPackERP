@@ -11,9 +11,9 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import column, func, select, table
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.calc import layout as layout_calc
 from app.calc import routing as routing_calc
@@ -699,25 +699,40 @@ def _check_product_spec(
         values["resin_plate_supply"] = setting.get(db, setting.RESIN_PLATE_SUPPLY)
 
 
-# ================================================================ 담당 잠금 (12/18)
+# ================================================================ 생산에 쓰인 품목·판 (12/25)
+# 생산 확정으로 Job에 한 번이라도 들어간 품목·판은 고치지 않는다. 바꾸려면 리비전(판은 새 버전).
+# 묶음별 잠금(12/18 담당 잠금)·변경 요청은 없앴다: 소통은 게시판, Job 전에는 바로 고친다.
 
-# 잠금 그룹 → 확정·변경 요청을 받는 권한 (masterdata.permissions의 코드)
-LOCK_OWNER_PERM = {"print": "masterdata.print.confirm", "blank": "masterdata.blank.confirm"}
+_JOB_ITEM = table("job_item", column("item_id"))
+_JOB = table("job", column("layout_id"))
+
+# 확정 묶음 → 확정 권한 (확정한 칸이 바뀌어 확정이 풀리면 그 부서에 알림)
+CONFIRM_OWNER_PERM = {"print": "masterdata.print.confirm", "blank": "masterdata.blank.confirm"}
+
+IN_PRODUCTION_HINT = (
+    "바꾸려면 [리비전 만들기]로 새 리비전을 만들어 고쳐 주세요 (지난 생산 사양은 그대로 남아요)."
+)
 
 
-def lock_state(item: Item) -> dict[str, tuple[str, ...]]:
-    """디자인부가 확정해 잠긴 묶음: {그룹: 칸}. 완제품·구성품만."""
-    if item.category not in rules.SPEC_CATEGORIES:
-        return {}
-    confirmed = {"print": item.print_confirmed_at, "blank": item.blank_confirmed_at}
-    return {g: rules.LOCK_GROUPS[g][2] for g, at in confirmed.items() if at is not None}
+def in_production(db: Session, item_id: int | None) -> bool:
+    """생산에 쓰인 품목: Job(취소된 것 포함)에 한 번이라도 들어갔다 (Q4)."""
+    if item_id is None:
+        return False
+    q = select(_JOB_ITEM.c.item_id).where(_JOB_ITEM.c.item_id == item_id).limit(1)
+    return db.execute(q).first() is not None
 
 
-def locked_fields(item: Item) -> set[str]:
-    """영업 화면에서 읽기 전용으로 둘 칸 (화면 칸 이름 포함)."""
-    out = {f for fields in lock_state(item).values() for f in fields}
-    out |= {alias for alias, f in rules.LOCK_FORM_ALIASES.items() if f in out}
-    return out
+def plate_in_production(db: Session, layout_id: int | None) -> bool:
+    """생산에 쓰인 판: 이 판(버전)으로 Job이 만들어졌다."""
+    if layout_id is None:
+        return False
+    q = select(_JOB.c.layout_id).where(_JOB.c.layout_id == layout_id).limit(1)
+    return db.execute(q).first() is not None
+
+
+def check_not_in_production(db: Session, item: Item) -> None:
+    if in_production(db, item.id):
+        raise BusinessError(f"생산에 쓰인 품목이라 고칠 수 없어요: {item.code}", IN_PRODUCTION_HINT)
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -731,60 +746,25 @@ def _same(a: Any, b: Any) -> bool:
         return a == b
 
 
-def check_locks(item: Item, values: dict[str, Any], owner: str | None = None) -> None:
-    """잠긴 칸을 바꾸려 하면 막는다. owner = 그 묶음을 확정한 부서의 화면에서 고칠 때."""
-    for group, fields in lock_state(item).items():
-        if group == owner:
-            continue
-        changed = [f for f in fields if f in values and not _same(values[f], getattr(item, f))]
-        if changed:
-            dept, what, _fields, _url = rules.LOCK_GROUPS[group]
-            names = ", ".join(rules.FIELD_LABELS.get(f, f) for f in changed)
-            raise BusinessError(
-                f"{dept}이 {what}한 칸이라 고칠 수 없어요: {names}",
-                f"품목 화면의 [변경 요청]으로 {dept}에 요청해 주세요.",
-            )
-
-
-def request_change(db: Session, item: Item, group: str, text: str) -> None:
-    """잠긴 칸 변경 요청 → 담당 부서(확정 권한자)에게 알림. 담당 부서가 확정 화면에서 고친다."""
-    if group not in rules.LOCK_GROUPS:
-        raise BusinessError("변경 요청할 묶음을 골라 주세요.")
-    text = (text or "").strip()
-    if not text:
-        raise BusinessError("바꿀 내용을 넣어 주세요.", "예: 높이 50 → 60 (고객 요청)")
-    dept, what, _fields, url = rules.LOCK_GROUPS[group]
+def _reconfirm_notice(db: Session, item: Item, group: str, changed: list[str]) -> None:
+    """확정한 칸이 바뀌어 확정이 풀렸다 → 맡은 부서(확정 권한자)에 다시 확정하라고 알린다."""
+    dept, what, _fields, url = rules.CONFIRM_GROUPS[group]
     me = current_actor().user_id
-    ids = [u for u in users_with_permission(db, LOCK_OWNER_PERM[group], explicit=True) if u != me]
-    if ids:
-        notify.notify(
-            db,
-            "item.change_request",
-            f"변경 요청 ({what}): {item.name}",
-            body=text,
-            link=f"{url}{item.id}",
-            entity="item",
-            entity_id=item.id,
-            user_ids=ids,
-        )
-    audit.record(db, "change_request", "item", item.id, summary=f"{item.code} {dept}: {text}"[:500])
-
-
-def change_requests(db: Session, item: Item, group: str, limit: int = 10) -> list[audit.AuditLog]:
-    """이 품목의 변경 요청 (최근 것부터). 담당 부서 확정 화면에서 본다."""
-    dept = rules.LOCK_GROUPS[group][0]
-    return list(
-        db.scalars(
-            select(audit.AuditLog)
-            .where(
-                audit.AuditLog.entity == "item",
-                audit.AuditLog.entity_id == item.id,
-                audit.AuditLog.action == "change_request",
-                audit.AuditLog.summary.like(f"% {dept}: %"),
-            )
-            .order_by(audit.AuditLog.id.desc())
-            .limit(limit)
-        )
+    ids = [
+        u for u in users_with_permission(db, CONFIRM_OWNER_PERM[group], explicit=True) if u != me
+    ]
+    if not ids:
+        return
+    names = ", ".join(rules.FIELD_LABELS.get(f, f) for f in changed)
+    notify.notify(
+        db,
+        "item.reconfirm",
+        f"{what} 다시 필요: {item.name}",
+        body=f"확정한 칸이 바뀌었어요: {names}. {dept}에서 다시 확정해 주세요.",
+        link=f"{url}{item.id}",
+        entity="item",
+        entity_id=item.id,
+        user_ids=ids,
     )
 
 
@@ -793,7 +773,7 @@ def unconfirm(db: Session, item: Item, group: str, reason: str) -> None:
     reason = (reason or "").strip()
     if not reason:
         raise BusinessError("확정을 푸는 사유를 넣어 주세요.")
-    dept, what, _fields, _url = rules.LOCK_GROUPS[group]
+    dept, what, _fields, _url = rules.CONFIRM_GROUPS[group]
     if group == "print":
         if item.print_confirmed_at is None:
             raise BusinessError("확정되지 않은 인쇄 사양이에요.")
@@ -834,6 +814,25 @@ def _check_plate_material(item: Item, values: dict[str, Any]) -> None:
 PLATE_MATERIALS = ("base_sheet_item_id", "base_liner_item_id")
 
 
+def _reset_confirms(db: Session, item: Item, before: dict[str, Any], owner: str | None) -> None:
+    """확정 뒤 그 묶음 칸이 바뀌면 다시 확정 전으로 (디자인실·목형실이 다시 확정, 12/25)."""
+    confirmed = {"print": item.print_confirmed_at, "blank": item.blank_confirmed_at}
+    for group, at in confirmed.items():
+        if at is None:
+            continue
+        fields = rules.CONFIRM_GROUPS[group][2]
+        changed = [f for f in fields if f in before and not _same(before[f], getattr(item, f))]
+        if not changed:
+            continue
+        if group == "print":
+            item.print_confirmed_at = item.print_confirmed_by = None
+            item.print_requested = item.print_confirm_reason = None
+        else:
+            item.blank_confirmed_at = item.blank_confirmed_by = None
+        if owner != group:
+            _reconfirm_notice(db, item, group, changed)
+
+
 def update_item(
     db: Session,
     item: Item,
@@ -849,7 +848,9 @@ def update_item(
     수주 확정된 품목의 제품명은 권한자만 바꾼다 (can_rename, 변경 검토 2.10).
     코드·리비전·디자인 버전은 그대로, 이력은 사양 차수·변경 이력에 남는다.
 
-    디자인부가 확정한 묶음(담당 잠금, 12/18)은 그 부서 화면(owner)에서만 바뀐다."""
+    생산에 쓰인 품목은 고치지 않는다 (리비전으로, 12/25). 확정한 칸(인쇄 정보·칼사이즈 묶음)이
+    바뀌면 확정이 풀리고 맡은 부서에 알린다. owner = 그 부서가 확정 화면에서 고칠 때 (알림 없음)."""
+    check_not_in_production(db, item)
     if reason_kind and reason_kind not in rules.SPEC_REASON_KIND:
         raise BusinessError("변경 구분은 고객 요청·내부 검토·디자인부 중 하나예요.")
     values = _clean(values)
@@ -871,7 +872,6 @@ def update_item(
         _check_name_free(db, item, values["name"])
     before = snapshot(item)
     _apply_materials(db, item.category, values, item)
-    check_locks(item, values, owner)
     _check_product_spec(db, item.category, values, {**before, **values})
     if not allow_duplicate and item.category in ("F", "I"):
         merged_all = {**before, **values}
@@ -880,6 +880,14 @@ def update_item(
     spec_before = spec_snapshot(item)
     plate_values = {k: v for k, v in values.items() if k in PLATE_FIELDS}
     _check_plate_material(item, values)
+    if item.base_layout_id and plate_in_production(db, item.base_layout_id):
+        changed = [k for k, v in plate_values.items() if not _same(v, getattr(item, k))]
+        if changed:
+            names = ", ".join(rules.FIELD_LABELS.get(f, f) for f in changed)
+            raise BusinessError(
+                f"생산에 쓰인 판의 판 정보라 고칠 수 없어요: {names}",
+                "판 화면에서 새 버전을 만들어 고쳐 주세요.",
+            )
     if any(v not in (None, "", False) for v in plate_values.values()):
         attach_plate(db, item, {})
     # 같은 판을 기준 판으로 쓰는 다른 제품도 판 사양이 함께 바뀐다 (사양 차수도 함께)
@@ -888,16 +896,7 @@ def update_item(
     ]
     for k, v in values.items():
         setattr(item, k, v)
-    if item.print_confirmed_at and any(
-        spec_before.get(f) != getattr(item, f) for f in rules.PRINT_FIELDS
-    ):
-        # 확정 뒤 인쇄 칸이 바뀌면 다시 요청값 (디자인부가 다시 확정)
-        item.print_confirmed_at = item.print_confirmed_by = None
-        item.print_requested = item.print_confirm_reason = None
-    if item.blank_confirmed_at and any(
-        spec_before.get(f) != spec_snapshot(item).get(f) for f in rules.BLANK_FIELDS
-    ):
-        item.blank_confirmed_at = item.blank_confirmed_by = None  # 다시 확정 전
+    _reset_confirms(db, item, before, owner)
     if before.get("print_method") != item.print_method:
         sync_print_detail(db, item)
     refresh_completeness(db, item)
@@ -931,7 +930,7 @@ def confirm_print(
     if item.category not in rules.SPEC_CATEGORIES:
         raise BusinessError("완제품·구성품만 인쇄 사양을 확정해요.")
     requested = print_values(item)
-    group = rules.LOCK_GROUPS["print"][2]  # 인쇄 칸 + 코팅·후가공 (12/18)
+    group = rules.CONFIRM_GROUPS["print"][2]  # 인쇄 칸 + 코팅·후가공 (12/18)
     changed = {
         f: v for f, v in (values or {}).items() if f in group and not _same(v, getattr(item, f))
     }
@@ -1220,8 +1219,10 @@ def spec_value(db: Session, field_name: str, value: Any) -> str:
     return str(value)
 
 
-def revise_item(db: Session, item: Item) -> Item:
-    """리비전 올리기 (J6~J8): 같은 일련, 리비전 +1. 구성품·라우팅을 복사한다."""
+def revise_item(db: Session, item: Item, reason: str | None = None) -> Item:
+    """리비전 올리기 (J6~J8): 같은 일련, 리비전 +1. 구성품·라우팅을 복사한다.
+    생산에 쓰인 품목을 바꿀 때 쓴다 (12/25). reason = 리비전 사유 (리비전 이력에 보인다)."""
+    reason = (reason or "").strip() or None
     if item.category not in ("F", "I") or item.serial is None:
         raise BusinessError("리비전은 완제품·구성품만 올릴 수 있어요.")
     latest = db.scalar(
@@ -1253,10 +1254,79 @@ def revise_item(db: Session, item: Item) -> Item:
         db.add(ProductComponent(parent_item_id=new.id, **{k: getattr(c, k) for k in _COMP_COPY}))
     for ln in item_routing_lines(db, item.id):
         db.add(RoutingLine(item_id=new.id, **{k: getattr(ln, k) for k in _ROUTING_COPY}))
+    # 리비전의 판 (12/25): 앞 판의 새 버전에 앞 리비전 대신 앉는다. 앞 판은 앞 리비전이 그대로 쓴다
+    if item.plate is not None and any(ll.item_id == item.id for ll in item.plate.lines):
+        new_layout_version(db, item.plate, revision=(item, new))
     refresh_completeness(db, new)
-    audit.record(db, "revise", "item", new.id, summary=f"{item.code} → {code}")
-    record_spec(db, new, None, f"{item.code} 리비전")
+    why = f" · {reason}" if reason else ""
+    audit.record(db, "revise", "item", new.id, summary=f"{item.code} → {code}{why}")
+    record_spec(db, new, None, f"{item.code} 리비전{why}")
     return new
+
+
+PLATE_CONFIRMS_ITEM = (
+    "print_confirmed_at",
+    "print_confirmed_by",
+    "print_requested",
+    "print_confirm_reason",
+    "blank_confirmed_at",
+    "blank_confirmed_by",
+    "created_at",
+    "created_by",
+    "updated_at",
+    "updated_by",
+)
+# 리비전 이력에서 견줄 칸 (확정 기록·코드·상태는 빼고)
+_REV_SKIP = {"code", "revision", "revision_of_id", "base_layout_id", "status", "is_active"}
+_REV_SKIP |= {"is_incomplete", "missing_fields", "spec_rev", *PLATE_CONFIRMS_ITEM}
+
+
+@dataclass(frozen=True)
+class RevisionRow:
+    item: Item
+    changes: list[tuple[str, str, str]]  # (칸 이름, 앞 리비전 값, 이 리비전 값) 보기용
+    reason: str | None
+
+
+def revision_history(db: Session, item: Item) -> list[RevisionRow]:
+    """같은 일련의 리비전들 (리비전 순서): 앞 리비전과 달라진 칸·사유 (리비전 이력 탭, 12/25)."""
+    if item.serial is None:
+        return []
+    revs = list(
+        db.scalars(
+            select(Item)
+            .where(
+                Item.category == item.category,
+                Item.customer_id == item.customer_id,
+                Item.serial == item.serial,
+            )
+            .order_by(Item.revision)
+        )
+    )
+    reasons = {
+        log.entity_id: (log.summary or "").partition(" · ")[2] or None
+        for log in db.scalars(
+            select(audit.AuditLog).where(
+                audit.AuditLog.entity == "item",
+                audit.AuditLog.action == "revise",
+                audit.AuditLog.entity_id.in_([r.id for r in revs]),
+            )
+        )
+    }
+    out: list[RevisionRow] = []
+    prev: dict[str, Any] | None = None
+    for r in revs:
+        snap = {k: v for k, v in snapshot(r).items() if k in ITEM_COLUMNS | set(PLATE_FIELDS)}
+        changes = []
+        if prev is not None:
+            for k, v in snap.items():
+                if k not in _REV_SKIP and not _same(prev.get(k), v):
+                    changes.append(
+                        (spec_label(k), spec_value(db, k, prev.get(k)), spec_value(db, k, v))
+                    )
+        out.append(RevisionRow(r, changes, reasons.get(r.id)))
+        prev = snap
+    return out
 
 
 def copy_structure(db: Session, source: Item, new: Item) -> None:
@@ -2403,6 +2473,7 @@ def plate_spec_values(lay: Layout) -> dict[str, Any]:
 def seat_on_plate(db: Session, item: Item, lay: Layout, up: int = 1) -> None:
     """제품을 그 판에 앉히고 기준 판으로 정한다 (판 대장의 판, 12/24). 같은 고객의 판만,
     잠긴(목형 발주한) 판은 새 버전으로. 이미 앉아 있으면 기준 판만 바꾼다."""
+    check_not_in_production(db, item)
     if lay.customer_id != item.customer_id:
         raise BusinessError(f"{lay.code}은(는) 다른 고객의 판이에요.")
     if lay.status == "stopped":
@@ -2800,7 +2871,7 @@ PRINT_CONFIRMS += ("print_confirm_reason",)
 def _carry_print_confirm(lay: Layout, ref: Layout, plates: list[Layout | None]) -> None:
     """새 판의 인쇄 사양 확정은 이어받는다: 앉힌 제품의 판이 모두 디자인부 확정이고 인쇄 사양
     (인쇄·도수·코팅·후가공)이 같으면. 칼사이즈 확정은 목형과 1:1이라 이어받지 않는다 (12/24)."""
-    group = rules.LOCK_GROUPS["print"][2]
+    group = rules.CONFIRM_GROUPS["print"][2]
     for p in plates:
         if p is None or p.print_confirmed_at is None:
             return
@@ -2827,7 +2898,13 @@ def adopt_plate(db: Session, item: Item, lay: Layout) -> None:
 
 
 def _editable(lay: Layout) -> None:
-    """작성·확정 상태는 고칠 수 있다. 목형을 발주해 잠겼거나 중지면 새 버전으로 (v1.4 3.5)."""
+    """작성·확정 상태는 고칠 수 있다. 목형을 발주해 잠겼거나 중지면 새 버전으로 (v1.4 3.5).
+    생산에 쓰인 판도 새 버전으로 (12/25)."""
+    db = object_session(lay)
+    if db is not None and lay.id is not None and plate_in_production(db, lay.id):
+        raise BusinessError(
+            f"생산에 쓰인 판이라 고칠 수 없어요: {lay.code}", "새 버전을 만들어 고쳐 주세요."
+        )
     if lay.status == "stopped":
         raise BusinessError("중지된 판 구성은 고칠 수 없어요.", "새 버전을 만들어 고쳐 주세요.")
     if lay.locked_at is not None:
@@ -3236,8 +3313,14 @@ def stop_layout(db: Session, lay: Layout) -> None:
     audit.record(db, "stop", "layout", lay.id, summary=lay.code)
 
 
-def new_layout_version(db: Session, lay: Layout) -> Layout:
-    """버전 올리기 (조·시트 규격 변경, N13). 같은 일련, 버전 +1, '작성' 상태."""
+def new_layout_version(
+    db: Session, lay: Layout, *, revision: tuple[Item, Item] | None = None
+) -> Layout:
+    """버전 올리기 (조·시트 규격 변경, N13). 같은 일련, 버전 +1, '작성' 상태.
+
+    revision = (앞 리비전, 새 리비전) (12/25): 품목 리비전의 판. 앞 리비전 자리에 새 리비전이
+    앉고 새 리비전만 이 판을 기준 판으로 쓴다 (앞 리비전·같은 판 제품은 앞 판 그대로).
+    판 사양이 같으니 상태·확정(인쇄·칼사이즈)을 이어받는다."""
     latest = db.scalar(
         select(func.max(Layout.layout_version)).where(
             Layout.customer_id == lay.customer_id, Layout.serial == lay.serial
@@ -3255,19 +3338,29 @@ def new_layout_version(db: Session, lay: Layout) -> Layout:
         request_id=lay.request_id,
         **{k: getattr(lay, k) for k in LAYOUT_FIELDS},
     )
-    new.lines = [LayoutLine(item_id=ln.item_id, up=ln.up, seq=ln.seq) for ln in lay.lines]
+    swap = {revision[0].id: revision[1].id} if revision else {}
+    new.lines = [
+        LayoutLine(item_id=swap.get(ln.item_id, ln.item_id), up=ln.up, seq=ln.seq)
+        for ln in lay.lines
+    ]
     db.add(new)
     db.flush()
-    copy_plate_spec(db, lay, new)
-    for k in PRINT_CONFIRMS:  # 인쇄 사양은 그대로라 확정도 이어받는다 (칼사이즈는 다시 확정)
-        setattr(new, k, getattr(lay, k))
-    # 판 먼저 구조 (12/24): 이 판을 기준 판으로 쓰던 제품은 새 버전을 기준 판으로
-    for it in plate_users(db, lay.id):
-        it.base_layout_id = new.id
+    copy_plate_spec(db, lay, new, confirms=revision is not None)
+    if revision is None:
+        for k in PRINT_CONFIRMS:  # 인쇄 사양은 그대로라 확정도 이어받는다 (칼사이즈는 다시 확정)
+            setattr(new, k, getattr(lay, k))
+        # 판 먼저 구조 (12/24): 이 판을 기준 판으로 쓰던 제품은 새 버전을 기준 판으로
+        for it in plate_users(db, lay.id):
+            it.base_layout_id = new.id
+    else:
+        if lay.status == "confirmed":
+            new.status = "confirmed"
+        revision[1].base_layout_id = new.id
     db.flush()
     recalc_layout(db, new)
     tools.copy_links(db, lay, new)  # 목형·판 연결을 이어받는다 (12/17, 목형실이 바꿀 수 있다)
-    audit.record(db, "new_version", "layout", new.id, summary=f"{lay.code} → {code}")
+    why = f" ({revision[1].code} 리비전)" if revision else ""
+    audit.record(db, "new_version", "layout", new.id, summary=f"{lay.code} → {code}{why}")
     return new
 
 

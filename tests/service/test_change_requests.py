@@ -78,7 +78,7 @@ def test_order_line_requests_via_screen(client: TestClient, db: Session) -> None
 
 
 def test_sales_cannot_touch_routing_in_production(client: TestClient, db: Session) -> None:  # noqa: F811
-    """생산 확정된 품목의 공정은 영업이 고치지 않는다: 요청도 없다 (12/18 2차)."""
+    """생산에 쓰인 품목의 공정은 고치지 않는다: 요청도 없고 리비전에서 고친다 (12/18 2차, 12/25)."""
     assert seed_sales_demo(db)
     demo = db  # noqa: F811
     o, _job = _released(demo)
@@ -87,7 +87,7 @@ def test_sales_cannot_touch_routing_in_production(client: TestClient, db: Sessio
     lines = md.routing_lines(demo, box.id)
     n = len(lines)
     page = ok(client, f"/masterdata/items/{box.id}?tab=routing")
-    assert "영업은 공정을 바꿀 수 없어요" in page
+    assert "생산에 쓰인 품목이라 고칠 수 없어요" in page
     assert f"/routing/{lines[-1].id}/delete" not in page
 
     detail = demo.scalar(select(ProcessDetail).where(ProcessDetail.process_code == "OP03"))
@@ -96,7 +96,7 @@ def test_sales_cannot_touch_routing_in_production(client: TestClient, db: Sessio
         f"/masterdata/items/{box.id}/routing",
         data={"seq": "95", "process_code": "OP03", "process_detail_id": detail.code},
     )
-    assert r.status_code == 422 and "생산 확정된 품목" in r.text
+    assert r.status_code == 422 and "생산에 쓰인 품목" in r.text
     r = client.post(f"/masterdata/items/{box.id}/routing/{lines[-1].id}/delete")
     assert r.status_code == 422
     r = client.post(f"/masterdata/items/{box.id}/routing/generate", data={"replace": "true"})
@@ -104,13 +104,17 @@ def test_sales_cannot_touch_routing_in_production(client: TestClient, db: Sessio
     assert len(md.routing_lines(demo, box.id)) == n
     assert changes.pending(demo, item_id=box.id) == []
 
-    # 생산이 끝나면 (라인 취소) 다시 고친다
+    # 라인을 취소해 생산이 끝나도 생산에 쓰인 품목이다 (Q4): 리비전에서 고친다
     for ln in o.lines:
         if ln.demand_kind == "order":
             sales.cancel_order_line(demo, o, ln, approved=True)
     assert not changes.routing_locked(demo, box.id)
     r = client.post(f"/masterdata/items/{box.id}/routing/{lines[-1].id}/delete")
-    assert r.status_code == 200 and len(md.routing_lines(demo, box.id)) == n - 1
+    assert r.status_code == 422
+    new = md.revise_item(demo, box)
+    last = md.routing_lines(demo, new.id)[-1]
+    r = client.post(f"/masterdata/items/{new.id}/routing/{last.id}/delete")
+    assert r.status_code == 200 and len(md.routing_lines(demo, new.id)) == n - 1
 
 
 def test_qty_request_rules(demo: Session) -> None:  # noqa: F811
@@ -160,74 +164,26 @@ def test_due_change_after_release(client: TestClient, db: Session) -> None:  # n
     assert isinstance(job, Job)
 
 
-def test_component_change_needs_lead_approval(client: TestClient, db: Session) -> None:  # noqa: F811
-    """생산 중 품목의 구성품 추가·변경·삭제 (12/18): 생산리더 승인, 영업리더 알림."""
+def test_component_change_after_job_is_revision(client: TestClient, db: Session) -> None:  # noqa: F811
+    """생산에 쓰인 품목의 구성품은 고치지 않는다: 승인 요청 없이 리비전에서 (12/25)."""
     assert seed_sales_demo(db)
     demo = db  # noqa: F811
-    lead = create_user(demo, "cmp-sl", "영업리더", "test-password-1", roles=("sales_lead",))
     o, _job = _released(demo)
     box = _line(o, BOX).item
-    assert changes.routing_locked(demo, box.id)
     url = f"/masterdata/items/{box.id}"
     hx = {"HX-Request": "true", "HX-Target": "tab"}
     pad = md.create_item(demo, "A", {"name": "EVA 패드", "sub_category": "ST"})
     demo.flush()
     n = len(md.components(demo, box.id))
-
     page = ok(client, f"{url}?tab=components")
-    assert "생산리더" in page and "추가 요청" in page
-
-    # 추가: 사유 없으면 안 됨 → 사유 넣으면 요청, 바로 반영 안 됨
+    assert "리비전 만들기" in page and "추가 요청" not in page and "구성품 넣기" not in page
     add = {"child_item_id": pad.code, "qty": "1", "input_process_code": "OP08"}
-    r = client.post(f"{url}/components", data=add, headers=hx)
+    r = client.post(f"{url}/components", data=add | {"change_reason": "고객 요청"}, headers=hx)
     assert r.status_code >= 400 and len(md.components(demo, box.id)) == n
-    r = client.post(f"{url}/components", data=add | {"change_reason": "고객 요청 패드"}, headers=hx)
-    assert r.status_code == 200 and "생산리더에게 승인을 요청" in _toast(r)
-    assert len(md.components(demo, box.id)) == n
-    (cr,) = changes.pending(demo, item_id=box.id)
-    assert cr.kind == "component_add" and pad.code in cr.summary
-    told = set(
-        demo.scalars(
-            select(Notification.recipient_user_id).where(Notification.kind == "item.component_info")
-        )
-    )
-    assert lead.id in told
-    assert "고객 요청 패드" in ok(client, f"{url}?tab=components")
-
-    # 생산리더 승인 → 반영, 영업리더에게 다시 알림
-    r = client.post(f"/production/changes/{cr.id}/approve", follow_redirects=False)
-    assert r.status_code == 303 and cr.status == "approved"
-    comp = next(c for c in md.components(demo, box.id) if c.child_item_id == pad.id)
-    assert any(
-        "승인" in t
-        for t in demo.scalars(
-            select(Notification.title).where(
-                Notification.kind == "item.component_info",
-                Notification.recipient_user_id == lead.id,
-            )
-        )
-    )
-
-    # 변경 요청 → 반려: 그대로
-    r = client.post(
-        f"{url}/components/{comp.id}", data={"qty": "3", "change_reason": "2장"}, headers=hx
-    )
-    assert r.status_code == 200 and comp.qty == 1
-    (cr2,) = changes.pending(demo, item_id=box.id)
-    assert cr2.kind == "component_update"
-    client.post(f"/production/changes/{cr2.id}/reject", data={"note": "이번 수주 뒤에"})
-    assert cr2.status == "rejected" and comp.qty == 1
-
-    # 삭제 요청 → 철회 → 다시 요청 → 승인
-    client.post(f"{url}/components/{comp.id}/delete", data={"change_reason": "빼기"}, headers=hx)
-    (cr3,) = changes.pending(demo, item_id=box.id)
-    assert cr3.kind == "component_delete" and len(md.components(demo, box.id)) == n + 1
-    client.post(f"{url}/components/changes/{cr3.id}/withdraw", headers=hx)
-    assert cr3.status == "withdrawn"
-    client.post(f"{url}/components/{comp.id}/delete", data={"change_reason": "빼기"}, headers=hx)
-    (cr4,) = changes.pending(demo, item_id=box.id)
-    client.post(f"/production/changes/{cr4.id}/approve", follow_redirects=False)
-    assert len(md.components(demo, box.id)) == n
+    assert changes.pending(demo, item_id=box.id) == []
+    new = md.revise_item(demo, box)
+    r = client.post(f"/masterdata/items/{new.id}/components", data=add, headers=hx)
+    assert r.status_code == 200 and len(md.components(demo, new.id)) == n + 1
 
 
 def test_die_is_managed_by_die_team(client: TestClient, db: Session) -> None:  # noqa: F811

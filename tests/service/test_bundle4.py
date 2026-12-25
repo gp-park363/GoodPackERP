@@ -110,7 +110,7 @@ def test_production_adjusts_routing_and_sales_is_told(demo: Session) -> None:
             Notification.recipient_user_id == rep.id,
         )
     )
-    assert note is not None and box.code in note.title and note.link == "/sales/changes"
+    assert note is not None and box.code in note.title and note.link == f"/board/change/{cr.id}"
     changes.approve(demo, cr)
     assert ln.is_outsourced is (not was_out)
     with pytest.raises(BusinessError, match="사내/외주·외주처·세부 공정·순서만"):
@@ -136,11 +136,12 @@ def test_routing_screen_by_role(
     assert "공정 조정" in planner.get(f"/masterdata/items/{box.id}?tab=routing").text
     seller = as_role("sales")
     assert "이 공정을 뺄까요?" in seller.get(f"/masterdata/items/{box.id}?tab=routing").text
-    page = seller.get("/sales/changes").text
-    assert "공정 조정" in page and "/approve" in page
+    page = seller.get("/sales/changes").text  # 게시판 변경 요청 글로 (12/25)
+    assert "공정 조정" in page
     from app.domain.production import changes
 
     (cr,) = changes.pending(demo, side="sales")
+    assert 'value="approve"' in seller.get(f"/board/change/{cr.id}").text
     assert planner.post(f"/sales/changes/{cr.id}/approve").status_code == 403
     # 자신의 건만 (12/18): 품목을 등록한 영업이 있으면 그 사람만 승인
     other = create_user(demo, "rt-other", "다른 영업", "test-password-1", roles=("sales",))
@@ -154,7 +155,7 @@ def test_routing_screen_by_role(
     assert not changes.may_decide(demo, cr, other.id, frozenset({"masterdata.routing.edit"}))
     r = seller.post(f"/sales/changes/{cr.id}/approve")
     assert r.status_code >= 400 and "다른 담당자" in r.text
-    assert "승인: 등록 영업" in seller.get("/sales/changes").text
+    assert "등록 영업" in seller.get(f"/board/change/{cr.id}").text  # 승인할 사람
     box.created_by = None
     demo.flush()
     r = seller.post(f"/sales/changes/{cr.id}/approve", follow_redirects=False)

@@ -2490,6 +2490,110 @@ def cancel_order_line(
     return out
 
 
+def newer_revisions(db: Session, line: SalesOrderLine) -> list[Item]:
+    """이 라인 품목의 뒤 리비전 (사용 중): 「리비전으로 바꾸기」에서 고른다 (12/25 Q3)."""
+    it = line.item
+    if it.serial is None or line.demand_kind != "order":
+        return []
+    return list(
+        db.scalars(
+            select(Item)
+            .where(
+                Item.category == it.category,
+                Item.customer_id == it.customer_id,
+                Item.serial == it.serial,
+                Item.revision > (it.revision or 0),
+                Item.is_active.is_(True),
+            )
+            .order_by(Item.revision.desc())
+        )
+    )
+
+
+REVISION_HOLD = "리비전 {code}로 바꾸기 (소부 시작) — 계속할지 바꿀지 정해 주세요"
+
+
+def revision_hold_item(db: Session, line: SalesOrderLine) -> Item | None:
+    """리비전 바꾸기로 보류한 라인의 새 리비전 (보류 사유에 코드가 있다)."""
+    if not line.on_hold or not (line.hold_reason or "").startswith("리비전 "):
+        return None
+    code = (line.hold_reason or "").split(" ", 2)[1].removesuffix("로")
+    return db.scalar(select(Item).where(Item.code == code))
+
+
+def resolve_revision_hold(
+    db: Session, o: SalesOrder, line: SalesOrderLine, action: str
+) -> list[str]:
+    """소부를 시작해 보류한 라인 (생산리더): continue = 앞 리비전으로 계속, swap = 새 리비전으로."""
+    new = revision_hold_item(db, line)
+    if new is None:
+        raise BusinessError("리비전 바꾸기로 보류한 라인이 아니에요.")
+    line.on_hold = False
+    line.hold_reason = None
+    if action == "continue":
+        for hook in LINE_HOLD_HOOKS:
+            hook(db, [line], False)
+        audit.record(db, "unhold", "sales_order", o.id, summary=f"{o.code} {line.item.code} 계속")
+        return [f"{line.item.code} 그대로 계속해요"]
+    if action != "swap":
+        raise BusinessError("계속할지 바꿀지 골라 주세요.")
+    return swap_line_revision(db, o, line, new, force=True)
+
+
+def swap_line_revision(
+    db: Session, o: SalesOrder, line: SalesOrderLine, new: Item, *, force: bool = False
+) -> list[str]:
+    """리비전으로 바꾸기 (12/25 Q3, 생산리더 승인 뒤): 소부 전이면 이 라인을 취소하고 새 리비전
+    라인을 넣는다 (Job 정리는 라인 취소와 같다. 새 라인은 생산 확정을 다시 한다). 소부를
+    시작했으면 라인을 보류한다 (디자인 새 버전과 같은 길): 생산리더가 계속할지 취소할지 정한다."""
+    if line.status == "cancelled":
+        raise BusinessError("취소된 라인이에요.")
+    if new.id not in {r.id for r in newer_revisions(db, line)}:
+        raise BusinessError(f"{line.item.code}의 뒤 리비전이 아니에요: {new.code}")
+    started: set[int] = set()
+    for check in () if force else PLATE_STARTED_CHECKS:
+        started |= check(db, [line])
+    if line.id in started:
+        line.on_hold = True
+        line.hold_reason = REVISION_HOLD.format(code=new.code)
+        for hook in LINE_HOLD_HOOKS:
+            hook(db, [line], True)
+        audit.record(
+            db, "hold", "sales_order", o.id, summary=f"{o.code} {line.item.code} → {new.code} 보류"
+        )
+        return [
+            f"{line.item.code} 소부를 시작해 라인을 보류했어요 "
+            "(수주 화면에서 생산리더가 계속할지 바꿀지 정해요)"
+        ]
+    out = cancel_order_line(db, o, line, approved=True)
+    swapped = SalesOrderLine(
+        seq=line.seq,
+        item_id=new.id,
+        demand_kind="order",
+        qty=line.qty,
+        unit_price=line.unit_price,
+        amount=line.amount,
+        due_date=line.due_date,
+        layout_id=new.base_layout_id,
+        design_id=latest_design_id(db, new.id),
+        plate_type=line.plate_type,
+        quote_tier_id=line.quote_tier_id,
+        note=line.note,
+        split_delivery=line.split_delivery,
+        spec_rev=new.spec_rev,
+        status="registered",
+    )
+    for k in (*prep.FIELD.values(), "prep_billing"):  # 준비비는 앞 라인 것 그대로
+        setattr(swapped, k, getattr(line, k))
+    o.lines.append(swapped)
+    db.flush()
+    _add_bom_children(db, o, swapped)
+    audit.record(
+        db, "add_line", "sales_order", o.id, summary=f"{o.code} {line.item.code} → {new.code}"
+    )
+    return [*out, f"{new.code} 라인을 넣었어요 (생산 확정을 다시 해 주세요)"]
+
+
 # ---------------------------------------------------------------- 판 구성 탭·확정 검증 (7.2·7.3)
 
 

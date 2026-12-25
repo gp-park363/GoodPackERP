@@ -175,7 +175,7 @@
   </details>
   {% endif %}
 </section>
-{% with item=print_item, requests=print_requests, req_title="인쇄 사양", unconfirm_url="/design/print/" ~ print_item.id ~ "/unconfirm", confirmed_at=print_item.print_confirmed_at, back_url="/sales/designs/" ~ d.id %}{% include "design/_change_requests.html" %}{% endwith %}
+{% with item=print_item, req_title="인쇄 사양", unconfirm_url="/design/print/" ~ print_item.id ~ "/unconfirm", confirmed_at=print_item.print_confirmed_at, back_url="/sales/designs/" ~ d.id %}{% include "design/_change_requests.html" %}{% endwith %}
 {% endif %}
 
 {% call activity_card(d, can_write=can_log and d.status not in ("fixed", "stopped"), title="진행 현황",

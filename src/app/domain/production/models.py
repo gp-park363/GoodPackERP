@@ -284,6 +284,7 @@ CHANGE_KINDS = (
     "component_add",
     "component_update",
     "component_delete",
+    "revision_swap",
 )
 CHANGE_STATUSES = ("pending", "approved", "rejected", "withdrawn")
 

@@ -1,0 +1,10 @@
+{# 생산에 쓰인 품목 (12/25): 고치지 않고 리비전을 만든다 #}
+<div class="notice" role="status">
+  <p>생산에 쓰인 품목이라 고칠 수 없어요. 바꾸려면 리비전을 만들어 고쳐 주세요. 지난 생산 사양은 그대로 남아요.</p>
+  {% if can_edit and item.serial is not none %}
+  <form class="row gap-8 mt-8" method="post" action="/masterdata/items/{{ item.id }}/revise" hx-confirm="리비전 {{ item.revision + 1 }}을 만들어요. 칸·구성품·공정을 복사하고 판은 새 버전으로 만들어요.">
+    <input class="input" name="reason" placeholder="리비전 사유 (예: 고객 요청 문구 변경)" aria-label="리비전 사유" style="flex:1;min-width:14rem">
+    <button class="btn btn-primary" type="submit">리비전 만들기</button>
+  </form>
+  {% endif %}
+</div>

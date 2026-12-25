@@ -25,7 +25,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     assert labels == ["견적 관리", "수주 관리", "발주 관리", "단가 관리"]  # 묶음 (12/17)
     subs = {
         "/sales/quotes": ["견적", "견적품"],
-        "/sales/orders": ["수주", "생산 확정", "변경 비용", "공정 조정 승인"],
+        "/sales/orders": ["수주", "생산 확정", "변경 비용"],
         "/sales/sheet-orders": [
             "원지·원단 발주",
             "박·수지판 발주",

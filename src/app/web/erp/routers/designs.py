@@ -345,7 +345,6 @@ def _print_ctx(db: Session, d: Design, auth: AuthInfo) -> dict[str, Any]:
         "finish_fields": finish,
         "finish_values": {f.name: display_value(db, f, getattr(item, f.name)) for f in finish},
         "finish_options": field_options(db, finish),
-        "print_requests": md.change_requests(db, item, "print"),
         "can_print_confirm": auth.can(md_perm.PRINT_CONFIRM),
         "can_unconfirm": can_unconfirm(auth, item, "print"),
         "plate_users": md.plate_users(db, item.base_layout_id),

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.core.units import Unit
+from app.domain.board.service import names as board_names
 from app.domain.masterdata import permissions as perm
 from app.domain.masterdata import rules
 from app.domain.masterdata import service as svc
@@ -25,9 +26,10 @@ from app.domain.masterdata.models import (
     RoutingTemplate,
 )
 from app.domain.production import changes
+from app.domain.production.models import Job, JobItem
 from app.domain.sales import design_dept as dept
 from app.domain.sales import service as sales_svc
-from app.domain.sales.models import Quote
+from app.domain.sales.models import Quote, SalesOrder, SalesOrderLine
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
 from app.web.erp.masters.specs import (
     COMPONENTS,
@@ -391,6 +393,8 @@ def _detail(
         "can_adjust": auth.can(perm.ROUTING_ADJUST),
         "adjustable": svc.ROUTING_ADJUSTABLE,
         "has_product_tabs": item.category in ("F", "I"),
+        # 생산에 쓰인 품목 (12/25): 읽기 전용, 바꾸려면 리비전
+        "in_production": svc.in_production(db, item.id),
         "errors": errors or {},
         "duplicates": duplicates or [],
         "revisions": db.scalars(
@@ -423,20 +427,7 @@ def _detail(
             ctx["plate_choices"] = [
                 (c, n) for c, n in _plate_choices(db, item.customer_id) if c != lay.code
             ]
-        # 담당 잠금 (12/18): 디자인부가 확정한 묶음은 읽기 전용, 묶음 제목에 [변경 요청]
-        state = svc.lock_state(item)
-        ctx["locked_fields"] = sorted(
-            svc.locked_fields(item) | (set() if ctx["plate_editable"] else PLATE_GROUP_FIELDS)
-        )
-        ctx["lock_groups"] = {g: rules.LOCK_GROUPS[g] for g in state}
-        group_locks: dict[str, str] = {}
-        for title, gfields in item_groups(item.category, fields):
-            names = {rules.LOCK_FORM_ALIASES.get(f.name, f.name) for f in gfields}
-            for g, locked in state.items():
-                if names & set(locked):
-                    group_locks[title] = g
-                    break
-        ctx["group_locks"] = group_locks
+        ctx["locked_fields"] = sorted(set() if ctx["plate_editable"] else PLATE_GROUP_FIELDS)
         ctx["fields"] = fields
         ctx["groups"] = item_groups(item.category, fields)
         ctx["group_notes"] = F_GROUP_NOTES
@@ -460,14 +451,9 @@ def _detail(
         ]
     elif tab == "components":
         ctx["comps"] = svc.components(db, item.id)
-        # 생산 중 품목 (12/18): 구성품 추가·변경·삭제는 생산리더 승인 (영업리더 알림)
-        ctx["comp_locked"] = changes.routing_locked(db, item.id)
+        # 생산에 쓰인 품목 (12/25): 구성품도 리비전에서 고친다. 지난 변경 요청은 기록으로 보인다
+        ctx["comp_locked"] = ctx["in_production"]
         ctx["comp_changes"] = changes.for_item(db, item.id, prefix="component_")
-        ctx["comp_pending"] = {
-            int((c.payload or {}).get("comp_id") or 0)
-            for c in ctx["comp_changes"]
-            if c.status == "pending"
-        }
         ctx["me_id"] = auth.user_id
         ctx["change_kind"] = changes.KIND
         ctx["change_status"] = changes.STATUS
@@ -486,8 +472,9 @@ def _detail(
         lines = svc.routing_lines(db, item.id)
         ctx["lines"] = lines
         ctx["summary"] = svc.finishing_summary(lines)
-        # 생산 확정된 품목 (12/18): 영업은 공정을 고치지 않는다 (요청도 없음)
-        ctx["routing_locked"] = changes.routing_locked(db, item.id)
+        # 생산에 쓰인 품목 (12/25): 공정은 리비전에서. 생산 중 공정 조정은 생산관리가 (요청)
+        ctx["routing_locked"] = ctx["in_production"]
+        ctx["producing"] = changes.routing_locked(db, item.id)
         if ctx["routing_locked"]:
             ctx["can_routing"] = False
         ctx["routing_changes"] = changes.for_item(db, item.id)
@@ -520,6 +507,32 @@ def _detail(
             ctx["suggest_error"] = e.message
     elif tab == "history":
         ctx["logs"] = svc.item_history(db, item.id)
+    elif tab == "revisions":
+        # 리비전 이력 (12/25): 리비전마다 바뀐 칸·사유·만든 사람, 쓰인 수주·Job
+        rows = svc.revision_history(db, item)
+        ids = [r.item.id for r in rows]
+        used: dict[int, list[tuple[str, str]]] = {i: [] for i in ids}
+        for item_id, code, jid in db.execute(
+            select(JobItem.item_id, Job.code, Job.id)
+            .join(Job, Job.id == JobItem.job_id)
+            .where(JobItem.item_id.in_(ids))
+            .distinct()
+            .order_by(Job.code)
+        ):
+            used[item_id].append((code, f"/production/jobs/{jid}"))
+        orders: dict[int, list[SalesOrder]] = {i: [] for i in ids}
+        for item_id, o in db.execute(
+            select(SalesOrderLine.item_id, SalesOrder)
+            .join(SalesOrder, SalesOrder.id == SalesOrderLine.order_id)
+            .where(SalesOrderLine.item_id.in_(ids))
+            .distinct()
+            .order_by(SalesOrder.id.desc())
+        ):
+            orders[item_id].append(o)
+        ctx["rev_rows"] = rows
+        ctx["rev_jobs"] = used
+        ctx["rev_orders"] = orders
+        ctx["rev_names"] = board_names(db, [r.item.created_by for r in rows])
     elif tab == "spec":
         revs = svc.spec_revisions(db, item.id)
         ctx["revs"] = revs
@@ -554,7 +567,16 @@ def item_detail(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
-    if tab not in ("basic", "design", "components", "routing", "history", "spec", "board"):
+    if tab not in (
+        "basic",
+        "design",
+        "components",
+        "routing",
+        "history",
+        "spec",
+        "board",
+        "revisions",
+    ):
         tab = "basic"
     item = _item(db, item_id)
     compare = (from_, to) if from_ is not None and to is not None else None
@@ -575,9 +597,8 @@ def update_item(
 ) -> Response:
     item = _item(db, item_id)
     require_perm(auth, perm.ITEM_PERM[item.category])
-    # 디자인부가 확정해 잠긴 칸은 화면에서 읽기 전용이라 오지 않는다:
-    # 빈 값으로 덮지 않게 뺀다 (12/18)
-    locked = svc.locked_fields(item)
+    svc.check_not_in_production(db, item)  # 생산에 쓰인 품목은 리비전에서 (12/25)
+    locked: set[str] = set()
     if not plate_editable(db, item):  # 합판·확정 판의 판 정보는 판 대장에서 (12/24)
         locked |= PLATE_GROUP_FIELDS
     fields = [f for f in _fields(item.category, editing=True) if f.name not in locked]
@@ -618,25 +639,13 @@ def change_plate(
     return flash_redirect(f"/masterdata/items/{item.id}", "plate_changed")
 
 
-@router.post("/{item_id}/change-request")
-def change_request(
-    item_id: int,
-    db: DB,
-    group: str = Form(""),
-    text: str = Form(""),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """잠긴 칸 변경 요청 → 디자인실·목형실에 알림 (담당 잠금, 12/18)."""
-    require_perm(auth, perm.ITEM_EDIT)
-    svc.request_change(db, _item(db, item_id), group, text)
-    return flash_redirect(f"/masterdata/items/{item_id}", "change_requested")
-
-
 @router.post("/{item_id}/revise")
-def revise(item_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+def revise(
+    item_id: int, db: DB, reason: str = Form(""), auth: AuthInfo = Depends(current_auth)
+) -> Response:
     item = _item(db, item_id)
     require_perm(auth, perm.ITEM_PERM[item.category])
-    new = svc.revise_item(db, item)
+    new = svc.revise_item(db, item, reason)
     return flash_redirect(f"/masterdata/items/{new.id}", "revised")
 
 
@@ -651,9 +660,6 @@ def set_active(
 
 
 # ================================================================ 구성품 (v1.4 3.3)
-
-
-COMP_REQUESTED = "생산 중인 품목이라 생산리더에게 승인을 요청했어요 (영업리더에게도 알렸어요)"
 
 
 def _comp(db: Session, item: Item, comp_id: int) -> ProductComponent:
@@ -673,21 +679,15 @@ def add_component(
 ) -> Response:
     item = _item(db, item_id)
     require_perm(auth, perm.ITEM_PERM[item.category])
-    locked = changes.routing_locked(db, item.id)
+    svc.check_not_in_production(db, item)  # 생산에 쓰인 품목은 리비전에서 (12/25)
     try:
         values = parse_row(db, COMPONENTS, data, COMP_FORM, partial=False)
-        if locked:  # 생산 중 품목 (12/18): 생산리더 승인
-            changes.request_component(
-                db, item, "add", values, reason=str(data.get("change_reason") or "")
-            )
-        else:
-            svc.add_component(db, item, values)
+        svc.add_component(db, item, values)
     except FieldErrors as e:
         return _detail(
             request, db, item, auth, "components", values=data, errors=e.errors, status_code=422
         )
-    toast = COMP_REQUESTED if locked else "구성품을 넣었어요"
-    return _detail(request, db, item, auth, "components", toast=toast)
+    return _detail(request, db, item, auth, "components", toast="구성품을 넣었어요")
 
 
 @router.post("/{item_id}/components/{comp_id}")
@@ -700,11 +700,11 @@ def update_component(
     supply: str = Form(""),
     packing: str = Form(""),
     input_process_code: str = Form(""),
-    change_reason: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     item = _item(db, item_id)
     require_perm(auth, perm.ITEM_PERM[item.category])
+    svc.check_not_in_production(db, item)
     comp = _comp(db, item, comp_id)
     names = ("qty", "supply", "packing", "input_process_code")
     fields = [COMPONENTS.field(n) for n in names]
@@ -715,9 +715,6 @@ def update_component(
     if values.get("packing", comp.packing) == "input" and not values.get("input_process_code"):
         # 공정 투입으로 돌리면 전 결합 공정, 없으면 마지막 공정 (서비스에서)
         values["input_process_code"] = comp.input_process_code
-    if changes.routing_locked(db, item.id):  # 생산 중 품목 (12/18): 생산리더 승인
-        changes.request_component(db, item, "update", values, comp, change_reason)
-        return _detail(request, db, item, auth, "components", toast=COMP_REQUESTED)
     svc.update_component(db, comp, values)
     return _detail(request, db, item, auth, "components", toast="구성품을 고쳤어요")
 
@@ -728,15 +725,11 @@ def delete_component(
     item_id: int,
     comp_id: int,
     db: DB,
-    change_reason: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     item = _item(db, item_id)
     require_perm(auth, perm.ITEM_PERM[item.category])
-    if changes.routing_locked(db, item.id):  # 생산 중 품목 (12/18): 생산리더 승인
-        comp = _comp(db, item, comp_id)
-        changes.request_component(db, item, "delete", comp=comp, reason=change_reason)
-        return _detail(request, db, item, auth, "components", toast=COMP_REQUESTED)
+    svc.check_not_in_production(db, item)
     svc.delete_component(db, _comp(db, item, comp_id))
     db.flush()
     return _detail(request, db, item, auth, "components", toast="구성품을 뺐어요")
@@ -753,13 +746,9 @@ def _change_reason(data: dict[str, Any]) -> str:
 
 
 def _no_sales_routing(db: Session, item: Item) -> None:
-    """생산 확정된 품목의 공정은 영업이 고치지 않는다 (요청도 없음, 12/18).
+    """생산에 쓰인 품목의 공정은 고치지 않는다: 리비전에서 고친다 (12/25).
     생산 중 공정 조정은 생산관리가 하고, 외주·자체 전환·업체 변경은 영업 승인으로."""
-    if changes.routing_locked(db, item.id):
-        raise BusinessError(
-            "생산 확정된 품목이라 공정을 바꿀 수 없어요.",
-            "생산 중 공정은 생산관리가 조정해요. 생산이 끝난 뒤 다음 오더부터 고쳐 주세요.",
-        )
+    svc.check_not_in_production(db, item)
 
 
 @router.post("/{item_id}/routing")

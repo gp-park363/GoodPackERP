@@ -368,11 +368,10 @@ SPEC_CATEGORIES = ("F", "I")
 PRINT_FIELDS = ("print_method", "front_colors", "front_spot", "back_colors", "back_spot")
 # 칼사이즈: 영업·목형실 입력, 목형실이 목형 확정 (12/14)
 BLANK_FIELDS = ("blank_length", "blank_width")
-# 담당 잠금 (12/18, plan/old/프로세스 잠금 검토.md): 디자인부가 확정하면 그 묶음 칸은
-# 디자인부만 고친다.
-# 영업은 품목 화면에서 [변경 요청], 디자인부는 확정 화면에서 고쳐 다시 확정하거나 확정을 푼다.
-# 그룹 → (담당, 확정 이름, 잠그는 칸, 고치는 화면)
-LOCK_GROUPS: dict[str, tuple[str, str, tuple[str, ...], str]] = {
+# 확정 묶음 (12/25): 디자인실·목형실이 확정한 칸. 묶음별 잠금은 없앴다 — Job 전에는 누구나
+# 고치고, 이 칸이 바뀌면 확정이 풀려 맡은 부서에 다시 확정하라고 알린다. Job 뒤에는 리비전.
+# 그룹 → (담당, 확정 이름, 확정하는 칸, 확정 화면)
+CONFIRM_GROUPS: dict[str, tuple[str, str, tuple[str, ...], str]] = {
     "print": (
         "디자인실",
         "인쇄 사양 확정",
@@ -398,15 +397,6 @@ LOCK_GROUPS: dict[str, tuple[str, str, tuple[str, ...], str]] = {
         ),
         "/design/blanks/",
     ),
-}
-# 입력 화면의 원지·원단 선택 칸 → 저장 칸 (잠그면 화면 칸도 읽기 전용)
-LOCK_FORM_ALIASES = {
-    "paper_item_id": "base_sheet_item_id",
-    "board_item_id": "base_sheet_item_id",
-    "paper_length": "sheet_length",
-    "paper_width": "sheet_width",
-    "board_length": "liner_length",
-    "board_width": "liner_width",
 }
 # mm 소수 2자리 칸 (12/14)
 SIZE_FIELDS = ("length", "width", "height", *BLANK_FIELDS)

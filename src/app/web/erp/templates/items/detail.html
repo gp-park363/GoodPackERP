@@ -14,7 +14,7 @@
   {% endif %}
   {% if can_edit %}<a class="btn btn-secondary" href="/masterdata/items/new?category={{ item.category }}&amp;copy={{ item.code }}">복사</a>{% endif %}
   {% if can_edit and item.serial is not none %}
-  <form method="post" action="/masterdata/items/{{ item.id }}/revise" hx-confirm="같은 일련으로 리비전 {{ item.revision + 1 }}을 만들어요. 구성품·공정도 복사해요."><button class="btn btn-secondary" type="submit">리비전 만들기</button></form>
+  {% if not in_production %}<form method="post" action="/masterdata/items/{{ item.id }}/revise" hx-confirm="같은 일련으로 리비전 {{ item.revision + 1 }}을 만들어요. 구성품·공정·판도 복사해요."><button class="btn btn-secondary" type="submit">리비전 만들기</button></form>{% endif %}
   {% endif %}
 {% endblock %}
 {% block page_desc %}
@@ -30,7 +30,7 @@
 {% endblock %}
 {% block page_tabs %}
 <nav class="tabs" hx-target="#tab" hx-push-url="true">
-  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인부"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("components", "구성품"), ("routing", "공정")] if has_product_tabs else []) + [("history", "변경 이력"), ("board", "게시판")] %}
+  {% set tabs = [("basic", "기본 정보")] + ([("design", "디자인부"), ("spec", "사양 차수 " ~ item.spec_rev ~ "차"), ("components", "구성품"), ("routing", "공정")] if has_product_tabs else []) + ([("revisions", "리비전 이력")] if item.serial is not none else []) + [("history", "변경 이력"), ("board", "게시판")] %}
   {% for key, label in tabs %}
   <a class="tab{% if tab == key %} is-active{% endif %}" href="/masterdata/items/{{ item.id }}?tab={{ key }}"
     hx-get="/masterdata/items/{{ item.id }}?tab={{ key }}"
@@ -47,6 +47,7 @@
   {% block tab %}
   {% from "masters/_macros.html" import field_input, errors_notice, name_code %}
   {% if tab == "basic" %}
+    {% if in_production %}{% include "items/_in_production.html" %}{% endif %}
     {% if die_locked %}
     <div class="notice notice-warn" role="alert">목형을 발주한 판 구성에 들어간 제품이에요:
       {% for lay in die_locked %}<a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.
@@ -70,7 +71,7 @@
       <p class="meta-row">{% for p in plate_summary %}<span>{{ p }}</span>{% endfor %}</p>
       {% if plate_mates %}<p class="text-sub">같은 판: {% for ll in plate_mates %}{{ ll.item.name }} {{ ll.up }}조{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
       <p class="text-sub">{% if plate_editable %}이 제품만 앉은 작성 중 독판이라 아래 판 정보를 여기서도 고쳐요.{% else %}판 정보는 <a href="/masterdata/layouts/{{ plate.id }}">판 대장</a>에서 고쳐요 (합판·확정 판). 아래는 보기만.{% endif %}</p>
-      {% if can_edit and plate_choices %}
+      {% if can_edit and plate_choices and not in_production %}
       <details class="inline-edit mt-8">
         <summary class="btn btn-weak btn-s">기준 판 바꾸기</summary>
         <form class="menu-pop form" method="post" action="/masterdata/items/{{ item.id }}/plate" style="padding:var(--sp-12);min-width:22rem" hx-confirm="고른 판에 앉히고 기준 판으로 정할까요? 판 사양은 그 판 것을 써요.">
@@ -88,8 +89,8 @@
       {% include "items/_duplicates.html" %}
       {# 품목 상세도 등록과 같은 줄 폼: 항목(아래 설명) | 입력칸 (12/15) #}
       <div class="form-rows">
-      {% with readonly=not can_edit %}{% include "items/_fields.html" %}{% endwith %}
-      {% if can_edit and has_product_tabs %}
+      {% with readonly=not can_edit or in_production %}{% include "items/_fields.html" %}{% endwith %}
+      {% if can_edit and has_product_tabs and not in_production %}
       <div class="form-group">
       <div class="form-grid">
         <div class="field"><label class="field-label" for="f-spec_reason_kind">사양 변경 구분</label>
@@ -104,24 +105,8 @@
       </div>
       {% endif %}
       </div>
-      {% if can_edit %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
+      {% if can_edit and not in_production %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
     </form>
-    {% if lock_groups and can_edit %}
-    {# 담당 잠금 (12/18): 잠긴 칸은 디자인실·목형실이 고친다. 바꿀 내용을 보내면 그 부서에 알림 #}
-    <section class="card mt-24" id="change-request">
-      <h2 class="card-title">변경 요청</h2>
-      <p class="text-sub">디자인부가 확정한 칸은 그 부서만 고쳐요: {% for g, v in lock_groups.items() %}{{ v[0] }}({{ v[1] }}){% if not loop.last %}, {% endif %}{% endfor %}. 바꿀 내용을 보내면 담당 부서에 알림이 가고, 담당 부서가 고쳐서 다시 확정해요.</p>
-      <form class="form mt-16" method="post" action="/masterdata/items/{{ item.id }}/change-request">
-        <div class="form-grid">
-          <div class="field"><label class="field-label" for="cr-group">받는 부서</label>
-            <select id="cr-group" class="input" name="group">{% for g, v in lock_groups.items() %}<option value="{{ g }}">{{ v[0] }} · {{ v[1] }}</option>{% endfor %}</select></div>
-          <div class="field field-wide"><label class="field-label" for="cr-text">바꿀 내용 <span class="req">*</span></label>
-            <input id="cr-text" class="input" name="text" required placeholder="예: 높이 50 → 60 (고객 요청)"></div>
-        </div>
-        <div><button class="btn btn-primary" type="submit">변경 요청 보내기</button></div>
-      </form>
-    </section>
-    {% endif %}
 
   {% elif tab == "design" and has_product_tabs %}
     <p class="text-sub">칼사이즈·인쇄 사양·출력 데이터·목형은 디자인부(디자인실·목형실·출력실)가 디자인부 업무에서 관리해요. 여기서는 상태만 보여요.</p>
@@ -177,12 +162,10 @@
     <p class="mt-8">이 품목은 구성품이에요:
       {% for p in parents %}<a class="text-code" href="/masterdata/items/{{ p.id }}?tab=components">{{ p.code }}</a> {{ p.name }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
     {% endif %}
-    {% if comp_locked %}
-    <div class="notice notice-warn mt-8">생산 중인 품목이에요 (생산 확정한 수주가 있어요). 구성품 추가·변경·삭제는 사유와 함께 요청하면 <strong>생산리더 승인</strong> 뒤 반영되고, 영업리더에게 알림이 가요. 진행 중인 수주의 구성품 라인은 그대로예요.</div>
-    {% endif %}
+    {% if comp_locked %}{% include "items/_in_production.html" %}{% endif %}
     {% if comp_changes %}
     <div class="card mt-16" id="component-changes">
-      <h3>구성품 변경 요청</h3>
+      <h3>구성품 변경 요청 <span class="text-sub">지난 기록</span></h3>
       <table class="table mt-8">
         <thead><tr><th>요청</th><th>내용</th><th>사유</th><th>상태</th><th>요청일</th><th></th></tr></thead>
         <tbody>{% for c in comp_changes %}<tr>
@@ -223,24 +206,7 @@
           {% endif %}
           {% if can_edit and not comp_locked %}<td>
             <button class="btn btn-secondary btn-s" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}/delete" hx-target="#tab" hx-confirm="이 구성품을 뺄까요?">빼기</button>
-          </td>{% elif can_edit %}<td>
-            {% if c.id in comp_pending %}<span class="chip chip-orange">승인 대기</span>{% else %}
-            <details class="inline-edit"><summary>변경·삭제 요청</summary>
-              <form class="row gap-8 mt-8" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}" hx-target="#tab">
-                <input class="input input-s" name="qty" value="{{ c.qty | num }}" inputmode="decimal" aria-label="개수">
-                {% if c.child.category != "A" %}<select class="input input-s" name="supply" aria-label="조달">
-                  {% for k, v in rules.COMPONENT_SUPPLY.items() %}<option value="{{ k }}"{% if k == c.supply %} selected{% endif %}>{{ v }}</option>{% endfor %}
-                </select>{% endif %}
-                {{ comp_packing_inputs(c) }}
-                <input class="input" name="change_reason" required placeholder="사유" aria-label="변경 사유">
-                <button class="btn btn-primary btn-s" type="submit">변경 요청</button>
-              </form>
-              <form class="row gap-8 mt-8" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}/delete" hx-target="#tab" hx-confirm="이 구성품 삭제를 생산리더에게 요청할까요?">
-                <input class="input" name="change_reason" required placeholder="삭제 사유" aria-label="삭제 사유">
-                <button class="btn btn-secondary btn-s" type="submit">삭제 요청</button>
-              </form>
-            </details>{% endif %}
-          </td>{% endif %}
+          </td>{% elif can_edit %}<td></td>{% endif %}
         </tr>
       {% endfor %}
       </tbody>
@@ -248,21 +214,20 @@
     {% else %}
     <div class="empty-state"><p class="empty-title">구성품이 없어요</p><p class="text-sub">속지·인서트나 패드가 들어가는 제품만 넣어요.</p></div>
     {% endif %}
-    {% if can_edit and not parents %}
+    {% if can_edit and not parents and not comp_locked %}
     <form class="form card mt-24" style="background:var(--grey-50)" hx-post="/masterdata/items/{{ item.id }}/components" hx-target="#tab">
       <h3>구성품 넣기</h3>
       {{ errors_notice(errors) }}
       <div class="form-grid">
         {% for f in fields | form_units %}{{ field_input(f, values, errors, options, prefix="comp-") }}{% endfor %}
-        {% if comp_locked %}<label class="field field-wide"><span class="field-label">변경 사유 (생산리더 승인)</span><input class="input" name="change_reason" required></label>{% endif %}
       </div>
-      <div><button class="btn btn-primary" type="submit">{{ "추가 요청" if comp_locked else "넣기" }}</button></div>
+      <div><button class="btn btn-primary" type="submit">넣기</button></div>
     </form>
     {% endif %}
 
   {% elif tab == "routing" %}
-    {% if routing_locked %}
-    <div class="notice notice-warn">생산 중인 품목이에요 (생산 확정한 수주가 있어요). 영업은 공정을 바꿀 수 없어요. 생산 중 공정은 생산관리가 조정하고, 외주를 자체로 돌리거나 업체를 바꿀 때는 영업 승인을 받아요. 생산이 끝나면 다시 고칠 수 있어요.</div>
+    {% if routing_locked %}{% include "items/_in_production.html" %}
+    {% if producing %}<p class="text-sub mt-8">지금 생산 중이라 공정은 생산관리가 조정해요. 외주를 자체로 돌리거나 업체를 바꿀 때는 영업 승인을 받아요.</p>{% endif %}
     {% endif %}
     {% if routing_changes %}
     <div class="card" id="routing-changes" style="margin-bottom:var(--sp-16)">
@@ -475,6 +440,22 @@
     {% else %}
     <div class="empty-state"><p class="empty-title">변경 이력이 없어요</p></div>
     {% endif %}
+  {% elif tab == "revisions" %}
+    {# 리비전 이력 (12/25): 생산에 쓰인 품목은 고치지 않고 리비전을 만든다 #}
+    <p class="text-sub">생산에 쓰인 품목은 고치지 않고 리비전을 만들어 고쳐요. 리비전마다 앞 리비전과 달라진 칸, 사유, 쓰인 수주·Job이에요.</p>
+    <table class="table table-cards mt-8">
+      <thead><tr><th>리비전</th><th>바뀐 칸 (앞 → 이 리비전)</th><th>사유</th><th>만든 사람</th><th>수주 · Job</th></tr></thead>
+      <tbody>{% for r in rev_rows %}
+        <tr{% if r.item.id == item.id %} class="is-current"{% endif %}>
+          <td class="card-head nowrap"><a class="text-code" href="/masterdata/items/{{ r.item.id }}?tab=revisions">{{ r.item.code }}</a>
+            <br><span class="text-sub">리비전 {{ r.item.revision or 0 }}{% if r.item.id == item.id %} · 이 품목{% endif %}{% if not r.item.is_active %} · 사용 안 함{% endif %}</span></td>
+          <td data-label="바뀐 칸">{% if loop.first %}<span class="text-sub">처음</span>{% elif r.changes %}{% for label, a, b in r.changes %}<div>{{ label }}: {{ a }} → <strong>{{ b }}</strong></div>{% endfor %}{% else %}<span class="text-sub">바뀐 칸 없음</span>{% endif %}</td>
+          <td data-label="사유">{{ r.reason or "" }}</td>
+          <td class="nowrap" data-label="만든 사람">{{ rev_names.get(r.item.created_by, "") }}<br><span class="text-sub">{{ r.item.created_at | dt }}</span></td>
+          <td data-label="수주 · Job">{% for o in rev_orders[r.item.id][:5] %}<a class="text-code" href="/sales/orders/{{ o.id }}">{{ o.code }}</a>{{ ", " if not loop.last }}{% endfor %}{% if rev_orders[r.item.id] | length > 5 %} 외 {{ rev_orders[r.item.id] | length - 5 }}건{% endif %}
+            {% if rev_jobs[r.item.id] %}<br>{% for code, href in rev_jobs[r.item.id][:5] %}<a class="text-code text-sub" href="{{ href }}">{{ code }}</a>{{ ", " if not loop.last }}{% endfor %}{% endif %}</td>
+        </tr>{% endfor %}</tbody>
+    </table>
   {% elif tab == "board" %}
     {% from "board/_card.html" import board_card %}{{ board_card(item, card=false) }}
   {% endif %}

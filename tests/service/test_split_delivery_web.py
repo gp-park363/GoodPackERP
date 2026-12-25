@@ -130,7 +130,7 @@ def test_supplement_screen(client: TestClient, db: Session) -> None:  # noqa: F8
     assert "생산리더 승인 대기" in ok(client, f"/production/jobs/{job.id}")
     cr = db.scalar(select(ChangeRequest).where(ChangeRequest.kind == "supplement"))
     assert cr is not None and cr.status == "pending"
-    assert "부족분 추가 생산" in ok(client, "/production/changes")
+    assert "부족분 추가 생산" in ok(client, "/board?view=all&category=change")
     r = client.post(f"/production/changes/{cr.id}/approve", data={"note": ""})
     assert r.status_code in (200, 303) and cr.status == "approved"
     sup = db.scalar(select(Job).where(Job.supplement_of_id == job.id))

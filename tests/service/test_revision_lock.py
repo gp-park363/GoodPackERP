@@ -1,0 +1,76 @@
+"""생산 오더(Job) 뒤 리비전 (12/25): 생산에 쓰인 품목·판은 읽기 전용, 바꾸려면 리비전·새 버전."""
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import app.core.models  # noqa: F401
+from app.core.auth.service import create_user
+from app.core.errors import BusinessError
+from app.domain.board.models import BoardPost
+from app.domain.masterdata import service as md
+from app.domain.production import changes
+from app.domain.sales.demo import seed_sales_demo
+from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+from tests.service.test_release import BOX, _line, _released
+
+pytestmark = pytest.mark.db
+
+
+def test_item_in_job_is_read_only(client: TestClient, db: Session) -> None:  # noqa: F811
+    assert seed_sales_demo(db)
+    o, job = _released(db)
+    item = _line(o, BOX).item
+    assert md.in_production(db, item.id) and md.plate_in_production(db, job.layout_id)
+    with pytest.raises(BusinessError, match="생산에 쓰인 품목"):
+        md.update_item(db, item, {"note": "고객 문구 변경"}, allow_duplicate=True)
+    page = ok(client, f"/masterdata/items/{item.id}")
+    assert "생산에 쓰인 품목이라 고칠 수 없어요" in page and "data-foot-save" not in page
+    r = client.post(f"/masterdata/items/{item.id}", data={"name": item.name})
+    assert r.status_code >= 400
+    comps = ok(client, f"/masterdata/items/{item.id}?tab=components")
+    assert "구성품 넣기" not in comps and "변경·삭제 요청" not in comps
+    # 판도 생산에 쓰였으면 새 버전으로
+    r = client.post(f"/masterdata/layouts/{job.layout_id}/spec", data={})
+    assert r.status_code >= 400
+
+    # 리비전은 Job 전처럼 고친다
+    new = md.revise_item(db, item)
+    assert new.revision == item.revision + 1 and not md.in_production(db, new.id)
+    md.update_item(db, new, {"note": "고객 문구 변경"}, allow_duplicate=True)
+    assert new.note == "고객 문구 변경" and item.note != "고객 문구 변경"
+
+
+def test_revision_plate_history_and_swap(client: TestClient, db: Session) -> None:  # noqa: F811
+    """리비전은 앞 판의 새 버전에 앉고, 이력 탭에 바뀐 칸, 진행 중 수주는 게시판 요청으로 바꾼다."""
+    assert seed_sales_demo(db)
+    create_user(db, "rv-appr", "생산리더", "test-password-1", roles=("planning", "production_lead"))
+    o, job = _released(db)
+    line = _line(o, BOX)
+    item = line.item
+    new = md.revise_item(db, item, "고객 문구 변경")
+    plate = new.plate
+    assert plate is not None and plate.id != job.layout_id and plate.serial == job.layout.serial
+    assert {ll.item_id for ll in plate.lines} >= {new.id} and item.base_layout_id == job.layout_id
+    assert plate.status == job.layout.status  # 판 사양이 같아 확정을 이어받는다
+    md.update_item(db, new, {"height": (item.height or 0) + 10}, allow_duplicate=True)
+    hist = ok(client, f"/masterdata/items/{new.id}?tab=revisions")
+    assert "고객 문구 변경" in hist and item.code in hist and job.code in hist
+
+    # 진행 중 수주 라인 → 게시판 변경 요청 → 생산리더 승인 → 소부 전이면 새 리비전 라인
+    page = ok(client, f"/sales/orders/{o.id}")
+    assert "리비전으로 바꾸기" in page
+    r = client.post(
+        f"/sales/orders/{o.id}/lines/{line.id}/revision",
+        data={"item_id": str(new.id), "reason": "고객 요청"},
+    )
+    assert r.status_code == 200
+    (cr,) = [c for c in changes.pending(db, order_id=o.id) if c.kind == "revision_swap"]
+    post = db.scalar(select(BoardPost).where(BoardPost.change_request_id == cr.id))
+    assert post is not None and post.depts == ["planning"]
+    changes.approve(db, cr, "확인")
+    assert line.status == "cancelled" and post.status == "done"
+    swapped = next(ln for ln in o.lines if ln.item_id == new.id)
+    assert swapped.status == "registered" and swapped.qty == line.qty
+    assert swapped.layout_id == plate.id and swapped.released_at is None

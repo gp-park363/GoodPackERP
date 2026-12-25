@@ -53,7 +53,7 @@
   <form class="form mt-16" method="post" action="/masterdata/layouts/{{ lay.id }}/spec">
     {{ errors_notice(plate_errors) }}
     <div class="form-rows">
-    {% with groups=plate_groups, values=plate_values, errors=plate_errors, options=plate_options, labels=plate_labels, locked_fields=plate_locked, group_locks=plate_group_locks, lock_groups=plate_lock_groups, item=plate_rep, can_edit=can_plate, readonly=not can_plate %}{% include "items/_fields.html" %}{% endwith %}
+    {% with groups=plate_groups, values=plate_values, errors=plate_errors, options=plate_options, labels=plate_labels, item=plate_rep, can_edit=can_plate, readonly=not can_plate %}{% include "items/_fields.html" %}{% endwith %}
     </div>
     {% if can_plate %}<div class="mt-16"><button class="btn btn-primary" type="submit">판 사양 저장</button></div>{% endif %}
   </form>

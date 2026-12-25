@@ -432,6 +432,22 @@ def _detail(
             for ln in lines
         }
         ctx["options"] = field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS)
+        ctx["revision_holds"] = {
+            ln.id: new for ln in lines if (new := svc.revision_hold_item(db, ln)) is not None
+        }
+        ctx["can_change_approve"] = auth.can(prod_perm.CHANGE_APPROVE)
+        # 리비전으로 바꾸기 (12/25 Q3): 확정 수주의 제품 라인에 뒤 리비전이 있으면
+        ctx["newer_revs"] = (
+            {
+                ln.id: revs
+                for ln in lines
+                if ln.demand_kind == "order"
+                and ln.status not in ("cancelled", "produced", "shipped")
+                and (revs := svc.newer_revisions(db, ln))
+            }
+            if o.status == "confirmed"
+            else {}
+        )
         # 준비비 (12/24): 제품 줄마다 세 칸 + 청구 방식, 거래명세서에 넣었는지
         ctx["prep_lines"] = [
             ln for ln in ctx["roots"] if ln.demand_kind == "order" and ln.status != "cancelled"
@@ -740,6 +756,46 @@ def cancel_line(
         return _detail(request, db, o, auth, toast="라인 취소를 생산관리에 요청했어요")
     warnings = svc.cancel_order_line(db, o, line)
     return _detail(request, db, o, auth, toast=warnings[0] if warnings else "취소했어요")
+
+
+@router.post("/{order_id}/lines/{line_id}/revision")
+def swap_revision(
+    request: Request,
+    order_id: int,
+    line_id: int,
+    db: DB,
+    item_id: int = Form(...),
+    reason: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """리비전으로 바꾸기 (12/25 Q3): 생산 확정한 라인은 게시판 변경 요청 → 생산리더 승인."""
+    require_perm(auth, perm.ORDER_CONFIRM)
+    o = _order(db, order_id)
+    line = _line(o, line_id)
+    new = db.get(Item, item_id)
+    if new is None:
+        raise NotFoundError("리비전을 찾을 수 없어요.")
+    if svc.released(o, line):
+        changes.request_revision_swap(db, o, line, new, reason)
+        return _detail(request, db, o, auth, toast="리비전 바꾸기를 생산리더에게 요청했어요")
+    msgs = svc.swap_line_revision(db, o, line, new)
+    return _detail(request, db, o, auth, toast=msgs[-1])
+
+
+@router.post("/{order_id}/lines/{line_id}/revision-hold")
+def revision_hold(
+    request: Request,
+    order_id: int,
+    line_id: int,
+    db: DB,
+    action: str = Form(...),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """리비전 바꾸기로 보류한 라인 (소부 시작): 생산리더가 계속할지 바꿀지 정한다."""
+    require_perm(auth, prod_perm.CHANGE_APPROVE)
+    o = _order(db, order_id)
+    msgs = svc.resolve_revision_hold(db, o, _line(o, line_id), action)
+    return _detail(request, db, o, auth, toast=msgs[-1])
 
 
 @router.post("/{order_id}/changes/{req_id}/withdraw")

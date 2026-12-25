@@ -1,19 +1,15 @@
-{# 담당 잠금 (12/18): 영업이 보낸 변경 요청과 확정 해제. req_title·unconfirm_url·confirmed_at·requests #}
-<section class="card mt-24" id="change-requests">
-  <h2 class="card-title">받은 변경 요청 <span class="chip chip-grey">{{ requests | length }}건</span></h2>
-  {% if requests %}
-  <table class="table mt-8">
-    <thead><tr><th>날짜</th><th>요청</th></tr></thead>
-    <tbody>{% for r in requests %}<tr><td class="nowrap">{{ r.occurred_at | dt }}</td><td>{{ (r.summary or "").split(": ", 1)[-1] }}</td></tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<p class="text-sub mt-8">영업이 품목 화면에서 [변경 요청]을 보내면 여기에 보여요.</p>{% endif %}
-  {% if confirmed_at and can_unconfirm %}
-  <form class="row gap-8 mt-16" method="post" action="{{ unconfirm_url }}" hx-confirm="{{ req_title }} 확정을 풀까요? 영업이 다시 고칠 수 있게 돼요.">
+{# 디자인실·목형실 확정 화면 (12/25): 이 품목에 걸린 게시판 글과 확정 해제.
+   요청은 게시판 「변경 요청」 글로 받는다. req_title·unconfirm_url·confirmed_at #}
+{% from "board/_card.html" import board_card %}
+<div class="mt-24">{{ board_card(item, title="이 품목의 게시판") }}</div>
+{% if confirmed_at and can_unconfirm %}
+<section class="card mt-16" id="unconfirm">
+  <form class="row gap-8" method="post" action="{{ unconfirm_url }}" hx-confirm="{{ req_title }} 확정을 풀까요? 다시 확정해야 생산 확정할 수 있어요.">
     {% if back_url %}<input type="hidden" name="back" value="{{ back_url }}">{% endif %}
-    <input class="input" name="reason" required placeholder="확정을 푸는 사유 (예: 원지 변경은 영업이 수정)" aria-label="확정 해제 사유" style="flex:1">
+    <input class="input" name="reason" required placeholder="확정을 푸는 사유" aria-label="확정 해제 사유" style="flex:1">
     <button class="btn btn-secondary" type="submit">{{ req_title }} 확정 풀기</button>
   </form>
-  {% elif confirmed_at %}
-  <p class="text-sub mt-16">확정을 풀어야 하면 디자인리더에게 요청해 주세요.</p>
-  {% endif %}
 </section>
+{% elif confirmed_at %}
+<p class="text-sub mt-16">확정을 풀어야 하면 디자인리더에게 요청해 주세요.</p>
+{% endif %}

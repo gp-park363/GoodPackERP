@@ -219,6 +219,24 @@
             </form>
           </details>
           {% endif %}
+          {% if revision_holds.get(ln.id) %}
+          <div class="notice notice-warn mt-8">리비전 {{ revision_holds[ln.id].code }}로 바꾸기를 승인했는데 소부를 시작해 보류했어요.
+            {% if can_change_approve %}<div class="row gap-8 mt-8">
+              <button class="btn btn-secondary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision-hold" hx-vals='{"action": "continue"}' hx-target="#tab" hx-confirm="앞 리비전 그대로 계속 만들까요?">그대로 계속</button>
+              <button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision-hold" hx-vals='{"action": "swap"}' hx-target="#tab" hx-confirm="이 라인을 취소하고(진행분은 손실) 새 리비전 라인을 넣을까요?">새 리비전으로</button>
+            </div>{% else %}<span class="text-sub">생산리더가 정해요.</span>{% endif %}</div>
+          {% endif %}
+          {% if can_confirm and newer_revs.get(ln.id) and not revision_holds.get(ln.id) %}
+          <details class="inline-edit"><summary>리비전으로 바꾸기</summary>
+            <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision" hx-target="#tab" hx-confirm="{{ '생산 확정한 라인이라 생산리더 승인 뒤 바뀌어요. 소부를 시작했으면 라인이 보류돼요. 요청할까요?' if ln.released_at else '이 라인을 취소하고 고른 리비전으로 다시 넣어요. 진행할까요?' }}">
+              <div class="row gap-8">
+                <select class="input" name="item_id" aria-label="리비전">{% for r in newer_revs[ln.id] %}<option value="{{ r.id }}">{{ r.code }} · 리비전 {{ r.revision }}</option>{% endfor %}</select>
+                <input class="input" name="reason" placeholder="사유 (예: 고객 문구 변경)" aria-label="리비전 바꾸기 사유" style="flex:1">
+                <button class="btn btn-secondary btn-s" type="submit">{{ "요청" if ln.released_at else "바꾸기" }}</button>
+              </div>
+            </form>
+          </details>
+          {% endif %}
           {% if can_edit and o.status == "confirmed" and ln.status not in ("shipped", "cancelled") and shipped_all.get(ln.id, 0) > 0 %}
           <details class="inline-edit"><summary>부족 마감</summary>
             <form class="row gap-8 mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/short-close" hx-target="#tab" hx-confirm="출하한 {{ shipped_all[ln.id] | int | num }}개로 이 라인을 끝내요 ({{ (ln.qty - shipped_all[ln.id]) | int | num }}개 덜 출하). 진행할까요?">

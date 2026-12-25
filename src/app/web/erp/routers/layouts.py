@@ -92,16 +92,7 @@ def _plate_ctx(
         return {"plate_rep": None, "plate_users": []}
     rep = users[0]
     all_fields = [f for f in item_fields(rep.category) if f.name in PLATE_FORM]
-    locked = svc.locked_fields(rep)
-    state = svc.lock_state(rep)
     groups = item_groups(rep.category, all_fields)
-    group_locks: dict[str, str] = {}
-    for title, gfields in groups:
-        names = {rules.LOCK_FORM_ALIASES.get(f.name, f.name) for f in gfields}
-        for g, lk in state.items():
-            if names & set(lk):
-                group_locks[title] = g
-                break
     return {
         "plate_rep": rep,
         "plate_users": users,
@@ -115,11 +106,11 @@ def _plate_ctx(
             for f in all_fields
             if f.kind in ("ref", "code", "choice", "multi")
         },
-        "plate_locked": sorted(locked),
-        "plate_group_locks": group_locks,
-        "plate_lock_groups": {g: rules.LOCK_GROUPS[g] for g in state},
         "group_notes": F_GROUP_NOTES,
-        "can_plate": lay.status != "stopped" and auth.can(perm.ITEM_PERM[rep.category]),
+        # 생산에 쓰인 판은 새 버전에서 고친다 (12/25)
+        "can_plate": lay.status != "stopped"
+        and not svc.plate_in_production(db, lay.id)
+        and auth.can(perm.ITEM_PERM[rep.category]),
         "plate_steps": svc.plate_routing_lines(db, lay.id),
         "routing_label": svc.routing_label,
     }
@@ -583,8 +574,11 @@ def update_plate_spec(
     require_perm(auth, perm.ITEM_PERM[rep.category])
     if lay.status == "stopped":
         raise BusinessError("중지된 판은 고칠 수 없어요.")
-    locked = set(ctx["plate_locked"])
-    fields = [f for _, fs in ctx["plate_groups"] for f in fs if f.name not in locked]
+    if svc.plate_in_production(db, lay.id):
+        raise BusinessError(
+            f"생산에 쓰인 판이라 고칠 수 없어요: {lay.code}", "새 버전을 만들어 고쳐 주세요."
+        )
+    fields = [f for _, fs in ctx["plate_groups"] for f in fs]
     try:
         values = parse_row(db, None, data, fields, partial=False)
         svc.update_item(

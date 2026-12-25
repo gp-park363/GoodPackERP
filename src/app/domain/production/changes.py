@@ -53,6 +53,7 @@ KIND = {
     "component_add": "구성품 추가",
     "component_update": "구성품 변경",
     "component_delete": "구성품 삭제",
+    "revision_swap": "리비전으로 바꾸기",
 }
 COMPONENT_KINDS = ("component_add", "component_update", "component_delete")
 # 승인하는 쪽: 생산관리 중 권한자 (추가 역할) / 영업 (공정 등록·수정 권한)
@@ -71,6 +72,7 @@ SIDE_KINDS = {
         "supplement",
         "cancel_order",
         *COMPONENT_KINDS,
+        "revision_swap",  # 진행 중 수주에 새 리비전 (12/25 Q3): 생산리더 승인
     ),
     "sales": ("routing_adjust", "wo_outsource"),
 }
@@ -341,6 +343,34 @@ def request_cancel(
             item_id=line.item_id,
             payload={},
             summary=f"{o.code} {line.item.code} {line.item.name} 라인 취소",
+            reason=_reason(reason),
+        ),
+    )
+
+
+def request_revision_swap(
+    db: Session, o: SalesOrder, line: SalesOrderLine, new: Item, reason: str | None = None
+) -> ChangeRequest:
+    """진행 중 수주 라인을 새 리비전으로 (12/25 Q3): 게시판 변경 요청 글 → 생산리더 승인.
+    생산 확정 전이면 요청 없이 라인을 바로 고친다."""
+    if line.demand_kind == "bom":
+        raise BusinessError("구성품 라인은 상위 라인을 따라가요.")
+    if not sales.released(o, line) or line.status == "cancelled":
+        raise BusinessError(
+            "생산 확정한 라인만 리비전 바꾸기를 요청해요.", "그 전이면 라인을 바로 고쳐요."
+        )
+    if new.id not in {r.id for r in sales.newer_revisions(db, line)}:
+        raise BusinessError(f"{line.item.code}의 뒤 리비전을 골라 주세요.")
+    _no_dup_line(db, line.id, "revision_swap")
+    return _create(
+        db,
+        ChangeRequest(
+            kind="revision_swap",
+            order_id=o.id,
+            order_line_id=line.id,
+            item_id=line.item_id,
+            payload={"item_id": new.id, "old_item_id": line.item_id},
+            summary=f"{o.code} {line.item.code} → 리비전 {new.code} {new.name}",
             reason=_reason(reason),
         ),
     )
@@ -663,6 +693,13 @@ def _apply(db: Session, cr: ChangeRequest) -> list[str]:
             db, o, f"수주 전체 취소 승인: {o.code} {o.customer.name}", " / ".join(out) or None
         )
         return out
+    if cr.kind == "revision_swap":
+        o = db.get(SalesOrder, cr.order_id)
+        line = db.get(SalesOrderLine, cr.order_line_id)
+        new = db.get(Item, v.get("item_id"))
+        if o is None or line is None or new is None:
+            raise BusinessError("수주 라인이나 리비전을 찾을 수 없어요.")
+        return sales.swap_line_revision(db, o, line, new)
     if cr.kind in ("qty", "due", "cancel_line"):
         o = db.get(SalesOrder, cr.order_id)
         line = db.get(SalesOrderLine, cr.order_line_id)
