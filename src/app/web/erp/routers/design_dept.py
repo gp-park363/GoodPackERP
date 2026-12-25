@@ -4,6 +4,7 @@
 """
 
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse, Response
@@ -84,8 +85,9 @@ INDEX_NOTES = {
     "/design/die-files": "고객 도면·판배열 파일·칼선 도면을 판마다",
     "/masterdata/assets": "목형 ID·관리번호·보관 위치, 판·파일·쓰인 Job",
     "/masterdata/plate-assets": "박·형압판·수지판 ID·관리번호·보관 위치 (영업 관리, 디자인 조회)",
-    "/production/plates": "인쇄 계획 순서대로 판 필요 시각(인쇄 시작 − 소부 리드타임)순",
-    "/design/output": "교정지 번호·별색 데이터·CIP",
+    "/production/plates": "출력(소부) 작업: 인쇄 계획 순서대로 판 필요 시각순",
+    "/design/proofs": "디자인 버전마다 교정지 번호·별색 데이터",
+    "/design/cip": "판 × 디자인 버전마다 CIP 데이터",
 }
 
 
@@ -591,20 +593,75 @@ def register(
     )
 
 
-# ================================================================ 출력실: 출력 데이터
+# ================================================================ 출력실: 교정지 · CIP (12/25)
 
 
 @router.get("/output")
-def output_list(
-    request: Request, db: DB, view: str = "open", auth: AuthInfo = Depends(current_auth)
-) -> Response:
+def output_list(auth: AuthInfo = Depends(current_auth)) -> Response:
+    """예전 출력 데이터 목록 → 교정지 (12/25 출력 메뉴 정리: 교정지·CIP 따로)."""
     require_perm(auth, perm.DESIGN_VIEW)
-    rows = dept.output_queue(db, show_all=view == "all")
+    return RedirectResponse("/design/proofs", status_code=303)
+
+
+def _output_tab(tab: str | None) -> str:
+    return tab if tab in dept.OUTPUT_TABS else "todo"
+
+
+@router.get("/proofs")
+def proof_list(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    tab: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """교정지: 컨펌·확정 디자인 버전마다 교정지 번호·별색 데이터를 줄 안에서 넣는다."""
+    require_perm(auth, perm.DESIGN_VIEW)
+    tab = _output_tab(tab)
+    rows = dept.output_tab(dept.proof_rows(db, q), tab, lambda d: bool(d.proof_no))
     return render(
         templates,
         request,
-        "design/output.html",
-        {"page_title": "출력 데이터", "rows": rows, "view": view},
+        "design/proofs.html",
+        {
+            "page_title": "교정지",
+            "rows": rows,
+            "tab": tab,
+            "tabs": dept.OUTPUT_TABS,
+            "q": q or "",
+            "can_output": auth.can(perm.DESIGN_OUTPUT),
+            "back": f"/design/proofs?tab={tab}" + (f"&q={quote(q)}" if q else ""),
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
+    )
+
+
+@router.get("/cip")
+def cip_list(
+    request: Request,
+    db: DB,
+    q: str | None = None,
+    tab: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """CIP: 판배열(판 × 디자인 버전)마다 CIP 데이터를 줄 안에서 넣는다."""
+    require_perm(auth, perm.DESIGN_VIEW)
+    tab = _output_tab(tab)
+    rows = dept.output_tab(dept.cip_rows(db, q), tab, lambda r: r.done)
+    return render(
+        templates,
+        request,
+        "design/cip.html",
+        {
+            "page_title": "CIP",
+            "rows": rows,
+            "tab": tab,
+            "tabs": dept.OUTPUT_TABS,
+            "q": q or "",
+            "can_output": auth.can(perm.DESIGN_OUTPUT),
+            "back": f"/design/cip?tab={tab}" + (f"&q={quote(q)}" if q else ""),
+        },
+        block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
 
 
@@ -627,7 +684,7 @@ def output_detail(
         request,
         "design/output_detail.html",
         {
-            "page_title": f"출력 데이터 {d.code}",
+            "page_title": f"교정지·CIP {d.code}",
             "d": d,
             "cips": [
                 (lay, sales_svc.cip_of(db, lay.id, d.id)) for lay in sales_svc.design_layouts(db, d)
@@ -643,13 +700,14 @@ def output_save(
     db: DB,
     proof_no: str | None = Form(None),
     spot_data: str | None = Form(None),
+    back: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """교정지 번호·별색 데이터 (출력실)."""
+    """교정지 번호·별색 데이터 (출력실). 교정지 목록에서 넣으면 그 목록으로."""
     require_perm(auth, perm.DESIGN_OUTPUT)
     d = _design(db, design_id)
     sales_svc.update_output_data(db, d, {"proof_no": proof_no or "", "spot_data": spot_data or ""})
-    return flash_redirect(f"/design/output/{design_id}", "saved")
+    return flash_redirect(_back(back, f"/design/output/{design_id}"), "saved")
 
 
 @router.post("/output/{design_id}/cip")
@@ -659,9 +717,10 @@ def cip_save(
     layout_id: int = Form(...),
     data: str | None = Form(None),
     note: str | None = Form(None),
+    back: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """CIP 데이터 (판배열 = 판 구성 × 디자인 작업, 출력실)."""
+    """CIP 데이터 (판배열 = 판 구성 × 디자인 작업, 출력실). CIP 목록에서 넣으면 그 목록으로."""
     require_perm(auth, perm.DESIGN_OUTPUT)
     sales_svc.save_cip(db, _design(db, design_id), layout_id, data, note=note)
-    return flash_redirect(f"/design/output/{design_id}#cip", "saved")
+    return flash_redirect(_back(back, f"/design/output/{design_id}"), "saved")

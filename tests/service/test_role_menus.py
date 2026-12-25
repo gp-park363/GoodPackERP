@@ -13,7 +13,7 @@ CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "design": (("/sales/requests", "/design/print", "/production/jobs"), ("/sales/orders", "/mes")),
     # 출력실: 소부 작업 (디자인 › 출력, 12/16), Job 목록은 아님
     "design_output": (
-        ("/design/output", "/production/plates"),
+        ("/design/proofs", "/design/cip", "/production/plates"),
         ("/sales/quotes", "/production/jobs", "/mes"),
     ),
     # 현장: 소부 처리는 출력실, 현장은 재소부 요청만 (Job 화면)
@@ -58,9 +58,9 @@ def test_role_menu_access(client: TestClient, make_user, role: str) -> None:  # 
 
 
 def test_design_role_menus(client: TestClient, make_user) -> None:  # noqa: F811
-    page = login_as(("design_output",), make_user).get("/design/output").text
+    page = login_as(("design_output",), make_user).get("/design/proofs").text
     assert 'href="/sales/designs"' in page and 'href="/sales/quotes"' not in page
-    assert 'href="/production/plates"' in page  # 출력 파트의 소부 작업
+    assert 'href="/production/plates">출력 작업</a>' in page  # 출력 파트 첫 메뉴 (12/25)
     assert 'href="/production/jobs"' not in page
 
 

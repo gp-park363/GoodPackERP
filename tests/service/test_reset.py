@@ -53,7 +53,7 @@ def test_screens_open_after_clear(client, db: Session) -> None:  # noqa: F811
         "/design/register",
         "/design/dies",
         "/sales/requests/die",
-        "/design/output",
+        "/design/proofs",
         "/production/jobs",
         "/production/plan",
         "/production/plates",

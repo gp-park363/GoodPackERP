@@ -407,7 +407,7 @@ def plates(
         request,
         "production/plates.html",
         {
-            "page_title": "소부 작업 목록",
+            "page_title": "출력 작업",
             "rows": planning.plate_list(db, preview=preview),
             "preview": preview,
             "rules": rules,

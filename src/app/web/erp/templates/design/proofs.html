@@ -1,0 +1,38 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">컨펌·확정한 디자인 버전마다 교정지 번호와 별색 데이터(별색 번호·배합)를 넣어요. 재주문에서 디자인 버전이 같으면 그대로 다시 써요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/design/proofs" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], submit" hx-push-url="true">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="디자인 번호·제품·고객·교정지 번호" aria-label="검색">
+  </form>
+  <div id="results">
+  {% block results %}
+  {% if rows %}
+  <table class="table table-cards">
+    <thead><tr><th>제품</th><th>고객</th><th>디자인 번호</th><th>교정지 번호 · 별색 데이터</th><th>상태</th></tr></thead>
+    <tbody>{% for d in rows %}
+      <tr>
+        <td class="card-head">{{ d.item.name }}<br><span class="text-code text-sub">({{ d.item.code }})</span></td>
+        <td>{{ d.item.customer.name if d.item.customer else "" }}</td>
+        <td style="white-space:nowrap"><a class="text-code" href="/sales/designs/{{ d.id }}">{{ d.code }}</a></td>
+        <td>{% if can_output %}
+          <form class="row gap-8" method="post" action="/design/output/{{ d.id }}">
+            <input type="hidden" name="back" value="{{ back }}">
+            <input class="input input-s" name="proof_no" value="{{ d.proof_no or '' }}" placeholder="교정지 번호" aria-label="{{ d.code }} 교정지 번호" style="width:9rem">
+            <input class="input input-s" name="spot_data" value="{{ d.spot_data or '' }}" placeholder="별색 번호·배합" aria-label="{{ d.code }} 별색 데이터" style="min-width:12rem">
+            <button class="btn btn-secondary btn-s" type="submit">저장</button>
+          </form>
+          {% else %}{{ d.proof_no or "—" }}{% if d.spot_data %}<br><span class="text-sub">{{ d.spot_data }}</span>{% endif %}{% endif %}</td>
+        <td>{% if d.proof_no %}<span class="chip chip-green">입력 완료</span>{% else %}<span class="chip chip-orange">입력 전</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">{{ "찾는 교정지가 없어요" if q else tabs[tab] ~ " 교정지가 없어요" }}</p></div>
+  {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

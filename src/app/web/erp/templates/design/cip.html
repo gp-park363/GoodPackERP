@@ -1,0 +1,38 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">판배열(판 × 디자인 버전)마다 CIP 데이터(인쇄기 잉크량 파일 이름·번호)를 넣어요. 재주문에서 판과 디자인 버전이 같으면 그대로 다시 써요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/design/cip" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], submit" hx-push-url="true">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="판·디자인 번호·제품·고객·CIP" aria-label="검색">
+  </form>
+  <div id="results">
+  {% block results %}
+  {% if rows %}
+  <table class="table table-cards">
+    <thead><tr><th>판</th><th>제품</th><th>디자인 번호</th><th>CIP 데이터 · 메모</th><th>상태</th></tr></thead>
+    <tbody>{% for r in rows %}{% set d = r.design %}{% set lay = r.layout %}
+      <tr>
+        <td class="card-head">{{ lay.name }}<br><a class="text-code text-sub" href="/masterdata/layouts/{{ lay.id }}">({{ lay.code }})</a></td>
+        <td>{{ d.item.name }}<br><span class="text-sub">{{ d.item.customer.name if d.item.customer else "" }}</span></td>
+        <td style="white-space:nowrap"><a class="text-code" href="/sales/designs/{{ d.id }}">{{ d.code }}</a></td>
+        <td>{% if can_output %}
+          <form class="row gap-8" method="post" action="/design/output/{{ d.id }}/cip">
+            <input type="hidden" name="layout_id" value="{{ lay.id }}"><input type="hidden" name="back" value="{{ back }}">
+            <input class="input input-s" name="data" value="{{ r.cip.data if r.cip and r.cip.data else '' }}" placeholder="CIP 데이터" aria-label="{{ lay.code }} {{ d.code }} CIP 데이터" style="min-width:12rem">
+            <input class="input input-s" name="note" value="{{ r.cip.note if r.cip and r.cip.note else '' }}" placeholder="메모" aria-label="{{ lay.code }} {{ d.code }} 메모">
+            <button class="btn btn-secondary btn-s" type="submit">저장</button>
+          </form>
+          {% else %}{{ r.cip.data if r.cip and r.cip.data else "—" }}{% if r.cip and r.cip.note %}<br><span class="text-sub">{{ r.cip.note }}</span>{% endif %}{% endif %}</td>
+        <td>{% if r.done %}<span class="chip chip-green">입력 완료</span>{% else %}<span class="chip chip-orange">입력 전</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">{{ "찾는 CIP가 없어요" if q else tabs[tab] ~ " CIP가 없어요" }}</p></div>
+  {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

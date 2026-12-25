@@ -19,8 +19,10 @@ def test_design_dept_screens_open(client: TestClient, db: Session) -> None:  # n
         "/sales/requests/die?status=",
         "/design/dies",
         "/design/dies?view=all",
-        "/design/output",
-        "/design/output?view=all",
+        "/design/proofs",
+        "/design/proofs?tab=all",
+        "/design/cip",
+        "/design/cip?tab=all",
     ):
         ok(client, path)
     box = db.scalars(select(Item).where(Item.category == "F", Item.is_active.is_(True))).first()
@@ -37,7 +39,7 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     assert 'class="tab" href="/sales/designs">디자인</a>' in tabs  # 묶음 탭 = 첫 하위 메뉴로
     # 목형 묶음 탭 = 첫 하위 메뉴 목형 작업 (12/25 목형 메뉴 정리: 작업 · 대장 · 파일 · 단가)
     assert 'class="tab is-active" href="/design/dies" aria-current="true">목형</a>' in tabs
-    assert 'class="tab" href="/design/output">출력</a>' in tabs
+    assert 'class="tab" href="/production/plates">출력</a>' in tabs  # 출력 작업 먼저 (12/25)
     sub = page.split('aria-label="목형 하위 메뉴"')[1].split("</nav>")[0]
     for href in ("/masterdata/assets", "/design/die-files"):
         assert f'class="" href="{href}"' in sub
@@ -54,7 +56,10 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     for label in ("디자인 의뢰", "인쇄 사양 확정", "디자인 검토"):
         assert f">{label}</a>" not in sub
     assert 'class="tab is-active" href="/sales/designs" aria-current="true">디자인</a>' in page
-    assert 'aria-label="출력 하위 메뉴"' in ok(v2, "/design/output")
+    out = ok(v2, "/design/proofs")
+    sub = out.split('aria-label="출력 하위 메뉴"')[1].split("</nav>")[0]
+    labels = [t.split(">")[-1] for t in sub.split("</a>")[:-1]]
+    assert labels == ["출력 작업", "교정지", "CIP"]
     page = ok(v2, "/design/die-files")
     assert 'class="tab is-active" href="/design/dies" aria-current="true">목형</a>' in page
     sub = page.split('aria-label="목형 하위 메뉴"')[1].split("</nav>")[0]
@@ -131,7 +136,27 @@ def test_output_data_in_output_menu(client: TestClient, db: Session) -> None:  #
     )
     assert r.status_code == 303
     assert "CIP3 A면" in ok(client, f"/design/output/{d.id}")
-    assert f'href="/design/output/{d.id}"' in ok(client, "/design/output?view=all")
+    # 교정지·CIP 목록 (12/25): 줄 안에서 넣고 그 목록으로 돌아온다
+    r = client.get("/design/output", follow_redirects=False)
+    assert r.headers["location"] == "/design/proofs"
+    assert d.code not in ok(client, "/design/proofs")  # 입력 전만 (교정지 번호 넣음)
+    assert "P-2612-09" in ok(client, "/design/proofs?tab=done")
+    r = client.post(
+        f"/design/output/{d.id}",
+        data={"proof_no": "P-2612-10", "spot_data": "", "back": "/design/proofs?tab=all"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"].startswith("/design/proofs?tab=all") and d.proof_no == "P-2612-10"
+    assert "CIP3 A면" in ok(client, f"/design/cip?tab=done&q={lay.code}")
+    r = client.post(
+        f"/design/output/{d.id}/cip",
+        data={"layout_id": str(lay.id), "data": "CIP3 B면", "back": "/design/cip?tab=all"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"].startswith("/design/cip?tab=all")
+    assert "CIP3 B면" in ok(client, f"/design/cip?tab=all&q={lay.code}")
+    tab = ok(client, "/ui/stats/tab?t=/design/cip&tab=done")
+    assert 'is-active" href="/design/cip?tab=done"' in tab and "입력 전" in tab
 
 
 def test_register_design_file_upload(client: TestClient, db: Session) -> None:  # noqa: F811

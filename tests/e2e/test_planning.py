@@ -18,5 +18,5 @@ def test_work_plan_and_plates(logged_in: Page) -> None:
     expect(page.locator("main")).to_contain_text("내일 주간")
     open_menu(page, "생산관리", "작업", "지시")
     expect(page.locator("main")).to_contain_text("착수 조건")
-    open_menu(page, "디자인", "출력", "소부 작업")  # 소부는 출력실 (12/16)
+    open_menu(page, "디자인", "출력", "출력 작업")  # 소부는 출력실 (12/16), 12/25 출력 작업
     expect(page.locator("main")).to_contain_text("필요 시각")

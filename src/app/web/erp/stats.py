@@ -379,6 +379,37 @@ def _dies_tab(db: Session) -> list[Stat]:
     return cached("tab.dies", build)
 
 
+def _output_tabs(path: str, done: int, total: int) -> list[Stat]:
+    labels = design_dept.OUTPUT_TABS
+    return [
+        Stat(
+            labels["todo"], total - done, path, (("tab", "todo"),), "warn" if total - done else ""
+        ),
+        Stat(labels["done"], done, path, (("tab", "done"),)),
+        Stat(labels["all"], total, path, (("tab", "all"),)),
+    ]
+
+
+def _proofs_tab(db: Session) -> list[Stat]:
+    """교정지 탭 (12/25): 입력 전 · 입력 완료 · 전체."""
+
+    def build() -> list[Stat]:
+        rows = design_dept.proof_rows(db)
+        return _output_tabs("/design/proofs", sum(1 for d in rows if d.proof_no), len(rows))
+
+    return cached("tab.proofs", build)
+
+
+def _cip_tab(db: Session) -> list[Stat]:
+    """CIP 탭 (12/25): 입력 전 · 입력 완료 · 전체."""
+
+    def build() -> list[Stat]:
+        rows = design_dept.cip_rows(db)
+        return _output_tabs("/design/cip", sum(1 for r in rows if r.done), len(rows))
+
+    return cached("tab.cip", build)
+
+
 def _output_menu(db: Session) -> list[Stat]:
     """디자인 메뉴의 출력(출력실) (12/16): 오늘까지 해야 할 소부 (지난 것 포함)."""
 
@@ -817,6 +848,8 @@ TAB_STATS: dict[str, TabSpec] = {
     "/sales/requests": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _requests_tab),
     "/sales/requests/die": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _die_requests_tab),
     "/design/dies": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "working"}, _dies_tab),
+    "/design/proofs": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "todo"}, _proofs_tab),
+    "/design/cip": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "todo"}, _cip_tab),
     "/sales/designs": TabSpec(
         sales_perm.DESIGN_VIEW,
         {"tab": "working", "status": ""},

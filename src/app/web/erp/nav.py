@@ -210,9 +210,10 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
                     NavItem("목형 파일", "/design/die-files", part="목형"),
                     NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),
-                    NavItem("출력 데이터", "/design/output", part="출력"),
-                    # 소부는 출력실이 한다 (12/16): 확정된 인쇄 작업계획 순서대로 판 필요 시각순
-                    NavItem("소부 작업", "/production/plates", part="출력"),
+                    # 출력 (12/25): 출력 작업(소부, 12/16 출력실) 먼저, 교정지·CIP 따로
+                    NavItem("출력 작업", "/production/plates", part="출력"),
+                    NavItem("교정지", "/design/proofs", part="출력"),
+                    NavItem("CIP", "/design/cip", part="출력"),
                     NavItem("디자인 전체", "/design", exact=True),
                 ),
             ),

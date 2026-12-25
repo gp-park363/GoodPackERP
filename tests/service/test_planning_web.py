@@ -66,7 +66,8 @@ def test_m4_screens_open(m4: TestClient, db: Session) -> None:
     assert "작업지시서 출력" in detail and "주간 · PR-01 1호기 하이델베르크 4색 1번" in detail
     printed = ok(m4, f"/production/jobs/{job.id}/print")
     assert "작업지시서" in printed and f"{job.code}-080" in printed
-    assert 'href="/design/output"' in ok(m4, "/production/plates")  # 디자인 › 출력 (12/16)
+    plates = ok(m4, "/production/plates")  # 디자인 › 출력 › 출력 작업 (12/25)
+    assert 'href="/design/proofs"' in plates and 'href="/design/cip"' in plates
     assign = ok(m4, "/production/assign")
     assert "기계 배정" in assign and "09:00" in assign and f"{job.code}-020" in assign
 

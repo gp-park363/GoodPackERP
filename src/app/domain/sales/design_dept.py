@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -287,36 +288,83 @@ def die_counts(rows: list[DieRow]) -> dict[str, int]:
 # ================================================================ 출력실: 출력 데이터
 
 
-@dataclass
-class OutputRow:
-    design: Design
-    layouts: list[Layout]
-    cips: dict[int, CipData]
+# 교정지 · CIP (12/25 출력 메뉴 정리): 출력 작업(소부) 다음에 교정지·CIP를 따로, 같은 모양
+# (탭 = 입력 전 · 입력 완료 · 전체, 줄 안에서 바로 넣기). 대상은 컨펌 완료·확정 디자인 버전.
 
-    @property
-    def cip_missing(self) -> list[Layout]:
-        return [
-            lay for lay in self.layouts if lay.id not in self.cips or not self.cips[lay.id].data
-        ]
+OUTPUT_TABS = {"todo": "입력 전", "done": "입력 완료", "all": "전체"}
+
+
+def _usable_designs(db: Session, q: str | None) -> list[Design]:
+    stmt = (
+        select(Design)
+        .join(Item, Design.item_id == Item.id)
+        .outerjoin(Customer, Item.customer_id == Customer.id)
+        .where(Design.status.in_(rules.DESIGN_USABLE))
+    )
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Design.code.ilike(like),
+                Item.code.ilike(like),
+                Item.name.ilike(like),
+                Customer.name.ilike(like),
+                Design.proof_no.ilike(like),
+            )
+        )
+    return list(db.scalars(stmt.order_by(Design.code)).unique())
+
+
+def proof_rows(db: Session, q: str | None = None) -> list[Design]:
+    """교정지: 디자인 버전마다 교정지 번호·별색 데이터. 입력 전(교정지 번호 없음) 먼저."""
+    return sorted(_usable_designs(db, q), key=lambda d: (bool(d.proof_no), d.code))
+
+
+@dataclass
+class CipRow:
+    design: Design
+    layout: Layout
+    cip: CipData | None
 
     @property
     def done(self) -> bool:
-        return bool(self.design.proof_no) and not self.cip_missing
+        return self.cip is not None and bool(self.cip.data)
 
 
-def output_queue(db: Session, *, show_all: bool = False) -> list[OutputRow]:
-    """출력 데이터 대상: 컨펌 완료·확정 디자인 버전. 기본은 교정지 번호나 CIP가 빠진 것만."""
-    rows = []
-    for d in db.scalars(
-        select(Design).where(Design.status.in_(rules.DESIGN_USABLE)).order_by(Design.code)
-    ):
+def cip_rows(db: Session, q: str | None = None) -> list[CipRow]:
+    """CIP: 판배열(판 × 디자인 버전)마다 한 줄. 판 코드·이름으로도 찾는다."""
+    like = q.strip().lower() if q and q.strip() else None
+    designs = _usable_designs(db, None) if like else _usable_designs(db, q)
+    out = []
+    for d in designs:
         cips = {
             c.layout_id: c for c in db.scalars(select(CipData).where(CipData.design_id == d.id))
         }
-        row = OutputRow(d, design_layouts(db, d), cips)
-        if show_all or not row.done:
-            rows.append(row)
-    return sorted(rows, key=lambda r: (r.done, r.design.code))
+        for lay in design_layouts(db, d):
+            row = CipRow(d, lay, cips.get(lay.id))
+            if like and not any(
+                like in (x or "").lower()
+                for x in (
+                    d.code,
+                    d.item.code,
+                    d.item.name,
+                    d.item.customer.name if d.item.customer else None,
+                    lay.code,
+                    lay.name,
+                    row.cip.data if row.cip else None,
+                )
+            ):
+                continue
+            out.append(row)
+    return sorted(out, key=lambda r: (r.done, r.design.code, r.layout.code))
+
+
+def output_tab[T](rows: list[T], tab: str, done: Callable[[T], bool]) -> list[T]:
+    if tab == "todo":
+        return [r for r in rows if not done(r)]
+    if tab == "done":
+        return [r for r in rows if done(r)]
+    return rows
 
 
 # ================================================================ 디자인 대장 (12/17)
