@@ -140,7 +140,7 @@ def _note(note: str | None) -> str | None:
 
 def get(db: Session, file_row_id: int) -> DesignFile:
     f = db.get(DesignFile, file_row_id)
-    if f is None:
+    if f is None or f.kind not in KIND:  # 목형 파일은 die_files
         raise NotFoundError("디자인 파일을 찾을 수 없어요.")
     return f
 
@@ -153,7 +153,7 @@ def current(
     kind: str | None = None,
     with_old: bool = False,
 ) -> list[DesignFile]:
-    stmt = select(DesignFile)
+    stmt = select(DesignFile).where(DesignFile.kind.in_(tuple(KIND)))
     if design_id is not None:
         stmt = stmt.where(DesignFile.design_id == design_id)
     if request_id is not None:
@@ -239,6 +239,7 @@ def rows(
             .outerjoin(Design, Design.id == DesignFile.design_id)
             .outerjoin(DesignRequest, DesignRequest.id == DesignFile.request_id)
             .join(FileObject, FileObject.id == DesignFile.file_id)
+            .where(DesignFile.kind.in_(tuple(KIND)))
         )
         if kind:
             stmt = stmt.where(DesignFile.kind == kind)

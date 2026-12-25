@@ -205,10 +205,11 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("디자인 파일", "/design/files", part="디자인"),
                     # 박·수지판 대장은 영업이 관리, 디자인은 조회
                     NavItem("박·수지판 대장", "/masterdata/plate-assets", part="디자인"),
-                    NavItem("목형 의뢰", "/sales/requests/die", part="목형"),
-                    NavItem("목형 발주", "/design/dies", part="목형"),
-                    NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),
+                    # 목형 (12/25): 작업(의뢰 받기→접수→작업→연결·발주=확정) · 대장 · 파일
+                    NavItem("목형 작업", "/design/dies", part="목형"),
                     NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
+                    NavItem("목형 파일", "/design/die-files", part="목형"),
+                    NavItem("목형 단가", "/masterdata/die-rates", perm="data.price", part="목형"),
                     NavItem("출력 데이터", "/design/output", part="출력"),
                     # 소부는 출력실이 한다 (12/16): 확정된 인쇄 작업계획 순서대로 판 필요 시각순
                     NavItem("소부 작업", "/production/plates", part="출력"),

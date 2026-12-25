@@ -7,7 +7,7 @@
   {% endif %}
   {# 목형 의뢰: 담당자 지정 없이 목형실이 접수 (12/24) #}
   {% if can_accept and req.kind == "die" and req.status == "submitted" %}
-  <form method="post" action="/sales/requests/{{ req.id }}/accept" hx-confirm="접수할까요? 판마다 판 구성·칼사이즈를 확정하면 의뢰가 확정돼요."><button class="btn btn-primary" type="submit">접수</button></form>
+  <form method="post" action="/sales/requests/{{ req.id }}/accept" hx-confirm="접수할까요? 판마다 목형을 연결하거나 발주하면 의뢰가 확정돼요."><button class="btn btn-primary" type="submit">접수</button></form>
   {% endif %}
   {# 디자인 의뢰 접수 = 담당자 지정(필수) + 제품마다 디자인 작업 (12/15) #}
   {% if can_accept and req.kind == "design" and req.status in ("submitted", "accepted") %}
@@ -140,7 +140,7 @@
 <section class="card" id="layouts">
   {% if req.kind == "die" %}
   <h2 class="card-title">판 <span class="chip chip-grey">{{ req.items | length }}개</span></h2>
-  <p class="text-sub">목형실이 접수한 뒤 판마다 칼사이즈와 판 구성(조·배치·시트)을 여기서 확정하면 의뢰가 확정돼요. 조·배치·시트는 판 대장에서 고쳐요. 목형 발주·입고는 목형 발주 화면에서 하고, 발주하면 그 판이 잠겨요 (조·배치·시트는 새 버전으로).</p>
+  <p class="text-sub">목형실이 접수한 뒤 판마다 목형 작업 화면에서 칼사이즈를 넣고 기존 목형을 연결하거나 신규·수정 목형을 발주하면 판이 확정되고, 판이 모두 확정되면 의뢰가 확정돼요. 조·배치·시트는 판 대장에서 고쳐요. 발주하면 그 판이 잠겨요 (조·배치·시트는 새 버전으로).</p>
   {% else %}
   <h2 class="card-title">제품이 앉은 판 <span class="chip chip-grey">{{ dies.layouts | length }}개</span></h2>
   <p class="text-sub">보기만 해요. 판 구성·칼사이즈·목형은 목형 의뢰에서 진행해요.</p>
@@ -180,14 +180,8 @@
       {% if ri.note %}<span class="text-sub">{{ ri.note }}</span>{% endif %}
     </div>
 
-    {% if working and can_accept and it and lay.status != "stopped" and not lay.locked_at %}
-    <h4 class="mt-16">칼사이즈</h4>
-    {% if can_blank %}{% set blank_only = it.base_layout_id != lay.id %}{% set item = lay if blank_only else it %}{% set blank_action = "/sales/requests/" ~ req.id ~ "/plates/" ~ ri.id ~ "/blank" %}{% set bc = "bc" ~ ri.id %}{% include "design/_blank_form.html" %}{% endif %}
-    {% if lay.status == "draft" and can_layout %}
-    <h4 class="mt-16">판 구성</h4>
-    <p class="text-sub">조·배치·시트는 <a href="/masterdata/layouts/{{ lay.id }}">판 대장</a>에서 고쳐요. 확정하면 {{ "정식 판 코드가 붙고 " if lay.code_pending else "" }}칼사이즈도 함께 확정돼요.</p>
-    <form class="mt-8" method="post" action="/masterdata/layouts/{{ lay.id }}/confirm" hx-confirm="판 구성을 확정할까요? 칼사이즈도 함께 확정돼요."><input type="hidden" name="next" value="/sales/requests/{{ req.id }}#plate-{{ ri.id }}"><button class="btn btn-primary" type="submit">{{ "판 구성 확인·코드 확정" if lay.code_pending else "판 구성 확정" }}</button></form>
-    {% endif %}
+    {% if req.status in ("submitted", "accepted", "working", "confirmed") and lay.status != "stopped" %}
+    <p class="mt-8"><a class="btn btn-secondary btn-s" href="/design/dies/plates/{{ ri.id }}">목형 작업{{ "에서 칼사이즈·확정" if working and not done[ri.id] else " 보기" }}</a></p>
     {% endif %}
 
     <h4 class="mt-16">목형</h4>
@@ -205,7 +199,7 @@
       <button class="btn btn-primary btn-s" type="submit">처리</button>
     </form>
     {% endif %}
-    {% else %}<p class="text-sub">목형 작업 없음{% if req.status in ("accepted", "working", "confirmed") and lay.status == "confirmed" and not lay.locked_at and ri.die_need != "reuse" %} · <a href="/design/dies">목형 발주 (목형실)</a>{% endif %}</p>{% endfor %}
+    {% else %}<p class="text-sub">목형 작업 없음</p>{% endfor %}
     {% if editable and req.items | length > 1 %}
     <form class="mt-8" method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}/remove" hx-confirm="{{ lay.code }}을(를) 의뢰에서 뺄까요?"><button class="btn btn-weak btn-s" type="submit">빼기</button></form>
     {% endif %}

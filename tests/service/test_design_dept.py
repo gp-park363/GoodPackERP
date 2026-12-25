@@ -35,13 +35,14 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     assert '<h1 class="page-title">디자인</h1>' in page
     tabs = page.split('aria-label="디자인 묶음"')[1].split("</nav>")[0]
     assert 'class="tab" href="/sales/designs">디자인</a>' in tabs  # 묶음 탭 = 첫 하위 메뉴로
-    # 목형 묶음 탭 = 첫 하위 메뉴 목형 의뢰 (12/24 의뢰 분리)
-    assert 'class="tab is-active" href="/sales/requests/die" aria-current="true">목형</a>' in tabs
+    # 목형 묶음 탭 = 첫 하위 메뉴 목형 작업 (12/25 목형 메뉴 정리: 작업 · 대장 · 파일 · 단가)
+    assert 'class="tab is-active" href="/design/dies" aria-current="true">목형</a>' in tabs
     assert 'class="tab" href="/design/output">출력</a>' in tabs
     sub = page.split('aria-label="목형 하위 메뉴"')[1].split("</nav>")[0]
-    for href in ("/sales/requests/die", "/masterdata/assets"):
+    for href in ("/masterdata/assets", "/design/die-files"):
         assert f'class="" href="{href}"' in sub
-    assert 'class="is-active" href="/design/dies" aria-current="page">목형 발주</a>' in sub
+    assert 'class="is-active" href="/design/dies" aria-current="page">목형 작업</a>' in sub
+    assert "/sales/requests/die" not in sub
     assert 'href="/sales/requests"' not in sub and "/design/output" not in sub
     assert 'href="/design">디자인 전체</a>' in page  # 탭이 아니라 버튼
 
@@ -54,10 +55,10 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
         assert f">{label}</a>" not in sub
     assert 'class="tab is-active" href="/sales/designs" aria-current="true">디자인</a>' in page
     assert 'aria-label="출력 하위 메뉴"' in ok(v2, "/design/output")
-    page = ok(v2, "/sales/requests/die")
-    assert 'class="tab is-active" href="/sales/requests/die" aria-current="true">목형</a>' in page
+    page = ok(v2, "/design/die-files")
+    assert 'class="tab is-active" href="/design/dies" aria-current="true">목형</a>' in page
     sub = page.split('aria-label="목형 하위 메뉴"')[1].split("</nav>")[0]
-    assert 'class="is-active" href="/sales/requests/die" aria-current="page">목형 의뢰</a>' in sub
+    assert 'class="is-active" href="/design/die-files" aria-current="page">목형 파일</a>' in sub
     hub = ok(v2, "/design")
     for t in ("디자인실 업무", "목형실 업무", "출력실 업무", 'href="/design/dies"'):
         assert t in hub

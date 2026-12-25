@@ -3,9 +3,10 @@
 
 import re
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import Response
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -153,8 +154,11 @@ def list_die_requests(
     status: str = "active",
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형 의뢰 (12/24 분리): 목형실이 접수 → 판 구성·칼사이즈 작업 → 확정."""
-    return _list(request, db, auth, "die", q, status, "open")
+    """목형 의뢰 목록 → 목형 작업 (12/25 목형 메뉴 정리): 의뢰 받기부터 확정까지 한 메뉴.
+    의뢰 상세(/sales/requests/{id})는 그대로 남는다."""
+    require_perm(auth, perm.DESIGN_VIEW)
+    target = "/design/dies?tab=new" + (f"&q={quote(q)}" if q else "")
+    return RedirectResponse(target, status_code=303)
 
 
 def _new_page(
@@ -451,6 +455,9 @@ def plate_blank(
     else:  # 견적 판·새 버전: 판의 칼사이즈만
         md.confirm_layout_blank(db, lay, data.get("blank_length"), data.get("blank_width"))
     svc.refresh(db, req)
+    back = str(data.get("back") or "")  # 목형 작업 화면(판)에서 (12/25)
+    if back.startswith("/") and not back.startswith("//"):
+        return flash_redirect(back, "blank_confirmed")
     return flash_redirect(f"/sales/requests/{req.id}#plate-{ri.id}", "blank_confirmed")
 
 

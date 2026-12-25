@@ -295,15 +295,21 @@ def order_job_die(
     cost: Decimal | None,
     due_date: date | None = None,
     note: str | None = None,
+    design_file_id: int | None = None,
 ) -> PrepTask:
-    """의뢰 없이 생산 확정된 Job의 목형 발주 (목형실). 입고는 die.complete_die (목형 대장 등록)."""
+    """의뢰 없이 생산 확정된 Job의 목형 발주 (목형실). 입고는 die.complete_die (목형 대장 등록).
+    design_file_id: 그 판의 칼선 도면 연결 (선택, 12/25)."""
     if task.task_code != DIE or task.status != "open":
         raise BusinessError("발주 전 목형 준비 작업만 발주할 수 있어요.")
     job = task_job(db, task)
     if job is None:
         raise BusinessError("Job의 목형 준비 작업이 아니에요.")
+    from app.domain.production import die  # 순환 참조 피하기
+
     partner = _check_order(db, partner_id, cost)
+    die.check_cutline(db, job.layout_id, design_file_id)
     md.lock_layout(db, job.layout, "목형 발주")
+    task.design_file_id = design_file_id
     task.layout_id = job.layout_id
     task.partner_id, task.cost, task.due_date = partner.id, cost, due_date
     task.ordered_at, task.status = clock.now(), "working"

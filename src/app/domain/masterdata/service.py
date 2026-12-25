@@ -3231,14 +3231,6 @@ def locked_layouts_of(db: Session, item_id: int) -> list[Layout]:
     )
 
 
-def attach_layout_file(db: Session, lay: Layout, file_id: int) -> None:
-    """판배열 파일 등록 (새로 올리면 바꾼다). 목형실 담당, 생산·외주처는 내려받기만 (12/17)."""
-    if lay.status == "stopped":
-        raise BusinessError("사용 중지된 판 구성이에요.")
-    lay.file_id = file_id
-    audit.record(db, "attach_file", "layout", lay.id, summary=f"{lay.code} 판배열 파일")
-
-
 def stop_layout(db: Session, lay: Layout) -> None:
     lay.status = "stopped"
     audit.record(db, "stop", "layout", lay.id, summary=lay.code)

@@ -286,16 +286,22 @@ class DesignProof(IdMixin, AuditMixin, Base):
 
 
 class DesignFile(IdMixin, AuditMixin, Base):
-    """디자인 파일 (12/25 디자인 메뉴 정리): 고객 파일은 의뢰에(영업이 의뢰할 때 첨부),
+    """디자인·목형 파일 (12/25 디자인·목형 메뉴 정리): 고객 파일은 의뢰에(영업이 의뢰할 때 첨부),
     디자인 파일·후가공 금형 파일·기타는 디자인 작업에 붙는다. 고객·제품에는 붙이지 않는다.
+    목형 파일(고객 도면·판배열 파일·칼선 도면·기타)은 판에 붙는다 (목형실이 올림).
     다시 올려도 지우지 않고, 바뀐 파일은 replaced_at이 찬다 (지난 파일)."""
 
     __tablename__ = "design_file"
     __table_args__ = (
-        CheckConstraint("kind IN ('customer','design','tooling','etc')", name="kind"),
+        CheckConstraint(
+            "kind IN ('customer','design','tooling','etc',"
+            "'die_customer','layout','cutline','die_etc')",
+            name="kind",
+        ),
         CheckConstraint(
             "(kind = 'customer' AND request_id IS NOT NULL)"
-            " OR (kind <> 'customer' AND design_id IS NOT NULL)",
+            " OR (kind IN ('die_customer','layout','cutline','die_etc') AND layout_id IS NOT NULL)"
+            " OR (kind IN ('design','tooling','etc') AND design_id IS NOT NULL)",
             name="owner",
         ),
     )
@@ -303,6 +309,8 @@ class DesignFile(IdMixin, AuditMixin, Base):
     kind: Mapped[str] = mapped_column(Text)
     request_id: Mapped[int | None] = mapped_column(ForeignKey("design_request.id"), index=True)
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"), index=True)
+    # 목형 파일이 붙는 판 (12/25). 목형 의뢰 판에서 올렸으면 request_id도 남긴다 (어디서 왔는지)
+    layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"), index=True)
     file_id: Mapped[int] = mapped_column(ForeignKey("file_object.id"))
     note: Mapped[str | None] = mapped_column(Text)
     replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

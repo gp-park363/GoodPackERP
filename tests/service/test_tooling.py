@@ -120,8 +120,8 @@ def test_die_room_orders_job_die(job: Job, db: Session, make_user: Callable[...,
     t.layout_id, t.status = None, "open"
     db.flush()
     room = login_as(("design_die",), make_user)
-    page = ok(room, "/design/dies")
-    assert "생산 확정 Job의 목형" in page and t.code in page
+    page = ok(room, "/design/dies")  # 목형 작업 › 작업 중 (12/25): 출처 = 생산 확정 Job
+    assert "생산 확정 Job" in page and t.code in page and f"/design/dies/tasks/{t.id}/order" in page
     r = room.post(
         f"/design/dies/tasks/{t.id}/order",
         data={"partner_id": _partner(db).code, "cost": "220000"},
@@ -281,7 +281,7 @@ def test_die_cost_without_request_decided_on_die_page(
     note = db.scalar(
         select(Notification).where(Notification.kind == "die.cost", Notification.entity_id == t.id)
     )
-    assert note is not None and note.link == "/design/dies#die-cost"
+    assert note is not None and note.link == "/design/dies?tab=cost"
 
     page = ok(lead, "/design/dies")
     assert "목형비 처리 결정" in page and t.code in page and "수주 취소" in page

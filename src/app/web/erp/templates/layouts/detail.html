@@ -212,6 +212,7 @@
     <input class="input" type="file" name="file" aria-label="판배열 파일" required>
     <button class="btn btn-secondary btn-s" type="submit">{{ "파일 바꾸기" if lay.file_id else "판배열 파일 올리기" }}</button>
   </form>{% endif %}
+  <p class="text-sub mt-8"><a href="/design/die-files?q={{ lay.code | urlencode }}">목형 파일에서 보기</a> (칼선 도면·고객 도면·지난 파일)</p>
 </section>
 
 {% elif tab == "usage" %}

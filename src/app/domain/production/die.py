@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
-from app.core.errors import BusinessError
+from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import service as md
 from app.domain.masterdata import tools
 from app.domain.masterdata.models import Asset, Layout, Partner
@@ -80,8 +80,10 @@ def order_die(
     cost: Decimal | None = None,
     due_date: date | None = None,
     note: str | None = None,
+    design_file_id: int | None = None,
 ) -> PrepTask:
-    """목형 발주. 목형 의뢰(목형실 접수 뒤)의 확정 판만. 발주하면 판이 잠긴다 (조·배치·시트)."""
+    """목형 발주. 목형 의뢰(목형실 접수 뒤)의 확정 판만. 발주하면 판이 잠긴다 (조·배치·시트).
+    design_file_id: 그 판의 칼선 도면을 발주에 연결 (선택, 12/25)."""
     req = die_request_for(db, lay)
     if req is None:
         raise BusinessError(
@@ -97,6 +99,7 @@ def order_die(
         raise BusinessError("목형 업체를 골라 주세요.")
     if cost is not None and cost < 0:
         raise BusinessError("목형비는 0 이상이어야 해요.")
+    check_cutline(db, lay.id, design_file_id)
     md.lock_layout(db, lay, "목형 발주")  # 확정 상태 검사 포함
     task = PrepTask(
         code=_die_code(db, lay),
@@ -110,6 +113,7 @@ def order_die(
         cost=cost,
         ordered_at=clock.now(),
         note=note,
+        design_file_id=design_file_id,
     )
     db.add(task)
     db.flush()
@@ -121,6 +125,95 @@ def order_die(
         summary=f"{task.code} {partner.name} {cost or 0:,.0f}원 (판 구성 잠금)",
     )
     return task
+
+
+def check_cutline(db: Session, layout_id: int | None, design_file_id: int | None) -> None:
+    """발주에 연결할 칼선 도면은 그 판의 지금 칼선 도면만."""
+    from app.domain.sales import die_files
+
+    if design_file_id is None:
+        return
+    if design_file_id not in {f.id for f in die_files.cutline_choices(db, layout_id)}:
+        raise BusinessError("이 판의 칼선 도면만 연결할 수 있어요.")
+
+
+# ================================================================ 목형 작업 확정 (12/25)
+# 목형 의뢰 판: 판 구성·칼사이즈를 넣고 [기존 목형 연결] 또는 [신규·수정 발주]를 하면
+# 판 구성·칼사이즈 확정과 목형 의뢰 확정이 한 번에 된다 (따로 [확정] 버튼은 없다).
+
+
+def _plate_of(req: DesignRequest, ri_layout_id: int) -> Layout:
+    if req.kind != "die":
+        raise BusinessError("목형 의뢰의 판이 아니에요.")
+    if req.status not in ("accepted", "working", "confirmed"):
+        raise BusinessError("접수한 목형 의뢰에서 확정해요.", "새 의뢰면 먼저 접수해 주세요.")
+    lay = next((ri.layout for ri in req.items if ri.layout_id == ri_layout_id), None)
+    if lay is None:
+        raise NotFoundError("의뢰에 없는 판이에요.")
+    if lay.status == "stopped":
+        raise BusinessError("사용 중지된 판이에요.")
+    return lay
+
+
+def _confirm_plate(db: Session, lay: Layout) -> None:
+    if lay.status == "draft":
+        md.confirm_layout(db, lay)  # 칼사이즈 검사·코드 확정·의뢰 단계 (훅)
+
+
+def confirm_by_order(
+    db: Session,
+    req: DesignRequest,
+    layout_id: int,
+    *,
+    partner_id: int | None,
+    cost: Decimal | None = None,
+    due_date: date | None = None,
+    note: str | None = None,
+    design_file_id: int | None = None,
+    need: str = "new",
+) -> PrepTask:
+    """신규·수정 목형 발주 = 판 구성·칼사이즈 확정."""
+    lay = _plate_of(req, layout_id)
+    if active_die(db, lay.id) is not None:
+        raise BusinessError(f"{lay.code}에는 이미 목형 작업이 있어요.")
+    if partner_id is None or db.get(Partner, partner_id) is None:
+        raise BusinessError("목형 업체를 골라 주세요.")
+    check_cutline(db, lay.id, design_file_id)
+    _confirm_plate(db, lay)
+    task = order_die(
+        db,
+        lay,
+        partner_id=partner_id,
+        cost=cost,
+        due_date=due_date,
+        note=note,
+        design_file_id=design_file_id,
+    )
+    _set_need(req, lay.id, "modify" if need == "modify" else "new")
+    req_svc.refresh(db, req)
+    return task
+
+
+def confirm_by_link(db: Session, req: DesignRequest, layout_id: int, asset_id: int | None) -> Asset:
+    """기존 목형 연결 = 판 구성·칼사이즈 확정. 발주는 없다."""
+    lay = _plate_of(req, layout_id)
+    if active_die(db, lay.id) is not None:
+        raise BusinessError(f"{lay.code}에는 이미 목형 작업이 있어요.")
+    asset = db.get(Asset, asset_id) if asset_id else None
+    if asset is None or asset.kind != "MD":
+        raise BusinessError("연결할 목형을 골라 주세요.")
+    _confirm_plate(db, lay)
+    tools.link(db, lay, asset)
+    _set_need(req, lay.id, "reuse")
+    audit.record(db, "link", "layout", lay.id, summary=f"{lay.code} 기존 목형 {asset.code} 연결")
+    req_svc.refresh(db, req)
+    return asset
+
+
+def _set_need(req: DesignRequest, layout_id: int, need: str) -> None:
+    for ri in req.items:
+        if ri.layout_id == layout_id:
+            ri.die_need = need
 
 
 def complete_die(

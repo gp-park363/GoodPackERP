@@ -214,31 +214,31 @@ def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     assert lay.name == "세트 판 구성" and len(lay.lines) == 2
     layout_page = ok(web, f"/masterdata/layouts/{lay.id}")
     assert req.code in layout_page and "생산 확인" not in layout_page
-    r = web.post(f"/masterdata/layouts/{lay.id}/confirm", follow_redirects=False)
-    assert r.status_code == 303 and lay.status == "confirmed"
-
-    # 목형 발주·입고는 디자인부 목형실 화면에서 (12/14)
-    assert 'href="/design/dies"' in ok(web, f"/sales/requests/{req.id}")
-    board = ok(web, "/design/dies")
-    assert f'action="/design/dies/layouts/{lay.id}"' in board
+    # 목형 작업 (12/25): 판 화면에서 신규 발주 = 판 구성·칼사이즈 확정 + 의뢰 확정
+    (ri,) = req.items
+    assert f'href="/design/dies/plates/{ri.id}"' in ok(web, f"/sales/requests/{req.id}")
+    plate = ok(web, f"/design/dies/plates/{ri.id}")
+    assert f'action="/design/dies/plates/{ri.id}/order"' in plate
+    assert f'action="/design/dies/plates/{ri.id}/link"' in plate
     assert web.post(f"/sales/requests/{req.id}/layouts/{lay.id}/die").status_code in (404, 405)
     r = web.post(
-        f"/design/dies/layouts/{lay.id}",
+        f"/design/dies/plates/{ri.id}/order",
         data={"partner_id": _partner(db).code, "cost": "250000"},
         follow_redirects=False,
     )
-    assert r.status_code == 303 and lay.locked_at is not None
+    assert r.status_code == 303 and lay.status == "confirmed" and lay.locked_at is not None
+    assert req.status == "confirmed" and ri.die_need == "new"
     (task,) = die.die_tasks(db, request_id=req.id)
+    assert task.code in ok(web, "/design/dies?tab=waiting")
     assert "잠금" in ok(web, f"/sales/requests/{req.id}")
     assert "목형을 발주해 잠겼어요" in ok(web, f"/masterdata/layouts/{lay.id}")
     box = _item(db, BOX)
     assert "목형을 발주한 판 구성" in ok(web, f"/masterdata/items/{box.id}")
 
-    assert f'action="/design/dies/{task.id}/done"' in ok(web, "/design/dies")
     assert "발주함" in ok(web, f"/masterdata/items/{box.id}?tab=design")
-    r = web.post(f"/design/dies/{task.id}/done", follow_redirects=False)
+    r = web.post(f"/design/dies/{task.id}/done", follow_redirects=False)  # 입고 (생산관리)
     assert r.status_code == 303 and task.status == "done"
-    assert task.code in ok(web, "/design/dies?view=all")
+    assert task.code in ok(web, "/design/dies?tab=done")
     assert "목형 있음" in ok(web, f"/design/blanks/{box.id}")
     web.post(f"/sales/requests/{req.id}/stop", data={"reason": "실주"})
     assert "비용 처리를 정해 주세요" in ok(web, f"/sales/requests/{req.id}")

@@ -16,6 +16,7 @@ from app.web.erp.routers import (
     design_dept,
     design_files,
     designs,
+    die_files,
     equipment,
     home,
     items,
@@ -67,6 +68,7 @@ app.include_router(masters.router)
 app.include_router(quotes.router)
 app.include_router(quote_items.router)  # 영업 › 견적품 (12/15)
 app.include_router(design_files.router)  # /sales/designs·requests/{id}/files 가 {action}보다 먼저
+app.include_router(die_files.router)
 app.include_router(requests.router)
 app.include_router(designs.router)
 app.include_router(design_dept.router)

@@ -1,0 +1,115 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-{{ {'new': 'orange', 'working': 'blue', 'waiting': 'blue', 'done': 'green'}[row.stage] }}">{{ row.stage_label }}</span>{% if lay.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}{% endblock %}
+{% block page_actions %}<a class="btn btn-secondary" href="/design/dies?tab={{ row.stage }}">목형 작업 목록</a>{% endblock %}
+{% block page_desc %}<p class="page-desc">판 구성·칼사이즈를 넣고 기존 목형을 연결하거나 신규·수정 목형을 발주하면 판 구성·칼사이즈가 확정되고 목형 의뢰도 확정돼요. 입고는 생산관리가 하고, 입고하면 목형 대장에 등록·이 판에 연결돼요.</p>{% endblock %}
+{% block content %}
+{% from "masters/_macros.html" import name_code %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">{{ name_code(lay.name, lay.code, "/masterdata/layouts/" ~ lay.id) }}</h2>
+    <p class="row gap-8">{% with lay=lay, rules=md_rules %}{% include "layouts/_status.html" %}{% endwith %}</p>
+  </div>
+  <dl class="kv">
+    <div><dt>고객</dt><dd>{{ lay.customer.name if lay.customer else "" }}</dd></div>
+    <div><dt>목형 의뢰</dt><dd><a class="text-code" href="/sales/requests/{{ req.id }}">{{ req.code }}</a> {{ req.title or "" }}{% if req.due_date %} · 희망 납기 {{ req.due_date }}{% endif %}</dd></div>
+    <div><dt>목형 구분 (영업 요청)</dt><dd>{{ die_need.get(ri.die_need) or "—" }}{% if ri.note %} · <span class="text-sub">{{ ri.note }}</span>{% endif %}</dd></div>
+    <div><dt>시트</dt><dd>{{ lay.sizes_text }} · 사용률 {{ ((lay.utilization or 0) * 100) | round(1) }}%</dd></div>
+    <div><dt>칼사이즈</dt><dd>{% if lay.blank_length and lay.blank_width %}{{ lay.blank_length | mm }}×{{ lay.blank_width | mm }} mm{% if lay.blank_confirmed_at %} <span class="chip chip-green">확정</span>{% endif %}{% else %}<span class="chip chip-orange">없음</span>{% endif %}</dd></div>
+  </dl>
+  <table class="table mt-16">
+    <thead><tr><th>제품</th><th class="num">조</th><th>박스 규격</th><th>칼사이즈</th></tr></thead>
+    <tbody>{% for ln in lay.lines %}<tr><td>{{ ln.item.name }}<br><span class="text-code text-sub">({{ ln.item.code }})</span></td><td class="num">{{ ln.up }}</td><td>{{ box_size(ln.item) or "—" }}</td><td>{{ blank_size(ln.item) or "—" }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="text-sub mt-8">조·배치·시트는 <a href="/masterdata/layouts/{{ lay.id }}">판 대장</a>에서 고쳐요.{% if lay.locked_at %} 목형을 발주해 잠긴 판이라 바꾸려면 새 버전을 만들어요.{% endif %}</p>
+  {% if can_accept %}
+  <form class="mt-16" method="post" action="/sales/requests/{{ req.id }}/accept" hx-confirm="{{ req.code }}을(를) 접수할까요?">
+    <input type="hidden" name="back" value="{{ back }}"><button class="btn btn-primary" type="submit">의뢰 접수</button></form>
+  {% endif %}
+</section>
+
+{% if can_blank %}
+<section class="card mt-24" id="blank">
+  <h2 class="card-title">칼사이즈</h2>
+  {% set target = lay if blank_only else item %}{% with item=target, blank_action="/sales/requests/" ~ req.id ~ "/plates/" ~ ri.id ~ "/blank", bc="bc", blank_back=back %}{% include "design/_blank_form.html" %}{% endwith %}
+</section>
+{% endif %}
+
+{% if can_confirm %}
+<section class="card mt-24" id="confirm">
+  <h2 class="card-title">목형으로 확정</h2>
+  {% if not (lay.blank_length and lay.blank_width) %}<div class="notice notice-warn mt-8" role="alert">칼사이즈를 넣은 뒤 확정해요.</div>{% endif %}
+  <div class="form-grid mt-16" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    <form class="form" method="post" action="/design/dies/plates/{{ ri.id }}/order" hx-confirm="목형을 발주할까요? 판 구성·칼사이즈가 확정되고 판이 잠겨요."
+      data-live="prices" x-data='{ p: "", prices: {{ prices | tojson }}, cost: "", typed: false }' x-init="cost = String(prices[''] || '')">
+      <h3>신규·수정 발주</h3>
+      <label class="field"><span class="field-label">구분</span><select class="input" name="need">
+        {% for k in ("new", "modify") %}<option value="{{ k }}"{% if ri.die_need == k %} selected{% endif %}>{{ die_need[k] }}</option>{% endfor %}</select></label>
+      <label class="field"><span class="field-label">목형 업체 <span class="req">*</span></span>
+        <select class="input" name="partner_id" required x-model="p" @change="if (!typed) cost = String(prices[p] || prices[''] || '')">
+          <option value="">골라 주세요</option>
+          {% for p in die_partners %}<option value="{{ p.code }}">{{ p.name }} ({{ p.code }})</option>{% endfor %}
+        </select></label>
+      <label class="field"><span class="field-label">목형비(원)</span><input class="input" name="cost" x-model="cost" @input="typed = true" inputmode="numeric"></label>
+      <label class="field"><span class="field-label">입고 예정일</span><input class="input" name="due_date" type="date"></label>
+      <label class="field"><span class="field-label">칼선 도면 (선택)</span><select class="input" name="design_file_id">
+        <option value="">연결 안 함</option>
+        {% for f in cutlines %}<option value="{{ f.id }}"{% if loop.first %} selected{% endif %}>{{ f.file.original_name }}</option>{% endfor %}</select>
+        {% if not cutlines %}<span class="field-help">아래 목형 파일에 칼선 도면을 올리면 고를 수 있어요</span>{% endif %}</label>
+      <label class="field"><span class="field-label">메모</span><input class="input" name="note"></label>
+      <div><button class="btn btn-primary" type="submit">발주하고 확정</button></div>
+    </form>
+    <form class="form" method="post" action="/design/dies/plates/{{ ri.id }}/link" hx-confirm="기존 목형을 연결하고 판 구성·칼사이즈를 확정할까요?">
+      <h3>기존 목형 연결</h3>
+      {% if candidates %}
+      <label class="field"><span class="field-label">목형 <span class="req">*</span></span><select class="input" name="asset_id" required>
+        <option value="">골라 주세요</option>
+        {% for a in candidates %}<option value="{{ a.id }}"{% if row.asset and row.asset.id == a.id %} selected{% endif %}>{{ a.name }} ({{ a.code }}{% if a.mgmt_no %} · {{ a.mgmt_no }}{% endif %})</option>{% endfor %}
+      </select><span class="field-help">같은 고객 것과 범용 목형이에요</span></label>
+      <div><button class="btn btn-secondary" type="submit">연결하고 확정</button></div>
+      {% else %}<p class="text-sub">연결할 수 있는 목형(같은 고객·범용)이 목형 대장에 없어요.</p>{% endif %}
+    </form>
+  </div>
+</section>
+{% endif %}
+
+<section class="card mt-24" id="die">
+  <h2 class="card-title">목형</h2>
+  {% set t = row.task %}
+  {% if t %}
+  <dl class="kv">
+    <div><dt>목형 작업</dt><dd><span class="text-code">{{ t.code }}</span> {{ prep_status[t.status] }}{% if t.job_id %} · Job 연결{% endif %}</dd></div>
+    <div><dt>업체</dt><dd>{{ partner_names.get(t.partner_id, "—") }}</dd></div>
+    <div><dt>목형비</dt><dd>{{ (t.cost or 0) | num }}원{% if t.cost_option %} · {{ cost_options[t.cost_option] }}{% endif %}</dd></div>
+    <div><dt>입고 예정</dt><dd>{{ t.due_date or "" }}</dd></div>
+    {% if t.design_file_id %}<div><dt>칼선 도면</dt><dd><a href="/design/die-files/{{ t.design_file_id }}/download" hx-boost="false">받기</a></dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  {% if row.asset %}<p class="mt-8">목형 대장: <a class="text-code" href="/masterdata/assets/{{ row.asset.id }}">{{ row.asset.code }}</a> {{ row.asset.name }}{% if row.asset.mgmt_no %} · 관리번호 {{ row.asset.mgmt_no }}{% endif %}</p>
+  {% elif not t %}<p class="text-sub">아직 목형이 없어요.</p>{% endif %}
+</section>
+
+<section class="card mt-24" id="files">
+  <h2 class="card-title">목형 파일 <a class="text-sub" href="/design/die-files?q={{ lay.code | urlencode }}&view=all">지난 파일까지 보기</a></h2>
+  {% if files %}
+  <table class="table mt-8">
+    <thead><tr><th>파일</th><th>종류</th><th>올린 때</th><th></th></tr></thead>
+    <tbody>{% for f in files %}<tr>
+      <td><a href="/design/die-files/{{ f.id }}/download" hx-boost="false">{{ f.file.original_name }}</a>{% if f.note %}<br><span class="text-sub">{{ f.note }}</span>{% endif %}</td>
+      <td><span class="chip chip-{{ 'blue' if f.kind in ('layout', 'cutline') else 'grey' }}">{{ file_kinds[f.kind] }}</span></td>
+      <td style="white-space:nowrap">{{ f.created_at | dt }}</td>
+      <td>{% if can_files %}<form method="post" action="/design/die-files/{{ f.id }}/retire" hx-confirm="{{ f.file.original_name }}을(를) 지난 파일로 돌릴까요? 지우지는 않아요."><input type="hidden" name="back" value="{{ back }}"><button class="btn btn-weak btn-s" type="submit">지난 파일로</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="text-sub mt-8">올린 파일이 없어요.</p>{% endif %}
+  {% if can_files and lay.status != "stopped" %}
+  <form class="row gap-8 mt-16" method="post" action="/design/layouts/{{ lay.id }}/files" enctype="multipart/form-data" hx-boost="false">
+    <input type="hidden" name="request_id" value="{{ req.id }}"><input type="hidden" name="back" value="{{ back }}">
+    <select class="input input-s" name="kind" aria-label="종류">{% for k, v in file_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <input class="input input-s" type="file" name="file" aria-label="파일" required>
+    <input class="input input-s" name="note" placeholder="메모" aria-label="메모">
+    <button class="btn btn-secondary btn-s" type="submit">올리기</button>
+    <span class="text-sub">한 파일에 {{ max_mb | num }}MB까지. 판배열 파일·칼선 도면은 새로 올리면 앞 파일이 지난 파일이 돼요.</span>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

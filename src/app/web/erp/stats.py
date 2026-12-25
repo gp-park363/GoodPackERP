@@ -323,27 +323,60 @@ def _md_menu(db: Session) -> list[Stat]:
 
 
 def _die_menu(db: Session) -> list[Stat]:
-    """디자인 메뉴의 목형(목형실) (12/14): 목형 의뢰 접수 대기, 판 확정 대기,
-    목형 발주할 판 구성, 입고 대기 목형."""
+    """디자인 메뉴의 목형(목형실) (12/25 목형 메뉴 정리): 목형 작업 탭과 같은 수."""
 
     def build() -> list[Stat]:
+        n = design_dept.die_counts(design_dept.die_rows(db))
+        p = "/design/dies"
         ln, lid = _count_one(db, Layout, Layout.is_active.is_(True), Layout.status == "draft")
-        board = design_dept.die_board(db)
         layouts = "/masterdata/layouts"
-        rn, rid = _count_one(
-            db, DesignRequest, DesignRequest.kind == "die", DesignRequest.status == "submitted"
-        )
         return [
-            Stat("목형 의뢰 접수 대기", rn, "/sales/requests/die", (("status", "submitted"),),
-                 "warn", only=f"/sales/requests/{rid}" if rid else None),
+            Stat("목형 새 의뢰", n["new"], p, (("tab", "new"),), "warn"),
+            Stat("목형 작업 중", n["working"], p, (("tab", "working"),), "info"),
+            Stat("목형 입고 대기", n["waiting"], p, (("tab", "waiting"),), "info"),
             # 견적 판(임시 코드)도 목형실이 확정한다 (판 대장 기본 보기에는 없어 같이 고른다)
             Stat("판 확정 대기", ln, layouts, (("status", "draft"), ("quote", "on")), "info",
                  only=f"{layouts}/{lid}" if lid else None),
-            Stat("목형 발주 대기", len(board.to_order), "/design/dies", (), "warn"),
-            Stat("목형 입고 대기", len(board.tasks), "/design/dies", (), "info"),
         ]  # fmt: skip
 
     return cached("menu.die", build)
+
+
+def _dies_tab(db: Session) -> list[Stat]:
+    """목형 작업 목록 탭 (12/25): 새 의뢰 · 작업 중 · 입고 대기 · 끝 · 전체 + 주의."""
+    from app.domain.production import die
+
+    def build() -> list[Stat]:
+        rows = design_dept.die_rows(db)
+        n = design_dept.die_counts(rows)
+        p = "/design/dies"
+        out = [
+            Stat(lb, n[t], p, (("tab", t),), "warn" if t == "new" and n[t] else "")
+            for t, lb in design_dept.DIE_TABS.items()
+        ]
+        out.append(
+            Stat(
+                "칼사이즈 없음",
+                sum(1 for r in rows if r.blank_missing),
+                p,
+                (("tab", "working"),),
+                "warn",
+                "flag",
+            )
+        )
+        out.append(
+            Stat(
+                "목형비 결정",
+                len(die.pending_cost_decisions(db)),
+                p,
+                (("tab", "cost"),),
+                "warn",
+                "flag",
+            )
+        )
+        return out
+
+    return cached("tab.dies", build)
 
 
 def _output_menu(db: Session) -> list[Stat]:
@@ -783,6 +816,7 @@ TAB_STATS: dict[str, TabSpec] = {
     "/sales/quotes": TabSpec(sales_perm.VIEW, {"status": ""}, _quotes_tab),
     "/sales/requests": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _requests_tab),
     "/sales/requests/die": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _die_requests_tab),
+    "/design/dies": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "working"}, _dies_tab),
     "/sales/designs": TabSpec(
         sales_perm.DESIGN_VIEW,
         {"tab": "working", "status": ""},

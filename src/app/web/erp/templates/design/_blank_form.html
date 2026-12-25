@@ -1,6 +1,7 @@
 {# 칼사이즈 확정 양식 (12/24: 칼사이즈 확정 화면·목형 의뢰 작업 화면이 함께 쓴다). item·blank_action·bc(id 앞글자).
    blank_only면 칼사이즈 장·폭만 (item 자리에 판) #}
   <form class="form mt-16" method="post" action="{{ blank_action }}">
+    {% if blank_back is defined and blank_back %}<input type="hidden" name="back" value="{{ blank_back }}">{% endif %}
     <div class="form-grid">
       {% for f in ("blank_length", "blank_width") %}
       <div class="field"><label class="field-label" for="{{ bc }}-{{ f }}">{{ blank_labels[f] }}(mm)</label>

@@ -1072,7 +1072,7 @@ def order_cancel_losses(db: Session, o: SalesOrder) -> OrderLosses:
                         "목형비 처리 결정 (고객 청구·회사 부담·자산 보유·폐기): 영업리더·경리리더",
                         f"/sales/requests/{t.request_id}"
                         if t.request_id
-                        else "/design/dies#die-cost",
+                        else "/design/dies?tab=cost",
                         (sales_perm.DESIGN_VIEW, sales_perm.REQUEST_EDIT, prod_perm.COST_DECIDE)
                         if t.request_id
                         else (sales_perm.DESIGN_VIEW, prod_perm.COST_DECIDE),

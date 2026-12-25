@@ -11,15 +11,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core import clock
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import tools
-from app.domain.masterdata.models import Asset, Customer, Item, Layout, LayoutLine, Partner
+from app.domain.masterdata.models import Asset, Customer, Item, Layout, LayoutLine
 from app.domain.production import die
-from app.domain.production.models import PrepTask
+from app.domain.production.models import Job, PrepTask
 from app.domain.sales import rules
 from app.domain.sales.models import CipData, Design, DesignRequest, DesignRequestItem
 from app.domain.sales.service import design_layouts, latest_design_id, needs_design
@@ -144,57 +146,142 @@ def blank_queue(db: Session, *, show_all: bool = False) -> list[BlankRow]:
     return sorted(rows, key=lambda r: (r.confirmed, r.item.code))
 
 
+# ================================================================ 목형실: 목형 작업 (12/25)
+# 판마다 한 줄. 의뢰 → 접수 → 작업(판 구성·칼사이즈) → 기존 목형 연결 또는 신규·수정 발주 = 확정
+# → 입고(생산관리)·연결 → 목형 대장. 의뢰 없이 생산 확정된 Job의 목형도 같은 목록에.
+
+DIE_TABS = {
+    "new": "새 의뢰",
+    "working": "작업 중",
+    "waiting": "입고 대기",
+    "done": "끝",
+    "all": "전체",
+}
+DIE_DONE_DAYS = 30
+DIE_STAGE = {"new": "새 의뢰", "working": "작업 중", "waiting": "입고 대기", "done": "끝"}
+
+
 @dataclass
-class DieBoard:
-    to_order: list[Layout]  # 확정했고 목형이 아직 없는 의뢰 판 구성
-    tasks: list[PrepTask]  # 목형 작업 (진행 중 먼저)
-    requests: dict[int, DesignRequest]
-    layouts: dict[int, Layout]  # 작업의 판 구성
-    partners: dict[int, Partner]  # 작업의 목형 업체
-    plate_requests: dict[int, DesignRequest]  # 발주할 판의 목형 의뢰 (판 id별)
+class DieRow:
+    layout: Layout
+    request: DesignRequest | None  # 목형 의뢰 (없으면 생산 확정 Job)
+    ri: DesignRequestItem | None
+    task: PrepTask | None  # 목형 작업 (발주)
+    asset: Asset | None  # 판에 연결된 목형
+    job_code: str | None = None  # 출처가 생산 확정 Job일 때
+    job_id: int | None = None
+
+    @property
+    def confirmed(self) -> bool:
+        return self.layout.status == "confirmed" and self.layout.blank_confirmed_at is not None
+
+    @property
+    def stage(self) -> str:
+        if self.request is not None and self.request.status == "submitted":
+            return "new"
+        if self.task is not None and self.task.status == "done":
+            return "done"
+        if self.task is not None and self.task.ordered_at is not None:
+            return "waiting"
+        if self.asset is not None and self.task is None and self.confirmed:
+            return "done"  # 기존 목형 연결로 확정
+        return "working"
+
+    @property
+    def stage_label(self) -> str:
+        return DIE_STAGE[self.stage]
+
+    @property
+    def blank_missing(self) -> bool:
+        return self.stage == "working" and not (
+            self.layout.blank_length and self.layout.blank_width
+        )
+
+    @property
+    def finished_at(self) -> datetime | None:
+        if self.task is not None and self.task.done_at is not None:
+            return self.task.done_at
+        if self.request is not None:
+            return self.request.confirmed_at
+        return None
+
+    @property
+    def url(self) -> str:
+        if self.ri is not None:
+            return f"/design/dies/plates/{self.ri.id}"
+        return f"/masterdata/layouts/{self.layout.id}"
 
 
-def die_board(db: Session, *, show_done: bool = False) -> DieBoard:
-    """목형 발주 화면: 발주할 판 구성과 목형 작업."""
-    with_die = {t.layout_id for t in die.die_tasks(db) if t.status != "skipped"}
-    with_asset = tools.layout_ids_using_kind(db, "MD")
-    # 목형실이 접수한 목형 의뢰의 확정 판 (12/24 의뢰 분리)
-    plate_requests: dict[int, DesignRequest] = {}
-    for lay, r in db.execute(
-        select(Layout, DesignRequest)
-        .join(DesignRequestItem, DesignRequestItem.layout_id == Layout.id)
-        .join(DesignRequest, DesignRequest.id == DesignRequestItem.request_id)
+def die_rows(db: Session, q: str | None = None) -> list[DieRow]:
+    """목형 작업 목록의 모든 줄 (탭 나누기 전). 같은 판이 의뢰 여러 건에 있으면 의뢰마다 한 줄."""
+    like = f"%{q.strip()}%" if q and q.strip() else None
+    out: list[DieRow] = []
+    stmt = (
+        select(DesignRequest, DesignRequestItem, Layout)
+        .join(DesignRequestItem, DesignRequestItem.request_id == DesignRequest.id)
+        .join(Layout, Layout.id == DesignRequestItem.layout_id)
+        .outerjoin(Customer, Customer.id == Layout.customer_id)
         .where(
-            Layout.status == "confirmed",
             DesignRequest.kind == "die",
-            DesignRequest.status.in_(("accepted", "working", "confirmed")),
+            DesignRequest.status.in_(("submitted", "accepted", "working", "confirmed")),
+            Layout.status != "stopped",
         )
-        .order_by(Layout.code, DesignRequest.id.desc())
-    ).tuples():
-        if lay.id not in with_die and lay.id not in with_asset:
-            plate_requests.setdefault(lay.id, r)
-    to_order = [
-        lay
-        for lay in db.scalars(
-            select(Layout).where(Layout.id.in_(plate_requests)).order_by(Layout.code)
+    )
+    if like:
+        stmt = stmt.where(
+            or_(
+                DesignRequest.code.ilike(like),
+                Layout.code.ilike(like),
+                Layout.name.ilike(like),
+                Customer.name.ilike(like),
+            )
         )
-    ]
-    tasks = [
-        t
-        for t in die.die_tasks(db)
-        if (show_done or t.status not in ("done", "skipped"))
-        and not (t.status == "open" and t.layout_id is None)  # 발주 전 Job 목형은 따로 (12/17)
-    ]
-    tasks.sort(key=lambda t: (t.status in ("done", "skipped"), t.due_date or t.created_at.date()))
-    req_ids = {t.request_id for t in tasks if t.request_id}
-    requests = {
-        r.id: r for r in db.scalars(select(DesignRequest).where(DesignRequest.id.in_(req_ids)))
-    }
-    lay_ids = {t.layout_id for t in tasks if t.layout_id}
-    layouts = {lay.id: lay for lay in db.scalars(select(Layout).where(Layout.id.in_(lay_ids)))}
-    p_ids = {t.partner_id for t in tasks if t.partner_id}
-    partners = {p.id: p for p in db.scalars(select(Partner).where(Partner.id.in_(p_ids)))}
-    return DieBoard(to_order, tasks, requests, layouts, partners, plate_requests)
+    seen_tasks: set[int] = set()
+    for req, ri, lay in db.execute(
+        stmt.order_by(DesignRequest.due_date.nulls_last(), DesignRequest.id, DesignRequestItem.seq)
+    ).all():
+        task = die.active_die(db, lay.id)  # 판마다 목형 작업 하나 (생략·폐기 제외)
+        if task is not None:
+            seen_tasks.add(task.id)
+        out.append(DieRow(lay, req, ri, task, tools.tool(db, lay.id, "MD")))
+    # 의뢰 없는 목형: 생산 확정 Job의 목형 (발주 전·발주함·입고)
+    for t in die.die_tasks(db):
+        if t.id in seen_tasks or t.request_id is not None or t.status == "skipped":
+            continue
+        job = db.get(Job, t.job_id) if t.job_id else None
+        lay = db.get(Layout, t.layout_id) if t.layout_id else (job.layout if job else None)
+        if lay is None:
+            continue
+        if like and not any(
+            like.strip("%").lower() in (x or "").lower()
+            for x in (lay.code, lay.name, lay.customer.name, job.code if job else None)
+        ):
+            continue
+        out.append(
+            DieRow(
+                lay,
+                None,
+                None,
+                t,
+                tools.tool(db, lay.id, "MD"),
+                job.code if job else None,
+                job.id if job else None,
+            )
+        )
+    return out
+
+
+def die_tab_rows(rows: list[DieRow], tab: str) -> list[DieRow]:
+    if tab == "all":
+        return rows
+    if tab == "done":
+        since = clock.now() - timedelta(days=DIE_DONE_DAYS)
+        return [r for r in rows if r.stage == "done" and (r.finished_at or since) >= since]
+    return [r for r in rows if r.stage == tab]
+
+
+def die_counts(rows: list[DieRow]) -> dict[str, int]:
+    return {t: len(die_tab_rows(rows, t)) for t in DIE_TABS}
 
 
 # ================================================================ 출력실: 출력 데이터

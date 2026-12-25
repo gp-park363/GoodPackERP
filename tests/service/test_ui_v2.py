@@ -145,7 +145,7 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     for label in ("견적 제출 대기", "납기 위험"):
         assert label in menu
     menu = ok(v2, "/ui/stats/menu?m=디자인")
-    for label in ("의뢰 접수 대기", "컨펌 대기"):
+    for label in ("새 의뢰", "컨펌 대기", "목형 새 의뢰"):
         assert label in menu
     open_designs = db.scalar(
         select(func.count()).select_from(Design).where(Design.status.in_(sales_rules.DESIGN_OPEN))
@@ -184,10 +184,10 @@ def test_stats_respect_permission(client: TestClient, make_user) -> None:  # noq
 MENU_LABELS = {
     "기준정보": ("미완 품목",),
     "디자인": (
-        "의뢰 접수 대기",
-        "목형 의뢰 접수 대기",
+        "새 의뢰",
+        "목형 새 의뢰",
+        "목형 작업 중",
         "판 확정 대기",
-        "목형 발주 대기",
         "목형 입고 대기",
         "오늘 소부",
     ),

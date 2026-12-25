@@ -18,7 +18,7 @@ from datetime import date
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.models import AppUser
@@ -836,9 +836,16 @@ def design_started(db: Session, ri: DesignRequestItem) -> bool:
 
 
 def plate_done(ri: DesignRequestItem) -> bool:
-    """목형 의뢰 판 확정: 판 구성 확정 (칼사이즈도 함께 확정된다)."""
+    """목형 의뢰 판 확정 (12/25): 판 구성·칼사이즈 확정 + 기존 목형 연결 또는 목형 발주.
+    목형 작업 화면에서 연결·발주하면 판 구성 확정과 함께 된다."""
+    from app.domain.production import die  # 순환 참조 피하기
+
     lay = layout_of(ri)
-    return lay.status == "confirmed" and lay.blank_confirmed_at is not None
+    if lay.status != "confirmed" or lay.blank_confirmed_at is None:
+        return False
+    db = object_session(lay)
+    assert db is not None
+    return die.active_die(db, lay.id) is not None or tools.tool(db, lay.id, "MD") is not None
 
 
 def target_done(db: Session, ri: DesignRequestItem) -> bool:

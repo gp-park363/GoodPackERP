@@ -651,13 +651,16 @@ def layout_file(
     file: UploadFile | None = File(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """판배열 파일 등록 (목형실, 12/17). 생산·외주처 포털은 받아 쓰기만."""
+    """판배열 파일 등록 (목형실, 12/17). 생산·외주처 포털은 받아 쓰기만.
+    목형 파일(12/25)에 쌓인다: 새로 올리면 앞 파일은 지난 파일."""
+    from app.domain.sales import die_files
+
     require_perm(auth, perm.LAYOUT_EDIT)
     lay = _layout(db, layout_id)
     if file is None or not file.filename:
         raise BusinessError("파일을 골라 주세요.")
-    obj = files.store(db, file.file, file.filename, "imposition", file.content_type)
-    svc.attach_layout_file(db, lay, obj.id)
+    obj = die_files.store(db, file.file, file.filename, file.content_type)
+    die_files.add(db, lay, "layout", obj)
     return flash_redirect(f"/masterdata/layouts/{layout_id}?tab=tools", "saved")
 
 

@@ -980,13 +980,24 @@ def _asset_fields(id_label: str, kinds: dict[str, str] | None) -> list[Field]:
 
 def _asset_detail(db: Session, asset: Asset) -> dict[str, Any]:
     from app.domain.mes import assets as consign  # 순환 참조 피하기
+    from app.domain.production.models import Job
+    from app.domain.sales import die_files
 
+    using = tools.layouts_using(db, asset)  # 이 목형·판을 쓰는 판 구성 (n : 1)
+    ids = [lay.id for lay, _ in using]
     return {
         "where": consign.where(db, asset),
         "moves": consign.history(db, asset),
         "open": consign.open_move(db, asset),
-        "using": tools.layouts_using(db, asset),  # 이 목형·판을 쓰는 판 구성 (n : 1)
+        "using": using,
         "numbers": svc.asset_number_log(db, asset.id),  # 관리번호·보관 위치 이력
+        # 목형 대장 (12/25): 판의 지금 목형 파일, 이 판들로 생산한 Job·수주 (최근 20)
+        "die_files": die_files.current_by_layout(db, ids) if asset.kind == "MD" else {},
+        "jobs": list(
+            db.scalars(select(Job).where(Job.layout_id.in_(ids)).order_by(Job.id.desc()).limit(20))
+        )
+        if ids
+        else [],
     }
 
 

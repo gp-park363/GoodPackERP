@@ -1,111 +1,76 @@
 {% extends "layout.html" %}
-{% block page_status %}<span class="chip chip-grey">발주할 것 {{ board.to_order | length }}건 · 진행 {{ board.tasks | selectattr("status", "ne", "done") | list | length }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">디자인 의뢰에서 확정한 판 구성마다 목형을 발주해요. 발주하면 판 구성이 잠겨요. 입고는 생산관리가 생산관리 › 목형 입고에서 하고, 그러면 목형 대장에 등록되고 여기로 관리번호·보관 위치를 넣으라는 알림이 와요.</p>{% endblock %}
+{% block page_status %}<span class="chip chip-grey">{{ (cost_tasks if tab == "cost" else rows) | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">판마다 한 줄이에요. 영업 의뢰를 접수하고, 판 구성·칼사이즈를 넣은 뒤 기존 목형을 연결하거나 신규·수정 목형을 발주하면 판이 확정돼요(발주하면 판이 잠겨요). 입고는 생산관리가 생산관리 › 목형 입고에서 하고, 입고하면 목형 대장에 등록·판에 연결돼요. 의뢰 없이 생산 확정된 Job의 목형도 여기서 발주해요.</p>{% endblock %}
 {% block content %}
-{# 목형비 처리 결정 (12/23): 의뢰 중지·수주 취소로 쓸 데가 없어진 목형. 의뢰 없는 목형도 여기서 #}
-{% if cost_tasks %}
-<section class="card" id="die-cost">
-  <h2 class="card-title">목형비 처리 결정 <span class="chip chip-orange">{{ cost_tasks | length }}</span></h2>
-  <p class="text-sub">의뢰가 중지됐거나 수주가 취소돼 쓸 데가 없어진 목형이에요. 영업리더·경리리더가 고객 청구·회사 부담·자산 보유·폐기 중 정해요 (기본: {{ cost_options[default_cost_option] }}). 회사 부담·폐기는 그달 손실 원가가 돼요.</p>
-  <table class="table table-cards mt-16">
-    <thead><tr><th>목형 작업</th><th>사유</th><th>근거</th><th class="num">목형비</th>{% if can_decide %}<th>처리</th>{% endif %}</tr></thead>
-    <tbody>{% for t in cost_tasks %}{% set c = cost_ctx[t.id] %}<tr>
-      <td class="card-head"><span class="text-code">{{ t.code }}</span>{% if c.layout %}<br><a class="text-sub" href="/masterdata/layouts/{{ c.layout.id }}">{{ c.layout.code }} {{ c.layout.name }}</a>{% endif %}</td>
-      <td><span class="chip chip-grey">{{ c.why }}</span></td>
-      <td>{% if c.order %}<a class="text-code" href="/sales/orders/{{ c.order.id }}?tab=losses">{{ c.order.code }}</a> {{ c.order.customer.name }}{% endif %}
-        {% if c.req %}{% if c.order %}<br>{% endif %}<a class="text-code" href="/sales/requests/{{ c.req.id }}">{{ c.req.code }}</a>{% endif %}</td>
-      <td class="num">{{ (t.cost or 0) | num }}</td>
-      {% if can_decide %}<td>
-        <form class="row gap-8" method="post" action="/design/dies/{{ t.id }}/cost">
-          <select class="input input-s" name="option" aria-label="목형비 처리">
-            {% for k, v in cost_options.items() %}<option value="{{ k }}"{% if k == default_cost_option %} selected{% endif %}>{{ v }}</option>{% endfor %}
-          </select>
-          <input class="input input-s" name="note" placeholder="메모" aria-label="처리 메모">
-          <button class="btn btn-primary btn-s" type="submit">처리</button>
-        </form>
-      </td>{% endif %}
-    </tr>{% endfor %}</tbody>
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/design/dies" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], submit" hx-push-url="true">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="판 이름·코드·의뢰 번호·고객" aria-label="검색">
+  </form>
+  <div id="results">
+  {% block results %}
+  {% if tab == "cost" %}
+    {% if cost_tasks %}
+    <h2 class="card-title">목형비 처리 결정 <span class="chip chip-orange">{{ cost_tasks | length }}</span></h2>
+    <p class="text-sub">의뢰가 중지됐거나 수주가 취소돼 쓸 데가 없어진 목형이에요. 영업리더·경리리더가 고객 청구·회사 부담·자산 보유·폐기 중 정해요 (기본: {{ cost_options[default_cost_option] }}). 회사 부담·폐기는 그달 손실 원가가 돼요.</p>
+    <table class="table table-cards mt-16" id="die-cost">
+      <thead><tr><th>목형 작업</th><th>사유</th><th>근거</th><th class="num">목형비</th>{% if can_decide %}<th>처리</th>{% endif %}</tr></thead>
+      <tbody>{% for t in cost_tasks %}{% set c = cost_ctx[t.id] %}<tr>
+        <td class="card-head"><span class="text-code">{{ t.code }}</span>{% if c.layout %}<br><a class="text-sub" href="/masterdata/layouts/{{ c.layout.id }}">{{ c.layout.name }} ({{ c.layout.code }})</a>{% endif %}</td>
+        <td><span class="chip chip-grey">{{ c.why }}</span></td>
+        <td>{% if c.order %}<a class="text-code" href="/sales/orders/{{ c.order.id }}?tab=losses">{{ c.order.code }}</a> {{ c.order.customer.name }}{% endif %}
+          {% if c.req %}{% if c.order %}<br>{% endif %}<a class="text-code" href="/sales/requests/{{ c.req.id }}">{{ c.req.code }}</a>{% endif %}</td>
+        <td class="num">{{ (t.cost or 0) | num }}</td>
+        {% if can_decide %}<td>
+          <form class="row gap-8" method="post" action="/design/dies/{{ t.id }}/cost">
+            <select class="input input-s" name="option" aria-label="목형비 처리">
+              {% for k, v in cost_options.items() %}<option value="{{ k }}"{% if k == default_cost_option %} selected{% endif %}>{{ v }}</option>{% endfor %}
+            </select>
+            <input class="input input-s" name="note" placeholder="메모" aria-label="처리 메모">
+            <button class="btn btn-primary btn-s" type="submit">처리</button>
+          </form>
+        </td>{% endif %}
+      </tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<div class="empty-state"><p class="empty-title">목형비를 정할 목형이 없어요</p></div>{% endif %}
+  {% elif rows %}
+  <table class="table table-cards">
+    <thead><tr><th>판</th><th>고객</th><th>출처</th><th>칼사이즈</th><th>목형</th><th>단계</th><th></th></tr></thead>
+    <tbody>{% for r in rows %}{% set lay = r.layout %}{% set t = r.task %}
+      <tr>
+        <td class="card-head"><a href="{{ r.url }}">{{ lay.name }}</a><br><span class="text-code text-sub">({{ lay.code }})</span></td>
+        <td>{{ lay.customer.name if lay.customer else "" }}</td>
+        <td style="white-space:nowrap">{% if r.request %}<a class="text-code" href="/sales/requests/{{ r.request.id }}">{{ r.request.code }}</a>{% if r.request.due_date %}<br><span class="text-sub">희망 {{ r.request.due_date }}</span>{% endif %}{% elif r.job_id %}<a class="text-code" href="/production/jobs/{{ r.job_id }}">{{ r.job_code }}</a><br><span class="text-sub">생산 확정 Job</span>{% endif %}</td>
+        <td style="white-space:nowrap">{% if lay.blank_length and lay.blank_width %}{{ lay.blank_length | mm }}×{{ lay.blank_width | mm }}{% else %}<span class="chip chip-orange">없음</span>{% endif %}</td>
+        <td>{% if t %}<span class="text-code text-sub">{{ t.code }}</span><br>{% endif %}{% if r.asset %}<a class="text-code" href="/masterdata/assets/{{ r.asset.id }}">{{ r.asset.code }}</a>{% if r.asset.mgmt_no %} <span class="text-sub">{{ r.asset.mgmt_no }}</span>{% endif %}
+          {% elif t and t.ordered_at %}{{ partner_names.get(t.partner_id, "") }}{% if t.due_date %}<br><span class="text-sub">입고 예정 {{ t.due_date }}</span>{% endif %}
+          {% elif r.ri and r.ri.die_need %}<span class="text-sub">{{ die_need.get(r.ri.die_need, "") }}</span>{% endif %}</td>
+        <td><span class="chip chip-{{ {'new': 'orange', 'working': 'blue', 'waiting': 'blue', 'done': 'green'}[r.stage] }}">{{ r.stage_label }}</span></td>
+        <td>
+          {% if r.stage == "new" and can_accept and r.request and (loop.first or rows[loop.index0 - 1].request is none or rows[loop.index0 - 1].request.id != r.request.id) %}
+          <form method="post" action="/sales/requests/{{ r.request.id }}/accept" hx-confirm="{{ r.request.code }}을(를) 접수할까요?{% if r.request.items | length > 1 %} 판 {{ r.request.items | length }}개가 함께 접수돼요.{% endif %}">
+            <input type="hidden" name="back" value="/design/dies?tab=working"><button class="btn btn-primary btn-s" type="submit">접수</button></form>
+          {% elif r.request is none and t and t.status == "open" and can_order %}
+          <form class="row gap-8" method="post" action="/design/dies/tasks/{{ t.id }}/order" hx-confirm="목형을 발주할까요? 판 구성이 잠겨요."
+            data-live="prices" x-data='{ p: "", prices: {{ prices.get(t.id, {}) | tojson }}, cost: "", typed: false }' x-init="cost = String(prices[''] || '')">
+            <select class="input input-s" name="partner_id" aria-label="목형 업체" required x-model="p" @change="if (!typed) cost = String(prices[p] || prices[''] || '')">
+              <option value="">목형 업체</option>
+              {% for p in die_partners %}<option value="{{ p.code }}">{{ p.name }} ({{ p.code }})</option>{% endfor %}
+            </select>
+            <input class="input input-s" name="cost" x-model="cost" @input="typed = true" inputmode="numeric" placeholder="목형비(원)" aria-label="목형비" required style="width:7rem">
+            <input class="input input-s" name="due_date" type="date" aria-label="입고 예정일">
+            {% set cs = cutlines.get(t.id, []) %}{% if cs %}<select class="input input-s" name="design_file_id" aria-label="칼선 도면"><option value="">칼선 도면 연결 안 함</option>{% for f in cs %}<option value="{{ f.id }}">{{ f.file.original_name }}</option>{% endfor %}</select>{% endif %}
+            <button class="btn btn-primary btn-s" type="submit">발주</button>
+          </form>
+          {% elif r.ri %}<a class="btn btn-secondary btn-s" href="{{ r.url }}">{{ "작업" if r.stage == "working" else "보기" }}</a>{% endif %}
+        </td>
+      </tr>{% endfor %}</tbody>
   </table>
-</section>
-{% endif %}
-<section class="card{{ ' mt-24' if cost_tasks }}" id="to-order">
-  <h2 class="card-title">발주할 판 구성 <span class="chip chip-grey">{{ board.to_order | length }}</span></h2>
-  <p class="text-sub">이런 판 구성이 여기에 보여요: ① 디자인 의뢰에서 만든 판 구성 ② 판 구성이 확정 상태 ③ 디자인 의뢰가 접수 또는 완료 상태 ④ 아직 목형 작업도, 목형 대장에 연결된 목형도 없음. 목형 업체는 꼭 골라야 하고, 목형비는 목형 단가(그 업체 → 공통)로 채워지며 고칠 수 있어요.</p>
-  {% if board.to_order %}
-  <table class="table mt-16">
-    <thead><tr><th>판 구성</th><th>디자인 의뢰</th><th>시트</th>{% if can_order %}<th>목형 발주</th>{% endif %}</tr></thead>
-    <tbody>{% for lay in board.to_order %}{% set req = board.plate_requests.get(lay.id) %}<tr>
-      <td><a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}</td>
-      <td>{% if req %}<a class="text-code" href="/sales/requests/{{ req.id }}">{{ req.code }}</a> {{ req.title or "" }}{% endif %}</td>
-      <td class="nowrap">{{ lay.sizes_text }}</td>
-      {% if can_order %}<td>
-        <form class="row gap-8" method="post" action="/design/dies/layouts/{{ lay.id }}" hx-confirm="목형을 발주하면 판 구성이 잠겨요. 발주할까요?"
-          data-live="prices" x-data='{ p: "", prices: {{ prices.get("lay-%d" % lay.id, {}) | tojson }}, cost: "", typed: false }' x-init="cost = String(prices[''] || '')">
-          <select class="input input-s" name="partner_id" aria-label="목형 업체" required x-model="p" @change="if (!typed) cost = String(prices[p] || prices[''] || '')">
-            <option value="">목형 업체</option>
-            {% for p in die_partners %}<option value="{{ p.code }}">{{ p.name }} ({{ p.code }})</option>{% endfor %}
-          </select>
-          <input class="input input-s" name="cost" x-model="cost" @input="typed = true" inputmode="numeric" placeholder="목형비(원)" aria-label="목형비">
-          <input class="input input-s" name="due_date" type="date" aria-label="입고 예정일">
-          <button class="btn btn-primary btn-s" type="submit">발주</button>
-        </form>
-      </td>{% endif %}
-    </tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<p class="text-sub mt-8">발주할 판 구성이 없어요. 위 조건을 갖추면 여기에 보여요.</p>{% endif %}
-</section>
-
-{% if job_dies %}
-<section class="card mt-24" id="job-dies">
-  <h2 class="card-title">생산 확정 Job의 목형 <span class="chip chip-orange">{{ job_dies | length }}</span></h2>
-  <p class="text-sub">의뢰 없이 생산 확정된 판 구성(재주문 등)에 목형이 없어요. 목형실이 발주해요. 금액은 목형 단가(그 업체 → 공통)로 채워지고 고칠 수 있어요.</p>
-  <table class="table mt-16">
-    <thead><tr><th>준비 작업</th><th>Job · 판 구성</th><th>시트</th>{% if can_order %}<th>목형 발주</th>{% endif %}</tr></thead>
-    <tbody>{% for t in job_dies %}{% set job = jobs.get(t.id) %}<tr>
-      <td class="text-code">{{ t.code }}</td>
-      <td>{% if job %}<a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a><br><a class="text-sub" href="/masterdata/layouts/{{ job.layout.id }}">{{ job.layout.code }} {{ job.layout.name }}</a>{% endif %}</td>
-      <td class="nowrap">{% if job %}{{ job.layout.sizes_text }}{% endif %}</td>
-      {% if can_order %}<td>
-        <form class="row gap-8" method="post" action="/design/dies/tasks/{{ t.id }}/order" hx-confirm="목형을 발주할까요? 판 구성이 잠겨요."
-          data-live="prices" x-data='{ p: "", prices: {{ prices.get("task-%d" % t.id, {}) | tojson }}, cost: "", typed: false }' x-init="cost = String(prices[''] || '')">
-          <select class="input input-s" name="partner_id" aria-label="목형 업체" required x-model="p" @change="if (!typed) cost = String(prices[p] || prices[''] || '')">
-            <option value="">목형 업체</option>
-            {% for p in die_partners %}<option value="{{ p.code }}">{{ p.name }} ({{ p.code }})</option>{% endfor %}
-          </select>
-          <input class="input input-s" name="cost" x-model="cost" @input="typed = true" inputmode="numeric" placeholder="목형비(원)" aria-label="목형비" required>
-          <input class="input input-s" name="due_date" type="date" aria-label="입고 예정일">
-          <button class="btn btn-primary btn-s" type="submit">발주</button>
-        </form>
-      </td>{% endif %}
-    </tr>{% endfor %}</tbody>
-  </table>
-</section>
-{% endif %}
-
-<section class="card mt-24" id="die-tasks">
-  <div class="between">
-    <h2 class="card-title">목형 작업</h2>
-    <div class="seg" role="radiogroup" aria-label="보기">
-      <a class="btn btn-s {{ 'btn-primary' if view != 'all' else 'btn-secondary' }}" href="/design/dies">진행 중</a>
-      <a class="btn btn-s {{ 'btn-primary' if view == 'all' else 'btn-secondary' }}" href="/design/dies?view=all">전체</a>
-    </div>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">{{ tabs[tab] }} 목형 작업이 없어요</p></div>
+  {% endif %}
+  {% endblock %}
   </div>
-  {% if board.tasks %}
-  <table class="table mt-16">
-    <thead><tr><th>목형 작업</th><th>판 구성</th><th>업체</th><th class="num">목형비</th><th>입고 예정</th><th>상태</th><th></th></tr></thead>
-    <tbody>{% for t in board.tasks %}{% set lay = board.layouts.get(t.layout_id) %}{% set p = board.partners.get(t.partner_id) %}{% set req = board.requests.get(t.request_id) %}<tr>
-      <td class="text-code">{{ t.code }}{% if t.job_id and not req %}<br><span class="text-sub">생산 확정 Job</span>{% endif %}{% if req %}<br><a class="text-sub" href="/sales/requests/{{ req.id }}">{{ req.code }}</a>{% endif %}</td>
-      <td>{% if lay %}<a class="text-code" href="/masterdata/layouts/{{ lay.id }}">{{ lay.code }}</a> {{ lay.name }}{% endif %}</td>
-      <td>{{ p.name if p else "—" }}</td>
-      <td class="num">{{ (t.cost or 0) | num }}</td>
-      <td class="nowrap">{{ t.due_date or "" }}</td>
-      <td>{% if t.status == "done" %}<span class="chip chip-green">입고 완료</span>{% elif t.status == "skipped" %}<span class="chip chip-grey">생략</span>{% else %}<span class="chip chip-blue">발주함</span>{% endif %}
-        {% if t.cost_option %}<br><span class="text-sub">비용 처리 정함</span>{% endif %}</td>
-      <td>{% if t.status == "done" and t.asset_id %}<a class="btn btn-secondary btn-s" href="/masterdata/assets/{{ t.asset_id }}">목형 대장</a>
-        {% elif can_done and t.status not in ("done", "skipped") %}
-        <form method="post" action="/design/dies/{{ t.id }}/done" hx-confirm="목형 입고를 처리하고 목형 대장에 등록할까요?"><button class="btn btn-primary btn-s" type="submit">입고</button></form>{% endif %}</td>
-    </tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<p class="text-sub mt-8">진행 중인 목형 작업이 없어요.</p>{% endif %}
 </section>
 {% endblock %}
