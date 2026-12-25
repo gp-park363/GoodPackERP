@@ -56,13 +56,12 @@
         <span class="field-help">원지·원단이 다른 구성품은 판 구성을 따로 만들어요</span></div>
       <div class="field"><label class="field-label" for="f-name">판 구성명</label>
         <input id="f-name" class="input" name="name" value="{{ form.get('name', '') }}" placeholder="비우면 제품명-구성"></div>
-      <div class="field"><label class="field-label" for="f-sheet_length">시트 장(mm)</label>
-        <input id="f-sheet_length" class="input" name="sheet_length" inputmode="numeric" value="{{ form.get('sheet_length', '') }}" placeholder="비우면 제품 규격"></div>
-      <div class="field"><label class="field-label" for="f-sheet_width">시트 폭(mm)</label>
-        <input id="f-sheet_width" class="input" name="sheet_width" inputmode="numeric" value="{{ form.get('sheet_width', '') }}" placeholder="비우면 제품 규격"></div>
-      {% for f, lb in (("liner_length", "장"), ("liner_width", "폭")) %}
-      <div class="field"><label class="field-label" for="f-{{ f }}">합지 원단 {{ lb }}(mm)</label>
-        <input id="f-{{ f }}" class="input" name="{{ f }}" inputmode="numeric" value="{{ form.get(f, '') }}" placeholder="비우면 제품 원단 규격 (합지만)"></div>
+      {# 장×폭은 한 줄에 (12/25) #}
+      {% for pre, lb, ph in (("sheet", "시트", "비우면 제품 규격"), ("liner", "합지 원단", "비우면 제품 원단 규격 (합지만)")) %}
+      <div class="field field-dims"><label class="field-label" for="f-{{ pre }}_length">{{ lb }} 장×폭 (mm)</label>
+        <div class="dims">{% for d, w in (("length", "장"), ("width", "폭")) %}{% if not loop.first %}<span class="dims-x" aria-hidden="true">×</span>{% endif %}
+          <input id="f-{{ pre }}_{{ d }}" class="input" name="{{ pre }}_{{ d }}" inputmode="numeric" value="{{ form.get(pre ~ '_' ~ d, '') }}" placeholder="{{ w }}" aria-label="{{ lb }} {{ w }}(mm)">{% endfor %}</div>
+        <span class="field-help">{{ ph }}</span></div>
       {% endfor %}
       <div class="field field-wide"><label class="field-label" for="f-note">비고</label>
         <input id="f-note" class="input" name="note" value="{{ form.get('note', '') }}"></div>

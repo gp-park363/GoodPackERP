@@ -107,6 +107,11 @@ input[type="file"].input { line-height: calc(var(--control-h) - 2px); }  /* 파�
 /* 기준정보 화면 (M1) */
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-16); }
 .field-wide { grid-column: 1 / -1; }
+/* 장×폭×고 한 줄 (12/25): 칸은 숫자 길이만큼, 사이에 × */
+.dims { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dims > .input { flex: 1 1 0; min-width: 0; max-width: 7.5rem; padding-left: var(--sp-8, 8px); padding-right: var(--sp-8, 8px); }
+.dims-x { flex: none; color: var(--grey-400); font-size: var(--fs-13); }
+.form-rows .field .dims > .input { width: auto; }
 .form-group + .form-group { margin-top: var(--sp-32); padding-top: var(--sp-32); border-top: 1px solid var(--grey-200); }
 .form-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-12); margin-bottom: var(--sp-16); }
 .form-group-title { font-size: var(--fs-17); font-weight: var(--fw-bold); }
@@ -341,14 +346,19 @@ a.step:hover { background: var(--grey-200); }
 /* 품목 등록·상세 (12/15): 항목 이름 아래 작은 글씨로 설명(한 줄, 넘치면 …), 오른쪽에 입력칸.
    설명에 마우스를 올리면 전체를 큰 글씨로 띄운다 (data-help) */
 .form-rows { --control-h: 36px; }
-.form-rows .form-grid { display: flex; flex-direction: column; gap: 0; }
-.form-rows .field { position: relative; display: grid; grid-template-columns: 220px minmax(220px, 440px) minmax(0, 1fr); column-gap: var(--sp-16); row-gap: 0; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--grey-100); }
+/* 12/25: 넓은 화면은 한 줄에 칸 둘 (짧은 칸이 줄마다 하나씩이면 화면이 길고 복잡하다). 긴 글·여러 개 선택은 한 줄 전체 */
+.form-rows .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr)); column-gap: var(--sp-32, 32px); row-gap: 0; }
+.form-rows .field-wide { grid-column: 1 / -1; }
+.form-rows .field { position: relative; display: grid; grid-template-columns: 170px minmax(0, 1fr); column-gap: var(--sp-16); row-gap: 0; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--grey-100); }
 .form-rows .field > .field-label { grid-column: 1; grid-row: 1; align-self: end; }
 .form-rows .field:not(:has(> .field-help)) > .field-label { grid-row: 1 / span 2; align-self: center; }
 .form-rows .field > :not(.field-label):not(.field-help):not(.field-error) { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
-.form-rows .field-wide > :not(.field-label):not(.field-help):not(.field-error) { grid-column: 2 / 4; }
+.form-rows .field-wide > :not(.field-label):not(.field-help):not(.field-error) { grid-column: 2; }
 .form-rows .field > .field-help { grid-column: 1; grid-row: 2; align-self: start; min-width: 0; font-size: 12px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
-.form-rows .field > .field-error { grid-column: 2 / 4; grid-row: 3; }
+.form-rows .field > .field-error { grid-column: 2; grid-row: 3; }
+/* 숫자·날짜 칸은 값 길이만큼만 (12/25) */
+.form-rows .field-num > .input { max-width: 10rem; }
+.form-rows .field-date > .input { max-width: 11rem; }
 .form-rows .field .input { width: 100%; }
 .form-rows .ref-pick { display: flex; flex-direction: row; align-items: center; gap: var(--sp-12); }
 .form-rows .ref-pick .input { flex: 1; min-width: 0; }

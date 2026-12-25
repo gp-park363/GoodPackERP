@@ -301,6 +301,95 @@ def parse_row(
     return values
 
 
+# ================================================================ 화면 묶음 (12/25)
+# 장·폭·고처럼 짧은 숫자 칸이 줄마다 하나씩이면 화면이 길고 칸이 쓸데없이 넓다.
+# 이어 있는 *_length·*_width·*_height 칸은 「원지 규격 장×폭 (mm)」 한 줄에 칸을 나란히 둔다.
+
+_DIM_SUFFIX = {"length": "장", "width": "폭", "height": "고"}
+_DIM_LABEL = re.compile(r"^(?P<pre>.*?)\s*(?P<word>장|폭|고)\s*\((?P<unit>[^()]*)\)\s*$")
+
+
+@dataclass(frozen=True)
+class FieldRow:
+    """한 줄에 나란히 넣는 칸들 (장×폭×고). 템플릿은 members가 있으면 묶음으로 그린다."""
+
+    label: str
+    members: tuple[Field, ...]
+    kind: str = "dims"
+
+    @property
+    def name(self) -> str:
+        return self.members[0].name
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(f.name for f in self.members)
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        """칸마다 안내 글자: 장·폭·고."""
+        return tuple(_DIM_SUFFIX[f.name.rpartition("_")[2]] for f in self.members)
+
+    @property
+    def required(self) -> bool:
+        return any(f.required for f in self.members)
+
+    @property
+    def auto(self) -> bool:
+        return False
+
+    @property
+    def readonly_on_edit(self) -> bool:
+        return any(f.readonly_on_edit for f in self.members)
+
+    @property
+    def help(self) -> str | None:
+        return " · ".join(f.help for f in self.members if f.help) or None
+
+
+def _dim_parts(f: Any) -> tuple[str, str, str] | None:
+    """(이름 앞부분, 앞말, 단위). '원지 규격 장(mm)' → ('paper_', '원지 규격', 'mm'),
+    '장(박스 규격 mm)' → ('', '박스 규격', 'mm')."""
+    if getattr(f, "kind", None) not in ("int", "decimal") or getattr(f, "members", None):
+        return None
+    head, _, tail = f.name.rpartition("_")
+    if tail not in _DIM_SUFFIX or not (m := _DIM_LABEL.match(f.label)):
+        return None
+    if m["word"] != _DIM_SUFFIX[tail]:
+        return None
+    pre, unit = m["pre"].strip(), m["unit"].strip()
+    if not pre and " " in unit:  # '장(박스 규격 mm)'
+        pre, unit = unit.rsplit(" ", 1)
+    return (f"{head}_" if head else "", pre, unit)
+
+
+def form_units(fields: Sequence[Any]) -> list[Any]:
+    """화면에 그릴 순서대로 칸 또는 묶음(FieldRow). 이어 있는 장·폭(·고) 칸만 묶는다."""
+    out: list[Any] = []
+    i = 0
+    while i < len(fields):
+        f = fields[i]
+        key = _dim_parts(f)
+        if key and f.name.endswith("length"):
+            group = [f]
+            for nxt in ("width", "height"):
+                if i + len(group) < len(fields):
+                    g = fields[i + len(group)]
+                    if _dim_parts(g) == key and g.name == key[0] + nxt:
+                        group.append(g)
+                        continue
+                break
+            if len(group) > 1:
+                row = FieldRow("", tuple(group))
+                label = " ".join(x for x in (key[1], "×".join(row.words)) if x)
+                out.append(FieldRow(f"{label} ({key[2]})" if key[2] else label, row.members))
+                i += len(group)
+                continue
+        out.append(f)
+        i += 1
+    return out
+
+
 # ================================================================ 표시
 
 

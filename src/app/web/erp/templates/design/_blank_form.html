@@ -3,19 +3,18 @@
   <form class="form mt-16" method="post" action="{{ blank_action }}">
     {% if blank_back is defined and blank_back %}<input type="hidden" name="back" value="{{ blank_back }}">{% endif %}
     <div class="form-grid">
-      {% for f in ("blank_length", "blank_width") %}
-      <div class="field"><label class="field-label" for="{{ bc }}-{{ f }}">{{ blank_labels[f] }}(mm)</label>
-        <input id="{{ bc }}-{{ f }}" class="input" name="{{ f }}" inputmode="decimal" value="{{ (item|attr(f)) | mm }}"></div>
-      {% endfor %}
+      {# 장×폭(×고)는 한 줄에 (12/25) #}
+      {% macro dims(label, cols, fmt="mm") %}
+      <div class="field field-dims"><label class="field-label" for="{{ bc }}-{{ cols[0][0] }}">{{ label }}</label>
+        <div class="dims">{% for f, w, aria in cols %}{% if not loop.first %}<span class="dims-x" aria-hidden="true">×</span>{% endif %}
+          <input id="{{ bc }}-{{ f }}" class="input" name="{{ f }}" inputmode="{{ 'decimal' if fmt == 'mm' else 'numeric' }}" placeholder="{{ w }}" aria-label="{{ aria }}"
+            value="{{ ((item|attr(f)) | mm) if fmt == 'mm' else ((item|attr(f)) or '') }}">{% endfor %}</div></div>
+      {% endmacro %}
+      {{ dims("칼사이즈 장×폭 (mm)", [("blank_length", "장", blank_labels["blank_length"] ~ "(mm)"), ("blank_width", "폭", blank_labels["blank_width"] ~ "(mm)")]) }}
       {% if not blank_only %}
-      {% for f, lb in (("length", "장"), ("width", "폭"), ("height", "고")) %}
-      <div class="field"><label class="field-label" for="{{ bc }}-{{ f }}">박스 {{ lb }}(mm)</label>
-        <input id="{{ bc }}-{{ f }}" class="input" name="{{ f }}" inputmode="decimal" value="{{ (item|attr(f)) | mm }}"></div>
-      {% endfor %}
-      {% for f, lb in (("sheet_length", item.size_label ~ " 장"), ("sheet_width", item.size_label ~ " 폭")) + ((("liner_length", "원단 규격 장"), ("liner_width", "원단 규격 폭")) if item.base_liner_item_id else ()) %}
-      <div class="field"><label class="field-label" for="{{ bc }}-{{ f }}">{{ lb }}(mm)</label>
-        <input id="{{ bc }}-{{ f }}" class="input" name="{{ f }}" inputmode="numeric" value="{{ (item|attr(f)) or '' }}"></div>
-      {% endfor %}
+      {{ dims("박스 장×폭×고 (mm)", [("length", "장", "박스 장(mm)"), ("width", "폭", "박스 폭(mm)"), ("height", "고", "박스 고(mm)")]) }}
+      {{ dims(item.size_label ~ " 장×폭 (mm)", [("sheet_length", "장", item.size_label ~ " 장(mm)"), ("sheet_width", "폭", item.size_label ~ " 폭(mm)")], fmt="int") }}
+      {% if item.base_liner_item_id %}{{ dims("원단 규격 장×폭 (mm)", [("liner_length", "장", "원단 규격 장(mm)"), ("liner_width", "폭", "원단 규격 폭(mm)")], fmt="int") }}{% endif %}
       {% endif %}
       <div class="field field-wide"><label class="field-label" for="{{ bc }}-reason">사유 (바꿔서 확정할 때)</label>
         <input id="{{ bc }}-reason" class="input" name="reason" placeholder="예: 접착날개 5mm 추가"></div>

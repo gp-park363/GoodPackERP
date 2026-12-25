@@ -19,7 +19,7 @@
         <input id="pc-{{ f }}" class="input" name="{{ f }}" type="number" min="0" value="{{ (item|attr(f)) if (item|attr(f)) is not none else '' }}"></div>
       {% endfor %}
       {% from "masters/_macros.html" import field_input %}
-      {% for f in finish_fields %}{{ field_input(f, finish_values, {}, finish_options, prefix="pc-") }}{% endfor %}
+      {% for f in finish_fields | form_units %}{{ field_input(f, finish_values, {}, finish_options, prefix="pc-") }}{% endfor %}
       <div class="field field-wide"><label class="field-label" for="pc-reason">사유 (요청값과 다르게 확정할 때)</label>
         <input id="pc-reason" class="input" name="reason" placeholder="예: 별색 1도 추가 필요"></div>
     </div>

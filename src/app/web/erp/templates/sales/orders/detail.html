@@ -316,7 +316,7 @@
     <h3>품목 넣기</h3>
     <p class="text-sub">박스만 넣으면 구성품(속지)이 자동으로 붙어요. 같은 판 구성에 있으면 '같은 판', 아니면 구성품의 조달 방법을 따라요.</p>
     <div class="form-grid">
-      {% for f in add_fields %}{{ field_input(f, add_values, errors, options, prefix="add-") }}{% endfor %}
+      {% for f in add_fields | form_units %}{{ field_input(f, add_values, errors, options, prefix="add-") }}{% endfor %}
     </div>
     <div><button class="btn btn-primary" type="submit">넣기</button></div>
   </form>
@@ -355,7 +355,7 @@
   <h2 class="card-title">기본 정보</h2>
   <form class="form mt-16 phone-view" hx-post="/sales/orders/{{ o.id }}" hx-target="#tab">
     <div class="form-grid">
-      {% for f in fields %}{{ field_input(f, values, {}, options, readonly=not can_edit or o.status == "cancelled", prefix="hd-") }}{% endfor %}
+      {% for f in fields | form_units %}{{ field_input(f, values, {}, options, readonly=not can_edit or o.status == "cancelled", prefix="hd-") }}{% endfor %}
     </div>
     {% if can_edit and o.status != "cancelled" %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
   </form>
@@ -561,7 +561,7 @@
   {% endif %}
   {{ errors_notice(errors) }}
   <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab">
-    <div class="form-grid">{% for f in pre_fields %}{{ field_input(f, {}, errors, options) }}{% endfor %}
+    <div class="form-grid">{% for f in pre_fields | form_units %}{{ field_input(f, {}, errors, options) }}{% endfor %}
       <div class="field"><label class="field-label" for="pre-partner">공급사</label>
         <select id="pre-partner" class="input" name="partner_id"><option value="">기준 단가의 공급사</option>{% for p in suppliers %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></div>
       <div class="field"><label class="field-label" for="pre-price">단가(원)</label>

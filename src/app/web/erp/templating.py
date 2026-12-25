@@ -8,6 +8,7 @@ from app.core.db import SessionLocal
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import service as md_svc
 from app.web.erp import nav, stats, ui
+from app.web.erp.masters.engine import form_units
 from app.web.shared.templating import make_templates
 
 templates = make_templates(Path(__file__).parent / "templates")
@@ -59,3 +60,5 @@ env.globals.update(
     # 로그인 화면 "테스트 서버로 / 운영 서버로" (ERP만: 포털에는 테스트 서버를 안내하지 않는다)
     other_server_url=get_settings().other_server_url,
 )
+# 장·폭·고 칸을 한 줄로 묶기 (12/25): {% for f in fields | form_units %}
+env.filters["form_units"] = form_units

@@ -8,7 +8,7 @@
     <p class="text-sub">{{ desc }}</p>
     {{ errors_notice(errors) }}
     <div class="form-grid">
-      {% for f in fields %}{{ field_input(f, values, errors, options) }}{% endfor %}
+      {% for f in fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
     </div>
     <div><button class="btn btn-primary" type="submit" data-foot-save>{{ submit_label or "만들기" }}</button></div>
   </form>

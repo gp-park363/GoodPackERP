@@ -262,7 +262,7 @@
   <form class="phone-view form mt-16" method="post" action="/sales/requests/{{ req.id }}">
     {% if error_item is none %}{{ errors_notice(errors) }}{% endif %}
     <div class="form-grid">
-      {% for f in header_fields %}{{ field_input(f, header_values, errors if error_item is none else {}, options, readonly=not editable, prefix="hd-") }}{% endfor %}
+      {% for f in header_fields | form_units %}{{ field_input(f, header_values, errors if error_item is none else {}, options, readonly=not editable, prefix="hd-") }}{% endfor %}
     </div>
     {% if editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% else %}<p class="text-sub">의뢰 정보는 작성·보완 요청 상태에서 영업만 고쳐요.</p>{% endif %}
   </form>

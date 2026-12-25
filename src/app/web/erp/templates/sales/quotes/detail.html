@@ -73,7 +73,7 @@
     <div class="form-grid">
       <div class="field"><label class="field-label" for="hd-customer">고객</label>
         <input id="hd-customer" class="input" value="{{ q.customer.code }} {{ q.customer.name }}" disabled></div>
-      {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="hd-") }}{% endfor %}
+      {% for f in fields | form_units %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="hd-") }}{% endfor %}
     </div>
     <p class="text-sub">수량 구간을 비우면 {{ tiers_default }}로 계산해요. 고객은 바꿀 수 없어요 (다른 고객이면 새 견적).</p>
     <div class="step-next">
@@ -234,7 +234,7 @@
   <form class="form mt-16" hx-post="/sales/quotes/{{ q.id }}/lines" hx-target="#quote-body">
     {% if error_line is none %}{{ errors_notice(errors) }}{% endif %}
     <div class="form-grid">
-      {% for f in add_fields %}{{ field_input(f, add_values, errors if error_line is none else {}, options, prefix="add-") }}{% endfor %}
+      {% for f in add_fields | form_units %}{{ field_input(f, add_values, errors if error_line is none else {}, options, prefix="add-") }}{% endfor %}
     </div>
     <div><button class="btn btn-secondary" type="submit">+ 기존 제품 넣기 (재주문)</button></div>
   </form>

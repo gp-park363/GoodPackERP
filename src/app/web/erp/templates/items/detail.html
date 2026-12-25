@@ -253,7 +253,7 @@
       <h3>구성품 넣기</h3>
       {{ errors_notice(errors) }}
       <div class="form-grid">
-        {% for f in fields %}{{ field_input(f, values, errors, options, prefix="comp-") }}{% endfor %}
+        {% for f in fields | form_units %}{{ field_input(f, values, errors, options, prefix="comp-") }}{% endfor %}
         {% if comp_locked %}<label class="field field-wide"><span class="field-label">변경 사유 (생산리더 승인)</span><input class="input" name="change_reason" required></label>{% endif %}
       </div>
       <div><button class="btn btn-primary" type="submit">{{ "추가 요청" if comp_locked else "넣기" }}</button></div>

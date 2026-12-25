@@ -51,7 +51,7 @@
   <form class="phone-view form mt-16" hx-post="/sales/designs/{{ d.id }}" hx-target="#design-body">
     {{ errors_notice(errors) }}
     <div class="form-grid">
-      {% for f in fields %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="sp-") }}{% endfor %}
+      {% for f in fields | form_units %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="sp-") }}{% endfor %}
     </div>
     {% if editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
     {% elif d.status in ("fixed", "stopped") %}<p class="text-sub">확정·중지된 디자인은 고칠 수 없어요. 인쇄 내용을 바꾸려면 새 버전을 만들어요.</p>{% endif %}
@@ -139,7 +139,7 @@
   <p class="text-sub">디자인비 금액은 디자인이 작업 중에 남겨요 (확정 때 다시 확인). 고객에게 청구할 금액과 청구 방식은 영업이 견적·수주의 준비비에서 정하고, 이 금액은 거기에 참고 값으로 보여요. 확정할 때 영업 값과 다르면 영업에 알려요.</p>
   <form class="form mt-16" hx-post="/sales/designs/{{ d.id }}/fee" hx-target="#design-body">
     <div class="form-grid">
-      {% for f in fee_fields %}{{ field_input(f, values, errors, options, readonly=not fee_amount_editable, prefix="fee-") }}{% endfor %}
+      {% for f in fee_fields | form_units %}{{ field_input(f, values, errors, options, readonly=not fee_amount_editable, prefix="fee-") }}{% endfor %}
     </div>
     {% if fee_amount_editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
   </form>

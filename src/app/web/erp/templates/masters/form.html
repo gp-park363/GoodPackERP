@@ -7,7 +7,7 @@
   <form class="form{{ ' phone-view' if obj is not none }}" method="post" action="/masterdata/{{ spec.key }}/{{ ident if obj is not none else 'new' }}">
     {{ errors_notice(errors) }}
     <div class="form-grid">
-    {% for f in fields %}
+    {% for f in fields | form_units %}
       {{ field_input(f, values, errors, options, readonly=(not editable) or (obj is not none and f.readonly_on_edit)) }}
     {% endfor %}
     </div>

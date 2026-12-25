@@ -6,7 +6,7 @@
   <form class="form" method="post" action="/sales/requests/new">
     {{ errors_notice(errors) }}
     <div class="form-grid">
-      {% for f in fields %}{{ field_input(f, values, errors, options) }}{% endfor %}
+      {% for f in fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
       <div class="field field-wide">
         <label class="field-label" for="f-items">제품 <span class="req">*</span></label>
         {{ combo("items", options.get("item_id", []), values.get('items', ''), id="f-items", placeholder="제품 이름으로 검색해 하나씩 더하기", multi=true) }}
