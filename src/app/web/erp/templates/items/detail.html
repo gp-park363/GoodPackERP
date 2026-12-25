@@ -89,7 +89,7 @@
       {% include "items/_duplicates.html" %}
       {# 품목 상세도 등록과 같은 줄 폼: 항목(아래 설명) | 입력칸 (12/15) #}
       <div class="form-rows">
-      {% with readonly=not can_edit or in_production %}{% include "items/_fields.html" %}{% endwith %}
+      {% with readonly=not can_edit %}{% include "items/_fields.html" %}{% endwith %}
       {% if can_edit and has_product_tabs and not in_production %}
       <div class="form-group">
       <div class="form-grid">
@@ -105,7 +105,7 @@
       </div>
       {% endif %}
       </div>
-      {% if can_edit and not in_production %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
+      {% if can_edit %}<div><button class="btn btn-primary" type="submit" data-foot-save>{{ "포장 정보 저장" if in_production else "저장" }}</button></div>{% endif %}
     </form>
 
   {% elif tab == "design" and has_product_tabs %}
@@ -216,7 +216,7 @@
   {% elif tab == "routing" %}
     {% if item.category == "I" %}<div class="notice mt-0">구성품의 생산 공정은 판을 따라요 (보기만). 판 공정은 {% if item.plate %}<a href="/masterdata/layouts/{{ item.plate.id }}">판 대장</a>{% else %}판 대장{% endif %}에서 고쳐요. 상위 제품에는 별도 포장이나 공정 투입으로 들어가요.</div>{% endif %}
     {% if routing_locked %}{% include "items/_in_production.html" %}
-    {% if producing %}<p class="text-sub mt-8">지금 생산 중이라 공정은 생산관리가 조정해요. 외주를 자체로 돌리거나 업체를 바꿀 때는 영업 승인을 받아요.</p>{% endif %}
+    <p class="text-sub mt-8">이번 생산의 공정(외주·자체, 외주처)은 생산관리가 Job 화면에서 조정해요.</p>
     {% endif %}
     {% if routing_changes %}
     <div class="card" id="routing-changes" style="margin-bottom:var(--sp-16)">

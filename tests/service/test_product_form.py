@@ -106,7 +106,7 @@ def test_form_order_and_screen(client: TestClient, db: Session) -> None:  # noqa
         "싸바리 보드",
         "후가공 디자인",
         "포장단위",
-        "비고",
+        "기타",
     ]
     page = ok(client, "/masterdata/items/new?category=F")
     page = page[page.index('action="/masterdata/items/new"') :]  # 입력 칸만

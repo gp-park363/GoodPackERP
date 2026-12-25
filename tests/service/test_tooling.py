@@ -254,6 +254,12 @@ def test_layout_screen_links_tools_by_department(
         == 403
     )
     room = login_as(("design_die",), make_user)
+    old = tools.tool(db, lay.id, "MD")
+    if old is not None:  # 생산에 쓰인 판 (12/26): 연결된 목형은 바꾸지 않는다, 빈 칸만 연결
+        r = room.post(f"/masterdata/layouts/{lay.id}/tools", data={"asset": die_.code})
+        assert r.status_code == 422 and tools.tool(db, lay.id, "MD") == old
+        old.status = "disposed"
+        db.flush()
     r = room.post(
         f"/masterdata/layouts/{lay.id}/tools", data={"asset": die_.code}, follow_redirects=False
     )

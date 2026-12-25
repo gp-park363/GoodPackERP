@@ -23,6 +23,7 @@
   {% if die_request %}<span>목형 의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ sales_rules.REQUEST_STATUS[die_request.status] }}</span>
   {% elif request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
 </p>
+{% if plate_used %}<div class="notice" role="status">생산에 쓰인 판이라 <strong>비고</strong>만 고칠 수 있어요. 이번 수주에 필요한 내용은 그 수주의 비고 탭에 적고, 판을 바꾸려면 새 버전(제품은 리비전)을 만들어 고쳐 주세요. 목형·판은 빈 칸만 연결할 수 있어요.</div>{% endif %}
 {% if lay.code_pending %}<div class="notice" role="note">견적에서 지정한 판 구성이에요{% if lay.quote_id %} (<a href="/sales/quotes/{{ lay.quote_id }}">견적</a>){% endif %}. 목형실이 조·시트를 확인하고 확정하면 정식 판 구성 코드가 붙어요.</div>{% endif %}
 {% if change %}<div class="notice notice-warn" role="alert">원지·원단 발주 변경을 처리하고 있어요: {{ change.proposal }}. <a href="/masterdata/layouts/{{ lay.id }}?tab=usage">쓰인 곳</a>에서 처리해요.</div>{% endif %}
 {% if lay.changes and not lay.changes_ack_at %}<div class="notice notice-warn" role="alert">목형실이 고친 내용을 영업이 아직 확인하지 않았어요. <a href="/masterdata/layouts/{{ lay.id }}?tab=lines">앉은 제품</a>에서 확인해요.</div>{% endif %}
@@ -190,7 +191,7 @@
         <td>{% if s.asset %}<a class="text-code" href="{{ '/masterdata/assets/' if s.kind == 'MD' else '/masterdata/plate-assets/' }}{{ s.asset.id }}">{{ s.asset.code }}</a> {{ s.asset.name }}{% if s.asset.mgmt_no %} · {{ s.asset.mgmt_no }}{% endif %}
           {% elif s.link %}<span class="chip chip-grey">폐기됨</span> {{ s.link.asset.code }}
           {% else %}<span class="chip chip-orange">없음</span>{% endif %}</td>
-        <td>{% if can_tool[s.kind] and lay.status != "stopped" %}
+        <td>{% if can_tool[s.kind] and lay.status != "stopped" and not (plate_used and s.asset) %}
           <div class="row gap-8">
           <form class="row gap-8" method="post" action="/masterdata/layouts/{{ lay.id }}/tools">
             <input type="hidden" name="detail" value="{{ s.detail.id if s.detail else '' }}">
@@ -200,7 +201,7 @@
             </select>
             <button class="btn btn-secondary btn-s" type="submit">연결</button>
           </form>
-          {% if s.link %}<form method="post" action="/masterdata/layouts/{{ lay.id }}/tools/{{ s.link.id }}/remove" hx-confirm="{{ s.label }} 연결을 풀까요?"><button class="btn btn-secondary btn-s" type="submit">해제</button></form>{% endif %}
+          {% if s.link and not plate_used %}<form method="post" action="/masterdata/layouts/{{ lay.id }}/tools/{{ s.link.id }}/remove" hx-confirm="{{ s.label }} 연결을 풀까요?"><button class="btn btn-secondary btn-s" type="submit">해제</button></form>{% endif %}
           </div>
         {% endif %}</td>
       </tr>
@@ -215,7 +216,7 @@
   <div class="row gap-8 mt-16">
     {% if lay.file_id %}<a href="/masterdata/layouts/{{ lay.id }}/file">{{ layout_file.original_name if layout_file else "판배열 파일" }}</a>{% else %}<span class="text-sub">아직 없어요</span>{% endif %}
   </div>
-  {% if can_edit and lay.status != "stopped" %}
+  {% if can_edit and lay.status != "stopped" and not (plate_used and lay.file_id) %}
   <form class="row gap-8 mt-8" method="post" action="/masterdata/layouts/{{ lay.id }}/file" enctype="multipart/form-data">
     <input class="input" type="file" name="file" aria-label="판배열 파일" required>
     <button class="btn btn-secondary btn-s" type="submit">{{ "파일 바꾸기" if lay.file_id else "판배열 파일 올리기" }}</button>

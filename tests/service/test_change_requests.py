@@ -87,7 +87,7 @@ def test_sales_cannot_touch_routing_in_production(client: TestClient, db: Sessio
     lines = md.routing_lines(demo, box.id)
     n = len(lines)
     page = ok(client, f"/masterdata/items/{box.id}?tab=routing")
-    assert "생산에 쓰인 품목이라 고칠 수 없어요" in page
+    assert "비고와 포장 정보</strong>만 고칠 수 있어요" in page and "Job 화면에서 조정해요" in page
     assert f"/routing/{lines[-1].id}/delete" not in page
 
     detail = demo.scalar(select(ProcessDetail).where(ProcessDetail.process_code == "OP03"))

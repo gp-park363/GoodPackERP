@@ -23,12 +23,34 @@ def test_item_in_job_is_read_only(client: TestClient, db: Session) -> None:  # n
     o, job = _released(db)
     item = _line(o, BOX).item
     assert md.in_production(db, item.id) and md.plate_in_production(db, job.layout_id)
-    with pytest.raises(BusinessError, match="생산에 쓰인 품목"):
-        md.update_item(db, item, {"note": "고객 문구 변경"}, allow_duplicate=True)
+    with pytest.raises(BusinessError, match="비고·포장 정보만"):
+        md.update_item(db, item, {"height": (item.height or 0) + 5}, allow_duplicate=True)
+    # 비고·포장 정보만 고친다 (12/26): 기본 정보 폼은 포장 칸만 열려 있다
     page = ok(client, f"/masterdata/items/{item.id}")
-    assert "생산에 쓰인 품목이라 고칠 수 없어요" in page and "data-foot-save" not in page
-    r = client.post(f"/masterdata/items/{item.id}", data={"name": item.name})
+    assert "비고와 포장 정보</strong>만 고칠 수 있어요" in page and "포장 정보 저장" in page
+    form = page.split('class="phone-view form mt-24"')[1]
+    assert "박스당" in form, form[:3000]
+    assert 'name="bundle_qty"' in form and "disabled" in form
+    r = client.post(
+        f"/masterdata/items/{item.id}",
+        data={"name": "다른 이름", "bundle_qty": "40", "pallet_bundles": "30"},
+    )
+    assert r.status_code < 400
+    db.refresh(item)
+    assert item.bundle_qty == 40 and item.pallet_bundles == 30 and item.name != "다른 이름"
+    # 공정은 생산관리도 품목에서 못 고친다 (Job 화면에서)
+    routing = ok(client, f"/masterdata/items/{item.id}?tab=routing")
+    assert "data-batch-row" not in routing and "Job 화면에서 조정해요" in routing
+    ln = md.routing_lines(db, item.id)[0]
+    r = client.post(
+        f"/masterdata/items/{item.id}/routing/{ln.id}",
+        data={"grid": "1", "seq": str(ln.seq)},
+        headers={"HX-Request": "true"},
+    )
     assert r.status_code >= 400
+    # 판: 비고만, 연결된 목형·판은 바꾸거나 풀지 않는다
+    lay_page = ok(client, f"/masterdata/layouts/{job.layout_id}")
+    assert "생산에 쓰인 판이라" in lay_page and "칼사이즈 저장" not in lay_page
     comps = ok(client, f"/masterdata/items/{item.id}?tab=components")
     assert "구성품 넣기" not in comps and "변경·삭제 요청" not in comps
     # 판도 생산에 쓰였으면 새 버전으로
@@ -38,8 +60,8 @@ def test_item_in_job_is_read_only(client: TestClient, db: Session) -> None:  # n
     # 리비전은 Job 전처럼 고친다
     new = md.revise_item(db, item)
     assert new.revision == item.revision + 1 and not md.in_production(db, new.id)
-    md.update_item(db, new, {"note": "고객 문구 변경"}, allow_duplicate=True)
-    assert new.note == "고객 문구 변경" and item.note != "고객 문구 변경"
+    md.update_item(db, new, {"height": (item.height or 0) + 5}, allow_duplicate=True)
+    assert new.height != item.height
 
 
 def test_revision_plate_history_and_swap(client: TestClient, db: Session) -> None:  # noqa: F811

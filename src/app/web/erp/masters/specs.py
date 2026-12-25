@@ -1354,7 +1354,7 @@ F_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ("싸바리 보드", ("board_spec", "board_supply")),
     ("후가공 디자인", ("finish_design",)),
     ("포장단위", ("bundle_qty", "pallet_bundles", "base_pallet_id")),
-    ("비고", ("last_order_date", "note")),
+    ("기타", ("last_order_date", "note")),
 ]
 # 판 정보 묶음 (판 대장에 저장)
 PLATE_GROUPS = ("원지·원단", "칼사이즈", "인쇄 정보", "코팅·후가공")

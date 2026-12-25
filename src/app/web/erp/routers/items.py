@@ -448,6 +448,10 @@ def _detail(
                 (c, n) for c, n in _plate_choices(db, item.customer_id) if c != lay.code
             ]
         ctx["locked_fields"] = sorted(set() if ctx["plate_editable"] else PLATE_GROUP_FIELDS)
+        if ctx["in_production"]:  # 생산에 쓰인 품목: 포장 정보만 (12/26)
+            ctx["locked_fields"] = sorted(
+                f.name for f in fields if f.name not in svc.PRODUCTION_EDITABLE
+            )
         ctx["fields"] = fields
         ctx["groups"] = item_groups(item.category, fields)
         ctx["group_notes"] = F_GROUP_NOTES
@@ -494,11 +498,10 @@ def _detail(
         ctx["summary"] = svc.finishing_summary(lines)
         # 생산에 쓰인 품목 (12/25): 공정은 리비전에서. 생산 중 공정 조정은 생산관리가 (요청)
         ctx["routing_locked"] = ctx["in_production"]
-        ctx["producing"] = changes.routing_locked(db, item.id)
         if item.category == "I":  # 구성품 공정은 판을 따른다 (12/26): 보기만
             ctx["can_routing"] = ctx["can_adjust"] = False
-        if ctx["routing_locked"]:
-            ctx["can_routing"] = False
+        if ctx["routing_locked"]:  # 생산에 쓰인 제품: 공정은 생산관리가 Job에서 (12/26)
+            ctx["can_routing"] = ctx["can_adjust"] = False
         ctx["routing_changes"] = changes.for_item(db, item.id)
         ctx["me_id"] = auth.user_id
         ctx["change_kind"] = changes.KIND
@@ -626,11 +629,12 @@ def update_item(
 ) -> Response:
     item = _item(db, item_id)
     require_perm(auth, perm.ITEM_PERM[item.category])
-    svc.check_not_in_production(db, item)  # 생산에 쓰인 품목은 리비전에서 (12/25)
     locked: set[str] = set()
     if not plate_editable(db, item):  # 합판·확정 판의 판 정보는 판 대장에서 (12/24)
         locked |= PLATE_GROUP_FIELDS
     fields = [f for f in _fields(item.category, editing=True) if f.name not in locked]
+    if svc.in_production(db, item.id):  # 생산에 쓰인 품목: 포장 정보만, 나머지는 리비전 (12/26)
+        fields = [f for f in fields if f.name in svc.PRODUCTION_EDITABLE]
     try:
         values = parse_row(db, None, data, fields, partial=False)
         svc.update_item(
@@ -788,8 +792,13 @@ def _change_reason(data: dict[str, Any]) -> str:
 
 def _no_sales_routing(db: Session, item: Item) -> None:
     """생산에 쓰인 품목의 공정은 고치지 않는다: 리비전에서 고친다 (12/25).
-    생산 중 공정 조정은 생산관리가 하고, 외주·자체 전환·업체 변경은 영업 승인으로."""
-    svc.check_not_in_production(db, item)
+    생산 중 공정 조정은 생산관리가 생산(Job) 화면에서 한다 (12/26)."""
+    if svc.in_production(db, item.id):
+        raise BusinessError(
+            f"생산에 쓰인 품목이라 공정을 고칠 수 없어요: {item.code}",
+            "이번 생산의 공정은 생산관리가 Job 화면에서 조정해요. "
+            "다음 수주부터 바꾸려면 [리비전 만들기]로 고쳐 주세요.",
+        )
 
 
 @router.post("/{item_id}/routing")
@@ -859,6 +868,7 @@ def update_routing(
     line = db.get(RoutingLine, line_id)
     if line is None or not svc.line_of_item(item, line):
         raise NotFoundError("공정 줄을 찾을 수 없어요.")
+    _no_sales_routing(db, item)  # 생산에 쓰인 품목은 생산관리도 Job에서 (12/26)
     # 생산 확정된 품목은 영업이 못 고친다 (12/18): 공정 조정 권한(생산관리)이면 조정 요청으로
     full = auth.can(perm.ROUTING_EDIT)
     if full and auth.can(perm.ROUTING_ADJUST) and changes.routing_locked(db, item.id):

@@ -711,8 +711,11 @@ _JOB = table("job", column("layout_id"))
 CONFIRM_OWNER_PERM = {"print": "masterdata.print.confirm", "blank": "masterdata.blank.confirm"}
 
 IN_PRODUCTION_HINT = (
-    "바꾸려면 [리비전 만들기]로 새 리비전을 만들어 고쳐 주세요 (지난 생산 사양은 그대로 남아요)."
+    "이번 수주에 필요한 내용은 수주 › 비고 탭에 적고, 사양을 바꾸려면 [리비전 만들기]로 "
+    "새 리비전을 만들어 고쳐 주세요 (지난 생산 사양은 그대로 남아요)."
 )
+# 생산에 쓰인 품목에서도 고치는 칸 (12/26): 비고(비고 탭)와 포장 정보만, 나머지는 리비전
+PRODUCTION_EDITABLE = ("bundle_qty", "pallet_bundles", "base_pallet_id")
 
 
 def in_production(db: Session, item_id: int | None) -> bool:
@@ -734,6 +737,39 @@ def plate_in_production(db: Session, layout_id: int | None) -> bool:
 def check_not_in_production(db: Session, item: Item) -> None:
     if in_production(db, item.id):
         raise BusinessError(f"생산에 쓰인 품목이라 고칠 수 없어요: {item.code}", IN_PRODUCTION_HINT)
+
+
+def _update_in_production(db: Session, item: Item, values: dict[str, Any]) -> Item:
+    """생산에 쓰인 품목: 포장 정보만 고친다 (12/26). 다른 칸이 바뀌면 리비전으로."""
+    values = _clean(values)
+    bad = [
+        k
+        for k, v in values.items()
+        if k not in PRODUCTION_EDITABLE
+        and k not in MATERIAL_PICKS
+        and not _same(v, getattr(item, k, None))
+    ]
+    if bad:
+        names = ", ".join(rules.FIELD_LABELS.get(f, f) for f in bad)
+        raise BusinessError(
+            f"생산에 쓰인 품목은 비고·포장 정보만 고칠 수 있어요: {names}", IN_PRODUCTION_HINT
+        )
+    before = snapshot(item)
+    for k in PRODUCTION_EDITABLE:
+        if k in values:
+            setattr(item, k, values[k])
+    db.flush()
+    refresh_completeness(db, item)
+    audit.record(
+        db,
+        "update",
+        "item",
+        item.id,
+        before=before,
+        after=snapshot(item),
+        summary=f"{item.code} 포장 정보",
+    )
+    return item
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -851,7 +887,8 @@ def update_item(
 
     생산에 쓰인 품목은 고치지 않는다 (리비전으로, 12/25). 확정한 칸(인쇄 정보·칼사이즈 묶음)이
     바뀌면 확정이 풀리고 맡은 부서에 알린다. owner = 그 부서가 확정 화면에서 고칠 때 (알림 없음)."""
-    check_not_in_production(db, item)
+    if in_production(db, item.id):
+        return _update_in_production(db, item, values)
     if reason_kind and reason_kind not in rules.SPEC_REASON_KIND:
         raise BusinessError("변경 구분은 고객 요청·내부 검토·디자인부 중 하나예요.")
     values = _clean(values)

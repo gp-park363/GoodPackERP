@@ -425,6 +425,7 @@ def _detail(
 ) -> Response:
     if tab not in TAB_KEYS:
         tab = "spec"
+    used = svc.plate_in_production(db, lay.id)
     extra: dict[str, Any] = {}
     if tab == "usage":
         extra["usage"] = _usage(db, lay)
@@ -464,7 +465,10 @@ def _detail(
             "options": field_options(db, EDIT_FIELDS),
             "editable": lay.status in ("draft", "confirmed")
             and lay.locked_at is None
+            and not used
             and auth.can(perm.LAYOUT_EDIT),
+            # 생산에 쓰인 판 (12/26): 비고만 고치고, 목형·판은 빈 칸 연결·판배열 파일 첫 등록만
+            "plate_used": used,
             "can_edit": auth.can(perm.LAYOUT_EDIT),
             "layout_file": db.get(FileObject, lay.file_id) if lay.file_id else None,
             "sheet": db.get(Item, lay.sheet_item_id) if lay.sheet_item_id else None,
@@ -682,6 +686,8 @@ def layout_file(
 
     require_perm(auth, perm.LAYOUT_EDIT)
     lay = _layout(db, layout_id)
+    if lay.file_id and svc.plate_in_production(db, lay.id):
+        raise BusinessError(PLATE_USED, "새 버전을 만들어 바꿔 주세요.")
     if file is None or not file.filename:
         raise BusinessError("파일을 골라 주세요.")
     obj = die_files.store(db, file.file, file.filename, file.content_type)
@@ -703,6 +709,9 @@ def layout_file_download(
         media_type=obj.content_type or "application/octet-stream",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(obj.original_name)}"},
     )
+
+
+PLATE_USED = "생산에 쓰인 판이라 연결된 목형·판과 판배열 파일은 바꿀 수 없어요."
 
 
 def _can_tool(auth: AuthInfo, kind: str) -> bool:
@@ -727,7 +736,10 @@ def link_tool(
     if not _can_tool(auth, asset.kind):
         require_perm(auth, perm.ASSET_PLATE if asset.kind != "MD" else perm.LAYOUT_EDIT)
     detail = str(data.get("detail") or "").strip()
-    tools.link(db, lay, asset, int(detail) if detail.isdigit() else None)
+    detail_id = int(detail) if detail.isdigit() else None
+    if svc.plate_in_production(db, lay.id) and tools.tool(db, lay.id, asset.kind, detail_id):
+        raise BusinessError(PLATE_USED, "새 버전을 만들어 바꿔 주세요.")
+    tools.link(db, lay, asset, detail_id)
     closed = tooling.close_filled(db, lay)
     msg = "tool_linked_skip" if closed else "tool_linked"
     return flash_redirect(f"/masterdata/layouts/{layout_id}?tab=tools", msg)
@@ -742,6 +754,8 @@ def unlink_tool(
         raise NotFoundError("연결을 찾을 수 없어요.")
     if not _can_tool(auth, lt.kind):
         require_perm(auth, perm.ASSET_PLATE if lt.kind != "MD" else perm.LAYOUT_EDIT)
+    if svc.plate_in_production(db, layout_id):
+        raise BusinessError(PLATE_USED, "새 버전을 만들어 바꿔 주세요.")
     tools.unlink(db, lt)
     return flash_redirect(f"/masterdata/layouts/{layout_id}?tab=tools", "tool_unlinked")
 
