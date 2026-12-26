@@ -1,0 +1,39 @@
+{# 수주 품목 탭 조각이 같이 쓰는 매크로 (12/26). 「with context」로 불러 화면 값(o·rules·권한)을 쓴다 #}
+{% from "sales/_macros.html" import design_status, line_status %}
+
+{# 디자인 없는 줄 (12/16): 진행 중 의뢰가 있으면 그 의뢰, 없으면 디자인 의뢰 만들기 #}
+{% macro no_design(ln) -%}
+{% set rq = line_request.get(ln.id) %}
+{% if rq %}<a class="chip chip-orange" href="/sales/requests/{{ rq.id }}" data-ui-panel>의뢰 {{ rules.REQUEST_STATUS[rq.status] }} · {{ rq.code }}</a>
+{% elif can_request %}<a class="chip chip-red" href="/sales/requests/new?order={{ o.id }}&amp;item={{ ln.item.code }}">디자인 없음 · 의뢰</a>
+{% else %}<span class="chip chip-red">디자인 없음</span>{% endif %}
+{%- endmacro %}
+
+{# 견적품 코드 (12/15, 3.9 R4): 1차 확정 때 정식 코드가 붙고 품목이 확정된다 #}
+{% macro quote_codes(inside=false) %}
+{% if not inside %}<section class="card">{% endif %}
+  <h{{ 3 if inside else 2 }} class="{{ 'mt-24' if inside else 'card-title' }}">견적품 코드</h{{ 3 if inside else 2 }}>
+  <p class="text-sub">1차 확정 때 정식 코드가 붙어요. 사양 변경 견적이면 원래 품목의 리비전이 기본, 바꾼 게 없으면 원래 품목 그대로예요.</p>
+  <table class="table table-cards mt-16">
+    <thead><tr><th>견적품</th><th>품목명</th><th class="pc-only">붙일 코드</th></tr></thead>
+    <tbody>
+    {% for it, opts, default in quote_items %}
+      <tr>
+        <td class="card-head text-code"><a href="/masterdata/items/{{ it.id }}" data-ui-panel>{{ it.code }}</a></td>
+        <td>{{ it.name }}</td>
+        <td class="pc-only"><select class="input" name="code-{{ it.id }}" form="order-confirm" aria-label="{{ it.code }} 코드">
+          {% for v, label in opts %}<option value="{{ v }}"{% if v == default %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% if not inside %}</section>{% endif %}
+{% endmacro %}
+
+{# 진행 단계 한 줄 요약 (보기: 한 화면·좌우 2단) #}
+{% macro step_summary(s) -%}
+{%- if s.no == 1 -%}{{ (o.confirmed_at | dt) ~ " 확정" if o.confirmed_at else "확정 전" }}
+{%- elif not s.lines -%}필요한 줄 없음
+{%- else -%}{{ s.done | length }}/{{ s.lines | length }}줄 끝남{% endif %}
+{%- endmacro %}

@@ -18,7 +18,7 @@
     <h2 class="card-title">③ 계산</h2>
     <a class="btn btn-secondary btn-s" href="/sales/quotes/{{ q.id }}/document" data-ui-panel>고객용 견적서 미리 보기</a>
   </div>
-  <table class="table mt-16 q-calc">
+  <div class="table-scroll"><table class="table mt-16 q-calc">
     <thead><tr>
       <th>제품</th><th class="num">수량</th><th class="num">시트(매)</th>
       {% if can_price %}<th class="num">개당 원가</th>{% endif %}
@@ -47,7 +47,7 @@
       {% endfor %}
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% if editable %}<p class="text-sub mt-8">견적 단가를 비우면 산출 단가를 써요.</p>{% endif %}
 </section>
 

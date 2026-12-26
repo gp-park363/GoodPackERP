@@ -5,7 +5,7 @@
 {% set rows = fees.items() | list %}
 <div x-data="{ keep: {{ range(rows | length) | list | tojson | forceescape }}, added: [], n: 0 }">
   <input type="hidden" name="{{ pre }}prep_rows" value="1">
-  <table class="table grid-edit" style="width:auto">
+  <div class="table-scroll"><table class="table grid-edit" style="width:auto">
     <thead><tr><th style="width:14rem">준비비 항목</th><th class="num" style="width:10rem">금액(원)</th><th></th></tr></thead>
     <tbody>
       {% for k, v in rows %}
@@ -35,7 +35,7 @@
       </template>
       <tr x-show="!keep.length && !added.length"><td colspan="3" class="text-sub">준비비가 없어요.</td></tr>
     </tbody>
-  </table>
+  </table></div>
   <div class="row gap-8 mt-8" style="align-items:flex-end">
     <button class="btn btn-weak btn-s" type="button" @click="added.push(n++)">+ 준비비 항목</button>
     <label class="field" style="margin-left:auto"><span class="field-label">청구</span>

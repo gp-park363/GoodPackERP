@@ -492,4 +492,13 @@ a.step:hover { background: var(--grey-200); }
 .q-split-sum { margin: 2px 0 0 32px; font-size: 12px; }
 .q-split-tree { list-style: none; padding: 0; margin: var(--sp-8) 0 0; font-size: 13px; }
 .q-split-tree ul { list-style: none; padding: 0 0 0 var(--sp-12); margin: 2px 0 var(--sp-8); }
-@media (max-width: 900px) { .q-split { grid-template-columns: 1fr; } .q-split-nav { position: static; } }
+@media (max-width: 900px) { .q-split { grid-template-columns: minmax(0, 1fr); } .q-split-nav { position: static; } }
+/* 수주 제품 넣기 (12/26): 접힌 두 버튼은 한 줄, 펼친 양식은 한 줄 전체 */
+.o-add-pick { display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: flex-start; }
+.o-add-pick > details[open] { flex-basis: 100%; }
+.o-lines th { white-space: nowrap; }
+.o-lines td { word-break: keep-all; }
+.o-lines td:nth-child(2) { min-width: 6.5rem; }
+/* 오른쪽 패널은 좁아서 좌우 2단도 위아래로 (12/26) */
+.panel-body .q-split { grid-template-columns: minmax(0, 1fr); }
+.panel-body .q-split-nav { position: static; }

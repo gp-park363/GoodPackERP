@@ -98,6 +98,9 @@ TABS = [
     ("activity", "게시판·기록"),  # 12/25 게시판
     ("history", "변경 이력"),
 ]
+# 품목 탭 보기 세 가지 (12/26, 견적과 같게): 한 화면 · 단계 탭 · 좌우 2단, 사용자마다 쿠키로 기억
+ORDER_VIEWS = ("stack", "tabs", "split")
+VIEW_COOKIE = "gp-order-view"
 # 취소가 있는 수주에만 (12/23): 수주 취소로 생긴 손실과 아직 정할 비용
 CANCEL_TAB = ("losses", "취소 손실")
 SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))
@@ -326,7 +329,10 @@ def _detail(
     tabs = [*TABS, CANCEL_TAB] if costing.has_cancellation(db, o) else TABS
     steps = svc.order_steps(o)
     step_now = svc.order_step_now(steps)
+    picked = request.query_params.get("view")
+    view = picked if picked in ORDER_VIEWS else request.cookies.get(VIEW_COOKIE)
     ctx: dict[str, Any] = {
+        "view": view if view in ORDER_VIEWS else "stack",
         "today": clock.today(),
         "page_title": o.code,
         "o": o,
@@ -513,7 +519,7 @@ def _detail(
         ctx["can_cost"] = auth.can(DATA_COST)
     if ctx["tab"] in ("lines", "preorder") and o.status == "draft":
         ctx["customer_stock"] = mat.customer_stock(db, o.customer_id)
-    return render(
+    resp = render(
         templates,
         request,
         "sales/orders/detail.html",
@@ -522,6 +528,9 @@ def _detail(
         block="tab" if request.headers.get("HX-Target") == "tab" else "content",
         toast=toast,
     )
+    if picked in ORDER_VIEWS:
+        resp.set_cookie(VIEW_COOKIE, picked, max_age=365 * 86400, samesite="lax")
+    return resp
 
 
 @router.get("/{order_id}")
@@ -693,28 +702,99 @@ def update_line(
         values = parse_row(db, None, data, LINE_FIELDS, partial=True)
     except FieldErrors as e:
         return _detail(request, db, o, auth, errors=e.errors, status_code=422)
-    # 분할 납품 체크 칸 (생산 확정 전 상위 라인 폼): 체크를 풀면 칸이 안 온다
-    if line.demand_kind == "order" and not line.released_at:
+    # 분할 납품 체크 칸: 칸이 있던 양식만 (체크를 풀면 칸이 안 와서 split_shown으로 안다)
+    if line.demand_kind == "order" and not line.released_at and data.get("split_shown"):
         values["split_delivery"] = bool(data.get("split_delivery"))
-    # 판 종류는 확정 뒤에도 소부 시작 전까지 바꿀 수 있다 (같은 Job 라인 같이, v1.4 3.6)
+    warnings = _apply_line(db, o, line, values, str(data.get("change_reason") or ""))
+    return _detail(request, db, o, auth, toast=warnings[0] if warnings else "저장했어요")
+
+
+def _apply_line(
+    db: Session, o: SalesOrder, line: SalesOrderLine, values: dict[str, Any], reason: str
+) -> list[str]:
+    """줄 고치기 (한 줄 양식·한 번 저장 같이). 판 종류는 확정 뒤에도 소부 시작 전까지(같은 Job
+    라인 같이, v1.4 3.6), 생산 확정한 라인의 수량·납기는 생산관리 변경 요청(12/18)."""
     plate_type = values.pop("plate_type", None)
     warnings: list[str] = []
-    if plate_type:
+    if plate_type and plate_type != line.plate_type:
         warnings += svc.set_plate_type(db, o, line, plate_type)
-    # 생산 확정한 라인의 수량 (12/18): 바로 바꾸지 않고 생산관리에 변경 요청
     qty = values.get("qty")
     if svc.released(o, line) and qty is not None and qty != line.qty:
         values.pop("qty")
-        changes.request_qty(db, o, line, qty, str(data.get("change_reason") or ""))
+        changes.request_qty(db, o, line, qty, reason)
         warnings.insert(0, "수량 변경을 생산관리에 요청했어요. 승인되면 바뀌어요")
     due = values.get("due_date")
     if svc.released(o, line) and due is not None and due != line.due_date:
         values.pop("due_date")
-        changes.request_due(db, o, line, due, str(data.get("change_reason") or ""))
+        changes.request_due(db, o, line, due, reason)
         warnings.insert(0, "납기 변경을 생산관리에 요청했어요. 승인되면 바뀌어요")
     if values:
         warnings += svc.update_order_line(db, o, line, values)
-    return _detail(request, db, o, auth, toast=warnings[0] if warnings else "저장했어요")
+    return warnings
+
+
+# 한 번 저장 (12/26): 표의 줄 칸 이름 → 줄 필드
+SAVE_LINE_KEYS = {"qty": "qty", "price": "unit_price", "due": "due_date", "pt": "plate_type"}
+
+
+@router.post("/{order_id}/save")
+async def save_order(
+    request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """품목 탭 아래 [저장] 한 번 (12/26 견적처럼): 기본 정보 + 줄마다 수량·단가·납기·판 종류·분할
+    납품 + 준비비. 바뀐 것만 고친다. 생산 확정한 줄의 수량·납기는 변경 사유와 함께 생산관리에
+    요청."""
+    require_perm(auth, perm.ORDER_EDIT)
+    form = await request.form()
+    data = {k: v for k, v in form.items() if isinstance(v, str)}
+    o = _order(db, order_id)
+    fields = {f.name: f for f in LINE_FIELDS}
+    reason = str(data.get("change_reason") or "")
+    warnings: list[str] = []
+    changed = 0
+    # 기본 정보
+    if any(f.name in data for f in EDIT_FIELDS):
+        try:
+            head = parse_row(db, None, data, EDIT_FIELDS, partial=False)
+        except FieldErrors as e:
+            return _detail(request, db, o, auth, errors=e.errors, status_code=422)
+        if any(head[k] != getattr(o, k) for k in head):
+            svc.update_order(db, o, head)
+            changed += 1
+    # 줄
+    for ln in list(o.lines):
+        if f"ln-{ln.id}" not in data or ln.status == "cancelled":
+            continue
+        raw = {
+            fn: data[f"{key}-{ln.id}"]
+            for key, fn in SAVE_LINE_KEYS.items()
+            if f"{key}-{ln.id}" in data
+        }
+        try:
+            values = parse_row(db, None, raw, [fields[k] for k in raw], partial=True)
+        except FieldErrors as e:
+            msg = "; ".join(f"{fields[k].label} {v}" for k, v in e.errors.items())
+            raise BusinessError(f"{ln.item.name}: {msg}") from e
+        values = {k: v for k, v in values.items() if v is not None and v != getattr(ln, k)}
+        if data.get(f"split-shown-{ln.id}"):
+            split = bool(data.get(f"split-{ln.id}"))
+            if split != ln.split_delivery:
+                values["split_delivery"] = split
+        if values:
+            warnings += _apply_line(db, o, ln, values, reason)
+            changed += 1
+    # 준비비
+    for ln in o.lines:
+        rows = prep.parse_rows(form, f"l{ln.id}_")
+        if rows is None or ln.demand_kind != "order" or ln.status == "cancelled":
+            continue
+        billing = str(form.get(f"l{ln.id}_prep_billing") or "") or None
+        before = prep.fees(ln), ln.prep_billing
+        svc.set_order_prep(db, o, ln, None, billing, rows)
+        if (prep.fees(ln), ln.prep_billing) != before:
+            changed += 1
+    toast = warnings[0] if warnings else ("저장했어요" if changed else "바뀐 것이 없어요")
+    return _detail(request, db, o, auth, toast=toast)
 
 
 @router.post("/{order_id}/lines/{line_id}/prep")

@@ -83,7 +83,7 @@
     {% else %}
     <h3 class="text-sub">판 없음 (구매품)</h3>
     {% endif %}
-    <table class="table grid-edit mt-8">
+    <div class="table-scroll"><table class="table grid-edit mt-8">
       <thead><tr><th>제품</th><th>박스 규격</th><th class="num">조</th><th>부속품</th><th>수량 구간</th>{% if editable %}<th></th>{% endif %}</tr></thead>
       <tbody>
       {% for ln in plines %}
@@ -153,7 +153,7 @@
         {% endif %}
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
     {% if product_form and product_form.plate and plate and product_form.plate.id == plate.id %}{{ product_form_block(product_form) }}{% endif %}
   </div>
   {% endfor %}
@@ -174,7 +174,7 @@
   <div class="row gap-8 mt-16" style="flex-wrap:wrap">
     <button class="btn btn-secondary" type="button" hx-get="/sales/quotes/{{ q.id }}/products/new" hx-target="#quote-body">+ 새 판 (새 제품)</button>
     {% if pick_choices %}
-    <form class="row gap-8" hx-post="/sales/quotes/{{ q.id }}/pick" hx-target="#quote-body" style="flex:1;min-width:28rem">
+    <form class="row gap-8" hx-post="/sales/quotes/{{ q.id }}/pick" hx-target="#quote-body" style="flex:1;min-width:min(28rem, 100%)">
       <div style="flex:1;max-width:360px">{{ combo("pick", pick_choices, "", placeholder="이 고객의 판·제품 이름으로 검색", aria="넣을 판이나 제품", required=true) }}</div>
       <button class="btn btn-secondary" type="submit">+ 넣기</button>
     </form>

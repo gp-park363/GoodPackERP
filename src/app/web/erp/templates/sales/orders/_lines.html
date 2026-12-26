@@ -1,0 +1,282 @@
+{# 수주 품목 (12/26 견적처럼): 수량·단가·납기·판 종류·분할 납품은 표에서 바로, 준비비·기본 정보와 함께
+   아래 [저장] 한 번(POST /save). 표의 칸은 form="o-save"로 아래 양식에 붙는다(줄 [더 보기] 양식과 겹치지 않게).
+   판 구성·디자인·조달과 줄 동작(빼기·취소·리비전·부족 마감)은 줄의 [더 보기] #}
+{% from "masters/_macros.html" import field_input, errors_notice, name_code %}
+{% from "sales/_macros.html" import design_status, line_status %}
+{% from "sales/orders/_macros.html" import no_design with context %}
+{% from "sales/_prep.html" import prep_inputs, prep_text %}
+{% set order_open = o.status != "cancelled" %}
+{% set editable_any = [] %}
+{% set released_edit = [] %}
+
+{% if customer_stock %}
+<div class="notice">이 고객의 사용 가능한 재고: {% for it, size, q in customer_stock %}<strong>{{ it.code }}</strong> {{ size.text }} {{ q | num }}{{ it.base_unit }}{% if not loop.last %}, {% endif %}{% endfor %} (선발주 남은 원지·원단)</div>
+{% endif %}
+<section class="card" id="o-lines">
+  <div class="between">
+    <h2 class="card-title">품목 <span class="text-sub">{{ o.lines | selectattr("status", "ne", "cancelled") | list | length }}줄</span></h2>
+    {% if can_price %}<span class="text-sub">금액 <strong>{{ total | num }}</strong>원</span>{% endif %}
+  </div>
+  {{ errors_notice(errors) }}
+  {% if o.lines %}
+  <div class="table-scroll mt-8"><table class="table table-cards o-lines">
+    <thead><tr><th>품목</th><th>구분</th><th class="num">수량</th>{% if can_price %}<th class="num">단가</th><th class="num">금액</th>{% endif %}<th>납기</th><th>판 구성</th><th>디자인</th><th>상태</th><th>확정</th>{% if can_edit or can_confirm %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% set ncol = 8 + (2 if can_price else 0) + (1 if (can_edit or can_confirm) else 0) %}
+    {% for plate, plines in plate_groups %}
+    {# 판마다 묶어 보기 (판 대장 4단계): 판 이름 (코드)·독판/합판·상태·사양 요약 #}
+    <tr class="row-group"><td colspan="{{ ncol }}">
+      {% if plate %}<strong>판 {{ name_code(plate.name, plate.code, "/masterdata/layouts/" ~ plate.id, br=false) }}</strong>
+        <span class="chip chip-grey">{{ rules_md.LAYOUT_TYPE.get(plate.layout_type, plate.layout_type) }}</span>
+        {% with lay=plate, rules=rules_md %}{% include "layouts/_status.html" %}{% endwith %}
+        {% if plate.locked_at %}<span class="chip chip-orange">잠금</span>{% endif %}
+        <span class="text-sub">{{ plate_summary(plate) | join(" · ") }}</span>
+      {% else %}<span class="text-sub">판 없음 (구매품)</span>{% endif %}
+    </td></tr>
+    {% for root in plines %}{% for ln in [root] + children[root.id] %}
+      {% set ed = can_edit and order_open and ln.status != "cancelled" %}
+      {% set rel = ln.released_at is not none %}
+      {% set lv = line_values[ln.id] %}
+      {% if ed %}{% set _ = editable_any.append(ln) %}{% if rel %}{% set _ = released_edit.append(ln) %}{% endif %}{% endif %}
+      <tr id="line-{{ ln.id }}"{% if ln.status == "cancelled" %} class="is-off"{% endif %}>
+        <td class="card-head {{ 'indent-1' if ln.parent_line_id else '' }}">
+          {% if ed %}<input type="hidden" name="ln-{{ ln.id }}" value="1" form="o-save">{% endif %}
+          <a href="/masterdata/items/{{ ln.item.id }}" data-ui-panel>{{ ln.item.name }}</a><br><span class="text-code text-sub">({{ ln.item.code }})</span>
+          {% if ln.on_hold %}<span class="chip chip-orange" title="{{ ln.hold_reason }}">보류</span>{% endif %}
+          {% if ln.split_delivery and ln.demand_kind == "order" %}<span class="chip chip-blue">분할 납품</span>{% endif %}</td>
+        <td>{{ rules.DEMAND_KIND[ln.demand_kind] }}{% if ln.supply %} · {{ rules.SUPPLY[ln.supply] }}{% endif %}
+          {% if ed and ln.demand_kind == "order" and not rel and ln.parent_line_id is none %}
+          <br><input type="hidden" name="split-shown-{{ ln.id }}" value="1" form="o-save"><label class="check text-sub"><input type="checkbox" name="split-{{ ln.id }}" form="o-save"{% if ln.split_delivery %} checked{% endif %}> 분할 납품</label>
+          {% endif %}</td>
+        <td class="num">{% if ed %}<input class="input input-s" name="qty-{{ ln.id }}" value="{{ lv.qty }}" inputmode="decimal" form="o-save" aria-label="{{ ln.item.name }} 수량" style="width:7rem">{% else %}{{ ln.qty | num }}{% endif %}
+          {% if overrun.get(ln.id) %}<br><span class="text-sub">{{ overrun[ln.id] }}</span>{% endif %}
+          {% for c in pending_lines.get(ln.id, []) %}<br><span class="chip chip-orange" title="{{ c.summary }}">{{ change_kind[c.kind] }} 승인 대기</span>{% endfor %}</td>
+        {% if can_price %}
+        <td class="num">{% if ln.demand_kind == "order" %}{% if ed and (o.status == "draft" or not rel) %}<input class="input input-s" name="price-{{ ln.id }}" value="{{ lv.unit_price }}" inputmode="decimal" form="o-save" aria-label="{{ ln.item.name }} 단가" style="width:6.5rem">{% else %}{{ ln.unit_price | round(0) | int | num }}{% endif %}{% endif %}</td>
+        <td class="num">{{ ln.amount | num if ln.demand_kind == "order" else "" }}</td>
+        {% endif %}
+        <td class="nowrap">{% if ed and (ln.demand_kind == "order" or not rel) %}<input class="input input-s" type="date" name="due-{{ ln.id }}" value="{{ ln.due_date or '' }}" form="o-save" aria-label="{{ ln.item.name }} 납기" style="width:10rem">{% else %}{{ ln.due_date or "" }}{% endif %}
+          {% if ln.first_due_date and ln.first_due_date != (ln.due_date or o.due_date) %}<br><span class="text-sub">처음 확정 {{ ln.first_due_date }}</span>{% endif %}</td>
+        <td>{% if ln.layout %}{% if ln.layout != plate %}<a href="/masterdata/layouts/{{ ln.layout.id }}" data-ui-panel>{{ ln.layout.code }}</a>{% else %}<span class="text-sub">위 판</span>{% endif %}{% endif %}
+          {% if ln.item.print_method == "offset" %}{% if ed %}<br><select class="input input-s" name="pt-{{ ln.id }}" form="o-save" aria-label="{{ ln.item.name }} 판 종류">{% for v, label in rules_md.PLATE_TYPE.items() %}<option value="{{ v }}"{% if v == ln.plate_type %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% else %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% endif %}
+          {% if not ln.layout %}<span class="text-sub">없음</span>{% endif %}</td>
+        <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}" data-ui-panel>{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") or ln.item.finishes %}{{ no_design(ln) }}{% endif %}</td>
+        <td>{{ line_status(ln.status, rules) }}{% if ln.short_closed_at %}<br><span class="chip chip-orange" title="{{ ln.short_close_reason or '' }}">부족 마감 {{ shipped_all.get(ln.id, 0) | int | num }}/{{ ln.qty | int | num }}</span>{% endif %}
+          {% if rel and ed %}<br><span class="text-sub">생산 확정 · 수량·납기는 승인 요청</span>{% endif %}</td>
+        <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>
+          {% set bs = buy[ln.id] %}{% if bs.lines %}<br><span class="text-sub">발주 {{ bs.ordered | num }} · 입고 {{ bs.received | num }}{{ ln.item.base_unit }}</span>
+          {% for po, pl in bs.lines %} <a class="text-code" href="/purchase/orders/{{ po.id }}" data-ui-panel>{{ po.code }}</a>{% endfor %}{% endif %}
+          {% if can_purchase and ln.status not in ("shipped", "cancelled") %}{% set d = buy_defaults[ln.id] %}
+          <details class="inline-edit"><summary>구매 발주</summary>
+            <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/purchase" hx-target="#tab" hx-confirm="공급사에 발주서를 보낼까요?">
+              <div class="form-grid">
+                <label class="field"><span class="field-label">공급사</span><select class="input" name="partner_id" required>
+                  <option value="">고르기</option>{% for p in suppliers %}<option value="{{ p.id }}"{% if p.id == d[0] %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+                <label class="field"><span class="field-label">수량 ({{ ln.item.base_unit }})</span><input class="input" name="qty" value="{{ d[2] | int }}" inputmode="numeric" required></label>
+                <label class="field"><span class="field-label">단가</span><input class="input" name="unit_price" value="{{ d[1] | round(2) }}" inputmode="decimal"></label>
+                <label class="field"><span class="field-label">입고 요청일</span><input class="input" type="date" name="required_date" value="{{ ln.due_date or o.due_date or '' }}"></label>
+              </div>
+              <p class="text-sub">입고하면 이 고객 재고가 되고, 수주 수량을 다 받으면 출하 대기에 올라요.</p>
+              <button class="btn btn-primary btn-s" type="submit">발주 보내기</button>
+            </form>
+          </details>{% endif %}
+        {% endif %}
+          {% for t in tags[ln.id] %}<span class="chip {{ tag_labels[t][1] }}">{{ tag_labels[t][0] }}</span> {% endfor %}
+          {% if "due" in tags[ln.id] and ln.parent_line_id is none and can_confirm and tags[ln.id] | reject("in", ["review", "review_cond", "review_no", "sheet_change"]) | list | length == 1 %}
+          <button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/due-confirm" hx-target="#tab" hx-confirm="납기 {{ ln.due_date or o.due_date or '' }}로 최종 확정할까요?">납기 확정</button>
+          {% endif %}</td>
+        {% if can_edit or can_confirm %}<td>
+          {% set can_more = ed and (o.status == "draft" or not rel) %}
+          {% set can_drop = ed and ln.demand_kind == "order" and (o.status == "draft" or (o.status == "confirmed" and can_confirm)) %}
+          {% if can_more or can_drop %}
+          <details class="inline-edit">
+            <summary>더 보기</summary>
+            {% if can_more %}
+            <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}" hx-target="#tab">
+              <div class="form-grid">
+                {% for f in line_fields if f.name in ("layout_id", "design_id") or (f.name == "supply" and ln.demand_kind == "bom") %}{{ field_input(f, lv, {}, options, prefix="ln" ~ ln.id ~ "-") }}{% endfor %}
+              </div>
+              {% if o.status == "confirmed" %}<p class="text-sub">납기 확정 뒤 판 구성·디자인을 바꾸면 납기 확정이 풀려요.</p>{% endif %}
+              <div><button class="btn btn-secondary btn-s" type="submit">판·디자인 바꾸기</button></div>
+            </form>
+            {% endif %}
+            {% if can_drop %}
+            <div class="row gap-8 mt-8">
+              {% if o.status == "draft" %}
+              <button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 품목을 뺄까요? (속지도 같이 빠져요)">빼기</button>
+              {% elif rel %}
+              <button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/cancel" hx-include="#o-change-reason" hx-target="#tab" hx-confirm="생산 확정한 라인이에요. 부분 취소를 생산관리에 요청할까요? (사유는 아래 변경 사유 칸)">취소 요청</button>
+              {% else %}
+              <button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/cancel" hx-target="#tab" hx-confirm="이 라인을 부분 취소할까요?">부분 취소</button>
+              {% endif %}
+            </div>
+            {% endif %}
+          </details>
+          {% endif %}
+          {% if revision_holds.get(ln.id) %}
+          <div class="notice notice-warn mt-8">리비전 {{ revision_holds[ln.id].code }}로 바꾸기를 승인했는데 소부를 시작해 보류했어요.
+            {% if can_change_approve %}<div class="row gap-8 mt-8">
+              <button class="btn btn-secondary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision-hold" hx-vals='{"action": "continue"}' hx-target="#tab" hx-confirm="앞 리비전 그대로 계속 만들까요?">그대로 계속</button>
+              <button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision-hold" hx-vals='{"action": "swap"}' hx-target="#tab" hx-confirm="이 라인을 취소하고(진행분은 손실) 새 리비전 라인을 넣을까요?">새 리비전으로</button>
+            </div>{% else %}<span class="text-sub">생산리더가 정해요.</span>{% endif %}</div>
+          {% endif %}
+          {% if can_confirm and newer_revs.get(ln.id) and not revision_holds.get(ln.id) %}
+          <details class="inline-edit"><summary>리비전으로 바꾸기</summary>
+            <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision" hx-target="#tab" hx-confirm="{{ '생산 확정한 라인이라 생산리더 승인 뒤 바뀌어요. 소부를 시작했으면 라인이 보류돼요. 요청할까요?' if ln.released_at else '이 라인을 취소하고 고른 리비전으로 다시 넣어요. 진행할까요?' }}">
+              <div class="row gap-8">
+                <select class="input" name="item_id" aria-label="리비전">{% for r in newer_revs[ln.id] %}<option value="{{ r.id }}">{{ r.code }} · 리비전 {{ r.revision }}</option>{% endfor %}</select>
+                <input class="input" name="reason" placeholder="사유 (예: 고객 문구 변경)" aria-label="리비전 바꾸기 사유" style="flex:1">
+                <button class="btn btn-secondary btn-s" type="submit">{{ "요청" if ln.released_at else "바꾸기" }}</button>
+              </div>
+            </form>
+          </details>
+          {% endif %}
+          {% if can_edit and o.status == "confirmed" and ln.status not in ("shipped", "cancelled") and shipped_all.get(ln.id, 0) > 0 %}
+          <details class="inline-edit"><summary>부족 마감</summary>
+            <form class="row gap-8 mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/short-close" hx-target="#tab" hx-confirm="출하한 {{ shipped_all[ln.id] | int | num }}개로 이 라인을 끝내요 ({{ (ln.qty - shipped_all[ln.id]) | int | num }}개 덜 출하). 진행할까요?">
+              <input class="input" name="reason" required placeholder="사유 (예: 고객 {{ shipped_all[ln.id] | int | num }}개로 마감 합의)" aria-label="부족 마감 사유">
+              <button class="btn btn-secondary btn-s" type="submit">마감</button>
+            </form>
+            <p class="text-sub">출하 {{ shipped_all[ln.id] | int | num }} / 수주 {{ ln.qty | int | num }}. 진행 중인 Job(보충 Job 포함)이 있으면 마감할 수 없어요.</p>
+          </details>
+          {% endif %}
+          {% if ln.demand_kind == "order" and ln.status != "cancelled" and (can_review_request or reviews[ln.id]) %}
+          {% with rv=reviews[ln.id], target="order_line", line_id=ln.id, can_request=can_review_request and not ln.released_at %}{% include "sales/_review.html" %}{% endwith %}
+          {% endif %}
+        </td>{% endif %}
+      </tr>
+    {% endfor %}{% endfor %}
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">아직 품목이 없어요</p><p class="text-sub">아래 「제품 넣기」에서 넣어요.</p></div>
+  {% endif %}
+
+  {% if split_lines %}
+  <div class="mt-24" id="split-delivery">
+    <h3>분할 납품 <span class="text-sub">납품할 때마다 수량·납기를 생산에 알려요 (인쇄는 한 번, 후공정은 Lot)</span></h3>
+    {% for ln in split_lines %}
+    <div class="card mt-8">
+      <p><strong>{{ ln.item.name }}</strong> <span class="text-code">({{ ln.item.code }})</span> · 수주 {{ ln.qty | num }} · 출하 {{ shipped[ln.id] | num }} · 요청 {{ calls[ln.id] | rejectattr("status", "equalto", "cancelled") | sum(attribute="qty") | num }} · 최종 납기 {{ ln.due_date or o.due_date or "" }}</p>
+      {% if calls[ln.id] %}
+      <div class="table-scroll"><table class="table table-cards table-compact mt-8">
+        <thead><tr><th>요청일</th><th class="num">수량</th><th>납기</th><th>메모</th><th>상태</th><th></th></tr></thead>
+        <tbody>{% for c in calls[ln.id] %}<tr{% if c.status == "cancelled" %} class="is-off"{% endif %}>
+          <td class="card-head nowrap">{{ c.created_at | dt("%m/%d") }}</td><td class="num">{{ c.qty | num }}</td><td class="nowrap">{{ c.due_date or "" }}</td><td>{{ c.note or "" }}</td>
+          <td>{% if c.status == "planned" %}<span class="chip chip-green">Lot {{ lot_codes.get(c.job_id, "") }}</span>{% elif c.status == "open" %}<span class="chip chip-orange">생산 확인 대기</span>{% else %}<span class="chip chip-grey">취소</span>{% endif %}</td>
+          <td>{% if c.status == "open" and can_edit %}<button class="btn btn-weak btn-s" hx-post="/sales/orders/{{ o.id }}/delivery-calls/{{ c.id }}/cancel" hx-target="#tab" hx-confirm="이 납품 요청을 취소할까요?">취소</button>{% endif %}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+      {% if can_edit and o.status == "confirmed" and ln.status not in ("shipped", "cancelled") %}
+      <form class="row gap-8 mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/delivery-calls" hx-target="#tab">
+        <input class="input input-s" name="qty" inputmode="numeric" placeholder="이번 수량" required aria-label="이번 납품 수량">
+        <input class="input input-s" type="date" name="due_date" aria-label="이번 납기">
+        <input class="input" name="note" placeholder="메모 (예: 말일까지 1차)" aria-label="메모">
+        <button class="btn btn-primary btn-s" type="submit">납품 요청</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if changes %}
+  <div class="mt-24" id="order-changes">
+    <h3>생산 변경 요청 <span class="text-sub">생산관리 승인 뒤 반영 · 요청마다 게시판 글에서 의견을 나눠요</span></h3>
+    <div class="table-scroll"><table class="table table-cards mt-8">
+      <thead><tr><th>요청</th><th>내용</th><th>사유</th><th>상태</th><th>요청일</th><th></th></tr></thead>
+      <tbody>{% for c in changes %}<tr>
+        <td class="card-head"><a href="/board/change/{{ c.id }}">{{ change_kind[c.kind] }}</a></td>
+        <td>{{ c.summary }}{% if c.result %}<br><span class="text-sub">{{ c.result }}</span>{% endif %}</td>
+        <td>{{ c.reason or "" }}</td>
+        <td><span class="chip {{ change_chip[c.status] }}">{{ change_status[c.status] }}</span>{% if c.decision_note %}<br><span class="text-sub">{{ c.decision_note }}</span>{% endif %}</td>
+        <td class="nowrap">{{ c.created_at | dt }}</td>
+        <td>{% if c.status == "pending" and can_edit %}<button class="btn btn-weak btn-s" hx-post="/sales/orders/{{ o.id }}/changes/{{ c.id }}/withdraw" hx-target="#tab" hx-confirm="이 변경 요청을 철회할까요?">철회</button>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </div>
+  {% endif %}
+</section>
+
+{% if open or reorder %}
+<section class="card" id="o-add">
+  <h2 class="card-title">제품 넣기</h2>
+  <div class="o-add-pick mt-8">
+  {% if open %}
+  <details{% if not o.lines or errors %} open{% endif %}>
+    <summary class="btn btn-secondary btn-s">+ 품목 넣기</summary>
+    <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/lines" hx-target="#tab">
+      <p class="text-sub">박스만 넣으면 구성품(속지)이 붙어요.</p>
+      <div class="form-grid">
+        {% for f in add_fields | form_units %}{{ field_input(f, add_values, errors, options, prefix="add-") }}{% endfor %}
+      </div>
+      <div><button class="btn btn-primary" type="submit">넣기</button></div>
+    </form>
+  </details>
+  {% endif %}
+  {% if reorder %}
+  <details id="reorder">
+    <summary class="btn btn-secondary btn-s">지난 수주 불러오기 ({{ reorder | length }})</summary>
+    <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/reorder" hx-target="#tab">
+      <p class="text-sub">제품마다 마지막 수주예요. 고르고 수량·납기만 넣으면 지금 판 구성·디자인으로 줄을 만들어요. 디자인·목형·판이 그대로면 준비비는 0원이에요.</p>
+      <div class="table-scroll"><table class="table table-cards mt-8">
+        <thead><tr><th></th><th>제품</th><th>직전 수주</th>{% if can_price %}<th class="num">직전 단가</th>{% endif %}<th>바뀐 것</th><th class="num">수량(EA)</th><th>납기</th></tr></thead>
+        <tbody>
+        {% for c in reorder %}{% set ln = c.line %}
+          <tr>
+            <td><input type="checkbox" name="pick-{{ ln.id }}" aria-label="{{ ln.item.name }} 고르기"></td>
+            <td class="card-head">{{ ln.item.name }}<br><span class="text-code text-sub">({{ ln.item.code }})</span></td>
+            <td><a class="text-code" href="/sales/orders/{{ c.order.id }}" data-ui-panel>{{ c.order.code }}</a><br><span class="text-sub">{{ ln.qty | int | num }}EA · {{ ln.due_date or c.order.due_date or "" }}</span></td>
+            {% if can_price %}<td class="num">{{ ln.unit_price | round(0) | int | num }}</td>{% endif %}
+            <td>{% for ch in c.changes %}<span class="chip chip-orange">{{ ch }}</span> {% else %}<span class="text-sub">그대로</span>{% endfor %}</td>
+            <td class="num"><input class="input input-s" name="qty-{{ ln.id }}" placeholder="{{ ln.qty | int }}" inputmode="numeric" aria-label="{{ ln.item.name }} 수량"></td>
+            <td><input class="input input-s" type="date" name="due-{{ ln.id }}" value="{{ o.due_date or '' }}" aria-label="{{ ln.item.name }} 납기"></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      <div><button class="btn btn-primary" type="submit">고른 제품 넣기</button></div>
+    </form>
+  </details>
+  {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{# 아래 [저장] 한 번: 표의 줄 칸(form="o-save") + 준비비 + 기본 정보 #}
+<form id="o-save" hx-post="/sales/orders/{{ o.id }}/save" hx-target="#tab">
+{% if prep_lines and can_price %}
+<section class="card" id="prep">
+  <h2 class="card-title">준비비</h2>
+  <p class="text-sub">견적에서 넘어온 준비비예요. 별도 청구는 첫 출하 거래명세서에 개발비로 들어가고, 명세서에 넣은 항목은 고칠 수 없어요.</p>
+  {% for ln in prep_lines %}
+  {% set fees = prep.fees(ln) %}
+  {% set billed = prep_billed | selectattr(0, "equalto", ln.id) | map(attribute=1) | list %}
+  <div class="prep-box mt-16" id="prep-{{ ln.id }}">
+    <div class="between"><strong>{{ ln.item.name }}</strong><span class="text-sub">합계 {{ prep.total(ln) | int | num }}원 · {{ rules.BILLING[ln.prep_billing] }}{% if billed %} · <span class="chip chip-green">명세서에 넣음 {{ billed | length }}</span>{% endif %}</span></div>
+    {% if can_edit and order_open %}
+    <div class="mt-8">{{ prep_inputs(fees, prep_kinds, prep_labels, ln.prep_billing, rules.BILLING, billed, pre="l" ~ ln.id ~ "_", rates=prep_kind_rates) }}</div>
+    {% else %}
+    <p class="meta-row mt-8"><span>{{ prep_text(fees, prep_labels) }}</span></p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="card" id="o-head">
+  <h2 class="card-title">기본 정보</h2>
+  <div class="form mt-16 phone-view">
+    <div class="form-grid">
+      {% for f in fields | form_units %}{{ field_input(f, values, {}, options, readonly=not can_edit or not order_open, prefix="hd-") }}{% endfor %}
+    </div>
+  </div>
+  {% if released_edit %}
+  <div class="field field-wide mt-16"><label class="field-label" for="o-change-reason">변경 사유 <span class="text-sub">생산 확정한 줄의 수량·납기를 바꾸거나 취소를 요청할 때</span></label>
+    <input id="o-change-reason" class="input" name="change_reason" placeholder="예: 고객 추가 주문 200개"></div>
+  {% endif %}
+  {% if can_edit and order_open %}<div class="step-next"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
+</section>
+</form>
