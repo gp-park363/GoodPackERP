@@ -327,7 +327,7 @@ tr.table-group th { background: var(--grey-50); text-align: left; font-weight: v
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--sp-8); }
 .confirm-actions .btn { min-width: 80px; }
 
-/* 견적 단계 표시줄 (12/15): ① 고객 ─ ② 제품·판 구성 ─ ③ 계산 ─ ④ 디자인 의뢰 ─ ⑤ 수주 */
+/* 견적 단계 표시줄 (12/15): ① 고객 ─ ② 판·제품 ─ ③ 계산 ─ ④ 디자인 의뢰 ─ ⑤ 수주 */
 .steps { list-style: none; padding: 0; margin: 0 0 var(--sp-16); display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; }
 .steps li { display: flex; align-items: center; gap: var(--sp-8); }
 .steps li + li::before { content: ""; width: 24px; height: 2px; background: var(--grey-300); }
@@ -473,3 +473,23 @@ a.step:hover { background: var(--grey-200); }
 /* 줄마다 고치는 표 (12/26): 바꾼 줄·저장 못 한 줄 */
 [data-batch-row].is-dirty > td { background: var(--blue-50, #EEF4FF); }
 [data-batch-row].is-error > td { background: #FEECEE; }
+
+/* 견적 보기 세 가지 (12/26): 한 화면 아코디언 · 단계 탭 · 좌우 2단 */
+.q-view-pick { justify-content: flex-end; margin: 0 0 var(--sp-12); }
+.q-stack { display: flex; flex-direction: column; gap: var(--sp-8); }
+.q-stage-row { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12) var(--sp-16); background: var(--surface, #fff); border: 1px solid var(--grey-200); border-radius: 12px; color: inherit; text-decoration: none; }
+.q-stage-row:hover { border-color: var(--blue-300, #90c2ff); }
+.q-stage-row .q-stage-sum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-stage-row.is-done .step-no { background: #03B26C; }
+.q-stage-row.is-later { opacity: .6; }
+.q-stage.is-open > .card:first-child, .q-stage.is-open > section:first-child { border-color: var(--blue-500, #3182f6); }
+.q-split { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--sp-16); align-items: start; }
+.q-split-nav { position: sticky; top: var(--sp-16); }
+.q-split-steps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-8); }
+.q-split-steps a { display: flex; align-items: center; gap: var(--sp-8); color: inherit; text-decoration: none; font-weight: 600; }
+.q-split-steps a.is-done .step-no { background: #03B26C; }
+.q-split-steps a.is-current .step-no { background: var(--blue-500, #3182f6); }
+.q-split-sum { margin: 2px 0 0 32px; font-size: 12px; }
+.q-split-tree { list-style: none; padding: 0; margin: var(--sp-8) 0 0; font-size: 13px; }
+.q-split-tree ul { list-style: none; padding: 0 0 0 var(--sp-12); margin: 2px 0 var(--sp-8); }
+@media (max-width: 900px) { .q-split { grid-template-columns: 1fr; } .q-split-nav { position: static; } }

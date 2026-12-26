@@ -1,0 +1,200 @@
+{# ③ 계산 (12/26 D): 모든 제품 × 수량 구간을 표 하나로. 견적 단가·준비비는 표 아래 [저장] 한 번.
+   준비비는 항목을 골라 더한다. 원가 내역·산출 근거·시트 단가·산출 조건은 제품마다 펼쳐 본다 #}
+{% from "sales/quotes/_macros.html" import go %}
+{% from "masters/_macros.html" import field_input, errors_notice %}
+{% from "sales/_prep.html" import prep_inputs, prep_text %}
+
+{% if warnings %}
+<div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">확인해 주세요
+  <ul>{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if not q.lines %}
+<section class="card"><div class="empty-state"><p class="empty-title">계산할 제품이 없어요</p><p class="text-sub">② 판·제품에서 제품을 넣어 주세요.</p>{{ go(q, 2, "② 판·제품으로") }}</div></section>
+{% else %}
+<form id="q-calc" hx-post="/sales/quotes/{{ q.id }}/calc" hx-target="#quote-body">
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">③ 계산</h2>
+    <a class="btn btn-secondary btn-s" href="/sales/quotes/{{ q.id }}/document" data-ui-panel>고객용 견적서 미리 보기</a>
+  </div>
+  <table class="table mt-16 q-calc">
+    <thead><tr>
+      <th>제품</th><th class="num">수량</th><th class="num">시트(매)</th>
+      {% if can_price %}<th class="num">개당 원가</th>{% endif %}
+      <th class="num">산출 단가</th><th class="num">견적 단가</th><th class="num">견적 금액</th><th class="num">준비비</th>
+    </tr></thead>
+    <tbody>
+    {% for ln in q.lines %}
+      {% set lo = last_orders.get(ln.id) %}
+      {% for t in ln.tiers %}
+      <tr{% if stale[ln.id] %} class="is-warn"{% endif %}>
+        {% if loop.first %}
+        <td rowspan="{{ ln.tiers | length }}"><a href="#line-{{ ln.id }}">{{ ln.item.name }}</a><br><span class="text-sub text-code">({{ ln.item.code }})</span>
+          {% if stale[ln.id] %}<br><span class="chip chip-orange">다시 산출</span>{% endif %}
+          {% if lo %}<br><span class="text-sub">직전 수주 {{ lo[1] | round(0) | int | num }}원</span>{% endif %}</td>
+        {% endif %}
+        <td class="num"><strong>{{ t.qty | num }}</strong></td>
+        <td class="num">{{ t.sheets | num }}</td>
+        {% if can_price %}<td class="num">{{ t.unit_cost | round(1) | num }}</td>{% endif %}
+        <td class="num">{{ t.unit_price | round(0) | int | num }}</td>
+        <td class="num">{% if editable %}<input class="input input-s" name="price-{{ t.id }}" value="{{ (t.price_override | round(0) | int) if t.price_override is not none else '' }}" placeholder="{{ t.unit_price | round(0) | int }}" inputmode="numeric" aria-label="{{ ln.item.name }} {{ t.qty }}개 견적 단가" style="width:7rem">{% else %}<strong>{{ tier_price(t) | round(0) | int | num }}</strong>{% endif %}</td>
+        <td class="num"><strong>{{ t.amount | num }}</strong></td>
+        {% if loop.first %}<td class="num" rowspan="{{ ln.tiers | length }}">{{ ln.prep_cost | int | num }}<br><span class="text-sub">{{ rules.BILLING[ln.prep_billing] }}</span></td>{% endif %}
+      </tr>
+      {% else %}
+      <tr><td>{{ ln.item.name }}</td><td colspan="7" class="text-sub">수량 구간이 없어요. ② 판·제품에서 넣어 주세요.</td></tr>
+      {% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if editable %}<p class="text-sub mt-8">견적 단가를 비우면 산출 단가를 써요.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">준비비</h2>
+  <p class="text-sub">디자인비·목형비·박·수지판비는 새로 만들 때만 기준 단가({% for k in prep_auto %}{{ prep_labels[k] }} {{ prep_rates.get(k, 0) | int | num }}원{% if not loop.last %}, {% endif %}{% endfor %})로 채워요(목형·박·수지판은 같은 판의 첫 제품만). 샘플비 등 다른 항목은 [+ 준비비 항목]으로 더해요. 별도 청구는 첫 출하 거래명세서에 개발비로 들어가요.</p>
+  {% for ln in q.lines %}
+  {% set refs = prep_refs.get(ln.id, []) %}
+  <div class="prep-box mt-16" id="prep-{{ ln.id }}">
+    <div class="between"><strong>{{ ln.item.name }}</strong><span class="text-sub">합계 {{ ln.prep_cost | num }}원 · {{ rules.BILLING[ln.prep_billing] }}{% if not ln.prep_manual %} · 기준 단가로 채움{% endif %}</span></div>
+    {% if editable %}
+    <div class="mt-8">{{ prep_inputs(prep.fees(ln), prep_kinds, prep_labels, ln.prep_billing, rules.BILLING, pre="l" ~ ln.id ~ "_", rates=prep_kind_rates) }}</div>
+    {% else %}
+    <p class="meta-row mt-8"><span>{{ prep_text(prep.fees(ln), prep_labels) }}</span></p>
+    {% endif %}
+    {% if refs %}
+    <p class="meta-row text-sub mt-8">참고 값:
+      {% for r in refs %}<span>{{ prep_labels.get(r.kind, r.kind) }} {{ r.amount | int | num }}원 ({{ r.source }}){% if editable and r.amount != prep.fee(ln, r.kind) %} <button class="btn btn-ghost btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/prep" hx-vals='{"fee-{{ r.kind }}": "{{ r.amount | int }}"}' hx-target="#quote-body">이 값 쓰기</button>{% endif %}</span>{% endfor %}
+    </p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% if editable %}
+<div class="step-next"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
+{% endif %}
+</form>
+
+{# 제품마다 원가 내역·산출 근거 (펼침). 시트 단가 [적용]·산출 조건 고치기는 그 자리에서 바로 #}
+{% for ln in q.lines %}
+<details class="card mt-16" id="line-{{ ln.id }}"{% if error_line == ln.id or stale[ln.id] %} open{% endif %}>
+  <summary class="card-title">{{ ln.item.name }} <span class="text-sub text-code">({{ ln.item.code }})</span> <span class="text-sub">원가·산출 근거</span></summary>
+  <p class="meta-row mt-8">
+    {% if ln.layout %}<span>판 <a href="/masterdata/layouts/{{ ln.layout.id }}" data-ui-panel>{{ ln.layout.name }}</a> <span class="text-code">({{ ln.layout.code }})</span></span>{% else %}<span>판 없음</span>{% endif %}
+    <span>{{ ln.up }}조</span>
+    <span>시트 규격 {{ ln.sizes_text or "없음" }}</span>
+    <span>배부 {{ (ln.allocation_ratio * 100) | round(1) }}%</span>
+    {% if ln.sheet_item %}<span>시트 {{ ln.sheet_item.code }} {{ ln.sheet_price | round(1) | num }}원/매</span>{% endif %}
+    {% if ln.liner_item %}<span>원단 {{ ln.liner_item.code }} {{ ln.liner_price | round(1) | num }}원/매</span>{% endif %}
+    <span>판 {{ ln.plates }}판{% if ln.plates %} ({{ ln.plate_type }}){% endif %}</span>
+    {% if ln.design_id %}<span>디자인 {{ line_values[ln.id].design_id }}</span>{% endif %}
+    {% set lo = last_orders.get(ln.id) %}{% if lo %}<span>직전 수주 {{ lo[0] }} 단가 {{ lo[1] | round(0) | int | num }}원</span>{% endif %}
+  </p>
+  <p class="meta-row text-sub">
+    <span>산출 기준: 사양 {{ ln.spec_rev if ln.spec_rev is not none else "—" }}차</span>
+    {% if ln.print_basis %}<span>도수 {{ basis_label[ln.print_basis] }}</span>{% endif %}
+    {% if ln.layout_basis %}<span>판 구성 {{ basis_label[ln.layout_basis] }}</span>{% endif %}
+  </p>
+  {% if stale[ln.id] %}
+  <div class="notice notice-warn row gap-8 between">{% if q.status == "sent" %}제출 뒤 기준이 바뀌었어요: {{ stale[ln.id] | join(", ") }}. '다시 작성' → 다시 산출 → 제출하면 새 차수로 나가요.{% else %}다시 산출해 주세요: {{ stale[ln.id] | join(", ") }}{% endif %}
+    {% if editable %}<button class="btn btn-primary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/refresh" hx-target="#quote-body">다시 산출</button>
+    {% elif can_edit and q.status == "sent" %}<form method="post" action="/sales/quotes/{{ q.id }}/reopen"><button class="btn btn-primary btn-s" type="submit">다시 작성</button></form>{% endif %}
+  </div>
+  {% endif %}
+  {% if ln.tiers and can_price %}
+  <table class="table mt-8">
+    <thead><tr><th class="num">수량</th><th class="num">자재비</th><th class="num">판비</th><th class="num">공정비</th><th class="num">구성비</th><th class="num">준비비</th><th class="num">제조원가</th><th class="num">개당 원가</th></tr></thead>
+    <tbody>
+    {% for t in ln.tiers %}
+      <tr><td class="num"><strong>{{ t.qty | num }}</strong></td>
+        <td class="num">{{ t.material_cost | num }}</td><td class="num">{{ t.plate_cost | num }}</td>
+        <td class="num">{{ t.process_cost | num }}{% if t.raw_material_cost %}<br><span class="text-sub">원료 {{ t.raw_material_cost | num }}</span>{% endif %}</td><td class="num">{{ t.component_cost | num }}</td>
+        <td class="num">{{ t.prep_cost | num }}</td><td class="num">{{ t.total_cost | num }}</td>
+        <td class="num">{{ t.unit_cost | round(1) | num }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% set opts = sheet_options[ln.id] %}
+  {% if opts.sheet or opts.liner %}
+  <details class="mt-8">
+    <summary class="text-sub">공급사별 시트 단가 ({{ (opts.sheet | length) + (opts.liner | length) }})</summary>
+    <table class="table mt-8">
+      <thead><tr><th>구분</th><th>공급사</th><th>근거</th><th class="num">원/매</th><th></th></tr></thead>
+      <tbody>
+      {% for which, label, cur in [("sheet", "시트", ln.sheet_price), ("liner", "합지 원단", ln.liner_price)] %}
+        {% for o in opts[which] %}
+        <tr>
+          <td>{{ label }}</td>
+          <td>{{ o.partner.name }}</td>
+          <td class="text-sub">{{ o.source }} · {{ o.label }}</td>
+          <td class="num">{{ o.per_sheet | round(1) | num }}</td>
+          <td class="num">
+            {% if (o.per_sheet - cur) | abs < 0.01 %}<span class="chip chip-blue">적용 중</span>
+            {% elif editable %}<button class="btn btn-secondary btn-s" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/sheet-price" hx-vals='{"which": "{{ which }}", "partner_id": "{{ o.partner.id }}"}' hx-target="#quote-body">적용</button>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
+  {% if can_price and breakdown[ln.id] %}
+  <details class="mt-8">
+    <summary class="text-sub">공정비 산출 근거</summary>
+    <table class="table mt-8">
+      <thead><tr><th>공정</th>{% for r in breakdown[ln.id] %}<th class="num">{{ r.qty | num }}개</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for pl in breakdown[ln.id][0].process_lines %}{% set i = loop.index0 %}
+        <tr><td>{{ pl.label }}</td>{% for r in breakdown[ln.id] %}{% set x = r.process_lines[i] %}<td class="num">{{ x.amount | num }} <span class="text-sub">({{ x.qty | round(2) | num }})</span>{% if x.material %}<br><span class="text-sub">가공 {{ (x.amount - x.material) | num }} · 원료 {{ x.material | num }}</span>{% endif %}</td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="text-sub">괄호는 과금 수량(시트·개·판·매×도수·㎡). 공정비 = 가공비 + 원료비. Split 전 공정은 배부 비율을 곱해요. 판비 = 판 수 × 판 단가(소부 + 판재) × 배부 비율.</p>
+  </details>
+  {% endif %}
+  {% if editable %}
+  <details class="mt-8"{% if error_line == ln.id %} open{% endif %}>
+    <summary class="text-sub">산출 조건 고치기</summary>
+    <form class="form mt-8" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}" hx-target="#quote-body">
+      {% if error_line == ln.id %}{{ errors_notice(errors) }}{% endif %}
+      <div class="form-grid">
+        {% for f in line_fields %}{{ field_input(f, line_values[ln.id], errors if error_line == ln.id else {}, options, prefix="ln" ~ ln.id ~ "-") }}{% endfor %}
+      </div>
+      <div><button class="btn btn-primary btn-s" type="submit">다시 계산</button></div>
+    </form>
+  </details>
+  {% endif %}
+</details>
+{% endfor %}
+
+<section class="card mt-16">
+  <div class="step-next" style="margin-top:0">
+  {% if q.status == "draft" and can_edit %}
+    <p class="text-sub" style="margin-right:auto">단가를 확인했으면 고객에게 제출해요. 제출하면 견적 차수로 남고 ④ 의뢰로 넘어가요.</p>
+    <form method="post" action="/sales/quotes/{{ q.id }}/send"><button class="btn btn-primary" type="submit">제출하고 다음 →</button></form>
+  {% else %}
+    <p class="text-sub" style="margin-right:auto">{{ "제출한" if q.status == "sent" else rules.QUOTE_STATUS[q.status] }} 견적이에요. 고치려면 위의 '다시 작성'을 눌러요.</p>
+    {{ go(q, 4, "다음 →") }}
+  {% endif %}
+  </div>
+</section>
+{% endif %}
+{% if versions %}
+<details class="card">
+  <summary class="card-title">견적 차수 ({{ versions | length }})</summary>
+  <p class="text-sub">제출할 때마다 고객에게 보낸 내용을 남겨요. 지금 견적과 단가를 비교할 수 있어요.</p>
+  <table class="table mt-16">
+    <thead><tr><th>차수</th><th>제출</th><th>품목</th><th></th></tr></thead>
+    <tbody>
+    {% for v in versions %}
+      <tr><td>{{ v.ver_no }}차</td><td>{{ v.created_at | dt }}</td>
+        <td>{% for l in v.snapshot.lines %}<span class="text-code">{{ l.item }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
+        <td><a href="/sales/quotes/{{ q.id }}/versions/{{ v.ver_no }}">지금과 비교</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endif %}

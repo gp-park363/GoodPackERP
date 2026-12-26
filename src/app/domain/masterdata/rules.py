@@ -123,6 +123,7 @@ CODE_TYPES: dict[str, str] = {
     "a_category": "부속품 분류",
     "asset_kind": "금형·판 구분",
     "equipment_kind": "설비 구분",
+    "prep_kind": "준비비 항목",  # 12/26: 견적·수주 준비비를 항목으로 골라 더한다
 }
 
 # 코드표 값이 들어가는 번호 형식 자리 (번호 형식 scope, 형식 안 이름). 형식에 자리수가 있으면

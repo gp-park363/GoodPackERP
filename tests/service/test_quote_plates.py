@@ -45,7 +45,8 @@ def test_new_product_on_quote_plate(client: TestClient, db: Session) -> None:  #
     lay = main.plate
     assert lay is not None and lay.quote_id == q.id
     page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert f"/masterdata/items/new?category=F&amp;quote={q.id}&amp;plate={lay.id}" in page
+    # 12/26: 견적 안에서 여는 새 제품 양식 (기준정보 등록 화면도 그대로 쓸 수 있다)
+    assert f"/sales/quotes/{q.id}/products/new?plate={lay.id}" in page
     page = ok(client, f"/masterdata/items/new?category=F&quote={q.id}&plate={lay.id}")
     assert "이 견적의 판에 앉히기" in page
     data = _form_data(page, "/masterdata/items/new")
@@ -80,7 +81,7 @@ def test_confirmed_plate_copy_seat_and_load(client: TestClient, db: Session) -> 
     assert plate is not None and plate.status == "confirmed"
     # 기존 판 불러오기: 그 판에 앉은 제품이 판 그대로 들어온다 (같은 판 구성품은 본체 몫)
     page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert "기존 판 불러오기" in page and plate.code in page
+    assert "판·제품 이름으로 검색" in page and plate.code in page  # 넣기 검색 하나 (12/26)
     r = client.post(
         f"/sales/quotes/{q.id}/plates/load", data={"plate_code": plate.code}, headers=HX
     )

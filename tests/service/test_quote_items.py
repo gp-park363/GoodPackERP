@@ -55,7 +55,7 @@ def test_new_product_quote_item(client: TestClient, db: Session) -> None:  # noq
     assert seed_sales_demo(db)
     q = _new_quote(db)
     page = ok(client, f"/sales/quotes/{q.id}")
-    assert "새 판 (새 제품)" in page and "기존 제품 사양 변경" in page
+    assert "새 판 (새 제품)" in page and "기존 제품 사양 바꾸기" in page
     it = _quote_item(client, db, q)
     assert it.status == "quote" and it.code == f"{q.code}-1" and it.serial is None
     assert it.revision_of_id is None and md.routing_lines(db, it.id)  # 사양으로 기본 공정
@@ -177,7 +177,7 @@ def test_quote_layout_designation(client: TestClient, db: Session) -> None:  # n
     assert lay is not None and solo is not None and lay.id != solo.id
     assert lay.code == f"{q.code}-L1" and solo.code == f"{q.code}-L2"
     page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert "② 제품·판 구성" in page and "계산하기" in page and 'name="grp-' not in page
+    assert "② 판·제품" in page and "저장하고 계산" in page and 'name="grp-' not in page
     assert f'name="move-{la.id}"' in page and "제품 앉히기" in page
     hx = {"HX-Request": "true", "HX-Target": "quote-body"}
     # 부속품을 본체의 판으로 옮기면 합판, 부속품의 독판은 중지

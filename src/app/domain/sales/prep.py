@@ -1,4 +1,8 @@
-"""준비비 (12/24): 디자인비·목형비·박·수지판비를 견적에서 한 번 정한다.
+"""준비비 (12/24): 디자인비·목형비·박·수지판비 등을 견적에서 한 번 정한다.
+
+- 항목 (12/26): 세 가지로 고정하지 않는다. 코드표 「준비비 항목」(prep_kind)에서 영업이 골라 더한다
+  (샘플비·교정비 …). 줄마다 항목 하나에 금액 하나(PrepFee).
+- 저절로 채우는 항목은 디자인비·목형비·박·수지판비(AUTO)뿐이다.
 
 - 금액과 청구 방식(별도 청구·단가 포함·무상)은 영업이 정한다. 견적 → 수주로 그대로 넘어간다.
 - 기본값 = 준비비 기준 단가(영업, PrepRate). 이미 쓸 수 있는 디자인·목형·판이 있으면 0원,
@@ -13,6 +17,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,13 +26,14 @@ from app.core import clock
 from app.core.errors import BusinessError
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import tools
-from app.domain.masterdata.models import Item, Layout, PrepRate
+from app.domain.masterdata.models import CodeValue, Item, Layout, PrepRate
 from app.domain.sales import rules
-from app.domain.sales.models import Design, QuoteLine, SalesOrderLine
+from app.domain.sales.models import Design, PrepFee, QuoteLine, SalesOrderLine
 
-KINDS: tuple[str, ...] = ("design", "die", "plate")
-FIELD = {"design": "design_fee", "die": "die_fee", "plate": "plate_fee"}
-LABEL = md_rules.PREP_KIND
+CODE_TYPE = "prep_kind"
+AUTO: tuple[str, ...] = ("design", "die", "plate")  # 기준 단가로 저절로 채우는 항목
+KINDS = AUTO  # 예전 이름 (저절로 채우는 세 항목)
+LABEL = md_rules.PREP_KIND  # 코드표가 비었을 때의 이름
 ZERO = Decimal(0)
 
 Line = QuoteLine | SalesOrderLine
@@ -54,8 +60,43 @@ def rate(db: Session, kind: str) -> Decimal:
     return r.amount if r else ZERO
 
 
+def labels(db: Session) -> dict[str, str]:
+    """준비비 항목 이름 (코드표 순서, 사용 안 함 포함). 코드표에 없는 기본 세 항목도 채운다."""
+    rows = db.scalars(
+        select(CodeValue)
+        .where(CodeValue.type == CODE_TYPE)
+        .order_by(CodeValue.sort_order, CodeValue.code)
+    )
+    out = {c.code: c.name for c in rows}
+    for k, v in LABEL.items():
+        out.setdefault(k, v)
+    return out
+
+
+def kinds(db: Session) -> dict[str, str]:
+    """고를 수 있는 준비비 항목 (사용 중인 것, 코드표 순서)."""
+    rows = list(
+        db.scalars(
+            select(CodeValue)
+            .where(CodeValue.type == CODE_TYPE, CodeValue.is_active.is_(True))
+            .order_by(CodeValue.sort_order, CodeValue.code)
+        )
+    )
+    return {c.code: c.name for c in rows} or dict(LABEL)
+
+
+def rates(db: Session, kinds_: Iterable[str]) -> dict[str, Decimal]:
+    """항목마다 기준 단가 (없으면 빼고). 화면에서 항목을 더할 때 먼저 넣는 값."""
+    return {k: v for k in kinds_ if (v := rate(db, k))}
+
+
 def fees(line: Line) -> dict[str, Decimal]:
-    return {k: getattr(line, FIELD[k]) or ZERO for k in KINDS}
+    """{항목: 금액} (줄에 넣은 순서)."""
+    return {f.kind: f.amount for f in line.prep_fees}
+
+
+def fee(line: Line, kind: str) -> Decimal:
+    return next((f.amount for f in line.prep_fees if f.kind == kind), ZERO)
 
 
 def total(line: Line) -> Decimal:
@@ -100,37 +141,97 @@ def defaults(db: Session, item: Item, lay: Layout | None, *, first: bool) -> dic
     return out
 
 
-def set_fees(line: Line, values: dict[str, Decimal | None], billing: str | None = None) -> bool:
-    """세 칸과 청구 방식을 넣는다. 바뀌었으면 True."""
-    before = (fees(line), line.prep_billing)
-    for k in KINDS:
-        v = values.get(k)
-        if v is None:
-            continue
-        if v < 0:
-            raise BusinessError(f"{LABEL[k]}는 0 이상이어야 해요.")
-        setattr(line, FIELD[k], v)
+def _put(line: Line, kind: str, amount: Decimal) -> None:
+    """항목 하나를 넣거나 고친다. 0원이면 뺀다."""
+    if amount < 0:
+        raise BusinessError(f"{LABEL.get(kind, kind)}는 0 이상이어야 해요.")
+    row = next((f for f in line.prep_fees if f.kind == kind), None)
+    if amount == 0:
+        if row is not None:
+            line.prep_fees.remove(row)
+        return
+    if row is None:
+        seq = max((f.seq for f in line.prep_fees), default=0) + 10
+        line.prep_fees.append(PrepFee(kind=kind, amount=amount, seq=seq))
+    else:
+        row.amount = amount
+
+
+def _billing(line: Line, billing: str | None) -> None:
     if billing is not None:
         if billing not in rules.BILLING:
             raise BusinessError("준비비 청구 방식을 골라 주세요.")
         line.prep_billing = billing
+
+
+def set_fees(line: Line, values: dict[str, Decimal | None], billing: str | None = None) -> bool:
+    """준 항목만 고친다(None = 그대로, 0 = 뺀다). 청구 방식도. 바뀌었으면 True."""
+    before = (fees(line), line.prep_billing)
+    for k, v in values.items():
+        if v is not None:
+            _put(line, k, v)
+    _billing(line, billing)
     if isinstance(line, QuoteLine):
         line.prep_cost = total(line)
     return (fees(line), line.prep_billing) != before
 
 
+def replace_fees(
+    line: Line, values: Sequence[tuple[str, Decimal]], billing: str | None = None
+) -> bool:
+    """줄의 준비비를 준 항목들로 바꾼다 (화면의 준비비 표 [저장]). 없는 항목은 뺀다."""
+    seen: set[str] = set()
+    for k, _ in values:
+        if k in seen:
+            raise BusinessError(f"준비비 항목 {LABEL.get(k, k)}이(가) 두 번 있어요.")
+        seen.add(k)
+    before = (fees(line), line.prep_billing)
+    for f in [f for f in line.prep_fees if f.kind not in seen]:
+        line.prep_fees.remove(f)
+    for k, v in values:
+        _put(line, k, v)
+    for i, (k, _) in enumerate(values):  # 화면 순서대로
+        row = next((f for f in line.prep_fees if f.kind == k), None)
+        if row is not None:
+            row.seq = (i + 1) * 10
+    _billing(line, billing)
+    if isinstance(line, QuoteLine):
+        line.prep_cost = total(line)
+    return (fees(line), line.prep_billing) != before
+
+
+def _money(raw: object, what: str) -> Decimal | None:
+    text = str(raw or "").replace(",", "").strip()
+    if not text:
+        return None
+    try:
+        return Decimal(text)
+    except ArithmeticError:
+        raise BusinessError(f"{what}는 숫자로 넣어 주세요.") from None
+
+
 def parse_fees(data: dict[str, object]) -> dict[str, Decimal | None]:
-    """폼 칸(design_fee·die_fee·plate_fee) → {준비비 종류: 금액}. 없는 칸·빈 칸은 None(그대로)."""
-    out: dict[str, Decimal | None] = {}
-    for kind, name in FIELD.items():
-        raw = str(data.get(name) or "").replace(",", "").strip()
-        if not raw:
-            out[kind] = None
-            continue
-        try:
-            out[kind] = Decimal(raw)
-        except ArithmeticError:
-            raise BusinessError(f"{LABEL[kind]}는 숫자로 넣어 주세요.") from None
+    """폼 칸 fee-<항목> → {항목: 금액}. 빈 칸은 None(그대로). [이 값 쓰기] 같은 한 항목 저장."""
+    return {
+        str(k).removeprefix("fee-"): _money(v, LABEL.get(str(k)[4:], "준비비"))
+        for k, v in data.items()
+        if str(k).startswith("fee-")
+    }
+
+
+def parse_rows(data: Any, prefix: str = "") -> list[tuple[str, Decimal]] | None:
+    """준비비 표 폼(prep_kind·prep_amount 여러 줄) → [(항목, 금액)]. 표가 없는 폼이면 None.
+
+    data = 폼(getlist를 쓰는 MultiDict). 항목을 고르지 않았거나 금액이 빈 줄은 건너뛴다."""
+    if not hasattr(data, "getlist") or f"{prefix}prep_rows" not in data:
+        return None
+    kinds_ = data.getlist(f"{prefix}prep_kind")
+    amounts = data.getlist(f"{prefix}prep_amount")
+    out: list[tuple[str, Decimal]] = []
+    for k, a in zip(kinds_, amounts, strict=False):
+        v = _money(a, "준비비")
+        if str(k).strip() and v is not None:
+            out.append((str(k).strip(), v))
     return out
 
 
@@ -154,7 +255,7 @@ def fill_defaults(db: Session, lines: Sequence[Line]) -> list[Line]:
         if isinstance(ln, QuoteLine) and ln.prep_manual:
             continue
         lay = db.get(Layout, ln.layout_id) if ln.layout_id else None
-        values = defaults(db, ln.item, lay, first=first[id(ln)])
+        values = defaults(db, ln.item, lay, first=first[id(ln)])  # 저절로 채우는 세 항목만
         if set_fees(ln, dict(values)):
             changed.append(ln)
     return changed
@@ -207,10 +308,11 @@ class Due:
     line: SalesOrderLine
     kind: str
     amount: Decimal
+    label: str = ""
 
     @property
     def detail(self) -> str:
-        return f"{LABEL[self.kind]} {self.line.item.name}"
+        return f"{self.label or LABEL.get(self.kind, self.kind)} {self.line.item.name}"
 
 
 def billed(db: Session, line_ids: Iterable[int]) -> set[tuple[int, str]]:
@@ -236,8 +338,9 @@ def unbilled(db: Session, lines: Sequence[SalesOrderLine]) -> list[Due]:
         if ln.demand_kind == "order" and ln.status != "cancelled" and ln.prep_billing == "separate"
     ]
     done = billed(db, (ln.id for ln in live))
+    names = labels(db)
     return [
-        Due(ln, k, v)
+        Due(ln, k, v, names.get(k, k))
         for ln in live
         for k, v in fees(ln).items()
         if v > 0 and (ln.id, k) not in done

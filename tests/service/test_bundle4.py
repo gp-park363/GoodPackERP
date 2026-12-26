@@ -723,21 +723,27 @@ def test_invoice_prep_fees(
     line, qty = shippable
     order = db.get(SalesOrder, line.order_id)
     assert order is not None
-    sales.set_order_prep(db, order, line, {"design": D(200000), "die": D(50000)}, "separate")
+    # 항목을 골라 더한 준비비 (12/26): 샘플비도 개발비 줄로
+    rows = [("design", D(200000)), ("die", D(50000)), ("sample", D(30000))]
+    sales.set_order_prep(db, order, line, None, "separate", rows)
     assert {(x.kind, x.amount) for x in shipping.unbilled_prep(db, order.id)} >= {
         ("design", D(200000)),
         ("die", D(50000)),
+        ("sample", D(30000)),
     }
     sh = shipping.create_shipment(db, order, {line.id: qty})
     mine = {c.prep_kind: c for c in sh.charges if c.order_line_id == line.id}
-    assert set(mine) == {"design", "die"}
+    assert set(mine) == {"design", "die", "sample"}
     c = mine["design"]
     assert (c.description, c.amount) == ("개발비", D(200000))
     assert c.detail is not None and "디자인비" in c.detail and line.item.name in c.detail
+    assert mine["sample"].detail is not None and "샘플비" in mine["sample"].detail
     assert shipping.unbilled_prep(db, order.id) == []
     # 넣은 칸은 수주에서 못 고친다
     with pytest.raises(BusinessError, match="이미 거래명세서"):
         sales.set_order_prep(db, order, line, {"die": D(1)}, None)
+    with pytest.raises(BusinessError, match="이미 거래명세서"):  # 표에서 빼도 안 된다
+        sales.set_order_prep(db, order, line, None, None, rows[:2])
     # 빼면 다시 넣을 수 있다 (명세서 화면의 [개발비로 넣기])
     shipping.remove_charge(db, sh, mine["die"].id)
     page = as_role("sales").get(f"/shipping/shipments/{sh.id}").text
@@ -755,4 +761,4 @@ def test_invoice_prep_fees(
     # 출하를 취소하면 다음 출하 명세서에 다시 들어간다
     shipping.cancel(db, sh)
     left = {x.kind for x in shipping.unbilled_prep(db, order.id) if x.line.id == line.id}
-    assert left == {"design", "die"}
+    assert left == {"design", "die", "sample"}

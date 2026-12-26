@@ -1,0 +1,44 @@
+{# ⑤ 수주 #}
+{% from "sales/quotes/_macros.html" import go %}
+{% from "masters/_macros.html" import field_input, errors_notice, combo, name_code %}
+{% from "sales/_prep.html" import prep_inputs, prep_text %}
+
+{% if orders %}
+<section class="card">
+  <h2 class="card-title">이 견적으로 만든 수주</h2>
+  <table class="table mt-16">
+    <thead><tr><th>수주</th><th>수주일</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for o in orders %}
+      <tr><td class="text-code"><a href="/sales/orders/{{ o.id }}" data-no-panel>{{ o.code }}</a></td><td>{{ o.order_date }}</td><td>{{ rules.ORDER_STATUS[o.status] }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="text-sub mt-8">1차 확정과 견적품 코드 정하기는 수주 화면에서 해요.</p>
+</section>
+{% endif %}
+{% if can_order and q.lines %}
+<section class="card">
+  <h2 class="card-title">⑤ 수주</h2>
+  <p class="text-sub">제품마다 수주할 수량 구간을 골라요. 사양·판·디자인·단가를 그대로 가져가고 속지는 구성품으로 붙어요.</p>
+  <form class="form mt-16" method="post" action="/sales/quotes/{{ q.id }}/convert">
+    <table class="table q-convert">
+      <thead><tr><th>제품</th><th>수량 구간 (단가 · 금액)</th></tr></thead>
+      <tbody>
+      {% for ln in q.lines %}
+        <tr><td>{{ ln.item.name }}<br><span class="text-sub text-code">({{ ln.item.code }})</span></td>
+          <td><div class="row gap-8" role="radiogroup" aria-label="{{ ln.item.name }} 수량 구간">
+            {% for t in ln.tiers %}<label class="check"><input type="radio" name="tier-{{ ln.id }}" value="{{ t.id }}"{% if loop.first %} checked{% endif %}> <strong>{{ t.qty | num }}개</strong> <span class="text-sub">{{ tier_price(t) | round(0) | int | num }}원 · {{ t.amount | num }}원</span></label>{% endfor %}
+            <label class="check"><input type="radio" name="tier-{{ ln.id }}" value=""{% if not ln.tiers %} checked{% endif %}> <span class="text-sub">수주 안 함</span></label>
+          </div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div><button class="btn btn-primary" type="submit">수주로 바꾸기</button></div>
+  </form>
+</section>
+{% elif not orders %}
+<section class="card"><div class="empty-state">
+  <p class="empty-title">{% if q.status == "lost" %}실주한 견적이에요{% elif not q.lines %}수주할 제품이 없어요{% else %}수주를 만들 권한이 없어요{% endif %}</p>
+</div></section>
+{% endif %}

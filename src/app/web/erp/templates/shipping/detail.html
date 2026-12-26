@@ -80,7 +80,7 @@
   <form class="row gap-8 mt-8" method="post" action="/shipping/shipments/{{ sh.id }}/charges">
     <input type="hidden" name="order_line_id" value="{{ due.line.id }}">
     <input type="hidden" name="prep_kind" value="{{ due.kind }}">
-    <span>{{ prep_label[due.kind] }} (별도 청구) <strong>{{ due.amount | int | num }}원</strong> <span class="text-sub">{{ due.line.item.name }} ({{ due.line.item.code }})</span></span>
+    <span>{{ due.label or due.kind }} (별도 청구) <strong>{{ due.amount | int | num }}원</strong> <span class="text-sub">{{ due.line.item.name }} ({{ due.line.item.code }})</span></span>
     <button class="btn btn-secondary btn-s" type="submit">개발비로 넣기</button>
   </form>
   {% endfor %}

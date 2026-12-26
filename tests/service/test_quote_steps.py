@@ -1,5 +1,6 @@
-"""견적 단계 진행 (12/15): ① 고객 → ② 제품·판 구성 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주."""
+"""견적 단계 진행 (12/15): ① 고객 → ② 판·제품 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주."""
 
+import json
 import re
 
 import pytest
@@ -31,6 +32,7 @@ def _current(page: str) -> str:
 
 def test_quote_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F811
     assert seed_sales_demo(db)
+    client.cookies.set("gp-quote-view", "tabs")  # 단계 표시는 '단계 탭' 보기에 (12/26)
     cust = db.scalar(select(Quote)).customer  # type: ignore[union-attr]
     page = ok(client, "/sales/quotes/new")
     assert "견적 단계" in page and "만들고 다음" in page and 'name="default_tiers"' in page
@@ -47,8 +49,8 @@ def test_quote_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
     q = db.get(Quote, qid)
     assert q is not None and q.default_tiers == "2,000 / 4,000"
 
-    # 제품이 없으면 ② 제품·판 구성가 열린다
-    assert _current(ok(client, f"/sales/quotes/{qid}")) == "제품·판 구성"
+    # 제품이 없으면 ② 판·제품이 열린다
+    assert _current(ok(client, f"/sales/quotes/{qid}")) == "판·제품"
     # ① 고객: 저장하면 ②로
     page = ok(client, f"/sales/quotes/{qid}?step=1")
     assert _current(page) == "고객" and "저장하고 다음" in page
@@ -57,11 +59,11 @@ def test_quote_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
         data={"default_tiers": "2,000 / 4,000", "margin_rate": "20"},
         headers=HX,
     )
-    assert r.status_code == 200 and _current(r.text) == "제품·판 구성"
+    assert r.status_code == 200 and _current(r.text) == "판·제품"
 
     # ② 기존 제품 넣기: 견적의 수량 구간 기본값으로
     r = client.post(f"/sales/quotes/{qid}/lines", data={"item_id": BOX}, headers=HX)
-    assert r.status_code == 200 and _current(r.text) == "제품·판 구성"
+    assert r.status_code == 200 and _current(r.text) == "판·제품"
     db.refresh(q)
     ln = q.lines[0]
     assert [t.qty for t in ln.tiers] == [2000, 4000]
@@ -117,3 +119,58 @@ def test_quote_step_pages_read_only(client: TestClient, db: Session) -> None:  #
         page = ok(client, f"/sales/quotes/{q.id}?step={n}")
         assert "계산하기" not in page and 'name="up-' not in page
     assert "다시 작성" in ok(client, f"/sales/quotes/{q.id}")
+
+
+def test_quote_views_and_calc_save(client: TestClient, db: Session) -> None:  # noqa: F811
+    """보기 세 가지(쿠키로 기억) + ③ 계산 [저장] 한 번 = 견적 단가 + 준비비 항목 (12/26)."""
+    from app.domain.sales import prep
+
+    assert seed_sales_demo(db)
+    q = sales.create_quote(db, {"customer_id": db.scalar(select(Quote)).customer_id})  # type: ignore[union-attr]
+    box = db.scalar(select(Item).where(Item.code == BOX))
+    assert box is not None
+    ln = sales.add_quote_line(db, q, box.id)
+    db.flush()
+    # 보기: 한 화면(기본) → 좌우 2단을 고르면 다음에도 좌우 2단
+    page = ok(client, f"/sales/quotes/{q.id}?step=3")
+    assert 'class="q-stack"' in page and 'id="q-calc"' in page
+    page = ok(client, f"/sales/quotes/{q.id}?step=3&view=split")
+    assert 'class="q-split"' in page
+    assert 'class="q-split"' in ok(client, f"/sales/quotes/{q.id}?step=3")
+    assert 'class="step is-current"' in ok(client, f"/sales/quotes/{q.id}?step=3&view=tabs")
+    # [저장] 한 번
+    t = ln.tiers[0]
+    r = client.post(
+        f"/sales/quotes/{q.id}/calc",
+        data={
+            f"price-{t.id}": "1,234",
+            f"l{ln.id}_prep_rows": "1",
+            f"l{ln.id}_prep_kind": ["sample", "design"],
+            f"l{ln.id}_prep_amount": ["30000", "50000"],
+            f"l{ln.id}_prep_billing": "separate",
+        },
+        headers=HX,
+    )
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert t.price_override == 1234
+    assert prep.fees(ln) == {"sample": 30000, "design": 50000} and ln.prep_manual
+    # 같은 항목 두 줄은 막는다 (이름으로 알린다)
+    r = client.post(
+        f"/sales/quotes/{q.id}/calc",
+        data={
+            f"l{ln.id}_prep_rows": "1",
+            f"l{ln.id}_prep_kind": ["sample", "sample"],
+            f"l{ln.id}_prep_amount": ["1", "2"],
+        },
+        headers=HX,
+    )
+    toast = json.loads(r.headers.get("HX-Trigger", "{}")).get("toast", {}).get("message", "")
+    assert r.status_code == 422 and "샘플비" in toast
+    # 단가 칸을 비우면 산출 단가로
+    r = client.post(f"/sales/quotes/{q.id}/calc", data={f"price-{t.id}": ""}, headers=HX)
+    db.expire_all()
+    assert r.status_code == 200 and t.price_override is None
+    # 고객용 견적서: 패널에서는 틀 없이 본문만
+    page = client.get(f"/sales/quotes/{q.id}/document", headers={"X-GP-Frame": "panel"}).text
+    assert "<html" not in page and "새 창에서 열기" in page

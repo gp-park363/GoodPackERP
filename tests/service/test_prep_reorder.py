@@ -52,20 +52,20 @@ def test_prep_defaults_only_for_new_and_first_on_plate(db: Session) -> None:
     lb = sales.add_quote_line(db, q, insert.id, lay.id, tiers="1,000")
     # 박스: 디자인·목형·박판(금박 한 칸) 모두 새로. 속지: 디자인만 (목형·판은 판의 첫 제품에)
     assert prep.fees(la) == {"design": D(300000), "die": D(150000), "plate": D(80000)}
-    assert prep.fees(lb) == {"design": D(300000), "die": D(0), "plate": D(0)}
+    assert prep.fees(lb) == {"design": D(300000)}  # 0원 항목은 줄에 두지 않는다 (12/26)
     assert la.prep_cost == D(530000) and not la.prep_manual
 
     # 영업이 고친 줄은 다시 채우지 않는다
     sales.set_quote_prep(db, q, lb, {"design": D(0)}, "free")
     assert lb.prep_manual and lb.prep_billing == "free" and lb.prep_cost == 0
     sales.refresh_prep(db, q)
-    assert prep.fees(lb)["design"] == 0
+    assert prep.fee(lb, "design") == 0
 
     # 컨펌된 디자인이 있으면 디자인비 0원
     b.design(w, box)
     q2 = sales.create_quote(db, {"customer_id": w.cust.id})
     l2 = sales.add_quote_line(db, q2, box.id, lay.id, tiers="1,000")
-    assert prep.fees(l2)["design"] == 0 and prep.fees(l2)["die"] == D(150000)
+    assert prep.fee(l2, "design") == 0 and prep.fee(l2, "die") == D(150000)
 
     # 단가 포함이면 산출 원가에 들어간다
     before = la.tiers[0].total_cost
@@ -95,10 +95,10 @@ def test_order_without_quote_gets_defaults(db: Session) -> None:
     b.confirm(w, box)
     o = b.order(w, [(box, 1000, 500)], confirm_now=False)
     (ln,) = [x for x in o.lines if x.demand_kind == "order"]
-    assert prep.fees(ln) == {"design": D(300000), "die": D(150000), "plate": D(0)}
+    assert prep.fees(ln) == {"design": D(300000), "die": D(150000)}
     assert ln.prep_billing == "separate"
     sales.set_order_prep(db, o, ln, {"die": D(0)}, "free")
-    assert ln.die_fee == 0 and ln.prep_billing == "free"
+    assert prep.fee(ln, "die") == 0 and ln.prep_billing == "free"
 
 
 def test_fix_design_tells_sales_only_when_fee_differs(
@@ -170,7 +170,7 @@ def test_reorder_from_last_order(
     (new,) = [x for x in o.lines if x.demand_kind == "order"]
     assert (new.item_id, new.qty, new.unit_price) == (box.id, D(2000), D(450))
     assert new.layout_id == box.base_layout_id and new.design_id is not None
-    assert prep.fees(new)["design"] == 0  # 디자인이 그대로 → 0원
+    assert prep.fee(new, "design") == 0  # 디자인이 그대로 → 0원
     assert reorder.candidates(db, o) == [] or all(
         x.line.item_id != box.id for x in reorder.candidates(db, o)
     )
@@ -193,16 +193,30 @@ def test_prep_screens(
     assert f'id="prep-{ln.id}"' in page and "이 값 쓰기" in page and "디자인부" in page
     r = client.post(
         f"/sales/quotes/{q.id}/lines/{ln.id}/prep",
-        data={
-            "design_fee": "120,000",
-            "die_fee": "0",
-            "plate_fee": "0",
+        data={  # 준비비 표 (12/26): 항목을 골라 더한다. 빈 줄은 건너뛴다
+            "prep_rows": "1",
+            "prep_kind": ["design", "sample", ""],
+            "prep_amount": ["120,000", "50000", "10"],
             "prep_billing": "separate",
         },
     )
     assert r.status_code == 200, r.text[:300]
     db.refresh(ln)
-    assert prep.fees(ln) == {"design": D(120000), "die": D(0), "plate": D(0)}
-    assert ln.prep_manual
-    r = client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data={"die_fee": "abc"})
+    assert prep.fees(ln) == {"design": D(120000), "sample": D(50000)}
+    assert ln.prep_manual and ln.prep_cost == D(170000)
+    page = ok(client, f"/sales/quotes/{q.id}?step=3")
+    assert "+ 준비비 항목" in page and ">샘플비</option>" in page
+    # [이 값 쓰기]는 한 항목만, 표에서 뺀 항목은 없어진다
+    r = client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data={"fee-die": "30000"})
+    db.refresh(ln)
+    assert prep.fees(ln) == {"design": D(120000), "sample": D(50000), "die": D(30000)}
+    data = {"prep_rows": "1", "prep_kind": ["sample"], "prep_amount": ["50000"]}
+    client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data=data)
+    db.refresh(ln)
+    assert prep.fees(ln) == {"sample": D(50000)}
+    r = client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data={"fee-die": "abc"})
     assert r.status_code >= 400
+    bad = {"prep_rows": "1", "prep_kind": ["nope"], "prep_amount": ["1"]}
+    assert client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data=bad).status_code >= 400
+    twice = {"prep_rows": "1", "prep_kind": ["etc", "etc"], "prep_amount": ["1", "2"]}
+    assert client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data=twice).status_code >= 400

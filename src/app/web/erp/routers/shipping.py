@@ -193,7 +193,7 @@ def detail(
             "unbilled_prep": shipping.unbilled_prep(db, sh.order_id)
             if sh.status == "draft"
             else [],
-            "prep_label": prep.LABEL,
+            "prep_label": prep.labels(db),
             "charge_names": CHARGE_NAMES,
             "charge_details": CHARGE_DETAILS,
             # 파렛트 (12/23): 줄마다 실리는 파렛트, 확정 뒤 회수 대상

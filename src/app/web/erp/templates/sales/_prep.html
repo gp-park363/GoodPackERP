@@ -1,0 +1,50 @@
+{# 준비비 표 (12/26): 항목을 골라 더한다. 견적 ③ 계산·수주 준비비 공통. 폼은 부르는 쪽이 감싼다.
+   fees = {항목: 금액}, kinds = 고를 수 있는 항목 {코드: 이름}, labels = 모든 항목 이름,
+   billed = 이미 거래명세서에 넣은 항목(고칠 수 없음), billing = 청구 방식 #}
+{% macro prep_inputs(fees, kinds, labels, billing, billings, billed=(), pre="", rates={}) %}
+{% set rows = fees.items() | list %}
+<div x-data="{ keep: {{ range(rows | length) | list | tojson | forceescape }}, added: [], n: 0 }">
+  <input type="hidden" name="{{ pre }}prep_rows" value="1">
+  <table class="table grid-edit" style="width:auto">
+    <thead><tr><th style="width:14rem">준비비 항목</th><th class="num" style="width:10rem">금액(원)</th><th></th></tr></thead>
+    <tbody>
+      {% for k, v in rows %}
+      {% set done = k in billed %}
+      <tr x-show="keep.includes({{ loop.index0 }})">
+        <td>{% if done %}<input type="hidden" name="{{ pre }}prep_kind" value="{{ k }}">{{ labels.get(k, k) }}
+          {% else %}<select class="input" name="{{ pre }}prep_kind" aria-label="준비비 항목" style="width:12rem">
+            {% if k not in kinds %}<option value="{{ k }}" selected>{{ labels.get(k, k) }}</option>{% endif %}
+            {% for c, name in kinds.items() %}<option value="{{ c }}"{% if c == k %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>{% endif %}</td>
+        <td class="num"><input class="input" name="{{ pre }}prep_amount" value="{{ v | int }}" inputmode="numeric" aria-label="{{ labels.get(k, k) }} 금액" style="width:9rem"{% if done %} readonly{% endif %}></td>
+        <td>{% if done %}<span class="chip chip-green">명세서에 넣음</span>
+          {% else %}<button class="btn btn-secondary btn-s" type="button"
+            @click="$el.closest('tr').querySelector('[name={{ pre }}prep_amount]').value = ''; keep = keep.filter(x => x !== {{ loop.index0 }}); $el.closest('form').dispatchEvent(new Event('input', { bubbles: true }))">빼기</button>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      <template x-for="k in added" :key="k">
+        <tr>
+          <td><select class="input" name="{{ pre }}prep_kind" aria-label="준비비 항목" style="width:12rem"
+            @change="const r = $event.target.selectedOptions[0].dataset.rate, a = $el.closest('tr').querySelector('[name={{ pre }}prep_amount]'); if (r && !a.value) a.value = r">
+            <option value="">골라 주세요</option>
+            {% for c, name in kinds.items() %}<option value="{{ c }}"{% if rates.get(c) %} data-rate="{{ rates[c] | int }}"{% endif %}>{{ name }}</option>{% endfor %}
+          </select></td>
+          <td class="num"><input class="input" name="{{ pre }}prep_amount" inputmode="numeric" aria-label="준비비 금액" style="width:9rem"></td>
+          <td><button class="btn btn-secondary btn-s" type="button" @click="added = added.filter(x => x !== k)">빼기</button></td>
+        </tr>
+      </template>
+      <tr x-show="!keep.length && !added.length"><td colspan="3" class="text-sub">준비비가 없어요.</td></tr>
+    </tbody>
+  </table>
+  <div class="row gap-8 mt-8" style="align-items:flex-end">
+    <button class="btn btn-weak btn-s" type="button" @click="added.push(n++)">+ 준비비 항목</button>
+    <label class="field" style="margin-left:auto"><span class="field-label">청구</span>
+      <select class="input" name="{{ pre }}prep_billing"{% if billed %} disabled{% endif %}>{% for v, label in billings.items() %}<option value="{{ v }}"{% if v == billing %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  </div>
+</div>
+{% endmacro %}
+
+{# 보기만: 「디자인비 300,000 · 샘플비 50,000」 #}
+{% macro prep_text(fees, labels) -%}
+{% for k, v in fees.items() %}{{ labels.get(k, k) }} {{ v | int | num }}원{{ " · " if not loop.last }}{% else %}없음{% endfor %}
+{%- endmacro %}

@@ -80,7 +80,7 @@ PLATE_FORM = (
 )
 
 
-def _plate_ctx(
+def plate_ctx(
     db: Session,
     lay: Layout,
     auth: AuthInfo,
@@ -448,7 +448,7 @@ def _detail(
         request,
         "layouts/detail.html",
         {
-            **_plate_ctx(db, lay, auth, plate_values, plate_errors),
+            **plate_ctx(db, lay, auth, plate_values, plate_errors),
             **extra,
             "tab": tab,
             "tabs": TABS,
@@ -601,7 +601,7 @@ def update_plate_spec(
 ) -> Response:
     """판 사양 고치기 (12/24): 이 판을 쓰는 제품이 함께 바뀌고 사양 차수가 오른다."""
     lay = _layout(db, layout_id)
-    ctx = _plate_ctx(db, lay, auth)
+    ctx = plate_ctx(db, lay, auth)
     rep: Item | None = ctx["plate_rep"]
     if rep is None:
         raise BusinessError("이 판을 기준 판으로 쓰는 제품이 없어요.")

@@ -103,11 +103,6 @@ class ShipmentCharge(IdMixin, AuditMixin, Base):
     design_id가 있으면 그 디자인 작업의 디자인비(별도 청구)를 청구한 줄 (한 번만, 12/16)."""
 
     __tablename__ = "shipment_charge"
-    __table_args__ = (
-        CheckConstraint(
-            "prep_kind IS NULL OR prep_kind IN ('design','die','plate')", name="prep_kind"
-        ),
-    )
 
     shipment_id: Mapped[int] = mapped_column(ForeignKey("shipment.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=10)

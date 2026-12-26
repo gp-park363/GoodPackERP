@@ -456,9 +456,10 @@ def _detail(
             ln for ln in ctx["roots"] if ln.demand_kind == "order" and ln.status != "cancelled"
         ]
         ctx["prep_billed"] = prep.billed(db, (ln.id for ln in ctx["prep_lines"]))
-        ctx["prep_kinds"] = prep.KINDS
-        ctx["prep_field"] = prep.FIELD
-        ctx["prep_label"] = prep.LABEL
+        ctx["prep"] = prep
+        ctx["prep_kinds"] = prep.kinds(db)
+        ctx["prep_labels"] = prep.labels(db)
+        ctx["prep_kind_rates"] = prep.rates(db, ctx["prep_kinds"])
         # 재수주 (12/24): 등록 상태 수주에서 지난 수주 줄을 불러온다
         ctx["reorder"] = (
             reorder.candidates(db, o) if o.status == "draft" and ctx["can_edit"] else []
@@ -717,20 +718,21 @@ def update_line(
 
 
 @router.post("/{order_id}/lines/{line_id}/prep")
-def set_prep(
+async def set_prep(
     request: Request,
     order_id: int,
     line_id: int,
     db: DB,
-    data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """준비비 (영업, 12/24): 세 칸 + 청구 방식. 이미 거래명세서에 넣은 칸은 못 고친다."""
+    """준비비 (영업, 12/24): 항목 표(12/26) + 청구 방식. 이미 거래명세서에 넣은 항목은 못 고친다."""
     require_perm(auth, perm.ORDER_EDIT)
+    form = await request.form()
     o = _order(db, order_id)
     line = _line(o, line_id)
-    billing = str(data.get("prep_billing") or "") or None
-    svc.set_order_prep(db, o, line, prep.parse_fees(data), billing)
+    billing = str(form.get("prep_billing") or "") or None
+    data = {k: v for k, v in form.multi_items() if not hasattr(v, "read")}
+    svc.set_order_prep(db, o, line, prep.parse_fees(data), billing, prep.parse_rows(form))
     return _detail(request, db, o, auth, toast="준비비를 저장했어요")
 
 

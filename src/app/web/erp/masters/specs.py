@@ -778,10 +778,10 @@ PREP_RATES = MasterSpec(
     model=PrepRate,
     edit_perm=perm.TOOLING_PLATE,
     view_perm="data.price",
-    description="고객에게 청구하는 디자인비·목형비·박·수지판비의 기본값, 영업이 관리해요. "
-    "견적·수주 줄에 새로 만들 디자인·목형·판이 있을 때만 이 값이 들어가고 "
-    "(박·수지판비는 판 하나마다), "
-    "이미 쓸 수 있는 것이 있거나 기준 단가가 없으면 0원이에요. 영업이 줄에서 고칠 수 있어요. "
+    description="고객에게 청구하는 준비비 항목별 기본값, 영업이 관리해요. "
+    "디자인비·목형비·박·수지판비는 새로 만들 디자인·목형·판이 있을 때만 저절로 들어가고 "
+    "(박·수지판비는 판 하나마다), 이미 쓸 수 있는 것이 있거나 기준 단가가 없으면 0원이에요. "
+    "다른 항목(샘플비 등)은 영업이 줄에 더할 때 이 값이 먼저 들어가요. "
     "같은 종류가 여럿이면 적용 시작일이 늦은 것을 써요.",
     search=("note",),
     order_by=("kind", "valid_from", "id"),
@@ -789,12 +789,12 @@ PREP_RATES = MasterSpec(
     fields=[
         Field(
             "kind",
-            "종류",
-            "choice",
+            "준비비 항목",
+            "code",
+            code_type="prep_kind",
             required=True,
-            choices=rules.PREP_KIND,
             in_list=True,
-            default="design",
+            help="항목은 코드표 「준비비 항목」에서 더해요",
         ),
         Field(
             "amount",

@@ -54,6 +54,7 @@ from app.domain.sales.models import (
     DesignProof,
     DesignRequest,
     DesignRequestItem,
+    PrepFee,
     Quote,
     QuoteLine,
     QuoteTier,
@@ -445,26 +446,54 @@ def refresh_prep(db: Session, q: Quote) -> None:
             recalc_line(db, q, ln)
 
 
+def _prep_text(db: Session, line: QuoteLine | SalesOrderLine) -> str:
+    names = prep.labels(db)
+    items = " · ".join(f"{names.get(k, k)} {v:,.0f}" for k, v in prep.fees(line).items())
+    return f"{items or '없음'} ({rules.BILLING[line.prep_billing]})"
+
+
 def set_quote_prep(
-    db: Session, q: Quote, line: QuoteLine, values: dict[str, Any], billing: str | None
-) -> None:
-    """견적 줄 준비비 (영업, 12/24): 세 칸 + 청구 방식. 고친 줄은 기준 단가로 다시 채우지 않는다."""
+    db: Session,
+    q: Quote,
+    line: QuoteLine,
+    values: dict[str, Any] | None,
+    billing: str | None,
+    rows: list[tuple[str, Decimal]] | None = None,
+) -> bool:
+    """견적 줄 준비비 (영업, 12/24): 항목 + 청구 방식. 고친 줄은 기준 단가로 다시 채우지 않는다.
+
+    rows = 준비비 표 전체(12/26, 항목을 골라 더한다), values = 몇 항목만([이 값 쓰기])."""
     _quote_editable(q)
-    before = prep.total(line), line.prep_billing
-    prep.set_fees(line, values, billing)
+    _check_prep_kinds(db, [k for k, _ in rows or []] + list(values or {}))
+    before = prep.fees(line), line.prep_billing
+    if rows is not None:
+        prep.replace_fees(line, rows, billing)
+    else:
+        prep.set_fees(line, values or {}, billing)
+    changed = (prep.fees(line), line.prep_billing) != before
+    if not changed:
+        return False
     line.prep_manual = True
     db.flush()
     recalc_line(db, q, line)
-    if (prep.total(line), line.prep_billing) != before:
-        audit.record(
-            db,
-            "prep",
-            "quote",
-            q.id,
-            summary=f"{q.code} {line.item.code} 준비비 "
-            + " · ".join(f"{prep.LABEL[k]} {v:,.0f}" for k, v in prep.fees(line).items())
-            + f" ({rules.BILLING[line.prep_billing]})",
-        )
+    audit.record(
+        db,
+        "prep",
+        "quote",
+        q.id,
+        summary=f"{q.code} {line.item.code} 준비비 {_prep_text(db, line)}",
+    )
+    return True
+
+
+def _check_prep_kinds(db: Session, kinds: list[str]) -> None:
+    known = prep.labels(db)
+    bad = [k for k in kinds if k not in known]
+    if bad:
+        raise BusinessError(f"준비비 항목이 코드표에 없어요: {', '.join(bad)}")
+    twice = next((k for i, k in enumerate(kinds) if k in kinds[:i]), None)
+    if twice:
+        raise BusinessError(f"준비비 항목 {known[twice]}이(가) 두 번 있어요. 한 줄로 합쳐 주세요.")
 
 
 def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> dict[str, Any]:
@@ -1066,7 +1095,7 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> None:
     link_quote_layouts(db, q)
 
 
-QUOTE_STEPS = {1: "고객", 2: "제품·판 구성", 3: "계산", 4: "디자인·목형 의뢰", 5: "수주"}
+QUOTE_STEPS = {1: "고객", 2: "판·제품", 3: "계산", 4: "디자인·목형 의뢰", 5: "수주"}
 
 
 def quote_step(q: Quote, has_request: bool) -> int:
@@ -1786,7 +1815,7 @@ def fix_design(
     add_design_log(db, d, f"디자인비 {d.design_fee:,.0f}원 기록 (청구는 영업)", kind="status")
     _design_changed(db, d)
     # 영업이 견적·수주 줄에 정한 디자인비와 다를 때만 알린다 (12/24 준비비 한 번)
-    differ = [ln for ln in _design_fee_lines(db, d) if ln.design_fee != d.design_fee]
+    differ = [ln for ln in _design_fee_lines(db, d) if prep.fee(ln, "design") != d.design_fee]
     users = _design_sales_users(db, d)
     if users and differ:
         ln = differ[0]
@@ -1795,7 +1824,8 @@ def fix_design(
             db,
             "design_fee",
             f"디자인 {d.code} 확정: 디자인비 {d.design_fee:,.0f}원",
-            body=f"{where}의 디자인비는 {ln.design_fee:,.0f}원이에요. 필요하면 고쳐 주세요.",
+            body=f"{where}의 디자인비는 {prep.fee(ln, 'design'):,.0f}원이에요. "
+            "필요하면 고쳐 주세요.",
             link=f"/sales/designs/{d.id}#fee",
             entity="design",
             entity_id=d.id,
@@ -2311,24 +2341,33 @@ def set_order_prep(
     db: Session,
     o: SalesOrder,
     line: SalesOrderLine,
-    values: dict[str, Any],
+    values: dict[str, Any] | None,
     billing: str | None,
+    rows: list[tuple[str, Decimal]] | None = None,
 ) -> None:
     """수주 줄 준비비 (영업, 12/24). 생산 확정 뒤에도 고친다. 이미 명세서에 넣은 칸은 못 고친다."""
     if o.status == "cancelled" or line.status == "cancelled":
         raise BusinessError("취소된 수주·라인은 고칠 수 없어요.")
     if line.demand_kind != "order":
         raise BusinessError("구성품 줄은 준비비를 따로 두지 않아요. 상위 제품 줄에 넣어 주세요.")
+    _check_prep_kinds(db, [k for k, _ in rows or []] + list(values or {}))
     done = {k for _, k in prep.billed(db, [line.id])}
     before = prep.fees(line), line.prep_billing
+    after = dict(rows) if rows is not None else {**before[0], **(values or {})}
+    names = prep.labels(db)
     for k in done:
-        v = values.get(k)
-        if (v is not None and v != before[0][k]) or (billing and billing != line.prep_billing):
+        v = after.get(k, Decimal(0))
+        if (v is not None and v != before[0].get(k, Decimal(0))) or (
+            billing and billing != line.prep_billing
+        ):
             raise BusinessError(
-                f"{prep.LABEL[k]}는 이미 거래명세서에 넣었어요.",
+                f"{names.get(k, k)}는 이미 거래명세서에 넣었어요.",
                 "출하의 거래명세서에서 그 줄을 뺀 뒤 고쳐 주세요.",
             )
-    prep.set_fees(line, values, billing)
+    if rows is not None:
+        prep.replace_fees(line, rows, billing)
+    else:
+        prep.set_fees(line, values or {}, billing)
     db.flush()
     if (prep.fees(line), line.prep_billing) != before:
         audit.record(
@@ -2336,9 +2375,7 @@ def set_order_prep(
             "prep",
             "sales_order",
             o.id,
-            summary=f"{o.code} {line.item.code} 준비비 "
-            + " · ".join(f"{prep.LABEL[k]} {v:,.0f}" for k, v in prep.fees(line).items())
-            + f" ({rules.BILLING[line.prep_billing]})",
+            summary=f"{o.code} {line.item.code} 준비비 {_prep_text(db, line)}",
         )
 
 
@@ -2588,8 +2625,8 @@ def swap_line_revision(
         spec_rev=new.spec_rev,
         status="registered",
     )
-    for k in (*prep.FIELD.values(), "prep_billing"):  # 준비비는 앞 라인 것 그대로
-        setattr(swapped, k, getattr(line, k))
+    swapped.prep_billing = line.prep_billing  # 준비비는 앞 라인 것 그대로
+    swapped.prep_fees = [PrepFee(kind=f.kind, amount=f.amount, seq=f.seq) for f in line.prep_fees]
     o.lines.append(swapped)
     db.flush()
     _add_bom_children(db, o, swapped)

@@ -709,6 +709,12 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
         """기준 시트 규격(sheet_*)의 화면 이름: 원단만이면 원단 규격."""
         return "원단 규격" if self.production_type == "board" else "원지 규격"
 
+    @property
+    def size_text(self) -> str:
+        """박스 규격 장×폭×고 (mm). 넣은 칸만."""
+        dims = [d for d in (self.length, self.width, self.height) if d]
+        return "×".join(f"{d.normalize():f}" if hasattr(d, "normalize") else str(d) for d in dims)
+
 
 class SpecRevision(IdMixin, AuditMixin, Base):
     """제품 사양 차수 (설계 v1.4 3.2). 견적·디자인 의뢰가 같은 이력을 본다.
@@ -841,9 +847,8 @@ class PrepRate(IdMixin, AuditMixin, Base):
     박·수지판비는 판 하나(필요한 박·형압판·수지판 칸 하나)마다. 적용 시작일이 늦은 것이 우선."""
 
     __tablename__ = "prep_rate"
-    __table_args__ = (CheckConstraint("kind IN ('design','die','plate')", name="kind"),)
 
-    kind: Mapped[str] = mapped_column(Text, index=True)  # design / die / plate
+    kind: Mapped[str] = mapped_column(Text, index=True)  # 코드표 prep_kind (12/26)
     amount: Mapped[Decimal] = mapped_column(MONEY, default=0)
     valid_from: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

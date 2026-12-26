@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
 {% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/quotes/new">새 견적</a>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">수량 구간별 원가·단가를 계산해요. ① 고객 → ② 제품·판 구성 → ③ 계산 → ④ 디자인·목형 의뢰 → ⑤ 수주 순서로 진행해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">수량 구간별 원가·단가를 계산해요. ① 고객 → ② 판·제품 → ③ 계산 → ④ 디자인·목형 의뢰 → ⑤ 수주 순서로 진행해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/sales/quotes" hx-target="#results"

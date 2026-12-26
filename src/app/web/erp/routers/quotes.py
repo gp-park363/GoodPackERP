@@ -1,6 +1,6 @@
 """견적 화면: 등록 → 품목(판 구성·조·배부·단가) → 수량 구간별 산출 → 제출 → 수주 전환 (설계서 13장).
 
-12/15부터 단계로 진행: ① 고객 → ② 제품·판 구성 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주 (?step=N).
+12/15부터 단계로 진행: ① 고객 → ② 판·제품 → ③ 계산(제출) → ④ 디자인 의뢰 → ⑤ 수주 (?step=N).
 """
 
 from decimal import Decimal
@@ -15,6 +15,7 @@ from app.core import setting
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import CodeValue, Customer, Item, Layout, Partner, Process
@@ -24,9 +25,20 @@ from app.domain.sales import request as req_svc
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, DesignRequest, Quote, QuoteLine, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
-from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
+from app.web.erp.masters.specs import (
+    CUSTOMER,
+    F_GROUP_NOTES,
+    PLATE_GROUP_FIELDS,
+    PLATE_GROUPS,
+    PRODUCT,
+    Ref,
+    item_fields,
+    item_groups,
+)
+from app.web.erp.routers.layouts import plate_ctx
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.templating import templates
+from app.web.erp.ui import FRAME_HEADER
 from app.web.shared.auth import current_auth
 from app.web.shared.deps import DB
 from app.web.shared.templating import render
@@ -152,7 +164,7 @@ def _new_page(
         {
             "page_title": "새 견적",
             "action": "/sales/quotes/new",
-            "desc": "고객을 고르고 만들면 ② 제품·판 구성 단계로 넘어가요. "
+            "desc": "고객을 고르고 만들면 ② 판·제품 단계로 넘어가요. "
             "수량 구간은 제품마다 기본으로 계산할 수량이에요.",
             "fields": HEADER_FIELDS,
             "values": values or {},
@@ -207,6 +219,215 @@ def _load_choices(db: Session, q: Quote) -> list[tuple[str, str]]:
     return [(c, n) for i, c, n in rows if i not in used]
 
 
+def _pick_choices(db: Session, q: Quote) -> list[tuple[str, str]]:
+    """② 넣기 검색 하나 (12/26): 이 고객의 판(판째로)·제품(그 판으로). 값 = 판·품목 코드."""
+    plates = [(c, f"판 · {n}") for c, n in _load_choices(db, q)]
+    items = db.execute(
+        select(Item.code, Item.name)
+        .where(
+            Item.customer_id == q.customer_id,
+            Item.category == "F",
+            Item.status != "quote",
+            Item.is_active.is_(True),
+        )
+        .order_by(Item.code)
+    ).all()
+    return plates + [(c, f"제품 · {n}") for c, n in items]
+
+
+# ================================================================ 견적 안 판·제품 (12/26 B)
+
+# 견적에서 넣는 칸은 계산에 필요한 것만: 제품명·박스 규격, 새 판이면 판 정보(원지·원단·칼사이즈·
+# 인쇄·코팅·후가공). 포장단위·싸바리 보드·후가공 디자인 정보·비고는 수주 1차 확정 때 품목에서
+QUOTE_BOX_FIELDS = ("name", "length", "width", "height")
+_F_FIELDS = {f.name: f for f in item_fields("F")}
+
+
+def _product_fields(new_plate: bool) -> list[Field]:
+    names = set(QUOTE_BOX_FIELDS) | (PLATE_GROUP_FIELDS if new_plate else set())
+    return [f for f in item_fields("F") if f.name in names]
+
+
+def _product_form(
+    db: Session,
+    *,
+    plate: Layout | None = None,
+    source: Item | None = None,
+    values: dict[str, Any] | None = None,
+    errors: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """② 새 제품(판 카드 아래 또는 새 독판)·사양 바꾸기 양식."""
+    fields = _product_fields(plate is None)
+    if values is None:
+        values = (
+            {f.name: display_value(db, f, getattr(source, f.name, None)) for f in fields}
+            if source is not None
+            else {}
+        )
+    return {
+        "plate": plate,
+        "source": source,
+        "groups": item_groups("F", fields),
+        "values": values,
+        "errors": errors or {},
+        "options": field_options(db, fields),
+        "plate_titles": PLATE_GROUPS,
+        "group_notes": F_GROUP_NOTES,
+    }
+
+
+def _plate_form(
+    db: Session,
+    lay: Layout,
+    auth: AuthInfo,
+    values: dict[str, Any] | None = None,
+    errors: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """판 카드 안 [판 사양 고치기] (12/26): 판 화면과 같은 칸(칼사이즈는 목형실)."""
+    return {"lay": lay, **plate_ctx(db, lay, auth, values, errors)}
+
+
+@router.get("/{quote_id}/products/new")
+def product_form(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    plate: int | None = None,
+    copy: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """② [+ 제품](판 카드)·[+ 새 판]·[사양 바꾸기]: 견적 화면 안에 양식을 연다."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    require_perm(auth, md_perm.ITEM_PERM["F"])
+    q = _quote(db, quote_id)
+    lay = _layout(db, plate) if plate else None
+    source = None
+    if copy:
+        source = db.scalar(select(Item).where(Item.code == copy.split()[0].strip()))
+        if source is None or source.customer_id != q.customer_id:
+            raise BusinessError("사양을 바꿀 이 고객의 제품을 골라 주세요.")
+    form = _product_form(db, plate=lay, source=source)
+    return _detail(request, db, q, auth, step=2, product_form=form)
+
+
+@router.post("/{quote_id}/products")
+def create_product(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """견적품 만들기 (12/26 B): 기준정보 화면 없이 견적 안에서. 임시 코드, 견적 줄로 바로."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    require_perm(auth, md_perm.ITEM_PERM["F"])
+    q = _quote(db, quote_id)
+    if q.status != "draft":
+        raise BusinessError("작성 상태 견적에만 제품을 넣을 수 있어요.")
+    plate_id, copy_id = str(data.get("plate_id") or ""), str(data.get("copy_from") or "")
+    lay = _layout(db, int(plate_id)) if plate_id.isdigit() else None
+    source = db.get(Item, int(copy_id)) if copy_id.isdigit() else None
+    if source is not None and source.customer_id != q.customer_id:
+        raise BusinessError(f"견적 고객({q.customer.name})의 제품만 사양 변경할 수 있어요.")
+    fields = [*_product_fields(lay is None), _F_FIELDS["customer_id"], _F_FIELDS["procurement"]]
+    data |= {"customer_id": q.customer.code, "procurement": "make"}
+    try:
+        values = parse_row(db, None, data, fields, partial=False)
+        if not values.get("name"):
+            raise FieldErrors({"name": "제품명을 넣어 주세요."})
+        if lay is not None:
+            svc.check_quote_plate(q, lay)
+        item = md.create_item(
+            db,
+            "F",
+            values,
+            allow_duplicate=True,
+            quote_code=q.code,
+            quote_id=q.id,
+            source=source,
+            plate=lay,
+            up=_up(str(data.get("plate_up") or "1")),
+        )
+        svc.add_quote_line(db, q, item.id)
+        if lay is not None:
+            svc.rederive_plate_lines(db, q, lay)  # 같은 판 제품의 배부 비율
+    except FieldErrors as e:
+        form = _product_form(db, plate=lay, source=source, values=data, errors=e.errors)
+        return _detail(request, db, q, auth, step=2, status_code=422, product_form=form)
+    return _detail(request, db, q, auth, toast=f"{item.name}을(를) 넣었어요", step=2)
+
+
+@router.get("/{quote_id}/plates/{layout_id}/spec")
+def plate_spec_form(
+    request: Request,
+    quote_id: int,
+    layout_id: int,
+    db: DB,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """판 카드 [판 사양 고치기] (12/26): 카드 안에 판 사양 칸을 연다."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    lay = _layout(db, layout_id)
+    return _detail(request, db, q, auth, step=2, plate_form=_plate_form(db, lay, auth))
+
+
+@router.post("/{quote_id}/plates/{layout_id}/spec")
+def save_plate_spec(
+    request: Request,
+    quote_id: int,
+    layout_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """판 사양 저장 (12/26): 이 견적의 견적 판만. 같은 판 제품이 함께 바뀌고 다시 계산한다."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    lay = _layout(db, layout_id)
+    svc.check_quote_plate(q, lay)
+    form = _plate_form(db, lay, auth)
+    rep = form["plate_rep"]
+    if rep is None or not form["can_plate"]:
+        raise BusinessError("이 판의 사양을 고칠 수 없어요.")
+    fields = [f for _, fs in form["plate_groups"] for f in fs]
+    try:
+        values = parse_row(db, None, data, fields, partial=False)
+        md.update_item(db, rep, values, allow_duplicate=True, reason=None)
+    except FieldErrors as e:
+        form = _plate_form(db, lay, auth, data, e.errors)
+        return _detail(request, db, q, auth, step=2, status_code=422, plate_form=form)
+    svc.rederive_plate_lines(db, q, lay)
+    for ln in q.lines:
+        if ln.layout_id == lay.id:
+            svc.recalc_line(db, q, ln)
+    return _detail(request, db, q, auth, toast="판 사양을 저장했어요", step=2)
+
+
+@router.post("/{quote_id}/pick")
+def pick(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    pick: str = Form(""),
+    tiers: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """② 넣기 검색 하나 (12/26): 판이면 판째로(기존 판 불러오기), 제품이면 그 제품의 판으로."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    code = pick.split()[0].strip() if pick.strip() else ""
+    lay = db.scalar(select(Layout).where(Layout.code == code)) if code else None
+    if lay is not None:
+        added = svc.load_plate(db, q, lay)
+        return _detail(request, db, q, auth, toast=f"제품 {len(added)}개를 넣었어요", step=2)
+    it = db.scalar(select(Item).where(Item.code == code)) if code else None
+    if it is None:
+        raise BusinessError("넣을 판이나 제품을 목록에서 골라 주세요.")
+    svc.add_quote_line(db, q, it.id, None, tiers.strip() or None)
+    return _detail(request, db, q, auth, toast=f"{it.name}을(를) 넣었어요", step=2)
+
+
 def _component_choices(db: Session, q: Quote) -> dict[str, Any]:
     """구성품 넣기 후보: 부속품 전부 + 이 고객의 구성품(속지), 부속품 분류, 공급 거래처, 공정."""
     items = db.execute(
@@ -250,6 +471,11 @@ def _line_values(db: Session, line: QuoteLine) -> dict[str, Any]:
     return vals
 
 
+# 견적 보기 세 가지 (12/26): 한 화면 아코디언 / 단계 탭 / 좌우 2단
+QUOTE_VIEWS = ("stack", "tabs", "split")
+VIEW_COOKIE = "gp-quote-view"
+
+
 def _detail(
     request: Request,
     db: Session,
@@ -262,11 +488,16 @@ def _detail(
     status_code: int = 200,
     toast: str | None = None,
     step: int | None = None,
+    **extra: Any,
 ) -> Response:
     breakdown = {ln.id: [svc.quote_detail(db, q, ln, t.qty) for t in ln.tiers] for ln in q.lines}
     requests = req_svc.requests_of_quote(db, q.id)
     if step not in svc.QUOTE_STEPS:
         step = svc.quote_step(q, bool(requests))
+    picked = request.query_params.get("view")
+    view = picked or request.cookies.get(VIEW_COOKIE) or "stack"
+    if view not in QUOTE_VIEWS:
+        view = "stack"
     resp = render(
         templates,
         request,
@@ -300,13 +531,15 @@ def _detail(
             "line_fields": LINE_FIELDS,
             "line_values": {ln.id: _line_values(db, ln) for ln in q.lines},
             # 준비비 (12/24): 세 칸 + 참고 값(디자인부·목형·박·수지판 단가)
-            "prep_kinds": prep.KINDS,
-            "prep_field": prep.FIELD,
-            "prep_label": prep.LABEL,
+            "prep": prep,
+            "prep_auto": prep.AUTO,
+            "prep_kinds": prep.kinds(db),
+            "prep_labels": prep.labels(db),
+            "prep_kind_rates": prep.rates(db, prep.kinds(db)) if step == 3 else {},
             "prep_refs": {ln.id: prep.refs(db, ln.item, ln.layout) for ln in q.lines}
             if step == 3
             else {},
-            "prep_rates": {k: prep.rate(db, k) for k in prep.KINDS} if step == 3 else {},
+            "prep_rates": {k: prep.rate(db, k) for k in prep.AUTO} if step == 3 else {},
             # 재주문 (12/24): 이 고객의 직전 수주 단가를 참고로
             "last_orders": {ln.id: _last_order(db, q.customer_id, ln.item_id) for ln in q.lines}
             if step == 3
@@ -370,11 +603,21 @@ def _detail(
                 }
                 for ln in q.lines
             },
+            # 견적 안에서 판·제품 넣기 (12/26 B): 판 공정 한 줄, 넣기 검색 하나
+            "plate_steps": lambda lay: md.plate_routing_lines(db, lay.id),
+            "routing_label": md.routing_label,
+            "pick_choices": _pick_choices(db, q),
+            "view": view,
+            "product_form": None,
+            "plate_form": None,
+            **extra,
         },
         status_code=status_code,
         block="quote_body" if request.headers.get("HX-Target") == "quote-body" else "content",
         toast=toast,
     )
+    if picked in QUOTE_VIEWS:  # 보기 방식은 사용자마다 기억 (12/26)
+        resp.set_cookie(VIEW_COOKIE, picked, max_age=365 * 86400, samesite="lax")
     if request.method == "POST" and request.headers.get("HX-Request"):
         # 저장 뒤 다른 단계를 보여 주면 주소도 그 단계로 (새로고침해도 같은 단계)
         resp.headers["HX-Replace-Url"] = f"/sales/quotes/{q.id}?step={step}"
@@ -462,21 +705,22 @@ def _last_order(db: Session, customer_id: int, item_id: int) -> tuple[str, Decim
 
 
 @router.post("/{quote_id}/lines/{line_id}/prep")
-def set_prep(
+async def set_prep(
     request: Request,
     quote_id: int,
     line_id: int,
     db: DB,
-    data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """준비비 (영업, 12/24): 세 칸 + 청구 방식. [이 값 쓰기]는 한 칸만 보낸다."""
+    """준비비 (영업, 12/24): 항목 표(12/26, 골라 더한다) + 청구 방식. [이 값 쓰기]는 한 항목만."""
     require_perm(auth, perm.QUOTE_EDIT)
+    form = await request.form()
     q = _quote(db, quote_id)
     line = _line(q, line_id)
-    values = prep.parse_fees(data)
-    billing = str(data.get("prep_billing") or "") or None
-    svc.set_quote_prep(db, q, line, values, billing)
+    billing = str(form.get("prep_billing") or "") or None
+    rows = prep.parse_rows(form)
+    data = {k: v for k, v in form.multi_items() if not hasattr(v, "read")}
+    svc.set_quote_prep(db, q, line, prep.parse_fees(data), billing, rows)
     return _detail(request, db, q, auth, toast="준비비를 저장했어요", step=3)
 
 
@@ -574,6 +818,38 @@ def set_price(
         toast="단가를 바꿨어요" if value else "산출 단가로 되돌렸어요",
         step=3,
     )
+
+
+@router.post("/{quote_id}/calc")
+async def save_calc(
+    request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """③ 계산 한 번에 저장 (12/26 D): 모든 수량 구간의 견적 단가 + 제품마다 준비비 항목·청구."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    form = await request.form()
+    q = _quote(db, quote_id)
+    changed = 0
+    for ln in q.lines:
+        rows = prep.parse_rows(form, f"l{ln.id}_")
+        billing = str(form.get(f"l{ln.id}_prep_billing") or "") or None
+        if rows is not None and svc.set_quote_prep(db, q, ln, None, billing, rows):
+            changed += 1
+    for ln in q.lines:
+        for t in ln.tiers:
+            key = f"price-{t.id}"
+            if key not in form:
+                continue
+            raw = str(form.get(key) or "").replace(",", "").strip()
+            try:
+                value = Decimal(raw) if raw else None
+            except ArithmeticError as e:
+                raise BusinessError(f"{ln.item.name} {t.qty}개 단가는 숫자로 넣어 주세요.") from e
+            cur = t.price_override
+            if (cur is None) != (value is None) or (value is not None and cur != value):
+                svc.set_tier_price(db, q, t, value)
+                changed += 1
+    toast = "저장했어요" if changed else "바뀐 것이 없어요"
+    return _detail(request, db, q, auth, toast=toast, step=3)
 
 
 @router.post("/{quote_id}/compose")
@@ -823,6 +1099,10 @@ def document(
             "company": setting.company(db),
             # 디자인 확정 전 품목이 있으면 단서 문구 (12/16)
             "print_unsettled": svc.print_unsettled(db, q),
+            "prep": prep,
+            "prep_labels": prep.labels(db),
+            # ③ 계산에서 오른쪽 패널로 미리 본다 (12/26): 틀 없이 본문만
+            "in_panel": request.headers.get(FRAME_HEADER) == "panel",
         },
     )
 
@@ -839,7 +1119,7 @@ def transition(
     require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
     svc.transition_quote(db, q, action, reason, lost_kind=lost_kind)
-    # 제출하면 ④ 디자인 의뢰로, 다시 작성하면 ② 제품·판 구성으로 (12/15)
+    # 제출하면 ④ 디자인 의뢰로, 다시 작성하면 ② 판·제품으로 (12/15)
     step = {"send": "?step=4", "reopen": "?step=2"}.get(action, "")
     if action == "reopen" and any(svc.stale_reasons(ln) for ln in q.lines):
         step = "?step=3"  # 디자인·목형에서 바뀐 줄이 있으면 다시 산출할 ③ 계산으로 (12/22)

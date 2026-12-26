@@ -1,0 +1,4 @@
+{# 견적 화면 공통 (12/26): 단계 이동 버튼 #}
+{% macro go(q, n, label, primary=true) -%}
+<a class="btn {{ 'btn-primary' if primary else 'btn-secondary' }}" href="/sales/quotes/{{ q.id }}?step={{ n }}" hx-get="/sales/quotes/{{ q.id }}?step={{ n }}" hx-target="#quote-body" hx-push-url="true">{{ label }}</a>
+{%- endmacro %}

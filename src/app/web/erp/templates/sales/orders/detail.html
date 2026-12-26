@@ -343,22 +343,25 @@
 
 {% if prep_lines and can_price %}
 <section class="card" id="prep">
+  {% from "sales/_prep.html" import prep_inputs, prep_text %}
   <h2 class="card-title">준비비</h2>
-  <p class="text-sub">디자인비·목형비·박·수지판비는 영업이 정해요 (견적에서 넘어온 값). 별도 청구는 첫 출하 거래명세서에 개발비로 저절로 들어가고, 거래명세서에 넣은 칸은 여기서 고칠 수 없어요.</p>
+  <p class="text-sub">견적에서 넘어온 준비비예요. 별도 청구는 첫 출하 거래명세서에 개발비로 들어가고, 명세서에 넣은 항목은 고칠 수 없어요.</p>
   <table class="table table-cards mt-8">
-    <thead><tr><th>제품</th>{% for k in prep_kinds %}<th class="num">{{ prep_label[k] }}</th>{% endfor %}<th>청구</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>제품</th><th>준비비</th><th class="num">합계</th><th>청구</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for ln in prep_lines %}
+      {% set fees = prep.fees(ln) %}
+      {% set billed = prep_billed | selectattr(0, "equalto", ln.id) | map(attribute=1) | list %}
       <tr>
         <td class="card-head">{{ ln.item.name }}<br><span class="text-code text-sub">({{ ln.item.code }})</span></td>
-        {% for k in prep_kinds %}<td class="num">{{ ln[prep_field[k]] | int | num }}{% if (ln.id, k) in prep_billed %}<br><span class="chip chip-green">명세서에 넣음</span>{% endif %}</td>{% endfor %}
+        <td>{{ prep_text(fees, prep_labels) }}{% if billed %} <span class="chip chip-green">명세서에 넣음 {{ billed | length }}</span>{% endif %}</td>
+        <td class="num">{{ prep.total(ln) | int | num }}</td>
         <td>{{ rules.BILLING[ln.prep_billing] }}</td>
         {% if can_edit %}<td>
           <details class="inline-edit"><summary>고치기</summary>
-            <form class="row gap-8 mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/prep" hx-target="#tab">
-              {% for k in prep_kinds %}<label class="field"><span class="field-label">{{ prep_label[k] }} (원)</span><input class="input" name="{{ prep_field[k] }}" value="{{ ln[prep_field[k]] | int }}" inputmode="numeric" style="width:8rem"{% if (ln.id, k) in prep_billed %} readonly{% endif %}></label>{% endfor %}
-              <label class="field"><span class="field-label">청구</span><select class="input" name="prep_billing">{% for v, label in rules.BILLING.items() %}<option value="{{ v }}"{% if v == ln.prep_billing %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-              <button class="btn btn-primary btn-s" type="submit" style="align-self:flex-end">저장</button>
+            <form class="mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/prep" hx-target="#tab" style="min-width:32rem">
+              {{ prep_inputs(fees, prep_kinds, prep_labels, ln.prep_billing, rules.BILLING, billed, rates=prep_kind_rates) }}
+              <div class="row mt-8"><button class="btn btn-primary btn-s" type="submit" style="margin-left:auto">저장</button></div>
             </form>
           </details>
         </td>{% endif %}

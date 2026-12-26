@@ -36,7 +36,7 @@ def test_quote_shows_tiers(logged_in: Page) -> None:
 
 
 def test_quote_product_link_opens_item(logged_in: Page, base_url: str) -> None:
-    """② 제품·판 구성의 제품을 누르면 품목이 패널에 열리고 '이전 화면'으로 돌아온다 (12/21)."""
+    """② 판·제품의 제품을 누르면 품목이 패널에 열리고 '이전 화면'으로 돌아온다 (12/21)."""
     page = logged_in
     page.goto(base_url + "/sales/quotes")
     panel = open_detail(page, page.get_by_role("link", name=re.compile(r"^QT-\d{8}-\d{3}$")))

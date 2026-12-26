@@ -106,10 +106,7 @@ class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     # 판 종류 (v1.4 3.6): 판 단가가 달라진다. 수주 라인으로 이어진다
     plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     component_unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
-    # 준비비 (12/24): 디자인비·목형비·박·수지판비는 영업이 정한다. prep_cost = 세 값의 합
-    design_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
-    die_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
-    plate_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    # 준비비 (12/24): 영업이 정한다. 12/26부터 항목을 골라 더한다(prep_fees). prep_cost = 합
     prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     prep_billing: Mapped[str] = mapped_column(Text, default="separate")  # 미결 20
     # 영업이 준비비를 직접 고쳤으면 True: 판 묶음이 바뀌어도 기준 단가로 다시 채우지 않는다
@@ -128,6 +125,9 @@ class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     liner_item: Mapped[Item | None] = relationship(foreign_keys=[liner_item_id], lazy="joined")
     tiers: Mapped[list[QuoteTier]] = relationship(
         cascade="all, delete-orphan", order_by="QuoteTier.qty", lazy="selectin"
+    )
+    prep_fees: Mapped[list[PrepFee]] = relationship(
+        cascade="all, delete-orphan", order_by="PrepFee.seq", lazy="selectin"
     )
 
     @property
@@ -489,10 +489,8 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     # 판 종류 (v1.4 3.6): 한 Job은 한 종류. 소부 시작 전까지 바꿀 수 있다
     plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     quote_tier_id: Mapped[int | None] = mapped_column(ForeignKey("quote_tier.id"))
-    # 준비비 (12/24): 견적에서 넘어오거나 수주 화면에서 넣는다. 별도 청구면 첫 출하 명세서에 저절로
-    design_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
-    die_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
-    plate_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    # 준비비 (12/24): 견적에서 넘어오거나 수주 화면에서 넣는다. 별도 청구면 첫 출하 명세서에 저절로.
+    # 금액은 항목마다 prep_fees (12/26)
     prep_billing: Mapped[str] = mapped_column(Text, default="separate", server_default="separate")
     # 수주할 때의 품목 사양 차수 (12/24): 재수주 때 사양이 바뀌었는지 본다
     spec_rev: Mapped[int | None] = mapped_column(Integer)
@@ -520,6 +518,32 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     item: Mapped[Item] = relationship(lazy="joined")
     layout: Mapped[Layout | None] = relationship(lazy="joined")
     design: Mapped[Design | None] = relationship(lazy="joined")
+    prep_fees: Mapped[list[PrepFee]] = relationship(
+        cascade="all, delete-orphan", order_by="PrepFee.seq", lazy="selectin"
+    )
+
+
+class PrepFee(IdMixin, Base):
+    """준비비 한 항목 (12/26): 견적 줄 또는 수주 줄에 항목(코드표 prep_kind)마다 금액 하나.
+
+    디자인비·목형비·박·수지판비는 기준 단가로 저절로 채우고, 샘플비·교정비 등은 영업이 더한다."""
+
+    __tablename__ = "prep_fee"
+    __table_args__ = (
+        CheckConstraint("(quote_line_id IS NULL) <> (order_line_id IS NULL)", name="one_line"),
+        UniqueConstraint("quote_line_id", "kind", name="uq_prep_fee_quote_kind"),
+        UniqueConstraint("order_line_id", "kind", name="uq_prep_fee_order_kind"),
+    )
+
+    quote_line_id: Mapped[int | None] = mapped_column(
+        ForeignKey("quote_line.id", ondelete="CASCADE"), index=True
+    )
+    order_line_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_order_line.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(Text)
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    seq: Mapped[int] = mapped_column(Integer, default=0)
 
 
 DELIVERY_CALL_STATUSES = ("open", "planned", "cancelled")
