@@ -472,8 +472,6 @@ def _line_values(db: Session, line: QuoteLine) -> dict[str, Any]:
 
 
 # 견적 보기 세 가지 (12/26): 한 화면 아코디언 / 단계 탭 / 좌우 2단
-QUOTE_VIEWS = ("stack", "tabs", "split")
-VIEW_COOKIE = "gp-quote-view"
 
 
 def _detail(
@@ -494,10 +492,6 @@ def _detail(
     requests = req_svc.requests_of_quote(db, q.id)
     if step not in svc.QUOTE_STEPS:
         step = svc.quote_step(q, bool(requests))
-    picked = request.query_params.get("view")
-    view = picked or request.cookies.get(VIEW_COOKIE) or "stack"
-    if view not in QUOTE_VIEWS:
-        view = "stack"
     resp = render(
         templates,
         request,
@@ -607,7 +601,6 @@ def _detail(
             "plate_steps": lambda lay: md.plate_routing_lines(db, lay.id),
             "routing_label": md.routing_label,
             "pick_choices": _pick_choices(db, q),
-            "view": view,
             "product_form": None,
             "plate_form": None,
             **extra,
@@ -616,8 +609,6 @@ def _detail(
         block="quote_body" if request.headers.get("HX-Target") == "quote-body" else "content",
         toast=toast,
     )
-    if picked in QUOTE_VIEWS:  # 보기 방식은 사용자마다 기억 (12/26)
-        resp.set_cookie(VIEW_COOKIE, picked, max_age=365 * 86400, samesite="lax")
     if request.method == "POST" and request.headers.get("HX-Request"):
         # 저장 뒤 다른 단계를 보여 주면 주소도 그 단계로 (새로고침해도 같은 단계)
         resp.headers["HX-Replace-Url"] = f"/sales/quotes/{q.id}?step={step}"

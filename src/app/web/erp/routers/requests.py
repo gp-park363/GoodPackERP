@@ -1,6 +1,7 @@
 """디자인·목형 의뢰 화면 (설계 v1.4 개정안 3.8, 12/24 분리): 디자인 의뢰(제품)·목형 의뢰(판).
 의뢰 → 접수 → 작업 → 확정. 견적에서 요청 / 제품·판에서 바로, 사양 변경 확인."""
 
+import json
 import re
 from typing import Any
 from urllib.parse import quote
@@ -76,6 +77,39 @@ def _accept_perm(req: DesignRequest) -> str:
 
 def _back(req: DesignRequest, key: str) -> Response:
     return flash_redirect(f"/sales/requests/{req.id}", key)
+
+
+def _to_quote(request: Request, form: Any) -> bool:
+    """견적 ④에서 보낸 의뢰 (12/26): 의뢰 화면으로 가지 않고 결과만 팝업, 견적을 새로 그린다."""
+    return bool(request.headers.get("HX-Request") and form.get("from_quote"))
+
+
+def _quote_result(
+    request: Request, db: Session, auth: AuthInfo, req: DesignRequest, title: str
+) -> Response:
+    from app.web.erp.routers.quotes import _detail as quote_detail  # 순환 import 피하기
+
+    q = db.get(Quote, req.quote_id)
+    if q is None:
+        raise NotFoundError("견적을 찾을 수 없어요.")
+    db.flush()  # refresh는 저장 전 변경(의뢰 상태)을 되돌린다: flush만
+    to = "디자인부" if req.kind == "design" else "목형실"
+    targets = [
+        f"{ri.item.name} ({ri.item.code})" if ri.item else f"{ri.layout.name} ({ri.layout.code})"
+        for ri in req.items
+    ]
+    title = f"{rules.REQUEST_KIND[req.kind]}{title}"  # 디자인 의뢰를 요청했어요
+    resp = quote_detail(request, db, q, auth, step=4)  # 토스트 대신 팝업 하나
+    trigger = json.loads(resp.headers.get("HX-Trigger") or "{}")
+    trigger["popup"] = {
+        "title": title,
+        "message": f"{req.code} · {rules.REQUEST_STATUS[req.status]} ({to})\n"
+        + "\n".join(f"· {t}" for t in targets),
+        "href": f"/sales/requests/{req.id}",
+        "link": "의뢰 보기",
+    }
+    resp.headers["HX-Trigger"] = json.dumps(trigger)  # 헤더는 latin-1: 한글은 \u 이스케이프
+    return resp
 
 
 def _request(db: Session, request_id: int) -> DesignRequest:
@@ -244,6 +278,8 @@ async def create_from_quote(
     if q is None:
         raise NotFoundError("견적을 찾을 수 없어요.")
     req = svc.create_from_quote(db, q, _ids(form.getlist("line")), values)
+    if _to_quote(request, form):
+        return _quote_result(request, db, auth, req, "를 요청했어요")
     return flash_redirect(f"/sales/requests/{req.id}", "request_submit")  # 바로 접수 대기
 
 
@@ -263,6 +299,8 @@ async def create_die_from_quote(
     if q is None:
         raise NotFoundError("견적을 찾을 수 없어요.")
     req = svc.create_die_from_quote(db, q, _ids(form.getlist("plate")), values)
+    if _to_quote(request, form):
+        return _quote_result(request, db, auth, req, "를 요청했어요")
     return flash_redirect(f"/sales/requests/{req.id}", "request_submit")
 
 
@@ -402,6 +440,8 @@ async def link_lines(
     req = _request(db, request_id)
     form = await request.form()
     svc.link_quote_lines(db, req, _ids(form.getlist("line")))
+    if _to_quote(request, form) and req.quote_id:
+        return _quote_result(request, db, auth, req, "에 제품을 더했어요")
     return flash_redirect(f"/sales/requests/{req.id}", "item_added")
 
 
@@ -414,6 +454,8 @@ async def add_plates(
     req = _request(db, request_id)
     form = await request.form()
     svc.add_plates(db, req, _ids(form.getlist("plate")))
+    if _to_quote(request, form) and req.quote_id:
+        return _quote_result(request, db, auth, req, "에 판을 더했어요")
     return _back(req, "plate_added")
 
 

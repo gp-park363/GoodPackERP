@@ -33,8 +33,8 @@
 {% block quote_body %}
 {% from "masters/_macros.html" import field_input, errors_notice, combo %}
 {% from "sales/_prep.html" import prep_inputs, prep_text %}
-{# 견적 단계 (12/15) · 보기 세 가지 (12/26): 한 화면 아코디언 / 단계 탭 / 좌우 2단 #}
-{% if view == "tabs" %}{% include "sales/quotes/_steps.html" %}{% endif %}
+{# 견적 단계 (12/15): 단계 탭 (12/26, 한 화면·좌우 2단 보기는 없앰) #}
+{% include "sales/quotes/_steps.html" %}
 {# 디자인·목형에서 바뀐 기준 (12/22): 어느 단계에서 열어도 맨 위에, 다음 할 일 버튼과 함께 #}
 {% set stale_lines = [] %}{% for ln in q.lines if stale[ln.id] %}{% set _ = stale_lines.append(ln) %}{% endfor %}
 {% if stale_lines %}

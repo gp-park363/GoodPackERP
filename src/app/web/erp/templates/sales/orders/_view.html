@@ -1,67 +1,6 @@
-{# 수주 품목 탭 보기 세 가지 (12/26, 견적과 같게): 같은 조각(_stepcard 진행 단계 카드, _lines 품목·준비비·기본 정보)을
-   다르게 놓는다. 저장은 같다. stack = 한 화면(진행 단계 한 줄씩, 지금 단계만 펼침), tabs = 단계 표시줄 + 그 단계,
-   split = 좌우 2단(왼쪽 진행 단계·판·제품, 오른쪽 단계 카드·품목). 고른 보기는 쿠키로 기억한다 #}
+{# 수주 품목 탭 (12/26): 단계 표시줄 + 그 단계 카드 + 품목·준비비·기본 정보. 한 화면·좌우 2단 보기는 없앴다 #}
 {% from "sales/orders/_macros.html" import step_summary, quote_codes with context %}
 {% set active = o.status != "cancelled" %}
-{% macro view_link(v) -%}/sales/orders/{{ o.id }}?tab=lines{% if step %}&amp;step={{ step }}{% endif %}&amp;view={{ v }}{%- endmacro %}
-{% macro step_link(s) -%}/sales/orders/{{ o.id }}?tab=lines&amp;step={{ s.no }}{%- endmacro %}
-
-<div class="row gap-8 q-view-pick" role="group" aria-label="보기 방식">
-  {% for v, label in (("stack", "한 화면"), ("tabs", "단계 탭"), ("split", "좌우 2단")) %}
-  <a class="chip{{ ' chip-blue' if v == view else ' chip-grey' }}" href="{{ view_link(v) }}" hx-get="{{ view_link(v) }}" hx-target="#tab"{% if v == view %} aria-current="true"{% endif %}>{{ label }}</a>
-  {% endfor %}
-</div>
-
-{% if view == "tabs" %}
 {% if active %}{% include "sales/orders/_steps.html" %}{% endif %}
 {% if active and step %}{% include "sales/orders/_stepcard.html" %}{% elif quote_items and can_confirm %}{{ quote_codes() }}{% endif %}
 {% include "sales/orders/_lines.html" %}
-
-{% elif view == "split" %}
-<div class="q-split">
-  <aside class="card q-split-nav" aria-label="수주 진행 단계와 판·제품">
-    {% if active %}
-    <ol class="q-split-steps">
-      {% for s in steps %}
-      <li><a class="{{ 'is-current' if s.no == step else ('is-done' if s.complete else '') }}" href="{{ step_link(s) }}" hx-get="{{ step_link(s) }}" hx-target="#tab" hx-push-url="true"{% if s.no == step %} aria-current="step"{% endif %}>
-        <span class="step-no">{{ "✓" if s.complete and s.no != step else s.no }}</span>{{ s.label }}</a>
-        <div class="text-sub q-split-sum">{{ step_summary(s) }}</div></li>
-      {% endfor %}
-    </ol>
-    {% endif %}
-    {% if plate_groups %}
-    <h3 class="mt-16">판·제품</h3>
-    <ul class="q-split-tree">
-      {% for plate, plines in plate_groups %}
-      <li>{% if plate %}<a href="/masterdata/layouts/{{ plate.id }}" data-ui-panel>{{ plate.name }}</a>{% else %}판 없음{% endif %}
-        <ul>{% for ln in plines %}<li><a href="#line-{{ ln.id }}">{{ ln.item.name }}</a> <span class="text-sub">{{ ln.qty | num }}</span></li>{% endfor %}</ul></li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-  </aside>
-  <div class="q-split-main">
-    {% if active and step %}{% include "sales/orders/_stepcard.html" %}{% elif quote_items and can_confirm %}{{ quote_codes() }}{% endif %}
-    {% include "sales/orders/_lines.html" %}
-  </div>
-</div>
-
-{% else %}
-<div class="q-stack">
-  {% if active %}
-  {% for s in steps %}
-  {% if s.no == step %}
-  <div class="q-stage is-open" id="stage-{{ s.no }}">{% include "sales/orders/_stepcard.html" %}</div>
-  {% else %}
-  <a class="q-stage-row{{ ' is-done' if s.complete else ' is-later' }}" href="{{ step_link(s) }}" hx-get="{{ step_link(s) }}" hx-target="#tab" hx-push-url="true">
-    <span class="step-no">{{ "✓" if s.complete else s.no }}</span>
-    <strong>{{ s.label }}</strong>
-    <span class="text-sub q-stage-sum">{{ step_summary(s) }}</span>
-    <span class="btn btn-ghost btn-s">열기</span>
-  </a>
-  {% endif %}
-  {% endfor %}
-  {% if not step and quote_items and can_confirm %}{{ quote_codes() }}{% endif %}
-  {% endif %}
-  {% include "sales/orders/_lines.html" %}
-</div>
-{% endif %}

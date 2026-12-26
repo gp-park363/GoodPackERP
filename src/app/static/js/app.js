@@ -119,6 +119,44 @@ function askConfirm(message) {
   });
 }
 window.askConfirm = askConfirm;
+
+// 결과 팝업 (12/26): 서버가 HX-Trigger: {"popup": {title, message, href, link}}를 보내면
+// 화면 안 창으로 결과만 보인다. 링크(의뢰 보기 등)는 옆 패널로 연다. 원 화면은 그대로 새로 그린다.
+document.addEventListener("popup", (e) => {
+  const d = e.detail || {};
+  const dlg = document.createElement("dialog");
+  dlg.className = "confirm-dialog result-dialog";
+  dlg.setAttribute("aria-label", d.title || "결과");
+  const h = document.createElement("h3");
+  h.className = "result-title";
+  h.textContent = d.title || "";
+  const p = document.createElement("p");
+  p.className = "confirm-message";
+  p.textContent = d.message || "";
+  const row = document.createElement("div");
+  row.className = "confirm-actions";
+  if (d.href) {
+    const a = document.createElement("a");
+    a.className = "btn btn-secondary";
+    a.href = d.href;
+    a.dataset.uiPanel = "";
+    a.textContent = d.link || "보기";
+    a.addEventListener("click", () => dlg.close());
+    row.append(a);
+  }
+  const ok = document.createElement("button");
+  ok.type = "button";
+  ok.className = "btn btn-primary";
+  ok.textContent = "확인";
+  ok.addEventListener("click", () => dlg.close());
+  row.append(ok);
+  dlg.append(h, p, row);
+  dlg.addEventListener("click", (ev) => { if (ev.target === dlg) dlg.close(); });
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  ok.focus();
+});
 document.addEventListener("htmx:confirm", (e) => {
   if (!e.detail.question) return;
   e.preventDefault();

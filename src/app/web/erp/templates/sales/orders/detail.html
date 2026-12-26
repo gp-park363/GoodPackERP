@@ -43,7 +43,7 @@
 {% from "masters/_macros.html" import field_input, errors_notice %}
 {% from "sales/_macros.html" import design_status, line_status %}
 {% if tab == "lines" %}
-{# 품목 탭 (12/26 견적처럼): 보기 세 가지(_view) · 진행 단계 카드(_stepcard) · 품목·준비비·기본 정보(_lines) #}
+{# 품목 탭 (12/26 견적처럼): 단계 표시줄 · 진행 단계 카드(_stepcard) · 품목·준비비·기본 정보(_lines) #}
 {% include "sales/orders/_view.html" %}
 {% else %}
 {% if o.status != "cancelled" %}{% include "sales/orders/_steps.html" %}{% endif %}

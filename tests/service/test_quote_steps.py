@@ -32,7 +32,6 @@ def _current(page: str) -> str:
 
 def test_quote_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F811
     assert seed_sales_demo(db)
-    client.cookies.set("gp-quote-view", "tabs")  # 단계 표시는 '단계 탭' 보기에 (12/26)
     cust = db.scalar(select(Quote)).customer  # type: ignore[union-attr]
     page = ok(client, "/sales/quotes/new")
     assert "견적 단계" in page and "만들고 다음" in page and 'name="default_tiers"' in page
@@ -122,7 +121,7 @@ def test_quote_step_pages_read_only(client: TestClient, db: Session) -> None:  #
 
 
 def test_quote_views_and_calc_save(client: TestClient, db: Session) -> None:  # noqa: F811
-    """보기 세 가지(쿠키로 기억) + ③ 계산 [저장] 한 번 = 견적 단가 + 준비비 항목 (12/26)."""
+    """단계 탭 하나(한 화면·좌우 2단 없앰) + ③ 계산 [저장] 한 번 = 견적 단가 + 준비비 (12/26)."""
     from app.domain.sales import prep
 
     assert seed_sales_demo(db)
@@ -131,13 +130,10 @@ def test_quote_views_and_calc_save(client: TestClient, db: Session) -> None:  # 
     assert box is not None
     ln = sales.add_quote_line(db, q, box.id)
     db.flush()
-    # 보기: 한 화면(기본) → 좌우 2단을 고르면 다음에도 좌우 2단
+    # 보기는 단계 탭 하나
     page = ok(client, f"/sales/quotes/{q.id}?step=3")
-    assert 'class="q-stack"' in page and 'id="q-calc"' in page
-    page = ok(client, f"/sales/quotes/{q.id}?step=3&view=split")
-    assert 'class="q-split"' in page
-    assert 'class="q-split"' in ok(client, f"/sales/quotes/{q.id}?step=3")
-    assert 'class="step is-current"' in ok(client, f"/sales/quotes/{q.id}?step=3&view=tabs")
+    assert 'class="step is-current"' in page and 'id="q-calc"' in page
+    assert "q-stack" not in page and "q-split" not in page and "좌우 2단" not in page
     # [저장] 한 번
     t = ln.tiers[0]
     r = client.post(

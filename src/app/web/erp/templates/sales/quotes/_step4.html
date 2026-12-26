@@ -23,7 +23,7 @@
     <tbody>
     {% for r in requests %}
       <tr{% if r.status in ("confirmed", "stopped") %} class="is-off"{% endif %}>
-        <td class="text-code"><a href="/sales/requests/{{ r.id }}">{{ r.code }}</a></td>
+        <td class="text-code"><a href="/sales/requests/{{ r.id }}" data-ui-panel>{{ r.code }}</a></td>
         <td>{{ rules.REQUEST_KIND[r.kind] }}</td>
         <td>{{ r.title or "" }}</td>
         <td>{% for ri in r.items %}<span class="text-code">{{ ri.item.code if ri.item else ri.layout.code }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
@@ -40,9 +40,10 @@
   <h2 class="card-title">디자인 의뢰 <span class="text-sub">제품 · 디자인부</span></h2>
   {% if can_request and open_request %}
   {% set addable = [] %}{% for ln in q.lines if not line_request[ln.id] %}{% set _ = addable.append(ln) %}{% endfor %}
-  <div class="notice mt-16" role="note">진행 중인 디자인 의뢰가 있어요 (<a class="text-code" href="/sales/requests/{{ open_request.id }}">{{ open_request.code }}</a>). 제품을 더하려면 그 의뢰에 넣어요.</div>
+  <div class="notice mt-16" role="note">진행 중인 디자인 의뢰가 있어요 (<a class="text-code" href="/sales/requests/{{ open_request.id }}" data-ui-panel>{{ open_request.code }}</a>). 제품을 더하려면 그 의뢰에 넣어요.</div>
   {% if addable %}
-  <form class="form mt-16" method="post" action="/sales/requests/{{ open_request.id }}/link">
+  <form class="form mt-16" method="post" action="/sales/requests/{{ open_request.id }}/link" hx-post="/sales/requests/{{ open_request.id }}/link" hx-target="#quote-body">
+    <input type="hidden" name="from_quote" value="1">
     <div class="row gap-8">
       {% for ln in addable %}<label class="check"><input type="checkbox" name="line" value="{{ ln.id }}"> {{ ln.item.name }} <span class="text-sub">({{ ln.item.code }})</span></label>{% endfor %}
     </div>
@@ -50,7 +51,8 @@
   </form>
   {% else %}<p class="text-sub mt-16">이 견적의 제품이 모두 의뢰에 들어 있어요.</p>{% endif %}
   {% elif can_request %}
-  <form class="form mt-16" method="post" action="/sales/requests/from-quote/{{ q.id }}">
+  <form class="form mt-16" method="post" action="/sales/requests/from-quote/{{ q.id }}" hx-post="/sales/requests/from-quote/{{ q.id }}" hx-target="#quote-body">
+    <input type="hidden" name="from_quote" value="1">
     <div class="row gap-8">
       {% for ln in q.lines %}
       {% set other = line_request[ln.id] %}
@@ -59,7 +61,7 @@
       {% endfor %}
     </div>
     {{ request_header("rq", designers, "디자인", "디자인부") }}
-    <div><button class="btn btn-primary" type="submit">디자인 의뢰 요청</button> <span class="text-sub">요청하면 바로 디자인부 접수 대기로 가요.</span></div>
+    <div><button class="btn btn-primary" type="submit">디자인 의뢰 요청</button> <span class="text-sub">요청하면 바로 디자인부 접수 대기로 가요. 이 화면에 그대로 있어요.</span></div>
   </form>
   {% else %}<p class="text-sub mt-16">진행 중인 디자인 의뢰가 없어요.</p>{% endif %}
 </section>
@@ -70,9 +72,10 @@
   <p class="text-sub mt-16">이 견적에 판이 없어요. <a href="/sales/quotes/{{ q.id }}?step=2">② 판·제품</a>에서 판을 정해요.</p>
   {% elif can_request and open_die_request %}
   {% set addable = [] %}{% for lay in plates if not plate_request[lay.id] %}{% set _ = addable.append(lay) %}{% endfor %}
-  <div class="notice mt-16" role="note">진행 중인 목형 의뢰가 있어요 (<a class="text-code" href="/sales/requests/{{ open_die_request.id }}">{{ open_die_request.code }}</a>). 판을 더하려면 그 의뢰에 넣어요.</div>
+  <div class="notice mt-16" role="note">진행 중인 목형 의뢰가 있어요 (<a class="text-code" href="/sales/requests/{{ open_die_request.id }}" data-ui-panel>{{ open_die_request.code }}</a>). 판을 더하려면 그 의뢰에 넣어요.</div>
   {% if addable %}
-  <form class="form mt-16" method="post" action="/sales/requests/{{ open_die_request.id }}/plates">
+  <form class="form mt-16" method="post" action="/sales/requests/{{ open_die_request.id }}/plates" hx-post="/sales/requests/{{ open_die_request.id }}/plates" hx-target="#quote-body">
+    <input type="hidden" name="from_quote" value="1">
     <div class="row gap-8">
       {% for lay in addable %}<label class="check"><input type="checkbox" name="plate" value="{{ lay.id }}"> {{ lay.name }} <span class="text-sub">({{ lay.code }}){% if die_needed[lay.id] %} · {{ die_needed[lay.id] }}{% endif %}</span></label>{% endfor %}
     </div>
@@ -80,7 +83,8 @@
   </form>
   {% else %}<p class="text-sub mt-16">이 견적의 판이 모두 의뢰에 들어 있어요.</p>{% endif %}
   {% elif can_request %}
-  <form class="form mt-16" method="post" action="/sales/requests/from-quote/{{ q.id }}/die">
+  <form class="form mt-16" method="post" action="/sales/requests/from-quote/{{ q.id }}/die" hx-post="/sales/requests/from-quote/{{ q.id }}/die" hx-target="#quote-body">
+    <input type="hidden" name="from_quote" value="1">
     <div class="row gap-8">
       {% for lay in plates %}
       {% set other = plate_request[lay.id] %}
@@ -90,7 +94,7 @@
       {% endfor %}
     </div>
     {{ request_header("mr", [], "목형", "목형실") }}
-    <div><button class="btn btn-primary" type="submit">목형 의뢰 요청</button> <span class="text-sub">요청하면 바로 목형실 접수 대기로 가요.</span></div>
+    <div><button class="btn btn-primary" type="submit">목형 의뢰 요청</button> <span class="text-sub">요청하면 바로 목형실 접수 대기로 가요. 이 화면에 그대로 있어요.</span></div>
   </form>
   {% else %}<p class="text-sub mt-16">진행 중인 목형 의뢰가 없어요.</p>{% endif %}
 </section>

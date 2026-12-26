@@ -99,8 +99,6 @@ TABS = [
     ("history", "변경 이력"),
 ]
 # 품목 탭 보기 세 가지 (12/26, 견적과 같게): 한 화면 · 단계 탭 · 좌우 2단, 사용자마다 쿠키로 기억
-ORDER_VIEWS = ("stack", "tabs", "split")
-VIEW_COOKIE = "gp-order-view"
 # 취소가 있는 수주에만 (12/23): 수주 취소로 생긴 손실과 아직 정할 비용
 CANCEL_TAB = ("losses", "취소 손실")
 SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))
@@ -329,10 +327,7 @@ def _detail(
     tabs = [*TABS, CANCEL_TAB] if costing.has_cancellation(db, o) else TABS
     steps = svc.order_steps(o)
     step_now = svc.order_step_now(steps)
-    picked = request.query_params.get("view")
-    view = picked if picked in ORDER_VIEWS else request.cookies.get(VIEW_COOKIE)
     ctx: dict[str, Any] = {
-        "view": view if view in ORDER_VIEWS else "stack",
         "today": clock.today(),
         "page_title": o.code,
         "o": o,
@@ -528,8 +523,6 @@ def _detail(
         block="tab" if request.headers.get("HX-Target") == "tab" else "content",
         toast=toast,
     )
-    if picked in ORDER_VIEWS:
-        resp.set_cookie(VIEW_COOKIE, picked, max_age=365 * 86400, samesite="lax")
     return resp
 
 

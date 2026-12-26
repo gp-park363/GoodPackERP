@@ -156,6 +156,48 @@ def test_quote_step4_two_requests(
     assert die_req.code in page and design.code in page and "모두 의뢰에 들어 있어요" in page
 
 
+def test_quote_step4_request_stays_on_quote(
+    client: TestClient,  # noqa: F811
+    db: Session,
+) -> None:
+    """견적 ④에서 의뢰 (12/26): 의뢰 화면으로 가지 않고 결과만 팝업, 견적 ④를 새로 그린다."""
+    import json
+
+    seed_sales_demo(db)
+    q, lay = _quote(db)
+    page = ok(client, f"/sales/quotes/{q.id}?step=4")
+    assert page.count('name="from_quote"') == 2 and 'hx-target="#quote-body"' in page
+    hx = {"HX-Request": "true", "HX-Target": "quote-body"}
+    r = client.post(
+        f"/sales/requests/from-quote/{q.id}",
+        data={"line": [str(ln.id) for ln in q.lines], "due_date": "2027-01-20", "from_quote": "1"},
+        headers=hx,
+        follow_redirects=False,
+    )
+    assert r.status_code == 200, r.text[:300]
+    design = rq.active_request_of_quote(db, q.id)
+    assert design is not None and design.status == "submitted"
+    trig = json.loads(r.headers["HX-Trigger"])
+    assert trig["popup"]["title"] == "디자인 의뢰를 요청했어요" and "toast" not in trig
+    assert (
+        trig["popup"]["href"] == f"/sales/requests/{design.id}"
+        and design.code in (trig["popup"]["message"])
+    )
+    assert "· 의뢰 (디자인부)" in trig["popup"]["message"]  # 의뢰 상태가 되돌아가지 않는다
+    db.expire_all()
+    assert design.status == "submitted"
+    assert "④ 디자인·목형 의뢰" in r.text and design.code in r.text  # 견적 ④ 그대로
+    assert r.headers["HX-Replace-Url"].endswith("?step=4")
+    r = client.post(
+        f"/sales/requests/from-quote/{q.id}/die",
+        data={"plate": str(lay.id), "due_date": "2027-01-20", "from_quote": "1"},
+        headers=hx,
+        follow_redirects=False,
+    )
+    assert r.status_code == 200
+    assert json.loads(r.headers["HX-Trigger"])["popup"]["title"] == "목형 의뢰를 요청했어요"
+
+
 def test_die_menu_and_stats(
     client: TestClient,  # noqa: F811
     db: Session,
