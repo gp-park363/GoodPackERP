@@ -4079,7 +4079,9 @@ def sheet_price_for(
 def sheet_price_missing(db: Session, sheet: Item | None, size: SheetSize) -> str:
     """시트 단가를 못 찾은 이유 (견적 경고용, 12/15)."""
     if sheet is None:
-        return "원지·원단이 없어요. 제품 사양에서 원지·원단을 넣어 주세요."
+        return (
+            "원지·원단이 없어요. 판 사양(② 판·제품의 판 사양 고치기)에서 원지·원단을 넣어 주세요."
+        )
     kind = "원지" if sheet.category == "P" else "원단"
     if sheet.category == "P" and not (sheet.paper_type and sheet.gsm):
         return f"원지 {sheet.code}에 지종·평량이 없어요."

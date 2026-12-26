@@ -18,7 +18,7 @@ from app.core import clock
 from app.domain.costing.demo import finish_job
 from app.domain.masterdata.models import Customer, Item, Layout
 from app.domain.production.models import Job
-from app.domain.sales import release
+from app.domain.sales import prep, release
 from app.domain.sales import request as req_svc
 from app.domain.sales import service as sales
 from app.domain.sales.models import Design, SalesOrder
@@ -162,9 +162,12 @@ def seed_progress_demo(db: Session) -> list[str]:
     # ---- 데모 전자 ③ 싸바리 케이스: 견적 작성 중 (영업 차례)
     case = _item(db, elec, "이어폰 싸바리 케이스")
     q = sales.create_quote(db, {"customer_id": elec.id, "note": "데모: 이어폰 케이스 신규"})
-    sales.add_quote_line(
+    ql = sales.add_quote_line(
         db, q, case.id, _layout(db, elec, "싸바리 케이스 2조").id, tiers="3,000 / 5,000"
     )
-    log.append(f"[진행 현황] 데모 전자 견적 {q.code} 작성 중")
+    # 준비비 항목은 골라 더한다 (12/26): 기준 단가로 채운 항목 + 샘플비
+    rows = [*prep.fees(ql).items(), ("sample", Decimal(50000))]
+    sales.set_quote_prep(db, q, ql, None, "separate", rows)
+    log.append(f"[진행 현황] 데모 전자 견적 {q.code} 작성 중 (준비비에 샘플비)")
     db.flush()
     return log

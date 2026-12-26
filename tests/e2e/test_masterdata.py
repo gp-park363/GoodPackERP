@@ -33,7 +33,7 @@ def test_item_tabs_and_save_toast(logged_in: Page) -> None:
 
 def test_layout_shows_utilization(logged_in: Page) -> None:
     page = logged_in
-    open_menu(page, "디자인", "목형", "판 구성")
+    open_menu(page, "기준정보", "판 대장", "판")  # 판 대장은 기준정보 (12/24)
     panel = open_detail(page, page.get_by_role("link", name="L00105001201"))
 
     def stat(label: str) -> float:
@@ -45,9 +45,12 @@ def test_layout_shows_utilization(logged_in: Page) -> None:
     # 값은 데모 판 구성의 원지 규격에 따라 다르므로 화면의 면적으로 확인한다 (93.1은 서비스 테스트)
     expected = stat("칼사이즈 면적") / stat("시트 면적") * 100  # 칼사이즈는 판에 하나
     assert abs(stat("사용률") - expected) < 0.5
-    lines = panel.locator("section.card", has=page.get_by_role("heading", name="앉힌 품목"))
-    expect(lines.locator("table")).to_contain_text("100.0%")  # 조 수 배부
-    expect(panel.locator("#plate-spec")).to_contain_text("판 공정 (분할 전)")
+    # 판 화면은 탭 (12/24): 앉은 제품 · 판 공정
+    tabs = panel.locator("nav.tabs")
+    tabs.get_by_role("link", name="앉은 제품", exact=True).click()
+    expect(panel.locator("#tab table").first).to_contain_text("100.0%")  # 조 수 배부
+    tabs.get_by_role("link", name="판 공정", exact=True).click()
+    expect(panel.locator("#tab")).to_contain_text("판 공정 (분할 전)")
 
 
 def test_master_list_and_import_page(logged_in: Page) -> None:

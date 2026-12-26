@@ -16,7 +16,7 @@ def test_mes_menu_and_outsource(logged_in: Page) -> None:
     open_menu(page, "생산현장", "실적 입력")
     expect(page.get_by_label("작업지시 번호")).to_be_visible()
     open_menu(page, "생산현장", "재공 현황")
-    open_menu(page, "생산관리", "외주 발주")
+    open_menu(page, "생산관리", "외주")  # 외주 발주는 영업, 생산관리는 「외주」 (12/24)
     expect(page.locator("main")).to_contain_text("OS-")
     panel = open_detail(page, page.locator("main a[href^='/outsource/orders/']"))
     expect(panel).to_contain_text("재공 흐름")

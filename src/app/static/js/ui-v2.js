@@ -368,6 +368,10 @@
       if (!form.id) form.id = `gp-foot-form-${++formSeq}`;
       const wrap = btn.parentElement;
       btn.setAttribute("form", form.id);
+      // 같은 id로 새로 그려진 양식(htmx 교체)이면 앞서 옮긴 버튼은 뺀다: 저장 버튼이 둘 생기지 않게 (12/26)
+      slot.querySelectorAll("[data-foot-save]").forEach((old) => {
+        if (old.getAttribute("form") === form.id) old.remove();
+      });
       if (!form.matches(".on-phone")) btn.classList.add("pc-only"); // 휴대폰에서는 현장 입력만 (v2-mobile.css)
       slot.appendChild(btn);
       if (wrap && wrap !== form && !wrap.children.length && !wrap.textContent.trim()) wrap.hidden = true;
