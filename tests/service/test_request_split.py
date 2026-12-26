@@ -214,7 +214,7 @@ def test_die_menu_and_stats(
     assert 'href="/design/dies"' in page and 'href="/design/die-files"' in page
     assert 'href="/sales/requests/die"' not in page
     assert req.code in page and f'action="/sales/requests/{req.id}/accept"' in page
-    assert "목형 새 의뢰" in ok(die_c, "/ui/stats/menu?m=디자인")
+    assert "목형 의뢰" in ok(die_c, "/ui/stats/menu?m=디자인")
     tab = ok(die_c, "/ui/stats/tab?t=/design/dies&tab=new")
     assert 'is-active" href="/design/dies?tab=new"' in tab and "입고 대기" in tab
     r = die_c.post(

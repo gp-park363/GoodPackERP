@@ -130,7 +130,6 @@ def test_full_detail_return_and_dark_mode(v2: TestClient, db: Session) -> None:
 def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     from sqlalchemy import func
 
-    from app.domain.sales import rules as sales_rules
     from app.domain.sales.models import Design
 
     page = ok(v2, "/sales/orders")
@@ -144,13 +143,16 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     menu = ok(v2, "/ui/stats/menu?m=영업")
     for label in ("견적 제출 대기", "납기 위험"):
         assert label in menu
+    # 디자인 (12/26): 위에는 디자인 의뢰·목형 의뢰·출력 작업만, 나머지는 탭 줄 오른쪽
     menu = ok(v2, "/ui/stats/menu?m=디자인")
-    for label in ("새 의뢰", "컨펌 대기", "목형 새 의뢰"):
+    assert menu.count("stat-pill") == 3
+    for label in ("디자인 의뢰", "목형 의뢰", "출력 작업"):
         assert label in menu
-    open_designs = db.scalar(
-        select(func.count()).select_from(Design).where(Design.status.in_(sales_rules.DESIGN_OPEN))
-    )
-    assert f"컨펌 대기</span> <b>{open_designs}</b>" in menu
+    assert "컨펌 대기" not in menu and "판 확정 대기" not in menu
+    sent = db.scalar(select(func.count()).select_from(Design).where(Design.status == "sent"))
+    assert f"컨펌 대기 <b>{sent}</b>" in ok(v2, "/ui/stats/tab?t=/sales/designs&who=all")
+    assert "판 확정 대기" in ok(v2, "/ui/stats/tab?t=/design/dies")
+    assert "오늘까지 소부" in ok(v2, "/ui/stats/tab?t=/production/plates")
     # 1건이면 목록?panel=상세 로 바로 연다
     draft = db.scalars(select(Quote).where(Quote.status == "draft")).all()
     if len(draft) == 1:
@@ -183,14 +185,7 @@ def test_stats_respect_permission(client: TestClient, make_user) -> None:  # noq
 
 MENU_LABELS = {
     "기준정보": ("미완 품목",),
-    "디자인": (
-        "새 의뢰",
-        "목형 새 의뢰",
-        "목형 작업 중",
-        "판 확정 대기",
-        "목형 입고 대기",
-        "오늘 소부",
-    ),
+    "디자인": ("디자인 의뢰", "목형 의뢰", "출력 작업"),
     "생산관리": ("납기 위험 Job", "계획 대기", "자재 미확약", "외주 납기 지남"),
     "생산현장": ("지금 할 작업", "반입 대기"),
     "출하": ("출하 대기 수주", "출하 지시", "인수 증빙 대기"),

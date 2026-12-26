@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ (cost_tasks if tab == "cost" else rows) | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">판마다 한 줄이에요. 영업 의뢰를 접수하고, 판 구성·칼사이즈를 넣은 뒤 기존 목형을 연결하거나 신규·수정 목형을 발주하면 판이 확정돼요(발주하면 판이 잠겨요). 입고는 생산관리가 생산관리 › 목형 입고에서 하고, 입고하면 목형 대장에 등록·판에 연결돼요. 의뢰 없이 생산 확정된 Job의 목형도 여기서 발주해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">판마다 한 줄이에요. 접수·작업·확정 모두 이 목록에서 해요(「다음 할 일」: 접수는 바로, 작업·확정은 옆 패널). 영업 의뢰를 접수하고, 판 구성·칼사이즈를 넣은 뒤 기존 목형을 연결하거나 신규·수정 목형을 발주하면 판이 확정돼요(발주하면 판이 잠겨요). 입고는 생산관리가 생산관리 › 목형 입고에서 하고, 입고하면 목형 대장에 등록·판에 연결돼요. 의뢰 없이 생산 확정된 Job의 목형도 여기서 발주해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/design/dies" hx-target="#results"
@@ -36,12 +36,12 @@
     {% else %}<div class="empty-state"><p class="empty-title">목형비를 정할 목형이 없어요</p></div>{% endif %}
   {% elif rows %}
   <table class="table table-cards">
-    <thead><tr><th>판</th><th>고객</th><th>출처</th><th>칼사이즈</th><th>목형</th><th>단계</th><th></th></tr></thead>
+    <thead><tr><th>판</th><th>고객</th><th>출처</th><th>칼사이즈</th><th>목형</th><th>단계</th><th>다음 할 일</th></tr></thead>
     <tbody>{% for r in rows %}{% set lay = r.layout %}{% set t = r.task %}
       <tr>
-        <td class="card-head"><a href="{{ r.url }}">{{ lay.name }}</a><br><span class="text-code text-sub">({{ lay.code }})</span></td>
+        <td class="card-head"><a href="{{ r.url }}" data-ui-panel>{{ lay.name }}</a><br><span class="text-code text-sub">({{ lay.code }})</span></td>
         <td>{{ lay.customer.name if lay.customer else "" }}</td>
-        <td style="white-space:nowrap">{% if r.request %}<a class="text-code" href="/sales/requests/{{ r.request.id }}">{{ r.request.code }}</a>{% if r.request.due_date %}<br><span class="text-sub">희망 {{ r.request.due_date }}</span>{% endif %}{% elif r.job_id %}<a class="text-code" href="/production/jobs/{{ r.job_id }}">{{ r.job_code }}</a><br><span class="text-sub">생산 확정 Job</span>{% endif %}</td>
+        <td style="white-space:nowrap">{% if r.request %}<a class="text-code" href="/sales/requests/{{ r.request.id }}" data-ui-panel>{{ r.request.code }}</a>{% if r.request.due_date %}<br><span class="text-sub">희망 {{ r.request.due_date }}</span>{% endif %}{% elif r.job_id %}<a class="text-code" href="/production/jobs/{{ r.job_id }}">{{ r.job_code }}</a><br><span class="text-sub">생산 확정 Job</span>{% endif %}</td>
         <td style="white-space:nowrap">{% if lay.blank_length and lay.blank_width %}{{ lay.blank_length | mm }}×{{ lay.blank_width | mm }}{% else %}<span class="chip chip-orange">없음</span>{% endif %}</td>
         <td>{% if t %}<span class="text-code text-sub">{{ t.code }}</span><br>{% endif %}{% if r.asset %}<a class="text-code" href="/masterdata/assets/{{ r.asset.id }}">{{ r.asset.code }}</a>{% if r.asset.mgmt_no %} <span class="text-sub">{{ r.asset.mgmt_no }}</span>{% endif %}
           {% elif t and t.ordered_at %}{{ partner_names.get(t.partner_id, "") }}{% if t.due_date %}<br><span class="text-sub">입고 예정 {{ t.due_date }}</span>{% endif %}
@@ -63,7 +63,7 @@
             {% set cs = cutlines.get(t.id, []) %}{% if cs %}<select class="input input-s" name="design_file_id" aria-label="칼선 도면"><option value="">칼선 도면 연결 안 함</option>{% for f in cs %}<option value="{{ f.id }}">{{ f.file.original_name }}</option>{% endfor %}</select>{% endif %}
             <button class="btn btn-primary btn-s" type="submit">발주</button>
           </form>
-          {% elif r.ri %}<a class="btn btn-secondary btn-s" href="{{ r.url }}">{{ "작업" if r.stage == "working" else "보기" }}</a>{% endif %}
+          {% elif r.ri %}<a class="btn {{ 'btn-primary' if r.stage == 'working' else 'btn-secondary' }} btn-s" href="{{ r.url }}" data-ui-panel>{{ "작업·확정" if r.stage == "working" else "보기" }}</a>{% endif %}
         </td>
       </tr>{% endfor %}</tbody>
   </table>

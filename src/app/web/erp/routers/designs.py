@@ -146,6 +146,19 @@ def list_designs(
     status를 주면 그 상태만 (탭 지표에서 누를 때).
     who: mine = 나에게 할당된 작업만(디자인 작업 권한이 있으면 기본), all = 전체 (12/15)."""
     require_perm(auth, perm.DESIGN_VIEW)
+    return _list_page(request, db, auth, q, tab, status, who)
+
+
+def _list_page(
+    request: Request,
+    db: Session,
+    auth: AuthInfo,
+    q: str | None,
+    tab: str | None,
+    status: str | None,
+    who: str | None,
+    toast: str | None = None,
+) -> Response:
     who = stats.who_of({"who": who or ""}, auth.can, perm.DESIGN_EDIT)
     if tab not in TABS:
         tab = "working"
@@ -190,9 +203,11 @@ def list_designs(
             "origins": {d.id: _origin(db, d) for d in designs},
             "can_edit": auth.can(perm.DESIGN_EDIT),
             "can_accept": auth.can(perm.REQUEST_ACCEPT),
+            "can_fix": auth.can(perm.DESIGN_CONFIRM),
             "designer_choices": req_svc.designer_choices(db) if tab == "new" else [],
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
+        toast=toast,
     )
 
 
@@ -478,10 +493,20 @@ def download(
 
 
 @router.post("/{design_id}/{action}")
-def transition(
-    design_id: int, action: str, db: DB, auth: AuthInfo = Depends(current_auth)
+async def transition(
+    request: Request, design_id: int, action: str, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """작업 시작(start) · 확정(fix) · 중지(stop)."""
+    """작업 시작(start) · 확정(fix) · 중지(stop).
+    디자인 작업 목록에서 누르면(from_list, 12/26) 목록을 그 자리에서 새로 그린다."""
     require_perm(auth, perm.DESIGN_CONFIRM if action == "fix" else perm.DESIGN_EDIT)
-    svc.transition_design(db, _design(db, design_id), action)
+    d = _design(db, design_id)
+    svc.transition_design(db, d, action)
+    form = await request.form()
+    if request.headers.get("HX-Request") and form.get("from_list"):
+        f = {k: str(form.get(k) or "") or None for k in ("q", "tab", "status", "who")}
+        done = LIST_DONE.get(action, "바꿨어요")
+        return _list_page(request, db, auth, toast=f"{d.item.name} {done}", **f)
     return flash_redirect(f"/sales/designs/{design_id}", action)
+
+
+LIST_DONE = {"start": "작업을 시작했어요", "stop": "디자인 작업을 중지했어요"}

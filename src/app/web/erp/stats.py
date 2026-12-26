@@ -153,36 +153,6 @@ def _sales_menu(db: Session) -> list[Stat]:
     return cached("menu.sales", build)
 
 
-def _design_menu(db: Session) -> list[Stat]:
-    """디자인 메뉴의 디자인(디자인실) (12/14)."""
-
-    def build() -> list[Stat]:
-        rn, rid = _count_one(
-            db, DesignRequest, DesignRequest.kind == "design", DesignRequest.status == "submitted"
-        )
-        dn, did = _count_one(db, Design, Design.status.in_(sales_rules.DESIGN_OPEN))
-        return [
-            Stat(
-                "새 의뢰",
-                rn,
-                "/sales/designs",
-                (("tab", "new"),),
-                "warn",
-                only=f"/sales/requests/{rid}" if rid else None,
-            ),
-            Stat(
-                "컨펌 대기",
-                dn,
-                "/sales/designs",
-                (),
-                "warn",
-                only=f"/sales/designs/{did}" if did else None,
-            ),
-        ]
-
-    return cached("menu.design", build)
-
-
 def _quotes_tab(db: Session) -> list[Stat]:
     def build() -> list[Stat]:
         n = _by_status(db, Quote.status)
@@ -322,26 +292,6 @@ def _md_menu(db: Session) -> list[Stat]:
     return cached("menu.md", build)
 
 
-def _die_menu(db: Session) -> list[Stat]:
-    """디자인 메뉴의 목형(목형실) (12/25 목형 메뉴 정리): 목형 작업 탭과 같은 수."""
-
-    def build() -> list[Stat]:
-        n = design_dept.die_counts(design_dept.die_rows(db))
-        p = "/design/dies"
-        ln, lid = _count_one(db, Layout, Layout.is_active.is_(True), Layout.status == "draft")
-        layouts = "/masterdata/layouts"
-        return [
-            Stat("목형 새 의뢰", n["new"], p, (("tab", "new"),), "warn"),
-            Stat("목형 작업 중", n["working"], p, (("tab", "working"),), "info"),
-            Stat("목형 입고 대기", n["waiting"], p, (("tab", "waiting"),), "info"),
-            # 견적 판(임시 코드)도 목형실이 확정한다 (판 대장 기본 보기에는 없어 같이 고른다)
-            Stat("판 확정 대기", ln, layouts, (("status", "draft"), ("quote", "on")), "info",
-                 only=f"{layouts}/{lid}" if lid else None),
-        ]  # fmt: skip
-
-    return cached("menu.die", build)
-
-
 def _dies_tab(db: Session) -> list[Stat]:
     """목형 작업 목록 탭 (12/25): 새 의뢰 · 작업 중 · 입고 대기 · 끝 · 전체 + 주의."""
     from app.domain.production import die
@@ -361,6 +311,22 @@ def _dies_tab(db: Session) -> list[Stat]:
                 p,
                 (("tab", "working"),),
                 "warn",
+                "flag",
+            )
+        )
+        ln = (
+            db.scalar(
+                select(func.count()).where(Layout.is_active.is_(True), Layout.status == "draft")
+            )
+            or 0
+        )
+        out.append(
+            Stat(
+                "판 확정 대기",
+                ln,
+                "/masterdata/layouts",
+                (("status", "draft"), ("quote", "on")),
+                "info",
                 "flag",
             )
         )
@@ -423,6 +389,35 @@ def _output_menu(db: Session) -> list[Stat]:
         return [Stat("오늘 소부", len(plates), "/production/plates", (), "info")]
 
     return cached("menu.output", build)
+
+
+def _design_dept_menu(db: Session) -> list[Stat]:
+    """디자인 대메뉴 위 지표 셋 (12/26): 새 디자인 의뢰 · 새 목형 의뢰 · 오늘까지 출력(소부).
+    컨펌 대기·목형 작업 중·입고 대기·판 확정 대기 등은 각 메뉴 탭 줄 오른쪽에서 본다."""
+
+    def build() -> list[Stat]:
+        dn, did = _count_one(
+            db, DesignRequest, DesignRequest.kind == "design", DesignRequest.status == "submitted"
+        )
+        mn, mid = _count_one(
+            db, DesignRequest, DesignRequest.kind == "die", DesignRequest.status == "submitted"
+        )
+        out = _output_menu(db)[0]
+        return [
+            Stat("디자인 의뢰", dn, "/sales/designs", (("tab", "new"),), "warn",
+                 only=f"/sales/requests/{did}" if did else None),
+            Stat("목형 의뢰", mn, "/design/dies", (("tab", "new"),), "warn",
+                 only=f"/sales/requests/{mid}" if mid else None),
+            Stat("출력 작업", out.count, out.path, (), "info"),
+        ]  # fmt: skip
+
+    return cached("menu.design_dept", build)
+
+
+def _plates_tab(db: Session) -> list[Stat]:
+    """출력 작업 탭 (12/26): 오늘까지 할 소부 (지난 것 포함)."""
+    n = _output_menu(db)[0].count
+    return [Stat("오늘까지 소부", n, "/production/plates", (), "warn" if n else "")]
 
 
 def _items_tab(db: Session, category: str | None = None) -> list[Stat]:
@@ -833,10 +828,8 @@ class TabSpec:
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "기준정보": (md_perm.VIEW, _md_menu),
     "영업": (sales_perm.VIEW, _sales_menu),
-    "디자인": (
-        sales_perm.DESIGN_VIEW,
-        lambda db: _design_menu(db) + _die_menu(db) + _output_menu(db),
-    ),
+    # 디자인 (12/26): 위에는 디자인 의뢰·목형 의뢰·출력 작업만, 나머지는 각 메뉴 탭 줄 오른쪽에
+    "디자인": (sales_perm.DESIGN_VIEW, lambda db: _design_dept_menu(db)),
     "생산관리": (None, _plan_menu),
     "생산현장": (None, _mes_menu),
     "출하": (ship_perm.VIEW, _ship_menu),
@@ -850,6 +843,7 @@ TAB_STATS: dict[str, TabSpec] = {
     "/design/dies": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "working"}, _dies_tab),
     "/design/proofs": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "todo"}, _proofs_tab),
     "/design/cip": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "todo"}, _cip_tab),
+    "/production/plates": TabSpec(None, {}, _plates_tab),
     "/sales/designs": TabSpec(
         sales_perm.DESIGN_VIEW,
         {"tab": "working", "status": ""},

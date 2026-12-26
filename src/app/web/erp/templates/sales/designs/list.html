@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ (new_rows if tab == "new" else designs) | length | num }}건</span>{% endblock %}
 {% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/designs/new">디자인 의뢰</a>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">영업 의뢰를 받아 접수하고, 제품마다 시안·컨펌을 거쳐 인쇄 사양까지 확정해요. 한 줄이 제품 하나(디자인 작업)이고, 출처에 의뢰 번호나 고객 제공 등이 보여요. 컨펌 기한 = 희망 납기 − 생산 리드타임 {{ lead }}일.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">영업 의뢰를 받아 접수하고, 제품마다 시안·컨펌을 거쳐 인쇄 사양까지 확정해요. 모두 이 목록에서 해요: 줄의 「다음 할 일」을 누르면 작업 시작은 바로, 시안·컨펌·확정은 옆 패널에서 해요. 한 줄이 제품 하나(디자인 작업)이고, 출처에 의뢰 번호나 고객 제공 등이 보여요. 컨펌 기한 = 희망 납기 − 생산 리드타임 {{ lead }}일.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/sales/designs" hx-target="#results"
@@ -26,7 +26,7 @@
         <tr>
           <td class="card-head">{{ ri.item.name }}<br><span class="text-code text-sub">({{ ri.item.code }})</span></td>
           <td>{{ r.customer.name }}</td>
-          <td><a class="text-code" href="/sales/requests/{{ r.id }}">{{ r.code }}</a>{% if r.items | length > 1 %} <span class="text-sub">제품 {{ r.items | length }}개</span>{% endif %}</td>
+          <td><a class="text-code" href="/sales/requests/{{ r.id }}" data-ui-panel>{{ r.code }}</a>{% if r.items | length > 1 %} <span class="text-sub">제품 {{ r.items | length }}개</span>{% endif %}</td>
           <td>{{ r.due_date or "" }}</td>
           <td>{{ (designer_choices | selectattr(0, "equalto", r.designer_id) | map(attribute=1) | first) or "—" }}</td>
           {% if can_accept %}<td>{% if loop.first or new_rows[loop.index0 - 1][0].id != r.id %}
@@ -49,20 +49,32 @@
   {% else %}
     {% if designs %}
     <table class="table table-cards">
-      <thead><tr><th>제품</th><th>고객</th><th>디자인 번호</th><th>출처</th><th>담당</th><th>희망 납기</th><th>컨펌 기한</th><th>최근 진행</th><th>상태</th></tr></thead>
+      <thead><tr><th>제품</th><th>고객</th><th>디자인 번호</th><th>출처</th><th>담당</th><th>희망 납기</th><th>컨펌 기한</th><th>최근 진행</th><th>상태</th><th>다음 할 일</th></tr></thead>
       <tbody>
       {% for d in designs %}{% set org = origins[d.id] %}
         <tr{% if d.status == "stopped" %} class="is-off"{% endif %}>
           <td class="card-head"><a href="/sales/designs/{{ d.id }}">{{ d.item.name }}</a></td>
           <td>{{ d.item.customer.name if d.item.customer else "" }}</td>
           <td class="text-code"><a href="/sales/designs/{{ d.id }}">{{ d.code }}</a></td>
-          <td>{% if org[1] %}<a class="text-code" href="{{ org[1] }}">{{ org[0] }}</a>{% else %}{{ org[0] }}{% endif %}</td>
+          <td>{% if org[1] %}<a class="text-code" href="{{ org[1] }}" data-ui-panel>{{ org[0] }}</a>{% else %}{{ org[0] }}{% endif %}</td>
           <td>{{ designer_names.get(d.designer_id) or "" }}{% if not d.designer_id %}<span class="text-sub">미지정</span>{% endif %}</td>
           <td>{{ d.due_date or "" }}</td>
           <td>{{ deadline[d.id] or "" }}
             {% if alerts[d.id] == "late" %}<span class="chip chip-red">기한 지남</span>{% elif alerts[d.id] == "soon" %}<span class="chip chip-orange">임박</span>{% endif %}</td>
           <td class="text-sub">{% if d.logs %}{{ d.logs[0].content | truncate(30) }} <span style="white-space:nowrap">({{ d.logs[0].created_at | dt }})</span>{% endif %}</td>
           <td>{{ design_status(d.status, rules) }}</td>
+          {# 목록에서 다음 단계로 (12/26): 작업 시작은 그 자리에서, 칸을 넣는 단계(시안·컨펌·확정)는 옆 패널 #}
+          <td class="nowrap">
+            {% if d.status == "received" and can_edit %}
+            <button class="btn btn-primary btn-s" type="button" hx-post="/sales/designs/{{ d.id }}/start" hx-target="#results" hx-include="#search" hx-vals='{"from_list": "1"}'>작업 시작</button>
+            {% elif d.status in ("working", "revision") and can_edit %}
+            <a class="btn btn-secondary btn-s" href="/sales/designs/{{ d.id }}" data-ui-panel>{{ "수정 시안" if d.status == "revision" else "시안·컨펌" }}</a>
+            {% elif d.status == "sent" %}
+            <a class="btn btn-secondary btn-s" href="/sales/designs/{{ d.id }}" data-ui-panel>컨펌 기록</a>
+            {% elif d.status == "confirmed" and can_fix %}
+            <a class="btn btn-primary btn-s" href="/sales/designs/{{ d.id }}" data-ui-panel>확정</a>
+            {% else %}<a class="btn btn-ghost btn-s" href="/sales/designs/{{ d.id }}" data-ui-panel>보기</a>{% endif %}
+          </td>
         </tr>
       {% endfor %}
       </tbody>

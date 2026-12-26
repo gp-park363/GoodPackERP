@@ -3,6 +3,7 @@
 박·수지판 발주에 파일 연결."""
 
 import io
+import json
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal as D
@@ -148,10 +149,26 @@ def test_design_list_tabs_and_accept_from_new(
     assert r.headers["location"].startswith("/sales/designs?tab=working&msg=")
     assert f'action="/sales/requests/{req.id}/accept"' not in ok(client, "/sales/designs?tab=new")
     working = ok(client, "/sales/designs?tab=working&who=all")
-    assert f'href="/sales/requests/{req.id}">{req.code}</a>' in working  # 출처
+    assert f'href="/sales/requests/{req.id}" data-ui-panel>{req.code}</a>' in working  # 출처
     # 시안 발송한 속지는 컨펌 대기, 컨펌한 박스는 확정 대기
     assert "I001050005100-D01-00" in ok(client, "/sales/designs?tab=sent&who=all")
     assert f"{BOX}-D01-00" in ok(client, "/sales/designs?tab=confirmed&who=all")
+    # 목록에서 다음 단계 (12/26): 작업 시작은 그 자리에서, 시안·컨펌·확정은 옆 패널
+    d = db.scalar(select(Design).where(Design.status == "received"))
+    assert d is not None
+    assert f'hx-post="/sales/designs/{d.id}/start"' in working
+    assert "다음 할 일" in working and "data-ui-panel>확정</a>" in ok(
+        client, "/sales/designs?tab=confirmed&who=all"
+    )
+    r = client.post(
+        f"/sales/designs/{d.id}/start",
+        data={"from_list": "1", "tab": "working", "who": "all"},
+        headers={"HX-Request": "true", "HX-Target": "results"},
+    )
+    db.refresh(d)
+    assert r.status_code == 200 and d.status == "working"
+    assert "작업을 시작했어요" in json.loads(r.headers["HX-Trigger"])["toast"]["message"]
+    assert "<html" not in r.text and "시안·컨펌" in r.text  # 목록만 새로
 
 
 def test_fix_on_design_detail_with_finish(client: TestClient, db: Session) -> None:  # noqa: F811
