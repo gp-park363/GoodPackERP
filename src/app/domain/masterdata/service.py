@@ -1720,6 +1720,7 @@ def prepare_routing_line(db: Session, item: Item, values: dict[str, Any]) -> dic
     """공정 추가 값 채우기·검사 (순번·기본 세부 공정). 변경 요청 때 미리 검사하려고 따로 둔다.
     분할 전 공정은 기준 판의 줄, 분할 뒤 공정은 제품의 줄이 된다 (12/24)."""
     owner = routing_owner(db, item, values["process_code"])
+    check_routing_open(db, owner)
     if values.get("seq") in (None, ""):
         # 판 줄은 판 줄 뒤에, 제품 줄은 판·제품 줄 모두의 뒤에
         lines = (
@@ -1739,11 +1740,12 @@ def prepare_routing_line(db: Session, item: Item, values: dict[str, Any]) -> dic
 def check_routing_update(db: Session, line: RoutingLine, values: dict[str, Any]) -> None:
     """공정 줄 변경 값 검사만 (변경 요청 때)."""
     owner = _line_owner(db, line)
+    check_routing_open(db, owner)
     _check_routing(db, owner, {k: getattr(line, k) for k in _ROUTING_COPY} | values, line.id)
 
 
 def add_routing_line(db: Session, item: Item, values: dict[str, Any]) -> RoutingLine:
-    prepare_routing_line(db, item, values)
+    prepare_routing_line(db, item, values)  # 생산에 쓰인 판·품목이면 여기서 막는다
     owner = routing_owner(db, item, values["process_code"])
     line = RoutingLine(**_owner_key(owner), **values)
     db.add(line)
@@ -1761,12 +1763,33 @@ def add_routing_line(db: Session, item: Item, values: dict[str, Any]) -> Routing
     return line
 
 
+PLATE_IN_PRODUCTION_HINT = (
+    "이번 생산의 공정은 생산관리가 Job 화면에서 조정해요. "
+    "다음 생산부터 바꾸려면 판 새 버전(리비전)을 만들어 고쳐 주세요."
+)
+
+
+def check_routing_open(db: Session, owner: Item | Layout) -> None:
+    """생산에 쓰인 품목·판의 공정은 고치지 않는다 (12/26): 판 공정은 같은 판 제품이 함께 쓴다."""
+    if isinstance(owner, Layout):
+        if plate_in_production(db, owner.id):
+            raise BusinessError(
+                f"생산에 쓰인 판이라 판 공정을 고칠 수 없어요: {owner.code}",
+                PLATE_IN_PRODUCTION_HINT,
+            )
+    elif in_production(db, owner.id):
+        raise BusinessError(
+            f"생산에 쓰인 품목이라 공정을 고칠 수 없어요: {owner.code}", IN_PRODUCTION_HINT
+        )
+
+
 def _owner_key(owner: Item | Layout) -> dict[str, int]:
     return {"item_id": owner.id} if isinstance(owner, Item) else {"layout_id": owner.id}
 
 
 def update_routing_line(db: Session, line: RoutingLine, values: dict[str, Any]) -> RoutingLine:
     owner = _line_owner(db, line)
+    check_routing_open(db, owner)
     merged = {k: getattr(line, k) for k in _ROUTING_COPY} | values
     _check_routing(db, owner, merged, line.id)
     before = snapshot(line)
@@ -1817,6 +1840,7 @@ def adjust_routing_line(db: Session, line: RoutingLine, values: dict[str, Any]) 
 
 def delete_routing_line(db: Session, line: RoutingLine) -> None:
     owner = _line_owner(db, line)
+    check_routing_open(db, owner)
     items = _line_items(db, line)
     audit.record(
         db,
@@ -1830,41 +1854,6 @@ def delete_routing_line(db: Session, line: RoutingLine) -> None:
     db.flush()
     for it in items:
         refresh_completeness(db, it)
-
-
-def apply_routing_template(db: Session, item: Item, template_code: str) -> list[RoutingLine]:
-    """표준 라우팅으로 시작 (J36). 기존 줄이 있으면 쓰지 않는다 (덮어쓰기 방지).
-    분할 전 공정은 기준 판, 분할 뒤 공정은 제품의 줄 (12/24)."""
-    if routing_lines(db, item.id):
-        raise BusinessError(
-            "이미 공정 줄이 있어요.", "줄을 지운 뒤 표준 공정 순서를 적용해 주세요."
-        )
-    tpl = _get(db, RoutingTemplate, template_code, "표준 공정 순서")
-    steps = parse_steps(tpl.steps)
-    lines = []
-    for i, code in enumerate(steps, start=1):
-        if db.get(Process, code) is None:
-            raise BusinessError(f"표준 공정 순서에 없는 공정이 있어요: {code}")
-        owner = routing_owner(db, item, code)
-        ln = RoutingLine(
-            **_owner_key(owner),
-            seq=i * 10,
-            process_code=code,
-            process_detail_id=default_detail_id(db, code, item.print_method),
-            is_outsourced=False,
-        )
-        db.add(ln)
-        lines.append(ln)
-    db.flush()
-    audit.record(
-        db,
-        "apply_template",
-        "routing_line",
-        None,
-        summary=f"item#{item.id} {item.code} ← {tpl.code}",
-    )
-    refresh_completeness(db, item)
-    return lines
 
 
 # ================================================================ 판 종류 (v1.4 3.6·3.10)
@@ -2107,11 +2096,15 @@ def generate_routing(
     만든 뒤에는 사용자가 고칠 수 있고, 고친 내용은 그 품목의 라우팅으로 남는다.
 
     분할 전 공정은 기준 판의 줄 (같은 판의 제품이 함께 쓴다), 분할 뒤 공정은 제품의 줄 (12/24).
-    plate_part=False면 제품 줄만 만든다 (같은 판의 다른 제품이 판 공정을 이미 만들었을 때)."""
+    plate_part=False면 제품 줄만 만든다 (같은 판의 다른 제품이 판 공정을 이미 만들었을 때).
+    생산에 쓰인 판이면 판 공정은 그대로 두고 제품 줄만 만든다 (12/26)."""
     steps = suggest_routing(db, item)
     plate = attach_plate(db, item, {})
     if plate is None:
         raise BusinessError(f"{item.code}은(는) 판이 없어 공정을 만들 수 없어요.")
+    check_routing_open(db, item)
+    if plate_part and plate_in_production(db, plate.id):
+        plate_part = False
     existing = item_routing_lines(db, item.id) + (
         plate_routing_lines(db, plate.id) if plate_part else []
     )

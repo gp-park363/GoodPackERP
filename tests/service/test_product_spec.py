@@ -196,25 +196,25 @@ def test_generate_routing_from_spec(demo: Session) -> None:
 
 @pytest.mark.db
 def test_plate_line_defaults_to_plate_type(demo: Session) -> None:
-    """공정을 만들 때 소부 세부 공정 기본 = 판 종류 기본값 CTP (12/16, 운영 설정으로 바꾼다)."""
+    """공정을 넣을 때 소부 세부 공정 기본 = 판 종류 기본값 CTP (12/16, 운영 설정으로 바꾼다).
+    인쇄 = 품목 인쇄 방식(12/17), 접착은 세부 공정 「기본」 단면접착(12/18), 그 밖은 비움.
+    (표준 공정 적용은 12/26에 없앴다: 공정은 사양에서 만들거나 한 줄씩 넣는다)"""
     from app.core import setting
-    from app.domain.masterdata.models import RoutingTemplate
 
     box = _item(demo, BOX)
     md.clear_routing(demo, box)
-    tpl = next(t for t in demo.scalars(select(RoutingTemplate)) if "OP00" in t.steps)
-    assert tpl is not None
-    lines = md.apply_routing_template(demo, box, tpl.code)
-    plate = next(ln for ln in lines if ln.process_code == "OP00")
-    demo.refresh(plate)
-    assert plate.detail is not None and plate.detail.code == "CTP"
-    printing = next(ln for ln in lines if ln.process_code == "OP01")
-    demo.refresh(printing)  # 인쇄 = 품목 인쇄 방식 (12/17)
-    assert printing.detail is not None and printing.detail.code == "OFFSET"
-    # 그 밖은 비움. 접착은 세부 공정 「기본」 단면접착 (12/18)
-    rest = [ln for ln in lines if ln.process_code not in PRE]
-    assert all(ln.process_detail_id is None for ln in rest if ln.process_code != "OP07")
-    assert all(ln.detail and ln.detail.code == "M1" for ln in rest if ln.process_code == "OP07")
+    lines = {
+        code: md.add_routing_line(demo, box, {"process_code": code, "is_outsourced": False})
+        for code in ("OP00", "OP01", "OP07", "OP04")
+    }
+    for ln in lines.values():
+        demo.refresh(ln)
+    assert lines["OP00"].detail is not None and lines["OP00"].detail.code == "CTP"
+    assert lines["OP00"].layout_id == box.base_layout_id  # 분할 전 = 판 공정
+    assert lines["OP01"].detail is not None and lines["OP01"].detail.code == "OFFSET"
+    assert lines["OP07"].detail is not None and lines["OP07"].detail.code == "M1"
+    assert lines["OP07"].item_id == box.id  # 분할 뒤 = 품목 공정
+    assert lines["OP04"].process_detail_id is None
 
     md.clear_routing(demo, box)
     setting.set_value(demo, setting.PLATE_TYPE_DEFAULT, "PS")

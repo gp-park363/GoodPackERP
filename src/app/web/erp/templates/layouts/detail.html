@@ -116,10 +116,11 @@
     {% endfor %}
     </tbody>
   </table>
-  {% if plate_rep %}<p class="text-sub mt-8">공정은 <a href="/masterdata/items/{{ plate_rep.id }}?tab=routing">제품 공정 화면</a>에서 고쳐요. 분할 전 공정은 이 판에 저장돼 같은 판 제품이 함께 써요. 공정 비고는 비고 탭에서 적어요.</p>{% endif %}
   {% else %}
   <p class="text-sub mt-8">판 공정이 없어요.</p>
   {% endif %}
+  {% if plate_used %}<p class="text-sub mt-8">이 판으로 Job이 만들어져 판 공정은 잠겼어요. 다음 생산부터 바꾸려면 새 버전을 만들어요.</p>
+  {% elif plate_rep %}<p class="text-sub mt-8">판 공정은 <a href="/masterdata/items/{{ plate_rep.id }}?tab=routing">제품 공정 화면</a>의 「판 공정」에서 고쳐요. 분할 전 공정은 이 판에 저장돼 같은 판 제품이 함께 써요. 공정 비고는 비고 탭에서 적어요.</p>{% endif %}
 </section>
 
 {% elif tab == "notes" %}

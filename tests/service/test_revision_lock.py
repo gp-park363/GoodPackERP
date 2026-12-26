@@ -10,6 +10,7 @@ from app.core.auth.service import create_user
 from app.core.errors import BusinessError
 from app.domain.board.models import BoardPost
 from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Layout
 from app.domain.production import changes
 from app.domain.sales.demo import seed_sales_demo
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
@@ -96,3 +97,29 @@ def test_revision_plate_history_and_swap(client: TestClient, db: Session) -> Non
     swapped = next(ln for ln in o.lines if ln.item_id == new.id)
     assert swapped.status == "registered" and swapped.qty == line.qty
     assert swapped.layout_id == plate.id and swapped.released_at is None
+
+
+def test_plate_routing_locked_after_job(client: TestClient, db: Session) -> None:  # noqa: F811
+    """판으로 Job이 만들어지면 판 공정(분할 전)도 잠긴다 (12/26): 화면·서버 모두."""
+    assert seed_sales_demo(db)
+    o, job = _released(db)
+    item = _line(o, BOX).item
+    lay = db.get(Layout, job.layout_id)
+    assert lay is not None and md.plate_in_production(db, lay.id)
+    pl = md.plate_routing_lines(db, lay.id)[0]
+    with pytest.raises(BusinessError, match="생산에 쓰인 판이라"):
+        md.update_routing_line(db, pl, {"seq": pl.seq + 1})
+    with pytest.raises(BusinessError, match="생산에 쓰인 판이라"):
+        md.delete_routing_line(db, pl)
+    with pytest.raises(BusinessError, match="생산에 쓰인 판이라"):
+        md.check_routing_update(db, pl, {"seq": pl.seq + 1})
+    with pytest.raises(BusinessError, match="생산에 쓰인"):
+        md.add_routing_line(db, item, {"process_code": "OP04"})
+    page = ok(client, f"/masterdata/items/{item.id}?tab=routing")
+    assert "생산에 쓰인 판 · 잠김" in page and f"/routing/{pl.id}/delete" not in page
+    lay_page = ok(client, f"/masterdata/layouts/{lay.id}?tab=routing")
+    assert "판 공정은 잠겼어요" in lay_page
+    r = client.post(
+        f"/masterdata/items/{item.id}/routing/{pl.id}/delete", headers={"HX-Request": "true"}
+    )
+    assert r.status_code >= 400

@@ -23,7 +23,6 @@ from app.domain.masterdata.models import (
     ProcessDetail,
     ProductComponent,
     RoutingLine,
-    RoutingTemplate,
 )
 from app.domain.production import changes
 from app.domain.production.models import Job, JobItem
@@ -493,15 +492,24 @@ def _detail(
         ctx["process_names"] = dict(db.execute(select(Process.code, Process.name)).all())
         ctx["unit_names"] = dict(db.execute(select(Unit.code, Unit.name)).all())
     elif tab == "routing":
-        lines = svc.routing_lines(db, item.id)
-        ctx["lines"] = lines
-        ctx["summary"] = svc.finishing_summary(lines)
+        # 판 공정(분할 전, 판의 것)과 품목 공정(분할 뒤, 이 제품) 나눠 보기 (12/26)
+        ctx["plate_lines"] = svc.plate_routing_lines(db, item.base_layout_id)
+        ctx["lines"] = svc.item_routing_lines(db, item.id)
+        ctx["all_lines"] = ctx["plate_lines"] + ctx["lines"]
+        ctx["summary"] = svc.finishing_summary(ctx["all_lines"])
+        ctx["after_split"] = set(
+            db.scalars(select(Process.code).where(Process.after_split.is_(True)))
+        )
         # 생산에 쓰인 품목 (12/25): 공정은 리비전에서. 생산 중 공정 조정은 생산관리가 (요청)
         ctx["routing_locked"] = ctx["in_production"]
         if item.category == "I":  # 구성품 공정은 판을 따른다 (12/26): 보기만
             ctx["can_routing"] = ctx["can_adjust"] = False
         if ctx["routing_locked"]:  # 생산에 쓰인 제품: 공정은 생산관리가 Job에서 (12/26)
             ctx["can_routing"] = ctx["can_adjust"] = False
+        # 판 공정은 판이 생산에 쓰였으면 잠근다 (12/26): 같은 판의 다른 제품이 Job을 만들었을 때도
+        ctx["plate_locked"] = svc.plate_in_production(db, item.base_layout_id)
+        ctx["can_plate_routing"] = ctx["can_routing"] and not ctx["plate_locked"]
+        ctx["can_plate_adjust"] = ctx["can_adjust"] and not ctx["plate_locked"]
         ctx["routing_changes"] = changes.for_item(db, item.id)
         ctx["me_id"] = auth.user_id
         ctx["change_kind"] = changes.KIND
@@ -510,11 +518,6 @@ def _detail(
         ctx["fields"] = ROUTING_FORM
         ctx["options"] = field_options(db, ROUTING_FORM)
         ctx["values"] = values or {}
-        ctx["templates_"] = db.scalars(
-            select(RoutingTemplate)
-            .where(RoutingTemplate.is_active.is_(True))
-            .order_by(RoutingTemplate.sort_order)
-        ).all()
         # 그리드에서 바로 고치기 (12/15): 줄마다 그 공정의 세부 공정만 고른다
         details: dict[str, list[tuple[str, str]]] = {}
         for d in db.scalars(
@@ -823,21 +826,6 @@ def add_routing(
             request, db, item, auth, "routing", values=data, errors=e.errors, status_code=422
         )
     return _detail(request, db, item, auth, "routing", toast="공정을 추가했어요")
-
-
-@router.post("/{item_id}/routing/template")
-def apply_template(
-    request: Request,
-    item_id: int,
-    db: DB,
-    template: str = Form(...),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    require_perm(auth, perm.ROUTING_EDIT)
-    item = _item(db, item_id)
-    _no_sales_routing(db, item)
-    svc.apply_routing_template(db, item, template)
-    return _detail(request, db, item, auth, "routing", toast="표준 공정을 적용했어요")
 
 
 @router.post("/{item_id}/routing/generate")

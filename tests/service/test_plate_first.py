@@ -124,3 +124,33 @@ def test_demo_reseeds_products_after_clear(db: Session) -> None:
     assert box.plate is not None and box.plate is _item(db, INSERT).plate
     assert len(db.scalars(select(ProcessRate.id)).all()) == len(rates)  # 단가는 그대로
     assert seed_demo(db) == []  # 두 번은 넣지 않는다
+
+
+def test_item_routing_tab_splits_plate_and_item(client: TestClient, db: Session) -> None:  # noqa: F811
+    """완제품 공정 탭 (12/26): 판 공정(분할 전, 같은 판 제품이 함께 씀)과 품목 공정(분할 뒤)을
+    나눠 보이고 둘 다 여기서 고친다. 공정 추가는 판 공정/품목 공정으로 묶어 고른다.
+    표준 공정 적용은 없앴다."""
+    box = _item(db, BOX)
+    lay = box.plate
+    assert lay is not None
+    plate_lines = md.plate_routing_lines(db, lay.id)
+    item_lines = md.item_routing_lines(db, box.id)
+    assert plate_lines and item_lines
+    page = ok(client, f"/masterdata/items/{box.id}?tab=routing")
+    assert 'id="plate-routing"' in page and "품목 공정" in page and "잠김" not in page
+    assert "표준 공정 적용" not in page and "/routing/template" not in page
+    for ln in plate_lines + item_lines:  # 판 공정도 품목 공정도 그리드에서 고친다
+        assert f'data-batch-row="/masterdata/items/{box.id}/routing/{ln.id}"' in page
+    plate_part = page[page.index('id="plate-routing"') : page.index("품목 공정 <span")]
+    assert all(f"/routing/{ln.id}" in plate_part for ln in plate_lines)
+    assert not any(f"/routing/{ln.id}" in plate_part for ln in item_lines)
+    add = page[page.index('form="rt-add" name="process_code"') :]
+    add = add[: add.index("</select>")]
+    assert 'optgroup label="판 공정 (분할 전)"' in add and 'optgroup label="품목 공정' in add
+    pre, post = add.split('optgroup label="품목 공정')
+    assert "OP00" in pre and "OP07" not in pre and "OP07" in post and "OP00" not in post
+    lay_page = ok(client, f"/masterdata/layouts/{lay.id}?tab=routing")
+    reps = md.plate_users(db, lay.id)  # 판 화면 → 같은 판 첫 제품의 공정 화면
+    assert f"/masterdata/items/{reps[0].id}?tab=routing" in lay_page and "판 공정」에서" in lay_page
+    r = client.post(f"/masterdata/items/{box.id}/routing/template", data={"template": "X"})
+    assert r.status_code in (404, 405, 422)  # 줄 번호 자리라 숫자가 아니면 422
