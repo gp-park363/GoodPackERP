@@ -36,7 +36,7 @@
     </nav>
   </div>
   {% if rows %}
-  <table class="table">
+  <div class="table-scroll"><table class="table">
     <thead><tr><th>작업지시</th><th>Job · 고객·제품</th><th>납기</th><th class="num">수량</th><th class="num">예상</th><th>자재</th><th>근무조</th><th>기계 (선택)</th><th>상태</th><th>확인</th></tr></thead>
     <tbody>
     {% for c in rows %}{% set p = c.plan %}{% set locked = not can_edit or (p and p.status not in ("planned", "confirmed")) %}
@@ -68,7 +68,7 @@
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}
   {% if view and all_rows %}
   <div class="empty-state"><p class="empty-title">{{ views[view] }} 작업이 없어요</p><p class="text-sub"><a href="/production/plan?process={{ process }}">전체 보기</a></p></div>

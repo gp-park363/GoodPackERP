@@ -18,7 +18,7 @@
   {% from "purchase/_macros.html" import job_status %}
   {% from "production/_job_macros.html" import job_products, job_who %}
     {% if jobs %}
-    <table class="table table-cards">
+    <div class="table-scroll"><table class="table table-cards">
       <thead><tr><th>Job</th><th>고객</th><th>제품</th><th>판 구성</th><th class="num">투입 시트</th><th>준비 작업</th><th>납기</th><th>편성 가능일</th><th>예상 완료</th><th>상태</th><th></th></tr></thead>
       <tbody>
       {% for j in jobs %}
@@ -38,7 +38,7 @@
         </tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
     {% else %}
     <div class="empty-state"><p class="empty-title">{{ "찾는 Job이 없어요" if q or view != "open" else "진행 중인 Job이 없어요" }}</p><p class="text-sub">수주를 확정하면 Job이 생겨요.</p></div>
     {% endif %}

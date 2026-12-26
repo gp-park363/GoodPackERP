@@ -19,7 +19,7 @@
   </div>
   {% endif %}
   {% if wos %}
-  <table class="table table-cards">
+  <div class="table-scroll"><table class="table table-cards">
     <thead><tr><th>작업지시</th><th>고객·제품</th><th>공정</th><th>구분</th><th class="num">계획 수량</th><th>납기</th><th>작업계획</th><th>상태</th><th>착수 조건</th></tr></thead>
     <tbody>
     {% for w in wos %}{% set j = jobs[w.job_id] %}
@@ -36,7 +36,7 @@
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}
   <div class="empty-state"><p class="empty-title">{{ views[view] }} 작업지시가 없어요</p><p class="text-sub">수주를 확정하면 Job과 함께 생겨요.</p></div>
   {% endif %}

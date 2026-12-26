@@ -148,7 +148,12 @@ def portal(page: Page) -> Page:
         pytest.skip(f"포털 서버가 꺼져 있음 ({PORTAL})")
     engine = create_engine(E2E_DB)
     with Session(engine) as s, s.begin():
-        if not s.scalar(select(AppUser.id).where(AppUser.login == PORTAL_LOGIN)):
+        user = s.scalar(select(AppUser).where(AppUser.login == PORTAL_LOGIN))
+        if user is not None:  # 다른 시험(사용자 관리)이 꺼 두었을 수 있다
+            user.is_active = True
+            user.locked_until = None
+            user.failed_login_count = 0
+        else:
             partner_id = s.scalar(select(Partner.id).order_by(Partner.id).limit(1))
             if partner_id is None:
                 pytest.skip("협력사가 없음")

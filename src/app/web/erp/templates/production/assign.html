@@ -25,7 +25,7 @@
       {% if g.equipment %}<span class="text-sub">{{ g.rows | length }}건 · {{ g.minutes | num }}분 / {{ g.limit | num }}분{% if g.unknown %} · 시간 모름 {{ g.unknown }}건{% endif %}{% if g.overtime %} <span class="chip chip-red">추가근무 {{ g.overtime | num }}분</span>{% endif %}</span>{% endif %}
     </p>
     {% if g.rows %}
-    <table class="table">
+    <div class="table-scroll"><table class="table">
       <thead><tr><th class="num">순서</th><th>작업지시</th><th>Job · 고객·제품</th><th class="num">수량</th><th class="num">예상</th><th>예정 시작</th><th>상태</th>{% if can_edit %}<th>기계</th><th></th>{% endif %}</tr></thead>
       <tbody>
       {% for p, at, mins in g.rows %}{% set wo = p.work_order %}
@@ -51,7 +51,7 @@
         </tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
     {% endif %}
   </div>
   {% endif %}{% endfor %}

@@ -36,7 +36,11 @@ def test_live_waits_while_typing(logged_in: Page, base_url: str) -> None:
     page = logged_in
     page.goto(base_url + URL)
     page.route("**" + URL + "*", _fake)
-    page.locator("[data-live] select[name=process]").focus()  # 고르는 중
+    # 작업지시 화면은 공정 칩으로 거른다 (12/23): 입력 칸을 하나 넣어 입력 중을 만든다
+    page.locator("[data-live] section.card").first.evaluate(
+        "el => el.insertAdjacentHTML('afterbegin', '<input id=e2e-typing>')"
+    )
+    page.locator("#e2e-typing").focus()  # 입력 중
     page.evaluate("window.gpLiveRefresh()")
     page.wait_for_timeout(500)
     expect(page.locator("[data-live]")).not_to_contain_text("새로 읽은 화면")

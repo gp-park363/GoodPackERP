@@ -385,3 +385,5 @@ body.v2-locked { overflow: hidden; }
   .v2-head { position: sticky; top: 60px; z-index: 20; }
   .panel-body > .tabs { position: sticky; top: calc(-1 * var(--sp-20)); z-index: 5; background: var(--bg-card); margin-top: calc(-1 * var(--sp-20)); padding-top: var(--sp-20); }
 }
+/* 넓은 표는 화면이 아니라 표 칸 안에서 민다 (PC 폭에서도, 12/26). 카드 전체를 밀면 카드 안 팝업이 잘려서 표만 감싼다 */
+.theme-v2 .table-scroll { overflow-x: auto; }
