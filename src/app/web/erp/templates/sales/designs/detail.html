@@ -2,64 +2,13 @@
 {% block page_status %}{% from "sales/_macros.html" import design_status %}{{ design_status(d.status, rules) }}
   {% if alert == "late" %}<span class="chip chip-red">컨펌 기한 지남</span>{% elif alert == "soon" %}<span class="chip chip-orange">컨펌 기한 임박</span>{% endif %}{% endblock %}
 {% block page_meta %}{% if d.confirmed_at %}컨펌 {{ d.confirmed_at | dt }} · {{ d.confirmed_by_name }}{% endif %}{% endblock %}
-{% block page_actions %}
-  {% if can_edit and d.status in ("received", "revision") %}
-  <form method="post" action="/sales/designs/{{ d.id }}/start" hx-confirm="디자인 작업을 시작할까요?"><button class="btn btn-secondary" type="submit">작업 시작</button></form>
-  {% endif %}
-  {% if can_confirm and d.status == "confirmed" %}<a class="btn btn-secondary" href="#fix">확정 내용 보기 ↓</a>{% endif %}
-  {% if can_edit and d.status in ("confirmed", "fixed", "stopped") %}
-  <details class="inline-edit">
-    <summary class="btn btn-weak">새 버전 만들기</summary>
-    <form class="menu-pop row gap-8" method="post" action="/sales/designs/{{ d.id }}/new-version" hx-confirm="새 디자인 버전을 만들까요? 지금 버전은 그대로 남아요." style="padding:var(--sp-12)">
-      <select class="input" name="kind" aria-label="버전 구분">{% for k, v in version_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
-      <input class="input" name="change_summary" placeholder="바뀐 내용 (문구·색·로고)" aria-label="바뀐 내용" required>
-      <button class="btn btn-primary btn-s" type="submit">만들기</button>
-    </form>
-  </details>
-  {% endif %}
-  {% if can_edit and d.status not in ("fixed", "stopped") %}
-  <form method="post" action="/sales/designs/{{ d.id }}/stop" hx-confirm="이 디자인 작업을 중지할까요?"><button class="btn btn-secondary" type="submit">중지</button></form>
-  {% endif %}
-{% endblock %}
-{% block page_desc %}
-<p class="page-desc">
-  <span>품목 {{ d.item.name }} <span class="text-sub">(<a href="/masterdata/items/{{ d.item.id }}">{{ d.item.code }}</a>)</span></span>
-  {% if d.item.customer %}<span>고객 {{ d.item.customer.name }} <span class="text-sub">({{ d.item.customer.code }})</span></span>{% endif %}
-  <span>디자인 담당 {{ designer.name if designer else "—" }}</span>
-  <span>{{ rules.DESIGN_SOURCE[d.source] }}</span>
-  {% if request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
-  {% if quote %}<span>견적 <a class="text-code" href="/sales/quotes/{{ quote.id }}">{{ quote.code }}</a> {{ rules.QUOTE_STATUS[quote.status] }}</span>{% endif %}
-  <span>사양 <a href="/masterdata/items/{{ d.item.id }}?tab=spec">{{ d.item.spec_rev }}차</a></span>
-  {% if deadline %}<span>컨펌 기한 {{ deadline }}</span>{% endif %}
-  {% if versions | length > 1 %}<span>버전:
-    {% for v in versions %}{% if v.id == d.id %}<strong>{{ v.ver_label }}</strong>{% else %}<a href="/sales/designs/{{ v.id }}">{{ v.ver_label }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
-</p>
-{% endblock %}
-{% block page_tabs %}
-<nav class="tabs">
-  {% for key, label in (("work", "작업"), ("log", "진행 현황 (" ~ (d.logs | length) ~ ")")) %}
-  <a class="tab{% if tab == key %} is-active{% endif %}" href="/sales/designs/{{ d.id }}{{ '?tab=log' if key == 'log' else '' }}">{{ label }}</a>
-  {% endfor %}
-</nav>
-{% endblock %}
+{% block page_actions %}<a class="btn btn-secondary" href="/sales/designs">디자인 작업 목록</a>{% endblock %}
+{# 목형 작업처럼 한 화면 (12/28): 요약 → 인쇄 사양 → 고객 컨펌 → 디자인 확정 → 파일 → 디자인비 → 출력 데이터 → 진행 현황, 버튼은 카드 안 #}
 {% block content %}
 <div id="design-body">
 {% block design_body %}
 {% from "masters/_macros.html" import field_input, errors_notice %}
 {% from "_activity.html" import activity_card with context %}
-{% if designer_only %}<div class="notice" role="note" style="margin:0 0 var(--sp-16)">담당자 {{ designer.name if designer else "" }}와 디자인리더만 고치고 기록해요. 지금은 보기만 해요.</div>{% endif %}
-{% if tab == "log" %}
-{% call activity_card(d, can_write=can_log, title="진행 현황",
-    hint="담당자와 디자인리더가 컨펌 전부터 확정 뒤까지 시안 발송·고객 요청·내부 작업을 한 줄씩 남겨요. 작업 시작·컨펌·확정 같은 상태 변경은 저절로 남아요.",
-    next="/sales/designs/" ~ d.id ~ "?tab=log",
-    placeholder="예: 1차 시안 메일 발송 / 고객이 로고 크기 줄여 달라고 함", confirmed_file_id=d.confirmed_file_id) %}
-  {% set last_rev = (d.proofs | map(attribute="spec_rev") | select | list | last) if d.proofs else none %}
-  {% if last_rev and d.item.spec_rev > last_rev and d.status not in ("fixed", "stopped") %}
-  <div class="notice notice-warn" role="alert">마지막 시안은 사양 {{ last_rev }}차 기준이에요. 지금 사양은 {{ d.item.spec_rev }}차예요.
-    <a href="/masterdata/items/{{ d.item.id }}?tab=spec&from={{ last_rev }}&to={{ d.item.spec_rev }}">바뀐 칸 보기</a></div>
-  {% endif %}
-{% endcall %}
-{% else %}
 {% if quote_lost %}
 <div class="notice notice-error row gap-8 between" role="alert" style="margin:0 0 var(--sp-16)">
   <span>견적 {{ quote.code }}이 실주됐어요{% if rules.lost_text(quote.lost_kind, quote.lost_reason) %} ({{ rules.lost_text(quote.lost_kind, quote.lost_reason) }}){% endif %}. 디자인 작업을 중지할지 정해 주세요.</span>
@@ -67,13 +16,50 @@
 </div>
 {% endif %}
 <section class="card">
+  <div class="between">
+    <h2 class="card-title">{{ d.item.name }} <span class="text-sub">(<a href="/masterdata/items/{{ d.item.id }}">{{ d.item.code }}</a>)</span></h2>
+    <p class="row gap-8">{% from "sales/_macros.html" import design_status %}{{ design_status(d.status, rules) }}</p>
+  </div>
+  <dl class="kv">
+    <div><dt>고객</dt><dd>{{ d.item.customer.name if d.item.customer else "—" }}</dd></div>
+    <div><dt>디자인 담당</dt><dd>{{ designer.name if designer else "미지정" }}</dd></div>
+    <div><dt>출처</dt><dd>{{ rules.DESIGN_SOURCE[d.source] }}{% if request_ %} · 의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a>{% if request_.due_date %} · 희망 납기 {{ request_.due_date }}{% endif %}{% endif %}</dd></div>
+    {% if quote %}<div><dt>견적</dt><dd><a class="text-code" href="/sales/quotes/{{ quote.id }}">{{ quote.code }}</a> {{ rules.QUOTE_STATUS[quote.status] }}</dd></div>{% endif %}
+    <div><dt>사양</dt><dd><a href="/masterdata/items/{{ d.item.id }}?tab=spec">{{ d.item.spec_rev }}차</a></dd></div>
+    <div><dt>컨펌 기한</dt><dd>{{ deadline or "—" }}{% if alert == "late" %} <span class="chip chip-red">지남</span>{% elif alert == "soon" %} <span class="chip chip-orange">임박</span>{% endif %}</dd></div>
+    {% if versions | length > 1 %}<div><dt>버전</dt><dd>{% for v in versions %}{% if v.id == d.id %}<strong>{{ v.ver_label }}</strong>{% else %}<a href="/sales/designs/{{ v.id }}">{{ v.ver_label }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</dd></div>{% endif %}
+  </dl>
+  {% if designer_only %}<p class="text-sub mt-8">담당자 {{ designer.name if designer else "" }}와 디자인리더만 고치고 기록해요. 지금은 보기만 해요.</p>{% endif %}
+  {% if can_edit %}
+  <div class="row gap-8 mt-16" style="flex-wrap:wrap">
+    {% if d.status in ("received", "revision") %}
+    <form method="post" action="/sales/designs/{{ d.id }}/start" hx-confirm="디자인 작업을 시작할까요?"><button class="btn btn-primary" type="submit">작업 시작</button></form>
+    {% endif %}
+    {% if d.status in ("confirmed", "fixed", "stopped") %}
+    <details class="inline-edit">
+      <summary class="btn btn-secondary">새 버전 만들기</summary>
+      <form class="menu-pop row gap-8" method="post" action="/sales/designs/{{ d.id }}/new-version" hx-confirm="새 디자인 버전을 만들까요? 지금 버전은 그대로 남아요." style="padding:var(--sp-12)">
+        <select class="input" name="kind" aria-label="버전 구분">{% for k, v in version_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+        <input class="input" name="change_summary" placeholder="바뀐 내용 (문구·색·로고)" aria-label="바뀐 내용" required>
+        <button class="btn btn-primary btn-s" type="submit">만들기</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if d.status not in ("fixed", "stopped") %}
+    <form method="post" action="/sales/designs/{{ d.id }}/stop" hx-confirm="이 디자인 작업을 중지할까요?"><button class="btn btn-weak" type="submit">중지</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="card">
   <h2 class="card-title">인쇄 사양 <span class="text-sub">디자인</span></h2>
   <form class="phone-view form mt-16" hx-post="/sales/designs/{{ d.id }}" hx-target="#design-body">
     {{ errors_notice(errors) }}
     <div class="form-grid">
       {% for f in fields | form_units %}{{ field_input(f, values, errors, options, readonly=not editable, prefix="sp-") }}{% endfor %}
     </div>
-    {% if editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>사양 저장</button></div>
+    {% if editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>
     {% elif d.status in ("fixed", "stopped") %}<p class="text-sub">확정·중지된 디자인은 고칠 수 없어요. 인쇄 내용을 바꾸려면 새 버전을 만들어요.</p>{% endif %}
     {% if d.status == "confirmed" and editable %}<p class="text-sub">컨펌 뒤에는 인쇄 사양(방식·도수)을 바꿀 수 없어요.</p>{% endif %}
   </form>
@@ -97,10 +83,10 @@
     <div class="form-grid">
       {% from "sales/requests/_contact_select.html" import contact_select %}
       {{ contact_select("cf-by", confirm_contact, contacts, d.item.customer_id, field_name="confirmed_by_name", label="컨펌한 고객 담당자", required=true) }}
-      <div class="field"><label class="field-label" for="cf-file">컨펌본 파일</label><input id="cf-file" class="input" type="file" name="file"><p class="field-help">비우면 진행 현황 탭에 마지막으로 올린 파일</p></div>
+      <div class="field"><label class="field-label" for="cf-file">컨펌본 파일</label><input id="cf-file" class="input" type="file" name="file"><p class="field-help">비우면 아래 진행 현황에 마지막으로 올린 파일</p></div>
       <div class="field field-wide"><label class="field-label" for="cf-note">메모</label><input id="cf-note" class="input" name="note" placeholder="예: 메일로 컨펌"></div>
     </div>
-    <div><button class="btn btn-primary" type="submit" data-foot-save>컨펌 기록</button></div>
+    <div><button class="btn btn-primary" type="submit">컨펌 기록</button></div>
   </form>
   {% endif %}
 </section>
@@ -125,7 +111,7 @@
         <p>{{ (d.design_fee | num ~ "원") if d.design_fee else "0원" }}</p>
         <p class="field-help">금액은 아래 <a href="#fee">디자인비</a>에서 고쳐요. 청구 방식은 영업이 정해요.</p></div>
     </div>
-    <div><button class="btn btn-primary" type="submit" data-foot-save>디자인 확정</button></div>
+    <div><button class="btn btn-primary" type="submit">디자인 확정</button></div>
   </form>
 </section>
 {% endif %}
@@ -162,7 +148,7 @@
     <div class="form-grid">
       {% for f in fee_fields | form_units %}{{ field_input(f, values, errors, options, readonly=not fee_amount_editable, prefix="fee-") }}{% endfor %}
     </div>
-    {% if fee_amount_editable %}<div><button class="btn btn-secondary" type="submit" data-foot-save>디자인비 저장</button></div>{% endif %}
+    {% if fee_amount_editable %}<div><button class="btn btn-primary" type="submit">저장</button></div>{% endif %}
   </form>
 </section>
 
@@ -199,7 +185,16 @@
 {% with item=print_item, req_title="인쇄 사양", unconfirm_url="/design/print/" ~ print_item.id ~ "/unconfirm", confirmed_at=print_item.print_confirmed_at, back_url="/sales/designs/" ~ d.id %}{% include "design/_change_requests.html" %}{% endwith %}
 {% endif %}
 
-{% endif %}
+
+{% call activity_card(d, can_write=can_log, title="진행 현황",
+    hint="담당자와 디자인리더가 컨펌 전부터 확정 뒤까지 시안 발송·고객 요청·내부 작업을 한 줄씩 남겨요. 작업 시작·컨펌·확정 같은 상태 변경은 저절로 남아요.",
+    placeholder="예: 1차 시안 메일 발송 / 고객이 로고 크기 줄여 달라고 함", confirmed_file_id=d.confirmed_file_id) %}
+  {% set last_rev = (d.proofs | map(attribute="spec_rev") | select | list | last) if d.proofs else none %}
+  {% if last_rev and d.item.spec_rev > last_rev and d.status not in ("fixed", "stopped") %}
+  <div class="notice notice-warn" role="alert">마지막 시안은 사양 {{ last_rev }}차 기준이에요. 지금 사양은 {{ d.item.spec_rev }}차예요.
+    <a href="/masterdata/items/{{ d.item.id }}?tab=spec&from={{ last_rev }}&to={{ d.item.spec_rev }}">바뀐 칸 보기</a></div>
+  {% endif %}
+{% endcall %}
 {% endblock %}
 </div>
 {% endblock %}

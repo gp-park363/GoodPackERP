@@ -115,8 +115,11 @@ def test_design_progress_log_and_confirm(
     page = ok(client, f"/sales/designs/{d.id}")
     assert "진행 현황" in page and "발송 기록" not in page and "컨펌 기록" in page
     # 진행 현황은 탭으로 나눔 (12/28): 컨펌 기록은 작업 탭 아래 [컨펌 기록]
-    assert f'href="/sales/designs/{d.id}?tab=log"' in page
-    assert 'type="submit" data-foot-save>컨펌 기록' in page
+    # 목형 작업처럼 한 화면 (12/28): 탭·아래 고정 버튼 없이 카드 안 버튼, 진행 현황은 맨 아래
+    assert "?tab=log" not in page and "data-foot-save" not in page
+    assert 'type="submit">컨펌 기록' in page and page.index("고객 컨펌") < page.index(
+        'id="activity"'
+    )
     # 컨펌한 고객 담당자 = 고객 정보의 담당에서 고르기, 기본은 의뢰의 고객 담당자 (12/28)
     cf = page[page.index('id="cf-by"') :].split("</select>")[0]
     assert 'name="confirmed_by_name" required' in cf and "<option" in cf
@@ -125,14 +128,12 @@ def test_design_progress_log_and_confirm(
     # 진행 현황 (12/28): 담당자와 디자인리더가 컨펌 전에도 쓴다. 다른 디자이너는 못 쓴다
     other = make_user(roles=("design",))
     as_other = login_as(("design",), lambda roles: other)
-    other_tab = as_other.get(f"/sales/designs/{d.id}?tab=log").text
+    other_tab = as_other.get(f"/sales/designs/{d.id}").text
     assert "시안 발송" in other_tab and f'action="/activity/design/{d.id}"' not in other_tab
     assert as_other.post(f"/activity/design/{d.id}", data={"content": "x"}).status_code == 403
     # 영업은 보기만 (12/28: 담당자·디자인리더만)
     sales = login_as(("sales",), make_user)
-    assert (
-        f'action="/activity/design/{d.id}"' not in sales.get(f"/sales/designs/{d.id}?tab=log").text
-    )
+    assert f'action="/activity/design/{d.id}"' not in sales.get(f"/sales/designs/{d.id}").text
     lead = login_as(("design_lead",), make_user)
     r = lead.post(
         f"/activity/design/{d.id}", data={"content": "고객이 로고 크기 줄여 달라고 함"},
@@ -140,7 +141,7 @@ def test_design_progress_log_and_confirm(
     )  # fmt: skip
     assert r.status_code == 303 and d.status != "confirmed", r.text[-300:]  # 컨펌 전
     mine = login_as(("design",), lambda roles: owner)
-    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}?tab=log").text
+    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}").text
 
     r = mine.post(
         f"/activity/design/{d.id}",
@@ -148,7 +149,7 @@ def test_design_progress_log_and_confirm(
         files={"file": ("draft1.pdf", b"%PDF-1.4 test", "application/pdf")},
         follow_redirects=False,
     )
-    assert r.status_code == 303 and "tab=log" in r.headers["location"]
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/sales/designs/{d.id}")
     db.refresh(d)
     note = d.logs[0]
     assert note.content == "1차 시안 메일 발송" and note.file_id and note.kind == "note"
@@ -186,7 +187,7 @@ def test_design_progress_log_and_confirm(
     contents = [lg.content for lg in d.logs]
     assert "디자인 확정" in contents and any("디자인비 150,000원" in c for c in contents)
     # 확정 뒤에도 진행 현황에 남긴다 (12/28), 중지된 디자인은 안 됨
-    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}?tab=log").text
+    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}").text
     r = mine.post(
         f"/activity/design/{d.id}", data={"content": "인쇄 뒤 고객 만족"}, follow_redirects=False
     )
@@ -241,7 +242,7 @@ def test_request_designer(
         rq.accept_and_start(db, req, None)
     (d,) = rq.accept_and_start(db, req, req.designer_id)  # 기본값 = 영업이 요청한 담당
     assert d.designer_id == designer.id
-    assert f"디자인 담당 {designer.name}" in ok(client, f"/sales/designs/{d.id}")
+    assert f"<dt>디자인 담당</dt><dd>{designer.name}</dd>" in ok(client, f"/sales/designs/{d.id}")
 
 
 def test_request_title_defaults_to_product_name(client: TestClient, db: Session) -> None:  # noqa: F811

@@ -43,7 +43,7 @@ TARGETS: dict[str, Target] = {
     "quote": Target(Quote, (sales_perm.VIEW, sales_perm.DESIGN_VIEW), "/sales/quotes/{id}"),
     "design_request": Target(DesignRequest, (sales_perm.DESIGN_VIEW,), "/sales/requests/{id}"),
     "design": Target(
-        Design, (sales_perm.DESIGN_VIEW, sales_perm.DESIGN_CONFIRM), "/sales/designs/{id}?tab=log"
+        Design, (sales_perm.DESIGN_VIEW, sales_perm.DESIGN_CONFIRM), "/sales/designs/{id}"
     ),  # 컨펌 기록하는 영업도 (12/28, 상세 화면과 같게)
     "sales_order": Target(
         SalesOrder, (sales_perm.VIEW, sales_perm.DESIGN_VIEW), "/sales/orders/{id}?tab=activity"
