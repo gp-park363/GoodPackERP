@@ -19,13 +19,14 @@ from openpyxl.styles import Font
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core import activity, audit, clock, notify
+from app.core import audit, clock, notify
 from app.core.audit import AuditLog
 from app.core.auth.models import AppUser
 from app.core.auth.permissions import ADMIN_AUDIT, ADMIN_DOCS, ADMIN_REVERT
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileDownloadLog, FileObject
+from app.domain.board import service as board
 from app.domain.masterdata.models import Partner
 from app.domain.progress import docs as svc
 from app.domain.progress import revert
@@ -120,7 +121,7 @@ def add_note(
     target = svc.note_target(db, doc)
     if target is None:
         raise BusinessError("이 문서에는 진행 기록을 남길 수 없어요.")
-    log = activity.add(db, target, content)
+    board.quick_post(db, target.__tablename__, target.id, content)  # 12/28 게시판 통합
     users = [u for u in pg.recipients(db, [to] if to else []) if u != auth.user_id]
     if users:
         rows, _ = svc.rows_of(db, doc)
@@ -129,7 +130,7 @@ def add_note(
             db,
             "progress_note",
             f"[문서 조회] {doc.party} {doc.code}".replace("  ", " "),
-            body=log.content,
+            body=content.strip()[:500],
             link=link,
             entity=target.__tablename__,
             entity_id=target.id,

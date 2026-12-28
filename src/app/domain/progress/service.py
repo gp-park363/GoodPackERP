@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.core import clock, setting
 from app.core.activity import ActivityLog
 from app.core.auth.models import AppUser
+from app.domain.board.models import BoardPost
 from app.domain.costing.models import MonthClose
 from app.domain.costing.period import month_of
 from app.domain.masterdata import permissions as md_perm
@@ -1016,12 +1017,19 @@ def main_doc(row: Row) -> Any:
 
 @dataclass(frozen=True)
 class LogLine:
-    log: ActivityLog
+    """한 줄: 상태·컨펌 기록(log) 또는 게시판 글(post) 중 하나 (12/28 게시판 통합)."""
+
     doc: Doc
+    log: ActivityLog | None = None
+    post: BoardPost | None = None
+
+    @property
+    def at(self) -> Any:
+        return self.log.created_at if self.log is not None else self.post.created_at  # type: ignore[union-attr]
 
 
 def merged_logs(db: Session, docs: list[Doc], limit: int = 300) -> list[LogLine]:
-    """이어진 문서들의 진행 기록을 최근 것부터 한 줄로."""
+    """이어진 문서들의 기록과 게시판 글을 최근 것부터 한 줄로."""
     if not docs:
         return []
     by_key = {(d.entity, d.id): d for d in docs}
@@ -1031,7 +1039,16 @@ def merged_logs(db: Session, docs: list[Doc], limit: int = 300) -> list[LogLine]
         .order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
         .limit(limit)
     ).unique()
-    return [LogLine(lg, by_key[(lg.entity, lg.entity_id)]) for lg in logs]
+    posts = db.scalars(
+        select(BoardPost)
+        .where(tuple_(BoardPost.entity, BoardPost.entity_id).in_(list(by_key)))
+        .order_by(BoardPost.created_at.desc(), BoardPost.id.desc())
+        .limit(limit)
+    ).unique()
+    out = [LogLine(by_key[(lg.entity, lg.entity_id)], log=lg) for lg in logs]
+    out += [LogLine(by_key[(p.entity, p.entity_id)], post=p) for p in posts]
+    out.sort(key=lambda ln: ln.at, reverse=True)
+    return out[:limit]
 
 
 # ------------------------------------------------------------------ 알림 받을 곳

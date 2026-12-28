@@ -1,7 +1,8 @@
 """진행 기록 공통 화면 (12/15): 어느 문서든 '시간·작성자·내용·파일' 한 줄 쓰기와 파일 받기.
 
 문서를 볼 수 있는 사람은 기록도 남길 수 있다 (부서 사이 진행 공유가 목적).
-디자인 작업은 지정된 담당자만 남기고, 확정·중지 뒤에는 막는다 (12/15).
+12/28: 사람이 쓰는 기록은 게시판 「진행」 글로(사내 누구나). 여기 남는 것은 상태 변경·컨펌처럼
+저절로 남는 기록과 그 전에 쓴 파일 받기뿐이다.
 """
 
 from dataclasses import dataclass
@@ -22,7 +23,6 @@ from app.domain.mes.models import OutsourceOrder
 from app.domain.production import permissions as job_perm
 from app.domain.production.models import Job
 from app.domain.sales import permissions as sales_perm
-from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Design, DesignRequest, Quote, SalesOrder
 from app.domain.shipping import permissions as ship_perm
 from app.domain.shipping.models import Shipment
@@ -82,21 +82,15 @@ def add_log(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     t, obj = _target(db, auth, entity, entity_id)
-    if entity == "design":  # 담당자·디자인리더 (12/28), 확정·중지 확인은 디자인 서비스에서
-        if not sales_svc.can_work_design(
-            obj,
-            auth.user_id,
-            auth.can(sales_perm.DESIGN_EDIT),
-            auth.can(sales_perm.DESIGN_LEAD),
-        ):
-            raise ForbiddenError("디자인 작업 진행 현황은 담당자와 디자인리더가 남겨요.")
-        sales_svc.add_design_log(db, obj, content, file=_upload(db, file, entity))
-    else:
-        activity.add(db, obj, content, file=_upload(db, file, entity))
+    # 12/28 통합: 사람이 쓰는 기록은 게시판 「진행」 글로 (기록 탭은 저절로 남는 것만)
+    from app.domain.board import service as board
+
+    uploads = [(file.file, file.filename, file.content_type)] if file and file.filename else []
+    board.quick_post(db, entity, obj.id, content, uploads=uploads)
     url = next if next.startswith("/") and not next.startswith("//") else t.url.format(id=obj.id)
     url = url.split("#")[0]
     sep = "&" if "?" in url else "?"
-    return RedirectResponse(f"{url}{sep}msg=activity_log#activity", status_code=303)
+    return RedirectResponse(f"{url}{sep}msg=board_posted#board", status_code=303)
 
 
 def _upload(db: Session, file: UploadFile | None, entity: str) -> files.FileObject | None:

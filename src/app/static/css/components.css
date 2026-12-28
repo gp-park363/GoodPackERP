@@ -146,6 +146,8 @@ textarea.input-note { display: block; width: 100%; min-height: 32px; padding: 6p
 .tabs { display: flex; gap: var(--sp-4); border-bottom: 1px solid var(--grey-200); margin: var(--sp-24) 0 var(--sp-16); }
 .tab { padding: var(--sp-12) var(--sp-16); color: var(--grey-500); text-decoration: none; font-weight: var(--fw-semibold); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tab.is-active { color: var(--grey-900); border-color: var(--grey-900); }
+button.tab { background: none; border: 0; border-bottom: 2px solid transparent; font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+button.tab.is-active { border-bottom-color: var(--grey-900); }
 .notice { background: var(--grey-50); border-radius: var(--radius-input); padding: var(--sp-12) var(--sp-16); margin: var(--sp-16) 0 0; }
 .prep-box { background: var(--grey-50); border-radius: var(--radius-input); padding: var(--sp-12) var(--sp-16); }
 .notice-warn { background: #FFF6E0; color: #8A5E00; }

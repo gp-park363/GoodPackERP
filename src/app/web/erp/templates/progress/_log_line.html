@@ -1,0 +1,23 @@
+{# 진행 기록 한 줄 (12/28 게시판 통합): ln.log = 상태·컨펌 기록, ln.post = 게시판 글. show_doc = 문서 칩 #}
+{% if ln.post %}{% set p = ln.post %}
+<li class="pg-log is-note">
+  <div class="pg-log-head">
+    <span class="nowrap">{{ p.created_at | dt }}</span>
+    <b>{{ p.author.name if p.author else "시스템" }}</b>
+    {% if show_doc %}<span class="chip chip-grey">{{ ln.doc.label }}&nbsp;<span class="text-code">{{ ln.doc.code }}</span></span>{% endif %}
+    <span class="chip chip-blue">게시판</span>
+  </div>
+  <div class="pg-log-body"><a class="text-link" href="/board/{{ p.id }}" data-no-panel>{{ p.title }}</a>{% if p.body %}<div style="white-space:pre-wrap">{{ p.body }}</div>{% endif %}
+    {% for f in p.files %} · <a href="/board/files/{{ f.id }}" hx-boost="false">{{ f.file.original_name }}</a>{% endfor %}</div>
+</li>
+{% else %}{% set lg = ln.log %}
+<li class="pg-log is-{{ lg.kind }}">
+  <div class="pg-log-head">
+    <span class="nowrap">{{ lg.created_at | dt }}</span>
+    <b>{{ lg.author.name if lg.author else "시스템" }}</b>
+    {% if show_doc %}<span class="chip chip-grey">{{ ln.doc.label }}&nbsp;<span class="text-code">{{ ln.doc.code }}</span></span>{% endif %}
+    {% if lg.kind == "confirm" %}<span class="chip chip-green">컨펌</span>{% elif lg.kind == "status" %}<span class="chip chip-grey">상태</span>{% endif %}
+  </div>
+  <div class="pg-log-body">{{ lg.content }}{% if lg.file and file_base %} · <a href="{{ file_base }}{{ lg.id }}" hx-boost="false">{{ lg.file.original_name }}</a>{% endif %}</div>
+</li>
+{% endif %}

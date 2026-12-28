@@ -11,9 +11,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import activity, clock, setting
+from app.core import clock, setting
 from app.core.auth.models import AppUser
 from app.core.notify import Notification
+from app.domain.board import service as board
+from app.domain.board.models import BoardFile, BoardPost
 from app.domain.costing.demo import finish_job
 from app.domain.costing.models import MonthClose
 from app.domain.mes.models import PieceLot
@@ -108,7 +110,7 @@ def test_board_screen_and_log(
     make_user: Callable[..., AppUser],
 ) -> None:
     o, job, _box = _order(db)
-    activity.add(db, job, "인쇄기 점검으로 반나절 밀림")
+    board.quick_post(db, "job", job.id, "인쇄기 점검으로 반나절 밀림")
     html = ok(client, "/progress")
     assert o.code in html and "진행 현황" in html
     assert 'id="pg-refresh"' in html and 'hx-target="#results"' in html  # 열린 화면 자동 갱신
@@ -138,7 +140,14 @@ def test_board_screen_and_log(
         "고객이 출하 하루 당겨 달래요" in r.text
         and "1명에게 알렸어요" in json.loads(r.headers["HX-Trigger"])["toast"]["message"]
     )
-    assert [lg.content for lg in o.logs][:1] == ["고객이 출하 하루 당겨 달래요"]
+    # 12/28 게시판 통합: 진행 현황에서 쓴 글은 수주 게시판 「진행」 글
+    post = db.scalars(
+        select(BoardPost).where(BoardPost.entity == "sales_order", BoardPost.entity_id == o.id)
+    ).first()
+    assert post is not None and (post.title, post.category) == (
+        "고객이 출하 하루 당겨 달래요",
+        "progress",
+    )
     note = db.scalar(
         select(Notification).where(
             Notification.kind == "progress_note",
@@ -151,19 +160,21 @@ def test_board_screen_and_log(
     assert client.post(f"/progress/order-{o.id}/log", data={"content": " "}).status_code == 422
     assert client.get("/progress/order-0").status_code == 404
 
-    # 첨부: 진행 현황에서는 문서 권한이 없어도 받는다 (이 줄의 기록만)
-    client.post(
+    # 첨부: 게시판 글에 붙고 사내 누구나 받는다
+    r = client.post(
         f"/progress/order-{o.id}/log",
         data={"content": "출하 사진"},
         files={"file": ("photo.txt", b"hello", "text/plain")},
     )
-    log = next(lg for lg in o.logs if lg.file_id)
+    assert "photo.txt" in r.text
+    bf = db.scalar(
+        select(BoardFile).join(BoardPost, BoardFile.post_id == BoardPost.id)
+        .where(BoardPost.entity == "sales_order", BoardPost.entity_id == o.id)
+    )  # fmt: skip
+    assert bf is not None
     floor = login_as(("floor",), make_user)
-    assert floor.get(f"/activity/files/{log.id}").status_code == 403
-    r = floor.get(f"/progress/order-{o.id}/files/{log.id}")
+    r = floor.get(f"/board/files/{bf.id}")
     assert r.status_code == 200 and r.content == b"hello"
-    other = sales.create_quote(db, {"customer_id": o.customer_id})  # 다른 줄의 주소로는 못 받는다
-    assert floor.get(f"/progress/quote-{other.id}/files/{log.id}").status_code == 404
 
 
 def test_hint_owner() -> None:

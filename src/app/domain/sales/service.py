@@ -1847,7 +1847,28 @@ def confirm_design(
     if file is not None:
         d.confirmed_file_id = file.id
     elif d.confirmed_file_id is None:  # 마지막으로 올린 파일을 컨펌본으로
-        d.confirmed_file_id = next((lg.file_id for lg in d.logs if lg.file_id), None)
+        d.confirmed_file_id = last_design_file_id(db, d)
+
+
+def last_design_file_id(db: Session, d: Design) -> int | None:
+    """컨펌본 기본값 (12/28): 이 디자인 게시판에 마지막으로 올린 파일, 없으면 파일 카드의
+    지금 디자인 파일, 없으면 예전 진행 현황 로그의 마지막 파일."""
+    from app.domain.board.models import BoardFile, BoardPost
+    from app.domain.sales import design_files as dfiles
+
+    fid = db.scalar(
+        select(BoardFile.file_id)
+        .join(BoardPost, BoardPost.id == BoardFile.post_id)
+        .where(BoardPost.entity == "design", BoardPost.entity_id == d.id)
+        .order_by(BoardFile.id.desc())
+        .limit(1)
+    )
+    if fid:
+        return fid
+    cur = [f for f in dfiles.of_design(db, d) if f.kind == "design"]
+    if cur:
+        return cur[0].file_id
+    return next((lg.file_id for lg in d.logs if lg.file_id), None)
 
 
 def _pick(values: dict[str, Any], key: str, default: Any) -> Any:

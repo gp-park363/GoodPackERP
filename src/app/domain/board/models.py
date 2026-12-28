@@ -20,7 +20,9 @@ class BoardPost(IdMixin, AuditMixin, Base):
 
     __tablename__ = "board_post"
     __table_args__ = (
-        CheckConstraint("category IN ('change','question','share','etc')", name="category"),
+        CheckConstraint(
+            "category IN ('progress','change','question','share','etc')", name="category"
+        ),
         CheckConstraint("status IN ('open','done','cancelled','info')", name="status"),
         Index("ix_board_post_entity", "entity", "entity_id"),
     )

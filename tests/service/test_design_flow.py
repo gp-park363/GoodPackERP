@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 import app.core.models  # noqa: F401
 from app.core.auth.models import AppUser
 from app.core.errors import BusinessError
+from app.domain.board import service as board
+from app.domain.board.models import BoardFile, BoardPost
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Item
 from app.domain.sales import request as rq
@@ -113,7 +115,7 @@ def test_design_progress_log_and_confirm(
     owner = make_user(roles=("design",))
     (d, *_) = rq.accept_and_start(db, req, owner.id)
     page = ok(client, f"/sales/designs/{d.id}")
-    assert "진행 현황" in page and "발송 기록" not in page and "컨펌 기록" in page
+    assert "게시판" in page and "발송 기록" not in page and "컨펌 기록" in page
     # 진행 현황은 탭으로 나눔 (12/28): 컨펌 기록은 작업 탭 아래 [컨펌 기록]
     # 목형 작업처럼 한 화면 (12/28): 탭·아래 고정 버튼 없이 카드 안 버튼, 진행 현황은 맨 아래
     assert "?tab=log" not in page and "data-foot-save" not in page
@@ -125,24 +127,21 @@ def test_design_progress_log_and_confirm(
     assert 'name="confirmed_by_name" required' in cf and "<option" in cf
     if req.contact_name:
         assert f'value="{req.contact_name}" selected' in cf
-    # 진행 현황 (12/28): 담당자와 디자인리더가 컨펌 전에도 쓴다. 다른 디자이너는 못 쓴다
+    # 게시판 통합 (12/28): 디자인 작업 게시판은 사내 누구나 바로 쓴다 (처리는 담당자·디자인리더만)
+    quick = 'action="/board/quick"'
     other = make_user(roles=("design",))
     as_other = login_as(("design",), lambda roles: other)
-    other_tab = as_other.get(f"/sales/designs/{d.id}").text
-    assert "시안 발송" in other_tab and f'action="/activity/design/{d.id}"' not in other_tab
-    assert as_other.post(f"/activity/design/{d.id}", data={"content": "x"}).status_code == 403
-    # 영업은 보기만 (12/28: 담당자·디자인리더만)
+    assert quick in as_other.get(f"/sales/designs/{d.id}").text
     sales = login_as(("sales",), make_user)
-    assert f'action="/activity/design/{d.id}"' not in sales.get(f"/sales/designs/{d.id}").text
-    lead = login_as(("design_lead",), make_user)
-    r = lead.post(
-        f"/activity/design/{d.id}", data={"content": "고객이 로고 크기 줄여 달라고 함"},
+    assert quick in sales.get(f"/sales/designs/{d.id}").text
+    r = sales.post(
+        "/board/quick",
+        data={"entity": "design", "entity_id": str(d.id), "depts": ["design"],
+              "content": "고객이 로고 크기 줄여 달라고 함", "next": f"/sales/designs/{d.id}"},
         follow_redirects=False,
     )  # fmt: skip
     assert r.status_code == 303 and d.status != "confirmed", r.text[-300:]  # 컨펌 전
     mine = login_as(("design",), lambda roles: owner)
-    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}").text
-
     r = mine.post(
         f"/activity/design/{d.id}",
         data={"content": "1차 시안 메일 발송"},
@@ -150,9 +149,15 @@ def test_design_progress_log_and_confirm(
         follow_redirects=False,
     )
     assert r.status_code == 303 and r.headers["location"].startswith(f"/sales/designs/{d.id}")
-    db.refresh(d)
-    note = d.logs[0]
-    assert note.content == "1차 시안 메일 발송" and note.file_id and note.kind == "note"
+    posts = board.posts_for(db, "design", d.id)
+    assert [p.title for p in posts][:2] == ["1차 시안 메일 발송", "고객이 로고 크기 줄여 달라고 함"]
+    draft = db.scalar(
+        select(BoardFile).join(BoardPost, BoardFile.post_id == BoardPost.id)
+        .where(BoardPost.entity == "design", BoardPost.entity_id == d.id)
+    )  # fmt: skip
+    assert draft is not None
+    page = ok(client, f"/sales/designs/{d.id}")
+    assert "1차 시안 메일 발송" in page and "고객이 로고 크기 줄여 달라고 함" in page
     assert mine.post(f"/activity/design/{d.id}", data={"content": " "}).status_code == 422
 
     # 고객 컨펌: 파일을 안 올리면 마지막 파일이 컨펌본
@@ -165,12 +170,12 @@ def test_design_progress_log_and_confirm(
     assert r.status_code == 303
     db.refresh(d)
     assert d.status == "confirmed" and d.confirmed_by_name == "김담당"
-    assert d.confirmed_file_id == note.file_id
+    assert d.confirmed_file_id == draft.file_id  # 게시판에 마지막으로 올린 파일
     assert d.logs[0].kind == "confirm" and "김담당" in d.logs[0].content
     page = ok(client, f"/sales/designs/{d.id}")
     assert "컨펌본" in page and "draft1.pdf" in page
-    assert client.get(f"/sales/designs/{d.id}/files/{note.file_id}").status_code == 200
-    assert client.get(f"/activity/files/{note.id}").status_code == 200
+    assert client.get(f"/sales/designs/{d.id}/files/{draft.file_id}").status_code == 200
+    assert client.get(f"/board/files/{draft.id}").status_code == 200
 
     # 디자인 확정: 디자인비를 남기고, 품목 인쇄 사양도 디자인 버전 값으로 확정
     d.front_colors = (d.item.front_colors or 0) + 1
@@ -186,14 +191,12 @@ def test_design_progress_log_and_confirm(
     assert item.print_confirm_reason and d.code in item.print_confirm_reason
     contents = [lg.content for lg in d.logs]
     assert "디자인 확정" in contents and any("디자인비 150,000원" in c for c in contents)
-    # 확정 뒤에도 진행 현황에 남긴다 (12/28), 중지된 디자인은 안 됨
-    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}").text
+    # 확정 뒤에도 게시판에 남긴다 (12/28)
     r = mine.post(
         f"/activity/design/{d.id}", data={"content": "인쇄 뒤 고객 만족"}, follow_redirects=False
     )
     assert r.status_code == 303
-    db.refresh(d)
-    assert any(lg.content == "인쇄 뒤 고객 만족" for lg in d.logs)
+    assert any(p.title == "인쇄 뒤 고객 만족" for p in board.posts_for(db, "design", d.id))
 
     # 청구는 영업이 견적·수주 준비비에서 (12/24), 디자인비 금액은 확정 때 남긴 값 그대로
     designer = login_as(("design",), make_user)

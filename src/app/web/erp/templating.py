@@ -76,5 +76,14 @@ def board_posts(obj: object, related: bool = False) -> list:
 
 
 env.globals["board_posts"] = board_posts
+
+
+def _board_depts() -> list[tuple[str, str]]:
+    from app.domain.board.service import DEPTS
+
+    return [(k, d.label) for k, d in DEPTS.items()]
+
+
+env.globals["board_depts"] = _board_depts()  # 바로 쓰기의 받는 부서 (12/28)
 # 장·폭·고 칸을 한 줄로 묶기 (12/25): {% for f in fields | form_units %}
 env.filters["form_units"] = form_units

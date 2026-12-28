@@ -1,22 +1,38 @@
 {# 문서 화면의 게시판 (12/25): 그 문서(수주는 이어진 품목·판·Job·출하까지)에 걸린 글과 글쓰기.
    obj = 대상 문서 (수주·견적·품목·판·Job 등), related = 수주면 이어진 대상까지 #}
-{% macro board_card(obj, related=false, card=true, title="게시판") %}
+{% macro board_card(obj, related=false, card=true, title="게시판", next=none, placeholder=none, hint=none) %}
 {% set entity, entity_id = obj.__tablename__, obj.id %}
-{% set order = related and entity == "sales_order" %}
+{% set order = related and entity in ("sales_order", "design") %}
 {% set posts = board_posts(obj, related) %}
 <section class="{{ 'card' if card else '' }}" id="board">
-  <div class="between">
-    <h2 class="card-title">{{ title }} <span class="chip chip-grey">{{ posts | length }}</span></h2>
-    <a class="btn btn-secondary btn-s" href="/board/new?entity={{ entity }}&amp;entity_id={{ entity_id }}">글쓰기</a>
+  {% set desc %}{{ hint or "진행 상황·의견·전달 사항을 남겨요. 영업부터 경리까지 모든 부서가 함께 봐요. 받는 부서를 고르면 그 부서에 알림이 가요." }}{% if order and entity == "sales_order" %} 이 수주의 품목·판·Job·출하·디자인 작업에 걸린 글도 함께 보여요.{% elif order %} 이 품목에 걸린 글도 함께 보여요.{% endif %}{% endset %}
+  <div class="between" style="align-items:flex-start">
+    {% if card %}<h2 class="card-title">{{ title }} <span class="chip chip-grey">{{ posts | length }}</span></h2>{% else %}<p class="text-sub" style="margin:0">{{ desc }}</p>{% endif %}
+    <a class="btn btn-secondary btn-s nowrap" href="/board/new?entity={{ entity }}&amp;entity_id={{ entity_id }}">글쓰기</a>
   </div>
-  <p class="text-sub">의견·요청·전달 사항은 게시판에 남겨요. 받는 부서에 알림이 가고 모든 부서가 함께 봐요.{% if order %} 이 수주의 품목·판·Job·출하에 걸린 글도 함께 보여요.{% endif %}</p>
+  {% if card %}<p class="text-sub">{{ desc }}</p>{% endif %}
+  {# 바로 쓰기 (12/28 진행 기록·게시판 통합): 내용·파일·받는 부서. 길게 쓰거나 변경 요청·문의는 [글쓰기] #}
+  <form class="form mt-8 on-phone" method="post" action="/board/quick" enctype="multipart/form-data" hx-boost="false">
+    <input type="hidden" name="entity" value="{{ entity }}"><input type="hidden" name="entity_id" value="{{ entity_id }}">
+    <input type="hidden" name="next" value="{{ next or request.url.path ~ ('?' ~ request.url.query if request.url.query else '') }}">
+    <div class="row gap-8" style="align-items:flex-start;flex-wrap:wrap">
+      <textarea class="input" name="content" rows="2" placeholder="{{ placeholder or '예: 1차 시안 메일 발송 / 고객이 납기 하루 당겨 달라고 함' }}" aria-label="남길 내용" style="flex:1 1 24rem"></textarea>
+      <input class="input" type="file" name="attachments" multiple aria-label="파일 (선택)" style="max-width:240px">
+      <details class="inline-edit"><summary class="btn btn-weak">받는 부서</summary>
+        <div class="menu-pop" style="padding:var(--sp-12);display:grid;gap:4px">{% for k, label in board_depts %}<label class="row gap-8"><input type="checkbox" name="depts" value="{{ k }}"> {{ label }}</label>{% endfor %}
+          <p class="text-sub" style="margin:0">고르면 그 부서에 알림, 안 고르면 공유만</p></div></details>
+      <button class="btn btn-primary" type="submit">남기기</button>
+    </div>
+  </form>
   {% if posts %}
   <table class="table table-cards mt-8">
     <thead><tr><th>분류</th><th>제목</th>{% if order %}<th>대상</th>{% endif %}<th>쓴 사람</th><th>상태</th></tr></thead>
     <tbody>{% for p in posts %}
       <tr{% if p.status in ("done", "cancelled") %} class="is-off"{% endif %}>
         <td class="nowrap" data-label="분류"><span class="chip {{ p.category_chip }}">{{ p.category_label }}</span></td>
-        <td class="card-head"><a href="/board/{{ p.id }}">{{ p.title }}</a>{% if p.replies %} <span class="text-sub">답글 {{ p.replies }}</span>{% endif %}</td>
+        <td class="card-head"><a href="/board/{{ p.id }}">{{ p.title }}</a>{% if p.replies %} <span class="text-sub">답글 {{ p.replies }}</span>{% endif %}
+          {% if p.category == "progress" and p.body and p.body != p.title %}<br><span class="text-sub" style="white-space:pre-line">{{ p.body | truncate(300) }}</span>{% endif %}
+          {% for fid, fname in p.files %}<br><a class="text-sub" href="/board/files/{{ fid }}" hx-boost="false">{{ fname }}</a>{% endfor %}</td>
         {% if order %}<td data-label="대상">{{ p.entity_label or "" }}</td>{% endif %}
         <td class="nowrap" data-label="쓴 사람">{{ p.author }}<br><span class="text-sub">{{ p.created_at | dt }}</span></td>
         <td class="nowrap" data-label="상태">{% if p.status_label %}<span class="chip {{ p.status_chip }}">{{ p.status_label }}</span>{% endif %}</td>

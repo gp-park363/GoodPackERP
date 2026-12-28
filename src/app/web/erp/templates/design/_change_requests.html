@@ -1,7 +1,7 @@
 {# 디자인실·목형실 확정 화면 (12/25): 이 품목에 걸린 게시판 글과 확정 해제.
    요청은 게시판 「변경 요청」 글로 받는다. req_title·unconfirm_url·confirmed_at #}
-{% from "board/_card.html" import board_card %}
-<div class="mt-24">{{ board_card(item, title="이 품목의 게시판") }}</div>
+{% from "board/_card.html" import board_card with context %}
+{% if not hide_board %}<div class="mt-24">{{ board_card(item, title="이 품목의 게시판") }}</div>{% endif %}
 {% if confirmed_at and can_unconfirm %}
 <section class="card mt-16" id="unconfirm">
   <form class="row gap-8" method="post" action="{{ unconfirm_url }}" hx-confirm="{{ req_title }} 확정을 풀까요? 다시 확정해야 생산 확정할 수 있어요.">

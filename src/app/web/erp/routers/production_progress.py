@@ -8,10 +8,11 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
 
-from app.core import activity, notify
+from app.core import notify
 from app.core.auth import permissions
 from app.core.auth.service import AuthInfo, ForbiddenError, user_permissions
 from app.core.errors import NotFoundError
+from app.domain.board import service as board_svc
 from app.domain.masterdata.models import Customer, Process
 from app.domain.masterdata.service import item_brief
 from app.domain.production import permissions as perm
@@ -102,7 +103,9 @@ def _ctx(db: DB, job: Job, auth: AuthInfo) -> dict:
         "row": row,
         "job": job,
         "briefs": [(s, item_brief(db, s.item)) for s in row.specs],
-        "logs": list(job.logs),
+        "logs": company.merged_logs(
+            db, [company.Doc("job", job.id, job.code, "Job", f"/production/jobs/{job.id}")]
+        ),
         "can_note": auth.can(perm.PLAN_EDIT),
         "depts": company.DEPTS,
         "users": company.internal_users(db),
@@ -165,8 +168,9 @@ def add_log(
     """Job 진행 기록: Job에 남기고, 고른 부서·사람에게 ERP 안 알림."""
     require_perm(auth, *VIEW_PERMS)
     job = _job(db, job_id)
-    log = activity.add(db, job, content)
-    toast = "기록을 남겼어요."
+    # 12/28 게시판 통합: Job 게시판에 남는다 (알림은 여기서 고른 곳에)
+    board_svc.quick_post(db, "job", job.id, content)
+    toast = "게시판에 남겼어요."
     user_ids = [u for u in company.recipients(db, [t for t in to if t]) if u != auth.user_id]
     # 생산 진행 현황을 못 여는 사람(출하·경리 등)은 전사 진행 현황의 그 수주로 (12/23)
     can_open = [
@@ -182,15 +186,14 @@ def add_log(
                 db,
                 "progress_note",
                 f"[생산 진행] {job.order.customer.name} {job.code}",
-                body=log.content,
+                body=content.strip()[:500],
                 link=link,
                 entity="job",
                 entity_id=job.id,
                 user_ids=ids,
             )
-        toast = f"기록을 남기고 {len(user_ids)}명에게 알렸어요."
+        toast = f"게시판에 남기고 {len(user_ids)}명에게 알렸어요."
     db.flush()
-    db.expire(job, ["logs"])
     resp = templates.TemplateResponse(request, "production/_progress_log.html", _ctx(db, job, auth))
     resp.headers["HX-Trigger"] = _toast(toast)
     return resp

@@ -59,7 +59,7 @@
 {% if note_to %}
 <section class="card">
   <h2 class="card-title">답변 남기기</h2>
-  <p class="text-sub">{{ note_to.kind.label }} {{ note_to.code }}의 진행 기록에 남아 담당 부서도 봐요.</p>
+  <p class="text-sub">{{ note_to.kind.label }} {{ note_to.code }}의 게시판에 남아 담당 부서도 봐요.</p>
   <form class="form mt-16 on-phone" method="post" action="/admin/docs/{{ doc.key }}/log">
     <textarea class="input" name="content" rows="2" placeholder="예: 공급사 회신 지연. 오늘 중 전화로 확인하기로 함" aria-label="기록 내용" required></textarea>
     <div class="row gap-8 mt-8 wrap" style="align-items:center">

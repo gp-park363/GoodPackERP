@@ -15,6 +15,7 @@ from sqlalchemy import select
 from app.core import activity, files, notify
 from app.core.auth.service import AuthInfo
 from app.core.errors import NotFoundError
+from app.domain.board import service as board_svc
 from app.domain.masterdata.models import Customer
 from app.domain.progress import service as svc
 from app.web.erp.routers.activity import TARGETS
@@ -140,11 +141,10 @@ def add_log(
     """진행 현황에서 남기는 기록: 그 줄의 문서(수주·견적·의뢰)에 남기고, 고른 곳에 알린다."""
     row = _row(db, key)
     doc = svc.main_doc(row)
-    stored = None
-    if file is not None and file.filename:
-        stored = files.store(db, file.file, file.filename, doc.__tablename__, file.content_type)
-    toast = "기록을 남겼어요."
-    log = activity.add(db, doc, content, file=stored)  # 내용이 비면 오류 토스트
+    uploads = [(file.file, file.filename, file.content_type)] if file and file.filename else []
+    toast = "게시판에 남겼어요."
+    # 12/28 게시판 통합: 진행 글은 그 문서의 게시판에 남는다 (알림은 여기서 고른 곳에)
+    board_svc.quick_post(db, doc.__tablename__, doc.id, content, uploads=uploads)
     targets = [t for t in to if t]
     user_ids = [u for u in svc.recipients(db, targets) if u != auth.user_id]
     if user_ids:
@@ -152,13 +152,13 @@ def add_log(
             db,
             "progress_note",
             f"[진행 현황] {row.customer.name} {row.code}",
-            body=log.content,
+            body=content.strip()[:500],
             link=f"/progress?panel={row.url}",
             entity=doc.__tablename__,
             entity_id=doc.id,
             user_ids=user_ids,
         )
-        toast = f"기록을 남기고 {len(user_ids)}명에게 알렸어요."
+        toast = f"게시판에 남기고 {len(user_ids)}명에게 알렸어요."
     db.flush()
     resp = templates.TemplateResponse(request, "progress/_log.html", _ctx(db, row, auth))
     resp.headers["HX-Trigger"] = _toast_header(toast)

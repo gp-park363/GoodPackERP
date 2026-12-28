@@ -157,6 +157,28 @@ def create(
     return flash_redirect(f"/board/{post.id}", "board_posted")
 
 
+@router.post("/quick")
+def quick(
+    db: DB,
+    entity: str = Form(...),
+    entity_id: int = Form(...),
+    content: str = Form(""),
+    depts: list[str] = Form([]),
+    attachments: list[UploadFile] | None = File(None),
+    next: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """문서 화면에서 바로 남기는 진행 글 (12/28): 사내 누구나, 받는 부서를 고르면 알림."""
+    _internal(auth)
+    post = board.quick_post(
+        db, entity, entity_id, content, uploads=_uploads(attachments), depts=depts
+    )
+    url = next if next.startswith("/") and not next.startswith("//") else board.target_url(post)
+    url = (url or f"/board/{post.id}").split("#")[0]
+    sep = "&" if "?" in url else "?"
+    return RedirectResponse(f"{url}{sep}msg=board_posted#board", status_code=303)
+
+
 @router.get("/change/{cr_id}")
 def by_change(cr_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
     """승인 요청 알림 링크: 그 요청의 게시판 글로."""

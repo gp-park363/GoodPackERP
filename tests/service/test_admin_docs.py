@@ -19,6 +19,7 @@ from app.core.auth.models import AppUser
 from app.core.auth.permissions import has
 from app.core.errors import BusinessError
 from app.core.notify import Notification
+from app.domain.board.models import BoardPost
 from app.domain.costing import period
 from app.domain.costing import service as costing
 from app.domain.costing.demo import finish_job
@@ -228,7 +229,10 @@ def test_docs_screen(
     )
     assert r.status_code == 200
     db.expire_all()
-    assert job.logs[0].content == "내일 오전에 편성하기로 함"
+    post = db.scalar(
+        select(BoardPost).where(BoardPost.entity == "job", BoardPost.entity_id == job.id)
+    )
+    assert post is not None and post.title == "내일 오전에 편성하기로 함"  # Job 게시판 (12/28)
     note = db.scalar(
         select(Notification).where(
             Notification.recipient_user_id == who.id, Notification.channel == "in_app"

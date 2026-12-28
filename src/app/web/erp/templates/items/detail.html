@@ -465,7 +465,7 @@
         </tr>{% endfor %}</tbody>
     </table>
   {% elif tab == "board" %}
-    {% from "board/_card.html" import board_card %}{{ board_card(item, card=false) }}
+    {% from "board/_card.html" import board_card with context %}{{ board_card(item, card=false) }}
   {% endif %}
   {% endblock %}
   </div>

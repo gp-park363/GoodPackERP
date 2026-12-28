@@ -19,8 +19,17 @@ from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.board.models import BoardFile, BoardPost, BoardReply
 
-CATEGORY = {"change": "변경 요청", "question": "문의", "share": "공유", "etc": "기타"}
+# 진행 (12/28 통합): 문서 화면에서 바로 남기는 진행 기록. 상태 없음, 알림은 받는 부서를 고를 때만
+CATEGORY = {
+    "progress": "진행",
+    "change": "변경 요청",
+    "question": "문의",
+    "share": "공유",
+    "etc": "기타",
+}
+NO_STATUS = ("share", "progress")
 CATEGORY_CHIP = {
+    "progress": "chip-green",
     "change": "chip-orange",
     "question": "chip-blue",
     "share": "chip-grey",
@@ -89,6 +98,7 @@ TARGETS: dict[str, Target] = {
     "purchase_order": Target("발주", "/purchase/orders/{id}"),
     "outsource_order": Target("외주", "/outsource/orders/{id}"),
     "shipment": Target("출하", "/shipping/shipments/{id}"),
+    "design": Target("디자인 작업", "/sales/designs/{id}"),  # 12/28: 디자인 진행 현황 → 게시판
 }
 
 
@@ -97,7 +107,7 @@ def _models() -> dict[str, Any]:
     from app.domain.material.models import PurchaseOrder
     from app.domain.mes.models import OutsourceOrder
     from app.domain.production.models import Job
-    from app.domain.sales.models import DesignRequest, Quote, SalesOrder
+    from app.domain.sales.models import Design, DesignRequest, Quote, SalesOrder
     from app.domain.shipping.models import Shipment
 
     return {
@@ -110,6 +120,7 @@ def _models() -> dict[str, Any]:
         "purchase_order": PurchaseOrder,
         "outsource_order": OutsourceOrder,
         "shipment": Shipment,
+        "design": Design,
     }
 
 
@@ -118,6 +129,9 @@ def target_label(obj: Any) -> str:
     name = getattr(obj, "name", None)
     if name:
         return f"{name} ({obj.code})"
+    item = getattr(obj, "item", None)  # 디자인 작업: 품목 이름
+    if item is not None and getattr(item, "name", None):
+        return f"{item.name} ({obj.code})"
     who = getattr(obj, "customer", None) or getattr(obj, "partner", None)
     return f"{obj.code} {who.name}" if who is not None else str(obj.code)
 
@@ -203,7 +217,7 @@ def create_post(
         entity_id=entity_id,
         entity_label=label,
         depts=keys,
-        status="info" if category == "share" else "open",
+        status="info" if category in NO_STATUS else "open",
         change_request_id=change_request_id,
     )
     db.add(post)
@@ -224,6 +238,36 @@ def create_post(
         )
     audit.record(db, "create", "board_post", post.id, summary=post.title[:300])
     return post
+
+
+def quick_post(
+    db: Session,
+    entity: str,
+    entity_id: int,
+    content: str,
+    *,
+    uploads: Sequence[Any] = (),
+    depts: Iterable[str] = (),
+) -> BoardPost:
+    """문서 화면에서 바로 남기는 진행 글 (12/28): 내용 첫 줄이 제목, 길면 본문에 전부.
+    받는 부서를 고르면 알림, 안 고르면 알림 없이 공유."""
+    text = _clean(content)
+    if not text and not any(name for _, name, _ in uploads):
+        raise BusinessError("남길 내용을 넣어 주세요.")
+    first = (text.splitlines() or [""])[0].strip()
+    title = first if len(first) <= 60 else first[:60] + "…"
+    if not title:
+        title = next((name for _, name, _ in uploads if name), "(첨부)")
+    return create_post(
+        db,
+        category="progress",
+        title=title,
+        body=text if text != title else None,
+        entity=entity,
+        entity_id=entity_id,
+        depts=depts,
+        uploads=uploads,
+    )
 
 
 def get(db: Session, post_id: int) -> BoardPost:
@@ -388,6 +432,13 @@ def order_targets(db: Session, order: Any) -> list[tuple[str, int]]:
         ("shipment", s)
         for s in db.scalars(select(Shipment.id).where(Shipment.order_id == order.id))
     ]
+    from app.domain.sales.models import Design
+
+    item_ids = [ln.item_id for ln in order.lines if ln.item_id]
+    if item_ids:  # 디자인 작업 글도 수주에 모은다 (12/28)
+        pairs += [
+            ("design", i) for i in db.scalars(select(Design.id).where(Design.item_id.in_(item_ids)))
+        ]
     return pairs
 
 
@@ -429,6 +480,9 @@ class PostRow:
     author: str
     created_at: Any
     replies: int
+    category: str = ""
+    body: str | None = None
+    files: tuple[tuple[int, str], ...] = ()  # (BoardFile id, 이름): 진행 글은 목록에서 바로
 
 
 def rows(db: Session, posts: Iterable[BoardPost]) -> list[PostRow]:
@@ -447,6 +501,11 @@ def rows(db: Session, posts: Iterable[BoardPost]) -> list[PostRow]:
                 author=p.author.name if p.author else "",
                 created_at=p.created_at,
                 replies=sum(1 for r in p.replies if r.kind == "reply"),
+                category=p.category,
+                body=p.body,
+                files=tuple(
+                    (f.id, f.file.original_name) for f in p.files if f.reply_id is None and f.file
+                ),
             )
         )
     return out
@@ -456,4 +515,7 @@ def posts_for(db: Session, entity: str, entity_id: int, *, related: bool = False
     pairs: list[tuple[str, int]] = [(entity, entity_id)]
     if related and entity == "sales_order":
         pairs = order_targets(db, load_target(db, entity, entity_id))
+    elif related and entity == "design":  # 디자인 작업 게시판은 그 품목 글도 (12/28)
+        d = load_target(db, entity, entity_id)
+        pairs.append(("item", d.item_id))
     return rows(db, for_targets(db, pairs))

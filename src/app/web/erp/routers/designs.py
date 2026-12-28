@@ -73,7 +73,7 @@ NEW_FIELDS = [
 
 
 def _file_ids(d: Design) -> set[int]:
-    """이 디자인의 파일: 진행 현황 로그·시안 발송(포털)·컨펌본."""
+    """이 디자인의 파일: 진행 현황 로그(예전)·시안 발송(포털)·컨펌본(게시판·파일 카드 포함)."""
     ids = {p.file_id for p in d.proofs if p.file_id} | {lg.file_id for lg in d.logs if lg.file_id}
     return ids | {f for f in (d.confirmed_file_id,) if f}
 
