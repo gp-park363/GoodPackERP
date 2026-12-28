@@ -227,6 +227,7 @@ def _reset_demo(master: bool, yes: bool) -> None:
 
 def _reset_sales(yes: bool, products: bool = False) -> None:
     """영업부터 진행된 데이터만 비운다 (12/22). 기준정보·판 구성·금형 대장·계정은 남긴다."""
+    import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
     from app.core.config import get_settings
     from app.core.db import SessionLocal
     from app.domain.reset import clear_products, clear_sales_data
@@ -247,6 +248,7 @@ def _recalc_plates() -> None:
     판 사양이나 같은 판 구성품 넣기·빼기가 반영되지 않았던 판을 바로잡는다. 여러 번 해도 같다."""
     from sqlalchemy import select
 
+    import app.core.models  # noqa: F401  모든 테이블 등록 (item → unit 같은 FK 해석)
     from app.core.db import SessionLocal
     from app.domain.masterdata import service as md
     from app.domain.masterdata.models import Layout
