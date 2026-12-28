@@ -23,7 +23,7 @@
           </form>
           {% if short %}
           <details class="inline-edit"><summary class="btn btn-primary btn-s">추가 요청</summary>
-            <form class="row gap-8 mt-8" method="post" action="/purchase/deliveries/{{ d.id }}/diff">
+            <form class="row gap-8 mt-8" method="post" action="/purchase/deliveries/{{ d.id }}/diff" hx-confirm="입고 차이를 이대로 처리할까요?">
               <input type="hidden" name="action" value="more">
               <input class="input" name="qty" value="{{ (d.qty - (d.received_qty or 0)) | int }}" inputmode="decimal" aria-label="추가 요청 수량" style="width:6rem">
               <input class="input" type="date" name="want" value="{{ ln.required_date or today or '' }}" aria-label="희망 입고일">

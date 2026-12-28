@@ -24,7 +24,7 @@
           {% if c.req %}{% if c.order %}<br>{% endif %}<a class="text-code" href="/sales/requests/{{ c.req.id }}">{{ c.req.code }}</a>{% endif %}</td>
         <td class="num">{{ (t.cost or 0) | num }}</td>
         {% if can_decide %}<td>
-          <form class="row gap-8" method="post" action="/design/dies/{{ t.id }}/cost">
+          <form class="row gap-8" method="post" action="/design/dies/{{ t.id }}/cost" hx-confirm="목형비 처리를 이대로 정할까요? 회사 부담·폐기는 그달 손실 원가가 돼요.">
             <select class="input input-s" name="option" aria-label="목형비 처리">
               {% for k, v in cost_options.items() %}<option value="{{ k }}"{% if k == default_cost_option %} selected{% endif %}>{{ v }}</option>{% endfor %}
             </select>

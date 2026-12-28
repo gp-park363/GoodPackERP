@@ -5,7 +5,7 @@
 {% block page_meta %}{% if os.sent_at %}발주 {{ os.sent_at | dt }}{% endif %}{% if os.viewed_at %} · 외주사 열람 {{ os.viewed_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if can_order and os.status == "draft" %}
-  <form method="post" action="/outsource/orders/{{ os.id }}/send"><button class="btn btn-primary" type="submit">발주하기</button></form>
+  <form method="post" action="/outsource/orders/{{ os.id }}/send" hx-confirm="외주처에 발주할까요? 협력사 포털에 발주서가 보여요."><button class="btn btn-primary" type="submit">발주하기</button></form>
   {% endif %}
 {% endblock %}
 {% block page_desc %}

@@ -3,7 +3,7 @@
 {% block content %}
 {% from "masters/_macros.html" import field_input, errors_notice, combo %}
 <section class="card">
-  <form class="form" method="post" action="/sales/requests/new">
+  <form class="form" method="post" action="/sales/requests/new" hx-confirm="디자인 의뢰를 만들까요? 작성 상태로 만들고, 다음 화면에서 디자인부에 의뢰해요.">
     {{ errors_notice(errors) }}
     <div class="form-grid">
       {% for f in fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}

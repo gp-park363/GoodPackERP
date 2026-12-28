@@ -118,6 +118,9 @@ HINTS: dict[str, Hint] = {
         choices={"partner": "외주사 조달", "company": "사급 (회사 공급)"}
     ),
     "masterdata.resin_plate_supply": Hint(choices=_SUPPLY),
+    "masterdata.routing_lock_at": Hint(
+        choices={"job": "생산 오더(Job)를 만들면", "die_order": "목형을 발주하면"}
+    ),
     "purchase.reply_cutoff_time": Hint(time=True),
     "purchase.preorder_leftover": Hint(choices={"stock": "고객 재고", "loss": "그달 손실"}),
     "plan.shift_day_start": Hint(time=True),

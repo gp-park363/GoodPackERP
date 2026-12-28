@@ -13,7 +13,7 @@
         <td class="card-head"><a href="/admin/users/{{ u.id }}" data-no-panel>{{ u.name }}</a> <span class="text-sub text-code">{{ u.login }}</span></td>
         <td>{{ u.locked_until | dt }}</td>
         <td class="nowrap" style="text-align:right">
-          <form method="post" action="/admin/users/{{ u.id }}/unlock" class="on-phone">
+          <form method="post" action="/admin/users/{{ u.id }}/unlock" class="on-phone" hx-confirm="{{ u.name }} 계정 잠금을 풀까요?">
             <input type="hidden" name="back" value="sessions">
             <button class="btn btn-secondary btn-s" type="submit">잠금 풀기</button>
           </form>

@@ -2,7 +2,7 @@
 {% block page_status %}{% if to_confirm %}<span class="chip chip-yellow">확정 전 {{ to_confirm }}건</span>{% endif %}{% endblock %}
 {% block page_actions %}
   {% if can_edit %}
-  <form hx-post="/production/plan/confirm" hx-target="#plan-list"><input type="hidden" name="process" value="{{ process or '' }}"><input type="hidden" name="view" value="{{ view }}"><button class="btn btn-primary" type="submit">확정{% if to_confirm %} ({{ to_confirm }}건){% endif %}</button></form>
+  <form hx-post="/production/plan/confirm" hx-target="#plan-list" hx-confirm="작업 계획을 확정할까요? 확정하면 현장 작업 목록에 올라가요."><input type="hidden" name="process" value="{{ process or '' }}"><input type="hidden" name="view" value="{{ view }}"><button class="btn btn-primary" type="submit">확정{% if to_confirm %} ({{ to_confirm }}건){% endif %}</button></form>
   {% endif %}
 {% endblock %}
 {% block page_desc %}<p class="page-desc">공정별로 작업을 오늘 야간 · 내일 주간에 넣어요 (소부는 인쇄 계획을 따라 출력실이 해요). 고르면 바로 저장되고, 다 정한 뒤 [확정]을 누르면 한 번에 확정돼요. 기계는 비워 둬도 돼요: 확정되면 생산현장 공정 팀장이 기계 배정에서 정해요.</p>{% endblock %}

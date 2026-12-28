@@ -237,7 +237,7 @@
         <h3>사양에서 만들기</h3>
         {% if can_routing and suggested and not routing_locked %}
         <form hx-post="/masterdata/items/{{ item.id }}/routing/generate" hx-target="#tab"
-          {% if all_lines %}hx-confirm="{% if plate_locked %}품목 공정을 지우고 사양 기준으로 새로 만들어요. 생산에 쓰인 판이라 판 공정은 그대로 둬요.{% else %}판 공정과 품목 공정을 모두 지우고 사양 기준으로 새로 만들어요. 같은 판의 다른 제품도 판 공정이 바뀌어요.{% endif %}"{% endif %}>
+          {% if all_lines %}hx-confirm="{% if plate_locked %}품목 공정을 지우고 사양 기준으로 새로 만들어요. {{ plate_lock_label }}이라 판 공정은 그대로 둬요.{% else %}판 공정과 품목 공정을 모두 지우고 사양 기준으로 새로 만들어요. 같은 판의 다른 제품도 판 공정이 바뀌어요.{% endif %}"{% endif %}>
           {% if all_lines %}<input type="hidden" name="replace" value="true">{% endif %}
           <button class="btn btn-weak" type="submit">{{ "사양 기준으로 다시 만들기" if all_lines else "사양에서 공정 만들기" }}</button>
         </form>
@@ -303,7 +303,7 @@
     <div class="card mt-16" id="plate-routing">
       <div class="between">
         <h3>판 공정 <span class="text-sub">분할 전 · {% if item.plate %}{{ item.plate.name }} ({{ item.plate.code }}){% else %}판 없음{% endif %}</span></h3>
-        {% if plate_locked %}<span class="chip chip-grey">생산에 쓰인 판 · 잠김</span>{% endif %}
+        {% if plate_locked %}<span class="chip chip-grey">{{ plate_lock_label }} · 잠김</span>{% endif %}
       </div>
       {% if plate_lines %}
       <div class="table-scroll">
@@ -315,7 +315,7 @@
       {% else %}
       <p class="text-sub mt-8">{% if item.plate %}판 공정이 없어요. 위 「사양에서 만들기」나 아래 공정 추가에서 넣어요.{% else %}판이 정해지면 판 공정(소부~탈지·싸바리)이 판에 붙어요.{% endif %}</p>
       {% endif %}
-      <p class="text-sub mt-8">{% if plate_locked %}이 판으로 Job이 만들어져 판 공정은 고칠 수 없어요. 이번 생산은 생산관리가 Job 화면에서 조정하고, 다음 생산부터 바꾸려면 판 새 버전을 만들어요.{% else %}같은 판의 제품이 함께 써요. 여기서 고치면 같은 판의 다른 제품에도 반영돼요.{% endif %}</p>
+      <p class="text-sub mt-8">{% if plate_locked %}{% if plate_lock_why == "die_order" %}이 판의 목형을 발주해 판 공정은 고칠 수 없어요(운영 설정: 목형 발주 때 잠금).{% else %}이 판으로 Job이 만들어져 판 공정은 고칠 수 없어요.{% endif %} 이번 생산은 생산관리가 Job 화면에서 조정하고, 다음 생산부터 바꾸려면 판 새 버전을 만들어요.{% else %}같은 판의 제품이 함께 써요. 여기서 고치면 같은 판의 다른 제품에도 반영돼요.{% endif %}</p>
     </div>
     <h3 class="mt-24">품목 공정 <span class="text-sub">분할 뒤 · 이 제품만 (접착·조립 등)</span></h3>
     <div class="table-scroll">

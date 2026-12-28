@@ -6,7 +6,7 @@
   {% if sh.status == "confirmed" %}<a class="btn btn-primary" href="/shipping/shipments/{{ sh.id }}/invoice" target="_blank">거래명세서</a>{% endif %}
   {% if can_edit and sh.status == "draft" %}
   {% if not sh.direct_partner_id %}
-  <form method="post" action="/shipping/shipments/{{ sh.id }}/confirm"><button class="btn btn-primary" type="submit"{% if loaded < total_picks %} disabled title="적재 스캔을 먼저 해 주세요"{% endif %}>출하 확정 (매출)</button></form>
+  <form method="post" action="/shipping/shipments/{{ sh.id }}/confirm" hx-confirm="출하를 확정할까요? 확정하면 매출이 잡혀요."><button class="btn btn-primary" type="submit"{% if loaded < total_picks %} disabled title="적재 스캔을 먼저 해 주세요"{% endif %}>출하 확정 (매출)</button></form>
   {% endif %}
   <form method="post" action="/shipping/shipments/{{ sh.id }}/cancel" hx-confirm="출하 지시를 취소할까요? 할당한 Lot이 풀려요."><button class="btn btn-secondary" type="submit">취소</button></form>
   {% endif %}
@@ -31,7 +31,7 @@
   {% elif sh.status == "draft" %}
   <p class="text-sub mt-8">{{ sh.direct_partner.name }}이(가) 고객에게 바로 납품해요. 외주사가 포털에서 인수 증빙을 올리면 출하가 확정돼요 (매출·거래명세서).</p>
   {% if can_edit %}
-  <form class="form mt-16" method="post" action="/shipping/shipments/{{ sh.id }}/confirm">
+  <form class="form mt-16" method="post" action="/shipping/shipments/{{ sh.id }}/confirm" hx-confirm="대리 확정할까요? 확정하면 매출이 잡혀요.">
     <div class="form-grid">
       <label class="field"><span class="field-label">인수자 (전화로 확인했을 때 대리 입력)</span><input class="input" name="receiver_name" required></label>
     </div>
@@ -171,7 +171,7 @@
     </tbody>
   </table>
   {% if can_return and left %}
-  <form class="row gap-8 mt-16" method="post" action="/shipping/shipments/{{ sh.id }}/pallet-return" style="flex-wrap:wrap">
+  <form class="row gap-8 mt-16" method="post" action="/shipping/shipments/{{ sh.id }}/pallet-return" hx-confirm="회수한 파렛트를 입고할까요?" style="flex-wrap:wrap">
     <select class="input" name="pallet_type_id" aria-label="파렛트" style="min-width:0">
       {% for r in returns if r.left %}<option value="{{ r.pallet_type.id }}">{{ r.pallet_type.name }} (남은 {{ r.left }})</option>{% endfor %}
     </select>

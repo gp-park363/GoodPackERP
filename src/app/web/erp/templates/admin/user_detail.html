@@ -76,7 +76,7 @@
     <h2 class="card-title">접속 <span class="chip chip-grey">{{ live | length }}</span></h2>
     <div class="row gap-8">
       {% if locked %}
-      <form method="post" action="/admin/users/{{ user.id }}/unlock" class="on-phone">
+      <form method="post" action="/admin/users/{{ user.id }}/unlock" class="on-phone" hx-confirm="{{ user.name }} 계정 잠금을 풀까요?">
         <button class="btn btn-secondary btn-s" type="submit">잠금 풀기</button>
       </form>
       {% endif %}

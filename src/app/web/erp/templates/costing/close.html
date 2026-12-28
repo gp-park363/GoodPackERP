@@ -79,7 +79,7 @@
   {% if mc.note %}<p class="text-sub mt-16">{{ mc.note }}</p>{% endif %}
   {% if can_close and mc.lock_at %}
   <details class="inline-edit mt-16"><summary>잠금 풀기</summary>
-    <form class="row gap-8 mt-8" method="post" action="/costing/close/{{ month }}/unlock">
+    <form class="row gap-8 mt-8" method="post" action="/costing/close/{{ month }}/unlock" hx-confirm="{{ month }} 마감 잠금을 풀까요? 풀면 그달 정산·원가를 다시 고칠 수 있어요.">
       <input class="input" name="reason" placeholder="사유 (필수)" aria-label="잠금 해제 사유" required>
       <button class="btn btn-secondary btn-s" type="submit">잠금 풀기</button>
     </form>

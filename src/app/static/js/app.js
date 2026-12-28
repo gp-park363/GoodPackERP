@@ -173,7 +173,9 @@ function guardedForm(el) {
   const form = el && el.form;
   if (!form || form.hasAttribute("data-no-guard")) return null;
   const method = (form.getAttribute("method") || "").toLowerCase();
-  const post = method === "post" || form.hasAttribute("hx-post") || form.hasAttribute("hx-put");
+  // 줄마다 고치는 표(data-batch, 아래 [저장]으로 한 번에)도 본다 (12/28)
+  const post = method === "post" || form.hasAttribute("hx-post") || form.hasAttribute("hx-put")
+    || form.hasAttribute("data-batch");
   if (!post) return null;
   if ((form.getAttribute("hx-trigger") || "").includes("change")) return null;
   if (el.closest("[hx-trigger*='change']")) return null;
@@ -190,6 +192,7 @@ function dirtyIn(scope) {
   return [...dirtyForms].filter((f) => !scope || scope.contains(f));
 }
 window.gpDirty = (scope) => dirtyIn(scope).length > 0;
+window.gpMarkDirty = (form) => { if (form) dirtyForms.add(form); };
 window.gpGuard = async (scope) => {
   const forms = dirtyIn(scope);
   if (!forms.length) return true;
@@ -502,8 +505,13 @@ document.addEventListener("submit", async (e) => {
         method: "POST", body,
         headers: { "HX-Request": "true", "HX-Target": target.replace("#", ""), "X-CSRF-Token": token },
       });
-    } catch { batchToast("서버에 닿지 못했어요. 잠시 뒤 다시 해 주세요.", "error"); return; }
+    } catch {
+      window.gpMarkDirty(form); // 못 보낸 줄이 남았다: 떠날 때 다시 묻는다
+      batchToast("서버에 닿지 못했어요. 잠시 뒤 다시 해 주세요.", "error");
+      return;
+    }
     if (!res.ok) {
+      window.gpMarkDirty(form);
       row.classList.add("is-error");
       let msg = "저장하지 못한 줄이 있어요. 표시한 줄을 확인해 주세요.";
       try { msg = JSON.parse(res.headers.get("HX-Trigger") || "{}").toast.message || msg; } catch { /* 기본 문구 */ }

@@ -123,3 +123,25 @@ def test_plate_routing_locked_after_job(client: TestClient, db: Session) -> None
         f"/masterdata/items/{item.id}/routing/{pl.id}/delete", headers={"HX-Request": "true"}
     )
     assert r.status_code >= 400
+
+
+def test_plate_routing_lock_point_setting(client: TestClient, db: Session) -> None:  # noqa: F811
+    """판 공정 잠금 시점은 운영 설정 (12/28): 기본 Job, die_order면 목형 발주(판 잠금) 때부터."""
+    from app.core import setting
+
+    assert seed_sales_demo(db)
+    item = db.scalar(select(md.Item).where(md.Item.code == BOX))
+    assert item is not None and item.base_layout_id
+    lay = db.get(Layout, item.base_layout_id)
+    assert lay is not None and not md.plate_in_production(db, lay.id)
+    pl = md.plate_routing_lines(db, lay.id)[0]
+    lay.locked_at = md.clock.now()  # 목형 발주로 잠긴 판
+    db.flush()
+    assert md.plate_routing_lock(db, lay.id) is None  # 기본(job): 아직 고친다
+    md.update_routing_line(db, pl, {"seq": pl.seq + 1})
+    setting.set_value(db, setting.ROUTING_LOCK_AT, "die_order")
+    assert md.plate_routing_lock(db, lay.id) == "die_order"
+    with pytest.raises(BusinessError, match="목형을 발주한 판이라"):
+        md.update_routing_line(db, pl, {"seq": pl.seq + 1})
+    page = ok(client, f"/masterdata/items/{item.id}?tab=routing")
+    assert "목형을 발주한 판 · 잠김" in page

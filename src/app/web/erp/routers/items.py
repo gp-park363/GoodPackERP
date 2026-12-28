@@ -507,7 +507,10 @@ def _detail(
         if ctx["routing_locked"]:  # 생산에 쓰인 제품: 공정은 생산관리가 Job에서 (12/26)
             ctx["can_routing"] = ctx["can_adjust"] = False
         # 판 공정은 판이 생산에 쓰였으면 잠근다 (12/26): 같은 판의 다른 제품이 Job을 만들었을 때도
-        ctx["plate_locked"] = svc.plate_in_production(db, item.base_layout_id)
+        why = svc.plate_routing_lock(db, item.base_layout_id)  # 잠금 시점은 운영 설정 (12/28)
+        ctx["plate_locked"] = why is not None
+        ctx["plate_lock_label"] = svc.PLATE_LOCK_LABEL.get(why or "", "")
+        ctx["plate_lock_why"] = why
         ctx["can_plate_routing"] = ctx["can_routing"] and not ctx["plate_locked"]
         ctx["can_plate_adjust"] = ctx["can_adjust"] and not ctx["plate_locked"]
         ctx["routing_changes"] = changes.for_item(db, item.id)

@@ -113,7 +113,7 @@ def plate_ctx(
         and not svc.plate_in_production(db, lay.id)
         and auth.can(perm.ITEM_PERM[rep.category]),
         "plate_steps": svc.plate_routing_lines(db, lay.id),
-        "plate_used": svc.plate_in_production(db, lay.id),  # 판 공정 잠김 (12/26)
+        "plate_used": svc.plate_routing_lock(db, lay.id),  # 판 공정 잠김 까닭 (12/26·12/28)
         "routing_label": svc.routing_label,
     }
 

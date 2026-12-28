@@ -31,7 +31,7 @@
           <td>{{ r.due_date or "" }}</td>
           <td>{{ (designer_choices | selectattr(0, "equalto", r.designer_id) | map(attribute=1) | first) or "—" }}</td>
           {% if can_accept %}<td>{% if loop.first or new_rows[loop.index0 - 1][0].id != r.id %}
-            <form class="row gap-8" method="post" action="/sales/requests/{{ r.id }}/accept">
+            <form class="row gap-8" method="post" action="/sales/requests/{{ r.id }}/accept" hx-confirm="{{ r.code }}을(를) 접수할까요? 고른 담당자에게 제품마다 디자인 작업이 열려요.">
               <input type="hidden" name="back" value="/sales/designs?tab=working">
               <select class="input input-s" name="designer_id" aria-label="{{ r.code }} 담당" required style="min-width:0">
                 <option value="">담당</option>
@@ -67,7 +67,7 @@
           {# 목록에서 다음 단계로 (12/26): 작업 시작은 그 자리에서, 칸을 넣는 단계(시안·컨펌·확정)는 옆 패널 #}
           <td class="nowrap">
             {% if d.status == "received" and can_edit %}
-            <button class="btn btn-primary btn-s" type="button" hx-post="/sales/designs/{{ d.id }}/start" hx-target="#results" hx-include="#search" hx-vals='{"from_list": "1"}'>작업 시작</button>
+            <button class="btn btn-primary btn-s" type="button" hx-post="/sales/designs/{{ d.id }}/start" hx-target="#results" hx-include="#search" hx-vals='{"from_list": "1"}' hx-confirm="{{ d.item.name }} 디자인 작업을 시작할까요?">작업 시작</button>
             {% elif d.status in ("working", "revision") and can_edit %}
             <a class="btn btn-secondary btn-s" href="/sales/designs/{{ d.id }}" data-ui-panel>{{ "수정 시안" if d.status == "revision" else "시안·컨펌" }}</a>
             {% elif d.status == "sent" %}

@@ -18,7 +18,7 @@
 <section class="card">
   <div class="between">
     <h2 class="card-title"><span class="chip chip-grey">{{ kind_label[s.kind] }}</span> <span class="text-code">{{ s.partner.code }}</span> {{ s.partner.name }} <span class="text-sub">{{ s.amount | int | num }}원</span></h2>
-    <span>{% if s.status == "confirmed" %}<span class="chip chip-green">확정 {{ s.confirmed_at | dt }}</span>{% elif can_kind[s.kind] and not locked %}<form method="post" action="/costing/settlements/{{ s.id }}/confirm"><button class="btn btn-primary btn-s" type="submit">확정</button></form>{% else %}<span class="chip chip-blue">작성</span>{% endif %}</span>
+    <span>{% if s.status == "confirmed" %}<span class="chip chip-green">확정 {{ s.confirmed_at | dt }}</span>{% elif can_kind[s.kind] and not locked %}<form method="post" action="/costing/settlements/{{ s.id }}/confirm" hx-confirm="이 정산을 확정할까요?"><button class="btn btn-primary btn-s" type="submit">확정</button></form>{% else %}<span class="chip chip-blue">작성</span>{% endif %}</span>
   </div>
   <table class="table table-compact mt-16">
     <thead><tr><th>근거</th><th>내용</th><th class="num">수량</th><th class="num">단가</th><th class="num">금액</th><th></th></tr></thead>

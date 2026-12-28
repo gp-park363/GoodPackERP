@@ -293,6 +293,14 @@ RESIN_PLATE_SUPPLY = define(
     "원단 외주 인쇄 수지판 조달 기본값 (회사 공급 / 외주사 직접)",
     "v1.4 3.1",
 )
+ROUTING_LOCK_AT = define(
+    "masterdata.routing_lock_at",
+    Literal["job", "die_order"],
+    "job",
+    "판 공정 잠금 시점: job = 그 판으로 생산 오더(Job)를 만들면 / "
+    "die_order = 그 판의 목형을 발주하면 (품목 공정은 늘 Job 뒤 잠금)",
+    "12/28 결정: 기본 Job",
+)
 DIE_COST_OPTION = define(
     "production.die_cost_option",
     Literal["charge", "company", "asset", "dispose"],

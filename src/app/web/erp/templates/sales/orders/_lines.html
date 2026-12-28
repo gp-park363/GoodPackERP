@@ -170,7 +170,7 @@
       </table></div>
       {% endif %}
       {% if can_edit and o.status == "confirmed" and ln.status not in ("shipped", "cancelled") %}
-      <form class="row gap-8 mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/delivery-calls" hx-target="#tab">
+      <form class="row gap-8 mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/delivery-calls" hx-target="#tab" hx-confirm="납품을 요청할까요?">
         <input class="input input-s" name="qty" inputmode="numeric" placeholder="이번 수량" required aria-label="이번 납품 수량">
         <input class="input input-s" type="date" name="due_date" aria-label="이번 납기">
         <input class="input" name="note" placeholder="메모 (예: 말일까지 1차)" aria-label="메모">

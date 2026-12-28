@@ -4,13 +4,13 @@
 {% block page_meta %}{% if d.confirmed_at %}컨펌 {{ d.confirmed_at | dt }} · {{ d.confirmed_by_name }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if can_edit and d.status in ("received", "revision") %}
-  <form method="post" action="/sales/designs/{{ d.id }}/start"><button class="btn btn-secondary" type="submit">작업 시작</button></form>
+  <form method="post" action="/sales/designs/{{ d.id }}/start" hx-confirm="디자인 작업을 시작할까요?"><button class="btn btn-secondary" type="submit">작업 시작</button></form>
   {% endif %}
   {% if can_confirm and d.status == "confirmed" %}<a class="btn btn-primary" href="#fix">디자인 확정 ↓</a>{% endif %}
   {% if can_edit and d.status in ("confirmed", "fixed", "stopped") %}
   <details class="inline-edit">
     <summary class="btn btn-weak">새 버전 만들기</summary>
-    <form class="menu-pop row gap-8" method="post" action="/sales/designs/{{ d.id }}/new-version" style="padding:var(--sp-12)">
+    <form class="menu-pop row gap-8" method="post" action="/sales/designs/{{ d.id }}/new-version" hx-confirm="새 디자인 버전을 만들까요? 지금 버전은 그대로 남아요." style="padding:var(--sp-12)">
       <select class="input" name="kind" aria-label="버전 구분">{% for k, v in version_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
       <input class="input" name="change_summary" placeholder="바뀐 내용 (문구·색·로고)" aria-label="바뀐 내용" required>
       <button class="btn btn-primary btn-s" type="submit">만들기</button>
@@ -73,7 +73,7 @@
     <div><dt>컨펌본</dt><dd>{% if d.confirmed_file_id and files.get(d.confirmed_file_id) %}<a href="/sales/designs/{{ d.id }}/files/{{ d.confirmed_file_id }}" hx-boost="false">{{ files[d.confirmed_file_id].original_name }}</a>{% else %}<span class="text-sub">파일 없음</span>{% endif %}</dd></div>
   </dl>
   {% elif can_customer_confirm %}
-  <form class="form mt-16" method="post" action="/sales/designs/{{ d.id }}/confirm" enctype="multipart/form-data">
+  <form class="form mt-16" method="post" action="/sales/designs/{{ d.id }}/confirm" enctype="multipart/form-data" hx-confirm="고객 컨펌을 기록할까요? 컨펌자·일시·컨펌본이 고정돼요.">
     <div class="form-grid">
       <div class="field"><label class="field-label" for="cf-by">컨펌한 고객 담당자 <span class="req">*</span></label><input id="cf-by" class="input" name="confirmed_by_name" required></div>
       <div class="field"><label class="field-label" for="cf-file">컨펌본 파일</label><input id="cf-file" class="input" type="file" name="file"><p class="field-help">비우면 진행 현황에 마지막으로 올린 파일</p></div>
@@ -160,7 +160,7 @@
   <p class="text-sub">확정 뒤 영업이 변경을 요청하면 아래에 보여요. 인쇄 내용(문구·색)을 바꾸려면 새 버전을 만들고, 코팅·후가공·도수만 고치면 여기서 고쳐 다시 확정해요.</p>
   {% if can_print_confirm %}
   <details class="mt-8"{% if print_requests %} open{% endif %}><summary class="text-sub">확정값 고치기</summary>
-  <form class="form mt-8" method="post" action="/design/print/{{ print_item.id }}">
+  <form class="form mt-8" method="post" action="/design/print/{{ print_item.id }}" hx-confirm="고친 값으로 인쇄 사양을 다시 확정할까요?">
     <input type="hidden" name="back" value="/sales/designs/{{ d.id }}">
     <div class="form-grid">
       <div class="field"><label class="field-label" for="pc-print_method">인쇄 방식</label>

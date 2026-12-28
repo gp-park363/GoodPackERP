@@ -3,7 +3,7 @@
 {% block page_meta %}{% if po.sent_at %}발주 {{ po.sent_at | dt }}{% endif %}{% if po.viewed_at %} · 공급사 열람 {{ po.viewed_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if can_edit and po.status == "draft" %}
-  <form method="post" action="/purchase/orders/{{ po.id }}/send"><button class="btn btn-primary" type="submit">발주하기</button></form>
+  <form method="post" action="/purchase/orders/{{ po.id }}/send" hx-confirm="공급사에 발주할까요? 협력사 포털에 발주서가 보여요."><button class="btn btn-primary" type="submit">발주하기</button></form>
   {% endif %}
   {% if can_edit and po.status in ("draft", "sent") %}
   <form method="post" action="/purchase/orders/{{ po.id }}/cancel" hx-confirm="발주를 취소할까요? 발주한 뒤라면 공급사에 알림이 가요."><button class="btn btn-secondary" type="submit">발주 취소</button></form>

@@ -10,7 +10,7 @@
   <div class="notice notice-warn">요청값과 다르게 확정했어요: {% for f, v in item.print_requested.items() if v != (item|attr(f)) %}{{ print_labels[f] }} {{ v if v is not none else "—" }} → {{ (item|attr(f)) if (item|attr(f)) is not none else "—" }}{% if not loop.last %}, {% endif %}{% endfor %}. 사유: {{ item.print_confirm_reason }}</div>
   {% endif %}
   {% if can_confirm %}
-  <form class="form mt-16" method="post" action="/design/print/{{ item.id }}">
+  <form class="form mt-16" method="post" action="/design/print/{{ item.id }}" hx-confirm="이 값으로 인쇄 사양을 확정할까요?">
     <div class="form-grid">
       <div class="field"><label class="field-label" for="pc-print_method">인쇄 방식</label>
         <select id="pc-print_method" class="input" name="print_method">{% for k, v in rules.PRINT_METHOD.items() %}<option value="{{ k }}"{% if item.print_method == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>

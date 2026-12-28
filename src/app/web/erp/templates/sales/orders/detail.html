@@ -248,7 +248,7 @@
   </table>
   {% endif %}
   {{ errors_notice(errors) }}
-  <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab">
+  <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab" hx-confirm="선발주할까요? 수주 확정 전에 자재를 먼저 발주해요.">
     <div class="form-grid">{% for f in pre_fields | form_units %}{{ field_input(f, {}, errors, options) }}{% endfor %}
       <div class="field"><label class="field-label" for="pre-partner">공급사</label>
         <select id="pre-partner" class="input" name="partner_id"><option value="">기준 단가의 공급사</option>{% for p in suppliers %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></div>

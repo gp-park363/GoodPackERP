@@ -734,6 +734,23 @@ def plate_in_production(db: Session, layout_id: int | None) -> bool:
     return db.execute(q).first() is not None
 
 
+def plate_routing_lock(db: Session, layout_id: int | None) -> str | None:
+    """판 공정이 잠겼으면 까닭: 'job'(생산 오더를 만든 판) · 'die_order'(목형을 발주한 판,
+    운영 설정 masterdata.routing_lock_at = die_order일 때만). 안 잠겼으면 None (12/28)."""
+    if layout_id is None:
+        return None
+    if plate_in_production(db, layout_id):
+        return "job"
+    if setting.get(db, setting.ROUTING_LOCK_AT) == "die_order":
+        lay = db.get(Layout, layout_id)
+        if lay is not None and lay.locked_at is not None:
+            return "die_order"
+    return None
+
+
+PLATE_LOCK_LABEL = {"job": "생산에 쓰인 판", "die_order": "목형을 발주한 판"}
+
+
 def check_not_in_production(db: Session, item: Item) -> None:
     if in_production(db, item.id):
         raise BusinessError(f"생산에 쓰인 품목이라 고칠 수 없어요: {item.code}", IN_PRODUCTION_HINT)
@@ -1772,9 +1789,9 @@ PLATE_IN_PRODUCTION_HINT = (
 def check_routing_open(db: Session, owner: Item | Layout) -> None:
     """생산에 쓰인 품목·판의 공정은 고치지 않는다 (12/26): 판 공정은 같은 판 제품이 함께 쓴다."""
     if isinstance(owner, Layout):
-        if plate_in_production(db, owner.id):
+        if why := plate_routing_lock(db, owner.id):
             raise BusinessError(
-                f"생산에 쓰인 판이라 판 공정을 고칠 수 없어요: {owner.code}",
+                f"{PLATE_LOCK_LABEL[why]}이라 판 공정을 고칠 수 없어요: {owner.code}",
                 PLATE_IN_PRODUCTION_HINT,
             )
     elif in_production(db, owner.id):
@@ -2097,13 +2114,13 @@ def generate_routing(
 
     분할 전 공정은 기준 판의 줄 (같은 판의 제품이 함께 쓴다), 분할 뒤 공정은 제품의 줄 (12/24).
     plate_part=False면 제품 줄만 만든다 (같은 판의 다른 제품이 판 공정을 이미 만들었을 때).
-    생산에 쓰인 판이면 판 공정은 그대로 두고 제품 줄만 만든다 (12/26)."""
+    판 공정이 잠긴 판(생산에 쓰임, 설정에 따라 목형 발주)이면 제품 줄만 만든다 (12/26)."""
     steps = suggest_routing(db, item)
     plate = attach_plate(db, item, {})
     if plate is None:
         raise BusinessError(f"{item.code}은(는) 판이 없어 공정을 만들 수 없어요.")
     check_routing_open(db, item)
-    if plate_part and plate_in_production(db, plate.id):
+    if plate_part and plate_routing_lock(db, plate.id):
         plate_part = False
     existing = item_routing_lines(db, item.id) + (
         plate_routing_lines(db, plate.id) if plate_part else []
