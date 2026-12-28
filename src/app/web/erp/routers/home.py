@@ -50,6 +50,8 @@ def ui_tab_stats(
     """화면 v2 탭 지표 (탭 줄 오른쪽). 나머지 쿼리는 지금 목록 필터 (고른 지표 표시)."""
     query = {k: v for k, v in request.query_params.items() if k != "t"}
     rows = stats.tab_stats(db, t, query, auth.can, auth.user_id)
+    if stats.in_list(t):  # 상태는 목록 위 필터에, 탭 줄에는 주의 지표만 (12/28)
+        rows = [r for r in rows if r.group == "flag"]
     return templates.TemplateResponse(request, "_ui_stats.html", {"kind": "tab", "stats": rows})
 
 

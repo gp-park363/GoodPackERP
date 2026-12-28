@@ -26,10 +26,12 @@
 .theme-v2 .btn-danger { background: var(--crit-fg); }
 
 /* 입력 */
-.theme-v2 .input { background: var(--bg-hover); border-color: var(--line); }
-.theme-v2 .input:focus { background: var(--bg-card); border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
+/* 입력 칸 (12/28): 흰 바탕 + 보이는 테두리, 마우스를 올리면 테두리가 진해진다. 표 줄 호버와 다른 색 */
+.theme-v2 .input { background: var(--input-bg); border-color: var(--input-line); transition: border-color .12s; }
+.theme-v2 .input:hover:not(:disabled):not(:focus) { border-color: var(--input-line-hover); }
+.theme-v2 .input:focus { background: var(--input-bg); border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
 .theme-v2 .input::placeholder, .theme-v2 .global-search input::placeholder { color: var(--placeholder); }
-.theme-v2 .input:disabled { background: var(--bg-hover); }
+.theme-v2 .input:disabled { background: var(--input-disabled-bg); border-color: var(--line); color: var(--text-muted); }
 
 /* 표: 헤더는 서브 패널 색, 행 사이는 미세한 선, 행 호버 */
 .theme-v2 .table th { background: var(--bg-sub); color: var(--text-muted); border-bottom-color: var(--line); padding-top: var(--sp-12); padding-bottom: var(--sp-12); }

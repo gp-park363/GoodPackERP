@@ -481,3 +481,7 @@ a.step:hover { background: var(--grey-200); }
 .o-lines th { white-space: nowrap; }
 .o-lines td { word-break: keep-all; }
 .o-lines td:nth-child(2) { min-width: 6.5rem; }
+/* 목록 위 상태 필터 (12/28): 상태마다 건수 */
+.list-filter { margin: 0 0 var(--sp-12); }
+.list-filter b { margin-left: 2px; }
+.list-filter-label { align-self: center; margin-right: var(--sp-4); font-size: var(--fs-13); color: var(--text-muted, var(--grey-500)); font-weight: var(--fw-semibold); }

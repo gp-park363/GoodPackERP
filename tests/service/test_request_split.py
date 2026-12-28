@@ -198,6 +198,35 @@ def test_quote_step4_request_stays_on_quote(
     assert json.loads(r.headers["HX-Trigger"])["popup"]["title"] == "목형 의뢰를 요청했어요"
 
 
+def test_request_contact_from_customer(
+    client: TestClient,  # noqa: F811
+    db: Session,
+) -> None:
+    """고객 담당자는 고객 정보의 담당에서 (12/28): 업무가 디자인·목형인 담당이 기본."""
+    from app.domain.masterdata.models import CustomerContact
+
+    seed_sales_demo(db)
+    q, lay = _quote(db)
+    for c in db.scalars(
+        select(CustomerContact).where(CustomerContact.customer_id == q.customer_id)
+    ):
+        db.delete(c)
+    db.add(CustomerContact(customer_id=q.customer_id, name="가구매", duty="발주"))
+    db.add(CustomerContact(customer_id=q.customer_id, name="나디자인", duty="디자인"))
+    db.add(CustomerContact(customer_id=q.customer_id, name="다목형", duty="목형 담당"))
+    db.flush()
+    page = ok(client, f"/sales/quotes/{q.id}?step=4")
+    assert 'id="rq-contact" class="input" name="contact_name" value="나디자인"' in page
+    assert 'id="mr-contact" class="input" name="contact_name" value="다목형"' in page
+    assert 'option value="가구매" label="발주"' in page
+    req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], _due())  # 비워 두면
+    assert req.contact_name == "나디자인"
+    die_req = rq.create_die_from_quote(db, q, [lay.id], {**_due(), "contact_name": "직접 입력"})
+    assert die_req.contact_name == "직접 입력"
+    detail = ok(client, f"/sales/requests/{req.id}")
+    assert 'list="hd-f-contact_name-list"' in detail or req.status != "draft"
+
+
 def test_die_menu_and_stats(
     client: TestClient,  # noqa: F811
     db: Session,
@@ -215,8 +244,9 @@ def test_die_menu_and_stats(
     assert 'href="/sales/requests/die"' not in page
     assert req.code in page and f'action="/sales/requests/{req.id}/accept"' in page
     assert "목형 의뢰" in ok(die_c, "/ui/stats/menu?m=디자인")
-    tab = ok(die_c, "/ui/stats/tab?t=/design/dies&tab=new")
-    assert 'is-active" href="/design/dies?tab=new"' in tab and "입고 대기" in tab
+    # 상태는 목록 위 필터 (12/28), 처음 열면 새 의뢰가 있으니 새 의뢰
+    first = ok(die_c, "/design/dies")
+    assert 'is-active" href="/design/dies?tab=new"' in first and "입고 대기" in first
     r = die_c.post(
         f"/sales/requests/{req.id}/accept",
         data={"back": "/design/dies?tab=working"},

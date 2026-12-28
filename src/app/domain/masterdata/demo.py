@@ -103,6 +103,7 @@ def seed_demo(db: Session) -> list[str]:
     db.flush()
     if fresh:
         db.add(CustomerContact(customer_id=cust.id, name="김담당", duty="발주"))
+        db.add(CustomerContact(customer_id=cust.id, name="박디자인", duty="디자인·목형"))
         db.add(
             CustomerAddress(
                 customer_id=cust.id,

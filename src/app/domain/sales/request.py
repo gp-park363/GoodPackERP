@@ -48,6 +48,33 @@ def _receiver_perm(kind: str) -> str:
     return perm.REQUEST_ACCEPT if kind == "design" else perm.DIE_REQUEST_ACCEPT
 
 
+CONTACT_DUTY = {"design": "디자인", "die": "목형"}
+
+
+def contact_choices(db: Session, customer_id: int | None) -> list[tuple[str, str]]:
+    """고객 담당자 후보 (12/28): 고객 정보의 담당(이름, '업무 · 전화')."""
+    from app.domain.masterdata.models import CustomerContact
+
+    if customer_id is None:
+        return []
+    rows = db.scalars(
+        select(CustomerContact)
+        .where(CustomerContact.customer_id == customer_id)
+        .order_by(CustomerContact.id)
+    ).all()
+    return [(c.name, " · ".join(x for x in (c.duty, c.phone) if x)) for c in rows]
+
+
+def default_contact(db: Session, customer_id: int | None, kind: str = "design") -> str | None:
+    """의뢰 고객 담당자 기본값: 업무에 디자인(목형 의뢰는 목형)이 있는 담당, 없으면 첫 담당."""
+    rows = contact_choices(db, customer_id)
+    word = CONTACT_DUTY.get(kind, "")
+    for name, info in rows:
+        if word and word in info:
+            return name
+    return rows[0][0] if rows else None
+
+
 def designer_choices(db: Session) -> list[tuple[int, str]]:
     """디자인 담당자로 요청·지정할 수 있는 사람: 디자인 작업 권한.
     담당자 지정은 디자인 의뢰만 (12/24).
@@ -296,6 +323,8 @@ def _new_request(
         status="draft",
         **{k: values.get(k) for k in HEADER_FIELDS},
     )
+    if not (req.contact_name or "").strip():  # 고객 정보의 담당에서 (12/28)
+        req.contact_name = default_contact(db, customer_id, kind)
     db.add(req)
     db.flush()
     return req

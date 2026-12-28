@@ -31,6 +31,7 @@ from app.domain.masterdata import tools
 from app.domain.masterdata.models import (
     Asset,
     Customer,
+    CustomerContact,
     Equipment,
     Item,
     Layout,
@@ -64,6 +65,14 @@ def _customer(db: Session, name: str) -> Customer:
     c = Customer(code=numbering.next_number(db, "customer"), name=name)
     db.add(c)
     db.flush()
+    # 고객 담당 (12/28): 디자인 의뢰의 고객 담당자를 여기서 가져온다
+    short = name.replace("데모 ", "")
+    db.add(CustomerContact(customer_id=c.id, name=f"{short} 구매", duty="발주"))
+    db.add(
+        CustomerContact(
+            customer_id=c.id, name=f"{short} 디자인", duty="디자인", phone="02-000-0000"
+        )
+    )
     return c
 
 

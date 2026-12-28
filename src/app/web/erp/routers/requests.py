@@ -42,7 +42,11 @@ router = APIRouter(prefix="/sales/requests")
 HEADER_FIELDS = [
     Field("title", "의뢰 제목", help="비우면 '제품명-의뢰'로 만들어요"),
     Field("due_date", "희망 납기", "date", help="고객이 원하는 납기"),
-    Field("contact_name", "고객 담당자"),
+    Field(
+        "contact_name",
+        "고객 담당자",
+        help="고객 정보의 담당에서 골라요. 비우면 업무가 디자인·목형인 담당",
+    ),
     Field("note", "요청 사항", "textarea", help="원고·참고 자료 위치, 고객 요청 등"),
 ]
 CUSTOMER_FIELD = Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER)
@@ -201,7 +205,9 @@ def _new_page(
     values: dict[str, Any] | None = None,
     errors: dict[str, str] | None = None,
     status_code: int = 200,
+    customer_id: int | None = None,
 ) -> Response:
+    """고객이 정해져 있으면(수주에서 옴) 고객 담당자 후보를 띄운다. 비우면 서버가 채운다."""
     return render(
         templates,
         request,
@@ -211,7 +217,10 @@ def _new_page(
             "fields": _new_fields(db),
             "values": values or {},
             "errors": errors or {},
-            "options": field_options(db, [*_new_fields(db), PRODUCT_FIELD]),
+            "options": {
+                **field_options(db, [*_new_fields(db), PRODUCT_FIELD]),
+                "contact_name": svc.contact_choices(db, customer_id),
+            },
         },
         status_code=status_code,
     )
@@ -237,8 +246,9 @@ def new_request(
             "items": item or "",
             "due_date": due.isoformat() if due else "",
             "note": f"수주 {o.code} 품목 디자인",
+            "contact_name": svc.default_contact(db, o.customer_id, "design") or "",
         }
-    return _new_page(request, db, values)
+    return _new_page(request, db, values, customer_id=o.customer_id if o else None)
 
 
 @router.post("/new")
@@ -356,7 +366,11 @@ def _detail(
             "header_fields": fields,
             "header_values": {f.name: getattr(req, f.name) for f in fields},
             "designer": db.get(AppUser, req.designer_id) if req.designer_id else None,
-            "options": field_options(db, [*fields, PRODUCT_FIELD]),
+            # 고객 담당자 (12/28): 고객 정보의 담당에서 고르기 (직접 써도 된다)
+            "options": {
+                **field_options(db, [*fields, PRODUCT_FIELD]),
+                "contact_name": svc.contact_choices(db, req.customer_id),
+            },
             "errors": errors or {},
             "error_item": error_item,
             "designs": svc.designs_of(db, req) if not die_kind else {},

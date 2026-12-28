@@ -1,0 +1,6 @@
+{# 목록 바로 위 상태 필터 (12/28, stats.list_filters): 상태마다 건수, 지금 고른 것 표시 #}
+{% if list_states %}
+<nav class="seg list-filter" aria-label="상태"><span class="list-filter-label">상태</span>
+  {% for s in list_states %}<a class="{{ 'is-active' if s.active }}" href="{{ s.href }}"{% if s.active %} aria-current="true"{% endif %}>{{ s.label }} <b>{{ s.count | num }}</b></a>{% endfor %}
+</nav>
+{% endif %}

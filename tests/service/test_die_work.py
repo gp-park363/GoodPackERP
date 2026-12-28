@@ -202,9 +202,11 @@ def test_die_list_tabs_and_cost_tab(client: TestClient, db: Session) -> None:  #
     page = ok(client, "/design/dies?tab=new")
     assert req.code in page and f'action="/sales/requests/{req.id}/accept"' in page
     assert req.code not in ok(client, "/design/dies?tab=working")
-    tab = ok(client, "/ui/stats/tab?t=/design/dies&tab=new")
-    for label in ("새 의뢰", "작업 중", "입고 대기", "끝", "칼사이즈 없음", "목형비 결정"):
+    tab = ok(client, "/ui/stats/tab?t=/design/dies&tab=new")  # 탭 줄은 주의 지표 (12/28)
+    for label in ("칼사이즈 없음", "목형비 결정"):
         assert label in tab
+    for label in ("새 의뢰", "작업 중", "입고 대기", "끝"):  # 상태는 목록 위 필터
+        assert label in page
     assert ok(client, "/design/dies?tab=cost")
     r = client.get(f"/sales/requests/die?q={req.code}", follow_redirects=False)
     assert r.headers["location"] == f"/design/dies?tab=new&q={req.code}"

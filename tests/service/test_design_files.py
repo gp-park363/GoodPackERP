@@ -138,7 +138,8 @@ def test_design_list_tabs_and_accept_from_new(
     designer = make_user(roles=("design",))
     page = ok(client, "/sales/designs?tab=new")
     assert req.code in page and f'action="/sales/requests/{req.id}/accept"' in page
-    assert ok(client, "/ui/stats/tab?t=/sales/designs&tab=new").count("새 의뢰") >= 1
+    assert 'class="seg list-filter"' in page and 'is-active" href="/sales/designs?tab=new' in page
+    assert "새 의뢰" not in ok(client, "/ui/stats/tab?t=/sales/designs&tab=new")  # 탭 줄은 주의만
 
     r = client.post(
         f"/sales/requests/{req.id}/accept",

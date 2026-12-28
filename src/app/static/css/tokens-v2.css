@@ -26,7 +26,12 @@
   --bg-canvas: #F4F6F9;     /* 메인 캔버스 */
   --bg-card: #FFFFFF;       /* 카드·그리드·드로어 */
   --bg-sub: #F8FAFC;        /* 서브 패널·테이블 헤더 */
-  --bg-hover: #F1F5F9;      /* 호버·입력 필드 */
+  --bg-hover: #F1F5F9;      /* 호버 */
+  /* 입력 칸 (12/28): 표 줄 호버(--bg-hover)와 같은 색이면 칸이 묻혀서 따로 둔다 */
+  --input-bg: #FFFFFF;
+  --input-line: #CBD5E1;
+  --input-line-hover: #94A3B8;
+  --input-disabled-bg: #F1F5F9;
   --line: #E2E8F0;          /* 기본 구조 보더 */
   --line-soft: #F1F5F9;     /* 그리드 내부 디바이더 */
   --text-primary: #0F172A;
@@ -89,6 +94,10 @@
   --bg-card: #111827;
   --bg-sub: #162033;
   --bg-hover: #1E293B;
+  --input-bg: #0B1120;
+  --input-line: #334155;
+  --input-line-hover: #64748B;
+  --input-disabled-bg: #162033;
   --bg-shell: #090D16;  /* 상단 Shell Bar */
   --line: #1E293B;
   --line-soft: rgba(148, 163, 184, .12);

@@ -566,6 +566,14 @@ def _detail(
             "line_request": {ln.id: req_svc.active_request_of(db, ln.item_id) for ln in q.lines},
             "open_request": req_svc.active_request_of_quote(db, q.id),
             "designers": req_svc.designer_choices(db),
+            # 고객 담당자 (12/28): 고객 정보의 담당에서, 업무가 디자인·목형인 사람을 먼저
+            "contacts": req_svc.contact_choices(db, q.customer_id) if step == 4 else [],
+            "contact_default": {
+                "rq": req_svc.default_contact(db, q.customer_id, "design"),
+                "mr": req_svc.default_contact(db, q.customer_id, "die"),
+            }
+            if step == 4
+            else {},
             # 목형 의뢰 (12/24 분리): 견적의 판마다 진행 중 목형 의뢰·의뢰가 필요한 까닭
             "plates": req_svc.quote_plates(q),
             "plate_request": {

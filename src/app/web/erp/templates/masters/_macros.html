@@ -75,8 +75,10 @@
   <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}" inputmode="decimal"
     {%- if f.kind == "percent" %} placeholder="%"{% endif %}>
   {%- else %}
+  {%- set sug = options.get(f.name, []) %}
   <input id="{{ fid }}" class="input" name="{{ f.name }}" value="{{ v }}"
-    {%- if f.auto %} placeholder="비우면 자동 채번"{% endif %}>
+    {%- if f.auto %} placeholder="비우면 자동 채번"{% endif %}{% if sug %} list="{{ fid }}-list" autocomplete="off"{% endif %}>
+  {%- if sug %}<datalist id="{{ fid }}-list">{% for val, info in sug %}<option value="{{ val }}"{% if info %} label="{{ info }}"{% endif %}></option>{% endfor %}</datalist>{% endif %}
   {%- endif %}
   {%- if f.help %}<p class="field-help" data-help="{{ f.help }}">{{ f.help }}</p>{% endif %}
   {%- if errors.get(f.name) %}<p class="field-error">{{ errors[f.name] }}</p>{% endif %}

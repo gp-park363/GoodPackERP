@@ -823,6 +823,8 @@ class TabSpec:
     build: Callable[..., list[Stat]]
     # 담당 필터(who=mine/all)가 있는 목록: 이 권한이 있으면 기본 '내 것' (build(db, user_id))
     who_perm: str | None = None
+    # 상태 지표를 목록 바로 위 필터로 (12/28 디자인·목형 작업): 탭 줄 오른쪽에는 주의 지표만
+    in_list: bool = False
 
 
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
@@ -840,7 +842,7 @@ TAB_STATS: dict[str, TabSpec] = {
     "/sales/quotes": TabSpec(sales_perm.VIEW, {"status": ""}, _quotes_tab),
     "/sales/requests": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _requests_tab),
     "/sales/requests/die": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _die_requests_tab),
-    "/design/dies": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "working"}, _dies_tab),
+    "/design/dies": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "working"}, _dies_tab, in_list=True),
     "/design/proofs": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "todo"}, _proofs_tab),
     "/design/cip": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "todo"}, _cip_tab),
     "/production/plates": TabSpec(None, {}, _plates_tab),
@@ -849,6 +851,7 @@ TAB_STATS: dict[str, TabSpec] = {
         {"tab": "working", "status": ""},
         _designs_tab,
         sales_perm.DESIGN_EDIT,
+        in_list=True,
     ),
     "/sales/orders": TabSpec(sales_perm.VIEW, {"status": "", "flag": ""}, _orders_tab),
     "/masterdata/items": TabSpec(md_perm.VIEW, {"use": "on", "incomplete": ""}, _items_tab),
@@ -909,6 +912,22 @@ def has_menu(label: str) -> bool:
 
 def has_tab(href: str) -> bool:
     return href in TAB_STATS
+
+
+def in_list(href: str) -> bool:
+    spec = TAB_STATS.get(href)
+    return spec is not None and spec.in_list
+
+
+def list_filters(
+    db: Session,
+    href: str,
+    query: dict[str, str],
+    can: Callable[[str], bool],
+    user_id: int | None = None,
+) -> list[Stat]:
+    """목록 바로 위 상태 필터 (12/28): 그 목록의 상태 지표(건수), 지금 고른 것 표시."""
+    return [st for st in tab_stats(db, href, query, can, user_id) if st.group == "state"]
 
 
 def menu_stats(db: Session, label: str, can: Callable[[str], bool]) -> list[Stat]:

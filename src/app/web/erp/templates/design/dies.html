@@ -10,6 +10,7 @@
   </form>
   <div id="results">
   {% block results %}
+  {% include "_list_filter.html" %}
   {% if tab == "cost" %}
     {% if cost_tasks %}
     <h2 class="card-title">목형비 처리 결정 <span class="chip chip-orange">{{ cost_tasks | length }}</span></h2>

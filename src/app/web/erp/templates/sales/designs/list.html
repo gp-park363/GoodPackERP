@@ -7,7 +7,7 @@
   <form id="search" class="toolbar" hx-get="/sales/designs" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
     <input type="hidden" name="tab" value="{{ tab }}">
-    <div class="seg seg-keep" role="radiogroup" aria-label="담당">
+    <div class="seg seg-keep" role="radiogroup" aria-label="담당"><span class="list-filter-label">담당</span>
       <label><input type="radio" name="who" value="mine"{% if who == "mine" %} checked{% endif %}><span>내 작업</span></label>
       <label><input type="radio" name="who" value="all"{% if who != "mine" %} checked{% endif %}><span>전체</span></label>
     </div>
@@ -16,6 +16,7 @@
   </form>
   <div id="results">
   {% block results %}
+  {% include "_list_filter.html" %}
   {% from "sales/_macros.html" import design_status %}
   {% if tab == "new" %}
     {% if new_rows %}

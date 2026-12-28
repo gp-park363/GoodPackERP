@@ -160,8 +160,8 @@ def _list_page(
     toast: str | None = None,
 ) -> Response:
     who = stats.who_of({"who": who or ""}, auth.can, perm.DESIGN_EDIT)
-    if tab not in TABS:
-        tab = "working"
+    if tab not in TABS:  # 처음 열면 할 일부터 (12/28): 새 의뢰가 있으면 새 의뢰, 없으면 작업 중
+        tab = "new" if not status and _new_rows(db, None) else "working"
     new_rows = _new_rows(db, q) if tab == "new" else []
     designs: list[Design] = []
     if tab != "new":
@@ -205,6 +205,13 @@ def _list_page(
             "can_accept": auth.can(perm.REQUEST_ACCEPT),
             "can_fix": auth.can(perm.DESIGN_CONFIRM),
             "designer_choices": req_svc.designer_choices(db) if tab == "new" else [],
+            "list_states": stats.list_filters(
+                db,
+                "/sales/designs",
+                {"tab": tab, "who": who, "status": status or ""},
+                auth.can,
+                auth.user_id,
+            ),
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
         toast=toast,

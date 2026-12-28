@@ -150,7 +150,7 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
         assert label in menu
     assert "컨펌 대기" not in menu and "판 확정 대기" not in menu
     sent = db.scalar(select(func.count()).select_from(Design).where(Design.status == "sent"))
-    assert f"컨펌 대기 <b>{sent}</b>" in ok(v2, "/ui/stats/tab?t=/sales/designs&who=all")
+    assert f"컨펌 대기 <b>{sent}</b>" in ok(v2, "/sales/designs?who=all")  # 목록 위 필터
     assert "판 확정 대기" in ok(v2, "/ui/stats/tab?t=/design/dies")
     assert "오늘까지 소부" in ok(v2, "/ui/stats/tab?t=/production/plates")
     # 1건이면 목록?panel=상세 로 바로 연다
@@ -163,9 +163,10 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     assert 'class="tab-stat is-active" href="/sales/orders"' in tab and "납기 위험" in tab
     tab = ok(v2, "/ui/stats/tab?t=/sales/orders&flag=risk")
     assert 'is-active" href="/sales/orders?flag=risk"' in tab
-    designs = ok(v2, "/ui/stats/tab?t=/sales/designs&tab=sent&who=all")
+    designs = ok(v2, "/sales/designs?tab=sent&who=all")
     assert 'is-active" href="/sales/designs?tab=sent&amp;who=all"' in designs
     assert "새 의뢰" in designs and "확정 대기" in designs
+    assert "확정 대기" not in ok(v2, "/ui/stats/tab?t=/sales/designs&tab=sent&who=all")
     # 디자인 목록 상태 필터 (탭 지표에서 누를 때)
     assert ok(v2, "/sales/designs?tab=all&status=revision")
     # 지표가 없는 대메뉴·탭, 모르는 값

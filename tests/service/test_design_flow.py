@@ -248,7 +248,7 @@ def test_design_list_mine_and_all(
     page = ok(client, "/sales/designs?who=all")
     assert d.code in page and other.name in page
     # 탭 지표도 같은 범위로 세고, 링크에 담당 필터를 붙인다
-    stats_all = ok(client, "/ui/stats/tab?t=/sales/designs&who=all")
+    stats_all = page.split('class="seg list-filter"')[1].split("</nav>")[0]  # 목록 위 필터
     assert "who=all" in stats_all and "who=mine" not in stats_all
     assert "who=mine" in ok(client, "/ui/stats/tab?t=/sales/designs")
     # 담당자로 로그인하면 기본 목록에 자기 작업이 보인다

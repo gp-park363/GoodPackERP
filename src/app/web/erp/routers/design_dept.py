@@ -31,7 +31,7 @@ from app.domain.sales import request as req_svc
 from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Design, DesignRequest, DesignRequestItem
-from app.web.erp import nav
+from app.web.erp import nav, stats
 from app.web.erp.masters.engine import Field, FieldErrors, Ref, display_value, parse_row
 from app.web.erp.masters.specs import item_fields
 from app.web.erp.routers.masters import field_options, flash_redirect, require_perm
@@ -298,9 +298,13 @@ def die_list(
     Job의 목형도 여기서 발주한다. 목형비 처리 결정(영업리더·경리리더)도 이 화면 「목형비 결정」."""
     require_perm(auth, perm.DESIGN_VIEW, prod_perm.COST_DECIDE)
     cost_tasks = die.pending_cost_decisions(db)
-    if tab not in (*dept.DIE_TABS, "cost"):
-        tab = "cost" if cost_tasks and not auth.can(perm.DESIGN_VIEW) else "working"
-    rows = dept.die_tab_rows(dept.die_rows(db, q), tab) if tab != "cost" else []
+    all_rows = dept.die_rows(db, q)
+    if tab not in (*dept.DIE_TABS, "cost"):  # 처음 열면 할 일부터 (12/28): 새 의뢰가 있으면 새 의뢰
+        if cost_tasks and not auth.can(perm.DESIGN_VIEW):
+            tab = "cost"
+        else:
+            tab = "new" if dept.die_tab_rows(all_rows, "new") else "working"
+    rows = dept.die_tab_rows(all_rows, tab) if tab != "cost" else []
     partners = _die_partners(db) if any(r.request is None for r in rows) else []
     jobs_open = [r for r in rows if r.request is None and r.task and r.task.status == "open"]
     prices = {
@@ -335,6 +339,7 @@ def die_list(
             "can_decide": auth.can(prod_perm.COST_DECIDE),
             "cost_options": prod_rules.COST_OPTION,
             "default_cost_option": setting.get(db, setting.DIE_COST_OPTION),
+            "list_states": stats.list_filters(db, "/design/dies", {"tab": tab}, auth.can),
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
