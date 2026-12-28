@@ -1793,6 +1793,17 @@ def is_design_owner(d: Design, user_id: int | None, can_edit: bool) -> bool:
     return can_edit
 
 
+def can_log_design(
+    d: Design, user_id: int | None, can_edit: bool, can_confirm: bool = False
+) -> bool:
+    """진행 현황에 쓸 수 있는 사람 (12/28): 디자인 담당자(없으면 디자인 작업 권한자)와
+    고객 컨펌을 기록하는 영업(컨펌 권한, 디자인 작업 권한 없음). 컨펌 전 고객 요청도 남긴다.
+    디자인부는 지금처럼 지정된 담당자만 (12/15)."""
+    if can_edit:
+        return is_design_owner(d, user_id, can_edit)
+    return can_confirm
+
+
 def add_design_log(
     db: Session,
     d: Design,

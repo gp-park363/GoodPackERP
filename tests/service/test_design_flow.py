@@ -114,7 +114,6 @@ def test_design_progress_log_and_confirm(
     (d, *_) = rq.accept_and_start(db, req, owner.id)
     page = ok(client, f"/sales/designs/{d.id}")
     assert "진행 현황" in page and "발송 기록" not in page and "컨펌 기록" in page
-    # 진행 기록은 지정된 담당자만 (12/15)
     # 진행 현황은 탭으로 나눔 (12/28): 컨펌 기록은 작업 탭 아래 [컨펌 기록]
     assert f'href="/sales/designs/{d.id}?tab=log"' in page
     assert 'type="submit" data-foot-save>컨펌 기록' in page
@@ -123,9 +122,19 @@ def test_design_progress_log_and_confirm(
     assert 'name="confirmed_by_name" required' in cf and "<option" in cf
     if req.contact_name:
         assert f'value="{req.contact_name}" selected' in cf
-    log_tab = ok(client, f"/sales/designs/{d.id}?tab=log")
-    assert "시안 발송" in log_tab and f'action="/activity/design/{d.id}"' not in log_tab
-    assert client.post(f"/activity/design/{d.id}", data={"content": "x"}).status_code == 403
+    # 진행 현황 (12/28): 담당자와 영업(컨펌 권한)이 컨펌 전에도 쓴다. 다른 디자이너는 못 쓴다
+    other = make_user(roles=("design",))
+    as_other = login_as(("design",), lambda roles: other)
+    other_tab = as_other.get(f"/sales/designs/{d.id}?tab=log").text
+    assert "시안 발송" in other_tab and f'action="/activity/design/{d.id}"' not in other_tab
+    assert as_other.post(f"/activity/design/{d.id}", data={"content": "x"}).status_code == 403
+    sales = login_as(("sales",), make_user)
+    assert f'action="/activity/design/{d.id}"' in sales.get(f"/sales/designs/{d.id}?tab=log").text
+    r = sales.post(
+        f"/activity/design/{d.id}", data={"content": "고객이 로고 크기 줄여 달라고 함"},
+        follow_redirects=False,
+    )  # fmt: skip
+    assert r.status_code == 303 and d.status != "confirmed", r.text[-400:]  # 컨펌 전
     mine = login_as(("design",), lambda roles: owner)
     assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}?tab=log").text
 

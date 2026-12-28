@@ -320,7 +320,11 @@ def _detail(
             # 디자인비는 디자인이 작업 중에, 청구 방식은 영업이 (12/16)
             "fee_amount_editable": _fee_editable(d, auth),
             # 진행 기록은 지정된 담당자가 남긴다 (12/15)
-            "can_log": open_ and svc.is_design_owner(d, auth.user_id, auth.can(perm.DESIGN_EDIT)),
+            # 진행 현황: 담당자 + 컨펌 권한(영업), 컨펌 전에도 (12/28)
+            "can_log": open_
+            and svc.can_log_design(
+                d, auth.user_id, auth.can(perm.DESIGN_EDIT), auth.can(perm.DESIGN_CONFIRM)
+            ),
             # 컨펌한 고객 담당자 (12/28): 고객 정보의 담당에서 고른다. 기본은 의뢰의 고객 담당자
             "contacts": req_svc.contact_choices(db, d.item.customer_id),
             "confirm_contact": (request_.contact_name if request_ else None)

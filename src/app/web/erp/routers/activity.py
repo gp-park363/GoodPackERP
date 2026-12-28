@@ -42,7 +42,9 @@ class Target:
 TARGETS: dict[str, Target] = {
     "quote": Target(Quote, (sales_perm.VIEW, sales_perm.DESIGN_VIEW), "/sales/quotes/{id}"),
     "design_request": Target(DesignRequest, (sales_perm.DESIGN_VIEW,), "/sales/requests/{id}"),
-    "design": Target(Design, (sales_perm.DESIGN_VIEW,), "/sales/designs/{id}?tab=log"),
+    "design": Target(
+        Design, (sales_perm.DESIGN_VIEW, sales_perm.DESIGN_CONFIRM), "/sales/designs/{id}?tab=log"
+    ),  # 컨펌 기록하는 영업도 (12/28, 상세 화면과 같게)
     "sales_order": Target(
         SalesOrder, (sales_perm.VIEW, sales_perm.DESIGN_VIEW), "/sales/orders/{id}?tab=activity"
     ),
@@ -80,9 +82,16 @@ def add_log(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     t, obj = _target(db, auth, entity, entity_id)
-    if entity == "design":  # 담당자만 (12/15), 확정·중지 확인은 디자인 서비스에서
-        if not sales_svc.is_design_owner(obj, auth.user_id, auth.can(sales_perm.DESIGN_EDIT)):
-            raise ForbiddenError("디자인 작업 진행 기록은 지정된 담당자가 남겨요.")
+    if entity == "design":  # 담당자 + 영업(컨펌 권한, 12/28), 확정·중지 확인은 디자인 서비스에서
+        if not sales_svc.can_log_design(
+            obj,
+            auth.user_id,
+            auth.can(sales_perm.DESIGN_EDIT),
+            auth.can(sales_perm.DESIGN_CONFIRM),
+        ):
+            raise ForbiddenError(
+                "디자인 작업 진행 현황은 디자인 담당자와 영업(컨펌 권한)이 남겨요."
+            )
         sales_svc.add_design_log(db, obj, content, file=_upload(db, file, entity))
     else:
         activity.add(db, obj, content, file=_upload(db, file, entity))
