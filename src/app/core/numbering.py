@@ -93,6 +93,10 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
     "layout": NumberFormat(
         "L{customer}{seq:04d}{ver:02d}", "L{customer}", label="판 구성", decision="12/11 확정"
     ),
+    # 칼선 (12/29 흐름 개편): 판과 같은 모양, 앞 글자 K
+    "dieline": NumberFormat(
+        "K{customer}{seq:04d}{ver:02d}", "K{customer}", label="칼선", decision="12/29 확정"
+    ),
     # 디자인 버전: 앞 2 = 업체 공급 데이터, 뒤 2 = 내부 수정 (변경 검토 2.7)
     "design": NumberFormat(
         "{item_code}-D{vendor:02d}-{edit:02d}", label="디자인 버전", decision="12/11 확정"

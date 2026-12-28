@@ -34,6 +34,7 @@ from app.domain.masterdata.models import (
     RATE,
     UNIT_PRICE,
     Customer,
+    Dieline,
     Item,
     Layout,
     Process,
@@ -301,7 +302,8 @@ class DesignFile(IdMixin, AuditMixin, Base):
         ),
         CheckConstraint(
             "(kind = 'customer' AND request_id IS NOT NULL)"
-            " OR (kind IN ('die_customer','layout','cutline','die_etc') AND layout_id IS NOT NULL)"
+            " OR (kind IN ('die_customer','layout','cutline','die_etc')"
+            " AND (layout_id IS NOT NULL OR dieline_id IS NOT NULL))"
             " OR (kind IN ('design','tooling','etc') AND design_id IS NOT NULL)",
             name="owner",
         ),
@@ -312,6 +314,8 @@ class DesignFile(IdMixin, AuditMixin, Base):
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"), index=True)
     # 목형 파일이 붙는 판 (12/25). 목형 의뢰 판에서 올렸으면 request_id도 남긴다 (어디서 왔는지)
     layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"), index=True)
+    # 목형 파일은 칼선에 붙는다 (12/29). layout_id는 예전 파일·올린 판 (참고)
+    dieline_id: Mapped[int | None] = mapped_column(ForeignKey("dieline.id"), index=True)
     file_id: Mapped[int] = mapped_column(ForeignKey("file_object.id"))
     note: Mapped[str | None] = mapped_column(Text)
     replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -383,7 +387,9 @@ class DesignRequestItem(IdMixin, AuditMixin, Base):
     __table_args__ = (
         UniqueConstraint("request_id", "item_id"),
         UniqueConstraint("layout_id", "request_id"),  # 이름이 겹치지 않게 판 먼저
-        CheckConstraint("(item_id IS NULL) <> (layout_id IS NULL)", name="target"),
+        UniqueConstraint("dieline_id", "request_id"),
+        # 디자인 의뢰 = 제품, 칼선 의뢰 = 칼선 (예전 목형 의뢰는 판도 남아 있다, 12/29)
+        CheckConstraint("(item_id IS NULL) <> (dieline_id IS NULL)", name="target"),
         CheckConstraint(
             "die_need IS NULL OR die_need IN ('new','reuse','modify')", name="die_need"
         ),
@@ -393,6 +399,7 @@ class DesignRequestItem(IdMixin, AuditMixin, Base):
     seq: Mapped[int] = mapped_column(Integer, default=10)
     item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"), index=True)
     layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"), index=True)
+    dieline_id: Mapped[int | None] = mapped_column(ForeignKey("dieline.id"), index=True)
     quote_line_id: Mapped[int | None] = mapped_column(ForeignKey("quote_line.id"))
     # 목형 의뢰: 신규 제작 / 기존 목형 사용 / 수정
     die_need: Mapped[str | None] = mapped_column(Text)
@@ -402,6 +409,7 @@ class DesignRequestItem(IdMixin, AuditMixin, Base):
 
     item: Mapped[Item | None] = relationship(foreign_keys=[item_id], lazy="joined")
     layout: Mapped[Layout | None] = relationship(foreign_keys=[layout_id], lazy="joined")
+    dieline: Mapped[Dieline | None] = relationship(foreign_keys=[dieline_id], lazy="joined")
 
 
 # ---------------------------------------------------------------- 수주 (7·13.3)

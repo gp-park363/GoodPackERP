@@ -15,7 +15,7 @@ from app.core import setting
 from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
-from app.domain.masterdata import permissions as md_perm
+from app.domain.masterdata import dielines
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, Layout
@@ -23,13 +23,12 @@ from app.domain.production import die
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as prod_rules
 from app.domain.sales import design_files as dfiles
+from app.domain.sales import die_files, rules
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as svc
-from app.domain.sales import rules
 from app.domain.sales.models import DesignRequest, Quote, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, customer_products, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT
-from app.web.erp.routers.design_dept import parse_blank
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.routers.reviews import review_context
 from app.web.erp.templating import templates
@@ -68,8 +67,8 @@ def _header_fields(db: Session, kind: str = "design") -> list[Field]:
     return [*HEADER_FIELDS[:3], designer, *HEADER_FIELDS[3:]]
 
 
-def _new_fields(db: Session) -> list[Field]:
-    return [CUSTOMER_FIELD, *_header_fields(db)]
+def _new_fields(db: Session, kind: str = "design") -> list[Field]:
+    return [CUSTOMER_FIELD, *_header_fields(db, kind)]
 
 
 PRODUCT_FIELD = Field("item_id", "제품", "ref", ref=PRODUCT)
@@ -99,8 +98,9 @@ def _quote_result(
     db.flush()  # refresh는 저장 전 변경(의뢰 상태)을 되돌린다: flush만
     to = "디자인부" if req.kind == "design" else "목형실"
     targets = [
-        f"{ri.item.name} ({ri.item.code})" if ri.item else f"{ri.layout.name} ({ri.layout.code})"
+        f"{ri.item.name} ({ri.item.code})" if ri.item else f"{ri.dieline.name} ({ri.dieline.code})"
         for ri in req.items
+        if ri.item or ri.dieline
     ]
     title = f"{rules.REQUEST_KIND[req.kind]}{title}"  # 디자인 의뢰를 요청했어요
     resp = quote_detail(request, db, q, auth, step=4)  # 토스트 대신 팝업 하나
@@ -192,10 +192,10 @@ def list_die_requests(
     status: str = "active",
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형 의뢰 목록 → 목형 작업 (12/25 목형 메뉴 정리): 의뢰 받기부터 확정까지 한 메뉴.
+    """칼선 의뢰 목록 → 칼선 작업 (12/29): 의뢰 받기부터 칼선 확정까지 한 메뉴.
     의뢰 상세(/sales/requests/{id})는 그대로 남는다."""
     require_perm(auth, perm.DESIGN_VIEW)
-    target = "/design/dies?tab=new" + (f"&q={quote(q)}" if q else "")
+    target = "/design/dielines/work?tab=all" + (f"&q={quote(q)}" if q else "")
     return RedirectResponse(target, status_code=303)
 
 
@@ -206,26 +206,29 @@ def _new_page(
     errors: dict[str, str] | None = None,
     status_code: int = 200,
     customer_id: int | None = None,
+    kind: str = "design",
 ) -> Response:
-    """순서 (12/28): 고객 → 제품 → 고객 담당자(고객 정보의 담당에서 고르기) → 나머지."""
+    """순서 (12/28): 고객 → 제품 → 고객 담당자(고객 정보의 담당에서 고르기) → 나머지.
+    칼선 의뢰 (12/29)도 같은 양식 + 「한 칼선에 함께 (합판)」."""
     vals = values or {}
     if customer_id is None:
         customer_id = _customer_id(db, vals.get("customer_id"))
+    fields = _new_fields(db, kind)
     return render(
         templates,
         request,
         "sales/requests/new.html",
         {
-            "page_title": "디자인 의뢰",
-            "fields": _new_fields(db),
-            "rest_fields": [
-                f for f in _new_fields(db) if f.name not in ("customer_id", "contact_name")
-            ],
+            "page_title": rules.REQUEST_KIND[kind],
+            "kind": kind,
+            "action": "/sales/requests/new" if kind == "design" else "/sales/requests/die/new",
+            "fields": fields,
+            "rest_fields": [f for f in fields if f.name not in ("customer_id", "contact_name")],
             "values": vals,
             "errors": errors or {},
-            "options": field_options(db, _new_fields(db))
+            "options": field_options(db, fields)
             | {"item_id": customer_products(db, customer_id)},  # 고객의 제품만 (12/28)
-            **_contact_ctx(db, customer_id, vals.get("contact_name")),
+            **_contact_ctx(db, customer_id, vals.get("contact_name"), kind),
         },
         status_code=status_code,
     )
@@ -238,10 +241,12 @@ def _customer_id(db: Session, code: Any) -> int | None:
     return db.scalar(select(Customer.id).where(Customer.code == text)) if text else None
 
 
-def _contact_ctx(db: Session, customer_id: int | None, picked: Any = None) -> dict[str, Any]:
+def _contact_ctx(
+    db: Session, customer_id: int | None, picked: Any = None, kind: str = "design"
+) -> dict[str, Any]:
     """고객 담당자 고르기 (12/28): 고객 정보의 담당만. 없으면 고객 정보에서 더하고 다시 불러온다."""
     choices = svc.contact_choices(db, customer_id)
-    default = str(picked or "") or svc.default_contact(db, customer_id, "design") or ""
+    default = str(picked or "") or svc.default_contact(db, customer_id, kind) or ""
     return {
         "contact_customer": customer_id,
         "contact_options": choices,
@@ -324,6 +329,50 @@ def create_request(
         req = svc.create_from_items(db, values.pop("customer_id"), item_ids, values)
     except BusinessError as e:
         return _new_page(request, db, data, {"items": e.display()}, status_code=422)
+    return flash_redirect(f"/sales/requests/{req.id}", "created")
+
+
+@router.get("/die/new")
+def new_die_request(
+    request: Request, db: DB, item: str | None = None, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """칼선 의뢰 (12/29): 고객 + 제품으로 목형실에 칼선을 의뢰한다 (견적과 따로, 언제든)."""
+    require_perm(auth, perm.REQUEST_EDIT)
+    it = db.scalar(select(Item).where(Item.code == item)) if item else None
+    if it is not None and it.customer is not None:
+        values = {
+            "customer_id": it.customer.code,
+            "items": it.code,
+            "contact_name": svc.default_contact(db, it.customer_id, "die") or "",
+        }
+        return _new_page(request, db, values, customer_id=it.customer_id, kind="die")
+    return _new_page(request, db, {}, kind="die")
+
+
+@router.post("/die/new")
+def create_die_request(
+    request: Request,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """칼선 의뢰 만들기 (작성): 제품마다 칼선 하나, 「한 칼선에 함께」면 칼선 하나 (합판)."""
+    require_perm(auth, perm.REQUEST_EDIT)
+    try:
+        values = parse_row(db, None, data, _new_fields(db, "die"), partial=False)
+    except FieldErrors as e:
+        return _new_page(request, db, data, e.errors, status_code=422, kind="die")
+    try:
+        item_ids = _items_by_code(db, data.get("items", ""))
+        req = svc.create_dieline_request(
+            db,
+            values.pop("customer_id"),
+            [(i, 1) for i in item_ids],
+            values,
+            combine=bool(data.get("combine")),
+        )
+    except BusinessError as e:
+        return _new_page(request, db, data, {"items": e.display()}, status_code=422, kind="die")
     return flash_redirect(f"/sales/requests/{req.id}", "created")
 
 
@@ -451,19 +500,19 @@ def _detail(
             "can_edit": auth.can(perm.REQUEST_EDIT),
             "can_accept": auth.can(_accept_perm(req)),
             "designers": svc.designer_choices(db) if not die_kind else [],
-            # 목형 의뢰 작업 (12/24): 판마다 칼사이즈 확정·판 구성 확정을 이 화면에서
-            "plate_items": {
-                ri.id: svc.plate_item(ri.layout) for ri in req.items if ri.layout is not None
-            },
-            "blank_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.BLANK_FIELDS},
-            "can_blank": auth.can(md_perm.BLANK_CONFIRM),
-            "can_layout": auth.can(md_perm.LAYOUT_EDIT),
             "done": {ri.id: svc.target_done(db, ri) for ri in req.items},
             "addable": svc.unlinked_quote_plates(db, req.quote)
             if die_kind and req.quote is not None and req.status in rules.REQUEST_ACTIVE
             else [],
             # 판·목형 (v1.4 3.5·3.8·3.11): 목형 의뢰는 그 판, 디자인 의뢰는 제품이 앉은 판 (보기만)
             "dies": die.summary_for_request(db, req),
+            "dl_blank": dielines.blank_text,
+            "dl_files": {
+                ri.dieline_id: die_files.of_dieline(db, ri.dieline_id)
+                for ri in req.items
+                if ri.dieline_id
+            },
+            "die_file_kinds": die_files.KIND,
             "briefs": {ri.id: md.item_brief(db, ri.item) for ri in req.items if ri.item},
             "prod_rules": prod_rules,
             "md_rules": md_rules,
@@ -529,6 +578,22 @@ async def add_plates(
     return _back(req, "plate_added")
 
 
+@router.post("/{request_id}/dielines")
+def add_dielines(
+    request_id: int,
+    db: DB,
+    items: str = Form(""),
+    combine: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """칼선 의뢰에 칼선 더하기 (제품으로 새 칼선, 12/29)."""
+    require_perm(auth, perm.REQUEST_EDIT)
+    req = _request(db, request_id)
+    item_ids = _items_by_code(db, items)
+    svc.add_dielines(db, req, [(i, 1) for i in item_ids], combine=bool(combine))
+    return _back(req, "plate_added")
+
+
 @router.post("/{request_id}/items/{ri_id}")
 def update_item(
     request_id: int,
@@ -544,33 +609,6 @@ def update_item(
     values = {k: (v.strip() or None) for k, v in data.items() if k in svc.ITEM_FIELDS}
     svc.update_request_item(db, req, ri, values)
     return _back(req, "saved")
-
-
-@router.post("/{request_id}/plates/{ri_id}/blank")
-def plate_blank(
-    request_id: int,
-    ri_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """목형 의뢰 작업: 판의 칼사이즈 확정 (12/24, 칼사이즈 확정 화면을 여기로 옮겼다)."""
-    require_perm(auth, md_perm.BLANK_CONFIRM)
-    req = _request(db, request_id)
-    ri = svc.get_request_item(req, ri_id)
-    lay = svc.layout_of(ri)
-    item = svc.plate_item(lay)
-    if item is None:
-        raise BusinessError("판에 앉은 제품이 없어요.")
-    if item.base_layout_id == lay.id:  # 기준 판: 칼사이즈·박스 규격·원지 규격까지 (품목 사양)
-        md.confirm_blank(db, item, parse_blank(data), data.get("reason"))
-    else:  # 견적 판·새 버전: 판의 칼사이즈만
-        md.confirm_layout_blank(db, lay, data.get("blank_length"), data.get("blank_width"))
-    svc.refresh(db, req)
-    back = str(data.get("back") or "")  # 목형 작업 화면(판)에서 (12/25)
-    if back.startswith("/") and not back.startswith("//"):
-        return flash_redirect(back, "blank_confirmed")
-    return flash_redirect(f"/sales/requests/{req.id}#plate-{ri.id}", "blank_confirmed")
 
 
 @router.post("/{request_id}/items/{ri_id}/remove")

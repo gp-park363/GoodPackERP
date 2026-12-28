@@ -92,6 +92,7 @@ def create_jobs(
                     task_code=code,
                     reason=why,
                     status="open",
+                    dieline_id=job.layout.dieline_id if code == die.DIE else None,
                 )
             )
             if code == die.DIE:

@@ -1,7 +1,8 @@
 """디자인부 업무 화면 (12/14): 디자인실·목형실·출력실이 품목 정보의 상태를 관리한다.
 
 - 디자인실: 디자인 의뢰·버전·검토와 함께 **인쇄 사양 확정**, 디자인 대장
-- 목형실: 판 구성과 함께 **칼사이즈 확정**, **목형 발주·입고**, 목형 대장
+- 목형실: **칼선 작업**(칼선 의뢰 → 구성·칼사이즈·시트 크기 → 칼선 확정, 12/29), 칼선 대장,
+  **목형 작업**(목형 의뢰 → 발주 → 입고), 목형 대장
 - 출력실: 디자인 버전마다 교정지 번호·별색 데이터, 판 구성 × 디자인 버전마다 CIP
 
 기준정보 품목 화면에서는 상태만 보여 주고 이 화면으로 연결한다. 목형은 판 구성에 붙어 있으므로
@@ -18,9 +19,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.domain.masterdata import dielines, tools
 from app.domain.masterdata import rules as md_rules
-from app.domain.masterdata import tools
-from app.domain.masterdata.models import Asset, Customer, Item, Layout, LayoutLine
+from app.domain.masterdata.models import Asset, Customer, Dieline, Item, Layout, LayoutLine
 from app.domain.production import die
 from app.domain.production.models import Job, PrepTask
 from app.domain.sales import rules
@@ -104,7 +105,7 @@ class LayoutDie:
         if self.task is not None:
             return "입고 완료" if self.task.status == "done" else "발주함"
         if self.layout.status != "confirmed":
-            return "판 구성 확정 전"
+            return "칼선 확정 전"
         return "발주 전"
 
 
@@ -147,124 +148,163 @@ def blank_queue(db: Session, *, show_all: bool = False) -> list[BlankRow]:
     return sorted(rows, key=lambda r: (r.confirmed, r.item.code))
 
 
-# ================================================================ 목형실: 목형 작업 (12/25)
-# 판마다 한 줄. 의뢰 → 접수 → 작업(판 구성·칼사이즈) → 기존 목형 연결 또는 신규·수정 발주 = 확정
-# → 입고(생산관리)·연결 → 목형 대장. 의뢰 없이 생산 확정된 Job의 목형도 같은 목록에.
+# ================================================================ 목형실: 칼선 작업 (12/29)
+# 칼선 의뢰의 칼선마다 한 줄. 의뢰 → 접수 → 작업(구성·조·칼사이즈·시트 크기·도면) → 칼선 확정.
+# 목형은 없어도 확정한다 (목형 제작은 아래 목형 작업에서 따로).
 
-DIE_TABS = {
-    "new": "새 의뢰",
-    "working": "작업 중",
-    "waiting": "입고 대기",
-    "done": "끝",
-    "all": "전체",
-}
+DL_TABS = {"new": "새 의뢰", "working": "작업 중", "done": "확정", "all": "전체"}
+DL_DONE_DAYS = 30
+DL_STAGE = {"new": "새 의뢰", "working": "작업 중", "done": "확정"}
+
+
+@dataclass
+class DielineRow:
+    dieline: Dieline
+    request: DesignRequest
+    ri: DesignRequestItem
+
+    @property
+    def stage(self) -> str:
+        if self.request.status == "submitted":
+            return "new"
+        if self.dieline.status == "confirmed":
+            return "done"
+        return "working"
+
+    @property
+    def stage_label(self) -> str:
+        return DL_STAGE[self.stage]
+
+    @property
+    def blank_missing(self) -> bool:
+        return self.stage == "working" and not (
+            self.dieline.blank_length and self.dieline.blank_width
+        )
+
+    @property
+    def url(self) -> str:
+        return f"/design/dielines/{self.dieline.id}?ri={self.ri.id}"
+
+
+def dieline_rows(db: Session, q: str | None = None) -> list[DielineRow]:
+    """칼선 작업 목록의 모든 줄 (탭 나누기 전). 같은 칼선이 의뢰 여러 건에 있으면 의뢰마다 한 줄."""
+    stmt = (
+        select(DesignRequest, DesignRequestItem, Dieline)
+        .join(DesignRequestItem, DesignRequestItem.request_id == DesignRequest.id)
+        .join(Dieline, Dieline.id == DesignRequestItem.dieline_id)
+        .outerjoin(Customer, Customer.id == Dieline.customer_id)
+        .where(
+            DesignRequest.kind == "die",
+            DesignRequest.status.in_(("submitted", "accepted", "working", "confirmed")),
+            Dieline.status != "stopped",
+        )
+    )
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                DesignRequest.code.ilike(like),
+                Dieline.code.ilike(like),
+                Dieline.name.ilike(like),
+                Customer.name.ilike(like),
+            )
+        )
+    return [
+        DielineRow(dl, req, ri)
+        for req, ri, dl in db.execute(
+            stmt.order_by(
+                DesignRequest.due_date.nulls_last(), DesignRequest.id, DesignRequestItem.seq
+            )
+        ).all()
+    ]
+
+
+def dieline_tab_rows(rows: list[DielineRow], tab: str) -> list[DielineRow]:
+    if tab == "all":
+        return rows
+    if tab == "done":
+        since = clock.now() - timedelta(days=DL_DONE_DAYS)
+        return [r for r in rows if r.stage == "done" and (r.dieline.confirmed_at or since) >= since]
+    return [r for r in rows if r.stage == tab]
+
+
+def dieline_counts(rows: list[DielineRow]) -> dict[str, int]:
+    return {t: len(dieline_tab_rows(rows, t)) for t in DL_TABS}
+
+
+# ================================================================ 목형실: 목형 작업 (12/29)
+# 목형 제작만: 의뢰(칼선에 목형 의뢰, 생산 확정 Job의 목형) → 발주(목형실, 칼선 잠김)
+# → 입고(생산관리) → 목형 대장·칼선에 연결. 칼선 확정은 칼선 작업에서.
+
+DIE_TABS = {"request": "의뢰", "waiting": "입고 대기", "done": "끝", "all": "전체"}
 DIE_DONE_DAYS = 30
-DIE_STAGE = {"new": "새 의뢰", "working": "작업 중", "waiting": "입고 대기", "done": "끝"}
+DIE_STAGE = {"request": "의뢰", "waiting": "입고 대기", "done": "끝"}
 
 
 @dataclass
 class DieRow:
-    layout: Layout
-    request: DesignRequest | None  # 목형 의뢰 (없으면 생산 확정 Job)
-    ri: DesignRequestItem | None
+    dieline: Dieline
     task: PrepTask | None  # 목형 작업 (발주)
-    asset: Asset | None  # 판에 연결된 목형
+    asset: Asset | None  # 칼선에 연결된 목형
     job_code: str | None = None  # 출처가 생산 확정 Job일 때
     job_id: int | None = None
 
     @property
-    def confirmed(self) -> bool:
-        return self.layout.status == "confirmed" and self.layout.blank_confirmed_at is not None
-
-    @property
     def stage(self) -> str:
-        if self.request is not None and self.request.status == "submitted":
-            return "new"
         if self.task is not None and self.task.status == "done":
             return "done"
         if self.task is not None and self.task.ordered_at is not None:
             return "waiting"
-        if self.asset is not None and self.task is None and self.confirmed:
-            return "done"  # 기존 목형 연결로 확정
-        return "working"
+        if self.asset is not None and self.task is None:
+            return "done"  # 기존 목형 연결
+        return "request"
 
     @property
     def stage_label(self) -> str:
         return DIE_STAGE[self.stage]
 
     @property
-    def blank_missing(self) -> bool:
-        return self.stage == "working" and not (
-            self.layout.blank_length and self.layout.blank_width
-        )
-
-    @property
     def finished_at(self) -> datetime | None:
         if self.task is not None and self.task.done_at is not None:
             return self.task.done_at
-        if self.request is not None:
-            return self.request.confirmed_at
-        return None
+        return self.dieline.die_requested_at
 
     @property
     def url(self) -> str:
-        if self.ri is not None:
-            return f"/design/dies/plates/{self.ri.id}"
-        return f"/masterdata/layouts/{self.layout.id}"
+        return f"/design/dielines/{self.dieline.id}"
 
 
 def die_rows(db: Session, q: str | None = None) -> list[DieRow]:
-    """목형 작업 목록의 모든 줄 (탭 나누기 전). 같은 판이 의뢰 여러 건에 있으면 의뢰마다 한 줄."""
-    like = f"%{q.strip()}%" if q and q.strip() else None
-    out: list[DieRow] = []
-    stmt = (
-        select(DesignRequest, DesignRequestItem, Layout)
-        .join(DesignRequestItem, DesignRequestItem.request_id == DesignRequest.id)
-        .join(Layout, Layout.id == DesignRequestItem.layout_id)
-        .outerjoin(Customer, Customer.id == Layout.customer_id)
-        .where(
-            DesignRequest.kind == "die",
-            DesignRequest.status.in_(("submitted", "accepted", "working", "confirmed")),
-            Layout.status != "stopped",
-        )
-    )
-    if like:
-        stmt = stmt.where(
-            or_(
-                DesignRequest.code.ilike(like),
-                Layout.code.ilike(like),
-                Layout.name.ilike(like),
-                Customer.name.ilike(like),
-            )
-        )
-    seen_tasks: set[int] = set()
-    for req, ri, lay in db.execute(
-        stmt.order_by(DesignRequest.due_date.nulls_last(), DesignRequest.id, DesignRequestItem.seq)
-    ).all():
-        task = die.active_die(db, lay.id)  # 판마다 목형 작업 하나 (생략·폐기 제외)
-        if task is not None:
-            seen_tasks.add(task.id)
-        out.append(DieRow(lay, req, ri, task, tools.tool(db, lay.id, "MD")))
-    # 의뢰 없는 목형: 생산 확정 Job의 목형 (발주 전·발주함·입고)
+    """목형 작업 목록의 모든 줄: 목형을 의뢰한 칼선 + 목형 작업(발주·입고)이 있는 칼선."""
+    ids: list[int] = []
+    for dl_id in db.scalars(
+        select(Dieline.id)
+        .where(Dieline.die_requested_at.is_not(None), Dieline.status != "stopped")
+        .order_by(Dieline.die_requested_at)
+    ):
+        ids.append(dl_id)
     for t in die.die_tasks(db):
-        if t.id in seen_tasks or t.request_id is not None or t.status == "skipped":
+        dl_id = die.dieline_id_of(db, t)
+        if dl_id is not None and dl_id not in ids and t.status != "skipped":
+            ids.append(dl_id)
+    like = q.strip().lower() if q and q.strip() else None
+    out: list[DieRow] = []
+    for dl_id in ids:
+        dl = db.get(Dieline, dl_id)
+        if dl is None or dl.status == "stopped":
             continue
-        job = db.get(Job, t.job_id) if t.job_id else None
-        lay = db.get(Layout, t.layout_id) if t.layout_id else (job.layout if job else None)
-        if lay is None:
-            continue
+        task = die.active_die(db, dieline_id=dl.id)
+        job = db.get(Job, task.job_id) if task is not None and task.job_id else None
         if like and not any(
-            like.strip("%").lower() in (x or "").lower()
-            for x in (lay.code, lay.name, lay.customer.name, job.code if job else None)
+            like in (x or "").lower()
+            for x in (dl.code, dl.name, dl.customer.name, job.code if job else None)
         ):
             continue
         out.append(
             DieRow(
-                lay,
-                None,
-                None,
-                t,
-                tools.tool(db, lay.id, "MD"),
+                dl,
+                task,
+                dielines.die(db, dl),
                 job.code if job else None,
                 job.id if job else None,
             )

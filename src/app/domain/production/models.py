@@ -170,6 +170,8 @@ class PrepTask(IdMixin, AuditMixin, Base):
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)
     request_id: Mapped[int | None] = mapped_column(ForeignKey("design_request.id"), index=True)
     layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"), index=True)
+    # 목형(PP03)은 칼선마다 (12/29): 같은 칼선의 판들이 목형 하나를 함께 쓴다
+    dieline_id: Mapped[int | None] = mapped_column(ForeignKey("dieline.id"), index=True)
     task_code: Mapped[str] = mapped_column(Text)  # PP02 ~ PP05
     # 발주 (목형 업체·금액) → 완료 시 자산(MD) 등록
     partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))

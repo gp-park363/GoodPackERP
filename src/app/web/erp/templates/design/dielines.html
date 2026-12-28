@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+{% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
+{% block page_desc %}<p class="page-desc">목형실이 확정한 칼선(구성·조·칼사이즈·시트 크기·도면)을 고객·제품으로 찾아요. 판 = 칼선 + 사양이라, 같은 칼선의 판들은 목형 하나를 함께 써요. 칼선을 고치면 새 버전이고, 목형을 발주하면 잠겨요.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="search" class="toolbar" hx-get="/design/dielines" hx-target="#results"
+    hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">
+    <div class="seg" role="radiogroup" aria-label="상태">
+      {% for k, v in statuses.items() %}<label><input type="radio" name="status" value="{{ k }}"{% if status == k %} checked{% endif %}><span>{{ v }}</span></label>{% endfor %}
+    </div>
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="칼선 이름·코드·고객·제품" aria-label="검색">
+  </form>
+  <div id="results">
+  {% block results %}
+  {% from "masters/_macros.html" import name_code %}
+  {% if rows %}
+  <table class="table table-cards">
+    <thead><tr><th>칼선</th><th>고객</th><th>제품·조</th><th>칼사이즈 · 시트</th><th>목형</th><th class="num">판</th><th>상태</th></tr></thead>
+    <tbody>{% for dl in rows %}{% set a = dies[dl.id] %}
+      <tr{% if dl.status == "stopped" %} class="is-off"{% endif %}>
+        <td class="card-head">{{ name_code(dl.name, dl.code, "/design/dielines/" ~ dl.id) }}</td>
+        <td>{{ dl.customer.name if dl.customer else "" }}</td>
+        <td>{% for ln in dl.lines %}<div>{{ ln.item.name }} <span class="text-sub">{{ ln.up }}조</span></div>{% endfor %}</td>
+        <td style="white-space:nowrap">{{ blank(dl) or "—" }}<br><span class="text-sub">시트 {{ dl.size.text or "—" }}</span></td>
+        <td>{% if a %}<a class="text-code" href="/masterdata/assets/{{ a.id }}">{{ a.code }}</a>{% if a.mgmt_no %} <span class="text-sub">{{ a.mgmt_no }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
+        <td class="num">{{ layouts[dl.id] | num }}</td>
+        <td><span class="chip chip-{{ chip[dl.status] }}">{{ md_rules.LAYOUT_STATUS[dl.status] }}</span>{% if dl.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}
+  <div class="empty-state"><p class="empty-title">{{ "찾는 칼선이 없어요" if q else "칼선이 아직 없어요" }}</p></div>
+  {% endif %}
+  {% endblock %}
+  </div>
+</section>
+{% endblock %}

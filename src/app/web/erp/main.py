@@ -18,6 +18,7 @@ from app.web.erp.routers import (
     design_files,
     designs,
     die_files,
+    dielines,
     equipment,
     home,
     items,
@@ -73,6 +74,7 @@ app.include_router(die_files.router)
 app.include_router(requests.router)
 app.include_router(designs.router)
 app.include_router(design_dept.router)
+app.include_router(dielines.router)
 app.include_router(orders.router)
 app.include_router(release.router)
 app.include_router(reviews.router)

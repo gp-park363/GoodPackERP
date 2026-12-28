@@ -23,6 +23,8 @@ from app.core.numbering import NumberSequence
 from app.domain.masterdata.models import (
     Asset,
     AssetNumberLog,
+    Dieline,
+    DielineLine,
     Item,
     ItemUnitConversion,
     Layout,
@@ -140,10 +142,12 @@ def clear_products(db: Session) -> list[str]:
     log = [line for line in log if not line.startswith("남은 첨부 파일")]
     item_ids = list(db.scalars(select(Item.id).where(Item.category.in_(PRODUCT_CATEGORIES))))
     layout_ids = list(db.scalars(select(Layout.id)))
+    dieline_ids = list(db.scalars(select(Dieline.id)))
     die_ids = list(db.scalars(select(Asset.id).where(Asset.kind == "MD")))
 
     # 남는 쪽의 연결 비우기
     _run(db, update(Item).values(base_layout_id=None))
+    _run(db, update(Dieline).values(die_id=None))
     _run(db, update(Item).where(Item.revision_of_id.in_(item_ids)).values(revision_of_id=None))
     _run(db, update(RoutingLine).where(RoutingLine.asset_id.in_(die_ids)).values(asset_id=None))
     n = _run(
@@ -164,6 +168,8 @@ def clear_products(db: Session) -> list[str]:
         ("판 공정 비고", delete(ProcessNote).where(ProcessNote.layout_id.is_not(None))),
         ("판 공정", delete(RoutingLine).where(RoutingLine.layout_id.is_not(None))),
         ("판 구성", delete(Layout)),
+        ("칼선 품목", delete(DielineLine)),
+        ("칼선", delete(Dieline)),
         (
             "구성품 연결",
             delete(ProductComponent).where(
@@ -185,7 +191,7 @@ def clear_products(db: Session) -> list[str]:
             log.append(f"{label} {n}건")
 
     # 그 품목·판 구성·목형의 진행 기록·알림·기록, 번호는 처음부터
-    gone = {"item": item_ids, "layout": layout_ids, "asset": die_ids}
+    gone = {"item": item_ids, "layout": layout_ids, "asset": die_ids, "dieline": dieline_ids}
     for model in (ActivityLog, Notification, AuditLog):
         for entity, ids in gone.items():
             _run(db, delete(model).where(model.entity == entity, model.entity_id.in_(ids)))
@@ -195,6 +201,7 @@ def clear_products(db: Session) -> list[str]:
         delete(NumberSequence).where(
             NumberSequence.scope.in_(scopes)
             | (NumberSequence.scope == "layout")
+            | (NumberSequence.scope == "dieline")
             | ((NumberSequence.scope == "asset") & (NumberSequence.key == "MD"))
         ),
     )

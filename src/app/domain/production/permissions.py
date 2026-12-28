@@ -10,7 +10,7 @@ FLOOR_VIEW = define(
     "production.floor.view", "실적 입력·소부 작업·재공 현황·사내 반입 조회 (생산현장 메뉴)", G
 )
 PREP_EDIT = define("production.prep.edit", "준비 작업 처리 (목형·판 제작)", G)
-DIE_ORDER = define("production.die.order", "목형 발주 (목형실: 의뢰 판 구성·생산 확정 Job)", G)
+DIE_ORDER = define("production.die.order", "목형 발주·기존 목형 연결 (목형실)", G)
 # 목형 입고 (12/24): 생산관리. 입고하면 목형 대장에 등록되고 목형실에 관리번호·보관 위치를 알린다
 DIE_RECEIVE = define("production.die.receive", "목형 입고 (생산관리)", G)
 COST_DECIDE = define(

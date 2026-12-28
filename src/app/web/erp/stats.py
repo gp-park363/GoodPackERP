@@ -293,56 +293,35 @@ def _md_menu(db: Session) -> list[Stat]:
 
 
 def _dies_tab(db: Session) -> list[Stat]:
-    """목형 작업 목록 탭 (12/25): 새 의뢰 · 작업 중 · 입고 대기 · 끝 · 전체 + 주의."""
+    """목형 작업 (12/29): 상태 건수는 목록 위 필터에, 탭 줄 오른쪽에는 목형비 결정만."""
     from app.domain.production import die
 
     def build() -> list[Stat]:
-        rows = design_dept.die_rows(db)
-        n = design_dept.die_counts(rows)
-        p = "/design/dies"
-        out = [
-            Stat(lb, n[t], p, (("tab", t),), "warn" if t == "new" and n[t] else "")
-            for t, lb in design_dept.DIE_TABS.items()
-        ]
-        out.append(
-            Stat(
-                "칼사이즈 없음",
-                sum(1 for r in rows if r.blank_missing),
-                p,
-                (("tab", "working"),),
-                "warn",
-                "flag",
-            )
-        )
-        ln = (
-            db.scalar(
-                select(func.count()).where(Layout.is_active.is_(True), Layout.status == "draft")
-            )
-            or 0
-        )
-        out.append(
-            Stat(
-                "판 확정 대기",
-                ln,
-                "/masterdata/layouts",
-                (("status", "draft"), ("quote", "on")),
-                "info",
-                "flag",
-            )
-        )
-        out.append(
+        return [
             Stat(
                 "목형비 결정",
                 len(die.pending_cost_decisions(db)),
-                p,
+                "/design/dies",
                 (("tab", "cost"),),
                 "warn",
                 "flag",
             )
-        )
-        return out
+        ]
 
     return cached("tab.dies", build)
+
+
+def _dieline_work_tab(db: Session) -> list[Stat]:
+    """칼선 작업 (12/29): 칼사이즈 없이 작업 중인 칼선."""
+
+    def build() -> list[Stat]:
+        rows = design_dept.dieline_rows(db)
+        n = sum(1 for r in rows if r.blank_missing)
+        return [
+            Stat("칼사이즈 없음", n, "/design/dielines/work", (("tab", "working"),), "warn", "flag")
+        ]
+
+    return cached("tab.dieline_work", build)
 
 
 def _output_tabs(path: str, done: int, total: int) -> list[Stat]:
@@ -392,7 +371,7 @@ def _output_menu(db: Session) -> list[Stat]:
 
 
 def _design_dept_menu(db: Session) -> list[Stat]:
-    """디자인 대메뉴 위 지표 셋 (12/26): 새 디자인 의뢰 · 새 목형 의뢰 · 오늘까지 출력(소부).
+    """디자인 대메뉴 위 지표 셋 (12/26): 새 디자인 의뢰 · 새 칼선 의뢰 · 오늘까지 출력(소부).
     컨펌 대기·목형 작업 중·입고 대기·판 확정 대기 등은 각 메뉴 탭 줄 오른쪽에서 본다."""
 
     def build() -> list[Stat]:
@@ -406,7 +385,7 @@ def _design_dept_menu(db: Session) -> list[Stat]:
         return [
             Stat("디자인 의뢰", dn, "/sales/designs", (("tab", "new"),), "warn",
                  only=f"/sales/requests/{did}" if did else None),
-            Stat("목형 의뢰", mn, "/design/dies", (("tab", "new"),), "warn",
+            Stat("칼선 의뢰", mn, "/design/dielines/work", (("tab", "new"),), "warn",
                  only=f"/sales/requests/{mid}" if mid else None),
             Stat("출력 작업", out.count, out.path, (), "info"),
         ]  # fmt: skip
@@ -842,7 +821,8 @@ TAB_STATS: dict[str, TabSpec] = {
     "/sales/quotes": TabSpec(sales_perm.VIEW, {"status": ""}, _quotes_tab),
     "/sales/requests": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _requests_tab),
     "/sales/requests/die": TabSpec(sales_perm.DESIGN_VIEW, {"status": "active"}, _die_requests_tab),
-    "/design/dies": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "working"}, _dies_tab, in_list=True),
+    "/design/dies": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "request"}, _dies_tab),
+    "/design/dielines/work": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "working"}, _dieline_work_tab),
     "/design/proofs": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "todo"}, _proofs_tab),
     "/design/cip": TabSpec(sales_perm.DESIGN_VIEW, {"tab": "todo"}, _cip_tab),
     "/production/plates": TabSpec(None, {}, _plates_tab),

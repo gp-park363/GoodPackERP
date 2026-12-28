@@ -114,6 +114,13 @@ NAV: tuple[NavSection, ...] = (
                         perm="sales.request.edit",
                         part="견적 관리",
                     ),
+                    # 칼선 의뢰 (12/29 흐름 개편): 고객 정보로 목형실에 칼선을 의뢰 (견적과 따로)
+                    NavItem(
+                        "칼선 의뢰",
+                        "/sales/requests/die/new",
+                        perm="sales.request.edit",
+                        part="견적 관리",
+                    ),
                     NavItem("수주", "/sales/orders", part="수주 관리"),
                     NavItem("생산 확정", "/sales/release", part="수주 관리"),
                     NavItem("변경 비용", "/sales/change-costs", part="수주 관리"),
@@ -203,7 +210,10 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("디자인 파일", "/design/files", part="디자인"),
                     # 박·수지판 대장은 영업이 관리, 디자인은 조회
                     NavItem("박·수지판 대장", "/masterdata/plate-assets", part="디자인"),
-                    # 목형 (12/25): 작업(의뢰 받기→접수→작업→연결·발주=확정) · 대장 · 파일
+                    # 목형 (12/29): 칼선 작업(의뢰→접수→작업→칼선 확정) · 칼선 대장,
+                    # 목형 작업(목형 제작: 의뢰→발주→입고) · 목형 대장 · 목형 파일
+                    NavItem("칼선 작업", "/design/dielines/work", part="목형"),
+                    NavItem("칼선 대장", "/design/dielines", exact=True, part="목형"),
                     NavItem("목형 작업", "/design/dies", part="목형"),
                     NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
                     NavItem("목형 파일", "/design/die-files", part="목형"),

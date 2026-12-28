@@ -21,7 +21,7 @@ from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
-from app.domain.masterdata import rules, tools
+from app.domain.masterdata import dielines, rules, tools
 from app.domain.masterdata.models import (
     EQUIPMENT_LOG_KIND,
     EQUIPMENT_STATUS,
@@ -3072,6 +3072,10 @@ def adopt_plate(db: Session, item: Item, lay: Layout) -> None:
     set_base_plate(db, item, lay)
 
 
+def check_layout_editable(lay: Layout) -> None:
+    _editable(lay)
+
+
 def _editable(lay: Layout) -> None:
     """작성·확정 상태는 고칠 수 있다. 목형을 발주해 잠겼거나 중지면 새 버전으로 (v1.4 3.5).
     생산에 쓰인 판도 새 버전으로 (12/25)."""
@@ -3088,6 +3092,13 @@ def _editable(lay: Layout) -> None:
             f"목형을 발주해 잠긴 판 구성이에요{why}.",
             "조·배치·시트를 바꾸려면 새 버전을 만들어 주세요 (목형 수정·폐기 비용이 생겨요).",
         )
+    if lay.dieline_id is not None and db is not None:  # 같은 칼선의 판이 생산에 쓰였으면
+        for other in dielines.layouts_of(db, lay.dieline):
+            if other.id != lay.id and plate_in_production(db, other.id):
+                raise BusinessError(
+                    f"칼선을 함께 쓰는 판 {other.code}이(가) 생산에 쓰여 고칠 수 없어요.",
+                    "새 버전을 만들어 고쳐 주세요 (칼선도 새 버전이 돼요).",
+                )
 
 
 def update_layout(db: Session, lay: Layout, values: dict[str, Any]) -> Layout:
@@ -3198,6 +3209,7 @@ def confirm_layout_blank(db: Session, lay: Layout, length: Any = None, width: An
         raise BusinessError("칼사이즈 장·폭을 넣은 뒤 확정해 주세요.")
     lay.blank_confirmed_at = clock.now()
     lay.blank_confirmed_by = current_actor().user_id
+    dielines.pull(db, lay)
     audit.record(
         db,
         "blank_confirm",
@@ -3324,9 +3336,19 @@ def layout_components(db: Session, item_ids: set[int]) -> set[int]:
     return {r[0] for r in rows}
 
 
-def recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
+def recalc_layout(
+    db: Session, lay: Layout, *, sync: bool = True
+) -> layout_calc.LayoutResult | None:
     """유형(독판·합판)·사용률·배부 비율(조 수)·비교 비율(단 면적)을 정해 저장한다 (calc.layout).
-    사용률 = 칼사이즈(목형, 판에 하나) 면적 ÷ 시트 면적 (12/24). 시트 규격이 없으면 비운다."""
+    사용률 = 칼사이즈(목형, 판에 하나) 면적 ÷ 시트 면적 (12/24). 시트 규격이 없으면 비운다.
+    sync: 판 구성을 칼선으로 올리고 같은 칼선의 다른 판에 내려준다 (12/29, dielines.pull)."""
+    result = _recalc_layout(db, lay)
+    if sync:
+        dielines.pull(db, lay)
+    return result
+
+
+def _recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
     lay.layout_type = "mixed" if len(lay.lines) > 1 else "single"
     sized = bool(lay.sheet_length and lay.sheet_width)
     sheet_area = lay.size.area_m2 if sized else None
@@ -3453,8 +3475,10 @@ LAYOUT_CONFIRMED_HOOKS: list[Callable[[Session, Layout], None]] = []
 LAYOUT_CONFIRM_CHECKS: list[Callable[[Session, Layout], str | None]] = []
 
 
-def confirm_layout(db: Session, lay: Layout) -> None:
-    """디자인부 확정 (v1.4 3.5). 확정된 판 구성만 생산 확정에 쓸 수 있다."""
+def confirm_layout(db: Session, lay: Layout, *, from_dieline: bool = False) -> None:
+    """디자인부 확정 (v1.4 3.5). 확정된 판 구성만 생산 확정에 쓸 수 있다.
+    판 확정 = 칼선 확정 (12/29): 칼선이 작성 중이면 칼선을 확정하고, 그 칼선의 작성 중인 판이
+    모두 함께 확정된다 (from_dieline = 칼선 확정에서 부름)."""
     if lay.status != "draft":
         raise BusinessError("작성 상태에서만 확정할 수 있어요.")
     if not lay.lines:
@@ -3470,6 +3494,11 @@ def confirm_layout(db: Session, lay: Layout) -> None:
         )
     if not lay.sheet_length or not lay.sheet_width:
         raise BusinessError("시트 장·폭을 넣은 뒤 판 구성을 확정해 주세요.")
+    if not from_dieline:
+        dl = dielines.pull(db, lay)
+        if dl.status == "draft":
+            dielines.confirm(db, dl)  # 이 판도 함께 확정된다
+            return
     if lay.code_pending:  # 견적 판 구성: 목형실 확정 때 정식 코드 (3.9 R2)
         temp = lay.code
         lay.code, serial = numbering.allocate(db, "layout", customer=lay.customer.code, ver=1)
@@ -3507,6 +3536,8 @@ def lock_layout(db: Session, lay: Layout, reason: str) -> None:
         lay.locked_at = clock.now()
         lay.locked_reason = reason
         audit.record(db, "lock", "layout", lay.id, summary=f"{lay.code} {reason}")
+        dl = dielines.pull(db, lay)  # 칼선과 같은 칼선의 판도 잠긴다
+        audit.record(db, "lock", "dieline", dl.id, summary=f"{dl.code} {reason}")
 
 
 def locked_layouts_of(db: Session, item_id: int) -> list[Layout]:
@@ -3559,6 +3590,12 @@ def new_layout_version(
         LayoutLine(item_id=swap.get(ln.item_id, ln.item_id), up=ln.up, seq=ln.seq)
         for ln in lay.lines
     ]
+    # 칼선도 새 버전 (12/29): 구성은 새 판에서 바꿀 수 있다. 목형 연결·파일은 이어받는다
+    old_dl = dielines.ensure(db, lay)
+    new_dl = dielines.new_version(db, old_dl)
+    new.dieline_id = new_dl.id
+    for k in dielines.STRUCT:
+        setattr(new, k, getattr(new_dl, k))
     db.add(new)
     db.flush()
     copy_plate_spec(db, lay, new, confirms=revision is not None)
@@ -3571,6 +3608,10 @@ def new_layout_version(
     else:
         if lay.status == "confirmed":
             new.status = "confirmed"
+            new.confirmed_at, new.confirmed_by = lay.confirmed_at, lay.confirmed_by
+            if new_dl.status == "draft":  # 같은 구성(제품만 리비전)이라 칼선 확정도 이어받는다
+                new_dl.status = "confirmed"
+                new_dl.confirmed_at, new_dl.confirmed_by = lay.confirmed_at, lay.confirmed_by
         revision[1].base_layout_id = new.id
     db.flush()
     recalc_layout(db, new)

@@ -1047,11 +1047,15 @@ class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
     changes_ack_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
+    # 칼선 (12/29 흐름 개편 1단계): 구성·조·칼사이즈·시트 크기·판배열·잠금·목형은 칼선에서 온다.
+    # 판의 같은 칸은 칼선의 사본이다 (dielines.push). 판 사양은 판에만 있다
+    dieline_id: Mapped[int | None] = mapped_column(ForeignKey("dieline.id"), index=True)
 
     customer: Mapped[Customer] = relationship(lazy="joined")
     lines: Mapped[list[LayoutLine]] = relationship(
         cascade="all, delete-orphan", order_by="LayoutLine.seq", lazy="selectin"
     )
+    dieline: Mapped[Dieline | None] = relationship(lazy="joined")
 
     @property
     def size(self) -> SheetSize:
@@ -1090,6 +1094,78 @@ class LayoutLine(IdMixin, AuditMixin, Base):
     allocation_ratio: Mapped[Decimal | None] = mapped_column(RATE)
     # 비교용: 단 면적 (장+폭)×2×고 × 조 기준으로 배부했다면 (12/14). 비교할 수 없으면 비움
     compare_ratio: Mapped[Decimal | None] = mapped_column(RATE)
+
+    item: Mapped[Item] = relationship(lazy="joined")
+
+
+# ---------------------------------------------------------------- 칼선 (12/29)
+
+
+class Dieline(IdMixin, AuditMixin, Base):
+    """칼선 (흐름 개편 14.2): 구성(제품·조, 독판·합판), 칼사이즈, 시트 크기, 판배열·칼선 도면.
+
+    영업이 고객 정보로 의뢰하고 목형실이 접수·작업·확정한다. 목형은 없어도 확정한다.
+    판 = 칼선 + 사양: 같은 칼선의 판들은 목형 하나를 함께 쓴다 (die_id).
+    고치면 새 버전 (같은 일련, 버전 +1). 목형을 발주하면 잠긴다."""
+
+    __tablename__ = "dieline"
+    __table_args__ = (
+        CheckConstraint("layout_type IN ('single','mixed')", name="layout_type"),
+        CheckConstraint("status IN ('draft','confirmed','stopped')", name="status"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    serial: Mapped[int] = mapped_column(Integer)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    layout_type: Mapped[str] = mapped_column(Text, default="single", server_default="single")
+    sheet_length: Mapped[int | None] = mapped_column(Integer)
+    sheet_width: Mapped[int | None] = mapped_column(Integer)
+    blank_length: Mapped[Decimal | None] = mapped_column(MM)
+    blank_width: Mapped[Decimal | None] = mapped_column(MM)
+    blank_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    blank_confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    total_up: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 목형 발주
+    locked_reason: Mapped[str | None] = mapped_column(Text)
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))  # 지금 판배열
+    # 지금 쓰는 목형 (칼선 ──< 목형, 바꿔 끼울 수 있다). 판의 목형 칸(LayoutTool MD)은 사본
+    die_id: Mapped[int | None] = mapped_column(
+        ForeignKey("asset.id", use_alter=True, name="fk_dieline_die_id_asset")
+    )
+    # 목형 의뢰 (목형 작업 「의뢰」): 수주 전환 때 저절로 (3단계), 그 전에는 버튼으로
+    die_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    die_requested_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    # 칼선 의뢰 (처음 만든 의뢰, 참고)
+    request_id: Mapped[int | None] = mapped_column(
+        ForeignKey("design_request.id", use_alter=True, name="fk_dieline_request_id_design_request")
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship(lazy="joined")
+    lines: Mapped[list[DielineLine]] = relationship(
+        cascade="all, delete-orphan", order_by="DielineLine.seq", lazy="selectin"
+    )
+
+    @property
+    def size(self) -> SheetSize:
+        return SheetSize(self.sheet_length, self.sheet_width)
+
+
+class DielineLine(IdMixin, AuditMixin, Base):
+    __tablename__ = "dieline_line"
+    __table_args__ = (UniqueConstraint("dieline_id", "item_id"),)
+
+    dieline_id: Mapped[int] = mapped_column(ForeignKey("dieline.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    up: Mapped[int] = mapped_column(Integer)
+    is_accessory: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     item: Mapped[Item] = relationship(lazy="joined")
 
@@ -1185,3 +1261,4 @@ class AssetNumberLog(IdMixin, AuditMixin, Base):
 from app.domain.masterdata import rules as _rules  # noqa: E402
 
 track_status("layout", _rules.LAYOUT_STATUS)
+track_status("dieline", _rules.LAYOUT_STATUS)

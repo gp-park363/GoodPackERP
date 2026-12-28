@@ -80,7 +80,7 @@ PREP_TASKS = {
 FOIL_DETAILS = ("GOLD", "SILVER", "COLOR", "HOLO", "PRESS", "EMBOSS", "FOIL_PRESS")
 
 # 디자인 의뢰·목형 의뢰 (설계 v1.4 3.8, 12/24 분리): 의뢰 → 접수 → 작업 → 확정
-REQUEST_KIND = {"design": "디자인 의뢰", "die": "목형 의뢰"}
+REQUEST_KIND = {"design": "디자인 의뢰", "die": "칼선 의뢰"}  # 12/29 목형 의뢰 → 칼선 의뢰
 REQUEST_STATUS = {
     "draft": "작성",
     "submitted": "의뢰",

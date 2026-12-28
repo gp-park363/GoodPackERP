@@ -14,10 +14,10 @@ from sqlalchemy.orm import Session
 from app.core import setting
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import dielines
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata import tools
 from app.domain.masterdata.models import Item, Layout, Partner
 from app.domain.production import die, tooling
 from app.domain.production import permissions as prod_perm
@@ -27,11 +27,10 @@ from app.domain.sales import design_dept as dept
 from app.domain.sales import design_files as dfiles
 from app.domain.sales import die_files
 from app.domain.sales import permissions as perm
-from app.domain.sales import request as req_svc
 from app.domain.sales import rules as sales_rules
 from app.domain.sales import service as sales_svc
-from app.domain.sales.models import Design, DesignRequest, DesignRequestItem
-from app.web.erp import nav, stats
+from app.domain.sales.models import Design, DesignRequest
+from app.web.erp import nav
 from app.web.erp.masters.engine import Field, FieldErrors, Ref, display_value, parse_row
 from app.web.erp.masters.specs import item_fields
 from app.web.erp.routers.masters import field_options, flash_redirect, require_perm
@@ -293,25 +292,20 @@ def die_list(
     tab: str | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형 작업 (12/25 목형 메뉴 정리): 판마다 한 줄. 의뢰 받기 → 접수 → 판 구성·칼사이즈 →
-    기존 목형 연결 또는 신규·수정 발주(= 확정) → 입고·연결 → 목형 대장. 의뢰 없이 생산 확정된
-    Job의 목형도 여기서 발주한다. 목형비 처리 결정(영업리더·경리리더)도 이 화면 「목형비 결정」."""
+    """목형 작업 (12/29): 목형 제작만. 의뢰(칼선의 목형 의뢰·생산 확정 Job의 목형) → 발주(칼선 잠김)
+    → 입고(생산관리) → 목형 대장·칼선에 연결. 칼선 확정은 칼선 작업에서.
+    목형비 처리 결정(영업리더·경리리더)도 이 화면 「목형비 결정」."""
     require_perm(auth, perm.DESIGN_VIEW, prod_perm.COST_DECIDE)
     cost_tasks = die.pending_cost_decisions(db)
     all_rows = dept.die_rows(db, q)
-    if tab not in (*dept.DIE_TABS, "cost"):  # 처음 열면 할 일부터 (12/28): 새 의뢰가 있으면 새 의뢰
+    if tab not in (*dept.DIE_TABS, "cost"):
         if cost_tasks and not auth.can(perm.DESIGN_VIEW):
             tab = "cost"
         else:
-            tab = "new" if dept.die_tab_rows(all_rows, "new") else "working"
+            tab = "request" if dept.die_tab_rows(all_rows, "request") else "waiting"
     rows = dept.die_tab_rows(all_rows, tab) if tab != "cost" else []
-    partners = _die_partners(db) if any(r.request is None for r in rows) else []
-    jobs_open = [r for r in rows if r.request is None and r.task and r.task.status == "open"]
-    prices = {
-        r.task.id: tooling.price_table(db, "die", partners, r.layout)
-        for r in jobs_open
-        if r.task is not None
-    }
+    to_order = [r for r in rows if r.stage == "request"]
+    partners = _die_partners(db) if to_order else []
     return render(
         templates,
         request,
@@ -321,132 +315,72 @@ def die_list(
             "rows": rows,
             "tab": tab,
             "tabs": dept.DIE_TABS,
+            "counts": dept.die_counts(all_rows),
             "q": q or "",
             "die_partners": partners,
-            "prices": prices,
-            "cutlines": {
-                r.task.id: die_files.cutline_choices(db, r.layout.id)
-                for r in jobs_open
-                if r.task is not None
+            "prices": {
+                r.dieline.id: tooling.price_table(db, "die", partners, _price_layout(db, r))
+                for r in to_order
             },
+            "cutlines": {
+                r.dieline.id: die_files.cutline_choices(db, r.dieline.id) for r in to_order
+            },
+            "blank": dielines.blank_text,
             "partner_names": {p.id: p.name for p in db.scalars(select(Partner))},
             "can_order": auth.can(prod_perm.DIE_ORDER),
-            "can_accept": auth.can(perm.DIE_REQUEST_ACCEPT),
-            "die_need": sales_rules.DIE_NEED,
             "cost_tasks": cost_tasks if tab == "cost" else [],
             "cost_count": len(cost_tasks),
             "cost_ctx": _cost_ctx(db, cost_tasks) if tab == "cost" else {},
             "can_decide": auth.can(prod_perm.COST_DECIDE),
             "cost_options": prod_rules.COST_OPTION,
             "default_cost_option": setting.get(db, setting.DIE_COST_OPTION),
-            "list_states": stats.list_filters(db, "/design/dies", {"tab": tab}, auth.can),
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
 
 
-def _plate(db: DB, ri_id: int) -> tuple[DesignRequest, DesignRequestItem, Layout]:
-    ri = db.get(DesignRequestItem, ri_id)
-    req = db.get(DesignRequest, ri.request_id) if ri else None
-    if ri is None or req is None or req.kind != "die" or ri.layout is None:
-        raise NotFoundError("목형 의뢰의 판을 찾을 수 없어요.")
-    return req, ri, ri.layout
+def _price_layout(db: DB, row: dept.DieRow) -> Layout | None:
+    """목형 단가표에 쓰는 판 (칼선의 첫 판, 없으면 칼사이즈만으로)."""
+    lays = dielines.layouts_of(db, row.dieline)
+    return lays[0] if lays else None
 
 
-@router.get("/dies/plates/{ri_id}")
-def plate_detail(
-    request: Request, ri_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
-) -> Response:
-    """목형 작업 (판 하나): 판 구성·칼사이즈를 보고 고친 뒤, 기존 목형 연결 또는 신규·수정 발주로
-    확정한다. 판의 목형 파일도 여기서 올린다."""
-    require_perm(auth, perm.DESIGN_VIEW)
-    req, ri, lay = _plate(db, ri_id)
-    row = next(
-        (r for r in dept.die_rows(db, lay.code) if r.ri is not None and r.ri.id == ri.id),
-        dept.DieRow(lay, req, ri, die.active_die(db, lay.id), tools.tool(db, lay.id, "MD")),
-    )
-    working = req.status in ("accepted", "working", "confirmed")
-    can_confirm = (
-        working and row.task is None and row.stage == "working" and lay.status != "stopped"
-    )
-    partners = _die_partners(db) if can_confirm else []
-    item = req_svc.plate_item(lay)
-    return render(
-        templates,
-        request,
-        "design/die_plate.html",
-        {
-            "page_title": f"{lay.name} 목형 작업",
-            "req": req,
-            "ri": ri,
-            "lay": lay,
-            "row": row,
-            "item": item,
-            "blank_only": item is None or item.base_layout_id != lay.id,
-            "blank_labels": {f: md_rules.FIELD_LABELS.get(f, f) for f in md_rules.BLANK_FIELDS},
-            "can_blank": auth.can(md_perm.BLANK_CONFIRM)
-            and working
-            and not lay.locked_at
-            and item is not None,
-            "can_confirm": can_confirm and auth.can(prod_perm.DIE_ORDER),
-            "can_accept": req.status == "submitted" and auth.can(perm.DIE_REQUEST_ACCEPT),
-            "die_partners": partners,
-            "prices": tooling.price_table(db, "die", partners, lay) if partners else {},
-            "candidates": tools.candidates(db, lay, "MD") if can_confirm else [],
-            "cutlines": die_files.cutline_choices(db, lay.id),
-            "files": die_files.current(db, lay.id),
-            "file_kinds": die_files.KIND,
-            "can_files": auth.can(md_perm.LAYOUT_EDIT),
-            "max_mb": dfiles.max_bytes(db) // (1024 * 1024),
-            "die_need": sales_rules.DIE_NEED,
-            "partner_names": {p.id: p.name for p in db.scalars(select(Partner))},
-            "prep_status": prod_rules.PREP_STATUS,
-            "cost_options": prod_rules.COST_OPTION,
-            "box_size": md.box_size_text,
-            "blank_size": md.blank_size_text,
-            "md_rules": md_rules,
-            "back": f"/design/dies/plates/{ri.id}",
-        },
-    )
-
-
-@router.post("/dies/plates/{ri_id}/order")
-def plate_order(
-    ri_id: int,
+@router.post("/dies/dielines/{dieline_id}/order")
+def dieline_order(
+    dieline_id: int,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """신규·수정 목형 발주 = 판 구성·칼사이즈 확정 (12/25). 발주하면 판이 잠긴다."""
+    """목형 발주 (목형실): 확정한 칼선에서. 발주하면 칼선(그 칼선의 판도)이 잠긴다.
+    생산 확정 Job의 목형 작업이 있으면 그 작업을 발주한다."""
     require_perm(auth, prod_perm.DIE_ORDER)
-    req, ri, lay = _plate(db, ri_id)
-    v = _order_values(db, data, cost_required=False)
-    die.confirm_by_order(
-        db,
-        req,
-        lay.id,
-        partner_id=v["partner_id"],
-        cost=v.get("cost"),
-        due_date=v.get("due_date"),
-        note=v.get("note"),
-        design_file_id=_int(data.get("design_file_id")),
-        need=str(data.get("need") or "new"),
-    )
-    return flash_redirect(f"/design/dies/plates/{ri.id}", "die_ordered")
-
-
-@router.post("/dies/plates/{ri_id}/link")
-def plate_link(
-    ri_id: int,
-    db: DB,
-    asset_id: str = Form(""),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """기존 목형 연결 = 판 구성·칼사이즈 확정 (12/25). 발주는 없다."""
-    require_perm(auth, prod_perm.DIE_ORDER)
-    req, ri, lay = _plate(db, ri_id)
-    die.confirm_by_link(db, req, lay.id, int(asset_id) if asset_id.isdigit() else None)
-    return flash_redirect(f"/design/dies/plates/{ri.id}", "die_linked")
+    dl = dielines.get(db, dieline_id)
+    task = die.active_die(db, dieline_id=dl.id)
+    if task is not None and task.status == "open" and task.job_id:
+        v = _order_values(db, data, cost_required=True)
+        tooling.order_job_die(
+            db,
+            task,
+            partner_id=v["partner_id"],
+            cost=v.get("cost"),
+            due_date=v.get("due_date"),
+            note=v.get("note"),
+            design_file_id=_int(data.get("design_file_id")),
+        )
+    else:
+        v = _order_values(db, data, cost_required=False)
+        die.order_dieline(
+            db,
+            dl,
+            partner_id=v["partner_id"],
+            cost=v.get("cost"),
+            due_date=v.get("due_date"),
+            note=v.get("note"),
+            design_file_id=_int(data.get("design_file_id")),
+            need=str(data.get("need") or "new"),
+        )
+    return flash_redirect("/design/dies?tab=waiting", "die_ordered")
 
 
 def _int(raw: Any) -> int | None:
@@ -498,56 +432,6 @@ def die_cost(
         raise NotFoundError("목형 작업을 찾을 수 없어요.")
     die.decide_cost(db, task, option or None, note)
     return flash_redirect("/design/dies?tab=cost", "die_cost")
-
-
-@router.post("/dies/layouts/{layout_id}")
-def die_order(
-    layout_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """목형 발주: 목형 의뢰의 확정 판 기준 (예전 화면 주소). 지금은 목형 작업 화면(판)에서."""
-    require_perm(auth, prod_perm.DIE_ORDER)
-    lay = db.get(Layout, layout_id)
-    if lay is None:
-        raise NotFoundError("판 구성을 찾을 수 없어요.")
-    v = _order_values(db, data, cost_required=False)
-    die.order_die(
-        db,
-        lay,
-        partner_id=v["partner_id"],
-        cost=v.get("cost"),
-        due_date=v.get("due_date"),
-        note=v.get("note"),
-        design_file_id=_int(data.get("design_file_id")),
-    )
-    return flash_redirect("/design/dies?tab=waiting", "die_ordered")
-
-
-@router.post("/dies/tasks/{task_id}/order")
-def job_die_order(
-    task_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """생산 확정 Job의 목형 발주 (의뢰 없이 확정된 판 구성, 12/17). 목형실."""
-    require_perm(auth, prod_perm.DIE_ORDER)
-    task = db.get(PrepTask, task_id)
-    if task is None or task.task_code != die.DIE:
-        raise NotFoundError("목형 준비 작업을 찾을 수 없어요.")
-    v = _order_values(db, data, cost_required=True)
-    tooling.order_job_die(
-        db,
-        task,
-        partner_id=v["partner_id"],
-        cost=v.get("cost"),
-        due_date=v.get("due_date"),
-        note=v.get("note"),
-        design_file_id=_int(data.get("design_file_id")),
-    )
-    return flash_redirect("/design/dies?tab=waiting", "die_ordered")
 
 
 @router.post("/dies/{task_id}/done")

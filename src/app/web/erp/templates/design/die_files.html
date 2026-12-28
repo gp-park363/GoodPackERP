@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">판마다 고객 도면(있을 때)·판배열 파일·칼선 도면·기타를 한곳에서 찾고 받아요. 판배열 파일·칼선 도면은 판마다 지금 파일 하나라, 새로 올리면 앞 파일은 지난 파일이 돼요. 지금 판배열 파일은 생산(Job)과 외주처 포털에서 받아 써요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선마다 고객 도면(있을 때)·판배열 파일·칼선 도면·기타를 한곳에서 찾고 받아요. 판배열 파일·칼선 도면은 칼선마다 지금 파일 하나라, 새로 올리면 앞 파일은 지난 파일이 돼요. 지금 판배열 파일은 그 칼선의 판으로 생산(Job)과 외주처 포털에서 받아 써요.</p>{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import combo %}
 {% if can_upload %}
@@ -8,7 +8,7 @@
   <summary class="card-title">파일 올리기</summary>
   <form class="form mt-16" method="post" action="/design/die-files" enctype="multipart/form-data" hx-boost="false">
     <div class="form-grid">
-      <label class="field"><span class="field-label">판 <span class="req">*</span></span>{{ combo("plate", plate_choices, "", placeholder="판 이름·코드로 검색", aria="파일을 붙일 판", required=true) }}</label>
+      <label class="field"><span class="field-label">칼선 <span class="req">*</span></span>{{ combo("plate", plate_choices, "", placeholder="칼선 이름·코드로 검색", aria="파일을 붙일 칼선", required=true) }}</label>
       <label class="field"><span class="field-label">종류</span><select class="input" name="kind">{% for k, v in kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
       <label class="field"><span class="field-label">파일 <span class="req">*</span></span><input class="input" type="file" name="file" required><span class="field-help">한 파일에 {{ max_mb | num }}MB까지</span></label>
       <label class="field"><span class="field-label">메모</span><input class="input" name="note" placeholder="예: 업체 보낸 CAD"></label>
@@ -28,18 +28,18 @@
       <label><input type="radio" name="view" value="current"{% if view != "all" %} checked{% endif %}><span>지금 파일</span></label>
       <label><input type="radio" name="view" value="all"{% if view == "all" %} checked{% endif %}><span>지난 파일 포함</span></label>
     </div>
-    <input class="input" type="search" name="q" value="{{ q }}" placeholder="파일 이름·판·의뢰 번호·고객" aria-label="검색">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="파일 이름·칼선·의뢰 번호·고객" aria-label="검색">
   </form>
   <div id="results">
   {% block results %}
   {% if rows %}
   <table class="table table-cards">
-    <thead><tr><th>파일</th><th>종류</th><th>판</th><th>고객</th><th>의뢰</th><th>올린 때</th><th></th></tr></thead>
+    <thead><tr><th>파일</th><th>종류</th><th>칼선</th><th>고객</th><th>의뢰</th><th>올린 때</th><th></th></tr></thead>
     <tbody>{% for r in rows %}
       <tr{% if not r.current %} class="is-off"{% endif %}>
         <td class="card-head"><a href="/design/die-files/{{ r.row.id }}/download" hx-boost="false">{{ r.file.original_name }}</a>{% if r.row.note %}<br><span class="text-sub">{{ r.row.note }}</span>{% endif %}</td>
         <td style="white-space:nowrap"><span class="chip chip-{{ 'blue' if r.row.kind in ('layout', 'cutline') else 'grey' }}">{{ r.kind_label }}</span>{% if not r.current %} <span class="chip chip-grey">지난 파일</span>{% endif %}</td>
-        <td>{{ r.layout.name }}<br><a class="text-code text-sub" href="/masterdata/layouts/{{ r.layout.id }}">({{ r.layout.code }})</a></td>
+        <td>{{ r.dieline.name }}<br><a class="text-code text-sub" href="/design/dielines/{{ r.dieline.id }}">({{ r.dieline.code }})</a></td>
         <td>{{ r.customer.name if r.customer else "" }}</td>
         <td style="white-space:nowrap">{% if r.request %}<a class="text-code" href="/sales/requests/{{ r.request.id }}">{{ r.request.code }}</a>{% endif %}</td>
         <td style="white-space:nowrap">{{ r.at | dt }}</td>

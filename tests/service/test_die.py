@@ -87,7 +87,7 @@ def test_layout_from_request_and_die_lock(demo: Session) -> None:
     assert (lay.sheet_length, lay.sheet_width) == (788, 1091)  # 박스 재단 규격
     assert rq.layouts_of(demo, req) == [lay]
 
-    with pytest.raises(BusinessError, match="확정된 판 구성"):
+    with pytest.raises(BusinessError, match="확정한 칼선"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)
     md.confirm_layout(demo, lay)
     md.update_layout_line(demo, lay, lay.lines[1], 4)  # 확정 뒤에도 목형 전이면 고친다
@@ -110,13 +110,13 @@ def test_layout_from_request_and_die_lock(demo: Session) -> None:
 def test_die_needs_accepted_die_request(demo: Session) -> None:
     lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
-    with pytest.raises(BusinessError, match="목형실이 접수한 목형 의뢰"):
+    with pytest.raises(BusinessError, match="목형 의뢰가 있는 칼선"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)
     req = rq.create_die_from_layouts(
         demo, lay.customer_id, [lay.id], {"due_date": clock.today() + timedelta(days=9)}
     )
     rq.submit(demo, req)
-    with pytest.raises(BusinessError, match="목형실이 접수한 목형 의뢰"):
+    with pytest.raises(BusinessError, match="목형 의뢰가 있는 칼선"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)  # 의뢰만 하고 접수 전
 
 
@@ -214,24 +214,39 @@ def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     assert lay.name == "세트 판 구성" and len(lay.lines) == 2
     layout_page = ok(web, f"/masterdata/layouts/{lay.id}")
     assert req.code in layout_page and "생산 확인" not in layout_page
-    # 목형 작업 (12/25): 판 화면에서 신규 발주 = 판 구성·칼사이즈 확정 + 의뢰 확정
+    # 칼선 작업 (12/29): 칼선 화면에서 칼사이즈를 넣고 칼선 확정 = 판 확정 + 의뢰 확정 (목형 없이)
     (ri,) = req.items
-    assert f'href="/design/dies/plates/{ri.id}"' in ok(web, f"/sales/requests/{req.id}")
-    plate = ok(web, f"/design/dies/plates/{ri.id}")
-    assert f'action="/design/dies/plates/{ri.id}/order"' in plate
-    assert f'action="/design/dies/plates/{ri.id}/link"' in plate
-    assert web.post(f"/sales/requests/{req.id}/layouts/{lay.id}/die").status_code in (404, 405)
+    dl = ri.dieline
+    assert dl is not None and lay.dieline_id == dl.id
+    assert f'href="/design/dielines/{dl.id}?ri={ri.id}"' in ok(web, f"/sales/requests/{req.id}")
+    page = ok(web, f"/design/dielines/{dl.id}?ri={ri.id}")
+    assert f'action="/design/dielines/{dl.id}/confirm"' in page
+    assert f'action="/design/dielines/{dl.id}/die"' in page  # 기존 목형 연결
     r = web.post(
-        f"/design/dies/plates/{ri.id}/order",
+        f"/design/dielines/{dl.id}",
+        data={"name": dl.name, "blank_length": "640", "blank_width": "480",
+              "sheet_length": str(dl.sheet_length), "sheet_width": str(dl.sheet_width)},
+        follow_redirects=False,
+    )  # fmt: skip
+    assert r.status_code == 303 and lay.blank_length == D(640)
+    r = web.post(f"/design/dielines/{dl.id}/confirm", follow_redirects=False)
+    assert r.status_code == 303 and dl.status == "confirmed" and lay.status == "confirmed"
+    assert req.status == "confirmed" and lay.locked_at is None
+    # 목형 작업: 목형 의뢰 → 발주 (칼선 잠금)
+    web.post(f"/design/dielines/{dl.id}/die-request", follow_redirects=False)
+    assert dl.die_requested_at is not None
+    assert dl.code in ok(web, "/design/dies?tab=request")
+    r = web.post(
+        f"/design/dies/dielines/{dl.id}/order",
         data={"partner_id": _partner(db).code, "cost": "250000"},
         follow_redirects=False,
     )
-    assert r.status_code == 303 and lay.status == "confirmed" and lay.locked_at is not None
-    assert req.status == "confirmed" and ri.die_need == "new"
+    assert r.status_code == 303 and dl.locked_at is not None and lay.locked_at is not None
+    assert ri.die_need == "new"
     (task,) = die.die_tasks(db, request_id=req.id)
     assert task.code in ok(web, "/design/dies?tab=waiting")
     assert "잠금" in ok(web, f"/sales/requests/{req.id}")
-    assert "목형을 발주해 잠겼어요" in ok(web, f"/masterdata/layouts/{lay.id}")
+    assert "목형을 발주해 칼선이 잠겼어요" in ok(web, f"/masterdata/layouts/{lay.id}")
     box = _item(db, BOX)
     assert "목형을 발주한 판 구성" in ok(web, f"/masterdata/items/{box.id}")
 

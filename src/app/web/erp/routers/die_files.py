@@ -1,5 +1,5 @@
-"""디자인 › 목형 › 목형 파일 (12/25 목형 메뉴 정리): 고객 도면·판배열 파일·칼선 도면·기타를 판마다
-모아 찾고 받는다. 목형실이 목형 작업 화면이나 이 메뉴에서 판을 골라 올린다."""
+"""디자인 › 목형 › 목형 파일 (12/25 목형 메뉴 정리): 고객 도면·판배열 파일·칼선 도면·기타를
+칼선마다 (12/29) 모아 찾고 받는다. 목형실이 칼선 화면이나 이 메뉴에서 칼선을 골라 올린다."""
 
 from urllib.parse import quote
 
@@ -11,7 +11,7 @@ from app.core import files
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as md_perm
-from app.domain.masterdata.models import Layout
+from app.domain.masterdata.models import Dieline, Layout
 from app.domain.production import permissions as prod_perm
 from app.domain.sales import design_files as dfiles
 from app.domain.sales import die_files
@@ -56,9 +56,9 @@ def file_list(
     can_upload = auth.can(EDIT)
     plates = (
         db.execute(
-            select(Layout.code, Layout.name)
-            .where(Layout.status != "stopped", Layout.is_active.is_(True))
-            .order_by(Layout.id.desc())
+            select(Dieline.code, Dieline.name)
+            .where(Dieline.status != "stopped", Dieline.is_active.is_(True))
+            .order_by(Dieline.id.desc())
             .limit(500)
         ).all()
         if can_upload
@@ -92,13 +92,13 @@ def file_upload(
     file: UploadFile | None = File(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형 파일 메뉴에서 올리기: 판(코드)을 골라서."""
+    """목형 파일 메뉴에서 올리기: 칼선(코드)을 골라서."""
     require_perm(auth, EDIT)
-    lay = db.scalar(select(Layout).where(Layout.code == plate.strip()))
-    if lay is None:
-        raise BusinessError("파일을 붙일 판을 골라 주세요.")
-    die_files.add(db, lay, kind, upload_file(db, file), note)
-    return flash_redirect(f"/design/die-files?q={quote(lay.code)}", "file_uploaded")
+    dl = db.scalar(select(Dieline).where(Dieline.code == plate.strip()))
+    if dl is None:
+        raise BusinessError("파일을 붙일 칼선을 골라 주세요.")
+    die_files.add(db, dl, kind, upload_file(db, file), note)
+    return flash_redirect(f"/design/die-files?q={quote(dl.code)}", "file_uploaded")
 
 
 @router.post("/design/layouts/{layout_id}/files")

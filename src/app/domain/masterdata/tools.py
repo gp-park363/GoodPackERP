@@ -144,6 +144,16 @@ def link(db: Session, lay: Layout, asset: Asset, detail_id: int | None = None) -
         raise BusinessError(
             f"{asset.code}은(는) 다른 고객의 것이에요.", "같은 고객 것(또는 범용)만 연결해요."
         )
+    if asset.kind == "MD":  # 목형은 칼선에 (12/29): 같은 칼선의 판 모두 같은 목형
+        from app.domain.masterdata import dielines
+
+        dielines.link_die(db, dielines.ensure(db, lay), asset)
+        md_lt = db.scalar(
+            select(LayoutTool).where(LayoutTool.layout_id == lay.id, LayoutTool.kind == "MD")
+        )
+        assert md_lt is not None
+        db.refresh(md_lt, ["asset"])
+        return md_lt
     if asset.kind != "MT":
         detail_id = None
     elif detail_id is not None:
@@ -179,6 +189,11 @@ def link(db: Session, lay: Layout, asset: Asset, detail_id: int | None = None) -
 
 def unlink(db: Session, lt: LayoutTool) -> None:
     lay = db.get(Layout, lt.layout_id)
+    if lt.kind == "MD" and lay is not None and lay.dieline_id is not None:
+        from app.domain.masterdata import dielines
+
+        dielines.link_die(db, dielines.ensure(db, lay), None)  # 칼선의 판 모두에서 풀린다
+        return
     audit.record(
         db,
         "unlink_tool",

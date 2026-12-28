@@ -15,8 +15,8 @@ from app.core import audit, files
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
+from app.domain.masterdata import dielines, rules, tools
 from app.domain.masterdata import permissions as perm
-from app.domain.masterdata import rules, tools
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import Asset, Customer, Item, Layout, LayoutLine, LayoutTool
 from app.domain.production import rules as prod_rules
@@ -500,6 +500,8 @@ def _detail(
             "request_": db.get(DesignRequest, lay.request_id) if lay.request_id else None,
             # 목형 의뢰 (12/24 분리): 진행 중이면 그 의뢰, 없으면 영업이 여기서 의뢰한다
             "die_request": req_svc.active_die_request_of(db, lay.id),
+            # 칼선 (12/29): 구성·조·칼사이즈·시트 크기·판배열·목형은 칼선에서 온다
+            "dl": dielines.brief(db, lay.dieline),
             "sales_rules": sales_rules,
             "can_die_request": auth.can(sales_perm.REQUEST_EDIT) and lay.status != "stopped",
             "box_size": svc.box_size_text,

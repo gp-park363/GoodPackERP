@@ -307,10 +307,11 @@ def order_job_die(
     from app.domain.production import die  # 순환 참조 피하기
 
     partner = _check_order(db, partner_id, cost)
-    die.check_cutline(db, job.layout_id, design_file_id)
-    md.lock_layout(db, job.layout, "목형 발주")
+    die.check_cutline(db, job.layout.dieline_id, design_file_id)
+    md.lock_layout(db, job.layout, "목형 발주")  # 칼선과 같은 칼선의 판도 잠긴다
     task.design_file_id = design_file_id
     task.layout_id = job.layout_id
+    task.dieline_id = job.layout.dieline_id
     task.partner_id, task.cost, task.due_date = partner.id, cost, due_date
     task.ordered_at, task.status = clock.now(), "working"
     task.note = note or task.note

@@ -2,8 +2,9 @@
 
 - 디자인 의뢰(kind=design): 디자인부가 받는다. 대상 = 제품.
   확정 = 제품마다 디자인 확정 + 인쇄 사양 확정.
-- 목형 의뢰(kind=die): 목형실이 받는다. 대상 = 판. 확정 = 판마다 판 구성·칼사이즈 확정(정식 코드).
-  목형 발주·입고는 확정 뒤 「목형 제작」으로 따로 (목형실 발주 → 생산관리 입고).
+- 칼선 의뢰(kind=die, 12/29 목형 의뢰 → 칼선 의뢰): 목형실이 받는다. 대상 = 칼선.
+  확정 = 칼선마다 칼선 확정(구성·칼사이즈·시트 크기). 목형은 없어도 된다.
+  목형 발주·입고는 따로 「목형 작업」 (목형실 발주 → 생산관리 입고).
 - 단계: 작성 → 의뢰(제출) → 접수(담당자) → 작업 → 확정. 작업·확정은 대상마다 진행하고, 대상이 모두
   확정되면 의뢰가 확정된다. 두 의뢰는 따로 진행하고 서로 알리기만 한다.
 - 한 건 = 업체 1곳 + 대상 여러 개. 견적에서 요청하거나(견적 1건에만 연결, 종류마다 진행 중 하나)
@@ -25,10 +26,10 @@ from app.core.auth.models import AppUser
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import dielines, tools
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata import tools
-from app.domain.masterdata.models import Item, Layout, LayoutLine, SpecRevision
+from app.domain.masterdata.models import Dieline, Item, Layout, LayoutLine, SpecRevision
 from app.domain.sales import permissions as perm
 from app.domain.sales import rules
 from app.domain.sales import service as sales
@@ -137,9 +138,15 @@ def plate_item(lay: Layout) -> Item | None:
 
 
 def layout_of(ri: DesignRequestItem) -> Layout:
-    """목형 의뢰 대상 판."""
-    assert ri.layout is not None, "목형 의뢰 대상은 판이에요"
+    """예전 목형 의뢰 대상 판 (12/29 전 의뢰만)."""
+    assert ri.layout is not None, "판이 있는 예전 목형 의뢰가 아니에요"
     return ri.layout
+
+
+def dieline_of(ri: DesignRequestItem) -> Dieline:
+    """칼선 의뢰 대상 칼선 (12/29)."""
+    assert ri.dieline is not None, "칼선 의뢰 대상은 칼선이에요"
+    return ri.dieline
 
 
 def active_request_of_quote(
@@ -173,16 +180,31 @@ def active_request_of(
     return db.scalars(stmt).first()
 
 
+def _dieline_id(db: Session, layout_id: int) -> int | None:
+    lay = db.get(Layout, layout_id)
+    return lay.dieline_id if lay is not None else None
+
+
 def active_die_request_of(
     db: Session, layout_id: int, exclude_request_id: int | None = None
 ) -> DesignRequest | None:
-    """이 판이 들어 있는 진행 중 목형 의뢰."""
+    """이 판의 칼선이 들어 있는 진행 중 칼선 의뢰."""
+    dl_id = _dieline_id(db, layout_id)
+    if dl_id is None:
+        return None
+    return active_dieline_request_of(db, dl_id, exclude_request_id)
+
+
+def active_dieline_request_of(
+    db: Session, dieline_id: int, exclude_request_id: int | None = None
+) -> DesignRequest | None:
+    """이 칼선이 들어 있는 진행 중 칼선 의뢰."""
     stmt = (
         select(DesignRequest)
         .join(DesignRequestItem, DesignRequestItem.request_id == DesignRequest.id)
         .where(
             DesignRequest.kind == "die",
-            DesignRequestItem.layout_id == layout_id,
+            DesignRequestItem.dieline_id == dieline_id,
             DesignRequest.status.in_(rules.REQUEST_ACTIVE),
         )
     )
@@ -192,14 +214,20 @@ def active_die_request_of(
 
 
 def die_requests_of_layout(db: Session, layout_id: int) -> list[DesignRequest]:
-    """이 판의 목형 의뢰 (최근 순, 중지 포함)."""
+    """이 판의 칼선 의뢰 (최근 순, 중지 포함)."""
+    dl_id = _dieline_id(db, layout_id)
+    return die_requests_of_dieline(db, dl_id) if dl_id is not None else []
+
+
+def die_requests_of_dieline(db: Session, dieline_id: int) -> list[DesignRequest]:
+    """이 칼선의 칼선 의뢰 (최근 순, 중지 포함)."""
     return list(
         db.scalars(
             select(DesignRequest)
             .join(DesignRequestItem, DesignRequestItem.request_id == DesignRequest.id)
-            .where(DesignRequest.kind == "die", DesignRequestItem.layout_id == layout_id)
+            .where(DesignRequest.kind == "die", DesignRequestItem.dieline_id == dieline_id)
             .order_by(DesignRequest.id.desc())
-        )
+        ).unique()
     )
 
 
@@ -312,8 +340,8 @@ def _check_free_plate(db: Session, lay: Layout, req: DesignRequest | None) -> No
     other = active_die_request_of(db, lay.id, exclude_request_id=req.id if req else None)
     if other is not None:
         raise BusinessError(
-            f"{lay.code}은(는) 진행 중인 목형 의뢰 {other.code}에 이미 있어요.",
-            "같은 판으로 의뢰를 두 번 만들 수 없어요. 그 의뢰를 쓰거나 중지한 뒤 다시 해 주세요.",
+            f"{lay.code}은(는) 진행 중인 칼선 의뢰 {other.code}에 이미 있어요.",
+            "같은 칼선으로 의뢰를 두 번 만들 수 없어요. 그 의뢰를 쓰거나 중지한 뒤 다시 해 주세요.",
         )
 
 
@@ -342,7 +370,7 @@ def _fill_title(req: DesignRequest) -> None:
     if (req.title or "").strip() or not req.items:
         return
     first = req.items[0]
-    name = first.item.name if first.item else first.layout.name if first.layout else ""
+    name = first.item.name if first.item else first.dieline.name if first.dieline else ""
     more = len(req.items) - 1
     req.title = f"{name} 외 {more}개-의뢰" if more else f"{name}-의뢰"
 
@@ -382,11 +410,14 @@ def _add_plate(db: Session, req: DesignRequest, lay: Layout) -> DesignRequestIte
         raise BusinessError(f"{lay.code}은(는) 다른 고객의 판이에요.")
     if lay.status == "stopped":
         raise BusinessError(f"{lay.code}은(는) 중지된 판이에요.")
-    if any(ri.layout_id == lay.id for ri in req.items):
+    dl = dielines.ensure(db, lay)
+    if any(ri.layout_id == lay.id or ri.dieline_id == dl.id for ri in req.items):
         raise BusinessError(f"{lay.code}은(는) 이미 이 의뢰에 있어요.")
     _check_free_plate(db, lay, req)
     need = "reuse" if tools.tool(db, lay.id, "MD") is not None else "new"
-    ri = DesignRequestItem(request_id=req.id, seq=_next_seq(req), layout_id=lay.id, die_need=need)
+    ri = DesignRequestItem(
+        request_id=req.id, seq=_next_seq(req), layout_id=lay.id, dieline_id=dl.id, die_need=need
+    )
     req.items.append(ri)
     # 판의 의뢰 (목형 작업·목형비 처리 결정이 이 의뢰를 따른다)
     old = db.get(DesignRequest, lay.request_id) if lay.request_id else None
@@ -394,6 +425,76 @@ def _add_plate(db: Session, req: DesignRequest, lay: Layout) -> DesignRequestIte
         lay.request_id = req.id
     db.flush()
     return ri
+
+
+def _add_dieline(db: Session, req: DesignRequest, dl: Dieline) -> DesignRequestItem:
+    """칼선 의뢰에 칼선 넣기 (12/29)."""
+    if dl.customer_id != req.customer_id:
+        raise BusinessError(f"{dl.code}은(는) 다른 고객의 칼선이에요.")
+    if dl.status == "stopped":
+        raise BusinessError(f"{dl.code}은(는) 중지된 칼선이에요.")
+    if any(ri.dieline_id == dl.id for ri in req.items):
+        raise BusinessError(f"{dl.code}은(는) 이미 이 의뢰에 있어요.")
+    other = active_dieline_request_of(db, dl.id, exclude_request_id=req.id)
+    if other is not None:
+        raise BusinessError(f"{dl.code}은(는) 진행 중인 칼선 의뢰 {other.code}에 이미 있어요.")
+    need = "reuse" if dielines.die(db, dl) is not None else "new"
+    ri = DesignRequestItem(request_id=req.id, seq=_next_seq(req), dieline_id=dl.id, die_need=need)
+    req.items.append(ri)
+    if dl.request_id is None:
+        dl.request_id = req.id
+    db.flush()
+    return ri
+
+
+def create_dieline_request(
+    db: Session,
+    customer_id: Any,
+    items: list[tuple[int, int]],
+    values: dict[str, Any] | None = None,
+    *,
+    combine: bool = False,
+) -> DesignRequest:
+    """칼선 의뢰 (영업, 12/29): 고객 + 제품(조). 제품마다 칼선 하나(독판), combine이면 칼선 하나에
+    모두(합판). 칼선은 작성 상태로 만들고, 목형실이 칼사이즈·시트 크기를 넣어 확정한다.
+    작성 상태로 만들고 의뢰 화면에서 고객 파일을 붙여 [의뢰]한다."""
+    cust = _customer(db, customer_id)
+    if not items:
+        raise BusinessError("칼선을 의뢰할 제품을 골라 주세요.")
+    pairs = list(dict((i, max(1, up)) for i, up in items).items())
+    for item_id, _ in pairs:
+        _product(db, item_id, cust.id)
+    req = _new_request(db, "die", cust.id, None, values or {})
+    groups = [pairs] if combine else [[p] for p in pairs]
+    for g in groups:
+        dl = dielines.create(db, cust.id, g, request_id=req.id)
+        _add_dieline(db, req, dl)
+    _fill_title(req)
+    audit.record(
+        db, "create", "design_request", req.id, summary=f"{req.code} (칼선 {len(groups)}개)"
+    )
+    return req
+
+
+def add_dielines(
+    db: Session, req: DesignRequest, items: list[tuple[int, int]], *, combine: bool = False
+) -> list[DesignRequestItem]:
+    """칼선 의뢰에 칼선 더하기 (제품으로 새 칼선)."""
+    _active(req)
+    if req.kind != "die":
+        raise BusinessError("디자인 의뢰에는 제품을 더해요.")
+    pairs = list(dict((i, max(1, up)) for i, up in items).items())
+    if not pairs:
+        raise BusinessError("더할 제품을 골라 주세요.")
+    for item_id, _ in pairs:
+        _product(db, item_id, req.customer_id)
+    groups = [pairs] if combine else [[p] for p in pairs]
+    added = [
+        _add_dieline(db, req, dielines.create(db, req.customer_id, g, request_id=req.id))
+        for g in groups
+    ]
+    _after_add(db, req, [dieline_of(ri).code for ri in added])
+    return added
 
 
 def create_from_quote(
@@ -560,7 +661,7 @@ def update_request_item(
 
 
 def _target_code(ri: DesignRequestItem) -> str:
-    return ri.item.code if ri.item else ri.layout.code if ri.layout else ""
+    return ri.item.code if ri.item else ri.dieline.code if ri.dieline else ""
 
 
 def add_items(db: Session, req: DesignRequest, item_ids: list[int]) -> list[DesignRequestItem]:
@@ -611,7 +712,7 @@ def add_plates(db: Session, req: DesignRequest, layout_ids: list[int]) -> list[D
     if not lays:
         raise BusinessError("더할 판을 골라 주세요.")
     added = [_add_plate(db, req, lay) for lay in lays]
-    _after_add(db, req, [layout_of(ri).code for ri in added])
+    _after_add(db, req, [dieline_of(ri).code for ri in added])
     return added
 
 
@@ -647,14 +748,14 @@ def missing_for_submit(db: Session, req: DesignRequest) -> list[str]:
     """의뢰 전 빠진 것 (디자인 의뢰는 설정 표 기준, v1.4 3.8)."""
     out: list[str] = []
     if not req.items:
-        out.append("제품이 없어요." if req.kind == "design" else "판이 없어요.")
+        out.append("제품이 없어요." if req.kind == "design" else "칼선이 없어요.")
     if setting.get(db, setting.REQUEST_REQUIRE_DUE) and req.due_date is None:
         out.append("희망 납기를 넣어 주세요.")
     if req.kind == "die":
         for ri in req.items:
-            lay = layout_of(ri)
-            if lay.status == "stopped":
-                out.append(f"{lay.code}: 중지된 판이에요. 빼고 다시 골라 주세요.")
+            dl = dieline_of(ri)
+            if dl.status == "stopped":
+                out.append(f"{dl.code}: 중지된 칼선이에요. 빼고 다시 골라 주세요.")
         return out
     required = {
         "F": _split(setting.get(db, setting.REQUEST_REQUIRED_F)),
@@ -685,7 +786,7 @@ def submit(db: Session, req: DesignRequest) -> None:
     req.submitted_at = clock.now()
     req.return_reason = None
     audit.record(db, "submit", "design_request", req.id, summary=req.code)
-    what = f"제품 {len(req.items)}개" if req.kind == "design" else f"판 {len(req.items)}개"
+    what = f"제품 {len(req.items)}개" if req.kind == "design" else f"칼선 {len(req.items)}개"
     _notify_receiver(db, req, f"{kind_label(req)} {req.code}", f"{req.customer.name} {what}")
 
 
@@ -872,27 +973,19 @@ def design_started(db: Session, ri: DesignRequestItem) -> bool:
 
 
 def plate_done(ri: DesignRequestItem) -> bool:
-    """목형 의뢰 판 확정 (12/25): 판 구성·칼사이즈 확정 + 기존 목형 연결 또는 목형 발주.
-    목형 작업 화면에서 연결·발주하면 판 구성 확정과 함께 된다."""
-    from app.domain.production import die  # 순환 참조 피하기
-
-    lay = layout_of(ri)
-    if lay.status != "confirmed" or lay.blank_confirmed_at is None:
-        return False
-    db = object_session(lay)
-    assert db is not None
-    return die.active_die(db, lay.id) is not None or tools.tool(db, lay.id, "MD") is not None
+    """칼선 의뢰 대상 확정 (12/29): 칼선 확정 (구성·칼사이즈·시트 크기). 목형은 없어도 된다."""
+    return dieline_of(ri).status == "confirmed"
 
 
 def target_done(db: Session, ri: DesignRequestItem) -> bool:
-    return plate_done(ri) if ri.layout_id else design_done(db, ri)
+    return plate_done(ri) if ri.dieline_id else design_done(db, ri)
 
 
 def refresh(db: Session, req: DesignRequest) -> None:
     """대상 진행에 따라 의뢰 단계를 맞춘다: 접수 → 작업(하나라도 시작) → 확정(모두 확정)."""
     if req.status not in ("accepted", "working") or not req.items:
         return
-    live = [ri for ri in req.items if not (ri.layout and ri.layout.status == "stopped")]
+    live = [ri for ri in req.items if not (ri.dieline and ri.dieline.status == "stopped")]
     if live and all(target_done(db, ri) for ri in live):
         req.status = "confirmed"
         req.confirmed_at = clock.now()
@@ -933,20 +1026,20 @@ def on_spec_confirmed(db: Session, item: Item) -> None:
         _refresh_for_item(db, it)
 
 
-def on_layout_confirmed(db: Session, lay: Layout) -> None:
-    """판 구성·칼사이즈 확정 → 그 판의 목형 의뢰 단계,
-    같은 판 제품의 디자인 담당에게 「칼선 확정」."""
+def on_dieline_confirmed(db: Session, dl: Dieline) -> None:
+    """칼선 확정 (12/29) → 그 칼선의 칼선 의뢰 단계,
+    같은 칼선 제품의 디자인 담당에게 「칼선 확정」."""
     for req in db.scalars(
         select(DesignRequest)
         .join(DesignRequestItem, DesignRequestItem.request_id == DesignRequest.id)
         .where(
             DesignRequest.kind == "die",
-            DesignRequestItem.layout_id == lay.id,
+            DesignRequestItem.dieline_id == dl.id,
             DesignRequest.status.in_(("accepted", "working")),
         )
     ).unique():
         refresh(db, req)
-    item_ids = [ln.item_id for ln in lay.lines]
+    item_ids = [ln.item_id for ln in dl.lines]
     if not item_ids:
         return
     for req in db.scalars(
@@ -961,21 +1054,26 @@ def on_layout_confirmed(db: Session, lay: Layout) -> None:
         _notify_receiver(
             db,
             req,
-            f"칼선 확정: 판 {lay.code}",
-            f"{lay.name} 판 구성·칼사이즈를 목형실이 확정했어요"
-            f" ({md.blank_size_text(lay)} mm). 디자인에 반영해 주세요.",
+            f"칼선 확정: {dl.code}",
+            f"{dl.name} 칼선(구성·칼사이즈)을 목형실이 확정했어요"
+            f" ({dielines.blank_text(dl)} mm). 디자인에 반영해 주세요.",
         )
 
 
-md.LAYOUT_CONFIRMED_HOOKS.append(on_layout_confirmed)
+dielines.CONFIRMED_HOOKS.append(on_dieline_confirmed)
 md.SPEC_CONFIRMED_HOOKS.append(on_spec_confirmed)
 sales.DESIGN_CHANGED_HOOKS.append(on_design_changed)
 
 
 def layouts_of(db: Session, req: DesignRequest) -> list[Layout]:
-    """목형 의뢰의 판 / 디자인 의뢰 제품이 앉은 판 (보기만)."""
+    """칼선 의뢰 칼선의 판 / 디자인 의뢰 제품이 앉은 판 (보기만)."""
     if req.kind == "die":
-        return [layout_of(ri) for ri in req.items]
+        out: list[Layout] = []
+        for ri in req.items:
+            for lay in dielines.layouts_of(db, ri.dieline):
+                if lay not in out:
+                    out.append(lay)
+        return out
     ids = {ri.item_id for ri in req.items if ri.item_id}
     if not ids:
         return []

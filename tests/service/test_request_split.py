@@ -14,7 +14,7 @@ from app.core import clock
 from app.core.auth.models import AppUser
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Item, Layout, Partner
+from app.domain.masterdata.models import Item, Layout
 from app.domain.sales import design_dept
 from app.domain.sales import request as rq
 from app.domain.sales import service as sales
@@ -71,16 +71,17 @@ def test_die_request_from_plate_to_confirmed(
     assert req.code.startswith("MR-") and lay.request_id == req.id
     (ri,) = req.items
     assert ri.item_id is None and ri.layout_id == lay.id and ri.die_need == "new"  # 목형 없음
+    assert ri.dieline_id == lay.dieline_id  # 칼선 의뢰 대상 = 판의 칼선 (12/29)
     page = ok(client, f"/masterdata/layouts/{lay.id}")
     assert req.code in page and f"/sales/requests/from-plate/{lay.id}" not in page
-    with pytest.raises(BusinessError, match="진행 중인 목형 의뢰"):
+    with pytest.raises(BusinessError, match="진행 중인 칼선 의뢰"):
         rq.create_die_from_layouts(db, lay.customer_id, [lay.id])  # 판 하나에 진행 중 하나
 
-    # 목록은 종류마다 따로. 목형 의뢰 목록은 목형 작업으로 (12/25)
+    # 목록은 종류마다 따로. 칼선 의뢰 목록은 칼선 작업으로 (12/29)
     r = client.get("/sales/requests/die", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/design/dies?tab=new"
+    assert r.status_code == 303 and r.headers["location"] == "/design/dielines/work?tab=all"
     assert req.code not in ok(client, "/sales/requests")
-    assert req.code not in ok(client, "/design/dies?tab=new")  # 작성 중은 아직
+    assert req.code not in ok(client, "/design/dielines/work?tab=new")  # 작성 중은 아직
 
     rq.update_request(db, req, _due())
     r = client.post(f"/sales/requests/{req.id}/submit", follow_redirects=False)
@@ -99,34 +100,31 @@ def test_die_request_from_plate_to_confirmed(
     r = client.post(f"/sales/requests/{req.id}/start", follow_redirects=False)
     assert r.status_code == 303 and req.status == "working" and req.started_at is not None
 
-    # 목형 작업 화면(판)에서 칼사이즈 → 목형 발주 = 확정 (12/25)
-    page = ok(client, f"/design/dies/plates/{ri.id}")
-    assert f"/sales/requests/{req.id}/plates/{ri.id}/blank" in page
+    # 칼선 화면에서 칼사이즈 → 칼선 확정 = 판 확정 + 의뢰 확정 (목형 없이, 12/29)
+    dl = ri.dieline
+    assert dl is not None
+    page = ok(client, f"/design/dielines/{dl.id}?ri={ri.id}")
+    assert f'action="/design/dielines/{dl.id}/confirm"' in page
     box = _item(db, BOX)
     base_blank = box.blank_length
+    back = f"/design/dielines/{dl.id}?ri={ri.id}"
     r = client.post(
-        f"/sales/requests/{req.id}/plates/{ri.id}/blank",
-        data={"blank_length": "640", "blank_width": "480", "back": f"/design/dies/plates/{ri.id}"},
+        f"/design/dielines/{dl.id}",
+        data={"name": dl.name, "blank_length": "640", "blank_width": "480",
+              "sheet_length": str(dl.sheet_length), "sheet_width": str(dl.sheet_width),
+              "back": back},
         follow_redirects=False,
-    )
-    assert r.status_code == 303 and r.headers["location"].startswith(f"/design/dies/plates/{ri.id}")
-    assert lay.blank_confirmed_at is not None
-    assert lay.blank_length == 640 and box.blank_length == base_blank  # 기준 판은 그대로
-    # 판 대장에서 판 구성만 확정해도 목형이 없으면 의뢰는 작업 중
-    r = client.post(f"/masterdata/layouts/{lay.id}/confirm", follow_redirects=False)
-    assert r.status_code == 303 and lay.status == "confirmed" and req.status == "working"
-    assert ri in [r.ri for r in design_dept.die_tab_rows(design_dept.die_rows(db), "working")]
-    partner = db.scalar(select(Partner).where(Partner.code == "V0001"))
-    assert partner is not None
-    r = client.post(
-        f"/design/dies/plates/{ri.id}/order",
-        data={"partner_id": partner.code, "cost": "200000", "need": "modify"},
-        follow_redirects=False,
-    )
-    assert r.status_code == 303 and ri.die_need == "modify"
-    assert req.status == "confirmed" and req.confirmed_at is not None and lay.locked_at is not None
-    rows = design_dept.die_tab_rows(design_dept.die_rows(db), "waiting")
-    assert ri in [r.ri for r in rows]  # 입고 대기
+    )  # fmt: skip
+    assert r.status_code == 303 and r.headers["location"].startswith(back)
+    assert lay.blank_length == 640 and dl.blank_length == 640
+    assert box.blank_length == base_blank or box.base_layout_id == lay.id
+    assert ri in [
+        r.ri for r in design_dept.dieline_tab_rows(design_dept.dieline_rows(db), "working")
+    ]
+    r = client.post(f"/design/dielines/{dl.id}/confirm", follow_redirects=False)
+    assert r.status_code == 303 and lay.status == "confirmed" and dl.status == "confirmed"
+    assert req.status == "confirmed" and req.confirmed_at is not None and lay.locked_at is None
+    assert ri in [r.ri for r in design_dept.dieline_tab_rows(design_dept.dieline_rows(db), "done")]
 
 
 def test_quote_step4_two_requests(
@@ -150,7 +148,7 @@ def test_quote_step4_two_requests(
     assert die_req is not None and die_req.status == "submitted"  # 견적에서는 바로 의뢰
     assert rq.active_request_of_quote(db, q.id) is design  # 두 의뢰가 따로 진행
     assert rq.layouts_of(db, design) and lay in rq.layouts_of(db, die_req)
-    with pytest.raises(BusinessError, match="진행 중인 목형 의뢰"):
+    with pytest.raises(BusinessError, match="진행 중인 칼선 의뢰"):
         rq.create_die_from_quote(db, q, [lay.id], _due())
     page = ok(client, f"/sales/quotes/{q.id}?step=4")
     assert die_req.code in page and design.code in page and "모두 의뢰에 들어 있어요" in page
@@ -195,7 +193,7 @@ def test_quote_step4_request_stays_on_quote(
         follow_redirects=False,
     )
     assert r.status_code == 200
-    assert json.loads(r.headers["HX-Trigger"])["popup"]["title"] == "목형 의뢰를 요청했어요"
+    assert json.loads(r.headers["HX-Trigger"])["popup"]["title"] == "칼선 의뢰를 요청했어요"
 
 
 def test_request_contact_from_customer(
@@ -241,19 +239,20 @@ def test_die_menu_and_stats(
     rq.submit(db, req)
     db.commit()
     die_c = login_as(("design_die",), make_user)
-    # 목형 작업 (12/25): 메뉴 = 목형 작업 · 목형 대장 · 목형 파일 · 목형 단가, 새 의뢰 탭에서 접수
-    page = ok(die_c, "/design/dies?tab=new")
-    assert 'href="/design/dies"' in page and 'href="/design/die-files"' in page
+    # 목형 (12/29): 메뉴 = 칼선 작업 · 칼선 대장 · 목형 작업 · 목형 대장 · 목형 파일
+    page = ok(die_c, "/design/dielines/work?tab=new")
+    for href in ("/design/dielines/work", "/design/dielines", "/design/dies", "/design/die-files"):
+        assert f'href="{href}"' in page
     assert 'href="/sales/requests/die"' not in page
     assert req.code in page and f'action="/sales/requests/{req.id}/accept"' in page
-    assert "목형 의뢰" in ok(die_c, "/ui/stats/menu?m=디자인")
-    # 상태는 목록 위 필터 (12/28), 처음 열면 새 의뢰가 있으니 새 의뢰
-    first = ok(die_c, "/design/dies")
-    assert 'is-active" href="/design/dies?tab=new"' in first and "입고 대기" in first
+    assert "칼선 의뢰" in ok(die_c, "/ui/stats/menu?m=디자인")
+    first = ok(die_c, "/design/dielines/work")  # 처음 열면 새 의뢰가 있으니 새 의뢰
+    assert 'is-active" href="/design/dielines/work?tab=new"' in first
     r = die_c.post(
         f"/sales/requests/{req.id}/accept",
-        data={"back": "/design/dies?tab=working"},
+        data={"back": "/design/dielines/work?tab=working"},
         follow_redirects=False,
     )
-    assert r.status_code == 303 and r.headers["location"].startswith("/design/dies?tab=working")
-    assert req.code in ok(die_c, "/design/dies?tab=working")
+    assert r.status_code == 303
+    assert r.headers["location"].startswith("/design/dielines/work?tab=working")
+    assert req.code in ok(die_c, "/design/dielines/work?tab=working")

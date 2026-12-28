@@ -121,9 +121,11 @@ def test_die_room_orders_job_die(job: Job, db: Session, make_user: Callable[...,
     db.flush()
     room = login_as(("design_die",), make_user)
     page = ok(room, "/design/dies")  # 목형 작업 › 작업 중 (12/25): 출처 = 생산 확정 Job
-    assert "생산 확정 Job" in page and t.code in page and f"/design/dies/tasks/{t.id}/order" in page
+    dl_id = job.layout.dieline_id  # 12/28 목형 작업은 칼선마다 한 줄
+    assert "생산 확정 Job" in page and job.code in page
+    assert f"/design/dies/dielines/{dl_id}/order" in page
     r = room.post(
-        f"/design/dies/tasks/{t.id}/order",
+        f"/design/dies/dielines/{dl_id}/order",
         data={"partner_id": _partner(db).code, "cost": "220000"},
         follow_redirects=False,
     )

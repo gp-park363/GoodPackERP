@@ -7,7 +7,7 @@
   {% endif %}
   {# 목형 의뢰: 담당자 지정 없이 목형실이 접수 (12/24) #}
   {% if can_accept and req.kind == "die" and req.status == "submitted" %}
-  <form method="post" action="/sales/requests/{{ req.id }}/accept" hx-confirm="접수할까요? 판마다 목형을 연결하거나 발주하면 의뢰가 확정돼요."><button class="btn btn-primary" type="submit">접수</button></form>
+  <form method="post" action="/sales/requests/{{ req.id }}/accept" hx-confirm="접수할까요? 칼선마다 칼선 작업에서 조·칼사이즈·시트 크기를 넣어 확정하면 의뢰가 확정돼요."><button class="btn btn-primary" type="submit">접수</button></form>
   {% endif %}
   {# 디자인 의뢰 접수 = 담당자 지정(필수) + 제품마다 디자인 작업 (12/15) #}
   {% if can_accept and req.kind == "design" and req.status in ("submitted", "accepted") %}
@@ -25,7 +25,7 @@
   </details>
   {% endif %}
   {% if can_accept and req.kind == "die" and req.status == "accepted" %}
-  <form method="post" action="/sales/requests/{{ req.id }}/start" hx-confirm="목형 작업을 시작할까요? 판 구성·칼사이즈 작업 중으로 바뀌어요."><button class="btn btn-primary" type="submit">작업 시작</button></form>
+  <form method="post" action="/sales/requests/{{ req.id }}/start" hx-confirm="칼선 작업을 시작할까요? 작업 중으로 바뀌어요."><button class="btn btn-primary" type="submit">작업 시작</button></form>
   {% endif %}
   {% if (active or req.status == "confirmed") and can_edit %}
   <details class="inline-edit">
@@ -41,7 +41,7 @@
 <p class="page-desc">
   <span class="text-code">{{ req.code }}</span>
   <span>고객 {{ req.customer.name }} <span class="text-sub">({{ req.customer.code }})</span></span>
-  {% if req.quote %}<span>견적 <a class="text-code" href="/sales/quotes/{{ req.quote.id }}">{{ req.quote.code }}</a></span>{% else %}<span>{{ "제품에서 의뢰" if req.kind == "design" else "판 대장에서 의뢰" }}</span>{% endif %}
+  {% if req.quote %}<span>견적 <a class="text-code" href="/sales/quotes/{{ req.quote.id }}">{{ req.quote.code }}</a></span>{% else %}<span>{{ "제품에서 의뢰" if req.kind == "design" else "고객 정보로 의뢰" }}</span>{% endif %}
   {% if req.due_date %}<span>희망 납기 {{ req.due_date }}</span>{% endif %}
   {% if designer and req.kind == "design" %}<span>요청 디자인 담당 {{ designer.name }}</span>{% endif %}
   {% if assignee %}<span>접수 {{ assignee.name }}</span>{% endif %}
@@ -139,8 +139,8 @@
 
 <section class="card" id="layouts">
   {% if req.kind == "die" %}
-  <h2 class="card-title">판 <span class="chip chip-grey">{{ req.items | length }}개</span></h2>
-  <p class="text-sub">목형실이 접수한 뒤 판마다 목형 작업 화면에서 칼사이즈를 넣고 기존 목형을 연결하거나 신규·수정 목형을 발주하면 판이 확정되고, 판이 모두 확정되면 의뢰가 확정돼요. 조·배치·시트는 판 대장에서 고쳐요. 발주하면 그 판이 잠겨요 (조·배치·시트는 새 버전으로).</p>
+  <h2 class="card-title">칼선 <span class="chip chip-grey">{{ req.items | length }}개</span></h2>
+  <p class="text-sub">목형실이 접수한 뒤 칼선 작업에서 칼선마다 조·칼사이즈·시트 크기·도면을 넣어 확정하면, 칼선이 모두 확정될 때 의뢰가 확정돼요. 목형은 없어도 확정해요(목형 제작은 목형 작업에서 따로). 고객 도면은 칼선마다 붙여요.</p>
   {% else %}
   <h2 class="card-title">제품이 앉은 판 <span class="chip chip-grey">{{ dies.layouts | length }}개</span></h2>
   <p class="text-sub">보기만 해요. 판 구성·칼사이즈·목형은 목형 의뢰에서 진행해요.</p>
@@ -151,40 +151,45 @@
   </div>
   {% endif %}
   {% if req.kind == "die" %}
-  {% set working = req.status in ("accepted", "working") %}
-  {% for ri in req.items %}{% set lay = ri.layout %}{% set tasks = dies.dies.get(lay.id, []) %}{% set it = plate_items.get(ri.id) %}
+  {% for ri in req.items %}{% set dl = ri.dieline %}{% set tasks = dies.dies.get(dl.id, []) %}{% set lays = dies.layouts_of.get(dl.id, []) %}
   <div class="card mt-16" id="plate-{{ ri.id }}" style="background:var(--grey-50)">
     <div class="between">
-      <h3>{{ name_code(lay.name, lay.code, "/masterdata/layouts/" ~ lay.id) }}</h3>
+      <h3>{{ name_code(dl.name, dl.code, "/design/dielines/" ~ dl.id ~ "?ri=" ~ ri.id) }}</h3>
       <p class="row gap-8">
-        {% with lay=lay, rules=md_rules %}{% include "layouts/_status.html" %}{% endwith %}
-        {% if lay.locked_at %}<span class="chip chip-orange">잠금</span>{% endif %}
-        {% if done[ri.id] %}<span class="chip chip-green">판 구성·칼사이즈 확정</span>{% elif lay.blank_confirmed_at %}<span class="chip chip-blue">칼사이즈 확정</span>{% else %}<span class="chip chip-orange">칼사이즈 확정 전</span>{% endif %}
+        <span class="chip chip-{{ {'draft': 'orange', 'confirmed': 'green', 'stopped': 'grey'}[dl.status] }}">칼선 {{ md_rules.LAYOUT_STATUS[dl.status] }}</span>
+        {% if dl.locked_at %}<span class="chip chip-orange">잠금</span>{% endif %}
       </p>
     </div>
-    <p class="meta-row"><span>{{ lay.sizes_text }} · 사용률 {{ ((lay.utilization or 0) * 100) | round(1) }}%</span>
-      {% for ln in lay.lines %}<span>{{ ln.item.name }} {{ ln.up }}조 · 규격 {{ box_size(ln.item) or "—" }} · 칼 {{ blank_size(ln.item) or "—" }}</span>{% endfor %}</p>
-    {% if lay.changes %}<div class="mt-8"><span class="chip {{ 'chip-green' if lay.changes_ack_at else 'chip-orange' }}">{{ "영업 확인" if lay.changes_ack_at else "목형실 수정 · 영업 확인 전" }}</span>
-      <ul class="text-sub">{% for c in lay.changes %}<li>{{ c }}</li>{% endfor %}</ul>
-      {% if not lay.changes_ack_at and can_edit %}<form method="post" action="/masterdata/layouts/{{ lay.id }}/ack-changes" hx-confirm="목형실이 고친 내용을 확인했다고 남길까요?"><input type="hidden" name="next" value="/sales/requests/{{ req.id }}"><button class="btn btn-secondary btn-s" type="submit">확인했어요</button></form>{% endif %}
-    </div>{% endif %}
+    <p class="meta-row"><span>칼사이즈 {{ dl_blank(dl) or "없음" }} · 시트 {{ dl.size.text or "없음" }}</span>
+      {% for ln in dl.lines %}<span>{{ ln.item.name }} {{ ln.up }}조 · 규격 {{ box_size(ln.item) or "—" }}</span>{% endfor %}</p>
+    {% if lays %}<p class="text-sub">판: {% for lay in lays %}<a href="/masterdata/layouts/{{ lay.id }}">{{ lay.name }} ({{ lay.code }})</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     <div class="row gap-8 mt-8">
       <span>목형 구분</span>
       {% if active and (can_edit or can_accept) %}
-      <form method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}">
-        <select class="input input-s" name="die_need" aria-label="목형 구분" onchange="this.form.submit()">
+      <form class="row gap-8" method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}">
+        <select class="input input-s" name="die_need" aria-label="목형 구분">
           {% for k, v in rules.DIE_NEED.items() %}<option value="{{ k }}"{% if k == ri.die_need %} selected{% endif %}>{{ v }}</option>{% endfor %}
         </select>
+        <button class="btn btn-secondary btn-s" type="submit">저장</button>
       </form>
       {% else %}<strong>{{ rules.DIE_NEED.get(ri.die_need) or "—" }}</strong>{% endif %}
       {% if ri.note %}<span class="text-sub">{{ ri.note }}</span>{% endif %}
     </div>
-
-    {% if req.status in ("submitted", "accepted", "working", "confirmed") and lay.status != "stopped" %}
-    <p class="mt-8"><a class="btn btn-secondary btn-s" href="/design/dies/plates/{{ ri.id }}">목형 작업{{ "에서 칼사이즈·확정" if working and not done[ri.id] else " 보기" }}</a></p>
+    <p class="mt-8"><a class="btn btn-secondary btn-s" href="/design/dielines/{{ dl.id }}?ri={{ ri.id }}">칼선 {{ "작업·확정" if req.status in ("accepted", "working") and dl.status == "draft" else "보기" }}</a></p>
+    {% set dfs = dl_files.get(dl.id, []) %}
+    <h4 class="mt-16">목형 파일</h4>
+    {% for f in dfs %}<div><a href="/design/die-files/{{ f.id }}/download" hx-boost="false">{{ f.file.original_name }}</a> <span class="chip chip-grey">{{ die_file_kinds[f.kind] }}</span>{% if f.note %} <span class="text-sub">{{ f.note }}</span>{% endif %}</div>{% else %}<p class="text-sub">올린 파일이 없어요.</p>{% endfor %}
+    {% if can_edit and active and dl.status != "stopped" %}
+    <form class="row gap-8 mt-8" method="post" action="/design/dielines/{{ dl.id }}/files" enctype="multipart/form-data" hx-boost="false" style="flex-wrap:wrap">
+      <input type="hidden" name="kind" value="die_customer"><input type="hidden" name="request_id" value="{{ req.id }}"><input type="hidden" name="back" value="/sales/requests/{{ req.id }}#plate-{{ ri.id }}">
+      <input class="input input-s" type="file" name="file" required aria-label="고객 도면">
+      <input class="input input-s" name="note" placeholder="메모" aria-label="메모">
+      <button class="btn btn-secondary btn-s" type="submit">고객 도면 올리기</button>
+    </form>
     {% endif %}
 
     <h4 class="mt-16">목형</h4>
+    {% if dies.die_assets.get(dl.id) %}{% set a = dies.die_assets[dl.id] %}<div>목형 대장 <a class="text-code" href="/masterdata/assets/{{ a.id }}">{{ a.code }}</a> {{ a.name }}</div>{% endif %}
     {% for t in tasks %}
     <div><span class="text-code">{{ t.code }}</span> {{ prod_rules.PREP_STATUS[t.status] }}
       {% if t.cost %} · {{ t.cost | num }}원{% endif %}
@@ -199,12 +204,21 @@
       <button class="btn btn-primary btn-s" type="submit">처리</button>
     </form>
     {% endif %}
-    {% else %}<p class="text-sub">목형 작업 없음</p>{% endfor %}
+    {% else %}{% if not dies.die_assets.get(dl.id) %}<p class="text-sub">목형 없음 (칼선 확정에는 없어도 돼요)</p>{% endif %}{% endfor %}
     {% if editable and req.items | length > 1 %}
-    <form class="mt-8" method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}/remove" hx-confirm="{{ lay.code }}을(를) 의뢰에서 뺄까요?"><button class="btn btn-weak btn-s" type="submit">빼기</button></form>
+    <form class="mt-8" method="post" action="/sales/requests/{{ req.id }}/items/{{ ri.id }}/remove" hx-confirm="{{ dl.code }}을(를) 의뢰에서 뺄까요?"><button class="btn btn-weak btn-s" type="submit">빼기</button></form>
     {% endif %}
   </div>
-  {% else %}<p class="text-sub mt-16">의뢰에 든 판이 없어요.</p>{% endfor %}
+  {% else %}<p class="text-sub mt-16">의뢰에 든 칼선이 없어요.</p>{% endfor %}
+  {% if active and can_edit and not req.quote %}
+  <form class="row gap-8 mt-16" method="post" action="/sales/requests/{{ req.id }}/dielines" hx-confirm="고른 제품으로 칼선을 더할까요?" style="flex-wrap:wrap">
+    <select class="input input-s" name="items" aria-label="제품" required>
+      <option value="">제품 고르기</option>
+      {% for code, name in options.item_id %}<option value="{{ code }}">{{ name }} ({{ code }})</option>{% endfor %}
+    </select>
+    <button class="btn btn-secondary btn-s" type="submit">칼선 더하기</button>
+  </form>
+  {% endif %}
   {% else %}
   {% if dies.layouts %}
   <table class="table mt-16">

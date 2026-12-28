@@ -28,9 +28,9 @@ from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.core.files import FileObject
+from app.domain.masterdata import dielines, tools
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata import tools
 from app.domain.masterdata.models import (
     Customer,
     Item,
@@ -665,6 +665,7 @@ def link_quote_layouts(db: Session, q: Quote) -> None:
                 continue
             have.add(new.id)
             ri.layout = new
+            ri.dieline = dielines.ensure(db, new)  # 칼선 의뢰 항목은 칼선으로 (1단계)
             if new.request_id is None:
                 new.request_id = r.id
     db.flush()

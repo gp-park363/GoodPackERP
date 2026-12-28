@@ -1,9 +1,9 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">견적 없이 제품을 골라 디자인부에 의뢰해요. 기존 제품의 디자인 변경이나 디자인부터 진행할 때 써요. 견적이 있으면 견적 ④에서 요청해 주세요. 디자인비는 견적·수주의 준비비에서 정해요.</p>{% endblock %}
+{% block page_desc %}{% if kind == "die" %}<p class="page-desc">고객 정보(제품 크기·구조, 고객 도면)로 목형실에 칼선을 의뢰해요. 견적과 따로, 언제든 해요. 제품마다 칼선이 하나씩 생기고, 「한 칼선에 함께」를 고르면 고른 제품이 한 칼선(합판)이 돼요. 목형실이 조·칼사이즈·시트 크기를 넣어 확정해요(목형은 없어도 돼요). 고객 도면은 다음 화면에서 칼선마다 붙여요.</p>{% else %}<p class="page-desc">견적 없이 제품을 골라 디자인부에 의뢰해요. 기존 제품의 디자인 변경이나 디자인부터 진행할 때 써요. 견적이 있으면 견적 ④에서 요청해 주세요. 디자인비는 견적·수주의 준비비에서 정해요.</p>{% endif %}{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import field_input, errors_notice, combo %}
 <section class="card">
-  <form class="form" method="post" action="/sales/requests/new" hx-confirm="디자인 의뢰를 만들까요? 작성 상태로 만들고, 다음 화면에서 디자인부에 의뢰해요.">
+  <form class="form" method="post" action="{{ action }}" hx-confirm="{{ page_title }}를 만들까요? 작성 상태로 만들고, 다음 화면에서 {{ '목형실' if kind == 'die' else '디자인부' }}에 의뢰해요.">
     {{ errors_notice(errors) }}
     {# 순서 (12/28): 고객 → 제품 → 고객 담당자(고객 정보의 담당) → 나머지 #}
     <div class="form-grid">
@@ -11,6 +11,7 @@
       {% for f in fields if f.name == "customer_id" %}{{ field_input(f, values, errors, options) }}{% endfor %}
       </div>
       {% with product_options=options.get("item_id", []), items_value=values.get('items', '') %}{% include "sales/requests/_product_pick.html" %}{% endwith %}
+      {% if kind == "die" %}<label class="field field-wide row gap-8"><input type="checkbox" name="combine" value="1"{% if values.get("combine") %} checked{% endif %}> <span>한 칼선에 함께 (합판: 고른 제품을 한 칼선에)</span></label>{% endif %}
       {% include "sales/requests/_contact_pick.html" %}
       {% for f in rest_fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
     </div>
