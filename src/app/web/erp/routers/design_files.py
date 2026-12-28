@@ -16,6 +16,7 @@ from app.domain.production import permissions as prod_perm
 from app.domain.sales import design_files as dfiles
 from app.domain.sales import permissions as perm
 from app.domain.sales.models import Design, DesignFile, DesignRequest
+from app.web.erp.routers.designs import require_work
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -115,10 +116,10 @@ def design_upload(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     """디자인 작업 화면의 파일 카드에서 올리기."""
-    require_perm(auth, perm.DESIGN_EDIT)
     d = db.get(Design, design_id)
     if d is None:
         raise BusinessError("디자인을 찾을 수 없어요.")
+    require_work(db, d, auth)  # 담당자·디자인리더 (12/28)
     dfiles.add_design_file(db, d, kind, upload_file(db, file), note)
     return flash_redirect(f"/sales/designs/{design_id}", "file_uploaded")
 
@@ -165,6 +166,8 @@ def retire(
     """지난 파일로 돌리기 (지우지 않는다). 고객 파일은 의뢰를 쓰는 영업, 나머지는 디자인."""
     f: DesignFile = dfiles.get(db, file_row_id)
     require_perm(auth, perm.REQUEST_EDIT if f.kind == "customer" else perm.DESIGN_EDIT)
+    if f.kind != "customer" and f.design_id and (d := db.get(Design, f.design_id)):
+        require_work(db, d, auth)  # 디자인 파일은 그 작업의 담당자·디자인리더 (12/28)
     dfiles.retire(db, f)
     target = back if back.startswith("/") and not back.startswith("//") else "/design/files"
     return flash_redirect(target, "file_retired")

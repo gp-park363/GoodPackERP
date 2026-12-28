@@ -82,16 +82,14 @@ def add_log(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     t, obj = _target(db, auth, entity, entity_id)
-    if entity == "design":  # 담당자 + 영업(컨펌 권한, 12/28), 확정·중지 확인은 디자인 서비스에서
-        if not sales_svc.can_log_design(
+    if entity == "design":  # 담당자·디자인리더 (12/28), 확정·중지 확인은 디자인 서비스에서
+        if not sales_svc.can_work_design(
             obj,
             auth.user_id,
             auth.can(sales_perm.DESIGN_EDIT),
-            auth.can(sales_perm.DESIGN_CONFIRM),
+            auth.can(sales_perm.DESIGN_LEAD),
         ):
-            raise ForbiddenError(
-                "디자인 작업 진행 현황은 디자인 담당자와 영업(컨펌 권한)이 남겨요."
-            )
+            raise ForbiddenError("디자인 작업 진행 현황은 담당자와 디자인리더가 남겨요.")
         sales_svc.add_design_log(db, obj, content, file=_upload(db, file, entity))
     else:
         activity.add(db, obj, content, file=_upload(db, file, entity))

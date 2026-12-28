@@ -67,13 +67,13 @@
           <td>{{ design_status(d.status, rules) }}</td>
           {# 목록에서 다음 단계로 (12/26): 작업 시작은 그 자리에서, 칸을 넣는 단계(시안·컨펌·확정)는 옆 패널 #}
           <td class="nowrap">
-            {% if d.status == "received" and can_edit %}
+            {% if d.status == "received" and workable[d.id] %}
             <button class="btn btn-primary btn-s" type="button" hx-post="/sales/designs/{{ d.id }}/start" hx-target="#results" hx-include="#search" hx-vals='{"from_list": "1"}' hx-confirm="{{ d.item.name }} 디자인 작업을 시작할까요?">작업 시작</button>
-            {% elif d.status in ("working", "revision") and can_edit %}
+            {% elif d.status in ("working", "revision") and workable[d.id] %}
             <a class="btn btn-secondary btn-s" href="/sales/designs/{{ d.id }}" data-ui-panel>{{ "수정 시안" if d.status == "revision" else "시안·컨펌" }}</a>
             {% elif d.status == "sent" %}
             <a class="btn btn-secondary btn-s" href="/sales/designs/{{ d.id }}" data-ui-panel>컨펌 기록</a>
-            {% elif d.status == "confirmed" and can_fix %}
+            {% elif d.status == "confirmed" and workable[d.id] %}
             <a class="btn btn-primary btn-s" href="/sales/designs/{{ d.id }}" data-ui-panel>확정</a>
             {% else %}<a class="btn btn-ghost btn-s" href="/sales/designs/{{ d.id }}" data-ui-panel>보기</a>{% endif %}
           </td>

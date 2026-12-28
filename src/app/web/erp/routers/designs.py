@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core import clock, files, setting
 from app.core.auth.models import AppUser
-from app.core.auth.service import AuthInfo
+from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import service as md
@@ -204,6 +204,8 @@ def _list_page(
             "can_edit": auth.can(perm.DESIGN_EDIT),
             "can_accept": auth.can(perm.REQUEST_ACCEPT),
             "can_fix": auth.can(perm.DESIGN_CONFIRM),
+            # 줄의 다음 할 일 버튼은 담당자·디자인리더만 (12/28)
+            "workable": {d.id: can_work(d, auth) for d in designs},
             "designer_choices": req_svc.designer_choices(db) if tab == "new" else [],
             "list_states": stats.list_filters(
                 db,
@@ -290,7 +292,8 @@ def _detail(
     tab: str = "work",
 ) -> Response:
     open_ = d.status not in ("fixed", "stopped")
-    editable = open_ and auth.can(perm.DESIGN_EDIT)
+    work = can_work(d, auth)  # 지정된 담당자·디자인리더만 고친다 (12/28)
+    editable = open_ and work
     file_ids = _file_ids(d)
     quote = svc.quote_of_design(db, d)
     request_ = _request_of(db, d)
@@ -319,20 +322,16 @@ def _detail(
             "fee_fields": FEE_FIELDS,
             # 디자인비는 디자인이 작업 중에, 청구 방식은 영업이 (12/16)
             "fee_amount_editable": _fee_editable(d, auth),
-            # 진행 기록은 지정된 담당자가 남긴다 (12/15)
-            # 진행 현황: 담당자 + 컨펌 권한(영업), 컨펌 전에도 (12/28)
-            "can_log": open_
-            and svc.can_log_design(
-                d, auth.user_id, auth.can(perm.DESIGN_EDIT), auth.can(perm.DESIGN_CONFIRM)
-            ),
+            # 진행 현황·컨펌·확정도 담당자·디자인리더 (12/28)
+            "can_log": d.status != "stopped" and work,  # 확정 뒤에도 기록 (12/28)
+            "designer_only": not work and d.designer_id is not None,
             # 컨펌한 고객 담당자 (12/28): 고객 정보의 담당에서 고른다. 기본은 의뢰의 고객 담당자
             "contacts": req_svc.contact_choices(db, d.item.customer_id),
             "confirm_contact": (request_.contact_name if request_ else None)
             or req_svc.default_contact(db, d.item.customer_id, "design"),
-            "can_customer_confirm": auth.can(perm.DESIGN_CONFIRM)
-            and d.status in rules.DESIGN_ACTIONS["confirm"][0],
-            "can_edit": auth.can(perm.DESIGN_EDIT),
-            "can_confirm": auth.can(perm.DESIGN_CONFIRM),
+            "can_customer_confirm": work and d.status in rules.DESIGN_ACTIONS["confirm"][0],
+            "can_edit": work,
+            "can_confirm": work,
             "version_kinds": svc.DESIGN_VERSION_KINDS,
             "alert": svc.design_alert(db, d),
             "deadline": svc.confirm_deadline(d, setting.get(db, setting.DESIGN_CONFIRM_LEAD_DAYS)),
@@ -402,8 +401,8 @@ def update_design(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.DESIGN_EDIT)
     d = _design(db, design_id)
+    require_work(db, d, auth)
     try:
         values = parse_row(db, None, data, SPEC_FIELDS, partial=False)
     except FieldErrors as e:
@@ -424,7 +423,7 @@ def update_fee(
     정한다 (12/24 준비비 한 번): 여기 금액은 그 줄의 참고 값."""
     d = _design(db, design_id)
     if not _fee_editable(d, auth):
-        require_perm(auth, perm.DESIGN_EDIT)  # 권한 없음 → 403
+        require_work(db, d, auth)  # 권한 없음 → 403
         raise BusinessError("확정·중지된 디자인은 디자인비를 고칠 수 없어요.")
     try:
         values = parse_row(db, None, data, FEE_FIELDS, partial=False)
@@ -434,9 +433,25 @@ def update_fee(
     return _detail(request, db, d, auth, toast="디자인비를 저장했어요")
 
 
+def can_work(d: Design, auth: AuthInfo) -> bool:
+    """지정된 담당자와 디자인리더 (12/28). 담당자가 없으면 디자인 작업 권한자 누구나."""
+    return svc.can_work_design(
+        d, auth.user_id, auth.can(perm.DESIGN_EDIT), auth.can(perm.DESIGN_LEAD)
+    )
+
+
+def require_work(db: Session, d: Design, auth: AuthInfo) -> None:
+    if can_work(d, auth):
+        return
+    who = db.get(AppUser, d.designer_id) if d.designer_id else None
+    raise ForbiddenError(
+        f"담당자 {who.name}와 디자인리더만 처리해요." if who else "디자인 작업 권한이 없어요."
+    )
+
+
 def _fee_editable(d: Design, auth: AuthInfo) -> bool:
-    """디자인비 금액: 디자인 작업 권한, 확정 전."""
-    return d.status not in ("fixed", "stopped") and auth.can(perm.DESIGN_EDIT)
+    """디자인비 금액: 담당자·디자인리더, 확정 전."""
+    return d.status not in ("fixed", "stopped") and can_work(d, auth)
 
 
 def _upload(db: Session, file: UploadFile | None) -> files.FileObject | None:
@@ -455,8 +470,8 @@ def customer_confirm(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     """고객 컨펌: 컨펌자·일시·컨펌본 파일을 고정 (인쇄 사고 때 근거)."""
-    require_perm(auth, perm.DESIGN_CONFIRM)
     d = _design(db, design_id)
+    require_work(db, d, auth)
     svc.confirm_design(db, d, confirmed_by_name, file=_upload(db, file), note=note)
     return flash_redirect(f"/sales/designs/{design_id}", "design_confirmed")
 
@@ -470,14 +485,15 @@ def fix(
 ) -> Response:
     """디자인 확정 = 인쇄 사양 확정 (12/25): 디자인비를 남기고, 디자인의 인쇄 방식·도수와
     이 화면에서 고친 판의 코팅·후가공으로 품목(판) 인쇄 사양을 확정한다."""
-    require_perm(auth, perm.DESIGN_CONFIRM)
+    d = _design(db, design_id)
+    require_work(db, d, auth)
     text = str(data.get("design_fee") or "").replace(",", "").strip()
     try:
         fee = Decimal(text) if text else None
     except InvalidOperation as e:
         raise BusinessError("디자인비는 숫자로 넣어 주세요.") from e
     finish = {f: str(data.get(f) or "").strip() or None for f in FINISH if f in data}
-    svc.fix_design(db, _design(db, design_id), fee, finish=finish)
+    svc.fix_design(db, d, fee, finish=finish)
     return flash_redirect(f"/sales/designs/{design_id}", "fix")
 
 
@@ -489,8 +505,9 @@ def new_version(
     kind: str = Form("internal"),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.DESIGN_EDIT)
-    new = svc.new_design_version(db, _design(db, design_id), change_summary, kind)
+    d = _design(db, design_id)
+    require_work(db, d, auth)
+    new = svc.new_design_version(db, d, change_summary, kind)
     return flash_redirect(f"/sales/designs/{new.id}", "created")
 
 
@@ -516,8 +533,8 @@ async def transition(
 ) -> Response:
     """작업 시작(start) · 확정(fix) · 중지(stop).
     디자인 작업 목록에서 누르면(from_list, 12/26) 목록을 그 자리에서 새로 그린다."""
-    require_perm(auth, perm.DESIGN_CONFIRM if action == "fix" else perm.DESIGN_EDIT)
     d = _design(db, design_id)
+    require_work(db, d, auth)
     svc.transition_design(db, d, action)
     form = await request.form()
     if request.headers.get("HX-Request") and form.get("from_list"):

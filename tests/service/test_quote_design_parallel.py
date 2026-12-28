@@ -117,9 +117,11 @@ def test_designer_saves_fee_while_working(
     designer = make_user(roles=("design",))
     _q, d = _quote_with_design(db, designer)
     svc.transition_design(db, d, "start")
-    c = login_as(("design",), make_user)
+    c = login_as(("design",), lambda roles: designer)  # 지정된 담당자 (12/28)
     page = c.get(f"/sales/designs/{d.id}").text
     assert 'name="design_fee"' in page and "컨펌 기록" in page
+    # 디자인비는 디자인비 카드 한 곳에서만 (12/28): 확정 양식에 같은 칸이 없다
+    assert page.count('name="design_fee"') == 1
     r = c.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "150000"})
     assert r.status_code == 200, r.text[:300]
     db.refresh(d)
@@ -131,8 +133,17 @@ def test_designer_saves_fee_while_working(
     # 청구 금액·방식은 영업이 견적·수주 준비비에서 (12/24): 디자인비 금액은 디자인만
     sales = login_as(("sales",), make_user)
     assert sales.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1"}).status_code == 403
+    # 담당자 아닌 디자이너는 보기만, 디자인리더는 처리 (12/28)
+    other = login_as(("design",), make_user)
+    view = other.get(f"/sales/designs/{d.id}").text
+    assert "디자인리더만 고치고 기록해요" in view and 'name="design_fee"' not in view
+    assert other.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1"}).status_code == 403
+    assert other.post(f"/sales/designs/{d.id}", data={"front_colors": "1"}).status_code == 403
+    lead = login_as(("design_lead",), make_user)
+    r = lead.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "160000"})
+    assert r.status_code == 200, r.text[:300]
     db.refresh(d)
-    assert d.design_fee == Decimal(150000)
+    assert d.design_fee == Decimal(160000)
 
 
 def test_order_line_without_design_goes_to_request(

@@ -12,6 +12,8 @@ DESIGN_VIEW = define(
 QUOTE_EDIT = define("sales.quote.edit", "견적 작성·제출", G)
 DESIGN_EDIT = define("sales.design.edit", "디자인 작업·시안 발송", G)
 DESIGN_CONFIRM = define("sales.design.confirm", "디자인 컨펌 기록·확정", G)
+# 디자인리더 (12/28): 담당자가 정해진 디자인 작업도 처리 (사양·파일·디자인비·컨펌·확정·진행 현황)
+DESIGN_LEAD = define("sales.design.lead", "다른 담당자의 디자인 작업도 처리 (디자인리더)", G)
 DESIGN_OUTPUT = define(
     "sales.design.output", "교정지 번호·별색·CIP 데이터 (디자인부 출력실, 변경 검토 2.4)", G
 )

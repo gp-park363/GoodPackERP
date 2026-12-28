@@ -122,19 +122,23 @@ def test_design_progress_log_and_confirm(
     assert 'name="confirmed_by_name" required' in cf and "<option" in cf
     if req.contact_name:
         assert f'value="{req.contact_name}" selected' in cf
-    # 진행 현황 (12/28): 담당자와 영업(컨펌 권한)이 컨펌 전에도 쓴다. 다른 디자이너는 못 쓴다
+    # 진행 현황 (12/28): 담당자와 디자인리더가 컨펌 전에도 쓴다. 다른 디자이너는 못 쓴다
     other = make_user(roles=("design",))
     as_other = login_as(("design",), lambda roles: other)
     other_tab = as_other.get(f"/sales/designs/{d.id}?tab=log").text
     assert "시안 발송" in other_tab and f'action="/activity/design/{d.id}"' not in other_tab
     assert as_other.post(f"/activity/design/{d.id}", data={"content": "x"}).status_code == 403
+    # 영업은 보기만 (12/28: 담당자·디자인리더만)
     sales = login_as(("sales",), make_user)
-    assert f'action="/activity/design/{d.id}"' in sales.get(f"/sales/designs/{d.id}?tab=log").text
-    r = sales.post(
+    assert (
+        f'action="/activity/design/{d.id}"' not in sales.get(f"/sales/designs/{d.id}?tab=log").text
+    )
+    lead = login_as(("design_lead",), make_user)
+    r = lead.post(
         f"/activity/design/{d.id}", data={"content": "고객이 로고 크기 줄여 달라고 함"},
         follow_redirects=False,
     )  # fmt: skip
-    assert r.status_code == 303 and d.status != "confirmed", r.text[-400:]  # 컨펌 전
+    assert r.status_code == 303 and d.status != "confirmed", r.text[-300:]  # 컨펌 전
     mine = login_as(("design",), lambda roles: owner)
     assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}?tab=log").text
 
@@ -181,6 +185,14 @@ def test_design_progress_log_and_confirm(
     assert item.print_confirm_reason and d.code in item.print_confirm_reason
     contents = [lg.content for lg in d.logs]
     assert "디자인 확정" in contents and any("디자인비 150,000원" in c for c in contents)
+    # 확정 뒤에도 진행 현황에 남긴다 (12/28), 중지된 디자인은 안 됨
+    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}?tab=log").text
+    r = mine.post(
+        f"/activity/design/{d.id}", data={"content": "인쇄 뒤 고객 만족"}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    db.refresh(d)
+    assert any(lg.content == "인쇄 뒤 고객 만족" for lg in d.logs)
 
     # 청구는 영업이 견적·수주 준비비에서 (12/24), 디자인비 금액은 확정 때 남긴 값 그대로
     designer = login_as(("design",), make_user)

@@ -1793,15 +1793,13 @@ def is_design_owner(d: Design, user_id: int | None, can_edit: bool) -> bool:
     return can_edit
 
 
-def can_log_design(
-    d: Design, user_id: int | None, can_edit: bool, can_confirm: bool = False
-) -> bool:
-    """진행 현황에 쓸 수 있는 사람 (12/28): 디자인 담당자(없으면 디자인 작업 권한자)와
-    고객 컨펌을 기록하는 영업(컨펌 권한, 디자인 작업 권한 없음). 컨펌 전 고객 요청도 남긴다.
-    디자인부는 지금처럼 지정된 담당자만 (12/15)."""
-    if can_edit:
-        return is_design_owner(d, user_id, can_edit)
-    return can_confirm
+def can_work_design(d: Design, user_id: int | None, can_edit: bool, is_lead: bool) -> bool:
+    """디자인 작업 화면에서 고치고 기록할 수 있는 사람 (12/28): 지정된 담당자와 디자인리더.
+    사양 저장·파일·디자인비·작업 시작·새 버전·중지·컨펌 기록·디자인 확정·진행 현황 모두.
+    담당자가 없으면 디자인 작업 권한자 누구나. 다른 사람은 보기만."""
+    if is_lead:
+        return True
+    return is_design_owner(d, user_id, can_edit)
 
 
 def add_design_log(
@@ -1812,10 +1810,11 @@ def add_design_log(
     kind: str = "note",
     file: FileObject | None = None,
 ) -> activity.ActivityLog:
-    """디자인 진행 현황 한 줄 (공통 진행 기록). 확정·중지 뒤에는 메모를 더하지 않는다."""
-    if kind == "note" and d.status in ("fixed", "stopped"):
+    """디자인 진행 현황 한 줄 (공통 진행 기록). 확정 뒤에도 남긴다(인쇄 뒤 고객 의견 등, 12/28),
+    중지된 디자인에는 더하지 않는다."""
+    if kind == "note" and d.status == "stopped":
         raise BusinessError(
-            "확정·중지된 디자인에는 기록을 더할 수 없어요.", "새 버전에서 기록해 주세요."
+            "중지된 디자인에는 기록을 더할 수 없어요.", "새 버전에서 기록해 주세요."
         )
     return activity.add(db, d, content, kind=kind, file=file)
 
