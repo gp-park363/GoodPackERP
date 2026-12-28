@@ -3,14 +3,31 @@
 {% from "sales/quotes/_macros.html" import go %}
 {% from "masters/_macros.html" import name_code, combo, errors_notice %}
 {% macro product_form_block(pf) %}
-<form class="card mt-16 q-inline-form" id="q-product-form" hx-post="/sales/quotes/{{ q.id }}/products" hx-target="#quote-body">
+{% set cl = pf.comp_line %}
+<form class="card mt-16 q-inline-form" id="q-product-form" hx-post="/sales/quotes/{{ q.id }}/{{ 'lines/' ~ cl.id ~ '/components/new' if cl else 'products' }}" hx-target="#quote-body">
   <div class="between">
-    <h3>{% if pf.source %}{{ pf.source.name }} 사양 바꾸기{% elif pf.plate %}{{ pf.plate.name }}에 새 제품{% else %}새 판 (새 제품){% endif %}</h3>
+    <h3>{% if cl %}{{ cl.item.name }}에 새 구성품 · {{ "같은 판 (" ~ pf.plate.name ~ ")" if pf.plate else "새 판 (따로 찍음)" }}{% elif pf.source %}{{ pf.source.name }} 사양 바꾸기{% elif pf.plate %}{{ pf.plate.name }}에 새 제품{% else %}새 판 (새 제품){% endif %}</h3>
     <span class="text-sub">견적품 · 임시 코드 {{ q.code }}-n</span>
   </div>
   {% if pf.plate %}<input type="hidden" name="plate_id" value="{{ pf.plate.id }}">{% endif %}
   {% if pf.source %}<input type="hidden" name="copy_from" value="{{ pf.source.id }}">{% endif %}
+  {% if cl %}
+  <p class="text-sub">{% if pf.plate %}제품과 같은 판에 조 수만큼 앉아요. 판 정보와 판 공정은 그 판 것을 써요. 원가는 판 배부 몫으로 제품 단가에 들어가요.{% else %}이 구성품만 찍는 판을 만들어요. 아래 판 정보로 판 공정이 생기고, 만드는 원가가 제품 단가의 구성비에 더해져요.{% endif %}</p>
+  <div class="form-grid mt-8">
+    <div class="field"><label class="field-label" for="qc-qty">개수 (제품 1EA당) <span class="req">*</span></label>
+      <input id="qc-qty" class="input input-s" name="comp_qty" inputmode="decimal" value="{{ pf['values'].get('comp_qty') or 1 }}" style="width:5rem" required>
+      {% if pf.errors.get("comp_qty") %}<p class="field-error">{{ pf.errors["comp_qty"] }}</p>{% endif %}</div>
+    <div class="field"><label class="field-label" for="qc-packing">포장 방식</label>
+      <select id="qc-packing" class="input input-s" name="comp_packing">{% for k, v in pf.packings.items() %}<option value="{{ k }}"{% if pf['values'].get('comp_packing') == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+      <p class="field-help">공정 투입 = 제품의 마지막 공정에 넣어 같이 포장. 별도 포장 = 따로 포장해 출하 때 같이.</p></div>
+    {% set ins = line_inputs.get(cl.id, []) %}{% if ins | length > 1 %}
+    <div class="field"><label class="field-label" for="qc-process">투입 공정</label>
+      <select id="qc-process" class="input input-s" name="comp_process">{% for pc, pn in ins %}<option value="{{ pc }}"{% if pf['values'].get('comp_process') == pc or (not pf['values'].get('comp_process') and loop.last) %} selected{% endif %}>{{ pn }}</option>{% endfor %}</select></div>
+    {% endif %}
+  </div>
+  {% else %}
   <p class="text-sub">계산에 필요한 칸만 넣어요. 포장단위·싸바리 보드·후가공 디자인 정보·비고는 수주 1차 확정 때 품목에서 채워요.{% if pf.source %} 수주 1차 확정 때 {{ pf.source.code }}의 리비전이 돼요(바꾼 게 없으면 그대로).{% endif %}</p>
+  {% endif %}
   {{ errors_notice(pf.errors) }}
   {% with groups=pf.groups, values=pf["values"], errors=pf.errors, options=pf.options, plate_titles=pf.plate_titles, group_notes=pf.group_notes, labels={}, readonly=false %}<div class="form-rows">{% include "items/_fields.html" %}</div>{% endwith %}
   {% if pf.plate %}
@@ -19,7 +36,7 @@
   {% endif %}
   <div class="row gap-8 mt-16" style="justify-content:flex-end">
     <button class="btn btn-secondary" type="button" hx-get="/sales/quotes/{{ q.id }}?step=2" hx-target="#quote-body">취소</button>
-    <button class="btn btn-primary" type="submit">견적에 넣기</button>
+    <button class="btn btn-primary" type="submit">{{ "구성품 넣기" if cl else "견적에 넣기" }}</button>
   </div>
 </form>
 {% endmacro %}
@@ -122,7 +139,7 @@
             <div class="row gap-8" style="flex-wrap:wrap;align-items:center">
               <span class="text-sub">구성품</span>
               {% for c in comps %}
-              <span class="chip chip-{{ 'blue' if c.packing == 'separate' else 'grey' }}">{{ c.child.name }} {{ c.qty | num }}{{ c.child.base_unit }} · {{ rules_md.COMPONENT_PACKING[c.packing] }}
+              <span class="chip chip-{{ 'blue' if c.packing == 'separate' else 'grey' }}">{{ c.child.name }} {{ c.qty | num }}{{ c.child.base_unit }} · {{ rules_md.COMPONENT_SUPPLY[c.supply] }} · {{ rules_md.COMPONENT_PACKING[c.packing] }}{% if c.supply == "make" and c.child.plate %} <a href="/masterdata/layouts/{{ c.child.plate.id }}" data-ui-panel>판</a>{% endif %}
                 {% if comp_edit %}<button class="chip-x" type="button" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/components/{{ c.id }}/delete" hx-target="#quote-body" hx-confirm="{{ c.child.name }}을(를) 구성품에서 뺄까요?" aria-label="{{ c.child.name }} 빼기">×</button>{% endif %}</span>
               {% else %}<span class="text-sub">없음</span>{% endfor %}
               {% if comp_edit %}
@@ -130,6 +147,11 @@
                 <summary class="btn btn-weak btn-s">구성품 넣기</summary>
                 <form class="form menu-pop" style="padding:var(--sp-12);min-width:26rem" hx-post="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/components" hx-target="#quote-body">
                   <label class="field"><span class="field-label">구성품·부속품</span>{{ combo("child", comp_items, "", placeholder="이름·코드로 검색 (없으면 아래에 새로)", aria=ln.item.name ~ " 구성품") }}</label>
+                  <div class="row gap-8 mt-8" style="flex-wrap:wrap;align-items:center">
+                    <span class="text-sub">목록에 없는 제작 구성품(패드·속지)</span>
+                    {% if ln.layout or ln.item.plate %}<button class="btn btn-weak btn-s" type="button" hx-get="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/components/new?plate=same" hx-target="#quote-body">+ 새로 · 같은 판</button>{% endif %}
+                    <button class="btn btn-weak btn-s" type="button" hx-get="/sales/quotes/{{ q.id }}/lines/{{ ln.id }}/components/new?plate=new" hx-target="#quote-body">+ 새로 · 새 판</button>
+                  </div>
                   <details class="mt-8"><summary class="text-sub">목록에 없는 구매 부속품 바로 등록</summary>
                     <div class="row gap-8 mt-8" style="flex-wrap:wrap">
                       <label class="field"><span class="field-label">이름 (규격까지)</span><input class="input input-s" name="new_name" placeholder="예: 로고 스티커 50×30"></label>
@@ -141,6 +163,9 @@
                   <div class="row gap-8 mt-8" style="flex-wrap:wrap">
                     <label class="field"><span class="field-label">개수 (제품 1EA당)</span><input class="input input-s" name="qty" value="1" inputmode="decimal" style="width:5rem" required></label>
                     <label class="field"><span class="field-label">포장 방식</span><select class="input input-s" name="packing">{% for k, v in rules_md.COMPONENT_PACKING.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+                    {% set ins = line_inputs.get(ln.id, []) %}{% if ins | length > 1 %}
+                    <label class="field"><span class="field-label">투입 공정</span><select class="input input-s" name="process">{% for pc, pn in ins %}<option value="{{ pc }}"{% if loop.last %} selected{% endif %}>{{ pn }}</option>{% endfor %}</select></label>
+                    {% endif %}
                   </div>
                   <p class="text-sub mt-8">공정 투입 = 제품의 마지막 공정에 넣어 같이 포장. 별도 포장 = 따로 포장해 출하 때 같이.</p>
                   <button class="btn btn-primary btn-s mt-8" type="submit">넣기</button>

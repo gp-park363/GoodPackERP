@@ -107,6 +107,13 @@ NAV: tuple[NavSection, ...] = (
                     # 박·형압판·수지판 발주와 단가, 외주처 단가는 영업
                     NavItem("견적", "/sales/quotes", part="견적 관리"),
                     NavItem("견적품", "/sales/quote-items", part="견적 관리"),
+                    # 디자인 의뢰 (12/28): 견적 없이 제품을 골라 의뢰 (디자인 화면에서는 뺌)
+                    NavItem(
+                        "디자인 의뢰",
+                        "/sales/requests/new",
+                        perm="sales.request.edit",
+                        part="견적 관리",
+                    ),
                     NavItem("수주", "/sales/orders", part="수주 관리"),
                     NavItem("생산 확정", "/sales/release", part="수주 관리"),
                     NavItem("변경 비용", "/sales/change-costs", part="수주 관리"),

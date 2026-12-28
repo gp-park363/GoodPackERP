@@ -951,6 +951,9 @@ def update_item(
     ]
     for k, v in values.items():
         setattr(item, k, v)
+    if (plate_values or {"length", "width", "height"} & set(values)) and item.plate is not None:
+        db.flush()
+        recalc_layout(db, item.plate)  # 품목 화면에서 고친 판 사양도 면적·사용률에 (12/28)
     _reset_confirms(db, item, before, owner)
     if before.get("print_method") != item.print_method:
         sync_print_detail(db, item)
@@ -1459,6 +1462,20 @@ def default_supply(child: Item, parent: Item | None = None) -> str:
     return "same_sheet"
 
 
+# 구성품을 넣을 수 있는 결합 공정 (12/28): 제품 공정에 접착·조립이 둘 다 있으면 고른다
+INPUT_PROCESSES = ("OP07", "OP10")
+
+
+def input_process_choices(db: Session, parent: Item) -> list[tuple[str, str]]:
+    """공정 투입 구성품을 넣을 공정 후보: 제품 공정(판 + 품목) 중 접착·조립, 공정 순서대로."""
+    out: list[tuple[str, str]] = []
+    for ln in routing_lines(db, parent.id):
+        if ln.process_code in INPUT_PROCESSES and ln.process_code not in dict(out):
+            proc = db.get(Process, ln.process_code)
+            out.append((ln.process_code, proc.name if proc else ln.process_code))
+    return out
+
+
 def _check_component(
     db: Session, parent: Item, values: dict[str, Any], comp_id: int | None
 ) -> Item:
@@ -1504,6 +1521,15 @@ def _check_component(
         )
     if code and db.get(Process, code) is None:
         raise BusinessError("결합 공정을 찾을 수 없어요.")
+    steps_now = {ln.process_code for ln in routing_lines(db, parent.id)}
+    was = db.get(ProductComponent, comp_id) if comp_id else None
+    changed = code != (was.input_process_code if was else None)  # 지난 값은 그대로 둔다
+    # 조립은 조립 투입 구성품이 있으면 공정에 붙는다 (사양에서 만들기): 접착·조립은 늘 된다
+    if code and changed and steps_now and code not in steps_now and code not in INPUT_PROCESSES:
+        raise BusinessError(
+            f"{parent.name}의 공정에 없는 공정이에요: {code}",
+            "제품 공정의 접착·조립 중에서 골라요.",
+        )
     dup = select(ProductComponent.id).where(
         ProductComponent.parent_item_id == parent.id,
         ProductComponent.child_item_id == child.id,
@@ -1539,6 +1565,7 @@ def add_component(db: Session, parent: Item, values: dict[str, Any]) -> ProductC
     comp = ProductComponent(parent_item_id=parent.id, **values)
     db.add(comp)
     db.flush()
+    _recalc_shared_plate(db, parent, comp.child_item_id)
     audit.record(
         db,
         "create",
@@ -1609,9 +1636,12 @@ def update_component(
     merged = {k: getattr(comp, k) for k in _COMP_COPY} | values
     _check_component(db, parent, merged, comp.id)
     before = snapshot(comp)
+    old_child = comp.child_item_id
     for k in _COMP_COPY:
         setattr(comp, k, merged[k])
     db.flush()
+    for child_id in {old_child, comp.child_item_id}:
+        _recalc_shared_plate(db, parent, child_id)
     audit.record(
         db,
         "update",
@@ -1633,7 +1663,18 @@ def delete_component(db: Session, comp: ProductComponent) -> None:
         before=snapshot(comp),
         summary=f"item#{comp.parent_item_id} 구성품 삭제",
     )
+    parent, child_id = db.get(Item, comp.parent_item_id), comp.child_item_id
     db.delete(comp)
+    db.flush()
+    if parent is not None:
+        _recalc_shared_plate(db, parent, child_id)
+
+
+def _recalc_shared_plate(db: Session, parent: Item, child_id: int) -> None:
+    """같은 판에 앉은 구성품을 넣고 빼면 그 판의 배부 비율이 바뀐다 (부속품 배부 0, 12/28)."""
+    lay = parent.plate
+    if lay is not None and any(ll.item_id == child_id for ll in lay.lines):
+        recalc_layout(db, lay)
 
 
 # ================================================================ 라우팅
@@ -2585,6 +2626,8 @@ def attach_plate(
     for k, v in values.items():
         setattr(lay, plate_attr(k), v)
     db.flush()
+    if values:
+        recalc_layout(db, lay)  # 시트·칼사이즈 면적, 사용률 (12/28)
     return lay
 
 
@@ -3235,6 +3278,11 @@ def _refresh_changes(db: Session, lay: Layout) -> None:
 def _after_mold_edit(db: Session, lay: Layout) -> None:
     if lay.status == "confirmed":
         _refresh_changes(db, lay)
+
+
+def after_mold_edit(db: Session, lay: Layout) -> None:
+    """목형실이 판 사양(원지·원단 규격)을 고친 뒤 (12/28): 확정 판이면 영업 확인 대상으로."""
+    _after_mold_edit(db, lay)
 
 
 def ack_layout_changes(db: Session, lay: Layout) -> None:

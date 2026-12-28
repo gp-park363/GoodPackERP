@@ -1,6 +1,7 @@
 """품목 화면: 목록(코드·품목명·고객 검색, 태그, 미완 필터), 분류별 등록,
 상세(기본·구성품·라우팅·사양·이력)."""
 
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, Query, Request
@@ -208,6 +209,7 @@ def _new_page(
         source = db.get(Item, int(copy_id))
     quote_id = str((values or {}).get("quote_id") or "")
     quote = db.get(Quote, int(quote_id)) if quote_id.isdigit() else None
+    parent_id = str((values or {}).get("parent_id") or "")
     return render(
         templates,
         request,
@@ -234,6 +236,9 @@ def _new_page(
             "options": field_options(db, fields),
             "source": source,
             "quote": quote,
+            "parent": (top := _parent_item(db, parent_id) if parent_id.isdigit() else None),
+            "parent_inputs": svc.input_process_choices(db, top) if top else [],
+            "packings": rules.COMPONENT_PACKING,
             "copy_choices": db.execute(
                 select(Item.code, Item.name)
                 .where(Item.category == category, Item.is_active.is_(True))
@@ -254,13 +259,27 @@ def new_item(
     category: str = "F",
     copy: str | None = None,
     quote: int | None = None,
-    plate: int | None = None,
+    plate: str | None = None,
+    parent: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     if category not in rules.CATEGORIES:
         category = "F"
     require_perm(auth, perm.ITEM_PERM[category])
     q = _draft_quote(db, quote) if quote else None
+    if parent is not None:
+        # 완제품 구성품 탭 [새 제작 구성품] (12/28): 같은 판(제품 판에 앉히기) 또는 새 판
+        top = _parent_item(db, parent)
+        first = {
+            "base_unit": rules.DEFAULT_UNIT["I"] or "",
+            "customer_id": top.customer.code if top.customer else "",
+            "procurement": "make",
+            "parent_id": top.id,
+            "comp_qty": "1",
+        }
+        if plate == "same" and top.plate is not None:
+            first |= {"plate_mode": "existing", "plate_code": f"{top.plate.code} {top.plate.name}"}
+        return _new_page(request, db, "I", first)
     if copy:
         # 품목 복사 (12/15): 고른 품목의 칸을 채운 등록 화면. 코드는 저장할 때 새로 만든다
         source = db.scalar(select(Item).where(Item.code == copy.split()[0].strip()))
@@ -292,12 +311,20 @@ def new_item(
             "procurement": "make" if category == "F" else "",
             "quote_id": q.id,
         }
-        lay = db.get(Layout, plate) if plate else None
+        lay = db.get(Layout, int(plate)) if plate and plate.isdigit() else None
         if lay is not None and sales_svc.quote_plate_editable(q, lay):
             # 판 카드의 [제품 앉히기 › 새 제품]: 그 판에 앉히기를 골라 둔다
             first |= {"plate_mode": "existing", "plate_code": f"{lay.code} {lay.name}"}
         return _new_page(request, db, category, first)
     return _new_page(request, db, category)
+
+
+def _parent_item(db: Session, item_id: Any) -> Item:
+    """새 구성품을 붙일 완제품 (12/28): 기준정보 완제품, 생산에 쓰이기 전."""
+    top = db.get(Item, int(item_id))
+    if top is None or top.category != "F" or top.status == "quote":
+        raise NotFoundError("구성품을 붙일 완제품을 찾을 수 없어요.")
+    return top
 
 
 def _draft_quote(db: Session, quote_id: Any) -> Quote:
@@ -337,6 +364,9 @@ def create_item(
     q = _draft_quote(db, data["quote_id"]) if str(data.get("quote_id") or "").isdigit() else None
     if q is not None:
         data["customer_id"] = q.customer.code  # 견적품의 고객은 견적 고객 (화면에서 잠금)
+    if str(data.get("parent_id") or "").isdigit():  # 새 구성품의 고객은 제품 고객 (12/28)
+        top = _parent_item(db, data["parent_id"])
+        data["customer_id"] = top.customer.code if top.customer else ""
     try:
         values = parse_row(db, None, data, fields, partial=False)
         code = values.pop("code", None)
@@ -361,6 +391,15 @@ def create_item(
             if plate is not None:
                 sales_svc.rederive_plate_lines(db, q, plate)  # 같은 판 제품의 배부 비율
             return flash_redirect(f"/sales/quotes/{q.id}?step=2", "quote_item_added")
+        top = _parent_item(db, data["parent_id"]) if str(data.get("parent_id") or "") else None
+        comp_qty = None
+        if top is not None:
+            comp_qty = str(data.get("comp_qty") or "").strip()
+            try:
+                if Decimal(comp_qty) <= 0:
+                    raise InvalidOperation
+            except InvalidOperation:
+                raise FieldErrors({"comp_qty": "개수를 넣어 주세요 (제품 1EA당)."}) from None
         plate, up = _picked_plate(db, category, data)
         item = svc.create_item(
             db,
@@ -373,6 +412,18 @@ def create_item(
         )
         if source is not None:
             svc.copy_structure(db, source, item)
+        if top is not None and comp_qty is not None:
+            svc.add_component(
+                db,
+                top,
+                {
+                    "child_item_id": item.id,
+                    "qty": Decimal(comp_qty),
+                    "packing": str(data.get("comp_packing") or "input"),
+                    "input_process_code": str(data.get("comp_process") or "") or None,
+                },
+            )
+            return flash_redirect(f"/masterdata/items/{top.id}?tab=components", "created")
     except FieldErrors as e:
         return _new_page(request, db, category, data, e.errors, status_code=422)
     except svc.DuplicateItemWarning as e:
@@ -488,6 +539,7 @@ def _detail(
         ).all()
         ctx["fields"] = COMP_FORM
         ctx["options"] = field_options(db, COMP_FORM)
+        ctx["input_choices"] = svc.input_process_choices(db, item)  # 접착·조립 고르기 (12/28)
         ctx["values"] = values or {}
         ctx["process_names"] = dict(db.execute(select(Process.code, Process.name)).all())
         ctx["unit_names"] = dict(db.execute(select(Unit.code, Unit.name)).all())
@@ -502,7 +554,9 @@ def _detail(
         )
         # 생산에 쓰인 품목 (12/25): 공정은 리비전에서. 생산 중 공정 조정은 생산관리가 (요청)
         ctx["routing_locked"] = ctx["in_production"]
-        if item.category == "I":  # 구성품 공정은 판을 따른다 (12/26): 보기만
+        # 구성품 공정은 판을 따른다 (12/26). 혼자 앉은 작성 중 독판이면 완제품처럼 여기서 (12/28)
+        ctx["comp_plate_shared"] = item.category == "I" and not plate_editable(db, item)
+        if ctx["comp_plate_shared"]:
             ctx["can_routing"] = ctx["can_adjust"] = False
         if ctx["routing_locked"]:  # 생산에 쓰인 제품: 공정은 생산관리가 Job에서 (12/26)
             ctx["can_routing"] = ctx["can_adjust"] = False
@@ -733,6 +787,9 @@ def add_component(
     svc.check_not_in_production(db, item)  # 생산에 쓰인 품목은 리비전에서 (12/25)
     try:
         values = parse_row(db, COMPONENTS, data, COMP_FORM, partial=False)
+        picked = str(data.get("input_process_code") or "")
+        offered = dict(svc.input_process_choices(db, item))  # 고른 접착·조립만, 아니면 마지막 공정
+        values["input_process_code"] = picked if picked in offered else None
         svc.add_component(db, item, values)
     except FieldErrors as e:
         return _detail(

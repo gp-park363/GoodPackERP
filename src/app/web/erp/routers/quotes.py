@@ -24,7 +24,13 @@ from app.domain.sales import prep, reorder, rules
 from app.domain.sales import request as req_svc
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, DesignRequest, Quote, QuoteLine, SalesOrder
-from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
+from app.web.erp.masters.engine import (
+    Field,
+    FieldErrors,
+    customer_products,
+    display_value,
+    parse_row,
+)
 from app.web.erp.masters.specs import (
     CUSTOMER,
     F_GROUP_NOTES,
@@ -243,9 +249,9 @@ QUOTE_BOX_FIELDS = ("name", "length", "width", "height")
 _F_FIELDS = {f.name: f for f in item_fields("F")}
 
 
-def _product_fields(new_plate: bool) -> list[Field]:
+def _product_fields(new_plate: bool, category: str = "F") -> list[Field]:
     names = set(QUOTE_BOX_FIELDS) | (PLATE_GROUP_FIELDS if new_plate else set())
-    return [f for f in item_fields("F") if f.name in names]
+    return [f for f in item_fields(category) if f.name in names]
 
 
 def _product_form(
@@ -255,9 +261,13 @@ def _product_form(
     source: Item | None = None,
     values: dict[str, Any] | None = None,
     errors: dict[str, str] | None = None,
+    comp_line: QuoteLine | None = None,
 ) -> dict[str, Any]:
-    """② 새 제품(판 카드 아래 또는 새 독판)·사양 바꾸기 양식."""
-    fields = _product_fields(plate is None)
+    """② 새 제품(판 카드 아래 또는 새 독판)·사양 바꾸기 양식.
+    comp_line을 주면 그 제품에 붙일 새 제작 구성품 (12/28): plate = 제품 판(같은 판), 없으면 새 판
+    """
+    category = "I" if comp_line is not None else "F"
+    fields = _product_fields(plate is None, category)
     if values is None:
         values = (
             {f.name: display_value(db, f, getattr(source, f.name, None)) for f in fields}
@@ -267,12 +277,14 @@ def _product_form(
     return {
         "plate": plate,
         "source": source,
-        "groups": item_groups("F", fields),
+        "groups": item_groups(category, fields),
         "values": values,
         "errors": errors or {},
         "options": field_options(db, fields),
         "plate_titles": PLATE_GROUPS,
         "group_notes": F_GROUP_NOTES,
+        "comp_line": comp_line,
+        "packings": md_rules.COMPONENT_PACKING,
     }
 
 
@@ -540,13 +552,18 @@ def _detail(
             else {},
             "errors": errors or {},
             "error_line": error_line,
-            "options": field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS),
+            "options": field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS)
+            | {"item_id": customer_products(db, q.customer_id)},  # 고객의 제품만 (12/28)
             "breakdown": breakdown,
             "tier_price": svc.tier_price,
             "editable": q.status == "draft" and auth.can(perm.QUOTE_EDIT),
             # 기존 제품 사양 변경 후보 (12/15, 3.9): 이 고객의 정식 품목
             # 구성품·부속품 (12/24 D): 견적품 줄마다 넣고 빼기, 구매 부속품은 바로 등록
             "line_comps": svc.quote_components(db, q) if step == 2 else {},
+            # 구성품 투입 공정 고르기: 제품 공정에 접착·조립이 둘 다 있으면 (12/28)
+            "line_inputs": {ln.id: md.input_process_choices(db, ln.item) for ln in q.lines}
+            if step == 2
+            else {},
             **(_component_choices(db, q) if step == 2 else {}),
             "customer_items": db.execute(
                 select(Item.code, Item.name)
@@ -772,6 +789,65 @@ def add_component(
     packing = str(data.get("packing") or "input")
     process = str(data.get("process") or "").strip() or None
     svc.add_quote_component(db, q, line, child.id, qty, packing, process)
+    return _detail(request, db, q, auth, toast=f"{child.name}을(를) 넣었어요", step=2)
+
+
+@router.get("/{quote_id}/lines/{line_id}/components/new")
+def component_form(
+    request: Request,
+    quote_id: int,
+    line_id: int,
+    db: DB,
+    plate: str = "same",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """② 제품 줄 [구성품 넣기 › 새 제작 구성품] (12/28): 같은 판(조 수) 또는 새 판(판 정보)."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    require_perm(auth, md_perm.ITEM_PERM["I"])
+    q = _quote(db, quote_id)
+    line = _line(q, line_id)
+    lay = svc.plate_of(line) if plate == "same" else None
+    form = _product_form(db, plate=lay, comp_line=line)
+    return _detail(request, db, q, auth, step=2, product_form=form)
+
+
+@router.post("/{quote_id}/lines/{line_id}/components/new")
+def create_component(
+    request: Request,
+    quote_id: int,
+    line_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.QUOTE_EDIT)
+    require_perm(auth, md_perm.ITEM_PERM["I"])
+    q = _quote(db, quote_id)
+    line = _line(q, line_id)
+    same = str(data.get("plate_id") or "").isdigit()
+    lay = svc.plate_of(line) if same else None
+    fields = _product_fields(not same, "I")
+    try:
+        values = parse_row(db, None, data, fields, partial=False)
+        if not values.get("name"):
+            raise FieldErrors({"name": "구성품 이름을 넣어 주세요."})
+        qty = _decimal(data.get("comp_qty"), "개수")
+        if qty is None or qty <= 0:
+            raise FieldErrors({"comp_qty": "개수를 넣어 주세요 (제품 1EA당)."})
+        child = svc.create_quote_component(
+            db,
+            q,
+            line,
+            values,
+            qty,
+            str(data.get("comp_packing") or "input"),
+            str(data.get("comp_process") or "") or None,
+            same_plate=same,
+            up=_up(str(data.get("plate_up") or "1")),
+        )
+    except FieldErrors as e:
+        form = _product_form(db, plate=lay, values=data, errors=e.errors, comp_line=line)
+        return _detail(request, db, q, auth, step=2, status_code=422, product_form=form)
     return _detail(request, db, q, auth, toast=f"{child.name}을(를) 넣었어요", step=2)
 
 

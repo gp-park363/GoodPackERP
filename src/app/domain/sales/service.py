@@ -980,14 +980,75 @@ def add_quote_component(
     return comp
 
 
+def create_quote_component(
+    db: Session,
+    q: Quote,
+    line: QuoteLine,
+    values: dict[str, Any],
+    qty: Decimal,
+    packing: str = "input",
+    input_process_code: str | None = None,
+    *,
+    same_plate: bool,
+    up: int = 1,
+) -> Item:
+    """② [구성품 넣기 › 새 제작 구성품] (12/28): 패드·속지를 견적품(임시 코드)으로 만들어 붙인다.
+    같은 판 = 제품의 견적 판에 조 수만큼 앉힌다 (판 사양·판 공정은 그 판 것).
+    새 판 = 넣은 판 정보로 독판을 만든다 (판 공정은 사양으로). 원가는 별도 생산 몫으로 더한다."""
+    _component_line(q, line)
+    plate = plate_of(line) if same_plate else None
+    if same_plate:
+        if plate is None:
+            raise BusinessError("제품의 판이 없어요. 새 판으로 만들어 주세요.")
+        check_quote_plate(q, plate)
+    child = md.create_item(
+        db,
+        "I",
+        values | {"customer_id": q.customer_id, "procurement": "make"},
+        allow_duplicate=True,
+        quote_code=q.code,
+        quote_id=q.id,
+        plate=plate,
+        up=up,
+    )
+    add_quote_component(db, q, line, child.id, qty, packing, input_process_code)
+    if plate is not None:
+        rederive_plate_lines(db, q, plate)  # 제품 배부 비율에 구성품 몫
+    return child
+
+
 def remove_quote_component(db: Session, q: Quote, line: QuoteLine, comp_id: int) -> None:
     _component_line(q, line)
     comp = db.get(ProductComponent, comp_id)
     if comp is None or comp.parent_item_id != line.item_id:
         raise NotFoundError("구성품을 찾을 수 없어요.")
+    child = comp.child
     md.delete_component(db, comp)
     db.flush()
+    if child.status == "quote":  # 이 견적에서 만든 구성품 (12/28): 판에서 내리고 쓰지 않는다
+        _drop_quote_component(db, q, child)
     _refresh_component_cost(db, q, line)
+
+
+def _drop_quote_component(db: Session, q: Quote, child: Item) -> None:
+    if db.scalar(select(ProductComponent.id).where(ProductComponent.child_item_id == child.id)):
+        return  # 다른 제품에도 붙어 있으면 둔다
+    plates = {
+        lay for lay in quote_layouts(db, q) if any(ll.item_id == child.id for ll in lay.lines)
+    }
+    for lay in plates:
+        lay.lines[:] = [ll for ll in lay.lines if ll.item_id != child.id]
+        if not lay.lines:
+            lay.status = "stopped"
+        db.flush()
+        md.recalc_layout(db, lay)  # 총 조·배부 비율 (12/28)
+    child.base_layout_id = None
+    child.is_active = False
+    audit.record(db, "deactivate", "item", child.id, summary=f"{child.code} 구성품에서 뺌")
+    db.flush()
+    for lay in plates:
+        if lay.status != "stopped":
+            rederive_plate_lines(db, q, lay)
 
 
 def load_plate(db: Session, q: Quote, lay: Layout) -> list[QuoteLine]:
@@ -1201,10 +1262,44 @@ def quote_input(db: Session, q: Quote, line: QuoteLine, qty: int) -> quote_calc.
         plates=line.plates,
         plate_price=line.plate_price,
         processes=rc.processes,
-        component_unit_cost=line.component_unit_cost,
+        component_unit_cost=line.component_unit_cost + made_component_unit_cost(db, line, qty),
         prep_cost_included=line.prep_cost if line.prep_billing == "included" else Decimal(0),
         margin_rate=q.margin_rate,
     )
+
+
+def made_component_unit_cost(db: Session, line: Any, qty: int) -> Decimal:
+    """따로 찍는(별도 생산) 구성품의 제품 1EA당 원가 (12/28): 구성품 판으로 제품 수량 × 개수만큼
+    만드는 원가(마진 없이)를 제품 수량으로 나눈다. 같은 판 구성품은 판 배부 몫, 구매는 구성비."""
+    total = Decimal(0)
+    for b in _components(db, line.item_id):
+        child = b.child
+        if b.supply != "make" or child.plate is None or qty <= 0:
+            continue
+        need = int((Decimal(qty) * b.qty).to_integral_value(rounding="ROUND_CEILING"))
+        if need <= 0:
+            continue
+        d = _derived(db, child, child.plate, line.plate_type)
+        rc = routing_cost(db, child.id, child.base_layout_id)
+        r = quote_calc.estimate(
+            quote_calc.QuoteInput(
+                colors=colors_of(child.plate),
+                sheet_area=sheet_area_m2(child.plate.size),
+                qty=need,
+                up=d["up"],
+                yield_=rc.yield_,
+                spare_sheets=line.spare_sheets,
+                sheet_price=d["sheet_price"],
+                liner_price=d["liner_price"],
+                allocation_ratio=d["allocation_ratio"],
+                plates=d["plates"],
+                plate_price=d["plate_price"],
+                processes=rc.processes,
+                component_unit_cost=d["component_unit_cost"],
+            )
+        )
+        total += r.cost
+    return (total / qty).quantize(Decimal("0.0001")) if total else Decimal(0)
 
 
 def apply_sheet_option(
@@ -1311,8 +1406,16 @@ def quote_items(q: Quote) -> list[Item]:
     return [ln.item for ln in q.lines if ln.item.status == "quote"]
 
 
-def _set_quote_items_active(db: Session, q: Quote, active: bool) -> None:
+def quote_component_items(db: Session, q: Quote) -> list[Item]:
+    """견적품에 붙인 견적품 구성품 (12/28): 견적 ②에서 새로 만든 패드·속지 (임시 코드)."""
+    out: list[Item] = []
     for it in quote_items(q):
+        out += [b.child for b in _components(db, it.id) if b.child.status == "quote"]
+    return out
+
+
+def _set_quote_items_active(db: Session, q: Quote, active: bool) -> None:
+    for it in [*quote_items(q), *quote_component_items(db, q)]:
         if it.is_active != active:
             it.is_active = active
             audit.record(db, "activate" if active else "deactivate", "item", it.id, summary=it.code)

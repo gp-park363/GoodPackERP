@@ -1,0 +1,8 @@
+{# 제품 고르기 (12/28): 고른 고객의 완제품·구성품만. 고객을 바꾸면 다시 그린다 (oob) #}
+{% from "masters/_macros.html" import combo %}
+<div class="field field-wide" id="product-pick"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <label class="field-label" for="f-items">제품 <span class="req">*</span></label>
+  {{ combo("items", product_options, items_value, id="f-items", placeholder=("제품 이름으로 검색해 하나씩 더하기" if product_options else "고객을 먼저 골라요"), multi=true) }}
+  <p class="field-help">이 고객의 완제품·구성품만 보여요. 여러 개 고를 수 있고, 진행 중인 다른 의뢰에 없어야 해요. 합판할 수 있다고 보는 제품끼리 묶어 주세요.</p>
+  {% if errors and errors.get("items") %}<p class="field-error">{{ errors["items"] }}</p>{% endif %}
+</div>

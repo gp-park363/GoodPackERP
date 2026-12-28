@@ -502,6 +502,24 @@ def ref_options(db: Session, f: Field, limit: int = 2000) -> list[tuple[str, str
     ]
 
 
+def customer_products(db: Session, customer_id: int | None) -> list[tuple[str, str]]:
+    """그 고객의 완제품·구성품만 (12/28: 영업 화면의 제품 고르기). 고객을 모르면 비운다."""
+    from app.domain.masterdata.models import Item
+
+    if customer_id is None:
+        return []
+    q = (
+        select(Item)
+        .where(
+            Item.category.in_(("F", "I")),
+            Item.customer_id == customer_id,
+            Item.is_active.is_(True),
+        )
+        .order_by(Item.code)
+    )
+    return [(it.code, it.name) for it in db.scalars(q)]
+
+
 def code_options(db: Session, code_type: str) -> list[tuple[str, str]]:
     from app.domain.masterdata.models import CodeValue
 

@@ -38,7 +38,7 @@
   <label class="check"><input id="{{ fid }}" type="checkbox" name="{{ f.name }}"
     {%- if (v | string | lower) in ("y", "on", "true", "1") %} checked{% endif %}> 예</label>
   {%- elif f.kind == "textarea" %}
-  <textarea id="{{ fid }}" class="input" name="{{ f.name }}" rows="3">{{ v }}</textarea>
+  <textarea id="{{ fid }}" class="input" name="{{ f.name }}" rows="2">{{ v }}</textarea>
   {%- elif f.kind == "choice" %}
   <select id="{{ fid }}" class="input" name="{{ f.name }}">
     {%- if not f.required %}<option value="">선택 안 함</option>

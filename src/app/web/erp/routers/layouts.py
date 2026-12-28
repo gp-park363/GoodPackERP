@@ -58,10 +58,16 @@ HEADER_FIELDS = [
     Field("liner_width", "합지 원단 폭(mm)", "int"),
     Field("note", "비고", "textarea"),
 ]
-EDIT_FIELDS = [f for f in HEADER_FIELDS[1:] if f.name != "note"]  # 판 비고는 비고 탭에서 (12/26)
-# 목형실은 조·칼사이즈·시트 크기만 고친다 (12/15). 품목 구성·시트 자재는 영업(견적)이 정한다
+# 기본 정보는 판 이름만 (12/28): 원지·원단과 규격은 판 사양 한 곳에서. 판 비고는 비고 탭에서 (12/26)
+NAME_FIELDS = [Field("name", "판 이름", required=True)]
+# 판 사양 카드가 없는 판(기준 판으로 쓰는 제품이 없음: 견적 지정 판·빈 판)은 기본 정보에서 시트를
+SHEET_FIELDS = [f for f in HEADER_FIELDS[2:] if f.name != "note"]
+# 목형실은 조·칼사이즈·시트 크기만 고친다 (12/15). 시트 자재는 영업(견적)이 정한다
 LOCKED_FIELDS = ["sheet_item_id", "liner_item_id"]
-MOLD_FIELDS = [f for f in EDIT_FIELDS if f.name not in LOCKED_FIELDS]
+
+
+def _basic_fields(has_plate_spec: bool) -> list[Field]:
+    return NAME_FIELDS if has_plate_spec else NAME_FIELDS + SHEET_FIELDS
 
 
 # 판 사양 (12/24 판 먼저 구조): 품목 양식의 판 칸을 판 화면에서 고친다 (같은 판 제품이 함께)
@@ -78,6 +84,8 @@ PLATE_FORM = (
     "coating",
     "finishes",
 )
+# 목형실은 조·칼사이즈·시트 크기만 고친다 (12/15): 판 사양에서는 원지·원단 규격만 (12/28)
+MOLD_PLATE_FIELDS = ("paper_length", "paper_width", "board_length", "board_width")
 
 
 def plate_ctx(
@@ -93,6 +101,8 @@ def plate_ctx(
         return {"plate_rep": None, "plate_users": []}
     rep = users[0]
     all_fields = [f for f in item_fields(rep.category) if f.name in PLATE_FORM]
+    item_ok = auth.can(perm.ITEM_PERM[rep.category])
+    mold_ok = auth.can(perm.LAYOUT_EDIT) and lay.locked_at is None  # 규격만 (12/28)
     groups = item_groups(rep.category, all_fields)
     return {
         "plate_rep": rep,
@@ -111,7 +121,10 @@ def plate_ctx(
         # 생산에 쓰인 판은 새 버전에서 고친다 (12/25)
         "can_plate": lay.status != "stopped"
         and not svc.plate_in_production(db, lay.id)
-        and auth.can(perm.ITEM_PERM[rep.category]),
+        and (item_ok or mold_ok),
+        "plate_locked_fields": []
+        if item_ok
+        else [f.name for f in all_fields if f.name not in MOLD_PLATE_FIELDS],
         "plate_steps": svc.plate_routing_lines(db, lay.id),
         "plate_used": svc.plate_routing_lock(db, lay.id),  # 판 공정 잠김 까닭 (12/26·12/28)
         "routing_label": svc.routing_label,
@@ -411,6 +424,16 @@ def _history(db: Session, lay: Layout) -> list[audit.AuditLog]:
     )
 
 
+def _name_editable(db: Session, lay: Layout, auth: AuthInfo) -> bool:
+    """기본 정보(판 이름·빈 판의 시트 규격)를 고칠 수 있나: 목형 발주 전, 생산 전, 판 권한."""
+    return (
+        lay.status in ("draft", "confirmed")
+        and lay.locked_at is None
+        and not svc.plate_in_production(db, lay.id)
+        and auth.can(perm.LAYOUT_EDIT)
+    )
+
+
 def _detail(
     request: Request,
     db: Session,
@@ -427,6 +450,7 @@ def _detail(
     if tab not in TAB_KEYS:
         tab = "spec"
     used = svc.plate_in_production(db, lay.id)
+    basic = _basic_fields(bool(svc.plate_users(db, lay.id)))
     extra: dict[str, Any] = {}
     if tab == "usage":
         extra["usage"] = _usage(db, lay)
@@ -457,17 +481,14 @@ def _detail(
             "lay": lay,
             "rules": rules,
             "warnings": svc.layout_warnings(db, lay),
-            "fields": EDIT_FIELDS,
-            "values": {f.name: display_value(db, f, getattr(lay, f.name)) for f in EDIT_FIELDS},
+            "fields": basic,
+            "values": {f.name: display_value(db, f, getattr(lay, f.name)) for f in basic},
             "locked_fields": LOCKED_FIELDS,
             "pending_changes": svc.layout_changes(lay) if lay.status == "draft" else [],
             "can_ack": auth.can(sales_perm.QUOTE_EDIT) or auth.can(sales_perm.REQUEST_EDIT),
             "errors": errors or {},
-            "options": field_options(db, EDIT_FIELDS),
-            "editable": lay.status in ("draft", "confirmed")
-            and lay.locked_at is None
-            and not used
-            and auth.can(perm.LAYOUT_EDIT),
+            "options": field_options(db, basic),
+            "editable": _name_editable(db, lay, auth),
             # 생산에 쓰인 판 (12/26): 비고만 고치고, 목형·판은 빈 칸 연결·판배열 파일 첫 등록만
             "plate_used": used,
             "can_edit": auth.can(perm.LAYOUT_EDIT),
@@ -526,7 +547,9 @@ def update_layout(
     require_perm(auth, perm.LAYOUT_EDIT)
     lay = _layout(db, layout_id)
     try:
-        values = parse_row(db, None, data, MOLD_FIELDS, partial=False)
+        basic = _basic_fields(bool(svc.plate_users(db, lay.id)))
+        edit = [f for f in basic if f.name not in LOCKED_FIELDS]
+        values = parse_row(db, None, data, edit, partial=False)
     except FieldErrors as e:
         return _detail(request, db, lay, auth, "spec", errors=e.errors, status_code=422)
     svc.update_layout(db, lay, values)
@@ -606,19 +629,34 @@ def update_plate_spec(
     rep: Item | None = ctx["plate_rep"]
     if rep is None:
         raise BusinessError("이 판을 기준 판으로 쓰는 제품이 없어요.")
-    require_perm(auth, perm.ITEM_PERM[rep.category])
+    if not ctx["can_plate"] and not _name_editable(db, lay, auth):
+        require_perm(auth, perm.ITEM_PERM[rep.category])
+    mold_only = not auth.can(perm.ITEM_PERM[rep.category])
     if lay.status == "stopped":
         raise BusinessError("중지된 판은 고칠 수 없어요.")
     if svc.plate_in_production(db, lay.id):
         raise BusinessError(
             f"생산에 쓰인 판이라 고칠 수 없어요: {lay.code}", "새 버전을 만들어 고쳐 주세요."
         )
+    name = str(data.get("name") or "").strip()
+    if name and name != lay.name and _name_editable(db, lay, auth):  # [저장] 한 번 (12/28)
+        svc.update_layout(db, lay, {"name": name})
     fields = [f for _, fs in ctx["plate_groups"] for f in fs]
+    if not ctx["can_plate"]:
+        fields = []
+    if mold_only:  # 목형실: 원지·원단 규격만, 처음 값은 남겨 영업이 확인 (12/15·12/28)
+        mats = ("paper_item_id", "board_item_id")  # 규격은 자재와 같이 읽는다: 지금 자재 그대로
+        fields = [f for f in fields if f.name in MOLD_PLATE_FIELDS or f.name in mats]
+        data = data | {k: ctx["plate_values"].get(k, "") for k in mats}
+        svc.keep_layout_origin(lay)
     try:
-        values = parse_row(db, None, data, fields, partial=False)
-        svc.update_item(
-            db, rep, values, allow_duplicate=True, reason=data.get("spec_reason") or None
-        )
+        if fields:
+            values = parse_row(db, None, data, fields, partial=False)
+            svc.update_item(
+                db, rep, values, allow_duplicate=True, reason=data.get("spec_reason") or None
+            )
+            if mold_only:
+                svc.after_mold_edit(db, lay)
     except FieldErrors as e:
         return _detail(
             request,

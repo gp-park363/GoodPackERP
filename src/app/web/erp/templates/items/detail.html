@@ -187,7 +187,9 @@
           <td class="num"><input class="input input-s field-num" name="qty" value="{{ c.qty | num }}" inputmode="decimal" aria-label="{{ c.child.name }} 개수"></td>
           <td><select class="input input-s" name="packing" aria-label="{{ c.child.name }} 포장 방식">
             {% for k, v in rules.COMPONENT_PACKING.items() %}<option value="{{ k }}"{% if k == c.packing %} selected{% endif %}>{{ v }}</option>{% endfor %}
-          </select>{% if c.packing == "input" and c.input_process_code %} <span class="text-sub">{{ process_names.get(c.input_process_code, c.input_process_code) }}에 투입</span>{% endif %}</td>
+          </select>{% if c.packing == "input" and input_choices | length > 1 %}
+            <select class="input input-s" name="input_process_code" aria-label="{{ c.child.name }} 투입 공정">{% for pc, pn in input_choices %}<option value="{{ pc }}"{% if pc == c.input_process_code %} selected{% endif %}>{{ pn }}에 투입</option>{% endfor %}</select>
+          {% elif c.packing == "input" and c.input_process_code %} <span class="text-sub">{{ process_names.get(c.input_process_code, c.input_process_code) }}에 투입</span>{% endif %}</td>
           <td><button class="btn btn-secondary btn-s" type="button" hx-post="/masterdata/items/{{ item.id }}/components/{{ c.id }}/delete" hx-target="#tab" hx-confirm="이 구성품을 뺄까요?">빼기</button></td>
           {% else %}
           <td class="num">{{ c.qty | num }}</td>
@@ -208,13 +210,25 @@
       {{ errors_notice(errors) }}
       <div class="form-grid">
         {% for f in fields | form_units %}{{ field_input(f, values, errors, options, prefix="comp-") }}{% endfor %}
+        {% if input_choices | length > 1 %}
+        <div class="field"><label class="field-label" for="comp-input_process_code">투입 공정</label>
+          <select id="comp-input_process_code" class="input" name="input_process_code">{% for pc, pn in input_choices %}<option value="{{ pc }}"{% if values.get('input_process_code') == pc or (not values.get('input_process_code') and loop.last) %} selected{% endif %}>{{ pn }}</option>{% endfor %}</select>
+          <p class="field-help">제품 공정에 접착·조립이 둘 다 있어 고를 수 있어요. 공정 투입일 때만 써요.</p></div>
+        {% endif %}
       </div>
       <div><button class="btn btn-primary" type="submit">넣기</button></div>
+      {% if item.category == "F" and item.status != "quote" and can(request, "masterdata.item.edit") %}
+      <div class="row gap-8 mt-8" style="flex-wrap:wrap;align-items:center">
+        <span class="text-sub">목록에 없는 제작 구성품(패드·속지)은 새로 등록해 바로 넣어요</span>
+        {% if item.plate %}<a class="btn btn-weak btn-s" href="/masterdata/items/new?category=I&amp;parent={{ item.id }}&amp;plate=same">+ 새로 · 같은 판</a>{% endif %}
+        <a class="btn btn-weak btn-s" href="/masterdata/items/new?category=I&amp;parent={{ item.id }}&amp;plate=new">+ 새로 · 새 판</a>
+      </div>
+      {% endif %}
     </form>
     {% endif %}
 
   {% elif tab == "routing" %}
-    {% if item.category == "I" %}<div class="notice mt-0">구성품의 생산 공정은 판을 따라요 (보기만). 판 공정은 {% if item.plate %}<a href="/masterdata/layouts/{{ item.plate.id }}">판 대장</a>{% else %}판 대장{% endif %}에서 고쳐요. 상위 제품에는 별도 포장이나 공정 투입으로 들어가요.</div>{% endif %}
+    {% if comp_plate_shared %}<div class="notice mt-0">합판(또는 확정 판)에 앉은 구성품이라 생산 공정은 판을 따라요 (보기만). 판 공정은 {% if item.plate %}<a href="/masterdata/layouts/{{ item.plate.id }}">판 대장</a>{% else %}판 대장{% endif %}에서 고쳐요. 상위 제품에는 별도 포장이나 공정 투입으로 들어가요.</div>{% endif %}
     {% if routing_locked %}{% include "items/_in_production.html" %}
     <p class="text-sub mt-8">이번 생산의 공정(외주·자체, 외주처)은 생산관리가 Job 화면에서 조정해요.</p>
     {% endif %}

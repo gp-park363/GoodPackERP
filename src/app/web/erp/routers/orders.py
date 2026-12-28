@@ -38,7 +38,13 @@ from app.domain.sales import request as req_svc
 from app.domain.sales import service as svc
 from app.domain.sales.models import DeliveryCall, Design, SalesOrder, SalesOrderLine
 from app.domain.shipping import service as shipping
-from app.web.erp.masters.engine import Field, FieldErrors, display_value, parse_row
+from app.web.erp.masters.engine import (
+    Field,
+    FieldErrors,
+    customer_products,
+    display_value,
+    parse_row,
+)
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT, Ref
 from app.web.erp.routers.items import note_rows
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -435,7 +441,9 @@ def _detail(
             ln.id: {f.name: display_value(db, f, getattr(ln, f.name)) for f in LINE_FIELDS}
             for ln in lines
         }
-        ctx["options"] = field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS)
+        ctx["options"] = field_options(db, EDIT_FIELDS + ADD_LINE_FIELDS + LINE_FIELDS) | {
+            "item_id": customer_products(db, o.customer_id)  # 고객의 제품만 (12/28)
+        }
         ctx["revision_holds"] = {
             ln.id: new for ln in lines if (new := svc.revision_hold_item(db, ln)) is not None
         }

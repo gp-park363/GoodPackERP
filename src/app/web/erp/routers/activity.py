@@ -42,7 +42,7 @@ class Target:
 TARGETS: dict[str, Target] = {
     "quote": Target(Quote, (sales_perm.VIEW, sales_perm.DESIGN_VIEW), "/sales/quotes/{id}"),
     "design_request": Target(DesignRequest, (sales_perm.DESIGN_VIEW,), "/sales/requests/{id}"),
-    "design": Target(Design, (sales_perm.DESIGN_VIEW,), "/sales/designs/{id}"),
+    "design": Target(Design, (sales_perm.DESIGN_VIEW,), "/sales/designs/{id}?tab=log"),
     "sales_order": Target(
         SalesOrder, (sales_perm.VIEW, sales_perm.DESIGN_VIEW), "/sales/orders/{id}?tab=activity"
     ),

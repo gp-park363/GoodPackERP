@@ -1,18 +1,18 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">견적 없이 제품에서 바로 의뢰해요. 기존 제품의 디자인 변경이나 디자인부터 진행할 때 써요. 견적이 있으면 견적 화면에서 요청해 주세요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">견적 없이 제품을 골라 디자인부에 의뢰해요. 기존 제품의 디자인 변경이나 디자인부터 진행할 때 써요. 견적이 있으면 견적 ④에서 요청해 주세요. 디자인비는 견적·수주의 준비비에서 정해요.</p>{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import field_input, errors_notice, combo %}
 <section class="card">
   <form class="form" method="post" action="/sales/requests/new" hx-confirm="디자인 의뢰를 만들까요? 작성 상태로 만들고, 다음 화면에서 디자인부에 의뢰해요.">
     {{ errors_notice(errors) }}
+    {# 순서 (12/28): 고객 → 제품 → 고객 담당자(고객 정보의 담당) → 나머지 #}
     <div class="form-grid">
-      {% for f in fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
-      <div class="field field-wide">
-        <label class="field-label" for="f-items">제품 <span class="req">*</span></label>
-        {{ combo("items", options.get("item_id", []), values.get('items', ''), id="f-items", placeholder="제품 이름으로 검색해 하나씩 더하기", multi=true) }}
-        <p class="field-help">여러 개 고를 수 있어요. 고객의 완제품·구성품이어야 하고, 진행 중인 다른 의뢰에 없어야 해요. 합판할 수 있다고 보는 제품끼리 묶어 주세요.</p>
-        {% if errors.get("items") %}<p class="field-error">{{ errors["items"] }}</p>{% endif %}
+      <div style="display:contents" hx-get="/sales/requests/new/contacts" hx-include="[name=customer_id]" hx-target="#contact-pick" hx-swap="outerHTML" hx-trigger="change" hx-confirm="unset">
+      {% for f in fields if f.name == "customer_id" %}{{ field_input(f, values, errors, options) }}{% endfor %}
       </div>
+      {% with product_options=options.get("item_id", []), items_value=values.get('items', '') %}{% include "sales/requests/_product_pick.html" %}{% endwith %}
+      {% include "sales/requests/_contact_pick.html" %}
+      {% for f in rest_fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
     </div>
     <div><button class="btn btn-primary" type="submit" data-foot-save>의뢰 만들기</button></div>
   </form>

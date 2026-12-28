@@ -1,0 +1,15 @@
+{# 고객 담당자 고르기 (12/28): 고객 정보의 담당에서만. 없으면 고객 정보에서 더한 뒤 [다시 불러오기] #}
+{% block content %}<div class="field" id="contact-pick">
+  <label class="field-label" for="f-contact_name">고객 담당자</label>
+  {% if not contact_customer %}
+  <select id="f-contact_name" class="input" disabled><option>고객을 먼저 골라요</option></select>
+  {% elif contact_options %}
+  <select id="f-contact_name" class="input" name="contact_name">
+    {% for name, info in contact_options %}<option value="{{ name }}"{% if name == contact_value %} selected{% endif %}>{{ name }}{% if info %} · {{ info }}{% endif %}</option>{% endfor %}
+  </select>
+  <p class="field-help">고객 정보의 담당이에요. 없는 분은 <a href="/masterdata/customers/{{ contact_customer }}" data-ui-panel>고객 정보</a>에서 더한 뒤 <a href="#" hx-get="/sales/requests/new/contacts" hx-include="[name=customer_id]" hx-target="#contact-pick" hx-swap="outerHTML">다시 불러오기</a>.</p>
+  {% else %}
+  <select id="f-contact_name" class="input" disabled><option>고객 정보에 담당이 없어요</option></select>
+  <p class="field-help"><a href="/masterdata/customers/{{ contact_customer }}" data-ui-panel>고객 정보</a>에서 담당을 더한 뒤 <a href="#" hx-get="/sales/requests/new/contacts" hx-include="[name=customer_id]" hx-target="#contact-pick" hx-swap="outerHTML">다시 불러오기</a>를 눌러요.</p>
+  {% endif %}
+</div>{% if oob %}{% include "sales/requests/_product_pick.html" %}{% endif %}{% endblock %}

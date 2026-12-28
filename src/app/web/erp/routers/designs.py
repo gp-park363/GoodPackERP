@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -256,15 +256,10 @@ def _new_page(
 def new_design(
     request: Request, db: DB, item: str | None = None, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.DESIGN_EDIT)
-    page = _new_page(request, db)
-    if item:  # 품목 화면에서 '디자인 의뢰' → 품목 미리 채우기
-        page = _new_page(
-            request,
-            db,
-            {"item_id": item, "source": "inhouse"},
-        )
-    return page
+    """디자인 의뢰는 영업 › 디자인 의뢰로 (12/28): 제품을 골라 디자인부에 의뢰한다."""
+    require_perm(auth, perm.DESIGN_VIEW)
+    target = "/sales/requests/new" + (f"?item={quote(item)}" if item else "")
+    return RedirectResponse(target, status_code=303)
 
 
 @router.post("/new")
@@ -292,6 +287,7 @@ def _detail(
     errors: dict[str, str] | None = None,
     status_code: int = 200,
     toast: str | None = None,
+    tab: str = "work",
 ) -> Response:
     open_ = d.status not in ("fixed", "stopped")
     editable = open_ and auth.can(perm.DESIGN_EDIT)
@@ -308,6 +304,8 @@ def _detail(
             "quote_lost": quote is not None and quote.status == "lost" and open_,
             "designer": db.get(AppUser, d.designer_id) if d.designer_id else None,
             "page_title": d.code,
+            # 진행 현황은 탭으로 나눈다 (12/28)
+            "tab": tab if tab in ("work", "log") else "work",
             "d": d,
             "rules": rules,
             "fields": SPEC_FIELDS,
@@ -376,11 +374,15 @@ def _print_ctx(db: Session, d: Design, auth: AuthInfo) -> dict[str, Any]:
 
 @router.get("/{design_id}")
 def design_detail(
-    request: Request, design_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+    request: Request,
+    design_id: int,
+    db: DB,
+    tab: str = "work",
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     # 컨펌 기록·확정(영업)도 연다: 확정 버튼이 이 화면에 있고 디자인비·팀 알림이 여기로 온다 (12/23)
     require_perm(auth, perm.DESIGN_VIEW, perm.DESIGN_CONFIRM)
-    return _detail(request, db, _design(db, design_id), auth)
+    return _detail(request, db, _design(db, design_id), auth, tab=tab)
 
 
 @router.post("/{design_id}")

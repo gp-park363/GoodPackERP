@@ -115,10 +115,14 @@ def test_design_progress_log_and_confirm(
     page = ok(client, f"/sales/designs/{d.id}")
     assert "진행 현황" in page and "발송 기록" not in page and "컨펌 기록" in page
     # 진행 기록은 지정된 담당자만 (12/15)
-    assert f'action="/activity/design/{d.id}"' not in page
+    # 진행 현황은 탭으로 나눔 (12/28): 컨펌 기록은 작업 탭 아래 [컨펌 기록]
+    assert f'href="/sales/designs/{d.id}?tab=log"' in page
+    assert 'type="submit" data-foot-save>컨펌 기록' in page
+    log_tab = ok(client, f"/sales/designs/{d.id}?tab=log")
+    assert "시안 발송" in log_tab and f'action="/activity/design/{d.id}"' not in log_tab
     assert client.post(f"/activity/design/{d.id}", data={"content": "x"}).status_code == 403
     mine = login_as(("design",), lambda roles: owner)
-    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}").text
+    assert f'action="/activity/design/{d.id}"' in mine.get(f"/sales/designs/{d.id}?tab=log").text
 
     r = mine.post(
         f"/activity/design/{d.id}",
@@ -126,7 +130,7 @@ def test_design_progress_log_and_confirm(
         files={"file": ("draft1.pdf", b"%PDF-1.4 test", "application/pdf")},
         follow_redirects=False,
     )
-    assert r.status_code == 303
+    assert r.status_code == 303 and "tab=log" in r.headers["location"]
     db.refresh(d)
     note = d.logs[0]
     assert note.content == "1차 시안 메일 발송" and note.file_id and note.kind == "note"

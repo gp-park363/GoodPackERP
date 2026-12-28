@@ -24,14 +24,18 @@ def _box_with_insert(db: Session) -> tuple[Item, ProductComponent]:
 def test_component_only_packing(client: TestClient, db: Session) -> None:  # noqa: F811
     parent, comp = _box_with_insert(db)
     page = ok(client, f"/masterdata/items/{parent.id}?tab=components")
-    assert 'name="supply"' not in page and 'name="input_process_code"' not in page
+    assert 'name="supply"' not in page
+    # 제품 공정에 접착·조립이 둘 다 있으면 투입 공정을 고른다 (12/28)
+    assert ('name="input_process_code"' in page) == (len(md.input_process_choices(db, parent)) > 1)
     assert (
         'name="packing"' in page and "data-batch-row" in page and 'hx-trigger="change"' not in page
     )
     form = page.split("구성품 넣기</h3>")[1].split("</form>")[0]
-    assert {"child_item_id", "qty", "packing"} == {
-        n.split('"')[0] for n in form.split('name="')[1:]
-    }
+    assert (
+        {"child_item_id", "qty", "packing"}
+        <= {n.split('"')[0] for n in form.split('name="')[1:]}
+        <= {"child_item_id", "qty", "packing", "input_process_code"}
+    )
     # 별도 포장 → 공정 투입: 투입 공정은 제품의 마지막 공정
     r = client.post(
         f"/masterdata/items/{parent.id}/components/{comp.id}",
@@ -54,7 +58,7 @@ def test_component_only_packing(client: TestClient, db: Session) -> None:  # noq
     assert ">박스 규격</h3>" in basic and ">포장단위</h3>" not in basic
     assert ">싸바리 보드</h3>" not in basic and "?tab=components" not in basic
     routing = ok(client, f"/masterdata/items/{child.id}?tab=routing")
-    assert "구성품의 생산 공정은 판을 따라요" in routing and "data-batch-row" not in routing
+    assert "생산 공정은 판을 따라요" in routing and "data-batch-row" not in routing
 
 
 def test_head_with_tabs_is_one_block(client: TestClient, db: Session) -> None:  # noqa: F811

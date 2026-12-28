@@ -44,24 +44,47 @@
 {% block tab %}
 {% from "masters/_macros.html" import field_input, errors_notice, blank_chip, name_code %}
 {% if tab == "spec" %}
+{# 판 이름 위, 판 사양 아래, [저장]은 맨 아래 한 번 (12/28, 제품 화면처럼). 판 사양 카드가 없는 판
+   (기준 판으로 쓰는 제품이 없음)은 기본 정보에서 시트 규격을 고친다 #}
+{% macro name_row() %}
+{% set nf = fields[0] %}
+<div class="plate-name-row">
+  <label class="field-label" for="hd-name">판 이름</label>
+  <input id="hd-name" class="input" name="name" value="{{ values.get('name', '') }}" required{% if not editable %} disabled{% endif %}>
+  {% if errors.get("name") %}<p class="field-error">{{ errors["name"] }}</p>{% endif %}
+</div>
+{% endmacro %}
+{% if plate_rep %}
+<form class="form" id="plate-form" method="post" action="/masterdata/layouts/{{ lay.id }}/spec">
+{{ name_row() }}
 <section class="card" id="plate-spec">
   <div class="between">
     <h2 class="card-title">판 사양</h2>
     {% if plate_users %}<span class="text-sub">이 판을 쓰는 제품 {% for it in plate_users %}<a href="/masterdata/items/{{ it.id }}">{{ it.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
   </div>
-  <p class="text-sub">원지·원단, 인쇄, 코팅·후가공과 분할 전 공정은 판에 하나예요. 여기서 고치면 이 판을 쓰는 제품이 함께 바뀌고 사양 차수가 올라요. 원지·원단을 바꾸려면 확정한 판은 새 버전을 만들어 고쳐요.</p>
-  {% if plate_rep %}
-  <form class="form mt-16" method="post" action="/masterdata/layouts/{{ lay.id }}/spec">
-    {{ errors_notice(plate_errors) }}
-    <div class="form-rows">
-    {% with groups=plate_groups, values=plate_values, errors=plate_errors, options=plate_options, labels=plate_labels, item=plate_rep, can_edit=can_plate, readonly=not can_plate %}{% include "items/_fields.html" %}{% endwith %}
-    </div>
-    {% if can_plate %}<div class="mt-16"><button class="btn btn-primary" type="submit">판 사양 저장</button></div>{% endif %}
-  </form>
-  {% else %}
-  <p class="text-sub mt-16">이 판을 기준 판으로 쓰는 제품이 없어요. 판 사양은 앉힌 제품의 기준 판에서 봐요.</p>
-  {% endif %}
+  <p class="text-sub">원지·원단, 인쇄, 코팅·후가공과 분할 전 공정은 판에 하나예요.{% if plate_locked_fields %} 목형실은 원지·원단 규격만 고쳐요.{% endif %} 여기서 고치면 이 판을 쓰는 제품이 함께 바뀌고 사양 차수가 올라요. 원지·원단을 바꾸려면 확정한 판은 새 버전을 만들어 고쳐요.</p>
+  {{ errors_notice(plate_errors) }}
+  <div class="form-rows mt-16">
+  {% with groups=plate_groups, values=plate_values, errors=plate_errors, options=plate_options, labels=plate_labels, item=plate_rep, can_edit=can_plate, readonly=not can_plate, locked_fields=plate_locked_fields %}{% include "items/_fields.html" %}{% endwith %}
+  </div>
 </section>
+{% if can_plate or editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
+</form>
+{% else %}
+<form class="form phone-view" id="plate-form" hx-post="/masterdata/layouts/{{ lay.id }}" hx-target="#tab">
+{{ name_row() }}
+<section class="card" id="plate-spec">
+  <h2 class="card-title">판 사양</h2>
+  <p class="text-sub">이 판을 기준 판으로 쓰는 제품이 없어 시트만 여기서 고쳐요. 인쇄·코팅·후가공은 앉힌 제품의 기준 판에서 봐요.</p>
+  {{ errors_notice(errors) }}
+  <div class="form-grid mt-16">
+    {% for f in fields[1:] | form_units %}{{ field_input(f, values, errors, options, readonly=not editable or f.name in locked_fields, prefix="hd-") }}{% endfor %}
+  </div>
+  {% if not editable and lay.status != "draft" %}<p class="text-sub">목형 발주 뒤에는 새 버전을 만들어 고쳐요.</p>{% endif %}
+</section>
+{% if editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
+</form>
+{% endif %}
 <section class="card">
   <div class="stats">
     <div><p class="stat-label">시트 면적</p><p class="stat">{{ lay.sheet_area | num }}<span class="stat-unit">㎡</span></p></div>
@@ -93,17 +116,6 @@
   </p>
 </section>
 
-<section class="card">
-  <h2 class="card-title">기본 정보</h2>
-  <form class="phone-view form mt-16" hx-post="/masterdata/layouts/{{ lay.id }}" hx-target="#tab">
-    {{ errors_notice(errors) }}
-    <div class="form-grid">
-      {% for f in fields | form_units %}{{ field_input(f, values, errors, options, readonly=not editable or f.name in locked_fields, prefix="hd-") }}{% endfor %}
-    </div>
-    {% if editable %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>
-    {% elif lay.status != "draft" %}<p class="text-sub">작성 상태에서만 고칠 수 있어요. 확정 뒤에는 새 버전을 만들어요.</p>{% endif %}
-  </form>
-</section>
 {% elif tab == "routing" %}
 <section class="card" id="plate-routing">
   <h2 class="card-title">판 공정 (분할 전)</h2>

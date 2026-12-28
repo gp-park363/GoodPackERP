@@ -31,6 +31,26 @@
     <input type="hidden" name="category" value="{{ category }}">
     {% if values.copy_from %}<input type="hidden" name="copy_from" value="{{ values.copy_from }}">{% endif %}
     {% if quote %}<input type="hidden" name="quote_id" value="{{ quote.id }}">{% endif %}
+    {% if parent %}
+    {# 완제품 구성품 탭 [새 제작 구성품] (12/28): 등록하면 그 제품의 구성품으로 바로 넣는다 #}
+    <input type="hidden" name="parent_id" value="{{ parent.id }}">
+    <div class="form-group">
+      <div class="form-group-head"><h3 class="form-group-title">{{ parent.name }}에 넣기</h3><span class="text-sub group-note">등록하면 이 제품의 구성품으로 바로 들어가요. 같은 판이면 아래 판을 제품의 판으로 두고 조 수를 넣고, 따로 찍으면 새 독판으로 판 정보를 넣어요. 판 공정은 판 정보로 생겨요.</span></div>
+      <div class="form-grid">
+        <div class="field"><label class="field-label" for="f-comp_qty">개수 (제품 1EA당) <span class="req">*</span></label>
+          <input id="f-comp_qty" class="input" name="comp_qty" inputmode="decimal" value="{{ values.get('comp_qty') or 1 }}" required>
+          {% if errors.get("comp_qty") %}<p class="field-error">{{ errors["comp_qty"] }}</p>{% endif %}</div>
+        <div class="field"><label class="field-label" for="f-comp_packing">포장 방식</label>
+          <select id="f-comp_packing" class="input" name="comp_packing">{% for k, v in packings.items() %}<option value="{{ k }}"{% if values.get('comp_packing') == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+          <p class="field-help">공정 투입 = 제품의 마지막 공정에 넣어 같이 포장. 별도 포장 = 따로 포장해 출하 때 같이.</p></div>
+        {% if parent_inputs | length > 1 %}
+        <div class="field"><label class="field-label" for="f-comp_process">투입 공정</label>
+          <select id="f-comp_process" class="input" name="comp_process">{% for pc, pn in parent_inputs %}<option value="{{ pc }}"{% if values.get('comp_process') == pc or (not values.get('comp_process') and loop.last) %} selected{% endif %}>{{ pn }}</option>{% endfor %}</select>
+          <p class="field-help">제품 공정에 접착·조립이 둘 다 있어 고를 수 있어요.</p></div>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
     <p class="text-sub">* 칸은 코드를 만드는 데 필요해요. 나머지 필수 칸이 비어 있어도 등록되고 '미완'으로 표시돼요.</p>
     {{ errors_notice(errors) }}
     {% include "items/_duplicates.html" %}
@@ -55,9 +75,9 @@
     </div>
     {% endif %}
     {# 견적품은 고객을 견적 고객으로 고정 (12/15) #}
-    {% with readonly=false, labels={"customer_id": quote.customer.code ~ " " ~ quote.customer.name} if quote else {}, locked_fields=["customer_id"] if quote else [] %}{# 품목 등록: 항목(아래 설명) | 입력칸 (12/15) #}<div class="form-rows">{% include "items/_fields.html" %}</div>{% endwith %}
+    {% with readonly=false, labels={"customer_id": quote.customer.code ~ " " ~ quote.customer.name} if quote else ({"customer_id": parent.customer.code ~ " " ~ parent.customer.name} if parent and parent.customer else {}), locked_fields=["customer_id"] if quote or parent else [] %}{# 품목 등록: 항목(아래 설명) | 입력칸 (12/15) #}<div class="form-rows">{% include "items/_fields.html" %}</div>{% endwith %}
     {% if plate_pick %}</div>{% endif %}
-    <div><button class="btn btn-primary" type="submit" data-foot-save>{{ "견적에 넣기" if quote else "등록" }}</button></div>
+    <div><button class="btn btn-primary" type="submit" data-foot-save>{{ "견적에 넣기" if quote else ("등록하고 넣기" if parent else "등록") }}</button></div>
   </form>
 {% endblock %}
 </section>

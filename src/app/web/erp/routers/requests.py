@@ -27,7 +27,7 @@ from app.domain.sales import permissions as perm
 from app.domain.sales import request as svc
 from app.domain.sales import rules
 from app.domain.sales.models import DesignRequest, Quote, SalesOrder
-from app.web.erp.masters.engine import Field, FieldErrors, parse_row
+from app.web.erp.masters.engine import Field, FieldErrors, customer_products, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT
 from app.web.erp.routers.design_dept import parse_blank
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -207,22 +207,69 @@ def _new_page(
     status_code: int = 200,
     customer_id: int | None = None,
 ) -> Response:
-    """고객이 정해져 있으면(수주에서 옴) 고객 담당자 후보를 띄운다. 비우면 서버가 채운다."""
+    """순서 (12/28): 고객 → 제품 → 고객 담당자(고객 정보의 담당에서 고르기) → 나머지."""
+    vals = values or {}
+    if customer_id is None:
+        customer_id = _customer_id(db, vals.get("customer_id"))
     return render(
         templates,
         request,
         "sales/requests/new.html",
         {
-            "page_title": "디자인 의뢰 (제품에서)",
+            "page_title": "디자인 의뢰",
             "fields": _new_fields(db),
-            "values": values or {},
+            "rest_fields": [
+                f for f in _new_fields(db) if f.name not in ("customer_id", "contact_name")
+            ],
+            "values": vals,
             "errors": errors or {},
-            "options": {
-                **field_options(db, [*_new_fields(db), PRODUCT_FIELD]),
-                "contact_name": svc.contact_choices(db, customer_id),
-            },
+            "options": field_options(db, _new_fields(db))
+            | {"item_id": customer_products(db, customer_id)},  # 고객의 제품만 (12/28)
+            **_contact_ctx(db, customer_id, vals.get("contact_name")),
         },
         status_code=status_code,
+    )
+
+
+def _customer_id(db: Session, code: Any) -> int | None:
+    from app.domain.masterdata.models import Customer
+
+    text = str(code or "").split()[0].strip() if str(code or "").strip() else ""
+    return db.scalar(select(Customer.id).where(Customer.code == text)) if text else None
+
+
+def _contact_ctx(db: Session, customer_id: int | None, picked: Any = None) -> dict[str, Any]:
+    """고객 담당자 고르기 (12/28): 고객 정보의 담당만. 없으면 고객 정보에서 더하고 다시 불러온다."""
+    choices = svc.contact_choices(db, customer_id)
+    default = str(picked or "") or svc.default_contact(db, customer_id, "design") or ""
+    return {
+        "contact_customer": customer_id,
+        "contact_options": choices,
+        "contact_value": default,
+    }
+
+
+@router.get("/new/contacts")
+def new_request_contacts(
+    request: Request,
+    db: DB,
+    customer_id: str = "",
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """고객을 고르면 그 고객의 담당 목록과 제품 목록으로 두 칸을 다시 그린다."""
+    require_perm(auth, perm.REQUEST_EDIT)
+    return render(
+        templates,
+        request,
+        "sales/requests/_contact_pick.html",
+        {
+            **_contact_ctx(db, cid := _customer_id(db, customer_id)),
+            # 제품 고르기도 그 고객의 제품으로 다시 그린다 (oob, 12/28)
+            "oob": True,
+            "product_options": customer_products(db, cid),
+            "items_value": "",
+            "errors": {},
+        },
     )
 
 
@@ -238,6 +285,14 @@ def new_request(
     require_perm(auth, perm.REQUEST_EDIT)
     values: dict[str, Any] = {}
     o = db.get(SalesOrder, order) if order else None
+    it = db.scalar(select(Item).where(Item.code == item)) if item and o is None else None
+    if it is not None and it.customer is not None:  # 품목에서 (디자인 작업 [디자인 의뢰] 등)
+        values = {
+            "customer_id": it.customer.code,
+            "items": it.code,
+            "contact_name": svc.default_contact(db, it.customer_id, "design") or "",
+        }
+        return _new_page(request, db, values, customer_id=it.customer_id)
     if o is not None:
         line = next((ln for ln in o.lines if ln.item.code == item), None)
         due = (line.due_date if line else None) or o.due_date
@@ -369,6 +424,7 @@ def _detail(
             # 고객 담당자 (12/28): 고객 정보의 담당에서 고르기 (직접 써도 된다)
             "options": {
                 **field_options(db, [*fields, PRODUCT_FIELD]),
+                "item_id": customer_products(db, req.customer_id),  # 고객의 제품만 (12/28)
                 "contact_name": svc.contact_choices(db, req.customer_id),
             },
             "errors": errors or {},

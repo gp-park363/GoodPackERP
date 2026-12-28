@@ -7,6 +7,7 @@ uv run goodpackerp seed-demo --master   # 기준정보만 (견적·수주·생�
 uv run goodpackerp reset-demo --master --yes   # 개발 DB를 비우고 데모 다시 (계정·역할은 남김)
 uv run goodpackerp reset-sales --yes   # 영업부터 진행된 데이터만 비우기 (기준정보·계정은 남김)
 uv run goodpackerp reset-sales --products --yes   # + 완제품·구성품·디자인·판 구성·목형까지
+uv run goodpackerp recalc-plates   # 모든 판의 시트·칼사이즈 면적, 사용률, 총 조, 배부 비율 다시
 """
 
 import argparse
@@ -241,6 +242,35 @@ def _reset_sales(yes: bool, products: bool = False) -> None:
     print("\n".join(log))
 
 
+def _recalc_plates() -> None:
+    """모든 판의 면적·사용률·총 조·배부 비율을 다시 계산한다 (12/28). 앞서 품목 화면에서 고친
+    판 사양이나 같은 판 구성품 넣기·빼기가 반영되지 않았던 판을 바로잡는다. 여러 번 해도 같다."""
+    from sqlalchemy import select
+
+    from app.core.db import SessionLocal
+    from app.domain.masterdata import service as md
+    from app.domain.masterdata.models import Layout
+
+    def snap(lay: Any) -> tuple[Any, ...]:
+        lines = sorted(
+            (ln.item_id, ln.up, ln.allocation_ratio, ln.compare_ratio) for ln in lay.lines
+        )
+        return (lay.sheet_area, lay.effective_area, lay.utilization, lay.total_up, lines)
+
+    changed: list[str] = []
+    total = 0
+    with SessionLocal.begin() as db:
+        for lay in db.scalars(select(Layout).order_by(Layout.id)):
+            total += 1
+            before = snap(lay)
+            md.recalc_layout(db, lay)
+            if snap(lay) != before:
+                changed.append(lay.code)
+    print(f"판 {total}개 중 {len(changed)}개를 다시 계산했어요.")
+    if changed:
+        print(", ".join(changed))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="goodpackerp")
     sub = parser.add_subparsers(dest="cmd")
@@ -268,6 +298,7 @@ def main() -> None:
         "--products", action="store_true", help="완제품·구성품·디자인·판 구성·목형까지 비우기"
     )
     rs.add_argument("--yes", action="store_true", help="지우는 것에 동의")
+    sub.add_parser("recalc-plates", help="모든 판의 면적·사용률·총 조·배부 비율 다시 계산")
 
     args = parser.parse_args()
     cmd = args.cmd or "erp"  # 인자 없이 실행하면 내부 ERP
@@ -284,3 +315,5 @@ def main() -> None:
             _reset_demo(args.master, args.yes)
         case "reset-sales":
             _reset_sales(args.yes, args.products)
+        case "recalc-plates":
+            _recalc_plates()

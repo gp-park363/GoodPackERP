@@ -243,8 +243,15 @@ def unlinked_quote_lines(db: Session, req: DesignRequest) -> list[QuoteLine]:
 
 
 def quote_plates(q: Quote) -> list[Layout]:
-    """견적의 판 (② 판마다 묶은 순서, 중지 빼고)."""
-    return [lay for lay, _ in sales.quote_plates(q) if lay is not None and lay.status != "stopped"]
+    """견적의 판 (② 판마다 묶은 순서, 중지 빼고). 따로 찍는 견적품 구성품의 판도 (12/28)."""
+    out = [lay for lay, _ in sales.quote_plates(q) if lay is not None and lay.status != "stopped"]
+    db = object_session(q)
+    if db is not None:
+        for child in sales.quote_component_items(db, q):
+            lay = child.plate
+            if lay is not None and lay.status != "stopped" and lay not in out:
+                out.append(lay)
+    return out
 
 
 def unlinked_quote_plates(db: Session, q: Quote) -> list[Layout]:

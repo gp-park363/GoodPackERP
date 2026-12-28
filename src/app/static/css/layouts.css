@@ -51,7 +51,7 @@
 .page-meta { font-size: var(--fs-13); color: var(--grey-500); display: flex; align-items: center; gap: var(--sp-4); }
 .page-title-row { margin: var(--sp-12) 0 var(--sp-16); min-height: 40px; }
 .page-desc { margin: calc(-1 * var(--sp-8)) 0 var(--sp-16); color: var(--grey-600); font-size: var(--fs-13); display: flex; gap: var(--sp-12); flex-wrap: wrap; align-items: center; }
-.erp-content { padding: var(--sp-24) var(--sp-32) var(--sp-40); max-width: calc(1440px + 64px); }
+.erp-content { padding: var(--sp-24) var(--sp-32) var(--sp-40); max-width: none; }
 
 /* 협력사 포털: 휴대폰은 한 열, PC는 1080px까지 (12/21) */
 .layout-portal { max-width: 1080px; margin: 0 auto; background: #fff; min-height: 100vh; }
