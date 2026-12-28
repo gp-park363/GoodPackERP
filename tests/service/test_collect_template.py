@@ -136,9 +136,9 @@ def test_example_rows_register(db: Session, sheets: dict[str, list[dict[str, Any
     # 판_마스터의 판에 품목마스터의 판 이름·조로 앉는다 (12/25)
     assert box.plate is not None and box.plate.name == "선물세트 박스"
     assert [(ll.item_id, ll.up) for ll in box.plate.lines] == [(box.id, 2)]
-    pad = db.scalars(select(Item).where(Item.name == "선물세트 패딩")).one()
+    pad = db.scalars(select(Item).where(Item.name == "선물세트 패드")).one()
     assert (
-        pad.plate is not None and pad.plate.name == "선물세트 패딩" and pad.plate.lines[0].up == 4
+        pad.plate is not None and pad.plate.name == "선물세트 패드" and pad.plate.lines[0].up == 4
     )
     assert db.scalar(
         select(SheetPrice).where(SheetPrice.gsm == 350, SheetPrice.sheet_length == 788)
@@ -161,4 +161,4 @@ def test_example_rows_register(db: Session, sheets: dict[str, list[dict[str, Any
     comps = select(ProductComponent).where(ProductComponent.parent_item_id == box.id)
     kinds = {c.child.name: (c.packing, c.input_process_code) for c in db.scalars(comps)}
     assert kinds["예시 봉인 스티커"] == ("separate", None)
-    assert kinds["선물세트 패딩"][0] == "input" and kinds["선물세트 패딩"][1]
+    assert kinds["선물세트 패드"][0] == "input" and kinds["선물세트 패드"][1]

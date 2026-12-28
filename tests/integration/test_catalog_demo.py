@@ -21,7 +21,7 @@ def _shape(db: Session, lay: Layout) -> str:
         return "제품 2"
     children = {c.child_item_id for c in md.components(db, lines[0].item_id)}
     if len(lines) == 2 and lines[1].item_id in children and lines[1].up == 2 * lines[0].up:
-        return "제품 1 + 패딩 2"
+        return "제품 1 + 패드 2"
     if len(lines) == 2 and all(ln.up == 2 for ln in lines) and lay.layout_type == "mixed":
         return "두 제품 각 2"
     return "기타"
@@ -51,7 +51,7 @@ def test_catalog_demo(db: Session) -> None:
     ).all()
     assert all(it.plate in layouts for it in items)
     shapes = Counter(_shape(db, lay) for lay in layouts if lay.layout_version == 1)
-    assert shapes["제품 1 + 패딩 2"] >= 2 and shapes["제품 2"] >= 2 and shapes["두 제품 각 2"] >= 2
+    assert shapes["제품 1 + 패드 2"] >= 2 and shapes["제품 2"] >= 2 and shapes["두 제품 각 2"] >= 2
     for lay in layouts:
         assert lay.status == "confirmed"
         assert md.layout_warnings(db, lay) == [], lay.code

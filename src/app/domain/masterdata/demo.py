@@ -197,7 +197,7 @@ def seed_demo(db: Session) -> list[str]:
         "I",
         {
             **common,
-            "name": "패딩",
+            "name": "패드",
             "procurement": "make",
             "production_type": "paper_board",  # 박스와 같은 판: 같은 원지·원단 (12/14)
             "coating": "MATTE",  # 같은 판은 탈지까지 공정이 같다 (12/14)
@@ -213,7 +213,7 @@ def seed_demo(db: Session) -> list[str]:
         "F",
         {
             **common,
-            "name": "칼라합지박스 (패딩 2장 세트)",
+            "name": "칼라합지박스 (패드 2장 세트)",
             "production_type": "paper_board",  # 인쇄면 원지 + 합지 원단
             "coating": "MATTE",
             "finishes": "SILK, SILVER",
@@ -533,7 +533,7 @@ def _recent_master(db: Session, box: Item, insert: Item) -> list[str]:
     kcc = db.scalar(select(PalletType).where(PalletType.code == "PLT-KCC"))
     box.base_pallet_id = kcc.id if kcc else None
     for comp in svc.components(db, box.id):
-        if comp.child_item_id == insert.id:  # 패딩은 박스 조립(OP10)에 넣는다
+        if comp.child_item_id == insert.id:  # 패드은 박스 조립(OP10)에 넣는다
             comp.packing, comp.input_process_code = "input", "OP10"
         else:  # 봉인 스티커는 출하 때 박스와 따로 포장
             comp.packing, comp.input_process_code = "separate", None
@@ -543,20 +543,20 @@ def _recent_master(db: Session, box: Item, insert: Item) -> list[str]:
         svc.save_notes(
             db,
             plate,
-            "박스 1조 + 패딩 4조 합판. 재단 뒤 패딩은 따로 묶어 조립으로 보낸다",
+            "박스 1조 + 패드 4조 합판. 재단 뒤 패드은 따로 묶어 조립으로 보낸다",
             [
                 ("OP01", "고객 색 견본(12월 시안) 기준으로 4도 색 맞춤"),
-                ("OP05", "패딩 칼선 깊이 먼저 확인"),
+                ("OP05", "패드 칼선 깊이 먼저 확인"),
             ],
         )
     svc.save_notes(
         db,
         box,
         "바코드 위치는 고객 견본과 같게",
-        [("OP10", "패딩 2장 넣은 뒤 덮개 닫기, 봉인 스티커는 별도 포장")],
+        [("OP10", "패드 2장 넣은 뒤 덮개 닫기, 봉인 스티커는 별도 포장")],
     )
     return [
-        f"{box.code} 기준 파렛트 {kcc.name if kcc else '-'}, 구성품 포장 방식(패딩=공정 투입,"
+        f"{box.code} 기준 파렛트 {kcc.name if kcc else '-'}, 구성품 포장 방식(패드=공정 투입,"
         " 스티커=별도 포장), 판·제품 비고 (12/26)"
     ]
 

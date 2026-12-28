@@ -164,7 +164,7 @@ def test_form_errors_are_shown(client: TestClient) -> None:
 def test_item_create_warns_duplicate_then_allows(client: TestClient, db: Session) -> None:
     data = {
         "category": "F",
-        "name": "칼라합지박스 (패딩 2장 세트)",
+        "name": "칼라합지박스 (패드 2장 세트)",
         "customer_id": "00105",
         "paper_item_id": "PMNL350",  # 원지 + 원단 → 합지 (12/14)
         "board_item_id": "SK01E0",
@@ -178,7 +178,7 @@ def test_item_create_warns_duplicate_then_allows(client: TestClient, db: Session
         "/masterdata/items/new", data={**data, "allow_duplicate": "on"}, follow_redirects=False
     )
     assert r.status_code == 303
-    names = db.scalars(select(Item).where(Item.name == "칼라합지박스 (패딩 2장 세트)")).all()
+    names = db.scalars(select(Item).where(Item.name == "칼라합지박스 (패드 2장 세트)")).all()
     assert len(names) == 2
 
 

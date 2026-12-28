@@ -110,10 +110,10 @@ def seed_progress_demo(db: Session) -> list[str]:
     log.append(f"[진행 현황] 데모 식품 수주 {o.code} 생산 확정 (자재·생산 진행, 납기 임박)")
 
     # ---- 데모 식품 ③ 선물세트: 수주 등록만 (1차 확정 전, 영업 차례)
-    gift = _item(db, food, "명절 선물세트 박스 (패딩 2장)")
+    gift = _item(db, food, "명절 선물세트 박스 (패드 2장)")
     _design(db, gift, confirm=True)
-    _design(db, _item(db, food, "선물세트 패딩"), confirm=True)  # 구성품도 인쇄 품목
-    o = _order(db, food, "F3", 25, [(gift, _layout(db, food, "선물세트 박스 + 패딩"), 3000, 1850)])
+    _design(db, _item(db, food, "선물세트 패드"), confirm=True)  # 구성품도 인쇄 품목
+    o = _order(db, food, "F3", 25, [(gift, _layout(db, food, "선물세트 박스 + 패드"), 3000, 1850)])
     log.append(f"[진행 현황] 데모 식품 수주 {o.code} 등록 (1차 확정 전)")
 
     # ---- 데모 식품 ④ 3품목 수주: 목록은 앞 2개만, 「외 1」에 마우스를 올리면 전체 제품·수량

@@ -16,7 +16,7 @@ def test_item_tabs_and_save_toast(logged_in: Page) -> None:
     page.get_by_placeholder("코드·품목명·고객").fill("칼라합지박스")
     expect(page).to_have_url(re.compile(r"[?&]q="))  # 검색 결과가 온 뒤에 누른다
     panel = open_detail(page, page.get_by_role("link", name="F001050002300"))
-    expect(panel.locator(".panel-title")).to_have_text("칼라합지박스 (패딩 2장 세트)")
+    expect(panel.locator(".panel-title")).to_have_text("칼라합지박스 (패드 2장 세트)")
 
     tabs = panel.locator("nav.tabs")
     tabs.get_by_role("link", name="구성품", exact=True).click()

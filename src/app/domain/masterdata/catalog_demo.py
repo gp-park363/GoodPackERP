@@ -5,10 +5,10 @@
 
 | 고객 | 제품 | 원지·원단 | 코팅 | 후가공 | 판 구성 |
 |---|---|---|---|---|---|
-| 데모 화장품 (기존) | 칼라합지박스 + 패딩 | 원지+원단 | 무광 | 실크·은박 | 제품 1 + 패딩 2 |
+| 데모 화장품 (기존) | 칼라합지박스 + 패드 | 원지+원단 | 무광 | 실크·은박 | 제품 1 + 패드 2 |
 | 데모 식품 | 과자 단상자 A·B | 원지 | 유광 | 금박 | 두 제품 각 2 |
 | 데모 식품 | 무지 소스 단상자 | 원지 (무지) | UV | 없음 | 제품 2 (2판은 목형 같이 씀) |
-| 데모 식품 | 선물세트 박스 + 패딩 | 원지+원단 | 없음 | 형압 | 제품 1 + 패딩 2 |
+| 데모 식품 | 선물세트 박스 + 패드 | 원지+원단 | 없음 | 형압 | 제품 1 + 패드 2 |
 | 데모 전자 | 외박스 소·대 | 원단 (플렉소, 수지판 회사) | 없음 | 없음 | 두 제품 각 2 |
 | 데모 전자 | 부품 박스 | 원단 (플렉소, 수지판 외주사) | 없음 | 없음 | 제품 2 |
 | 데모 전자 | 싸바리 케이스 | 원지 + 싸바리 | 무광 | 금박 | 제품 2 |
@@ -268,7 +268,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         "I",
         {
             **gift_common,
-            "name": "선물세트 패딩",
+            "name": "선물세트 패드",
             "procurement": "make",
             "blank_length": 250,
             "blank_width": 300,
@@ -279,7 +279,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         "F",
         {
             **gift_common,
-            "name": "명절 선물세트 박스 (패딩 2장)",
+            "name": "명절 선물세트 박스 (패드 2장)",
             "length": 300,
             "width": 220,
             "height": 90,
@@ -383,7 +383,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
     # ---- 판 구성 (판배열)
     lay_snack = _layout(db, food, "과자 단상자 A·B 혼합", (788, 1091), [(snack_a, 2), (snack_b, 2)])
     lay_sauce = _layout(db, food, "무지 소스 단상자 2조", (788, 1091), [(sauce, 2)])
-    lay_gift = _layout(db, food, "선물세트 박스 + 패딩", (788, 1091), [(gift, 1), (gift_pad, 2)])
+    lay_gift = _layout(db, food, "선물세트 박스 + 패드", (788, 1091), [(gift, 1), (gift_pad, 2)])
     lay_outer = _layout(db, elec, "외박스 소·대 혼합", (1100, 1300), [(outer_s, 2), (outer_l, 2)])
     lay_parts = _layout(db, elec, "부품 박스 2조", (1100, 1300), [(parts, 2)])
     lay_case = _layout(db, elec, "싸바리 케이스 2조", (545, 788), [(case, 2)])
@@ -431,7 +431,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         asset("MP", "외박스 2도 수지판", elec, "B-02-007", layout_id=lay_outer.id,
               maker_partner_id=flexo.id),
     ]  # fmt: skip
-    # 데모 화장품 판배열의 은박 칸 (박스·패딩 은박). 이미 만든 Job의 준비 작업은 그대로 둔다
+    # 데모 화장품 판배열의 은박 칸 (박스·패드 은박). 이미 만든 Job의 준비 작업은 그대로 둔다
     cosme = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
     silver = _detail(db, "OP03", "SILVER")
     if cosme is not None and tools.tool(db, cosme.id, "MT", silver.id) is None:
@@ -509,8 +509,8 @@ def _recent_catalog(db: Session, items: tuple[Item, ...], plates: tuple[Layout, 
         ]),
         (snack, "식품 포장재: 인쇄면 오염 주의", []),
         (lay_gift, "", [("OP03", "형압 깊이 시안 견본과 같게")]),
-        (gift, "명절 납품: 박스 겉면 긁힘 없이", [("OP10", "패딩 2장을 위아래로")]),
-        (gift_pad, "", [("OP06", "탈지 뒤 패딩은 100장씩 묶기")]),
+        (gift, "명절 납품: 박스 겉면 긁힘 없이", [("OP10", "패드 2장을 위아래로")]),
+        (gift_pad, "", [("OP06", "탈지 뒤 패드은 100장씩 묶기")]),
         (lay_outer, "플렉소 2도, 외주 인쇄", [("OP01", "수지판은 사급 보관분 사용")]),
         (case, "싸바리 외주: 보드 조달은 외주사", [("OP09", "모서리 접착 들뜸 확인")]),
     ]  # fmt: skip
