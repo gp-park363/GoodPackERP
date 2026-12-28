@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block page_status %}{% from "sales/_macros.html" import quote_status %}{{ quote_status(q.status, rules) }}{% endblock %}
 {% block page_actions %}
-  {% if q.lines %}<a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}/document" target="_blank">고객용 견적서</a>{% endif %}
+  {% if q.lines %}<a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}/document" target="_blank" rel="noopener" hx-boost="false">고객용 견적서 ↗</a>{% endif %}
   {% if q.status in ("sent", "lost") and can_edit %}
   <form method="post" action="/sales/quotes/{{ q.id }}/reopen"><button class="btn btn-secondary" type="submit">다시 작성</button></form>
   {% endif %}

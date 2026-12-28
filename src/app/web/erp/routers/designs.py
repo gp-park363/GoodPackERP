@@ -293,12 +293,13 @@ def _detail(
     editable = open_ and auth.can(perm.DESIGN_EDIT)
     file_ids = _file_ids(d)
     quote = svc.quote_of_design(db, d)
+    request_ = _request_of(db, d)
     return render(
         templates,
         request,
         "sales/designs/detail.html",
         {
-            "request_": _request_of(db, d),
+            "request_": request_,
             # 견적이 실주되면 중지할지 묻는다 (12/16)
             "quote": quote,
             "quote_lost": quote is not None and quote.status == "lost" and open_,
@@ -320,6 +321,10 @@ def _detail(
             "fee_amount_editable": _fee_editable(d, auth),
             # 진행 기록은 지정된 담당자가 남긴다 (12/15)
             "can_log": open_ and svc.is_design_owner(d, auth.user_id, auth.can(perm.DESIGN_EDIT)),
+            # 컨펌한 고객 담당자 (12/28): 고객 정보의 담당에서 고른다. 기본은 의뢰의 고객 담당자
+            "contacts": req_svc.contact_choices(db, d.item.customer_id),
+            "confirm_contact": (request_.contact_name if request_ else None)
+            or req_svc.default_contact(db, d.item.customer_id, "design"),
             "can_customer_confirm": auth.can(perm.DESIGN_CONFIRM)
             and d.status in rules.DESIGN_ACTIONS["confirm"][0],
             "can_edit": auth.can(perm.DESIGN_EDIT),

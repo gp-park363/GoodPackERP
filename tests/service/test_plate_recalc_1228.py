@@ -106,3 +106,34 @@ def test_plate_numbers_follow_seated_products(db: Session) -> None:
     assert qlay.total_up == 1
     md.update_item(db, qi, {"sheet_length": 700, "sheet_width": 500}, allow_duplicate=True)
     _fresh(db, qlay)
+
+
+def test_box_area_next_to_knife_area(db: Session) -> None:
+    """박스 면적 = Σ (장 + 폭) × 2 × 고 × 조 (고 없으면 장 × 폭), 박스 사용률 = ÷ 시트 (12/28)."""
+    assert seed_demo(db)
+    box = db.scalar(select(Item).where(Item.code == BOX))
+    assert box is not None
+    it = md.create_item(
+        db, "F",
+        {"name": "면적 박스", "customer_id": box.customer_id, "procurement": "make",
+         "base_sheet_item_id": box.base_sheet_item_id, "sheet_length": 1000, "sheet_width": 1000,
+         "length": 200, "width": 100, "height": 50},
+        allow_duplicate=True,
+    )  # fmt: skip
+    lay = it.plate
+    assert lay is not None
+    pad = md.create_item(
+        db, "I", {"name": "면적 패드", "customer_id": box.customer_id, "procurement": "make",
+                  "length": 100, "width": 100},
+        allow_duplicate=True, plate=lay, up=2,
+    )  # fmt: skip
+    _fresh(db, lay)
+    got = md.layout_box_area(lay)
+    # 박스 (200 + 100) × 2 × 50 = 0.03㎡ × 1조, 패드 100 × 100 = 0.01㎡ × 2조
+    assert got.area == D("0.0500") and got.ratio == D("0.05") and not got.missing
+    md.update_item(db, it, {"height": 100}, allow_duplicate=True)
+    _fresh(db, lay)
+    assert md.layout_box_area(lay).area == D("0.0800")
+    md.update_item(db, pad, {"length": None, "width": None}, allow_duplicate=True)
+    _fresh(db, lay)
+    assert md.layout_box_area(lay).missing == ["면적 패드"]

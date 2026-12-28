@@ -101,3 +101,29 @@ def test_design_menu_button_goes_to_sales_request(client: TestClient, db: Sessio
     form = ok(client, "/sales/requests/new?item=F001050002300")
     assert 'value="F001050002300"' in form and "design_fee" not in form
     assert '<select id="f-contact_name" class="input" name="contact_name">' in form
+
+
+def test_request_contact_default_and_others(client: TestClient, db: Session) -> None:  # noqa: F811
+    """의뢰 고객 담당자: 기본은 업무가 디자인인 담당, 다른 담당도 목록에서 고른다 (12/28).
+    datalist는 값이 차 있으면 다른 담당이 안 보여서 고르기 목록으로 바꿨다."""
+    from sqlalchemy import select
+
+    from app.domain.masterdata.demo import seed_demo
+    from app.domain.masterdata.models import Item
+    from app.domain.sales import request as rq
+
+    seed_demo(db)
+    box = db.scalar(select(Item).where(Item.code == "F001050002300"))
+    assert box is not None
+    req = rq.create_from_items(db, box.customer_id, [box.id])
+    assert req.contact_name == "박디자인"  # 업무 디자인·목형
+    page = ok(client, f"/sales/requests/{req.id}")
+    sel = page[page.index('id="hd-contact_name"') :][:800]
+    assert 'name="contact_name"' in sel and 'value="김담당"' in sel  # 다른 담당도
+    assert 'value="박디자인" selected' in sel and "list=" not in sel
+    r = client.post(
+        f"/sales/requests/{req.id}", data={"contact_name": "김담당", "title": req.title or "x"}
+    )
+    assert r.status_code in (200, 303), r.text[-300:]
+    db.refresh(req)
+    assert req.contact_name == "김담당"

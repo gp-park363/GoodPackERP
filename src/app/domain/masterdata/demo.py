@@ -199,6 +199,8 @@ def seed_demo(db: Session) -> list[str]:
             **common,
             "name": "패드",
             "procurement": "make",
+            "length": 145,  # 박스 안에 들어가는 평판: 고 없음 → 박스 면적 = 장 × 폭 (12/28)
+            "width": 95,
             "production_type": "paper_board",  # 박스와 같은 판: 같은 원지·원단 (12/14)
             "coating": "MATTE",  # 같은 판은 탈지까지 공정이 같다 (12/14)
             "finishes": "SILK, SILVER",

@@ -1,0 +1,18 @@
+{# 의뢰 고객 담당자 (12/28): 기본은 업무가 디자인(목형 의뢰는 목형)인 담당, 다른 담당도 고를 수 있게 목록으로.
+   예전에 직접 쓴 이름이 목록에 없으면 그대로 남겨 둔다. 담당이 없으면 직접 쓴다 #}
+{% macro contact_select(fid, value, choices, customer_id, readonly=false, field_name="contact_name", label="고객 담당자", required=false) %}
+<div class="field"><label class="field-label" for="{{ fid }}">{{ label }}{% if required %} <span class="req">*</span>{% endif %}</label>
+  {% if choices %}
+  {% set names = choices | map(attribute=0) | list %}
+  <select id="{{ fid }}" class="input" name="{{ field_name }}"{% if required %} required{% endif %}{% if readonly %} disabled{% endif %}>
+    {% if not value %}<option value="" selected>— 골라요</option>{% endif %}
+    {% for name, info in choices %}<option value="{{ name }}"{% if name == value %} selected{% endif %}>{{ name }}{% if info %} · {{ info }}{% endif %}</option>{% endfor %}
+    {% if value and value not in names %}<option value="{{ value }}" selected>{{ value }} (고객 정보에 없음)</option>{% endif %}
+  </select>
+  {% if not readonly %}<p class="field-help">고객 정보의 담당에서 골라요. 없는 분은 {% if customer_id %}<a href="/masterdata/customers/{{ customer_id }}" data-ui-panel>고객 정보</a>{% else %}고객 정보{% endif %}에서 더해요.</p>{% endif %}
+  {% else %}
+  <input id="{{ fid }}" class="input" name="{{ field_name }}"{% if required %} required{% endif %} value="{{ value or '' }}"{% if readonly %} disabled{% endif %}>
+  {% if not readonly %}<p class="field-help">고객 정보에 담당이 없어요. 직접 쓰거나 {% if customer_id %}<a href="/masterdata/customers/{{ customer_id }}" data-ui-panel>고객 정보</a>{% else %}고객 정보{% endif %}에서 더해요.</p>{% endif %}
+  {% endif %}
+</div>
+{% endmacro %}

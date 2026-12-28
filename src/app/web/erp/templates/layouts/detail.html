@@ -18,7 +18,7 @@
 {% block page_desc %}
 <p class="page-desc">
   <span class="text-code">{{ lay.code }}</span><span>버전 {{ lay.layout_version }}</span>
-  <span class="chip chip-grey">{{ rules.LAYOUT_TYPE[lay.layout_type] }} {{ lay.total_up or 0 }}조{% if lay.lines | length > 1 %} ({{ lay.lines | map(attribute="up") | join(" + ") }}){% endif %}</span>
+  {% with oob=false %}{% include "layouts/_up_chip.html" %}{% endwith %}
   <span>고객 {{ lay.customer.name }} <span class="text-sub">({{ lay.customer.code }})</span></span>
   {% if die_request %}<span>목형 의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ sales_rules.REQUEST_STATUS[die_request.status] }}</span>
   {% elif request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
@@ -42,6 +42,8 @@
 {% block content %}
 <div id="tab">
 {% block tab %}
+{# 탭만 다시 그릴 때(조·판 사양 저장) 머리의 「합판 n조」도 함께 바꾼다 (12/28) #}
+{% if request.headers.get("HX-Target") == "tab" %}{% with oob=true %}{% include "layouts/_up_chip.html" %}{% endwith %}{% endif %}
 {% from "masters/_macros.html" import field_input, errors_notice, blank_chip, name_code %}
 {% if tab == "spec" %}
 {# 판 이름 위, 판 사양 아래, [저장]은 맨 아래 한 번 (12/28, 제품 화면처럼). 판 사양 카드가 없는 판
@@ -89,9 +91,12 @@
   <div class="stats">
     <div><p class="stat-label">시트 면적</p><p class="stat">{{ lay.sheet_area | num }}<span class="stat-unit">㎡</span></p></div>
     <div><p class="stat-label">칼사이즈 면적</p><p class="stat">{% if lay.effective_area is not none %}{{ lay.effective_area | num }}<span class="stat-unit">㎡</span>{% else %}—{% endif %}</p></div>
-    <div><p class="stat-label">사용률</p><p class="stat">{% if lay.utilization is not none %}{{ (lay.utilization * 100) | round(1) }}<span class="stat-unit">%</span>{% else %}—{% endif %}</p></div>
+    <div><p class="stat-label">칼사이즈 사용률</p><p class="stat">{% if lay.utilization is not none %}{{ (lay.utilization * 100) | round(1) }}<span class="stat-unit">%</span>{% else %}—{% endif %}</p></div>
+    <div><p class="stat-label">박스 면적</p><p class="stat">{% if box.area is not none %}{{ box.area | num }}<span class="stat-unit">㎡</span>{% else %}—{% endif %}</p></div>
+    <div><p class="stat-label">박스 사용률</p><p class="stat">{% if box.ratio is not none %}{{ (box.ratio * 100) | round(1) }}<span class="stat-unit">%</span>{% else %}—{% endif %}</p></div>
     <div><p class="stat-label">총 조</p><p class="stat">{{ lay.total_up or 0 }}<span class="stat-unit">개</span></p></div>
   </div>
+  <p class="text-sub mt-8">칼사이즈 사용률 = 칼사이즈 면적 ÷ 시트 면적. 박스 면적 = 앉은 제품마다 (장 + 폭) × 2 × 고 × 조의 합(고가 없는 패드·속지는 장 × 폭), 박스 사용률 = 박스 면적 ÷ 시트 면적.{% if box.missing %} 박스 규격이 없는 제품({{ box.missing | join(", ") }})이 있어 박스 면적은 비워요.{% endif %}</p>
   {% if warnings %}
   <div class="notice notice-warn" role="alert">확인해 주세요
     <ul>{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>
@@ -163,11 +168,11 @@
 
 <section class="card">
   <h2 class="card-title">앉은 제품</h2>
-  <p class="text-sub">배부 비율 = 품목의 조 ÷ 판의 조 합계. 같은 판에 앉힌 부속품은 0이고 그 몫은 본체에 들어가요. 단 면적 비교는 (장 + 폭) × 2 × 고 × 조로 나눴다면의 비율이에요 (비교용). 사용률 = 칼사이즈 면적 ÷ 시트 면적이에요. 칼사이즈는 목형과 1:1이라 판에 하나예요.</p>
+  <p class="text-sub">배부 비율 = 품목의 조 ÷ 판의 조 합계. 같은 판에 앉힌 부속품은 0이고 그 몫은 본체에 들어가요. 단 면적 비교는 (장 + 폭) × 2 × 고 × 조로 나눴다면의 비율이에요 (비교용). 칼사이즈 사용률 = 칼사이즈 면적 ÷ 시트 면적, 박스 면적 = (장 + 폭) × 2 × 고 × 조(고가 없으면 장 × 폭), 박스 비율 = 박스 면적 ÷ 시트 면적이에요. 칼사이즈는 목형과 1:1이라 판에 하나예요.</p>
   {% if lay.lines %}
   {% if editable %}<form id="lay-lines" data-batch data-batch-target="#tab" data-batch-reload="/masterdata/layouts/{{ lay.id }}?tab=lines">{% endif %}
   <table class="table mt-16">
-    <thead><tr><th>품목</th><th>박스 규격(mm)</th><th class="num">조</th><th class="num">배부 비율</th><th class="num">단 면적 비교</th></tr></thead>
+    <thead><tr><th>품목</th><th>박스 규격(mm)</th><th class="num">조</th><th class="num">배부 비율</th><th class="num">박스 면적</th><th class="num">박스 비율</th><th class="num">단 면적 비교</th></tr></thead>
     <tbody>
     {% for ln in lay.lines %}
       <tr{% if editable %} data-batch-row="/masterdata/layouts/{{ lay.id }}/lines/{{ ln.id }}"{% endif %}>
@@ -179,10 +184,16 @@
           {% else %}{{ ln.up }}{% endif %}
         </td>
         <td class="num">{{ ((ln.allocation_ratio or 0) * 100) | round(1) }}%</td>
+        {% set ba = box.lines.get(ln.id) %}
+        <td class="num" style="white-space:nowrap">{{ (ba | num ~ "㎡") if ba is not none else "—" }}</td>
+        <td class="num">{{ ((ba / lay.sheet_area * 100) | round(1) ~ "%") if ba is not none and lay.sheet_area else "—" }}</td>
         <td class="num">{{ ((ln.compare_ratio * 100) | round(1)) ~ "%" if ln.compare_ratio is not none else "—" }}</td>
       </tr>
     {% endfor %}
     </tbody>
+    <tfoot><tr><th>합계</th><th></th><th class="num">{{ lay.total_up or 0 }}</th><th></th>
+      <th class="num" style="white-space:nowrap">{{ (box.area | num ~ "㎡") if box.area is not none else "—" }}</th>
+      <th class="num">{{ ((box.ratio * 100) | round(1) ~ "%") if box.ratio is not none else "—" }}</th><th></th></tr></tfoot>
   </table>
   {% if editable %}<div class="mt-8"><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div></form>{% endif %}
   {% else %}

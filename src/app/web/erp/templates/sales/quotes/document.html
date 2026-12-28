@@ -19,7 +19,7 @@
   <div class="no-print row gap-8"><a class="btn btn-primary" href="/sales/quotes/{{ q.id }}/document" target="_blank" hx-boost="false">새 창에서 열기·인쇄</a><button class="btn btn-secondary" type="button" data-ui-close>닫기</button></div>
 {% else %}</head>
 <body>
-  <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}">견적으로</a></div>{% endif %}
+  <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><button class="btn btn-secondary" type="button" onclick="window.close()">닫기</button></div>{% endif %}
   <div class="doc-head">
     <div><p class="doc-title">견적서</p><p class="text-code">{{ q.code }}</p></div>
     <img src="{{ url_for('static', path='img/logo-doc.png') }}" alt="(주)좋은상자" width="120">

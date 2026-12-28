@@ -3366,6 +3366,42 @@ def recalc_layout(db: Session, lay: Layout) -> layout_calc.LayoutResult | None:
     return result
 
 
+def item_box_area(item: Item | None) -> Decimal | None:
+    """박스 면적 (㎡, 12/28) = 단 면적 (장 + 폭) × 2 × 고. 고가 없는 패드·속지는 장 × 폭."""
+    if item is None or not item.length or not item.width:
+        return None
+    side = _side_area(item)
+    if side is not None:
+        return side
+    return Decimal(item.length) * Decimal(item.width) / MM2_PER_M2
+
+
+@dataclass(frozen=True)
+class BoxArea:
+    """판의 박스 면적 (12/28): 칼사이즈 사용률과 함께 보이는 박스 기준 사용률."""
+
+    area: Decimal | None  # Σ 박스 면적 × 조 (박스 규격이 없는 제품이 있으면 None)
+    ratio: Decimal | None  # 박스 면적 ÷ 시트 면적
+    lines: dict[int, Decimal | None]  # 줄 id → 박스 면적 × 조
+    missing: list[str]  # 박스 규격이 없는 제품 이름
+
+
+def layout_box_area(lay: Layout) -> BoxArea:
+    lines: dict[int, Decimal | None] = {}
+    missing: list[str] = []
+    for ln in lay.lines:
+        one = item_box_area(ln.item)
+        lines[ln.id] = one * ln.up if one is not None else None
+        if one is None:
+            missing.append(ln.item.name)
+    if not lay.lines or missing:
+        return BoxArea(None, None, lines, missing)
+    area = sum((a for a in lines.values() if a is not None), Decimal(0))
+    sheet = lay.sheet_area
+    ratio = layout_calc.ratio(area / sheet) if sheet else None
+    return BoxArea(area.quantize(Decimal("0.0001")), ratio, lines, missing)
+
+
 def layout_warnings(db: Session, lay: Layout) -> list[str]:
     """사용률 초과, 세트 조 비율이 구성품 개수와 다름 (설계서 6.2), 판 구성 기준이 다른 품목."""
     warns: list[str] = []

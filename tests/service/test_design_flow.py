@@ -118,6 +118,11 @@ def test_design_progress_log_and_confirm(
     # 진행 현황은 탭으로 나눔 (12/28): 컨펌 기록은 작업 탭 아래 [컨펌 기록]
     assert f'href="/sales/designs/{d.id}?tab=log"' in page
     assert 'type="submit" data-foot-save>컨펌 기록' in page
+    # 컨펌한 고객 담당자 = 고객 정보의 담당에서 고르기, 기본은 의뢰의 고객 담당자 (12/28)
+    cf = page[page.index('id="cf-by"') :].split("</select>")[0]
+    assert 'name="confirmed_by_name" required' in cf and "<option" in cf
+    if req.contact_name:
+        assert f'value="{req.contact_name}" selected' in cf
     log_tab = ok(client, f"/sales/designs/{d.id}?tab=log")
     assert "시안 발송" in log_tab and f'action="/activity/design/{d.id}"' not in log_tab
     assert client.post(f"/activity/design/{d.id}", data={"content": "x"}).status_code == 403

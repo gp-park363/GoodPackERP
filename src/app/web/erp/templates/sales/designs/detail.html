@@ -94,7 +94,8 @@
   {% elif can_customer_confirm %}
   <form class="form mt-16" method="post" action="/sales/designs/{{ d.id }}/confirm" enctype="multipart/form-data" hx-confirm="고객 컨펌을 기록할까요? 컨펌자·일시·컨펌본이 고정돼요.">
     <div class="form-grid">
-      <div class="field"><label class="field-label" for="cf-by">컨펌한 고객 담당자 <span class="req">*</span></label><input id="cf-by" class="input" name="confirmed_by_name" required></div>
+      {% from "sales/requests/_contact_select.html" import contact_select %}
+      {{ contact_select("cf-by", confirm_contact, contacts, d.item.customer_id, field_name="confirmed_by_name", label="컨펌한 고객 담당자", required=true) }}
       <div class="field"><label class="field-label" for="cf-file">컨펌본 파일</label><input id="cf-file" class="input" type="file" name="file"><p class="field-help">비우면 진행 현황 탭에 마지막으로 올린 파일</p></div>
       <div class="field field-wide"><label class="field-label" for="cf-note">메모</label><input id="cf-note" class="input" name="note" placeholder="예: 메일로 컨펌"></div>
     </div>

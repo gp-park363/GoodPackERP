@@ -44,7 +44,9 @@ def test_layout_shows_utilization(logged_in: Page) -> None:
 
     # 값은 데모 판 구성의 원지 규격에 따라 다르므로 화면의 면적으로 확인한다 (93.1은 서비스 테스트)
     expected = stat("칼사이즈 면적") / stat("시트 면적") * 100  # 칼사이즈는 판에 하나
-    assert abs(stat("사용률") - expected) < 0.5
+    assert abs(stat("칼사이즈 사용률") - expected) < 0.5
+    # 박스 면적·박스 사용률도 함께 (12/28)
+    assert abs(stat("박스 사용률") - stat("박스 면적") / stat("시트 면적") * 100) < 0.5
     # 판 화면은 탭 (12/24): 앉은 제품 · 판 공정
     tabs = panel.locator("nav.tabs")
     tabs.get_by_role("link", name="앉은 제품", exact=True).click()

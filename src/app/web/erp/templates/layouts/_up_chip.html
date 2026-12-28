@@ -1,0 +1,2 @@
+{# 판 머리의 「합판 n조 (a + b)」. 탭만 다시 그릴 때는 oob로 함께 바꾼다 (12/28) #}
+<span class="chip chip-grey" id="lay-up-chip"{% if oob %} hx-swap-oob="true"{% endif %}>{{ rules.LAYOUT_TYPE[lay.layout_type] }} {{ lay.total_up or 0 }}조{% if lay.lines | length > 1 %} ({{ lay.lines | map(attribute="up") | join(" + ") }}){% endif %}</span>

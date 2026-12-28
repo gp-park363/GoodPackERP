@@ -82,3 +82,22 @@ def test_mold_edits_only_sizes(
     db.refresh(lay)
     assert lay.sheet_length == 760 and lay.front_colors != 4  # 인쇄는 못 고침
     assert lay.origin is not None  # 영업이 확인할 처음 값
+
+
+def test_up_change_redraws_header_chip(client: TestClient, db: Session) -> None:  # noqa: F811
+    """앉은 제품 탭에서 조를 고치면 머리의 「독판 n조」도 함께 바뀐다 (oob, 12/28)."""
+    it = _draft_plate_item(db)
+    lay = it.plate
+    assert lay is not None
+    line = lay.lines[0]
+    page = ok(client, f"/masterdata/layouts/{lay.id}")
+    assert (
+        page.count('id="lay-up-chip"') == 1
+        and "hx-swap-oob" not in page.split("lay-up-chip")[1][:40]
+    )
+    hx = {"HX-Request": "true", "HX-Target": "tab"}
+    r = client.post(f"/masterdata/layouts/{lay.id}/lines/{line.id}", data={"up": "3"}, headers=hx)
+    assert r.status_code == 200, r.text[-300:]
+    assert 'id="lay-up-chip" hx-swap-oob="true">독판 3조' in r.text
+    spec = client.get(f"/masterdata/layouts/{lay.id}?tab=spec", headers=hx).text
+    assert 'hx-swap-oob="true">독판 3조' in spec and "3<span" in spec  # 총 조

@@ -216,9 +216,12 @@ def test_request_contact_from_customer(
     db.add(CustomerContact(customer_id=q.customer_id, name="다목형", duty="목형 담당"))
     db.flush()
     page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    assert 'id="rq-contact" class="input" name="contact_name" value="나디자인"' in page
-    assert 'id="mr-contact" class="input" name="contact_name" value="다목형"' in page
-    assert 'option value="가구매" label="발주"' in page
+    # 고르기 목록 (12/28): 기본이 골라져 있고 다른 담당도 고른다
+    rq_sel = page[page.index('id="rq-contact"') :].split("</select>")[0]
+    mr_sel = page[page.index('id="mr-contact"') :].split("</select>")[0]
+    assert 'value="나디자인" selected' in rq_sel and 'value="다목형"' in rq_sel
+    assert 'value="다목형" selected' in mr_sel and 'value="나디자인"' in mr_sel
+    assert '<option value="가구매">가구매 · 발주</option>' in page
     req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], _due())  # 비워 두면
     assert req.contact_name == "나디자인"
     die_req = rq.create_die_from_quote(db, q, [lay.id], {**_due(), "contact_name": "직접 입력"})

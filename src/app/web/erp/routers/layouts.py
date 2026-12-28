@@ -481,6 +481,8 @@ def _detail(
             "lay": lay,
             "rules": rules,
             "warnings": svc.layout_warnings(db, lay),
+            # 박스 면적·박스 사용률 (12/28): 칼사이즈 사용률과 함께 보인다
+            "box": svc.layout_box_area(lay),
             "fields": basic,
             "values": {f.name: display_value(db, f, getattr(lay, f.name)) for f in basic},
             "locked_fields": LOCKED_FIELDS,

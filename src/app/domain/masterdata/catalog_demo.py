@@ -270,6 +270,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
             **gift_common,
             "name": "선물세트 패드",
             "procurement": "make",
+            "length": 295,  # 박스 안에 들어가는 평판: 고 없음 → 박스 면적 = 장 × 폭 (12/28)
+            "width": 215,
             "blank_length": 250,
             "blank_width": 300,
         },
