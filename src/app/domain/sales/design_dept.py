@@ -21,7 +21,15 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.domain.masterdata import dielines, tools
 from app.domain.masterdata import rules as md_rules
-from app.domain.masterdata.models import Asset, Customer, Dieline, Item, Layout, LayoutLine
+from app.domain.masterdata.models import (
+    Asset,
+    Customer,
+    Dieline,
+    DielineSet,
+    Item,
+    Layout,
+    LayoutLine,
+)
 from app.domain.production import die
 from app.domain.production.models import Job, PrepTask
 from app.domain.sales import rules
@@ -149,7 +157,8 @@ def blank_queue(db: Session, *, show_all: bool = False) -> list[BlankRow]:
 
 
 # ================================================================ 목형실: 칼선 작업 (12/29)
-# 칼선 의뢰의 칼선마다 한 줄. 의뢰 → 접수 → 작업(구성·조·칼사이즈·시트 크기·도면) → 칼선 확정.
+# 칼선 의뢰의 칼선마다 한 줄. 의뢰 → 접수 → 작업(박스 칼선 도면, 판배열: 박스·조·시트·칼사이즈·
+# 합판 도면) → 칼선 확정.
 # 목형은 없어도 확정한다 (목형 제작은 아래 목형 작업에서 따로).
 
 DL_TABS = {"new": "새 의뢰", "working": "작업 중", "done": "확정", "all": "전체"}
@@ -159,7 +168,7 @@ DL_STAGE = {"new": "새 의뢰", "working": "작업 중", "done": "확정"}
 
 @dataclass
 class DielineRow:
-    dieline: Dieline
+    dieline: DielineSet  # 칼선
     request: DesignRequest
     ri: DesignRequestItem
 
@@ -177,8 +186,10 @@ class DielineRow:
 
     @property
     def blank_missing(self) -> bool:
-        return self.stage == "working" and not (
-            self.dieline.blank_length and self.dieline.blank_width
+        """작업 중인데 판배열이 없거나 칼사이즈 없는 판배열이 있다."""
+        dls = dielines.live(self.dieline)
+        return self.stage == "working" and (
+            not dls or any(not (dl.blank_length and dl.blank_width) for dl in dls)
         )
 
     @property
@@ -189,14 +200,14 @@ class DielineRow:
 def dieline_rows(db: Session, q: str | None = None) -> list[DielineRow]:
     """칼선 작업 목록의 모든 줄 (탭 나누기 전). 같은 칼선이 의뢰 여러 건에 있으면 의뢰마다 한 줄."""
     stmt = (
-        select(DesignRequest, DesignRequestItem, Dieline)
+        select(DesignRequest, DesignRequestItem, DielineSet)
         .join(DesignRequestItem, DesignRequestItem.request_id == DesignRequest.id)
-        .join(Dieline, Dieline.id == DesignRequestItem.dieline_id)
-        .outerjoin(Customer, Customer.id == Dieline.customer_id)
+        .join(DielineSet, DielineSet.id == DesignRequestItem.dieline_set_id)
+        .outerjoin(Customer, Customer.id == DielineSet.customer_id)
         .where(
             DesignRequest.kind == "die",
             DesignRequest.status.in_(("submitted", "accepted", "working", "confirmed")),
-            Dieline.status != "stopped",
+            DielineSet.status != "stopped",
         )
     )
     if q and q.strip():
@@ -204,8 +215,8 @@ def dieline_rows(db: Session, q: str | None = None) -> list[DielineRow]:
         stmt = stmt.where(
             or_(
                 DesignRequest.code.ilike(like),
-                Dieline.code.ilike(like),
-                Dieline.name.ilike(like),
+                DielineSet.code.ilike(like),
+                DielineSet.name.ilike(like),
                 Customer.name.ilike(like),
             )
         )
@@ -233,8 +244,8 @@ def dieline_counts(rows: list[DielineRow]) -> dict[str, int]:
 
 
 # ================================================================ 목형실: 목형 작업 (12/29)
-# 목형 제작만: 의뢰(칼선에 목형 의뢰, 생산 확정 Job의 목형) → 발주(목형실, 칼선 잠김)
-# → 입고(생산관리) → 목형 대장·칼선에 연결. 칼선 확정은 칼선 작업에서.
+# 목형 제작만 (판배열마다): 의뢰(판배열에 목형 의뢰, 생산 확정 Job의 목형) → 발주(목형실,
+# 판배열 잠김) → 입고(생산관리) → 목형 대장·판배열에 연결. 칼선 확정은 칼선 작업에서.
 
 DIE_TABS = {"request": "의뢰", "waiting": "입고 대기", "done": "끝", "all": "전체"}
 DIE_DONE_DAYS = 30
@@ -243,9 +254,9 @@ DIE_STAGE = {"request": "의뢰", "waiting": "입고 대기", "done": "끝"}
 
 @dataclass
 class DieRow:
-    dieline: Dieline
+    dieline: Dieline  # 판배열
     task: PrepTask | None  # 목형 작업 (발주)
-    asset: Asset | None  # 칼선에 연결된 목형
+    asset: Asset | None  # 판배열에 연결된 목형
     job_code: str | None = None  # 출처가 생산 확정 Job일 때
     job_id: int | None = None
 
@@ -271,11 +282,11 @@ class DieRow:
 
     @property
     def url(self) -> str:
-        return f"/design/dielines/{self.dieline.id}"
+        return f"/design/dielines/{self.dieline.set_id}#dl-{self.dieline.id}"
 
 
 def die_rows(db: Session, q: str | None = None) -> list[DieRow]:
-    """목형 작업 목록의 모든 줄: 목형을 의뢰한 칼선 + 목형 작업(발주·입고)이 있는 칼선."""
+    """목형 작업 목록의 모든 줄: 목형을 의뢰한 판배열 + 목형 작업(발주·입고)이 있는 판배열."""
     ids: list[int] = []
     for dl_id in db.scalars(
         select(Dieline.id)
@@ -297,7 +308,7 @@ def die_rows(db: Session, q: str | None = None) -> list[DieRow]:
         job = db.get(Job, task.job_id) if task is not None and task.job_id else None
         if like and not any(
             like in (x or "").lower()
-            for x in (dl.code, dl.name, dl.customer.name, job.code if job else None)
+            for x in (dl.code, dl.name, dl.set.name, dl.customer.name, job.code if job else None)
         ):
             continue
         out.append(

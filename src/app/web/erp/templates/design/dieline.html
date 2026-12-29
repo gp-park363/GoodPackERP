@@ -1,21 +1,18 @@
 {% extends "layout.html" %}
-{% block page_status %}<span class="chip chip-{{ chip[dl.status] }}">칼선 {{ md_rules.LAYOUT_STATUS[dl.status] }}</span>{% if dl.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}{% endblock %}
-{% block page_meta %}<span class="text-code">{{ dl.code }}</span> · {{ dl.customer.name }}{% if dl.confirmed_at %} · 확정 {{ dl.confirmed_at | dt }}{% endif %}{% endblock %}
+{% block page_status %}<span class="chip chip-{{ chip[ds.status] }}">칼선 {{ md_rules.LAYOUT_STATUS[ds.status] }}</span>{% endblock %}
+{% block page_meta %}<span class="text-code">{{ ds.code }}</span> · {{ ds.customer.name }}{% if ds.confirmed_at %} · 확정 {{ ds.confirmed_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if can_accept %}<form method="post" action="/sales/requests/{{ req.id }}/accept" hx-confirm="{{ req.code }}을(를) 접수할까요?"><input type="hidden" name="back" value="{{ back }}"><button class="btn btn-primary" type="submit">의뢰 접수</button></form>{% endif %}
-  {% if can_confirm %}<form method="post" action="/design/dielines/{{ dl.id }}/confirm" hx-confirm="칼선을 확정할까요? 목형은 없어도 돼요. 이 칼선의 작성 중인 판도 함께 확정돼요."><input type="hidden" name="back" value="{{ back }}"><button class="btn btn-primary" type="submit"{% if missing %} disabled title="{{ missing | join('·') }}을(를) 넣어 주세요"{% endif %}>칼선 확정</button></form>{% endif %}
-  {% if can_request_die %}<form method="post" action="/design/dielines/{{ dl.id }}/die-request" hx-confirm="이 칼선으로 목형을 의뢰할까요? 목형 작업 「의뢰」에 올라가요."><input type="hidden" name="back" value="{{ back }}"><button class="btn btn-secondary" type="submit">목형 의뢰</button></form>{% endif %}
-  {% if can_version %}<form method="post" action="/design/dielines/{{ dl.id }}/new-version" hx-confirm="칼선 새 버전을 만들까요? 작성 상태로 만들고, 목형 연결·파일은 이어받아요. 판은 그대로 이 버전을 써요."><button class="btn btn-weak" type="submit">새 버전</button></form>{% endif %}
+  {% if can_confirm %}<form method="post" action="/design/dielines/{{ ds.id }}/confirm" hx-confirm="칼선을 확정할까요? 판배열 {{ dls | length }}개가 모두 확정돼요. 목형은 없어도 돼요."><input type="hidden" name="back" value="{{ back }}"><button class="btn btn-primary" type="submit"{% if set_missing %} disabled title="{{ set_missing | join(', ') }}"{% endif %}>칼선 확정</button></form>{% endif %}
+  {% if can_version %}<form method="post" action="/design/dielines/{{ ds.id }}/new-version" hx-confirm="칼선 새 버전을 만들까요? 작성 상태로 박스·판배열·목형 연결·파일을 복사해요. 판은 그대로 이 버전을 써요."><button class="btn btn-weak" type="submit">새 버전</button></form>{% endif %}
 {% endblock %}
-{% block page_desc %}<p class="page-desc">칼선 = 고객 · 칼사이즈 · 판배열·칼선 도면. 제품은 없고 목형·판과 연결돼요(판을 만들 때 이 칼선을 골라요). 목형실이 칼사이즈·도면을 넣고 [칼선 확정]해요(목형은 없어도 돼요). 여기서 칼사이즈를 고치면 이 칼선의 판 모두 같이 바뀌어요. 목형을 발주하면 잠기고, 그 뒤에는 새 버전으로 고쳐요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선 = 견적 하나에 하나. 박스마다 칼선 도면을 올리고, 판배열(함께 앉힌 박스·조, 시트 규격, 칼사이즈, 합판 도면)을 만들어 [칼선 확정]해요. 칼사이즈는 판배열마다 하나이고 기준 원지/원단에 맞춘 값이에요. 목형은 판배열마다 붙고 없어도 확정해요. 목형을 발주하면 그 판배열이 잠기고, 그 뒤에는 새 버전으로 고쳐요.</p>{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import name_code %}
-{% if locked_why and dl.status != "stopped" %}<div class="notice notice-info" role="status" style="margin:0 0 var(--sp-16)">{{ locked_why }}</div>{% endif %}
-{% if can_confirm and missing %}<div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">확정하려면 {{ missing | join("·") }}을(를) 넣어 주세요.</div>{% endif %}
+{% if can_confirm and set_missing %}<div class="notice notice-warn" role="alert" style="margin:0 0 var(--sp-16)">확정하려면 넣어 주세요: {{ set_missing | join(", ") }}</div>{% endif %}
 
-{# 12/29: 다른 상세 화면(품목·판)과 같은 줄 폼 — 항목 | 내용, 묶음 제목, [저장]은 아래 한 번 #}
-{% set ro = "" if can_edit else " disabled" %}
-<form class="form" id="dieline-form" method="post" action="/design/dielines/{{ dl.id }}">
+{# 12/29: 다른 상세 화면과 같은 줄 폼 — 항목 | 내용, 묶음 제목, [저장]은 아래 한 번 #}
+<form class="form" id="dieline-form" method="post" action="/design/dielines/{{ ds.id }}">
 <input type="hidden" name="back" value="{{ back }}">
 <section class="card">
   <div class="form-rows">
@@ -23,90 +20,131 @@
       <div class="form-group-head"><h3 class="form-group-title">기본 정보</h3></div>
       <div class="form-grid">
         <div class="field"><label class="field-label" for="dl-name">칼선 이름</label>
-          <input id="dl-name" class="input" name="name" value="{{ dl.name }}" required{% if not can_header %} disabled{% endif %}></div>
-        <div class="field"><span class="field-label">고객</span><span>{{ dl.customer.name }} <span class="text-sub">({{ dl.customer.code }})</span></span></div>
-        <div class="field"><span class="field-label">칼선 의뢰</span><span>{% if req %}<a class="text-code" href="/sales/requests/{{ req.id }}">{{ req.code }}</a> {{ req.title or "" }}{% if req.due_date %} <span class="text-sub">희망 납기 {{ req.due_date }}</span>{% endif %}{% if ri and ri.die_need %} <span class="chip chip-grey">{{ die_need.get(ri.die_need, "") }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</span></div>
+          <input id="dl-name" class="input" name="name" value="{{ ds.name }}" required{% if not can_header %} disabled{% endif %}></div>
+        <div class="field"><span class="field-label">고객</span><span>{{ ds.customer.name }} <span class="text-sub">({{ ds.customer.code }})</span></span></div>
+        <div class="field"><span class="field-label">견적</span><span>{% if ds.quote_id %}<a class="text-code" href="/sales/quotes/{{ ds.quote_id }}">견적 보기</a>{% else %}<span class="text-sub">없음 (예전 판에서 옮김)</span>{% endif %}</span></div>
+        <div class="field"><span class="field-label">칼선 의뢰</span><span>{% if req %}<a class="text-code" href="/sales/requests/{{ req.id }}">{{ req.code }}</a> {{ req.title or "" }}{% if req.due_date %} <span class="text-sub">희망 납기 {{ req.due_date }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</span></div>
         {% if req and req.note %}<div class="field field-wide"><span class="field-label">요청 내용</span><span style="white-space:pre-line">{{ req.note }}</span></div>{% endif %}
-        <div class="field"><span class="field-label">확정</span><span>{% if dl.confirmed_at %}{{ dl.confirmed_at | dt }}{% else %}<span class="text-sub">확정 전</span>{% endif %}{% if dl.locked_at %} <span class="chip chip-orange" title="{{ dl.locked_at | dt }}">잠금 {{ dl.locked_reason or "" }}</span>{% endif %}</span></div>
-        {% if versions | length > 1 %}<div class="field field-wide"><span class="field-label">버전</span><span>{% for v in versions %}{% if v.id == dl.id %}<strong class="text-code">{{ v.code }}</strong> (지금){% else %}<a class="text-code" href="/design/dielines/{{ v.id }}">{{ v.code }}</a>{% endif %} <span class="chip chip-{{ chip[v.status] }}">{{ md_rules.LAYOUT_STATUS[v.status] }}</span>{% if not loop.last %} · {% endif %}{% endfor %}</span></div>{% endif %}
+        <div class="field"><span class="field-label">확정</span><span>{% if ds.confirmed_at %}{{ ds.confirmed_at | dt }}{% else %}<span class="text-sub">확정 전</span>{% endif %}</span></div>
+        {% if versions | length > 1 %}<div class="field field-wide"><span class="field-label">버전</span><span>{% for v in versions %}{% if v.id == ds.id %}<strong class="text-code">{{ v.code }}</strong> (지금){% else %}<a class="text-code" href="/design/dielines/{{ v.id }}">{{ v.code }}</a>{% endif %} <span class="chip chip-{{ chip[v.status] }}">{{ md_rules.LAYOUT_STATUS[v.status] }}</span>{% if not loop.last %} · {% endif %}{% endfor %}</span></div>{% endif %}
         <div class="field field-wide"><label class="field-label" for="dl-note">비고</label>
-          <input id="dl-note" class="input" name="note" value="{{ dl.note or '' }}"{% if not can_header %} disabled{% endif %}></div>
+          <input id="dl-note" class="input" name="note" value="{{ ds.note or '' }}"{% if not can_header %} disabled{% endif %}></div>
       </div>
     </div>
-    <div class="form-group">
-      <div class="form-group-head"><h3 class="form-group-title">칼사이즈</h3>{% if dl.blank_confirmed_at or dl.status == "confirmed" %}<span class="chip chip-green" title="{{ (dl.blank_confirmed_at or dl.confirmed_at) | dt }}">칼사이즈 확정</span>{% else %}<span class="chip chip-orange">칼사이즈 확정 전</span>{% endif %}</div>
+
+    <div class="form-group" id="boxes">
+      <div class="form-group-head"><h3 class="form-group-title">박스</h3><span class="text-sub">견적의 박스. 박스마다 칼선 도면은 아래 「목형 파일」에서 올려요</span></div>
       <div class="form-grid">
-        <div class="field field-dims"><label class="field-label" for="dl-bl">칼사이즈 (mm)</label>
-          <div class="dims"><input id="dl-bl" class="input" name="blank_length" value="{{ dl.blank_length | mm if dl.blank_length else '' }}" inputmode="decimal" aria-label="칼사이즈 장" placeholder="장"{{ ro }}><span class="dims-x" aria-hidden="true">×</span><input class="input" name="blank_width" value="{{ dl.blank_width | mm if dl.blank_width else '' }}" inputmode="decimal" aria-label="칼사이즈 폭" placeholder="폭"{{ ro }}></div></div>
+        {% for b in ds.boxes %}
+        <div class="field field-wide"><span class="field-label">{{ b.item.name }}</span><span><span class="text-code text-sub">({{ b.item.code }})</span> {{ box_size(b.item) }}
+          · 칼선 도면 {% for f in box_files[b.id] if f.kind == "cutline" %}<a href="/design/die-files/{{ f.id }}/download" hx-boost="false">{{ f.file.original_name }}</a>{% else %}<span class="chip chip-orange">없음</span>{% endfor %}</span></div>
+        {% else %}<div class="field field-wide"><span class="text-sub">박스가 없어요.</span></div>{% endfor %}
       </div>
     </div>
-    <div class="form-group" id="die">
-      <div class="form-group-head"><h3 class="form-group-title">목형</h3><span class="text-sub">칼선 확정에는 없어도 돼요</span></div>
+
+    {% for d in dls %}{% set ro = "" if can_work and not locked[d.id] else " disabled" %}{% set p = "d" ~ d.id ~ "_" %}{% set ups = {} %}{% for ln in d.lines %}{% set _ = ups.update({ln.item_id: ln.up}) %}{% endfor %}
+    <div class="form-group" id="dl-{{ d.id }}">
+      <div class="form-group-head"><h3 class="form-group-title">{{ d.name }}</h3>
+        <span class="chip chip-grey">{{ dl.type_label(d) }}</span>
+        <span class="chip chip-{{ chip[d.status] }}">{{ md_rules.LAYOUT_STATUS[d.status] }}</span>
+        {% if d.locked_at %}<span class="chip chip-orange" title="{{ d.locked_at | dt }}">잠금 {{ d.locked_reason or "" }}</span>{% endif %}
+        {% if missing[d.id] and d.status == "draft" %}<span class="chip chip-orange">{{ missing[d.id] | join("·") }} 없음</span>{% endif %}
+        <span class="text-code text-sub">{{ d.code }}</span>
+        {% if can_work and not layouts[d.id] and not assets[d.id] and not d.locked_at %}<button class="btn btn-weak btn-s" type="submit" form="dl-stop-{{ d.id }}">빼기</button>{% endif %}
+      </div>
+      {% if locked[d.id] and d.status != "stopped" %}<p class="text-sub">{{ locked[d.id] }}</p>{% endif %}
       <div class="form-grid">
+        <div class="field"><label class="field-label" for="{{ p }}name">판배열 이름</label>
+          <input id="{{ p }}name" class="input" name="{{ p }}name" value="{{ d.name }}" required{% if not can_work %} disabled{% endif %}></div>
+        <div class="field"><label class="field-label" for="{{ p }}material">기준 자재</label>
+          <input id="{{ p }}material" class="input" name="{{ p }}material" value="{{ d.material or '' }}" list="dl-materials" placeholder="원지 SC 350g / 원단 E골"{% if not can_work %} disabled{% endif %}></div>
+        <div class="field field-wide"><span class="field-label">박스·조</span>
+          <div class="dims dims-inline" style="flex-wrap:wrap;gap:var(--sp-8) var(--sp-16)">{% for b in ds.boxes %}
+            <label class="row gap-8"><span>{{ b.item.name }}</span><input class="input" name="{{ p }}up_{{ b.item_id }}" value="{{ ups.get(b.item_id, '') }}" inputmode="numeric" size="3" style="width:4.5em" aria-label="{{ b.item.name }} 조" placeholder="조"{{ ro }}><span class="text-sub">조</span></label>{% endfor %}</div>
+          <p class="field-help" data-help="이 판배열에 앉히는 박스의 조. 비우면 앉히지 않아요. 박스 하나면 독판, 둘 이상이면 합판.">이 판배열에 앉히는 박스의 조. 비우면 앉히지 않아요. 박스 하나면 독판, 둘 이상이면 합판.</p></div>
+        <div class="field field-dims"><label class="field-label" for="{{ p }}sl">시트 규격 (mm)</label>
+          <div class="dims"><input id="{{ p }}sl" class="input" name="{{ p }}sheet_length" value="{{ d.sheet_length or '' }}" inputmode="numeric" aria-label="시트 장" placeholder="장"{{ ro }}><span class="dims-x" aria-hidden="true">×</span><input class="input" name="{{ p }}sheet_width" value="{{ d.sheet_width or '' }}" inputmode="numeric" aria-label="시트 폭" placeholder="폭"{{ ro }}></div></div>
+        <div class="field field-dims"><label class="field-label" for="{{ p }}bl">칼사이즈 (mm)</label>
+          <div class="dims"><input id="{{ p }}bl" class="input" name="{{ p }}blank_length" value="{{ d.blank_length | mm if d.blank_length else '' }}" inputmode="decimal" aria-label="칼사이즈 장" placeholder="장"{{ ro }}><span class="dims-x" aria-hidden="true">×</span><input class="input" name="{{ p }}blank_width" value="{{ d.blank_width | mm if d.blank_width else '' }}" inputmode="decimal" aria-label="칼사이즈 폭" placeholder="폭"{{ ro }}></div>
+          {% if d.blank_confirmed_at %}<p class="field-help">칼사이즈 확정 {{ d.blank_confirmed_at | dt }}</p>{% endif %}</div>
+        <div class="field field-wide"><span class="field-label">합판 도면</span><span>{% for f in dl_files[d.id] if f.kind == "layout" %}<a href="/design/die-files/{{ f.id }}/download" hx-boost="false">{{ f.file.original_name }}</a>{% else %}<span class="text-sub">없음 (아래 「목형 파일」에서 올려요)</span>{% endfor %}</span></div>
         <div class="field field-wide"><span class="field-label">목형</span><span>
+          {% set asset = assets[d.id] %}{% set task = tasks[d.id] %}
           {% if asset %}<a class="text-code" href="/masterdata/assets/{{ asset.id }}">{{ asset.code }}</a> {{ asset.name }}{% if asset.mgmt_no %} <span class="text-sub">관리번호 {{ asset.mgmt_no }}</span>{% endif %}
-            {% if can_link %} <button class="btn btn-weak btn-s" type="submit" form="dl-unlink">연결 풀기</button>{% endif %}
+            {% if can_link[d.id] %} <button class="btn btn-weak btn-s" type="submit" form="dl-unlink-{{ d.id }}">연결 풀기</button>{% endif %}
           {% elif task %}<span class="text-code">{{ task.code }}</span> {{ prep_status[task.status] }}{% if task.due_date %} <span class="text-sub">입고 예정 {{ task.due_date }}</span>{% endif %} <a href="/design/dies?tab=waiting">목형 작업</a>
-          {% elif dl.die_requested_at %}목형 의뢰 {{ dl.die_requested_at | dt }} <a href="/design/dies?tab=request">목형 작업</a>에서 발주해요
-          {% else %}<span class="text-sub">없음</span>{% endif %}</span></div>
-        {% if can_link %}
+          {% elif d.die_requested_at %}목형 의뢰 {{ d.die_requested_at | dt }} <a href="/design/dies?tab=request">목형 작업</a>에서 발주해요
+          {% else %}<span class="text-sub">없음 (칼선 확정에는 없어도 돼요)</span>{% if can_request_die[d.id] %} <button class="btn btn-secondary btn-s" type="submit" form="dl-dreq-{{ d.id }}">목형 의뢰</button>{% endif %}{% endif %}</span></div>
+        {% if can_link[d.id] and not asset %}
         <div class="field field-wide"><span class="field-label">기존 목형 연결</span>
-          {% if candidates %}<div class="dims dims-inline">
-            <select class="input" name="asset_id" form="dl-link" aria-label="기존 목형" style="max-width:none"><option value="">같은 고객·범용 목형</option>
-              {% for a in candidates %}<option value="{{ a.id }}"{% if asset and asset.id == a.id %} selected{% endif %}>{{ a.name }} ({{ a.code }}{% if a.mgmt_no %} · {{ a.mgmt_no }}{% endif %})</option>{% endfor %}</select>
-            <button class="btn btn-secondary btn-s" type="submit" form="dl-link">연결</button></div>
+          {% if candidates[d.id] %}<div class="dims dims-inline">
+            <select class="input" name="asset_id" form="dl-link-{{ d.id }}" aria-label="기존 목형" style="max-width:none"><option value="">같은 고객·범용 목형</option>
+              {% for a in candidates[d.id] %}<option value="{{ a.id }}">{{ a.name }} ({{ a.code }}{% if a.mgmt_no %} · {{ a.mgmt_no }}{% endif %})</option>{% endfor %}</select>
+            <button class="btn btn-secondary btn-s" type="submit" form="dl-link-{{ d.id }}">연결</button></div>
           {% else %}<span class="text-sub">연결할 수 있는 목형(같은 고객·범용)이 목형 대장에 없어요.</span>{% endif %}</div>
         {% endif %}
+        <div class="field field-wide"><span class="field-label">판</span><span>{% for lay in layouts[d.id] %}{{ name_code(lay.name, lay.code, "/masterdata/layouts/" ~ lay.id) }}{% if lay.status == "stopped" %} <span class="chip chip-grey">중지</span>{% endif %}{% if not loop.last %} · {% endif %}{% else %}<span class="text-sub">아직 없어요. 판은 수주 전환 때 이 판배열 + 사양으로 생겨요.</span>{% endfor %}</span></div>
+        <div class="field field-wide"><label class="field-label" for="{{ p }}note">비고</label>
+          <input id="{{ p }}note" class="input" name="{{ p }}note" value="{{ d.note or '' }}"{% if not can_work %} disabled{% endif %}></div>
       </div>
     </div>
+    {% else %}
+    <div class="form-group"><div class="form-group-head"><h3 class="form-group-title">판배열</h3></div>
+      <p class="text-sub">아직 판배열이 없어요. [+ 판배열 더하기]로 A+B 합판, A 독판처럼 만들어요.</p></div>
+    {% endfor %}
+    {% if can_work %}<div><button class="btn btn-secondary btn-s" type="submit" form="dl-add">+ 판배열 더하기</button></div>{% endif %}
   </div>
 </section>
-{% if can_header or can_edit %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
+<datalist id="dl-materials"><option value="원지"><option value="원단"></datalist>
+{% if can_header or can_work %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
 </form>
 {# 위 줄 폼 안의 버튼이 쓰는 따로 보내는 폼 (폼 안에 폼을 못 넣어서) #}
-{% if can_link %}
-<form id="dl-link" method="post" action="/design/dielines/{{ dl.id }}/die" hx-confirm="이 목형을 칼선에 연결할까요? 이 칼선의 판 모두 같은 목형을 써요."><input type="hidden" name="back" value="{{ back }}"></form>
-<form id="dl-unlink" method="post" action="/design/dielines/{{ dl.id }}/die" hx-confirm="목형 연결을 풀까요? 이 칼선의 판 모두에서 풀려요."><input type="hidden" name="back" value="{{ back }}"></form>
+{% if can_work %}<form id="dl-add" method="post" action="/design/dielines/{{ ds.id }}/dielines" hx-confirm="판배열을 더할까요? 저장하지 않은 입력은 사라져요."><input type="hidden" name="back" value="{{ back }}"></form>{% endif %}
+{% for d in dls %}
+{% if can_work %}<form id="dl-stop-{{ d.id }}" method="post" action="/design/dielines/{{ ds.id }}/dielines/{{ d.id }}/stop" hx-confirm="{{ d.name }}을(를) 뺄까요? 지우지는 않아요."><input type="hidden" name="back" value="{{ back }}"></form>{% endif %}
+{% if can_link[d.id] %}
+<form id="dl-link-{{ d.id }}" method="post" action="/design/dielines/{{ ds.id }}/dielines/{{ d.id }}/die" hx-confirm="이 목형을 {{ d.name }}에 연결할까요? 이 판배열의 판 모두 같은 목형을 써요."><input type="hidden" name="back" value="{{ back }}#dl-{{ d.id }}"></form>
+<form id="dl-unlink-{{ d.id }}" method="post" action="/design/dielines/{{ ds.id }}/dielines/{{ d.id }}/die" hx-confirm="목형 연결을 풀까요? 이 판배열의 판 모두에서 풀려요."><input type="hidden" name="back" value="{{ back }}#dl-{{ d.id }}"></form>
 {% endif %}
-
-<section class="card mt-24" id="layouts">
-  <h2 class="card-title">이 칼선을 쓰는 판 <span class="chip chip-grey">{{ layouts | length }}</span></h2>
-  {% if layouts %}
-  <table class="table mt-8">
-    <thead><tr><th>판</th><th>시트 자재</th><th>상태</th></tr></thead>
-    <tbody>{% for lay in layouts %}<tr{% if lay.status == "stopped" %} class="is-off"{% endif %}>
-      <td>{{ name_code(lay.name, lay.code, "/masterdata/layouts/" ~ lay.id) }}</td>
-      <td>{{ lay.sizes_text or "—" }}</td>
-      <td>{% with lay=lay, rules=md_rules %}{% include "layouts/_status.html" %}{% endwith %}</td>
-    </tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<p class="text-sub">아직 판이 없어요. 판은 수주 전환 때 칼선 + 사양으로 생겨요.</p>{% endif %}
-</section>
+{% if can_request_die[d.id] %}<form id="dl-dreq-{{ d.id }}" method="post" action="/design/dielines/{{ ds.id }}/dielines/{{ d.id }}/die-request" hx-confirm="{{ d.name }}으로 목형을 의뢰할까요? 목형 작업 「의뢰」에 올라가요."><input type="hidden" name="back" value="{{ back }}#dl-{{ d.id }}"></form>{% endif %}
+{% endfor %}
 
 <section class="card mt-24" id="files">
-  <h2 class="card-title">목형 파일 <a class="text-sub" href="/design/die-files?q={{ dl.code | urlencode }}&view=all">지난 파일까지 보기</a></h2>
+  <h2 class="card-title">목형 파일 <a class="text-sub" href="/design/die-files?q={{ ds.code | urlencode }}&view=all">지난 파일까지 보기</a></h2>
   {% if files %}
   <table class="table mt-8">
-    <thead><tr><th>파일</th><th>종류</th><th>올린 때</th><th></th></tr></thead>
+    <thead><tr><th>파일</th><th>종류</th><th>어디에</th><th>올린 때</th><th></th></tr></thead>
     <tbody>{% for f in files %}<tr>
       <td><a href="/design/die-files/{{ f.id }}/download" hx-boost="false">{{ f.file.original_name }}</a>{% if f.note %}<br><span class="text-sub">{{ f.note }}</span>{% endif %}</td>
       <td><span class="chip chip-{{ 'blue' if f.kind in ('layout', 'cutline') else 'grey' }}">{{ file_kinds[f.kind] }}</span></td>
+      <td>{% if f.dieline_box_id %}{% for b in ds.boxes if b.id == f.dieline_box_id %}{{ b.item.name }}{% endfor %}{% elif f.dieline_id %}{% for d in dls if d.id == f.dieline_id %}{{ d.name }}{% endfor %}{% else %}<span class="text-sub">칼선 공통</span>{% endif %}</td>
       <td style="white-space:nowrap">{{ f.created_at | dt }}</td>
-      <td>{% if can_files %}<form method="post" action="/design/die-files/{{ f.id }}/retire" hx-confirm="{{ f.file.original_name }}을(를) 지난 파일로 돌릴까요? 지우지는 않아요."><input type="hidden" name="back" value="{{ back }}"><button class="btn btn-weak btn-s" type="submit">지난 파일로</button></form>{% endif %}</td>
+      <td>{% if can_files %}<form method="post" action="/design/die-files/{{ f.id }}/retire" hx-confirm="{{ f.file.original_name }}을(를) 지난 파일로 돌릴까요? 지우지는 않아요."><input type="hidden" name="back" value="{{ back }}#files"><button class="btn btn-weak btn-s" type="submit">지난 파일로</button></form>{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table>
   {% else %}<p class="text-sub mt-8">올린 파일이 없어요.</p>{% endif %}
   {% if can_files %}
-  <form class="form form-rows mt-16" method="post" action="/design/dielines/{{ dl.id }}/files" enctype="multipart/form-data" hx-boost="false">
-    <input type="hidden" name="back" value="{{ back }}">{% if req %}<input type="hidden" name="request_id" value="{{ req.id }}">{% endif %}
+  <form class="form form-rows mt-16" method="post" action="/design/dielines/{{ ds.id }}/files" enctype="multipart/form-data" hx-boost="false">
+    <input type="hidden" name="back" value="{{ back }}#files">{% if req %}<input type="hidden" name="request_id" value="{{ req.id }}">{% endif %}
     <div class="form-grid">
+      <div class="field"><label class="field-label" for="dl-ftarget">어디에</label>
+        <select id="dl-ftarget" class="input" name="target">
+          {% for b in ds.boxes %}<option value="b{{ b.id }}">박스 {{ b.item.name }}</option>{% endfor %}
+          {% for d in dls %}<option value="d{{ d.id }}">판배열 {{ d.name }}</option>{% endfor %}
+          <option value="">칼선 공통</option>
+        </select></div>
       <div class="field"><label class="field-label" for="dl-fkind">종류</label>
-        <select id="dl-fkind" class="input" name="kind">{% for k, v in file_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <select id="dl-fkind" class="input" name="kind">
+          <option value="cutline">칼선 도면 (박스·판배열)</option>
+          <option value="layout">판배열 파일 · 합판 도면 (판배열)</option>
+          <option value="die_customer">고객 도면</option>
+          <option value="die_etc">기타</option>
+        </select></div>
       <div class="field"><label class="field-label" for="dl-file">파일</label>
         <input id="dl-file" class="input" type="file" name="file" required></div>
       <div class="field field-wide"><label class="field-label" for="dl-fnote">메모</label>
         <input id="dl-fnote" class="input" name="note">
-        <p class="field-help" data-help="한 파일에 {{ max_mb | num }}MB까지. 판배열 파일·칼선 도면은 새로 올리면 앞 파일이 지난 파일이 돼요.">한 파일에 {{ max_mb | num }}MB까지. 판배열 파일·칼선 도면은 새로 올리면 앞 파일이 지난 파일이 돼요.</p></div>
+        <p class="field-help" data-help="한 파일에 {{ max_mb | num }}MB까지. 칼선 도면은 박스·판배열마다, 합판 도면은 판배열마다 하나라 새로 올리면 앞 파일이 지난 파일이 돼요.">한 파일에 {{ max_mb | num }}MB까지. 칼선 도면은 박스·판배열마다, 합판 도면은 판배열마다 하나라 새로 올리면 앞 파일이 지난 파일이 돼요.</p></div>
     </div>
     <div class="mt-8"><button class="btn btn-secondary" type="submit">파일 올리기</button></div>
   </form>

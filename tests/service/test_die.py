@@ -87,7 +87,7 @@ def test_layout_from_request_and_die_lock(demo: Session) -> None:
     assert (lay.sheet_length, lay.sheet_width) == (788, 1091)  # 박스 재단 규격
     assert rq.layouts_of(demo, req) == [lay]
 
-    with pytest.raises(BusinessError, match="확정한 칼선"):
+    with pytest.raises(BusinessError, match="확정한 판배열"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)
     md.confirm_layout(demo, lay)
     md.update_layout_line(demo, lay, lay.lines[1], 4)  # 확정 뒤에도 목형 전이면 고친다
@@ -110,13 +110,13 @@ def test_layout_from_request_and_die_lock(demo: Session) -> None:
 def test_die_needs_accepted_die_request(demo: Session) -> None:
     lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
-    with pytest.raises(BusinessError, match="목형 의뢰가 있는 칼선"):
+    with pytest.raises(BusinessError, match="목형 의뢰가 있는 판배열"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)
     req = rq.create_die_from_layouts(
         demo, lay.customer_id, [lay.id], {"due_date": clock.today() + timedelta(days=9)}
     )
     rq.submit(demo, req)
-    with pytest.raises(BusinessError, match="목형 의뢰가 있는 칼선"):
+    with pytest.raises(BusinessError, match="목형 의뢰가 있는 판배열"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)  # 의뢰만 하고 접수 전
 
 
@@ -216,23 +216,25 @@ def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     assert req.code in layout_page and "생산 확인" not in layout_page
     # 칼선 작업 (12/29): 칼선 화면에서 칼사이즈를 넣고 칼선 확정 = 판 확정 + 의뢰 확정 (목형 없이)
     (ri,) = req.items
-    dl = ri.dieline
-    assert dl is not None and lay.dieline_id == dl.id
-    assert f'href="/design/dielines/{dl.id}?ri={ri.id}"' in ok(web, f"/sales/requests/{req.id}")
-    page = ok(web, f"/design/dielines/{dl.id}?ri={ri.id}")
-    assert f'action="/design/dielines/{dl.id}/confirm"' in page
-    assert f'action="/design/dielines/{dl.id}/die"' in page  # 기존 목형 연결
+    ds, dl = ri.dieline_set, lay.dieline
+    assert ds is not None and dl is not None and dl.set_id == ds.id
+    assert f'href="/design/dielines/{ds.id}?ri={ri.id}"' in ok(web, f"/sales/requests/{req.id}")
+    page = ok(web, f"/design/dielines/{ds.id}?ri={ri.id}")
+    base = f"/design/dielines/{ds.id}"
+    assert f'action="{base}/confirm"' in page
+    assert f'action="{base}/dielines/{dl.id}/die"' in page  # 기존 목형 연결
+    p = f"d{dl.id}_"
     r = web.post(
-        f"/design/dielines/{dl.id}",
-        data={"name": dl.name, "blank_length": "640", "blank_width": "480"},
+        base,
+        data={"name": ds.name, p + "blank_length": "640", p + "blank_width": "480"},
         follow_redirects=False,
     )  # fmt: skip
     assert r.status_code == 303 and lay.blank_length == D(640)
-    r = web.post(f"/design/dielines/{dl.id}/confirm", follow_redirects=False)
+    r = web.post(f"{base}/confirm", follow_redirects=False)
     assert r.status_code == 303 and dl.status == "confirmed" and lay.status == "confirmed"
     assert req.status == "confirmed" and lay.locked_at is None
     # 목형 작업: 목형 의뢰 → 발주 (칼선 잠금)
-    web.post(f"/design/dielines/{dl.id}/die-request", follow_redirects=False)
+    web.post(f"{base}/dielines/{dl.id}/die-request", follow_redirects=False)
     assert dl.die_requested_at is not None
     assert dl.code in ok(web, "/design/dies?tab=request")
     r = web.post(
@@ -245,7 +247,7 @@ def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     (task,) = die.die_tasks(db, request_id=req.id)
     assert task.code in ok(web, "/design/dies?tab=waiting")
     assert "잠금" in ok(web, f"/sales/requests/{req.id}")
-    assert "목형을 발주해 칼선이 잠겼어요" in ok(web, f"/masterdata/layouts/{lay.id}")
+    assert "목형을 발주해 판배열이 잠겼어요" in ok(web, f"/masterdata/layouts/{lay.id}")
     box = _item(db, BOX)
     assert "목형을 발주한 판 구성" in ok(web, f"/masterdata/items/{box.id}")
 

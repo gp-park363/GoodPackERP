@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">목형실이 확정한 칼선(칼사이즈·판배열·칼선 도면)을 고객·이름·코드로 찾아요(판에 앉은 제품으로도). 칼선에는 제품이 없고 목형·판과 연결돼요. 같은 칼선의 판들은 목형 하나를 함께 써요. 칼선을 고치면 새 버전이고, 목형을 발주하면 잠겨요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선(견적 하나에 하나: 박스 + 판배열)을 고객·이름·코드·견적 번호·박스로 찾아요. 판배열마다 칼사이즈·시트·합판 도면·목형이 있고, 같은 판배열의 판들은 목형 하나를 함께 써요. 칼선을 고치면 새 버전이고, 목형을 발주하면 그 판배열이 잠겨요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/design/dielines" hx-target="#results"
@@ -8,22 +8,22 @@
     <div class="seg" role="radiogroup" aria-label="상태">
       {% for k, v in statuses.items() %}<label><input type="radio" name="status" value="{{ k }}"{% if status == k %} checked{% endif %}><span>{{ v }}</span></label>{% endfor %}
     </div>
-    <input class="input" type="search" name="q" value="{{ q }}" placeholder="칼선 이름·코드·고객·판의 제품" aria-label="검색">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="칼선 이름·코드·고객·견적·박스" aria-label="검색">
   </form>
   <div id="results">
   {% block results %}
   {% from "masters/_macros.html" import name_code %}
   {% if rows %}
   <table class="table table-cards">
-    <thead><tr><th>칼선</th><th>고객</th><th>칼사이즈</th><th>목형</th><th class="num">판</th><th>상태</th></tr></thead>
-    <tbody>{% for dl in rows %}{% set a = dies[dl.id] %}
-      <tr{% if dl.status == "stopped" %} class="is-off"{% endif %}>
-        <td class="card-head">{{ name_code(dl.name, dl.code, "/design/dielines/" ~ dl.id) }}</td>
-        <td>{{ dl.customer.name if dl.customer else "" }}</td>
-        <td style="white-space:nowrap">{{ blank(dl) or "—" }}</td>
-        <td>{% if a %}<a class="text-code" href="/masterdata/assets/{{ a.id }}">{{ a.code }}</a>{% if a.mgmt_no %} <span class="text-sub">{{ a.mgmt_no }}</span>{% endif %}{% else %}<span class="text-sub">없음</span>{% endif %}</td>
-        <td class="num">{{ layouts[dl.id] | num }}</td>
-        <td><span class="chip chip-{{ chip[dl.status] }}">{{ md_rules.LAYOUT_STATUS[dl.status] }}</span>{% if dl.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
+    <thead><tr><th>칼선</th><th>고객</th><th>박스</th><th>판배열 · 칼사이즈 · 목형</th><th class="num">판</th><th>상태</th></tr></thead>
+    <tbody>{% for ds in rows %}
+      <tr{% if ds.status == "stopped" %} class="is-off"{% endif %}>
+        <td class="card-head">{{ name_code(ds.name, ds.code, "/design/dielines/" ~ ds.id) }}</td>
+        <td>{{ ds.customer.name if ds.customer else "" }}</td>
+        <td>{% for b in ds.boxes %}{{ b.item.name }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td>
+        <td>{% for d in dl.live(ds) %}<div>{{ d.name }} <span class="text-sub">{{ dl.lines_text(d) }}</span> <span style="white-space:nowrap">{{ dl.blank_text(d) or "—" }}</span>{% if d.die_id %} <span class="chip chip-blue">목형</span>{% endif %}{% if d.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</div>{% else %}<span class="text-sub">판배열 없음</span>{% endfor %}</td>
+        <td class="num">{{ layouts[ds.id] | num }}</td>
+        <td><span class="chip chip-{{ chip[ds.status] }}">{{ md_rules.LAYOUT_STATUS[ds.status] }}</span></td>
       </tr>{% endfor %}</tbody>
   </table>
   {% else %}

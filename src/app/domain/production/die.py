@@ -41,7 +41,7 @@ def die_tasks(
     layout_id: int | None = None,
     dieline_id: int | None = None,
 ):
-    """목형 작업. 판으로 찾으면 그 판의 칼선 목형 작업 (같은 칼선의 판들이 함께 쓴다, 12/29)."""
+    """목형 작업. 판으로 찾으면 그 판의 판배열 목형 작업 (같은 판배열의 판들이 함께 쓴다, 12/29)."""
     stmt = select(PrepTask).where(PrepTask.task_code == DIE)
     if request_id is not None:
         stmt = stmt.where(PrepTask.request_id == request_id)
@@ -51,7 +51,7 @@ def die_tasks(
         if dieline_id is None:
             stmt = stmt.where(PrepTask.layout_id == layout_id)
     if dieline_id is not None:
-        # 칼선이 안 적힌 Job 목형 작업은 Job 판의 칼선으로 본다
+        # 판배열이 안 적힌 Job 목형 작업은 Job 판의 판배열로 본다
         job_ids = select(Job.id).join(Layout, Job.layout_id == Layout.id)
         job_ids = job_ids.where(Layout.dieline_id == dieline_id)
         stmt = stmt.where(
@@ -64,7 +64,7 @@ def die_tasks(
 
 
 def dieline_id_of(db: Session, t: PrepTask) -> int | None:
-    """목형 작업의 칼선 (적힌 것, 없으면 Job 판의 칼선)."""
+    """목형 작업의 판배열 (적힌 것, 없으면 Job 판의 판배열)."""
     if t.dieline_id is not None:
         return t.dieline_id
     job = db.get(Job, t.job_id) if t.job_id else None
@@ -74,7 +74,7 @@ def dieline_id_of(db: Session, t: PrepTask) -> int | None:
 def active_die(
     db: Session, layout_id: int | None = None, *, dieline_id: int | None = None
 ) -> PrepTask | None:
-    """이 판(칼선)의 목형 작업 (생략·폐기 처리된 것 제외)."""
+    """이 판(판배열)의 목형 작업 (생략·폐기 처리된 것 제외)."""
     return next(
         (
             t
@@ -91,11 +91,11 @@ def _die_code(db: Session, dl: Dieline) -> str:
 
 
 def die_request_for(db: Session, dl: Dieline) -> DesignRequest | None:
-    """이 칼선의 칼선 의뢰: 접수·작업·확정 중 가장 최근."""
+    """이 판배열 칼선의 칼선 의뢰: 접수·작업·확정 중 가장 최근."""
     return next(
         (
             r
-            for r in req_svc.die_requests_of_dieline(db, dl.id)
+            for r in req_svc.die_requests_of_set(db, dl.set_id)
             if r.status in ("accepted", "working", "confirmed")
         ),
         None,
@@ -112,7 +112,7 @@ def order_die(
     note: str | None = None,
     design_file_id: int | None = None,
 ) -> PrepTask:
-    """판에서 목형 발주 = 그 판의 칼선 목형 발주 (예전 부르는 곳)."""
+    """판에서 목형 발주 = 그 판의 판배열 목형 발주 (예전 부르는 곳)."""
     return order_dieline(
         db,
         dielines.ensure(db, lay),
@@ -137,12 +137,12 @@ def order_dieline(
     need: str = "new",
     layout: Layout | None = None,
 ) -> PrepTask:
-    """목형 발주 (목형실, 12/29): 확정한 칼선에서. 칼선 의뢰(접수 뒤)나 목형 의뢰가 있어야 한다.
-    발주하면 칼선이 잠긴다 (그 칼선의 판도). design_file_id: 그 칼선의 칼선 도면 (선택)."""
+    """목형 발주 (목형실, 12/29): 확정한 판배열에서. 칼선 의뢰(접수 뒤)나 목형 의뢰가 있어야 한다.
+    발주하면 판배열이 잠긴다 (그 판배열의 판도). design_file_id: 그 판배열의 도면 (선택)."""
     req = die_request_for(db, dl)
     if req is None and dl.die_requested_at is None:
         raise BusinessError(
-            "목형 의뢰가 있는 칼선에서 목형을 발주해요.",
+            "목형 의뢰가 있는 판배열에서 목형을 발주해요.",
             "칼선 의뢰를 접수하거나 칼선 화면에서 목형 의뢰를 해 주세요.",
         )
     if active_die(db, dieline_id=dl.id) is not None:
@@ -164,7 +164,7 @@ def order_dieline(
         request_id=req.id if req is not None else None,
         layout_id=lay.id if lay is not None else None,
         dieline_id=dl.id,
-        reason=(f"칼선 의뢰 {req.code} " if req is not None else "") + f"칼선 {dl.code} 목형",
+        reason=(f"칼선 의뢰 {req.code} " if req is not None else "") + f"판배열 {dl.code} 목형",
         status="working",
         due_date=due_date,
         partner_id=partner.id,
@@ -177,39 +177,41 @@ def order_dieline(
     db.flush()
     if req is not None:
         for ri in req.items:
-            if ri.dieline_id == dl.id:
+            if ri.dieline_set_id == dl.set_id:
                 ri.die_need = "modify" if need == "modify" else "new"
     audit.record(
         db,
         "order",
         "prep_task",
         task.id,
-        summary=f"{task.code} {partner.name} {cost or 0:,.0f}원 (칼선 잠금)",
+        summary=f"{task.code} {partner.name} {cost or 0:,.0f}원 (판배열 잠금)",
     )
     return task
 
 
 def check_cutline(db: Session, dieline_id: int | None, design_file_id: int | None) -> None:
-    """발주에 연결할 칼선 도면은 그 칼선의 지금 칼선 도면만."""
+    """발주에 연결할 도면은 그 판배열의 지금 합판 도면·칼선 도면만."""
     from app.domain.sales import die_files
 
     if design_file_id is None:
         return
     if design_file_id not in {f.id for f in die_files.cutline_choices(db, dieline_id)}:
-        raise BusinessError("이 칼선의 칼선 도면만 연결할 수 있어요.")
+        raise BusinessError("이 판배열의 도면만 연결할 수 있어요.")
 
 
 def link_existing(db: Session, dl: Dieline, asset_id: int | None) -> Asset:
-    """기존 목형 연결 (칼선 작업·목형 작업): 발주는 없다. 같은 고객 것이나 범용만."""
+    """기존 목형 연결 (칼선 화면·목형 작업): 발주는 없다. 같은 고객 것이나 범용만."""
     if active_die(db, dieline_id=dl.id) is not None:
         raise BusinessError(f"{dl.code}에는 이미 목형 작업이 있어요.")
     asset = db.get(Asset, asset_id) if asset_id else None
     if asset is None or asset.kind != "MD":
         raise BusinessError("연결할 목형을 골라 주세요.")
     dielines.link_die(db, dl, asset)
-    for req in req_svc.die_requests_of_dieline(db, dl.id):
+    for req in req_svc.die_requests_of_set(db, dl.set_id):
+        if req.status not in ("accepted", "working", "confirmed"):
+            continue
         for ri in req.items:
-            if ri.dieline_id == dl.id and req.status in ("accepted", "working", "confirmed"):
+            if ri.dieline_set_id == dl.set_id:
                 ri.die_need = "reuse"
     return asset
 
@@ -218,7 +220,7 @@ def complete_die(
     db: Session, task: PrepTask, *, made_on: date | None = None, life_count: int | None = None
 ) -> Asset:
     """목형 입고 → 완료, 목형(MD) 등록. 관리번호·보관 위치는 목형실이 넣는다.
-    칼선에 연결된다 (그 칼선의 판 모두). 연결된 Job이 있으면 착수 조건이 풀린다."""
+    판배열에 연결된다 (그 판배열의 판 모두). 연결된 Job이 있으면 착수 조건이 풀린다."""
     if task.task_code != DIE:
         raise BusinessError("목형 작업이 아니에요.")
     if task.status in ("done", "skipped"):
@@ -231,11 +233,11 @@ def complete_die(
     if dl is None and lay is not None:
         dl = dielines.ensure(db, lay)
     if dl is None:
-        raise BusinessError("칼선의 목형 작업이 아니에요.")
+        raise BusinessError("판배열의 목형 작업이 아니에요.")
     asset = Asset(
         code=numbering.next_number(db, "asset", kind="MD"),  # 목형 ID (변경 검토 2.8)
         kind="MD",
-        name=f"{dl.name} 목형",
+        name=f"{dl.set.name} {dl.name} 목형" if dl.name != dl.set.name else f"{dl.name} 목형",
         customer_id=dl.customer_id,
         layout_id=lay.id if lay is not None else None,
         maker_partner_id=task.partner_id,
@@ -246,7 +248,7 @@ def complete_die(
     )
     db.add(asset)
     db.flush()
-    dielines.link_die(db, dl, asset)  # 칼선의 목형 → 판의 목형 칸 (12/29)
+    dielines.link_die(db, dl, asset)  # 판배열의 목형 → 판의 목형 칸 (12/29)
     task.asset_id = asset.id
     task.status = "done"
     task.done_at = clock.now()
@@ -409,7 +411,7 @@ def cost_decisions(db: Session, month: str | None = None) -> list[PrepTask]:
 
 
 def summary_for_request(db: Session, req: DesignRequest) -> dict[str, Any]:
-    """의뢰 화면용. 칼선 의뢰는 칼선마다 목형 작업·목형·판,
+    """의뢰 화면용. 칼선 의뢰는 판배열마다 목형 작업·목형·판,
     디자인 의뢰는 제품이 앉은 판마다 목형 작업 (보기만)."""
     needs = (
         [
@@ -421,7 +423,7 @@ def summary_for_request(db: Session, req: DesignRequest) -> dict[str, Any]:
         else []
     )
     if req.kind == "die":
-        dls = [ri.dieline for ri in req.items if ri.dieline is not None]
+        dls = [dl for ri in req.items if ri.dieline_set for dl in dielines.live(ri.dieline_set)]
         return {
             "layouts": req_svc.layouts_of(db, req),
             "dies": {dl.id: die_tasks(db, dieline_id=dl.id) for dl in dls},

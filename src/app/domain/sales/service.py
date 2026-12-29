@@ -665,7 +665,7 @@ def link_quote_layouts(db: Session, q: Quote) -> None:
                 continue
             have.add(new.id)
             ri.layout = new
-            ri.dieline = dielines.ensure(db, new)  # 칼선 의뢰 항목은 칼선으로 (1단계)
+            ri.dieline_set = dielines.ensure(db, new).set  # 칼선 의뢰 항목은 칼선으로 (1단계)
             if new.request_id is None:
                 new.request_id = r.id
     db.flush()

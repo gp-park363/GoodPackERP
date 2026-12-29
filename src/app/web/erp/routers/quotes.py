@@ -15,6 +15,7 @@ from app.core import setting
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import dielines
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
@@ -598,6 +599,7 @@ def _detail(
             },
             "die_needed": {lay.id: req_svc.die_needed(db, lay) for lay in req_svc.quote_plates(q)},
             "open_die_request": req_svc.active_request_of_quote(db, q.id, "die"),
+            "quote_dieline": dielines.of_quote(db, q.id) if step == 4 else None,
             "request_due_required": setting.get(db, setting.REQUEST_REQUIRE_DUE),
             # 목형실 수정 → 영업 확인 (12/15)
             "mold_changes": svc.unacked_layout_changes(db, q),

@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">칼선 의뢰마다 한 줄이에요(의뢰 하나 = 칼선 하나). 새 의뢰는 목록에서 바로 접수하고, 칼선 화면(옆 패널)에서 칼사이즈·판배열·칼선 도면을 넣어 [칼선 확정]해요. 목형은 없어도 확정해요. 기존 목형은 칼선 화면에서 연결하고, 목형 제작(발주·입고)은 목형 작업에서 해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선 의뢰마다 한 줄이에요(견적 하나 = 칼선 하나). 새 의뢰는 목록에서 바로 접수하고, 칼선 화면(옆 패널)에서 박스마다 칼선 도면, 판배열(박스·조·시트·칼사이즈·합판 도면)을 넣어 [칼선 확정]해요. 목형은 없어도 확정해요. 기존 목형은 칼선 화면에서 연결하고, 목형 제작(발주·입고)은 목형 작업에서 해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/design/dielines/work" hx-target="#results"
@@ -15,14 +15,14 @@
   </nav>
   {% if rows %}
   <table class="table table-cards">
-    <thead><tr><th>칼선</th><th>고객</th><th>의뢰</th><th>요청 내용</th><th>칼사이즈</th><th>단계</th><th>다음 할 일</th></tr></thead>
+    <thead><tr><th>칼선</th><th>고객</th><th>의뢰</th><th>요청 내용</th><th>판배열</th><th>단계</th><th>다음 할 일</th></tr></thead>
     <tbody>{% for r in rows %}{% set dl = r.dieline %}
       <tr>
         <td class="card-head"><a href="{{ r.url }}" data-ui-panel>{{ dl.name }}</a><br><span class="text-code text-sub">({{ dl.code }})</span></td>
         <td>{{ dl.customer.name if dl.customer else "" }}</td>
         <td style="white-space:nowrap"><a class="text-code" href="/sales/requests/{{ r.request.id }}" data-ui-panel>{{ r.request.code }}</a>{% if r.request.due_date %}<br><span class="text-sub">희망 {{ r.request.due_date }}</span>{% endif %}{% if r.ri.die_need %}<br><span class="text-sub">{{ die_need.get(r.ri.die_need, "") }}</span>{% endif %}</td>
         <td class="text-sub" style="white-space:pre-line">{{ r.request.note or "" }}</td>
-        <td style="white-space:nowrap">{% if dl.blank_length and dl.blank_width %}{{ blank(dl) }}{% else %}<span class="chip chip-orange">칼사이즈 없음</span>{% endif %}</td>
+        <td>{% for d in dl_mod.live(dl) %}<div>{{ d.name }} <span class="text-sub">{{ dl_mod.lines_text(d) }}</span> {% if d.blank_length and d.blank_width %}<span style="white-space:nowrap">{{ dl_mod.blank_text(d) }}</span>{% else %}<span class="chip chip-orange">칼사이즈 없음</span>{% endif %}</div>{% else %}<span class="chip chip-orange">판배열 없음</span>{% endfor %}<span class="text-sub">박스 {{ dl.boxes | length }}개</span></td>
         <td><span class="chip chip-{{ {'new': 'orange', 'working': 'blue', 'done': 'green'}[r.stage] }}">{{ r.stage_label }}</span></td>
         <td>
           {% if r.stage == "new" and can_accept and (loop.first or rows[loop.index0 - 1].request.id != r.request.id) %}

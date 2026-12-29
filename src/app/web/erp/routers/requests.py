@@ -49,10 +49,9 @@ HEADER_FIELDS = [
     Field("note", "요청 사항", "textarea", help="원고·참고 자료 위치, 고객 요청 등"),
 ]
 CUSTOMER_FIELD = Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER)
-# 칼선 의뢰 (12/29): 고객만 정하고 필요한 정보만. 제품과 잇지 않는다. 의뢰 하나 = 칼선 하나
+# 칼선 의뢰 (12/29 회의): 견적에서, 견적 하나 = 칼선 하나. 견적의 박스를 골라 칼선 박스로
 DIE_FIELDS = [
-    CUSTOMER_FIELD,
-    Field("title", "칼선 이름", required=True, help="칼선 대장에 보이는 이름"),
+    Field("title", "칼선 이름", help="칼선 대장에 보이는 이름. 비우면 「첫 박스 외 n개」"),
     Field("due_date", "희망 납기", "date", help="고객이 원하는 납기"),
     Field(
         "note",
@@ -110,9 +109,11 @@ def _quote_result(
     db.flush()  # refresh는 저장 전 변경(의뢰 상태)을 되돌린다: flush만
     to = "디자인부" if req.kind == "design" else "목형실"
     targets = [
-        f"{ri.item.name} ({ri.item.code})" if ri.item else f"{ri.dieline.name} ({ri.dieline.code})"
+        f"{ri.item.name} ({ri.item.code})"
+        if ri.item
+        else f"{ri.dieline_set.name} ({ri.dieline_set.code})"
         for ri in req.items
-        if ri.item or ri.dieline
+        if ri.item or ri.dieline_set
     ]
     title = f"{rules.REQUEST_KIND[req.kind]}{title}"  # 디자인 의뢰를 요청했어요
     resp = quote_detail(request, db, q, auth, step=4)  # 토스트 대신 팝업 하나
@@ -344,11 +345,26 @@ def create_request(
     return flash_redirect(f"/sales/requests/{req.id}", "created")
 
 
+def _die_quotes(db: Session) -> list[Quote]:
+    """칼선을 의뢰할 수 있는 견적: 작성·제출, 확정한 칼선·진행 중 칼선 의뢰가 없는 것."""
+    rows = db.scalars(
+        select(Quote).where(Quote.status.in_(("draft", "sent"))).order_by(Quote.id.desc())
+    ).unique()
+    return [
+        q
+        for q in rows
+        if (ds := dielines.of_quote(db, q.id)) is None or ds.status == "draft"
+        if svc.active_request_of_quote(db, q.id, "die") is None
+    ][:300]
+
+
 def _new_die_page(
     request: Request,
     db: Session,
+    q: Quote | None,
     values: dict[str, Any] | None = None,
     errors: dict[str, str] | None = None,
+    lines: list[int] | None = None,
     status_code: int = 200,
 ) -> Response:
     return render(
@@ -357,6 +373,12 @@ def _new_die_page(
         "sales/requests/die_new.html",
         {
             "page_title": rules.REQUEST_KIND["die"],
+            "quote": q,
+            "quotes": _die_quotes(db) if q is None else [],
+            "dieline": dielines.of_quote(db, q.id) if q is not None else None,
+            "open_request": svc.active_request_of_quote(db, q.id, "die") if q is not None else None,
+            "picked": set(lines) if lines is not None else None,
+            "box_size": md.box_size_text,
             "fields": DIE_FIELDS,
             "values": values or {},
             "errors": errors or {},
@@ -367,36 +389,48 @@ def _new_die_page(
     )
 
 
+def _quote(db: Session, quote_id: Any) -> Quote | None:
+    return db.get(Quote, int(quote_id)) if str(quote_id or "").isdigit() else None
+
+
 @router.get("/die/new")
 def new_die_request(
-    request: Request, db: DB, customer: str | None = None, auth: AuthInfo = Depends(current_auth)
+    request: Request, db: DB, quote: str | None = None, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """칼선 의뢰 (12/29): 고객 + 필요한 정보로 목형실에 칼선을 의뢰한다 (견적과 따로, 언제든)."""
+    """칼선 의뢰 (12/29 회의): 견적에서 한다. 견적을 고르면 견적의 박스가 칼선 박스가 된다
+    (견적 하나 = 칼선 하나)."""
     require_perm(auth, perm.REQUEST_EDIT)
-    return _new_die_page(request, db, {"customer_id": customer} if customer else {})
+    return _new_die_page(request, db, _quote(db, quote))
 
 
 @router.post("/die/new")
-def create_die_request(
+async def create_die_request(
     request: Request,
     db: DB,
-    data: dict[str, Any] = Depends(form_dict),
     file: UploadFile | None = File(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """칼선 의뢰 만들기 (작성): 칼선 하나. 고객 도면을 고르면 그 칼선에 붙인다."""
+    """칼선 의뢰 만들기 (작성): 견적 + 고른 박스. 고객 도면을 고르면 그 칼선에 붙인다."""
     require_perm(auth, perm.REQUEST_EDIT)
+    form = await request.form()
+    data = {k: v for k, v in form.items() if k != "line" and isinstance(v, str)}
+    lines = _ids(form.getlist("line"))
+    q = _quote(db, data.get("quote_id"))
+    if q is None:
+        raise NotFoundError("견적을 찾을 수 없어요.")
     try:
         values = parse_row(db, None, data, DIE_FIELDS, partial=False)
     except FieldErrors as e:
-        return _new_die_page(request, db, data, e.errors, status_code=422)
+        return _new_die_page(request, db, q, data, e.errors, lines, status_code=422)
     try:
-        req = svc.create_dieline_request(db, values.pop("customer_id"), values)
+        req = svc.create_dieline_request(db, q, lines, values)
         if file is not None and file.filename:
             obj = die_files.store(db, file.file, file.filename, file.content_type)
-            die_files.add(db, req.items[0].dieline, "die_customer", obj, request_id=req.id)
+            ds = req.items[0].dieline_set
+            assert ds is not None
+            die_files.add(db, ds, "die_customer", obj, request_id=req.id)
     except BusinessError as e:
-        return _new_die_page(request, db, data, {"title": e.display()}, status_code=422)
+        return _new_die_page(request, db, q, data, {"title": e.display()}, lines, status_code=422)
     return flash_redirect(f"/sales/requests/{req.id}", "created")
 
 
@@ -530,11 +564,11 @@ def _detail(
             else [],
             # 판·목형 (v1.4 3.5·3.8·3.11): 목형 의뢰는 그 판, 디자인 의뢰는 제품이 앉은 판 (보기만)
             "dies": die.summary_for_request(db, req),
-            "dl_blank": dielines.blank_text,
+            "dl": dielines,
             "dl_files": {
-                ri.dieline_id: die_files.of_dieline(db, ri.dieline_id)
+                ri.dieline_set_id: die_files.of_set(db, ri.dieline_set_id)
                 for ri in req.items
-                if ri.dieline_id
+                if ri.dieline_set_id
             },
             "die_file_kinds": die_files.KIND,
             "briefs": {ri.id: md.item_brief(db, ri.item) for ri in req.items if ri.item},

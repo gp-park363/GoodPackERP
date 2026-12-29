@@ -24,6 +24,9 @@ from app.domain.masterdata.models import (
     Asset,
     AssetNumberLog,
     Dieline,
+    DielineBox,
+    DielineLine,
+    DielineSet,
     Item,
     ItemUnitConversion,
     Layout,
@@ -142,6 +145,7 @@ def clear_products(db: Session) -> list[str]:
     item_ids = list(db.scalars(select(Item.id).where(Item.category.in_(PRODUCT_CATEGORIES))))
     layout_ids = list(db.scalars(select(Layout.id)))
     dieline_ids = list(db.scalars(select(Dieline.id)))
+    set_ids = list(db.scalars(select(DielineSet.id)))
     die_ids = list(db.scalars(select(Asset.id).where(Asset.kind == "MD")))
 
     # 남는 쪽의 연결 비우기
@@ -167,7 +171,10 @@ def clear_products(db: Session) -> list[str]:
         ("판 공정 비고", delete(ProcessNote).where(ProcessNote.layout_id.is_not(None))),
         ("판 공정", delete(RoutingLine).where(RoutingLine.layout_id.is_not(None))),
         ("판 구성", delete(Layout)),
-        ("칼선", delete(Dieline)),
+        ("판배열 박스", delete(DielineLine)),
+        ("판배열", delete(Dieline)),
+        ("칼선 박스", delete(DielineBox)),
+        ("칼선", delete(DielineSet)),
         (
             "구성품 연결",
             delete(ProductComponent).where(
@@ -190,6 +197,7 @@ def clear_products(db: Session) -> list[str]:
 
     # 그 품목·판 구성·목형의 진행 기록·알림·기록, 번호는 처음부터
     gone = {"item": item_ids, "layout": layout_ids, "asset": die_ids, "dieline": dieline_ids}
+    gone["dieline_set"] = set_ids
     for model in (ActivityLog, Notification, AuditLog):
         for entity, ids in gone.items():
             _run(db, delete(model).where(model.entity == entity, model.entity_id.in_(ids)))

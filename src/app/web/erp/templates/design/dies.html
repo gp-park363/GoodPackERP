@@ -40,10 +40,10 @@
     {% else %}<div class="empty-state"><p class="empty-title">목형비를 정할 목형이 없어요</p></div>{% endif %}
   {% elif rows %}
   <table class="table table-cards">
-    <thead><tr><th>칼선</th><th>고객</th><th>출처</th><th>칼사이즈</th><th>목형</th><th>단계</th><th>다음 할 일</th></tr></thead>
+    <thead><tr><th>판배열</th><th>고객</th><th>출처</th><th>칼사이즈</th><th>목형</th><th>단계</th><th>다음 할 일</th></tr></thead>
     <tbody>{% for r in rows %}{% set dl = r.dieline %}{% set t = r.task %}
       <tr>
-        <td class="card-head"><a href="{{ r.url }}" data-ui-panel>{{ dl.name }}</a><br><span class="text-code text-sub">({{ dl.code }})</span>{% if dl.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
+        <td class="card-head"><a href="{{ r.url }}" data-ui-panel>{{ dl.set.name }}{% if dl.name != dl.set.name %} · {{ dl.name }}{% endif %}</a><br><span class="text-code text-sub">({{ dl.code }})</span>{% if dl.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
         <td>{{ dl.customer.name if dl.customer else "" }}</td>
         <td style="white-space:nowrap">{% if r.job_id %}<a class="text-code" href="/production/jobs/{{ r.job_id }}">{{ r.job_code }}</a><br><span class="text-sub">생산 확정 Job</span>{% elif dl.die_requested_at %}목형 의뢰<br><span class="text-sub">{{ dl.die_requested_at | dt }}</span>{% elif t and t.request_id %}칼선 의뢰{% endif %}</td>
         <td style="white-space:nowrap">{{ blank(dl) or "—" }}</td>
@@ -52,7 +52,7 @@
         <td><span class="chip chip-{{ {'request': 'orange', 'waiting': 'blue', 'done': 'green'}[r.stage] }}">{{ r.stage_label }}</span></td>
         <td>
           {% if r.stage == "request" and can_order and dl.status == "confirmed" %}
-          <form class="row gap-8" method="post" action="/design/dies/dielines/{{ dl.id }}/order" hx-confirm="목형을 발주할까요? 칼선이 잠겨요 (그 칼선의 판도)."
+          <form class="row gap-8" method="post" action="/design/dies/dielines/{{ dl.id }}/order" hx-confirm="목형을 발주할까요? 판배열이 잠겨요 (그 판배열의 판도)."
             data-live="prices" x-data='{ p: "", prices: {{ prices.get(dl.id, {}) | tojson }}, cost: "", typed: false }' x-init="cost = String(prices[''] || '')">
             <select class="input input-s" name="partner_id" aria-label="목형 업체" required x-model="p" @change="if (!typed) cost = String(prices[p] || prices[''] || '')">
               <option value="">목형 업체</option>

@@ -1047,8 +1047,8 @@ class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
     changes_ack_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
-    # 칼선 (12/29 흐름 개편 1단계): 구성·조·칼사이즈·시트 크기·판배열·잠금·목형은 칼선에서 온다.
-    # 판의 같은 칸은 칼선의 사본이다 (dielines.push). 판 사양은 판에만 있다
+    # 판배열 (12/29): 구성·조·시트 크기·칼사이즈·판배열 파일·잠금·목형은 판배열에서 온다.
+    # 판의 같은 칸은 판배열의 사본이다 (dielines.push). 판 사양은 판에만 있다
     dieline_id: Mapped[int | None] = mapped_column(ForeignKey("dieline.id"), index=True)
 
     customer: Mapped[Customer] = relationship(lazy="joined")
@@ -1101,22 +1101,86 @@ class LayoutLine(IdMixin, AuditMixin, Base):
 # ---------------------------------------------------------------- 칼선 (12/29)
 
 
-class Dieline(IdMixin, AuditMixin, Base):
-    """칼선 (흐름 개편 14.2): 고객 · 칼사이즈 · 판배열·칼선 도면 · 목형. 제품은 없다 (12/29).
+class DielineSet(IdMixin, AuditMixin, Base):
+    """칼선 (흐름 개편 14.2, 12/29 회의): 견적 하나에 칼선 하나.
 
-    영업이 고객만 정하고 필요한 정보(요청 내용·고객 도면)로 의뢰하고, 목형실이 접수·작업·확정한다.
-    목형은 없어도 확정한다. 제품·조·시트 크기·사양은 판에 있다.
-    판 = 칼선 + 사양: 같은 칼선의 판들은 목형 하나를 함께 쓴다 (die_id).
-    고치면 새 버전 (같은 일련, 버전 +1). 목형을 발주하면 잠긴다."""
+    영업이 견적에서 칼선을 의뢰하면 견적의 박스가 박스 줄(DielineBox)로 들어온다.
+    목형실이 박스마다 칼선 도면을 올리고, 판배열(Dieline)을 여러 개 만든다
+    (A+B 합판, A 독판 …): 판배열마다 앉힌 박스·조, 시트 규격, 칼사이즈 하나(기준 원지/원단),
+    합판 도면, 목형. 칼선 확정 = 판배열 모두 확정 (목형은 없어도 된다).
+    고치면 새 버전 (같은 일련, 버전 +1, 박스·판배열을 복사)."""
 
-    __tablename__ = "dieline"
+    __tablename__ = "dieline_set"
     __table_args__ = (CheckConstraint("status IN ('draft','confirmed','stopped')", name="status"),)
 
     code: Mapped[str] = mapped_column(Text, unique=True)
     name: Mapped[str] = mapped_column(Text)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    # 칼선을 의뢰한 견적 (예전 판에서 옮긴 칼선은 없음)
+    quote_id: Mapped[int | None] = mapped_column(
+        ForeignKey("quote.id", use_alter=True, name="fk_dieline_set_quote_id_quote"), index=True
+    )
     serial: Mapped[int] = mapped_column(Integer)
     version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    # 칼선 의뢰 (처음 만든 의뢰, 참고)
+    request_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "design_request.id", use_alter=True, name="fk_dieline_set_request_id_design_request"
+        )
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    customer: Mapped[Customer] = relationship(lazy="joined")
+    boxes: Mapped[list[DielineBox]] = relationship(
+        cascade="all, delete-orphan", order_by="DielineBox.seq", lazy="selectin"
+    )
+    dielines: Mapped[list[Dieline]] = relationship(
+        back_populates="set", order_by="Dieline.seq", lazy="selectin"
+    )
+
+
+class DielineBox(IdMixin, AuditMixin, Base):
+    """칼선의 박스 줄: 견적의 박스(견적품·제품). 박스마다 칼선 도면은 목형 파일(cutline)로."""
+
+    __tablename__ = "dieline_box"
+    __table_args__ = (UniqueConstraint("set_id", "item_id"),)
+
+    set_id: Mapped[int] = mapped_column(ForeignKey("dieline_set.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    item: Mapped[Item] = relationship(lazy="joined")
+
+
+class Dieline(IdMixin, AuditMixin, Base):
+    """판배열 (12/29 회의): 칼선(DielineSet) 안에 여러 개. 앉힌 박스·조(DielineLine), 시트 규격,
+    칼사이즈 하나(그 판배열 기준, 기준 원지/원단), 합판 도면(file_id), 목형(die_id).
+
+    판 = 판배열 + 사양: 판의 구성·조·시트·칼사이즈·판배열 파일·잠금은 판배열의 사본이다
+    (dielines.push). 같은 판배열의 판들은 목형 하나를 함께 쓴다. 목형을 발주하면 잠긴다.
+    status는 칼선(묶음)을 따른다 (칼선 확정 = 판배열 확정). 하나만 빼면 stopped."""
+
+    __tablename__ = "dieline"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','confirmed','stopped')", name="status"),
+        CheckConstraint("layout_type IN ('single','mixed')", name="layout_type"),
+    )
+
+    set_id: Mapped[int] = mapped_column(ForeignKey("dieline_set.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1)
+    code: Mapped[str] = mapped_column(Text, unique=True)  # 칼선 코드-순번 (K…-1)
+    name: Mapped[str] = mapped_column(Text)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    material: Mapped[str | None] = mapped_column(Text)  # 기준 원지/원단 (칼사이즈가 맞는 자재)
+    layout_type: Mapped[str] = mapped_column(Text, default="single", server_default="single")
+    total_up: Mapped[int | None] = mapped_column(Integer)
+    sheet_length: Mapped[int | None] = mapped_column(Integer)
+    sheet_width: Mapped[int | None] = mapped_column(Integer)
     blank_length: Mapped[Decimal | None] = mapped_column(MM)
     blank_width: Mapped[Decimal | None] = mapped_column(MM)
     blank_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -1126,22 +1190,37 @@ class Dieline(IdMixin, AuditMixin, Base):
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 목형 발주
     locked_reason: Mapped[str | None] = mapped_column(Text)
-    file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))  # 지금 판배열
-    # 지금 쓰는 목형 (칼선 ──< 목형, 바꿔 끼울 수 있다). 판의 목형 칸(LayoutTool MD)은 사본
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("file_object.id"))  # 지금 합판 도면
+    # 지금 쓰는 목형 (판배열 ──< 목형, 바꿔 끼울 수 있다). 판의 목형 칸(LayoutTool MD)은 사본
     die_id: Mapped[int | None] = mapped_column(
         ForeignKey("asset.id", use_alter=True, name="fk_dieline_die_id_asset")
     )
     # 목형 의뢰 (목형 작업 「의뢰」): 수주 전환 때 저절로 (3단계), 그 전에는 버튼으로
     die_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     die_requested_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
-    # 칼선 의뢰 (처음 만든 의뢰, 참고)
-    request_id: Mapped[int | None] = mapped_column(
-        ForeignKey("design_request.id", use_alter=True, name="fk_dieline_request_id_design_request")
-    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
 
     customer: Mapped[Customer] = relationship(lazy="joined")
+    set: Mapped[DielineSet] = relationship(back_populates="dielines", lazy="joined")
+    lines: Mapped[list[DielineLine]] = relationship(
+        cascade="all, delete-orphan", order_by="DielineLine.seq", lazy="selectin"
+    )
+
+
+class DielineLine(IdMixin, AuditMixin, Base):
+    """판배열에 앉힌 박스와 조."""
+
+    __tablename__ = "dieline_line"
+    __table_args__ = (UniqueConstraint("dieline_id", "item_id"),)
+
+    dieline_id: Mapped[int] = mapped_column(ForeignKey("dieline.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    up: Mapped[int] = mapped_column(Integer)
+    is_accessory: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+    item: Mapped[Item] = relationship(lazy="joined")
 
 
 # ---------------------------------------------------------------- 금형·판 자산
@@ -1236,3 +1315,4 @@ from app.domain.masterdata import rules as _rules  # noqa: E402
 
 track_status("layout", _rules.LAYOUT_STATUS)
 track_status("dieline", _rules.LAYOUT_STATUS)
+track_status("dieline_set", _rules.LAYOUT_STATUS)

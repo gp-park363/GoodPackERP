@@ -340,7 +340,7 @@ def die_list(
 
 
 def _price_layout(db: DB, row: dept.DieRow) -> Layout | None:
-    """목형 단가표에 쓰는 판 (칼선의 첫 판, 없으면 칼사이즈만으로)."""
+    """목형 단가표에 쓰는 판 (판배열의 첫 판, 없으면 칼사이즈만으로)."""
     lays = dielines.layouts_of(db, row.dieline)
     return lays[0] if lays else None
 
@@ -352,7 +352,7 @@ def dieline_order(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형 발주 (목형실): 확정한 칼선에서. 발주하면 칼선(그 칼선의 판도)이 잠긴다.
+    """목형 발주 (목형실): 확정한 판배열에서. 발주하면 판배열(그 판배열의 판도)이 잠긴다.
     생산 확정 Job의 목형 작업이 있으면 그 작업을 발주한다."""
     require_perm(auth, prod_perm.DIE_ORDER)
     dl = dielines.get(db, dieline_id)

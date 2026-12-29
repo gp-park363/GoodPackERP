@@ -3092,11 +3092,11 @@ def _editable(lay: Layout) -> None:
             f"목형을 발주해 잠긴 판 구성이에요{why}.",
             "조·배치·시트를 바꾸려면 새 버전을 만들어 주세요 (목형 수정·폐기 비용이 생겨요).",
         )
-    if lay.dieline_id is not None and db is not None:  # 같은 칼선의 판이 생산에 쓰였으면
+    if lay.dieline_id is not None and db is not None:  # 같은 판배열의 판이 생산에 쓰였으면
         for other in dielines.layouts_of(db, lay.dieline):
             if other.id != lay.id and plate_in_production(db, other.id):
                 raise BusinessError(
-                    f"칼선을 함께 쓰는 판 {other.code}이(가) 생산에 쓰여 고칠 수 없어요.",
+                    f"판배열을 함께 쓰는 판 {other.code}이(가) 생산에 쓰여 고칠 수 없어요.",
                     "새 버전을 만들어 고쳐 주세요 (칼선도 새 버전이 돼요).",
                 )
 
@@ -3590,9 +3590,10 @@ def new_layout_version(
         LayoutLine(item_id=swap.get(ln.item_id, ln.item_id), up=ln.up, seq=ln.seq)
         for ln in lay.lines
     ]
-    # 칼선도 새 버전 (12/29): 구성은 새 판에서 바꿀 수 있다. 목형 연결·파일은 이어받는다
+    # 칼선도 새 버전 (12/29): 이 판의 판배열은 새 칼선의 같은 판배열로. 목형 연결·파일은 이어받는다
     old_dl = dielines.ensure(db, lay)
-    new_dl = dielines.new_version(db, old_dl)
+    _, dl_map = dielines.new_version(db, old_dl.set)
+    new_dl = dl_map[old_dl.id]
     new.dieline_id = new_dl.id
     for k in dielines.STRUCT:
         setattr(new, k, getattr(new_dl, k))

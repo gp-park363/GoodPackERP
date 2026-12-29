@@ -71,7 +71,7 @@ def test_die_request_from_plate_to_confirmed(
     assert req.code.startswith("MR-") and lay.request_id == req.id
     (ri,) = req.items
     assert ri.item_id is None and ri.layout_id == lay.id and ri.die_need == "new"  # 목형 없음
-    assert ri.dieline_id == lay.dieline_id  # 칼선 의뢰 대상 = 판의 칼선 (12/29)
+    assert ri.dieline_set_id == lay.dieline.set_id  # 칼선 의뢰 대상 = 판의 칼선 (12/29)
     page = ok(client, f"/masterdata/layouts/{lay.id}")
     assert req.code in page and f"/sales/requests/from-plate/{lay.id}" not in page
     with pytest.raises(BusinessError, match="진행 중인 칼선 의뢰"):
@@ -87,7 +87,7 @@ def test_die_request_from_plate_to_confirmed(
     r = client.post(f"/sales/requests/{req.id}/submit", follow_redirects=False)
     assert r.status_code == 303 and req.status == "submitted"
     page = ok(client, f"/sales/requests/{req.id}")
-    assert "의뢰 단계" in page and "목형 구분" in page and "목형실" in page
+    assert "의뢰 단계" in page and "판배열" in page and "목형실" in page
     assert die_user.id not in {i for i, _ in rq.designer_choices(db)}  # 담당 지정은 디자인만
     assert "designer_id" not in page and "목형 담당자" not in page
     with pytest.raises(BusinessError, match="보완 요청이 없어요"):
@@ -100,17 +100,18 @@ def test_die_request_from_plate_to_confirmed(
     r = client.post(f"/sales/requests/{req.id}/start", follow_redirects=False)
     assert r.status_code == 303 and req.status == "working" and req.started_at is not None
 
-    # 칼선 화면에서 칼사이즈 → 칼선 확정 = 판 확정 + 의뢰 확정 (목형 없이, 12/29)
-    dl = ri.dieline
-    assert dl is not None
-    page = ok(client, f"/design/dielines/{dl.id}?ri={ri.id}")
-    assert f'action="/design/dielines/{dl.id}/confirm"' in page
+    # 칼선 화면에서 판배열 칼사이즈 → 칼선 확정 = 판 확정 + 의뢰 확정 (목형 없이, 12/29)
+    ds, dl = ri.dieline_set, lay.dieline
+    assert ds is not None and dl is not None and dl.set_id == ds.id
+    page = ok(client, f"/design/dielines/{ds.id}?ri={ri.id}")
+    assert f'action="/design/dielines/{ds.id}/confirm"' in page
     box = _item(db, BOX)
     base_blank = box.blank_length
-    back = f"/design/dielines/{dl.id}?ri={ri.id}"
+    back = f"/design/dielines/{ds.id}?ri={ri.id}"
+    p = f"d{dl.id}_"
     r = client.post(
-        f"/design/dielines/{dl.id}",
-        data={"name": dl.name, "blank_length": "640", "blank_width": "480", "back": back},
+        f"/design/dielines/{ds.id}",
+        data={"name": ds.name, p + "blank_length": "640", p + "blank_width": "480", "back": back},
         follow_redirects=False,
     )  # fmt: skip
     assert r.status_code == 303 and r.headers["location"].startswith(back)
@@ -119,8 +120,9 @@ def test_die_request_from_plate_to_confirmed(
     assert ri in [
         r.ri for r in design_dept.dieline_tab_rows(design_dept.dieline_rows(db), "working")
     ]
-    r = client.post(f"/design/dielines/{dl.id}/confirm", follow_redirects=False)
+    r = client.post(f"/design/dielines/{ds.id}/confirm", follow_redirects=False)
     assert r.status_code == 303 and lay.status == "confirmed" and dl.status == "confirmed"
+    assert ds.status == "confirmed"
     assert req.status == "confirmed" and req.confirmed_at is not None and lay.locked_at is None
     assert ri in [r.ri for r in design_dept.dieline_tab_rows(design_dept.dieline_rows(db), "done")]
 
@@ -130,26 +132,20 @@ def test_quote_step4_two_requests(
     db: Session,
 ) -> None:
     seed_sales_demo(db)
-    q, lay = _quote(db)
+    q, _ = _quote(db)
     page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    assert "④ 디자인·목형 의뢰" in page and "목형 의뢰 요청" in page and "디자인 의뢰 요청" in page
-    assert f"/sales/requests/from-quote/{q.id}/die" in page and "판 확정 전" in page
+    assert "④ 디자인·목형 의뢰" in page and "칼선 의뢰" in page and "디자인 의뢰 요청" in page
+    assert f"/sales/requests/die/new?quote={q.id}" in page  # 칼선은 견적에서 (12/29)
 
     design = rq.create_from_quote(db, q, [ln.id for ln in q.lines], _due())
-    r = client.post(
-        f"/sales/requests/from-quote/{q.id}/die",
-        data={"plate": str(lay.id), "due_date": "2027-01-20"},
-        follow_redirects=False,
-    )
-    assert r.status_code == 303
-    die_req = rq.active_request_of_quote(db, q.id, "die")
-    assert die_req is not None and die_req.status == "submitted"  # 견적에서는 바로 의뢰
+    die_req = rq.create_dieline_request(db, q, [ln.id for ln in q.lines], _due())
+    assert rq.active_request_of_quote(db, q.id, "die") is die_req
     assert rq.active_request_of_quote(db, q.id) is design  # 두 의뢰가 따로 진행
-    assert rq.layouts_of(db, design) and lay in rq.layouts_of(db, die_req)
+    assert rq.layouts_of(db, design)
     with pytest.raises(BusinessError, match="진행 중인 칼선 의뢰"):
-        rq.create_die_from_quote(db, q, [lay.id], _due())
+        rq.create_dieline_request(db, q, [ln.id for ln in q.lines], _due())
     page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    assert die_req.code in page and design.code in page and "모두 의뢰에 들어 있어요" in page
+    assert die_req.code in page and design.code in page
 
 
 def test_quote_step4_request_stays_on_quote(
@@ -160,9 +156,9 @@ def test_quote_step4_request_stays_on_quote(
     import json
 
     seed_sales_demo(db)
-    q, lay = _quote(db)
+    q, _ = _quote(db)
     page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    assert page.count('name="from_quote"') == 2 and 'hx-target="#quote-body"' in page
+    assert page.count('name="from_quote"') == 1 and 'hx-target="#quote-body"' in page
     hx = {"HX-Request": "true", "HX-Target": "quote-body"}
     r = client.post(
         f"/sales/requests/from-quote/{q.id}",
@@ -184,14 +180,6 @@ def test_quote_step4_request_stays_on_quote(
     assert design.status == "submitted"
     assert "④ 디자인·목형 의뢰" in r.text and design.code in r.text  # 견적 ④ 그대로
     assert r.headers["HX-Replace-Url"].endswith("?step=4")
-    r = client.post(
-        f"/sales/requests/from-quote/{q.id}/die",
-        data={"plate": str(lay.id), "due_date": "2027-01-20", "from_quote": "1"},
-        headers=hx,
-        follow_redirects=False,
-    )
-    assert r.status_code == 200
-    assert json.loads(r.headers["HX-Trigger"])["popup"]["title"] == "칼선 의뢰를 요청했어요"
 
 
 def test_request_contact_from_customer(
@@ -214,14 +202,15 @@ def test_request_contact_from_customer(
     page = ok(client, f"/sales/quotes/{q.id}?step=4")
     # 고르기 목록 (12/28): 기본이 골라져 있고 다른 담당도 고른다
     rq_sel = page[page.index('id="rq-contact"') :].split("</select>")[0]
-    mr_sel = page[page.index('id="mr-contact"') :].split("</select>")[0]
     assert 'value="나디자인" selected' in rq_sel and 'value="다목형"' in rq_sel
-    assert 'value="다목형" selected' in mr_sel and 'value="나디자인"' in mr_sel
     assert '<option value="가구매">가구매 · 발주</option>' in page
     req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], _due())  # 비워 두면
     assert req.contact_name == "나디자인"
-    die_req = rq.create_die_from_quote(db, q, [lay.id], {**_due(), "contact_name": "직접 입력"})
-    assert die_req.contact_name == "직접 입력"
+    die_req = rq.create_dieline_request(db, q, [q.lines[0].id], _due())  # 칼선 의뢰는 목형 담당
+    assert die_req.contact_name == "다목형"
+    die_req.status = "stopped"
+    die_req2 = rq.create_die_from_quote(db, q, [lay.id], {**_due(), "contact_name": "직접 입력"})
+    assert die_req2.contact_name == "직접 입력"
     detail = ok(client, f"/sales/requests/{req.id}")
     assert 'list="hd-f-contact_name-list"' in detail or req.status != "draft"
 

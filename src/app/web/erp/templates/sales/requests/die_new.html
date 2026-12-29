@@ -1,15 +1,48 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">고객만 정하고 목형실에 필요한 정보만 주어 칼선을 의뢰해요. 제품과 잇지 않고, 의뢰 하나에 칼선 하나가 생겨요. 견적과 따로, 언제든 해요. 목형실이 접수해 칼사이즈·판배열·칼선 도면을 넣고 확정해요(목형은 없어도 돼요). 판은 나중에 이 칼선을 골라 만들어요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선은 견적에서 의뢰해요(견적 하나에 칼선 하나). 견적의 박스가 칼선의 박스가 되고, 목형실이 박스마다 칼선 도면을 올리고 판배열(함께 앉힌 박스·조, 시트, 칼사이즈, 합판 도면)을 만들어 확정해요. 목형은 없어도 돼요.</p>{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import field_input, errors_notice %}
+{% if not quote %}
+{# 견적 고르기: 작성·제출 견적 중 확정한 칼선·진행 중 의뢰가 없는 것 #}
+<form class="form" method="get" action="/sales/requests/die/new">
+<section class="card">
+  <div class="form-rows">
+    <div class="form-group">
+      <div class="form-group-head"><h3 class="form-group-title">견적</h3></div>
+      <div class="form-grid">
+        <div class="field field-wide"><label class="field-label" for="f-quote">견적</label>
+          {% if quotes %}<select id="f-quote" class="input" name="quote" required style="max-width:none">
+            <option value="">칼선을 의뢰할 견적</option>
+            {% for q in quotes %}<option value="{{ q.id }}">{{ q.customer.name }} · {{ q.code }} ({% for ln in q.lines[:3] %}{{ ln.item.name }}{% if not loop.last %}, {% endif %}{% endfor %}{% if q.lines | length > 3 %} 외 {{ q.lines | length - 3 }}개{% endif %})</option>{% endfor %}
+          </select>
+          <p class="field-help" data-help="작성·제출 견적 중 칼선을 확정하지 않았고 진행 중인 칼선 의뢰가 없는 견적이에요.">작성·제출 견적 중 칼선을 확정하지 않았고 진행 중인 칼선 의뢰가 없는 견적이에요.</p>
+          {% else %}<span class="text-sub">칼선을 의뢰할 견적이 없어요. 견적을 먼저 만들어 주세요.</span>{% endif %}</div>
+      </div>
+    </div>
+  </div>
+</section>
+{% if quotes %}<div><button class="btn btn-primary" type="submit" data-foot-save>다음</button></div>{% endif %}
+</form>
+{% elif open_request or (dieline and dieline.status != "draft") %}
+<section class="card">
+  <p>{% if dieline %}이 견적에는 칼선 <a class="text-code" href="/design/dielines/{{ dieline.id }}">{{ dieline.code }}</a> {{ dieline.name }}이(가) 있어요{% else %}이 견적에는 칼선 의뢰가 있어요{% endif %}{% if open_request %} (진행 중인 의뢰 <a class="text-code" href="/sales/requests/{{ open_request.id }}">{{ open_request.code }}</a>){% endif %}. 견적 하나에 칼선 하나예요.</p>
+</section>
+{% else %}
 {# 12/29: 다른 화면처럼 항목 | 내용 줄 폼, [의뢰 만들기]는 아래 한 번 #}
 <form class="form" method="post" action="/sales/requests/die/new" enctype="multipart/form-data" hx-boost="false" hx-confirm="칼선 의뢰를 만들까요? 작성 상태로 만들고, 다음 화면에서 목형실에 의뢰해요.">
+<input type="hidden" name="quote_id" value="{{ quote.id }}">
 <section class="card">
   {{ errors_notice(errors) }}
   <div class="form-rows">
     <div class="form-group">
       <div class="form-group-head"><h3 class="form-group-title">칼선 의뢰</h3></div>
       <div class="form-grid">
+        <div class="field"><span class="field-label">견적</span><span><a class="text-code" href="/sales/quotes/{{ quote.id }}">{{ quote.code }}</a> <a class="text-sub" href="/sales/requests/die/new">다른 견적</a></span></div>
+        <div class="field"><span class="field-label">고객</span><span>{{ quote.customer.name }} <span class="text-sub">({{ quote.customer.code }})</span></span></div>
+        {% if dieline %}<div class="field field-wide"><span class="field-label">칼선</span><span><a class="text-code" href="/design/dielines/{{ dieline.id }}">{{ dieline.code }}</a> {{ dieline.name }} <span class="text-sub">견적 판으로 만든 칼선이에요. 이 칼선에 의뢰가 붙고, 고른 박스가 더해져요.</span></span></div>{% endif %}
+        <div class="field field-wide"><span class="field-label">박스</span>
+          <div>{% for ln in quote.lines %}<label class="row gap-8"><input type="checkbox" name="line" value="{{ ln.id }}"{% if picked is none or ln.id in picked %} checked{% endif %}> {{ ln.item.name }} <span class="text-sub">({{ ln.item.code }}) {{ box_size(ln.item) }}</span></label>{% else %}<span class="text-sub">견적에 박스가 없어요.</span>{% endfor %}
+          <p class="field-help" data-help="칼선에 넣을 박스. 목형실이 이 박스들로 판배열(합판·독판)을 만들어요.">칼선에 넣을 박스. 목형실이 이 박스들로 판배열(합판·독판)을 만들어요.</p></div></div>
         {% for f in fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
         <div class="field field-wide"><label class="field-label" for="f-file">고객 도면</label>
           <input id="f-file" class="input" type="file" name="file">
@@ -20,4 +53,5 @@
 </section>
 <div><button class="btn btn-primary" type="submit" data-foot-save>의뢰 만들기</button></div>
 </form>
+{% endif %}
 {% endblock %}

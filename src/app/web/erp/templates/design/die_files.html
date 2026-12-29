@@ -39,7 +39,7 @@
       <tr{% if not r.current %} class="is-off"{% endif %}>
         <td class="card-head"><a href="/design/die-files/{{ r.row.id }}/download" hx-boost="false">{{ r.file.original_name }}</a>{% if r.row.note %}<br><span class="text-sub">{{ r.row.note }}</span>{% endif %}</td>
         <td style="white-space:nowrap"><span class="chip chip-{{ 'blue' if r.row.kind in ('layout', 'cutline') else 'grey' }}">{{ r.kind_label }}</span>{% if not r.current %} <span class="chip chip-grey">지난 파일</span>{% endif %}</td>
-        <td>{{ r.dieline.name }}<br><a class="text-code text-sub" href="/design/dielines/{{ r.dieline.id }}">({{ r.dieline.code }})</a></td>
+        <td>{{ r.dieline_set.name }}{% if r.dieline %} · {{ r.dieline.name }}{% endif %}<br><a class="text-code text-sub" href="/design/dielines/{{ r.dieline_set.id }}">({{ r.dieline_set.code }})</a></td>
         <td>{{ r.customer.name if r.customer else "" }}</td>
         <td style="white-space:nowrap">{% if r.request %}<a class="text-code" href="/sales/requests/{{ r.request.id }}">{{ r.request.code }}</a>{% endif %}</td>
         <td style="white-space:nowrap">{{ r.at | dt }}</td>
