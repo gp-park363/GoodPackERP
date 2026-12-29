@@ -224,8 +224,7 @@ def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     assert f'action="/design/dielines/{dl.id}/die"' in page  # 기존 목형 연결
     r = web.post(
         f"/design/dielines/{dl.id}",
-        data={"name": dl.name, "blank_length": "640", "blank_width": "480",
-              "sheet_length": str(dl.sheet_length), "sheet_width": str(dl.sheet_width)},
+        data={"name": dl.name, "blank_length": "640", "blank_width": "480"},
         follow_redirects=False,
     )  # fmt: skip
     assert r.status_code == 303 and lay.blank_length == D(640)

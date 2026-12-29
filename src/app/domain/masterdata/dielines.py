@@ -1,14 +1,14 @@
 """칼선 (12/29 흐름 개편 1단계, 개발 현황 14.2).
 
-칼선 = 구성(제품·조, 독판·합판) · 칼사이즈 · 시트 크기 · 판배열·칼선 도면 · 목형.
-판 = 칼선 + 사양(원지·원단, 인쇄, 코팅·후가공, 판 공정). 같은 칼선의 판들은 목형 하나를 함께 쓴다.
+칼선 = 고객 · 칼사이즈 · 판배열·칼선 도면 · 목형. 제품은 없다 (12/29: 칼선 의뢰는 고객만 정하고
+필요한 정보만 준다). 판 = 칼선 + 제품·조·시트·사양. 같은 칼선의 판들은 목형 하나를 함께 쓴다.
 
-- 판의 구성 칸(줄·조, 칼사이즈, 시트 크기, 판배열 파일, 잠금, 목형 칸)은 칼선의 사본이다.
+- 판의 칼선 칸(칼사이즈, 판배열 파일, 잠금, 목형 칸)은 칼선의 사본이다.
   판에서 고치면(지금 화면들) 칼선으로 올리고(pull) 같은 칼선의 다른 판에 내려준다(push).
   칼선에서 고치면(칼선 작업) 그 칼선의 판 모두에 내려준다.
 - 칼선 확정은 목형 없이 한다. 확정하면 작성 중인 판도 함께 확정된다(판 확정 = 칼선 확정).
 - 목형을 발주하면 칼선이 잠긴다(그 칼선의 판도). 고치려면 칼선 새 버전.
-- 생산에 쓰인 판이 있는 칼선은 구성을 바꿀 수 없다 (판 새 버전 → 칼선도 새 버전).
+- 생산에 쓰인 판이 있는 칼선은 고칠 수 없다 (판 새 버전 → 칼선도 새 버전).
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ from app.domain.masterdata.models import (
     Asset,
     Customer,
     Dieline,
-    DielineLine,
     Item,
     Layout,
     LayoutLine,
@@ -37,8 +36,6 @@ from app.domain.masterdata.models import (
 
 # 판에 사본으로 두는 칼선 칸
 STRUCT = (
-    "sheet_length",
-    "sheet_width",
     "blank_length",
     "blank_width",
     "blank_confirmed_at",
@@ -86,7 +83,7 @@ def search(
     customer_id: int | None = None,
     limit: int = 300,
 ) -> list[Dieline]:
-    """칼선 대장: 고객·제품·코드로 찾기. 지난 버전도 나온다."""
+    """칼선 대장: 고객·코드·이름, 판에 앉은 제품으로 찾기. 지난 버전도 나온다."""
     stmt = select(Dieline).join(Customer, Customer.id == Dieline.customer_id)
     if status == "live":
         stmt = stmt.where(Dieline.status != "stopped")
@@ -97,8 +94,9 @@ def search(
     if q and q.strip():
         like = f"%{q.strip()}%"
         items = (
-            select(DielineLine.dieline_id)
-            .join(Item, Item.id == DielineLine.item_id)
+            select(Layout.dieline_id)
+            .join(LayoutLine, LayoutLine.layout_id == Layout.id)
+            .join(Item, Item.id == LayoutLine.item_id)
             .where(or_(Item.name.ilike(like), Item.code.ilike(like)))
         )
         stmt = stmt.where(
@@ -113,12 +111,16 @@ def search(
 
 
 def of_item(db: Session, item_id: int) -> list[Dieline]:
-    """이 제품이 들어간 칼선 (중지 빼고)."""
+    """이 제품이 앉은 판의 칼선 (중지 빼고)."""
+    lays = (
+        select(Layout.dieline_id)
+        .join(LayoutLine, LayoutLine.layout_id == Layout.id)
+        .where(LayoutLine.item_id == item_id, Layout.status != "stopped")
+    )
     return list(
         db.scalars(
             select(Dieline)
-            .join(DielineLine, DielineLine.dieline_id == Dieline.id)
-            .where(DielineLine.item_id == item_id, Dieline.status != "stopped")
+            .where(Dieline.id.in_(lays), Dieline.status != "stopped")
             .order_by(Dieline.code)
         ).unique()
     )
@@ -149,54 +151,25 @@ def _code(db: Session, cust: Customer, serial: int | None = None, ver: int = 1) 
     return numbering.render(fmt, customer=cust.code, seq=serial, ver=ver), serial
 
 
-def _check_item(db: Session, customer_id: int, item: Item | None) -> Item:
-    from app.domain.masterdata import service as md
-
-    if item is None:
-        raise BusinessError("제품을 찾을 수 없어요.")
-    if item.category not in ("F", "I"):
-        raise BusinessError("칼선에는 완제품·구성품만 넣을 수 있어요.")
-    if item.customer_id != customer_id:
-        raise BusinessError(f"{item.name}은(는) 다른 고객의 제품이에요.")
-    if rules.is_bought(item.category, md.snapshot(item)):
-        raise BusinessError(f"{item.name}은(는) 구매해서 파는 품목이라 칼선이 없어요.")
-    return item
-
-
-def default_name(items: list[Item]) -> str:
-    from app.domain.masterdata import service as md
-
-    return md.default_layout_name([it.name for it in items])
-
-
 def create(
     db: Session,
     customer_id: int,
-    items: Iterable[tuple[int, int]],
+    name: str,
     *,
-    name: str | None = None,
     request_id: int | None = None,
     note: str | None = None,
 ) -> Dieline:
-    """칼선 의뢰에서 새 칼선 (작성): 제품·조. 칼사이즈·시트 크기는 목형실이 넣는다."""
+    """칼선 의뢰에서 새 칼선 (작성): 고객·이름만. 칼사이즈·도면은 목형실이 넣는다."""
     cust = db.get(Customer, customer_id)
     if cust is None:
         raise BusinessError("고객사를 찾을 수 없어요.")
-    pairs = list(items)
-    if not pairs:
-        raise BusinessError("칼선에 넣을 제품을 골라 주세요.")
-    picked: list[Item] = []
-    for item_id, up in pairs:
-        it = _check_item(db, cust.id, db.get(Item, item_id))
-        if up <= 0:
-            raise BusinessError("조는 1 이상이어야 해요.")
-        if it in picked:
-            raise BusinessError(f"{it.name}을(를) 두 번 넣었어요.")
-        picked.append(it)
+    name = (name or "").strip()
+    if not name:
+        raise BusinessError("칼선 이름을 넣어 주세요.")
     code, serial = _code(db, cust)
     dl = Dieline(
         code=code,
-        name=(name or "").strip() or default_name(picked),
+        name=name,
         customer_id=cust.id,
         serial=serial,
         version=1,
@@ -204,19 +177,14 @@ def create(
         request_id=request_id,
         note=(note or "").strip() or None,
     )
-    dl.lines = [
-        DielineLine(item_id=it.id, up=up, seq=(i + 1) * 10)
-        for i, (it, (_, up)) in enumerate(zip(picked, pairs, strict=True))
-    ]
     db.add(dl)
     db.flush()
-    _recalc(dl)
     audit.record(db, "create", "dieline", dl.id, summary=f"{dl.code} {dl.name}")
     return dl
 
 
 def ensure(db: Session, lay: Layout) -> Dieline:
-    """판에 칼선이 없으면 판 구성으로 하나 만든다 (새 판, 예전 판)."""
+    """판에 칼선이 없으면 판의 칼사이즈·판배열로 하나 만든다 (새 판, 예전 판)."""
     if lay.dieline_id is not None:
         dl = db.get(Dieline, lay.dieline_id)
         assert dl is not None
@@ -237,10 +205,8 @@ def ensure(db: Session, lay: Layout) -> Dieline:
         confirmed_by=lay.confirmed_by,
         **{k: getattr(lay, k) for k in STRUCT},
     )
-    dl.lines = [_line_of(ln) for ln in lay.lines]
     db.add(dl)
     db.flush()
-    _recalc(dl)
     lay.dieline_id = dl.id
     md_link = next((lt for lt in _layout_tools(db, lay.id) if lt.kind == "MD"), None)
     if md_link is not None:
@@ -249,73 +215,35 @@ def ensure(db: Session, lay: Layout) -> Dieline:
     return dl
 
 
-def _line_of(ln: LayoutLine | DielineLine) -> DielineLine:
-    return DielineLine(item_id=ln.item_id, up=ln.up, seq=ln.seq, is_accessory=ln.is_accessory)
-
-
-def _recalc(dl: Dieline) -> None:
-    dl.layout_type = "mixed" if len(dl.lines) > 1 else "single"
-    dl.total_up = sum(ln.up for ln in dl.lines)
-
-
 # ================================================================ 판 ↔ 칼선 맞추기
 
 
-def _same_lines(a: Iterable[LayoutLine | DielineLine], b: Iterable[LayoutLine | DielineLine]):
-    def key(ln: LayoutLine | DielineLine) -> tuple[Any, ...]:
-        return (ln.item_id, ln.up, ln.seq, bool(ln.is_accessory))
-
-    return sorted(map(key, a)) == sorted(map(key, b))
-
-
-def _copy_lines(src: Iterable[LayoutLine | DielineLine], dst: Layout | Dieline) -> None:
-    """줄을 item 기준으로 맞춘다 (같은 품목 줄은 고치고, 없는 것은 지우고, 새 것은 더함)."""
-    want = {ln.item_id: ln for ln in src}
-    cls = LayoutLine if isinstance(dst, Layout) else DielineLine
-    for ln in list(dst.lines):
-        if ln.item_id not in want:
-            dst.lines.remove(ln)  # type: ignore[arg-type]
-    have = {ln.item_id: ln for ln in dst.lines}
-    for item_id, s in want.items():
-        d = have.get(item_id)
-        if d is None:
-            dst.lines.append(  # type: ignore[arg-type]
-                cls(item_id=item_id, up=s.up, seq=s.seq, is_accessory=s.is_accessory)
-            )
-        else:
-            d.up, d.seq, d.is_accessory = s.up, s.seq, s.is_accessory
-
-
 def _differs(dl: Dieline, lay: Layout) -> bool:
-    if any(getattr(dl, k) != getattr(lay, k) for k in STRUCT):
-        return True
-    return not _same_lines(dl.lines, lay.lines)
+    return any(getattr(dl, k) != getattr(lay, k) for k in STRUCT)
 
 
 def _only_new_file(dl: Dieline, lay: Layout) -> bool:
     """다른 데가 없고 판에 없던 판배열 파일만 생긴다."""
     if lay.file_id is not None or dl.file_id is None:
         return False
-    same = all(getattr(dl, k) == getattr(lay, k) for k in STRUCT if k != "file_id")
-    return same and _same_lines(dl.lines, lay.lines)
+    return all(getattr(dl, k) == getattr(lay, k) for k in STRUCT if k != "file_id")
 
 
 def pull(db: Session, lay: Layout) -> Dieline:
-    """판에서 고친 구성을 칼선으로 올리고 같은 칼선의 다른 판에 내려준다."""
+    """판에서 고친 칼사이즈·판배열을 칼선으로 올리고 같은 칼선의 다른 판에 내려준다."""
     dl = ensure(db, lay)
     if not _differs(dl, lay):
         return dl
     for k in STRUCT:
         setattr(dl, k, getattr(lay, k))
-    _copy_lines(lay.lines, dl)
-    _recalc(dl)
     db.flush()
     push(db, dl, skip=lay.id)
     return dl
 
 
 def push(db: Session, dl: Dieline, *, skip: int | None = None) -> None:
-    """칼선의 구성을 그 칼선의 판 모두에 내려준다 (중지된 판 빼고). 생산에 쓰인 판은 못 바꾼다."""
+    """칼선의 칼사이즈·판배열·잠금을 그 칼선의 판 모두에 내려준다 (중지된 판 빼고).
+    생산에 쓰인 판은 못 바꾼다."""
     from app.domain.masterdata import service as md
 
     for lay in layouts_of(db, dl):
@@ -334,7 +262,6 @@ def push(db: Session, dl: Dieline, *, skip: int | None = None) -> None:
                     )
                 for k in STRUCT:
                     setattr(lay, k, getattr(dl, k))
-                _copy_lines(dl.lines, lay)
                 db.flush()
                 md.recalc_layout(db, lay, sync=False)
         _push_die(db, dl, lay)
@@ -361,7 +288,7 @@ def _push_die(db: Session, dl: Dieline, lay: Layout) -> None:
 
 
 def attach(db: Session, lay: Layout, dl: Dieline) -> None:
-    """판을 다른 칼선에 붙인다 (같은 고객, 같은 제품 구성). 판의 구성이 칼선 것으로 바뀐다."""
+    """판을 다른 칼선에 붙인다 (같은 고객). 판의 칼사이즈·판배열이 칼선 것으로 바뀐다."""
     from app.domain.masterdata import service as md
 
     if dl.customer_id != lay.customer_id:
@@ -370,10 +297,6 @@ def attach(db: Session, lay: Layout, dl: Dieline) -> None:
         raise BusinessError(f"{dl.code}은(는) 중지된 칼선이에요.")
     if lay.dieline_id == dl.id:
         return
-    if {ln.item_id for ln in dl.lines} != {ln.item_id for ln in lay.lines}:
-        raise BusinessError(
-            "판의 제품과 칼선의 제품이 달라요.", "같은 제품이 들어간 칼선만 고를 수 있어요."
-        )
     md.check_layout_editable(lay)
     before = lay.dieline.code if lay.dieline else None
     lay.dieline_id = dl.id
@@ -395,7 +318,7 @@ def attach(db: Session, lay: Layout, dl: Dieline) -> None:
 
 
 def editable(db: Session, dl: Dieline) -> None:
-    """구성을 고칠 수 있는지: 중지·잠금이 아니고, 생산에 쓰인 판이 없다."""
+    """칼사이즈·도면을 고칠 수 있는지: 중지·잠금이 아니고, 생산에 쓰인 판이 없다."""
     from app.domain.masterdata import service as md
 
     if dl.status == "stopped":
@@ -404,7 +327,7 @@ def editable(db: Session, dl: Dieline) -> None:
         why = f" ({dl.locked_reason})" if dl.locked_reason else ""
         raise BusinessError(
             f"목형을 발주해 잠긴 칼선이에요{why}.",
-            "조·배치·시트를 바꾸려면 칼선 새 버전을 만들어 주세요 (목형 수정·폐기 비용이 생겨요).",
+            "칼사이즈를 바꾸려면 칼선 새 버전을 만들어 주세요 (목형 수정·폐기 비용이 생겨요).",
         )
     for lay in layouts_of(db, dl):
         if md.plate_in_production(db, lay.id):
@@ -414,73 +337,20 @@ def editable(db: Session, dl: Dieline) -> None:
             )
 
 
-def _first_layout(db: Session, dl: Dieline) -> Layout | None:
-    lays = layouts_of(db, dl)
-    return lays[0] if lays else None
-
-
-def update_line(db: Session, dl: Dieline, line_id: int, up: int) -> None:
+def update_blank(db: Session, dl: Dieline, length: Any, width: Any) -> None:
+    """칼사이즈 (목형실). 바꾸면 칼사이즈 확정이 풀린다 (칼선 확정 때 다시). 판에도 내려준다."""
     from app.domain.masterdata import service as md
 
     editable(db, dl)
-    line = next((ln for ln in dl.lines if ln.id == line_id), None)
-    if line is None:
-        raise NotFoundError("칼선 줄을 찾을 수 없어요.")
-    if up <= 0:
-        raise BusinessError("조는 1 이상이어야 해요.")
-    if (lay := _first_layout(db, dl)) is not None:
-        ll = next(x for x in lay.lines if x.item_id == line.item_id)
-        md.update_layout_line(db, lay, ll, up)
+    bl = md.mm(length, "칼사이즈 장") if str(length or "").strip() else None
+    bw = md.mm(width, "칼사이즈 폭") if str(width or "").strip() else None
+    if (bl, bw) == (dl.blank_length, dl.blank_width):
         return
-    if line.up != up:
-        line.up = up
-        _recalc(dl)
-        _edited(db, dl, f"{line.item.name} 조 {up}")
-
-
-def update_sizes(
-    db: Session,
-    dl: Dieline,
-    *,
-    blank: tuple[Any, Any] | None = None,
-    sheet: tuple[Any, Any] | None = None,
-) -> None:
-    """칼사이즈·시트 크기. 칼사이즈를 바꾸면 칼사이즈 확정이 풀린다 (칼선 확정 때 다시)."""
-    from app.domain.masterdata import service as md
-
-    editable(db, dl)
-    if blank is not None:
-        bl = md.mm(blank[0], "칼사이즈 장") if str(blank[0] or "").strip() else None
-        bw = md.mm(blank[1], "칼사이즈 폭") if str(blank[1] or "").strip() else None
-    else:
-        bl, bw = dl.blank_length, dl.blank_width
-    if sheet is not None:
-        sl, sw = (_int(sheet[0], "시트 장"), _int(sheet[1], "시트 폭"))
-    else:
-        sl, sw = dl.sheet_length, dl.sheet_width
-    if (bl, bw, sl, sw) == (dl.blank_length, dl.blank_width, dl.sheet_length, dl.sheet_width):
-        return
-    lay = _first_layout(db, dl)
-    if lay is not None:
-        if (sl, sw) != (lay.sheet_length, lay.sheet_width):
-            md.update_layout(db, lay, {"sheet_length": sl, "sheet_width": sw})
-        if (bl, bw) != (lay.blank_length, lay.blank_width) and bl and bw:
-            md.update_layout_blank(db, lay, bl, bw)
-        db.refresh(dl)
-        return
-    if (bl, bw) != (dl.blank_length, dl.blank_width):
-        dl.blank_confirmed_at = dl.blank_confirmed_by = None
-    dl.blank_length, dl.blank_width, dl.sheet_length, dl.sheet_width = bl, bw, sl, sw
-    _edited(db, dl, f"칼사이즈 {blank_text(dl) or '없음'} · 시트 {dl.size.text or '없음'}")
-
-
-def _int(v: Any, label: str) -> int | None:
-    text = str(v or "").replace(",", "").strip()
-    if not text:
-        return None
-    if not text.isdigit() or int(text) <= 0:
-        raise BusinessError(f"{label}은(는) 1 이상의 정수(mm)로 넣어 주세요.")
-    return int(text)
+    dl.blank_length, dl.blank_width = bl, bw
+    dl.blank_confirmed_at = dl.blank_confirmed_by = None
+    db.flush()
+    push(db, dl)
+    _edited(db, dl, f"칼사이즈 {blank_text(dl) or '없음'}")
 
 
 def update_header(db: Session, dl: Dieline, name: str | None, note: str | None) -> None:
@@ -502,18 +372,11 @@ def _edited(db: Session, dl: Dieline, what: str) -> None:
 
 
 def missing(dl: Dieline) -> list[str]:
-    out = []
-    if not dl.lines:
-        out.append("제품")
-    if not (dl.blank_length and dl.blank_width):
-        out.append("칼사이즈")
-    if not (dl.sheet_length and dl.sheet_width):
-        out.append("시트 크기")
-    return out
+    return [] if dl.blank_length and dl.blank_width else ["칼사이즈"]
 
 
 def confirm(db: Session, dl: Dieline) -> None:
-    """칼선 확정 (목형실): 구성·칼사이즈·시트 크기. 목형은 없어도 된다.
+    """칼선 확정 (목형실): 칼사이즈(판배열·칼선 도면은 올린 것). 목형은 없어도 된다.
     작성 중인 판도 함께 확정된다 (판 확정 = 칼선 확정)."""
     from app.domain.masterdata import service as md
 
@@ -533,13 +396,13 @@ def confirm(db: Session, dl: Dieline) -> None:
         "confirm",
         "dieline",
         dl.id,
-        summary=f"{dl.code} 칼사이즈 {blank_text(dl)} · 시트 {dl.size.text}",
+        summary=f"{dl.code} 칼사이즈 {blank_text(dl)}",
     )
     for lay in layouts_of(db, dl):
         if lay.status == "draft":
             md.confirm_layout(db, lay, from_dieline=True)
-    for ln in dl.lines:
-        md._spec_confirmed(db, ln.item)
+        for ln in lay.lines:
+            md._spec_confirmed(db, ln.item)
     for hook in CONFIRMED_HOOKS:
         hook(db, dl)
 
@@ -583,8 +446,6 @@ def new_version(db: Session, dl: Dieline, *, layouts: Iterable[Layout] = ()) -> 
         serial=dl.serial,
         version=(latest or 0) + 1,
         status="draft",
-        sheet_length=dl.sheet_length,
-        sheet_width=dl.sheet_width,
         blank_length=dl.blank_length,
         blank_width=dl.blank_width,
         file_id=dl.file_id,
@@ -592,10 +453,8 @@ def new_version(db: Session, dl: Dieline, *, layouts: Iterable[Layout] = ()) -> 
         request_id=dl.request_id,
         note=dl.note,
     )
-    new.lines = [_line_of(ln) for ln in dl.lines]
     db.add(new)
     db.flush()
-    _recalc(new)
     for lay in layouts:
         lay.dieline_id = new.id
     db.flush()

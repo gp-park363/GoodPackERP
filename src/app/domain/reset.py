@@ -24,7 +24,6 @@ from app.domain.masterdata.models import (
     Asset,
     AssetNumberLog,
     Dieline,
-    DielineLine,
     Item,
     ItemUnitConversion,
     Layout,
@@ -168,7 +167,6 @@ def clear_products(db: Session) -> list[str]:
         ("판 공정 비고", delete(ProcessNote).where(ProcessNote.layout_id.is_not(None))),
         ("판 공정", delete(RoutingLine).where(RoutingLine.layout_id.is_not(None))),
         ("판 구성", delete(Layout)),
-        ("칼선 품목", delete(DielineLine)),
         ("칼선", delete(Dieline)),
         (
             "구성품 연결",

@@ -110,9 +110,7 @@ def test_die_request_from_plate_to_confirmed(
     back = f"/design/dielines/{dl.id}?ri={ri.id}"
     r = client.post(
         f"/design/dielines/{dl.id}",
-        data={"name": dl.name, "blank_length": "640", "blank_width": "480",
-              "sheet_length": str(dl.sheet_length), "sheet_width": str(dl.sheet_width),
-              "back": back},
+        data={"name": dl.name, "blank_length": "640", "blank_width": "480", "back": back},
         follow_redirects=False,
     )  # fmt: skip
     assert r.status_code == 303 and r.headers["location"].startswith(back)

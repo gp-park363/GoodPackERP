@@ -40,13 +40,13 @@
     {% else %}<div class="empty-state"><p class="empty-title">목형비를 정할 목형이 없어요</p></div>{% endif %}
   {% elif rows %}
   <table class="table table-cards">
-    <thead><tr><th>칼선</th><th>고객</th><th>출처</th><th>칼사이즈 · 시트</th><th>목형</th><th>단계</th><th>다음 할 일</th></tr></thead>
+    <thead><tr><th>칼선</th><th>고객</th><th>출처</th><th>칼사이즈</th><th>목형</th><th>단계</th><th>다음 할 일</th></tr></thead>
     <tbody>{% for r in rows %}{% set dl = r.dieline %}{% set t = r.task %}
       <tr>
         <td class="card-head"><a href="{{ r.url }}" data-ui-panel>{{ dl.name }}</a><br><span class="text-code text-sub">({{ dl.code }})</span>{% if dl.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
         <td>{{ dl.customer.name if dl.customer else "" }}</td>
         <td style="white-space:nowrap">{% if r.job_id %}<a class="text-code" href="/production/jobs/{{ r.job_id }}">{{ r.job_code }}</a><br><span class="text-sub">생산 확정 Job</span>{% elif dl.die_requested_at %}목형 의뢰<br><span class="text-sub">{{ dl.die_requested_at | dt }}</span>{% elif t and t.request_id %}칼선 의뢰{% endif %}</td>
-        <td style="white-space:nowrap">{{ blank(dl) or "—" }}<br><span class="text-sub">시트 {{ dl.size.text or "—" }}</span></td>
+        <td style="white-space:nowrap">{{ blank(dl) or "—" }}</td>
         <td>{% if t %}<span class="text-code text-sub">{{ t.code }}</span><br>{% endif %}{% if r.asset %}<a class="text-code" href="/masterdata/assets/{{ r.asset.id }}">{{ r.asset.code }}</a>{% if r.asset.mgmt_no %} <span class="text-sub">{{ r.asset.mgmt_no }}</span>{% endif %}
           {% elif t and t.ordered_at %}{{ partner_names.get(t.partner_id, "") }}{% if t.due_date %}<br><span class="text-sub">입고 예정 {{ t.due_date }}</span>{% endif %}{% endif %}</td>
         <td><span class="chip chip-{{ {'request': 'orange', 'waiting': 'blue', 'done': 'green'}[r.stage] }}">{{ r.stage_label }}</span></td>

@@ -1,7 +1,8 @@
 """칼선 (12/29 흐름 개편 1단계): 판 → 칼선 → 목형.
 
-칼선 표(dieline·dieline_line)를 만들고 지금 판마다 칼선을 하나 만들어 구성·조·칼사이즈·시트 크기·
-판배열·잠금·목형 연결을 옮긴다 (판 사양은 판에 남는다, 판의 같은 칸은 칼선의 사본).
+칼선 표(dieline)를 만들고 지금 판마다 칼선을 하나 만들어 칼사이즈·판배열·잠금·목형 연결을
+옮긴다. 칼선에는 제품이 없다 (12/29: 고객만, 제품·조·시트·사양은 판에 남는다, 판의 칼사이즈·판배열은
+칼선의 사본).
 칼선 코드 = 판 코드의 L → K (견적 판처럼 임시 코드면 새 일련).
 목형 의뢰 대상·목형 파일·목형 작업(PP03)도 칼선에 붙인다.
 
@@ -32,14 +33,10 @@ def upgrade() -> None:
         sa.Column("customer_id", sa.BigInteger(), nullable=False),
         sa.Column("serial", sa.Integer(), nullable=False),
         sa.Column("version", sa.Integer(), nullable=False),
-        sa.Column("layout_type", sa.Text(), server_default="single", nullable=False),
-        sa.Column("sheet_length", sa.Integer(), nullable=True),
-        sa.Column("sheet_width", sa.Integer(), nullable=True),
         sa.Column("blank_length", sa.Numeric(precision=10, scale=2), nullable=True),
         sa.Column("blank_width", sa.Numeric(precision=10, scale=2), nullable=True),
         sa.Column("blank_confirmed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("blank_confirmed_by", sa.BigInteger(), nullable=True),
-        sa.Column("total_up", sa.Integer(), nullable=True),
         sa.Column("status", sa.Text(), nullable=False),
         sa.Column("confirmed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("confirmed_by", sa.BigInteger(), nullable=True),
@@ -66,9 +63,6 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-        ),
-        sa.CheckConstraint(
-            "layout_type IN ('single','mixed')", name=op.f("ck_dieline_layout_type")
         ),
         sa.CheckConstraint(
             "status IN ('draft','confirmed','stopped')", name=op.f("ck_dieline_status")
@@ -109,46 +103,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("code", name=op.f("uq_dieline_code")),
     )
     op.create_index(op.f("ix_dieline_customer_id"), "dieline", ["customer_id"], unique=False)
-    op.create_table(
-        "dieline_line",
-        sa.Column("dieline_id", sa.BigInteger(), nullable=False),
-        sa.Column("seq", sa.Integer(), nullable=False),
-        sa.Column("item_id", sa.BigInteger(), nullable=False),
-        sa.Column("up", sa.Integer(), nullable=False),
-        sa.Column("is_accessory", sa.Boolean(), server_default="false", nullable=False),
-        sa.Column("id", sa.BigInteger(), sa.Identity(always=True), nullable=False),
-        sa.Column("created_by", sa.BigInteger(), nullable=True),
-        sa.Column("updated_by", sa.BigInteger(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(
-            ["created_by"], ["app_user.id"], name=op.f("fk_dieline_line_created_by_app_user")
-        ),
-        sa.ForeignKeyConstraint(
-            ["dieline_id"], ["dieline.id"], name=op.f("fk_dieline_line_dieline_id_dieline")
-        ),
-        sa.ForeignKeyConstraint(
-            ["item_id"], ["item.id"], name=op.f("fk_dieline_line_item_id_item")
-        ),
-        sa.ForeignKeyConstraint(
-            ["updated_by"], ["app_user.id"], name=op.f("fk_dieline_line_updated_by_app_user")
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_dieline_line")),
-        sa.UniqueConstraint("dieline_id", "item_id", name=op.f("uq_dieline_line_dieline_id")),
-    )
-    op.create_index(
-        op.f("ix_dieline_line_dieline_id"), "dieline_line", ["dieline_id"], unique=False
-    )
     op.add_column("design_file", sa.Column("dieline_id", sa.BigInteger(), nullable=True))
     op.create_index(op.f("ix_design_file_dieline_id"), "design_file", ["dieline_id"], unique=False)
     op.create_foreign_key(
@@ -201,8 +155,6 @@ def upgrade() -> None:
 
 
 STRUCT = (
-    "sheet_length",
-    "sheet_width",
     "blank_length",
     "blank_width",
     "blank_confirmed_at",
@@ -220,7 +172,7 @@ def _backfill() -> None:
         bind.execute(
             sa.text(
                 "SELECT l.id, l.code, l.name, l.customer_id, c.code AS cust, l.serial, "
-                "l.layout_version, l.layout_type, l.total_up, l.status, l.confirmed_at, "
+                "l.layout_version, l.status, l.confirmed_at, "
                 "l.confirmed_by, l.code_pending, l.is_active, l.request_id, "
                 f"r.kind AS req_kind, {cols} "
                 "FROM layout l JOIN customer c ON c.id = l.customer_id "
@@ -259,8 +211,6 @@ def _backfill() -> None:
             "customer_id": lay["customer_id"],
             "serial": serial,
             "version": ver,
-            "layout_type": lay["layout_type"] or "single",
-            "total_up": lay["total_up"],
             "status": lay["status"],
             "confirmed_at": lay["confirmed_at"],
             "confirmed_by": lay["confirmed_by"],
@@ -273,13 +223,6 @@ def _backfill() -> None:
         dl_id = bind.execute(
             sa.text(f"INSERT INTO dieline ({names}) VALUES ({params}) RETURNING id"), values
         ).scalar()
-        bind.execute(
-            sa.text(
-                "INSERT INTO dieline_line (dieline_id, seq, item_id, up, is_accessory) "
-                "SELECT :dl, seq, item_id, up, is_accessory FROM layout_line WHERE layout_id = :id"
-            ),
-            {"dl": dl_id, "id": lay["id"]},
-        )
         bind.execute(
             sa.text("UPDATE layout SET dieline_id = :dl WHERE id = :id"),
             {"dl": dl_id, "id": lay["id"]},
@@ -354,8 +297,6 @@ def downgrade() -> None:
     op.drop_constraint(op.f("fk_design_file_dieline_id_dieline"), "design_file", type_="foreignkey")
     op.drop_index(op.f("ix_design_file_dieline_id"), table_name="design_file")
     op.drop_column("design_file", "dieline_id")
-    op.drop_index(op.f("ix_dieline_line_dieline_id"), table_name="dieline_line")
-    op.drop_table("dieline_line")
     op.drop_index(op.f("ix_dieline_customer_id"), table_name="dieline")
     op.drop_table("dieline")
     # ### end Alembic commands ###

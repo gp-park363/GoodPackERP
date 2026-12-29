@@ -6,7 +6,7 @@ import re
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -49,6 +49,18 @@ HEADER_FIELDS = [
     Field("note", "요청 사항", "textarea", help="원고·참고 자료 위치, 고객 요청 등"),
 ]
 CUSTOMER_FIELD = Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER)
+# 칼선 의뢰 (12/29): 고객만 정하고 필요한 정보만. 제품과 잇지 않는다. 의뢰 하나 = 칼선 하나
+DIE_FIELDS = [
+    CUSTOMER_FIELD,
+    Field("title", "칼선 이름", required=True, help="칼선 대장에 보이는 이름"),
+    Field("due_date", "희망 납기", "date", help="고객이 원하는 납기"),
+    Field(
+        "note",
+        "요청 내용",
+        "textarea",
+        help="박스 형태·크기·구조, 참고할 기존 칼선 등 목형실에 필요한 정보",
+    ),
+]
 LIST_PATH = {"design": "/sales/requests", "die": "/sales/requests/die"}
 
 
@@ -332,21 +344,36 @@ def create_request(
     return flash_redirect(f"/sales/requests/{req.id}", "created")
 
 
+def _new_die_page(
+    request: Request,
+    db: Session,
+    values: dict[str, Any] | None = None,
+    errors: dict[str, str] | None = None,
+    status_code: int = 200,
+) -> Response:
+    return render(
+        templates,
+        request,
+        "sales/requests/die_new.html",
+        {
+            "page_title": rules.REQUEST_KIND["die"],
+            "fields": DIE_FIELDS,
+            "values": values or {},
+            "errors": errors or {},
+            "options": field_options(db, DIE_FIELDS),
+            "max_mb": dfiles.max_bytes(db) // (1024 * 1024),
+        },
+        status_code=status_code,
+    )
+
+
 @router.get("/die/new")
 def new_die_request(
-    request: Request, db: DB, item: str | None = None, auth: AuthInfo = Depends(current_auth)
+    request: Request, db: DB, customer: str | None = None, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """칼선 의뢰 (12/29): 고객 + 제품으로 목형실에 칼선을 의뢰한다 (견적과 따로, 언제든)."""
+    """칼선 의뢰 (12/29): 고객 + 필요한 정보로 목형실에 칼선을 의뢰한다 (견적과 따로, 언제든)."""
     require_perm(auth, perm.REQUEST_EDIT)
-    it = db.scalar(select(Item).where(Item.code == item)) if item else None
-    if it is not None and it.customer is not None:
-        values = {
-            "customer_id": it.customer.code,
-            "items": it.code,
-            "contact_name": svc.default_contact(db, it.customer_id, "die") or "",
-        }
-        return _new_page(request, db, values, customer_id=it.customer_id, kind="die")
-    return _new_page(request, db, {}, kind="die")
+    return _new_die_page(request, db, {"customer_id": customer} if customer else {})
 
 
 @router.post("/die/new")
@@ -354,25 +381,22 @@ def create_die_request(
     request: Request,
     db: DB,
     data: dict[str, Any] = Depends(form_dict),
+    file: UploadFile | None = File(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """칼선 의뢰 만들기 (작성): 제품마다 칼선 하나, 「한 칼선에 함께」면 칼선 하나 (합판)."""
+    """칼선 의뢰 만들기 (작성): 칼선 하나. 고객 도면을 고르면 그 칼선에 붙인다."""
     require_perm(auth, perm.REQUEST_EDIT)
     try:
-        values = parse_row(db, None, data, _new_fields(db, "die"), partial=False)
+        values = parse_row(db, None, data, DIE_FIELDS, partial=False)
     except FieldErrors as e:
-        return _new_page(request, db, data, e.errors, status_code=422, kind="die")
+        return _new_die_page(request, db, data, e.errors, status_code=422)
     try:
-        item_ids = _items_by_code(db, data.get("items", ""))
-        req = svc.create_dieline_request(
-            db,
-            values.pop("customer_id"),
-            [(i, 1) for i in item_ids],
-            values,
-            combine=bool(data.get("combine")),
-        )
+        req = svc.create_dieline_request(db, values.pop("customer_id"), values)
+        if file is not None and file.filename:
+            obj = die_files.store(db, file.file, file.filename, file.content_type)
+            die_files.add(db, req.items[0].dieline, "die_customer", obj, request_id=req.id)
     except BusinessError as e:
-        return _new_page(request, db, data, {"items": e.display()}, status_code=422, kind="die")
+        return _new_die_page(request, db, data, {"title": e.display()}, status_code=422)
     return flash_redirect(f"/sales/requests/{req.id}", "created")
 
 
@@ -575,22 +599,6 @@ async def add_plates(
     svc.add_plates(db, req, _ids(form.getlist("plate")))
     if _to_quote(request, form) and req.quote_id:
         return _quote_result(request, db, auth, req, "에 판을 더했어요")
-    return _back(req, "plate_added")
-
-
-@router.post("/{request_id}/dielines")
-def add_dielines(
-    request_id: int,
-    db: DB,
-    items: str = Form(""),
-    combine: str = Form(""),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """칼선 의뢰에 칼선 더하기 (제품으로 새 칼선, 12/29)."""
-    require_perm(auth, perm.REQUEST_EDIT)
-    req = _request(db, request_id)
-    item_ids = _items_by_code(db, items)
-    svc.add_dielines(db, req, [(i, 1) for i in item_ids], combine=bool(combine))
     return _back(req, "plate_added")
 
 

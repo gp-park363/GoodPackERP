@@ -16,7 +16,6 @@ from app.core.errors import BusinessError
 from app.domain.masterdata import dielines
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules as md_rules
-from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Dieline
 from app.domain.production import die
 from app.domain.production import permissions as prod_perm
@@ -142,7 +141,7 @@ def detail(
     ri: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """칼선: 구성(제품·조)·칼사이즈·시트 크기를 넣고 [칼선 확정]. 기존 목형 연결, 목형 파일,
+    """칼선: 칼사이즈·판배열·칼선 도면을 넣고 [칼선 확정]. 기존 목형 연결, 목형 파일,
     이 칼선을 쓰는 판, 지난 버전. 목형 발주는 목형 작업에서."""
     require_perm(auth, perm.DESIGN_VIEW, perm.VIEW)
     dl = dielines.get(db, dieline_id)
@@ -178,7 +177,6 @@ def detail(
             "chip": STATUS_CHIP,
             "md_rules": md_rules,
             "blank": dielines.blank_text,
-            "box_size": md.box_size_text,
             "locked_why": locked_why,
             "can_edit": can_work and locked_why is None,
             "can_header": auth.can(WORK),
@@ -207,18 +205,6 @@ def detail(
     )
 
 
-def _ups(dl: Dieline, data: dict[str, Any]) -> dict[int, int]:
-    out = {}
-    for ln in dl.lines:
-        raw = str(data.get(f"up_{ln.id}", "") or "").strip()
-        if not raw:
-            continue
-        if not raw.isdigit():
-            raise BusinessError(f"{ln.item.name}의 조는 1 이상의 정수로 넣어 주세요.")
-        out[ln.id] = int(raw)
-    return out
-
-
 @router.post("/{dieline_id}")
 def save(
     dieline_id: int,
@@ -226,22 +212,13 @@ def save(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """[저장] 한 번에: 이름·비고, 제품별 조, 칼사이즈·시트 크기."""
+    """[저장] 한 번에: 이름·비고, 칼사이즈."""
     require_perm(auth, WORK)
     dl = dielines.get(db, dieline_id)
     if "name" in data:
         dielines.update_header(db, dl, data.get("name"), data.get("note"))
-    for line_id, up in _ups(dl, data).items():
-        line = next(ln for ln in dl.lines if ln.id == line_id)
-        if line.up != up:
-            dielines.update_line(db, dl, line_id, up)
-    if any(k in data for k in ("blank_length", "sheet_length")):
-        dielines.update_sizes(
-            db,
-            dl,
-            blank=(data.get("blank_length"), data.get("blank_width")),
-            sheet=(data.get("sheet_length"), data.get("sheet_width")),
-        )
+    if "blank_length" in data:
+        dielines.update_blank(db, dl, data.get("blank_length"), data.get("blank_width"))
     return _back(dl, data, "saved")
 
 

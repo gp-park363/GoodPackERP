@@ -1,0 +1,23 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">고객만 정하고 목형실에 필요한 정보만 주어 칼선을 의뢰해요. 제품과 잇지 않고, 의뢰 하나에 칼선 하나가 생겨요. 견적과 따로, 언제든 해요. 목형실이 접수해 칼사이즈·판배열·칼선 도면을 넣고 확정해요(목형은 없어도 돼요). 판은 나중에 이 칼선을 골라 만들어요.</p>{% endblock %}
+{% block content %}
+{% from "masters/_macros.html" import field_input, errors_notice %}
+{# 12/29: 다른 화면처럼 항목 | 내용 줄 폼, [의뢰 만들기]는 아래 한 번 #}
+<form class="form" method="post" action="/sales/requests/die/new" enctype="multipart/form-data" hx-boost="false" hx-confirm="칼선 의뢰를 만들까요? 작성 상태로 만들고, 다음 화면에서 목형실에 의뢰해요.">
+<section class="card">
+  {{ errors_notice(errors) }}
+  <div class="form-rows">
+    <div class="form-group">
+      <div class="form-group-head"><h3 class="form-group-title">칼선 의뢰</h3></div>
+      <div class="form-grid">
+        {% for f in fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
+        <div class="field field-wide"><label class="field-label" for="f-file">고객 도면</label>
+          <input id="f-file" class="input" type="file" name="file">
+          <p class="field-help" data-help="고객이 준 도면·사진. 한 파일에 {{ max_mb | num }}MB까지, 더 있으면 다음 화면에서 더 올려요.">고객이 준 도면·사진. 한 파일에 {{ max_mb | num }}MB까지, 더 있으면 다음 화면에서 더 올려요.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+<div><button class="btn btn-primary" type="submit" data-foot-save>의뢰 만들기</button></div>
+</form>
+{% endblock %}

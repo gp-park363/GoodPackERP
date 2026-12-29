@@ -448,53 +448,20 @@ def _add_dieline(db: Session, req: DesignRequest, dl: Dieline) -> DesignRequestI
 
 
 def create_dieline_request(
-    db: Session,
-    customer_id: Any,
-    items: list[tuple[int, int]],
-    values: dict[str, Any] | None = None,
-    *,
-    combine: bool = False,
+    db: Session, customer_id: Any, values: dict[str, Any] | None = None
 ) -> DesignRequest:
-    """칼선 의뢰 (영업, 12/29): 고객 + 제품(조). 제품마다 칼선 하나(독판), combine이면 칼선 하나에
-    모두(합판). 칼선은 작성 상태로 만들고, 목형실이 칼사이즈·시트 크기를 넣어 확정한다.
-    작성 상태로 만들고 의뢰 화면에서 고객 파일을 붙여 [의뢰]한다."""
+    """칼선 의뢰 (영업, 12/29): 고객만 정하고 필요한 정보(칼선 이름·요청 내용·희망 납기·고객 도면)를
+    준다. 제품과 잇지 않는다. 의뢰 하나 = 칼선 하나 (작성).
+    목형실이 칼사이즈·도면을 넣어 확정한다."""
     cust = _customer(db, customer_id)
-    if not items:
-        raise BusinessError("칼선을 의뢰할 제품을 골라 주세요.")
-    pairs = list(dict((i, max(1, up)) for i, up in items).items())
-    for item_id, _ in pairs:
-        _product(db, item_id, cust.id)
-    req = _new_request(db, "die", cust.id, None, values or {})
-    groups = [pairs] if combine else [[p] for p in pairs]
-    for g in groups:
-        dl = dielines.create(db, cust.id, g, request_id=req.id)
-        _add_dieline(db, req, dl)
-    _fill_title(req)
-    audit.record(
-        db, "create", "design_request", req.id, summary=f"{req.code} (칼선 {len(groups)}개)"
-    )
+    vals = dict(values or {})
+    name = str(vals.get("title") or "").strip()
+    if not name:
+        raise BusinessError("칼선 이름을 넣어 주세요.")
+    req = _new_request(db, "die", cust.id, None, vals)
+    _add_dieline(db, req, dielines.create(db, cust.id, name, request_id=req.id))
+    audit.record(db, "create", "design_request", req.id, summary=f"{req.code} 칼선 {name}")
     return req
-
-
-def add_dielines(
-    db: Session, req: DesignRequest, items: list[tuple[int, int]], *, combine: bool = False
-) -> list[DesignRequestItem]:
-    """칼선 의뢰에 칼선 더하기 (제품으로 새 칼선)."""
-    _active(req)
-    if req.kind != "die":
-        raise BusinessError("디자인 의뢰에는 제품을 더해요.")
-    pairs = list(dict((i, max(1, up)) for i, up in items).items())
-    if not pairs:
-        raise BusinessError("더할 제품을 골라 주세요.")
-    for item_id, _ in pairs:
-        _product(db, item_id, req.customer_id)
-    groups = [pairs] if combine else [[p] for p in pairs]
-    added = [
-        _add_dieline(db, req, dielines.create(db, req.customer_id, g, request_id=req.id))
-        for g in groups
-    ]
-    _after_add(db, req, [dieline_of(ri).code for ri in added])
-    return added
 
 
 def create_from_quote(
@@ -1039,7 +1006,7 @@ def on_dieline_confirmed(db: Session, dl: Dieline) -> None:
         )
     ).unique():
         refresh(db, req)
-    item_ids = [ln.item_id for ln in dl.lines]
+    item_ids = sorted({ln.item_id for lay in dielines.layouts_of(db, dl) for ln in lay.lines})
     if not item_ids:
         return
     for req in db.scalars(
@@ -1055,7 +1022,7 @@ def on_dieline_confirmed(db: Session, dl: Dieline) -> None:
             db,
             req,
             f"칼선 확정: {dl.code}",
-            f"{dl.name} 칼선(구성·칼사이즈)을 목형실이 확정했어요"
+            f"{dl.name} 칼선(칼사이즈)을 목형실이 확정했어요"
             f" ({dielines.blank_text(dl)} mm). 디자인에 반영해 주세요.",
         )
 
