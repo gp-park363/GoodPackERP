@@ -17,7 +17,7 @@ from app.domain.masterdata import dielines
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Dieline, Item
+from app.domain.masterdata.models import Dieline
 from app.domain.production import die
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as prod_rules
@@ -27,7 +27,6 @@ from app.domain.sales import die_files
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
 from app.domain.sales.models import DesignRequest, DesignRequestItem
-from app.web.erp.masters.engine import customer_products
 from app.web.erp.routers.die_files import upload_file
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
@@ -199,7 +198,6 @@ def detail(
             "prep_status": prod_rules.PREP_STATUS,
             "layouts": lays,
             "versions": versions,
-            "products": customer_products(db, dl.customer_id),
             "files": die_files.of_dieline(db, dl.id),
             "file_kinds": die_files.KIND,
             "can_files": auth.can_any(*FILES) and dl.status != "stopped",
@@ -245,39 +243,6 @@ def save(
             sheet=(data.get("sheet_length"), data.get("sheet_width")),
         )
     return _back(dl, data, "saved")
-
-
-@router.post("/{dieline_id}/lines")
-def add_line(
-    dieline_id: int,
-    db: DB,
-    item: str = Form(""),
-    up: str = Form("1"),
-    back: str = Form(""),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    """제품 더하기 (합판)."""
-    require_perm(auth, WORK)
-    dl = dielines.get(db, dieline_id)
-    it = db.scalar(select(Item).where(Item.code == item.strip())) if item.strip() else None
-    if it is None:
-        raise BusinessError("더할 제품을 골라 주세요.")
-    dielines.add_line(db, dl, it.id, int(up) if up.strip().isdigit() else 1)
-    return _back(dl, back, "saved")
-
-
-@router.post("/{dieline_id}/lines/{line_id}/remove")
-def remove_line(
-    dieline_id: int,
-    line_id: int,
-    db: DB,
-    back: str = Form(""),
-    auth: AuthInfo = Depends(current_auth),
-) -> Response:
-    require_perm(auth, WORK)
-    dl = dielines.get(db, dieline_id)
-    dielines.remove_line(db, dl, line_id)
-    return _back(dl, back, "saved")
 
 
 @router.post("/{dieline_id}/confirm")

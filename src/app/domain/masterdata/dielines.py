@@ -419,24 +419,6 @@ def _first_layout(db: Session, dl: Dieline) -> Layout | None:
     return lays[0] if lays else None
 
 
-def add_line(db: Session, dl: Dieline, item_id: int, up: int) -> None:
-    from app.domain.masterdata import service as md
-
-    editable(db, dl)
-    if (lay := _first_layout(db, dl)) is not None:
-        md.add_layout_line(db, lay, item_id, up)  # 판 검사(원지·공정 맞음)까지, 올리고 내려줌
-        return
-    it = _check_item(db, dl.customer_id, db.get(Item, item_id))
-    if up <= 0:
-        raise BusinessError("조는 1 이상이어야 해요.")
-    if any(ln.item_id == it.id for ln in dl.lines):
-        raise BusinessError("이미 넣은 제품이에요. 조를 고쳐 주세요.")
-    seq = max((ln.seq for ln in dl.lines), default=0) + 10
-    dl.lines.append(DielineLine(item_id=it.id, up=up, seq=seq))
-    _recalc(dl)
-    _edited(db, dl, f"{it.name} 더함 (조 {up})")
-
-
 def update_line(db: Session, dl: Dieline, line_id: int, up: int) -> None:
     from app.domain.masterdata import service as md
 
@@ -454,25 +436,6 @@ def update_line(db: Session, dl: Dieline, line_id: int, up: int) -> None:
         line.up = up
         _recalc(dl)
         _edited(db, dl, f"{line.item.name} 조 {up}")
-
-
-def remove_line(db: Session, dl: Dieline, line_id: int) -> None:
-    from app.domain.masterdata import service as md
-
-    editable(db, dl)
-    line = next((ln for ln in dl.lines if ln.id == line_id), None)
-    if line is None:
-        raise NotFoundError("칼선 줄을 찾을 수 없어요.")
-    if len(dl.lines) == 1:
-        raise BusinessError("칼선에는 제품이 하나 이상 있어야 해요.")
-    if (lay := _first_layout(db, dl)) is not None:
-        ll = next(x for x in lay.lines if x.item_id == line.item_id)
-        md.remove_layout_line(db, lay, ll)
-        return
-    name = line.item.name
-    dl.lines.remove(line)
-    _recalc(dl)
-    _edited(db, dl, f"{name} 뺌")
 
 
 def update_sizes(

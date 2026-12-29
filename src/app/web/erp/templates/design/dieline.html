@@ -7,7 +7,7 @@
   {% if can_request_die %}<form method="post" action="/design/dielines/{{ dl.id }}/die-request" hx-confirm="이 칼선으로 목형을 의뢰할까요? 목형 작업 「의뢰」에 올라가요."><input type="hidden" name="back" value="{{ back }}"><button class="btn btn-secondary" type="submit">목형 의뢰</button></form>{% endif %}
   {% if can_version %}<form method="post" action="/design/dielines/{{ dl.id }}/new-version" hx-confirm="칼선 새 버전을 만들까요? 작성 상태로 만들고, 목형 연결·파일은 이어받아요. 판은 그대로 이 버전을 써요."><button class="btn btn-weak" type="submit">새 버전</button></form>{% endif %}
 {% endblock %}
-{% block page_desc %}<p class="page-desc">칼선 = 제품·조(독판·합판) · 칼사이즈 · 시트 크기 · 판배열·칼선 도면. 목형실이 넣고 [칼선 확정]해요(목형은 없어도 돼요). 판 = 칼선 + 사양이라, 여기서 고치면 이 칼선의 판 모두 같이 바뀌어요. 목형을 발주하면 잠기고, 그 뒤에는 새 버전으로 고쳐요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선 = 제품별 조 · 칼사이즈 · 시트 크기 · 판배열·칼선 도면. 칼선은 목형과 판에 연결돼요(제품은 칼선 의뢰 때 정해지고 여기서 더하거나 빼지 않아요). 목형실이 조·칼사이즈·시트를 넣고 [칼선 확정]해요(목형은 없어도 돼요). 여기서 고치면 이 칼선의 판 모두 같이 바뀌어요. 목형을 발주하면 잠기고, 그 뒤에는 새 버전으로 고쳐요.</p>{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import name_code %}
 {% if locked_why and dl.status != "stopped" %}<div class="notice notice-info" role="status" style="margin:0 0 var(--sp-16)">{{ locked_why }}</div>{% endif %}
@@ -33,7 +33,7 @@
       </div>
     </div>
     <div class="form-group">
-      <div class="form-group-head"><h3 class="form-group-title">구성</h3><span class="text-sub">합계 {{ dl.total_up or 0 }}조 · {{ "합판" if dl.layout_type == "mixed" else "독판" }}</span></div>
+      <div class="form-group-head"><h3 class="form-group-title">구성</h3><span class="text-sub">합계 {{ dl.total_up or 0 }}조 · {{ "합판" if dl.layout_type == "mixed" else "독판" }} · 제품은 칼선 의뢰 때 정해져요(조만 고쳐요)</span></div>
       <div class="form-grid">
         {% for ln in dl.lines %}
         <div class="field field-wide"><label class="field-label" for="dl-up-{{ ln.id }}">{{ ln.item.name }}</label>
@@ -43,19 +43,8 @@
             <span class="dims-t dims-gap"><a class="text-code" href="/masterdata/items/{{ ln.item.id }}">{{ ln.item.code }}</a></span>
             <span class="dims-t dims-gap">박스 {{ box_size(ln.item) or "—" }}</span>
             {% if ln.is_accessory %}<span class="chip chip-grey">부속품</span>{% endif %}
-            {% if can_edit and dl.lines | length > 1 %}<button class="btn btn-weak btn-s" type="submit" form="dl-rm-{{ ln.id }}">빼기</button>{% endif %}
           </div></div>
         {% endfor %}
-        {% if can_edit %}
-        <div class="field field-wide"><span class="field-label">제품 더하기</span>
-          <div class="dims dims-inline">
-            <select class="input" name="item" form="dl-add" aria-label="더할 제품" style="max-width:none"><option value="">더할 제품 (합판)</option>
-              {% for code, name in products %}{% if code not in dl.lines | map(attribute="item.code") | list %}<option value="{{ code }}">{{ name }} ({{ code }})</option>{% endif %}{% endfor %}</select>
-            <input class="input" name="up" value="1" form="dl-add" inputmode="numeric" aria-label="조">
-            <span class="dims-t">조</span>
-            <button class="btn btn-secondary btn-s" type="submit" form="dl-add">더하기</button>
-          </div></div>
-        {% endif %}
       </div>
     </div>
     <div class="form-group">
@@ -91,10 +80,6 @@
 {% if can_header or can_edit %}<div><button class="btn btn-primary" type="submit" data-foot-save>저장</button></div>{% endif %}
 </form>
 {# 위 줄 폼 안의 버튼이 쓰는 따로 보내는 폼 (폼 안에 폼을 못 넣어서) #}
-{% if can_edit %}
-<form id="dl-add" method="post" action="/design/dielines/{{ dl.id }}/lines" hx-confirm="고른 제품을 이 칼선에 더할까요? 합판이 돼요."><input type="hidden" name="back" value="{{ back }}"></form>
-{% for ln in dl.lines %}<form id="dl-rm-{{ ln.id }}" method="post" action="/design/dielines/{{ dl.id }}/lines/{{ ln.id }}/remove" hx-confirm="{{ ln.item.name }}을(를) 칼선에서 뺄까요?"><input type="hidden" name="back" value="{{ back }}"></form>{% endfor %}
-{% endif %}
 {% if can_link %}
 <form id="dl-link" method="post" action="/design/dielines/{{ dl.id }}/die" hx-confirm="이 목형을 칼선에 연결할까요? 이 칼선의 판 모두 같은 목형을 써요."><input type="hidden" name="back" value="{{ back }}"></form>
 <form id="dl-unlink" method="post" action="/design/dielines/{{ dl.id }}/die" hx-confirm="목형 연결을 풀까요? 이 칼선의 판 모두에서 풀려요."><input type="hidden" name="back" value="{{ back }}"></form>
