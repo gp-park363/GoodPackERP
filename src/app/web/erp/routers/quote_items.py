@@ -1,4 +1,5 @@
-"""영업 › 견적품 (12/15): 견적에서 만든 임시 코드 제품 목록. 수주 1차 확정 때 정식 코드가 붙는다.
+"""영업 › 견적품 (12/15, 12/29 견적 박스): 견적에서 만든 임시 코드 제품 목록.
+수주 1차 확정 때 정식 코드가 붙는다.
 
 기준정보 품목 목록에는 견적품이 나오지 않는다 (확정 전 임시 품목이라 영업에서 본다).
 """
@@ -11,7 +12,7 @@ from app.core.auth.service import AuthInfo
 from app.domain.masterdata.models import Customer, Item
 from app.domain.sales import permissions as perm
 from app.domain.sales import rules
-from app.domain.sales.models import Quote, QuoteLine
+from app.domain.sales.models import Quote, QuoteBox
 from app.web.erp.routers.masters import require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
@@ -49,9 +50,9 @@ def list_quote_items(
     quotes: dict[int, list[Quote]] = {}
     if items:
         rows = db.execute(
-            select(QuoteLine.item_id, Quote)
-            .join(Quote, Quote.id == QuoteLine.quote_id)
-            .where(QuoteLine.item_id.in_([it.id for it in items]))
+            select(QuoteBox.item_id, Quote)
+            .join(Quote, Quote.id == QuoteBox.quote_id)
+            .where(QuoteBox.item_id.in_([it.id for it in items]))
             .order_by(Quote.id)
         ).all()
         for item_id, quote in rows:

@@ -62,8 +62,6 @@ def test_quote_shows_design_status_and_caveat(
     q, d = _quote_with_design(db, make_user(roles=("design",)))
     assert svc.designs_of_quote(db, q) == [d]
     assert svc.quote_of_design(db, d) == q
-    page = ok(client, f"/sales/quotes/{q.id}")
-    assert f'href="/sales/designs/{d.id}"' in page and "접수" in page
     doc = ok(client, f"/sales/quotes/{q.id}/document")
     assert "디자인 확정 때 바뀔 수 있어요" in doc
     assert q.code in ok(client, f"/sales/designs/{d.id}")
@@ -85,8 +83,6 @@ def test_fix_changes_print_spec_tells_sales(
     n = db.scalar(select(Notification).where(Notification.kind == "quote.spec_changed"))
     assert n is not None and n.recipient_user_id == q.created_by and "새 차수" in (n.body or "")
     assert any("제출 뒤 기준이 바뀌었어요" in w for w in svc.quote_warnings(db, q))
-    page = ok(client, f"/sales/quotes/{q.id}?step=3")
-    assert "제출 뒤 기준이 바뀌었어요" in page
     # 확정됐으니 견적서 단서는 없다
     assert "디자인 확정 때 바뀔 수 있어요" not in ok(client, f"/sales/quotes/{q.id}/document")
 

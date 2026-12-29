@@ -9,9 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import app.core.models  # noqa: F401
+from app.core.errors import BusinessError
 from app.domain.masterdata import dielines
 from app.domain.masterdata.models import Customer, Item
 from app.domain.sales import quote_sheet as qs
+from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Quote
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
@@ -157,9 +159,9 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
     doc = ok(client, f"/sales/quotes/{q.id}/document")
     assert "합판 여분 50" in doc and '<h3 class="mt-16">합판 <' not in doc  # 고른 안만
     assert "두 박스" not in doc  # 칼선 요청 내용은 견적 비고가 아니다
-    # 수주 전환은 3a에서
-    r = client.post(f"/sales/quotes/{q.id}/convert", data={})
-    assert r.status_code in (400, 409, 422) or "다음 개발 단계" in r.text
+    # 수주 전환은 3a에서 (옛 전환 길은 없앰)
+    with pytest.raises(BusinessError, match="다음 개발 단계"):
+        sales_svc.quote_to_order(db, q, {})
 
 
 def test_later_dieline_and_die_request_page(client: TestClient, db: Session) -> None:  # noqa: F811

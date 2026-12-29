@@ -78,27 +78,6 @@ def test_confirmed_plate_material_needs_new_version(db: Session) -> None:
     assert db.get(Layout, lay.id) is lay
 
 
-def test_quote_step2_groups_lines_by_plate(
-    client: TestClient,  # noqa: F811
-    db: Session,
-) -> None:
-    from app.domain.sales import service as sales
-    from app.domain.sales.demo import seed_sales_demo
-
-    seed_sales_demo(db)
-    box, insert = _item(db, BOX), _item(db, INSERT)
-    q = sales.create_quote(db, {"customer_id": box.customer_id})
-    sales.add_quote_line(db, q, box.id, tiers="1000")
-    sales.add_quote_line(db, q, insert.id, tiers="1000")
-    ((plate, lines),) = sales.quote_plates(q)  # 데모: 한 판에 박스·속지
-    assert plate is not None and plate is box.plate and len(lines) == 2
-    page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert f"/masterdata/layouts/{plate.id}?tab=spec" in page and "판 공정" in page
-    assert page.count('plate-card"') == 1
-    # 확정 판은 보기만: 조 입력 대신 [이 견적에서 새 판]
-    assert "판 사양 보기" in page and "이 견적에서 새 판" in page and 'name="up-' not in page
-
-
 def test_design_queues_one_row_per_plate(db: Session) -> None:
     from app.domain.masterdata.demo import seed_demo
     from app.domain.sales import design_dept

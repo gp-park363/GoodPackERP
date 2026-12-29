@@ -1,6 +1,5 @@
 """원지·원단 공급사별 표준 단가 (12/14): 지종·평량(골)·규격별 단가를 견적 시트 단가로 쓴다."""
 
-import json
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal as D
@@ -18,7 +17,6 @@ from app.domain.masterdata.models import Item, Partner, SheetPrice
 from app.domain.masterdata.sheet_size import NO_SIZE, SheetSize
 from app.domain.sales import service as sales_svc
 from app.domain.sales.demo import seed_sales_demo
-from app.domain.sales.models import Quote
 from tests.service.test_stock_location import client  # noqa: F401  같은 픽스처
 
 pytestmark = pytest.mark.db
@@ -218,24 +216,3 @@ def test_screens_and_apply_on_quote(
     )
     assert r.status_code == 303, r.text
     assert db.scalar(select(SheetPrice).where(SheetPrice.partner_id == v1.id)) is not None
-
-    q = db.scalar(select(Quote))
-    assert q is not None
-    q.status = "draft"  # 데모 견적은 제출 상태. 작성 상태에서만 바꿀 수 있다
-    db.flush()
-    line = q.lines[0]
-    page = sales.get(f"/sales/quotes/{q.id}").text
-    assert "공급사별 시트 단가" in page and v1.name in page
-    r = sales.post(
-        f"/sales/quotes/{q.id}/lines/{line.id}/sheet-price",
-        data={"which": "sheet", "partner_id": str(v1.id)},
-    )
-    toast = json.loads(r.headers["HX-Trigger"])["toast"]["message"]
-    assert r.status_code == 200 and toast == f"{v1.name} 단가로 다시 계산했어요"
-    assert line.sheet_price == D(175)
-    v5 = _partner(db, "V0005")
-    sales.post(
-        f"/sales/quotes/{q.id}/lines/{line.id}/sheet-price",
-        data={"which": "liner", "partner_id": str(v5.id)},
-    )
-    assert line.liner_price.quantize(D("0.1")) == D("266.5")

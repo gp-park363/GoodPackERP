@@ -132,13 +132,8 @@ def test_web_print_confirm_and_quote(client: TestClient, db: Session) -> None:  
     assert box.code not in ok(client, "/design/print")  # 확정 전만 보인다
     assert box.code in ok(client, "/design/print?view=all")
 
-    qp = ok(client, f"/sales/quotes/{q.id}")
-    assert "다시 산출해 주세요" in qp and f"/lines/{ln.id}/refresh" in qp
-    r = client.post(
-        f"/sales/quotes/{q.id}/lines/{ln.id}/refresh",
-        headers={"HX-Request": "true", "HX-Target": "quote-body"},
-    )
-    assert r.status_code == 200 and "다시 산출해 주세요" not in r.text
+    sales.refresh_quote_line(db, q, ln)
+    assert not sales.stale_reasons(ln)
 
     doc = ok(client, f"/sales/quotes/{q.id}/document")
     price = f"{round(sales.tier_price(ln.tiers[0])):,}"
@@ -146,5 +141,4 @@ def test_web_print_confirm_and_quote(client: TestClient, db: Session) -> None:  
     assert "판비" not in doc and "구성비" not in doc  # 고객용은 제품 단가 하나
 
     client.post(f"/sales/quotes/{q.id}/send", follow_redirects=False)
-    assert "견적 차수" in ok(client, f"/sales/quotes/{q.id}?step=3")
     assert "1차 단가" in ok(client, f"/sales/quotes/{q.id}/versions/1")

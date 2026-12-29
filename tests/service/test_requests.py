@@ -230,7 +230,6 @@ def test_request_screens(sales: TestClient, db: Session) -> None:
     ok(sales, "/sales/requests/new")
     page = ok(sales, f"/sales/requests/{req.id}")
     assert BOX in page and "화면 확인" in page
-    assert req.code in ok(sales, f"/sales/quotes/{q.id}?step=4")  # 견적 화면에 연결 의뢰
     box = _item(db, BOX)
     assert "사양 차수" in ok(sales, f"/masterdata/items/{box.id}")
     ok(sales, f"/masterdata/items/{box.id}?tab=spec")
@@ -307,11 +306,7 @@ def test_one_active_request_per_quote(
     req = rq.create_from_quote(demo, q, [_line_of(q, BOX)], _due())
     with pytest.raises(BusinessError, match="진행 중인 디자인 의뢰"):
         rq.create_from_quote(demo, q, [_line_of(q, INSERT)], _due())
-    page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    assert f"/sales/requests/{req.id}/link" in page and f"{req.code}에 더하기" in page
-    assert f'action="/sales/requests/from-quote/{q.id}"' not in page
     rq.link_quote_lines(demo, req, [_line_of(q, INSERT)])
-    assert "모두 의뢰에 들어 있어요" in ok(client, f"/sales/quotes/{q.id}?step=4")
     # 디자인 의뢰 화면에는 판 요청이 없다 (목형 의뢰로, 12/24)
     page = ok(client, f"/sales/requests/{req.id}")
     assert "판 구성 요청" not in page and "목형 구분" not in page

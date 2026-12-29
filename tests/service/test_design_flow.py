@@ -224,8 +224,6 @@ def test_request_designer(
     box = _item(db, BOX)
     q = svc.create_quote(db, {"customer_id": box.customer_id})
     svc.add_quote_line(db, q, box.id, tiers="1000")
-    page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    assert 'name="designer_id"' in page and designer.name in page
     with pytest.raises(BusinessError, match="디자인 작업 권한"):
         rq.create_from_quote(db, q, [q.lines[0].id], {"designer_id": str(sales_only.id)})
     r = client.post(

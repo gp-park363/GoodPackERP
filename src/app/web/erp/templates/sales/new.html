@@ -1,6 +1,5 @@
 {% extends "layout.html" %}
 {% block content %}
-{% if quote_steps %}{% with steps=quote_steps, step=1, steps_done=[], q=none %}{% include "sales/quotes/_steps.html" %}{% endwith %}{% endif %}
 <section class="card">
 {% block form %}
   {% from "masters/_macros.html" import field_input, errors_notice %}

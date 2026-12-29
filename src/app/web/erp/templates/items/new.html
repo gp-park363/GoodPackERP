@@ -1,8 +1,8 @@
 {% extends "layout.html" %}
 {% block page_tabs %}
 <nav class="tabs" aria-label="분류">
-  {% for c, label in categories.items() if (not quote or c in ("F", "I")) and can(request, item_perm[c]) %}
-  <a class="tab{% if c == category %} is-active{% endif %}" href="/masterdata/items/new?category={{ c }}{% if quote %}&amp;quote={{ quote.id }}{% endif %}"{% if c == category %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% for c, label in categories.items() if can(request, item_perm[c]) %}
+  <a class="tab{% if c == category %} is-active{% endif %}" href="/masterdata/items/new?category={{ c }}"{% if c == category %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>
 {% endblock %}
@@ -11,26 +11,17 @@
 {% block form %}
   {% from "masters/_macros.html" import field_input, errors_notice, combo %}
   {# 품목 복사 (12/15): 고른 품목의 칸을 채워 시작한다. 코드는 등록할 때 새로 만든다 #}
-  {% if quote %}
-  <div class="notice" style="margin-bottom:var(--sp-16)">견적 <strong>{{ quote.code }}</strong> ({{ quote.customer.name }})에 넣을 견적품이에요. 코드는 임시({{ quote.code }}-n)로 두고, 수주 1차 확정 때 정식 코드가 붙어요. 구매 품목은 품목으로 먼저 등록한 뒤 견적에 넣어 주세요.</div>
-  {% endif %}
   <form class="row gap-8 copy-pick" method="get" action="/masterdata/items/new" data-no-guard>
     <input type="hidden" name="category" value="{{ category }}">
-    {% if quote %}<input type="hidden" name="quote" value="{{ quote.id }}">{% endif %}
     <div style="flex:1;max-width:420px">{{ combo("copy", copy_choices, "", placeholder="복사할 품목 이름으로 검색", aria="복사할 품목") }}</div>
     <button class="btn btn-secondary" type="submit">복사해서 시작</button>
   </form>
   {% if source %}
-  {% if quote %}
-  <div class="notice mt-16"><strong>{{ source.code }} {{ source.name }}</strong>의 사양 변경 견적이에요. 바꿀 칸을 고치고 넣으세요. 수주 1차 확정 때 이 품목의 리비전이 돼요 (바꾼 게 없으면 이 품목 그대로).</div>
-  {% else %}
   <div class="notice mt-16"><strong>{{ source.code }} {{ source.name }}</strong>을(를) 복사했어요. 바꿀 칸을 고치고 등록하세요. 코드는 새로 만들어요.{% if source.category in ("F", "I") %} 구성품·공정도 같이 복사해요. 디자인·목형·판 구성은 복사하지 않아요.{% endif %}</div>
-  {% endif %}
   {% endif %}
   <form class="form mt-16" method="post" action="/masterdata/items/new">
     <input type="hidden" name="category" value="{{ category }}">
     {% if values.copy_from %}<input type="hidden" name="copy_from" value="{{ values.copy_from }}">{% endif %}
-    {% if quote %}<input type="hidden" name="quote_id" value="{{ quote.id }}">{% endif %}
     {% if parent %}
     {# 완제품 구성품 탭 [새 제작 구성품] (12/28): 등록하면 그 제품의 구성품으로 바로 넣는다 #}
     <input type="hidden" name="parent_id" value="{{ parent.id }}">
@@ -62,11 +53,11 @@
       <div class="form-group-head"><h3 class="form-group-title">판</h3><span class="text-sub group-note">어느 판에 앉는지 먼저 정해요. 새 독판이면 아래 판 정보를 넣고, 판 대장의 판에 앉히면 판 정보는 그 판 것을 써요.</span></div>
       <div class="row gap-16">
         <label class="check"><input type="radio" name="plate_mode" value="new" x-model="plateMode"{% if pmode == "new" %} checked{% endif %}> 새 독판</label>
-        <label class="check"><input type="radio" name="plate_mode" value="existing" x-model="plateMode"{% if pmode == "existing" %} checked{% endif %}> {{ "이 견적의 판에 앉히기" if quote else "판 대장의 판에 앉히기" }}</label>
+        <label class="check"><input type="radio" name="plate_mode" value="existing" x-model="plateMode"{% if pmode == "existing" %} checked{% endif %}> 판 대장의 판에 앉히기</label>
       </div>
       <div class="form-grid mt-8" x-show="plateMode === 'existing'">
         <div class="field field-wide"><label class="field-label" for="f-plate_code">판 <span class="req">*</span></label>
-          {{ combo("plate_code", plate_choices, values.get('plate_code', ''), id="f-plate_code", placeholder=("이 견적의 견적 판 이름·코드로 검색" if quote else "판 이름·코드로 검색 (같은 고객의 판)")) }}
+          {{ combo("plate_code", plate_choices, values.get('plate_code', ''), id="f-plate_code", placeholder="판 이름·코드로 검색 (같은 고객의 판)") }}
           {% if errors.get("plate_code") %}<p class="field-error">{{ errors["plate_code"] }}</p>{% endif %}</div>
         <div class="field"><label class="field-label" for="f-plate_up">조</label>
           <input id="f-plate_up" class="input" name="plate_up" inputmode="numeric" value="{{ values.get('plate_up') or 1 }}">
@@ -75,9 +66,9 @@
     </div>
     {% endif %}
     {# 견적품은 고객을 견적 고객으로 고정 (12/15) #}
-    {% with readonly=false, labels={"customer_id": quote.customer.code ~ " " ~ quote.customer.name} if quote else ({"customer_id": parent.customer.code ~ " " ~ parent.customer.name} if parent and parent.customer else {}), locked_fields=["customer_id"] if quote or parent else [] %}{# 품목 등록: 항목(아래 설명) | 입력칸 (12/15) #}<div class="form-rows">{% include "items/_fields.html" %}</div>{% endwith %}
+    {% with readonly=false, labels={"customer_id": parent.customer.code ~ " " ~ parent.customer.name} if parent and parent.customer else {}, locked_fields=["customer_id"] if parent else [] %}{# 품목 등록: 항목(아래 설명) | 입력칸 (12/15) #}<div class="form-rows">{% include "items/_fields.html" %}</div>{% endwith %}
     {% if plate_pick %}</div>{% endif %}
-    <div><button class="btn btn-primary" type="submit" data-foot-save>{{ "견적에 넣기" if quote else ("등록하고 넣기" if parent else "등록") }}</button></div>
+    <div><button class="btn btn-primary" type="submit" data-foot-save>{{ "등록하고 넣기" if parent else "등록" }}</button></div>
   </form>
 {% endblock %}
 </section>

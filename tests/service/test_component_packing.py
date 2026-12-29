@@ -14,7 +14,6 @@ from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item
 from app.domain.material.models import StockLot
 from app.domain.mes import service as mes
-from app.domain.sales import service as sales
 from app.domain.shipping import service as shipping
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 from tests.service.test_packing import _pallet, _row, _to_last, seeded  # noqa: F401
@@ -114,45 +113,3 @@ def test_separate_parts_ship_with_box(client: TestClient, db: Session) -> None: 
     assert part.taken == need - 5 and part.short == 5
     page = ok(client, f"/shipping/shipments/{sh.id}")
     assert "T-STK-1" not in page  # 완제품 Lot 표에는 안 나온다
-
-
-def test_quote_components(client: TestClient, db: Session) -> None:  # noqa: F811
-    """견적 ② 제품 줄에서 구성품 넣기: 구매 부속품 바로 등록(단가 → 구성비), 별도 포장, 빼기."""
-    from app.domain.masterdata.models import MaterialPrice, Partner
-    from app.domain.masterdata.rules import SUPPLIER_KINDS
-    from tests.service.test_quote_items import _quote_item
-    from tests.service.test_quote_plates import BOX, HX, _quote
-
-    q = _quote(db)
-    main = _quote_item(client, db, q, copy=BOX)
-    line = next(ln for ln in q.lines if ln.item_id == main.id)
-    page = ok(client, f"/sales/quotes/{q.id}?step=2")
-    assert "구성품 넣기" in page and f"/lines/{line.id}/components" in page
-    sup = db.scalar(select(Partner).where(Partner.kind.in_(SUPPLIER_KINDS)))
-    assert sup is not None
-    url = f"/sales/quotes/{q.id}/lines/{line.id}/components"
-    with pytest.raises(BusinessError, match="구매처"), db.begin_nested():
-        md.quick_accessory(db, "로고 스티커 50×30", "ST", D(12), None)  # 단가엔 구매처
-    r = client.post(
-        url,
-        data={"new_name": "로고 스티커 50×30", "new_sub": "ST", "new_price": "12",
-              "new_partner": str(sup.id), "qty": "2", "packing": "separate"},
-        headers=HX,
-    )  # fmt: skip
-    assert r.status_code == 200, r.text[-400:]
-    before = sales.component_unit_cost(db, main) - 24
-    comp = next(c for c in md.components(db, main.id) if c.child.name.startswith("로고 스티커"))
-    st = comp.child
-    assert st.category == "A" and comp.packing == "separate" and comp.supply == "buy"
-    price = db.scalar(select(MaterialPrice).where(MaterialPrice.item_id == st.id))
-    assert price is not None and price.unit_price == 12 and price.partner_id == sup.id
-    db.refresh(line)
-    assert line.component_unit_cost == before + 24  # 12원 × 2개 더함
-    assert "로고 스티커" in r.text and "별도 포장" in r.text
-    # 같은 부속품을 또 넣으면 막힘
-    with pytest.raises(BusinessError, match="이미 구성품"), db.begin_nested():
-        sales.add_quote_component(db, q, line, st.id, D(1))
-    r = client.post(f"{url}/{comp.id}/delete", headers=HX)
-    assert r.status_code == 200
-    db.refresh(line)
-    assert comp not in md.components(db, main.id) and line.component_unit_cost == before

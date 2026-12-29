@@ -35,7 +35,7 @@ def request(
     if quote_line is not None:  # 12/15: 견적에서는 디자인 의뢰에서 함께 본다
         raise BusinessError(
             "견적에서는 디자인 검토를 따로 요청하지 않아요.",
-            "견적 ④ 디자인 의뢰의 요청 사항에 적어 주세요.",
+            "디자인 의뢰의 요청 사항에 적어 주세요.",
         )
     if order_line is None:
         raise BusinessError("수주 라인에서 요청해요.")

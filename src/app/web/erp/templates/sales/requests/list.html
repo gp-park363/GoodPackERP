@@ -36,7 +36,7 @@
     </table>
     {% else %}
     <div class="empty-state"><p class="empty-title">{{ "찾는 의뢰가 없어요" if q else rules.REQUEST_KIND[kind] ~ "가 없어요" }}</p>
-      <p class="text-sub">{% if kind == "design" %}영업이 견적 ④ 디자인 의뢰나 영업 › 디자인 의뢰(제품 고르기)로 만들어요.{% else %}견적 ④ 디자인·목형 의뢰나 판 대장의 "목형 의뢰"로 만들어요.{% endif %}</p></div>
+      <p class="text-sub">{% if kind == "design" %}영업이 영업 › 디자인 의뢰(제품 고르기)로 만들어요.{% else %}견적 시트의 [칼선 의뢰]나 영업 › 칼선 의뢰로 만들어요.{% endif %}</p></div>
     {% endif %}
   {% endblock %}
   </div>

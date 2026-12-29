@@ -56,11 +56,6 @@ def _quote(db: Session, quote_id: int) -> Quote:
     return old._quote(db, quote_id)
 
 
-def _is_old(q: Quote) -> bool:
-    """옛 견적: 박스가 없는 견적 (견적 줄로 만든 견적). 2-3에서 없앤다."""
-    return not q.boxes
-
-
 # ================================================================ 입력 읽기
 
 
@@ -327,14 +322,10 @@ def quote_detail(
     request: Request,
     quote_id: int,
     db: DB,
-    step: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
-    q = _quote(db, quote_id)
-    if _is_old(q):
-        return old._detail(request, db, q, auth, step=step)
-    return _sheet(request, db, q, auth)
+    return _sheet(request, db, _quote(db, quote_id), auth)
 
 
 # ---------------------------------------------------------------- 기본 · 박스

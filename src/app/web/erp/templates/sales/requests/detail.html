@@ -106,9 +106,6 @@
   </div>
   {% endfor %}
 
-  {% if active and can_edit and req.quote %}
-  <p class="text-sub mt-24">제품을 더하려면 <a href="/sales/quotes/{{ req.quote.id }}?step=4">견적 {{ req.quote.code }} ④ 디자인·목형 의뢰</a>에서 더해요.</p>
-  {% endif %}
 </section>
 {% endif %}
 
@@ -243,7 +240,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="text-sub mt-16">제품이 앉은 판이 아직 없어요. 판은 견적 ② 판·제품이나 판 대장에서 정해요.</p>
+  <p class="text-sub mt-16">제품이 앉은 판이 아직 없어요. 판은 판 대장에서 정해요.</p>
   {% endif %}
   {% endif %}
 </section>

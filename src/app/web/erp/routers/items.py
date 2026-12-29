@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import func, or_, select, true
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.auth.service import AuthInfo
@@ -29,7 +29,7 @@ from app.domain.production import changes
 from app.domain.production.models import Job, JobItem
 from app.domain.sales import design_dept as dept
 from app.domain.sales import service as sales_svc
-from app.domain.sales.models import Quote, SalesOrder, SalesOrderLine
+from app.domain.sales.models import SalesOrder, SalesOrderLine
 from app.web.erp.masters.engine import Field, FieldErrors, display_value, label_value, parse_row
 from app.web.erp.masters.specs import (
     COMPONENTS,
@@ -91,15 +91,6 @@ def _plate_choices(db: Session, customer_id: int | None = None) -> list[tuple[st
     if customer_id is not None:
         stmt = stmt.where(Layout.customer_id == customer_id)
     return [(c, n) for c, n in db.execute(stmt.order_by(Layout.code)).all()]
-
-
-def _quote_plate_choices(db: Session, q: Quote) -> list[tuple[str, str]]:
-    """견적품을 앉힐 수 있는 판 (12/25): 이 견적에서 고칠 수 있는 견적 판."""
-    return [
-        (lay.code, lay.name)
-        for lay in sales_svc.quote_layouts(db, q)
-        if sales_svc.quote_plate_editable(q, lay)
-    ]
 
 
 def _plate_by_code(db: Session, code: Any) -> Layout:
@@ -207,8 +198,6 @@ def _new_page(
     copy_id = (values or {}).get("copy_from")
     if source is None and copy_id and str(copy_id).isdigit():
         source = db.get(Item, int(copy_id))
-    quote_id = str((values or {}).get("quote_id") or "")
-    quote = db.get(Quote, int(quote_id)) if quote_id.isdigit() else None
     parent_id = str((values or {}).get("parent_id") or "")
     return render(
         templates,
@@ -223,27 +212,20 @@ def _new_page(
             "groups": item_groups(category, fields),
             "group_notes": F_GROUP_NOTES,
             "plate_titles": PLATE_GROUPS,
-            # 판 고르기 (12/24 판 대장): 새 독판(기본) / 판 대장의 판에 앉히기.
-            # 견적품은 이 견적의 견적 판에 앉히기 (견적 ② 판 카드, 12/25). 사양 변경은 새 독판만
-            "plate_pick": category in rules.SPEC_CATEGORIES
-            and (quote is None or (source is None and bool(_quote_plate_choices(db, quote)))),
-            "plate_choices": (_quote_plate_choices(db, quote) if quote else _plate_choices(db))
-            if category in rules.SPEC_CATEGORIES
-            else [],
+            # 판 고르기 (12/24 판 대장): 새 독판(기본) / 판 대장의 판에 앉히기
+            "plate_pick": category in rules.SPEC_CATEGORIES,
+            "plate_choices": _plate_choices(db) if category in rules.SPEC_CATEGORIES else [],
             "values": values or {"base_unit": rules.DEFAULT_UNIT[category] or ""},
             "errors": errors or {},
             "duplicates": duplicates or [],
             "options": field_options(db, fields),
             "source": source,
-            "quote": quote,
             "parent": (top := _parent_item(db, parent_id) if parent_id.isdigit() else None),
             "parent_inputs": svc.input_process_choices(db, top) if top else [],
             "packings": rules.COMPONENT_PACKING,
             "copy_choices": db.execute(
                 select(Item.code, Item.name)
                 .where(Item.category == category, Item.is_active.is_(True))
-                # 견적품은 견적 고객의 제품만 복사 (12/15)
-                .where(Item.customer_id == quote.customer_id if quote else true())
                 .order_by(Item.code)
             ).all(),
         },
@@ -258,7 +240,6 @@ def new_item(
     db: DB,
     category: str = "F",
     copy: str | None = None,
-    quote: int | None = None,
     plate: str | None = None,
     parent: int | None = None,
     auth: AuthInfo = Depends(current_auth),
@@ -266,7 +247,6 @@ def new_item(
     if category not in rules.CATEGORIES:
         category = "F"
     require_perm(auth, perm.ITEM_PERM[category])
-    q = _draft_quote(db, quote) if quote else None
     if parent is not None:
         # 완제품 구성품 탭 [새 제작 구성품] (12/28): 같은 판(제품 판에 앉히기) 또는 새 판
         top = _parent_item(db, parent)
@@ -293,29 +273,7 @@ def new_item(
             f.name: display_value(db, f, getattr(source, f.name, None)) for f in fields
         }
         values["copy_from"] = source.id
-        if q is not None:
-            if source.customer_id != q.customer_id:
-                raise BusinessError(
-                    f"견적 고객({q.customer.name})의 제품만 사양 변경할 수 있어요: {source.code}"
-                )
-            values["quote_id"] = q.id
         return _new_page(request, db, category, values, source=source)
-    if q is not None:
-        # 견적의 새 제품 (12/15, 3.9): 고객은 견적 고객으로
-        if category not in rules.SPEC_CATEGORIES:
-            category = "F"
-        cust = q.customer
-        first: dict[str, Any] = {
-            "base_unit": rules.DEFAULT_UNIT[category] or "",
-            "customer_id": cust.code,
-            "procurement": "make" if category == "F" else "",
-            "quote_id": q.id,
-        }
-        lay = db.get(Layout, int(plate)) if plate and plate.isdigit() else None
-        if lay is not None and sales_svc.quote_plate_editable(q, lay):
-            # 판 카드의 [제품 앉히기 › 새 제품]: 그 판에 앉히기를 골라 둔다
-            first |= {"plate_mode": "existing", "plate_code": f"{lay.code} {lay.name}"}
-        return _new_page(request, db, category, first)
     return _new_page(request, db, category)
 
 
@@ -325,15 +283,6 @@ def _parent_item(db: Session, item_id: Any) -> Item:
     if top is None or top.category != "F" or top.status == "quote":
         raise NotFoundError("구성품을 붙일 완제품을 찾을 수 없어요.")
     return top
-
-
-def _draft_quote(db: Session, quote_id: Any) -> Quote:
-    q = db.get(Quote, int(quote_id))
-    if q is None:
-        raise NotFoundError("견적을 찾을 수 없어요.")
-    if q.status != "draft":
-        raise BusinessError("작성 상태 견적에만 제품을 넣을 수 있어요.")
-    return q
 
 
 def _picked_plate(db: Session, category: str, data: dict[str, Any]) -> tuple[Layout | None, int]:
@@ -361,36 +310,12 @@ def create_item(
     fields = _fields(category, editing=False)
     copy_id = str(data.get("copy_from") or "")
     source = db.get(Item, int(copy_id)) if copy_id.isdigit() else None
-    q = _draft_quote(db, data["quote_id"]) if str(data.get("quote_id") or "").isdigit() else None
-    if q is not None:
-        data["customer_id"] = q.customer.code  # 견적품의 고객은 견적 고객 (화면에서 잠금)
     if str(data.get("parent_id") or "").isdigit():  # 새 구성품의 고객은 제품 고객 (12/28)
         top = _parent_item(db, data["parent_id"])
         data["customer_id"] = top.customer.code if top.customer else ""
     try:
         values = parse_row(db, None, data, fields, partial=False)
         code = values.pop("code", None)
-        if q is not None:
-            # 견적품: 임시 코드, 견적 줄로 바로 넣는다 (12/15, 3.9)
-            if source is not None and source.customer_id != q.customer_id:
-                raise BusinessError(f"견적 고객({q.customer.name})의 제품만 사양 변경할 수 있어요.")
-            plate, up = _picked_plate(db, category, data)
-            if plate is not None:
-                sales_svc.check_quote_plate(q, plate)
-            item = svc.create_item(
-                db,
-                category,
-                values,
-                quote_code=q.code,
-                quote_id=q.id,
-                source=source,
-                plate=plate,
-                up=up,
-            )
-            sales_svc.add_quote_line(db, q, item.id)
-            if plate is not None:
-                sales_svc.rederive_plate_lines(db, q, plate)  # 같은 판 제품의 배부 비율
-            return flash_redirect(f"/sales/quotes/{q.id}?step=2", "quote_item_added")
         top = _parent_item(db, data["parent_id"]) if str(data.get("parent_id") or "") else None
         comp_qty = None
         if top is not None:

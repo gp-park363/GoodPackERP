@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
 {% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/quotes/new">새 견적</a>{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">수량 구간별 원가·단가를 계산해요. ① 고객 → ② 판·제품 → ③ 계산 → ④ 디자인·목형 의뢰 → ⑤ 수주 순서로 진행해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">고객 박스를 넣어 등록하고, 견적 시트에서 안(원지·인쇄·조·공정)을 나란히 계산해요. 고객이 고른 안으로 견적을 확정해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/sales/quotes" hx-target="#results"
@@ -20,7 +20,7 @@
     <p class="text-sub">{{ total | num }}건{% if total > quotes | length %} (최근 {{ quotes | length }}건만){% endif %}</p>
     {% if quotes %}
     <table class="table mt-16">
-      <thead><tr><th>견적번호</th><th>고객</th><th>견적일</th><th>유효 기한</th><th>품목</th>{% if can_price %}<th class="num">금액(첫 구간)</th>{% endif %}<th>상태</th><th>할 단계</th></tr></thead>
+      <thead><tr><th>견적번호</th><th>고객</th><th>견적일</th><th>유효 기한</th><th>박스</th>{% if can_price %}<th class="num">확정 금액</th>{% endif %}<th>상태</th><th>안</th></tr></thead>
       <tbody>
       {% for x in quotes %}
         <tr{% if x.status == "lost" %} class="is-off"{% endif %}>
@@ -28,10 +28,10 @@
           <td><span class="text-code">{{ x.customer.code }}</span> {{ x.customer.name }}</td>
           <td>{{ x.quote_date }}</td>
           <td>{{ x.valid_until or "" }}</td>
-          <td>{% for ln in x.lines %}{{ ln.item.name }}{{ ", " if not loop.last }}{% else %}<span class="text-sub">없음</span>{% endfor %}</td>
+          <td>{% for b in x.boxes %}{{ b.item.name }}{{ ", " if not loop.last }}{% else %}<span class="text-sub">없음</span>{% endfor %}</td>
           {% if can_price %}<td class="num">{{ amounts[x.id] | num if amounts[x.id] is not none else "" }}</td>{% endif %}
           <td>{{ quote_status(x.status, rules) }}{% if x.status == "lost" and x.lost_kind %} <span class="text-sub">{{ rules.LOST_KIND[x.lost_kind] }}</span>{% endif %}</td>
-          <td class="nowrap">{% if x.status in ("draft", "sent") %}{% set n = steps_now[x.id] %}<span class="text-sub">{{ "①②③④⑤"[n - 1] }} {{ step_names[n] }}</span>{% endif %}</td>
+          <td class="nowrap">{% set n = x.options | rejectattr("excluded") | list | length %}{% if n %}<span class="text-sub">{{ n }}개</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

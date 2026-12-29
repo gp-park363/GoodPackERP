@@ -1152,33 +1152,6 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> None:
     link_quote_layouts(db, q)
 
 
-QUOTE_STEPS = {1: "고객", 2: "판·제품", 3: "계산", 4: "디자인·목형 의뢰", 5: "수주"}
-
-
-def quote_step(q: Quote, has_request: bool) -> int:
-    """견적을 열면 보일 단계 (12/15): 지금 할 차례."""
-    if q.status == "draft":
-        return 3 if q.lines else 2
-    if q.status == "sent":
-        return 5 if has_request else 4
-    if q.status == "won":
-        return 5
-    return 3  # 실주: 계산 결과를 본다
-
-
-def quote_steps_done(q: Quote, has_request: bool) -> set[int]:
-    done = {1}
-    if q.lines:
-        done.add(2)
-    if q.status in ("sent", "won"):
-        done.add(3)
-    if has_request or q.status == "won":
-        done.add(4)
-    if q.status == "won":
-        done.add(5)
-    return done
-
-
 LINE_EDITABLE = (
     "up",
     "allocation_ratio",
@@ -1550,7 +1523,7 @@ def _tell_quotes_print_changed(db: Session, d: Design, before: dict[str, Any]) -
                 "quote.spec_changed",
                 f"견적 {q.code}: {d.item.code} 인쇄 사양 바뀜",
                 body=f"{', '.join(changed)}. {how}",
-                link=f"/sales/quotes/{q.id}?step=3",
+                link=f"/sales/quotes/{q.id}",
                 entity="quote",
                 entity_id=q.id,
                 user_ids=users,

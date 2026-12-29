@@ -128,61 +128,6 @@ def test_die_request_from_quote_to_confirmed(
     assert ri in [r.ri for r in design_dept.dieline_tab_rows(design_dept.dieline_rows(db), "done")]
 
 
-def test_quote_step4_two_requests(
-    client: TestClient,  # noqa: F811
-    db: Session,
-) -> None:
-    seed_sales_demo(db)
-    q, _ = _quote(db)
-    page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    assert "④ 디자인·목형 의뢰" in page and "칼선 의뢰" in page and "디자인 의뢰 요청" in page
-    assert f"/sales/requests/die/new?quote={q.id}" in page  # 칼선은 견적에서 (12/29)
-
-    design = rq.create_from_quote(db, q, [ln.id for ln in q.lines], _due())
-    die_req = rq.create_dieline_request(db, q, [ln.id for ln in q.lines], _due())
-    assert rq.active_request_of_quote(db, q.id, "die") is die_req
-    assert rq.active_request_of_quote(db, q.id) is design  # 두 의뢰가 따로 진행
-    assert rq.layouts_of(db, design)
-    with pytest.raises(BusinessError, match="진행 중인 칼선 의뢰"):
-        rq.create_dieline_request(db, q, [ln.id for ln in q.lines], _due())
-    page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    assert die_req.code in page and design.code in page
-
-
-def test_quote_step4_request_stays_on_quote(
-    client: TestClient,  # noqa: F811
-    db: Session,
-) -> None:
-    """견적 ④에서 의뢰 (12/26): 의뢰 화면으로 가지 않고 결과만 팝업, 견적 ④를 새로 그린다."""
-    import json
-
-    seed_sales_demo(db)
-    q, _ = _quote(db)
-    page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    assert page.count('name="from_quote"') == 1 and 'hx-target="#quote-body"' in page
-    hx = {"HX-Request": "true", "HX-Target": "quote-body"}
-    r = client.post(
-        f"/sales/requests/from-quote/{q.id}",
-        data={"line": [str(ln.id) for ln in q.lines], "due_date": "2027-01-20", "from_quote": "1"},
-        headers=hx,
-        follow_redirects=False,
-    )
-    assert r.status_code == 200, r.text[:300]
-    design = rq.active_request_of_quote(db, q.id)
-    assert design is not None and design.status == "submitted"
-    trig = json.loads(r.headers["HX-Trigger"])
-    assert trig["popup"]["title"] == "디자인 의뢰를 요청했어요" and "toast" not in trig
-    assert (
-        trig["popup"]["href"] == f"/sales/requests/{design.id}"
-        and design.code in (trig["popup"]["message"])
-    )
-    assert "· 의뢰 (디자인부)" in trig["popup"]["message"]  # 의뢰 상태가 되돌아가지 않는다
-    db.expire_all()
-    assert design.status == "submitted"
-    assert "④ 디자인·목형 의뢰" in r.text and design.code in r.text  # 견적 ④ 그대로
-    assert r.headers["HX-Replace-Url"].endswith("?step=4")
-
-
 def test_request_contact_from_customer(
     client: TestClient,  # noqa: F811
     db: Session,
@@ -200,11 +145,6 @@ def test_request_contact_from_customer(
     db.add(CustomerContact(customer_id=q.customer_id, name="나디자인", duty="디자인"))
     db.add(CustomerContact(customer_id=q.customer_id, name="다목형", duty="목형 담당"))
     db.flush()
-    page = ok(client, f"/sales/quotes/{q.id}?step=4")
-    # 고르기 목록 (12/28): 기본이 골라져 있고 다른 담당도 고른다
-    rq_sel = page[page.index('id="rq-contact"') :].split("</select>")[0]
-    assert 'value="나디자인" selected' in rq_sel and 'value="다목형"' in rq_sel
-    assert '<option value="가구매">가구매 · 발주</option>' in page
     req = rq.create_from_quote(db, q, [ln.id for ln in q.lines], _due())  # 비워 두면
     assert req.contact_name == "나디자인"
     die_req = rq.create_dieline_request(db, q, [q.lines[0].id], _due())  # 칼선 의뢰는 목형 담당

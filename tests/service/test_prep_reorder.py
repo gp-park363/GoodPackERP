@@ -180,43 +180,7 @@ def test_prep_screens(
     client: TestClient,  # noqa: F811
     db: Session,
 ) -> None:
-    w = b.world(db)
+    b.world(db)
     _rates(db)
     page = ok(client, "/masterdata/prep-rates")
     assert "준비비 기준 단가" in page and "디자인비" in page
-    box = b.product(w, "화면 박스", steps=b.OFFSET_STEPS, sheet_item=w.paper)
-    b.confirm(w, box)
-    q = sales.create_quote(db, {"customer_id": w.cust.id})
-    ln = sales.add_quote_line(db, q, box.id, tiers="1,000")
-    sales.create_design(db, {"item_id": box.id, "design_fee": D(120000)})
-    page = ok(client, f"/sales/quotes/{q.id}?step=3")
-    assert f'id="prep-{ln.id}"' in page and "이 값 쓰기" in page and "디자인부" in page
-    r = client.post(
-        f"/sales/quotes/{q.id}/lines/{ln.id}/prep",
-        data={  # 준비비 표 (12/26): 항목을 골라 더한다. 빈 줄은 건너뛴다
-            "prep_rows": "1",
-            "prep_kind": ["design", "sample", ""],
-            "prep_amount": ["120,000", "50000", "10"],
-            "prep_billing": "separate",
-        },
-    )
-    assert r.status_code == 200, r.text[:300]
-    db.refresh(ln)
-    assert prep.fees(ln) == {"design": D(120000), "sample": D(50000)}
-    assert ln.prep_manual and ln.prep_cost == D(170000)
-    page = ok(client, f"/sales/quotes/{q.id}?step=3")
-    assert "+ 준비비 항목" in page and ">샘플비</option>" in page
-    # [이 값 쓰기]는 한 항목만, 표에서 뺀 항목은 없어진다
-    r = client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data={"fee-die": "30000"})
-    db.refresh(ln)
-    assert prep.fees(ln) == {"design": D(120000), "sample": D(50000), "die": D(30000)}
-    data = {"prep_rows": "1", "prep_kind": ["sample"], "prep_amount": ["50000"]}
-    client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data=data)
-    db.refresh(ln)
-    assert prep.fees(ln) == {"sample": D(50000)}
-    r = client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data={"fee-die": "abc"})
-    assert r.status_code >= 400
-    bad = {"prep_rows": "1", "prep_kind": ["nope"], "prep_amount": ["1"]}
-    assert client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data=bad).status_code >= 400
-    twice = {"prep_rows": "1", "prep_kind": ["etc", "etc"], "prep_amount": ["1", "2"]}
-    assert client.post(f"/sales/quotes/{q.id}/lines/{ln.id}/prep", data=twice).status_code >= 400
