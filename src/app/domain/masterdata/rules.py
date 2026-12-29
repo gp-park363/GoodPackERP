@@ -124,6 +124,7 @@ CODE_TYPES: dict[str, str] = {
     "asset_kind": "금형·판 구분",
     "equipment_kind": "설비 구분",
     "prep_kind": "준비비 항목",  # 12/26: 견적·수주 준비비를 항목으로 골라 더한다
+    "box_type": "박스 유형",  # 12/29: 견적 박스마다 하나 (삼면접착형·맞뚜껑 …)
 }
 
 # 코드표 값이 들어가는 번호 형식 자리 (번호 형식 scope, 형식 안 이름). 형식에 자리수가 있으면
@@ -144,8 +145,8 @@ FIELD_CODE_TYPE: dict[str, dict[str, str]] = {
     "S": {"flute": "flute", "mix": "mix"},
     "R": {"sub_category": "r_category"},
     "A": {"sub_category": "a_category"},
-    "F": {},
-    "I": {},
+    "F": {"box_type": "box_type"},  # 박스 유형 (12/29)
+    "I": {"box_type": "box_type"},
 }
 
 PROCUREMENT = {"buy": "구매", "make": "제조", "mixed": "혼용"}  # 구성품
@@ -340,6 +341,8 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "length": ("디자인", "판 구성·목형", "견적"),
     "width": ("디자인", "판 구성·목형", "견적"),
     "height": ("디자인", "판 구성·목형", "견적"),
+    "box_type": ("판 구성·목형", "견적"),  # 12/29 견적 박스
+    "paper_spec": ("견적",),
     "blank_length": ("판 구성·목형",),
     "blank_width": ("판 구성·목형",),
     "base_sheet_item_id": ("판 구성·목형", "선발주", "견적"),

@@ -1,6 +1,6 @@
 {# 견적·디자인·수주 상태 칩. 블록 안에서 import 해서 쓴다 (부분 렌더링). #}
 {% macro quote_status(s, rules) -%}
-{% set tone = {"draft": "blue", "sent": "yellow", "won": "green", "lost": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.QUOTE_STATUS[s] }}</span>
+{% set tone = {"draft": "blue", "sent": "yellow", "confirmed": "orange", "won": "green", "lost": "grey"}[s] %}<span class="chip chip-{{ tone }}">{{ rules.QUOTE_STATUS[s] }}</span>
 {%- endmacro %}
 
 {% macro design_status(s, rules) -%}

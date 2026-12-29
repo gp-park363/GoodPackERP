@@ -1,0 +1,103 @@
+{# 견적 안 카드 하나 (12/29): o = QuoteOption. 첫 안과 다른 칸은 is-diff. [저장] 한 번 #}
+{% from "masters/_macros.html" import combo %}
+{% set d = diff[o.id] %}
+{% set dc = " is-diff" %}
+{% set box_items = {} %}{% for b in q.boxes %}{% set _ = box_items.update({b.item_id: b.item}) %}{% endfor %}
+<article class="quote-option{{ ' is-excluded' if o.excluded }}{{ ' is-chosen' if o.chosen }}" id="opt-{{ o.id }}">
+<form class="form" method="post" action="/sales/quotes/{{ q.id }}/options/{{ o.id }}" hx-post="/sales/quotes/{{ q.id }}/options/{{ o.id }}" hx-target="#quote-sheet">
+  <input type="hidden" name="has_processes" value="1">
+  <div class="between">
+    <input class="input quote-option-name" name="name" value="{{ o.name }}" aria-label="안 이름"{% if ro %} disabled{% endif %}>
+    <span>{% if o.chosen %}<span class="chip chip-green">확정</span>{% endif %}{% if o.excluded %}<span class="chip chip-grey">제안 안 함</span>{% endif %}{% if o is sameas base %}<span class="chip chip-blue">기준 안</span>{% endif %}</span>
+  </div>
+  {% if warnings[o.id] %}<ul class="notice notice-warn mt-8" role="alert">{% for w in warnings[o.id] %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
+
+  <dl class="quote-option-rows mt-8">
+    <div class="{{ dc if 'production_type' in d or 'sabari' in d }}"><dt>원지·원단 조합</dt><dd>
+      <select class="input" name="production_type" aria-label="원지·원단 조합"{% if ro %} disabled{% endif %}><option value="">고르기</option>{% for k, label in rules_md.PRODUCTION_TYPE.items() %}<option value="{{ k }}"{% if o.production_type == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <label class="row gap-4"><input type="checkbox" name="sabari" value="1"{% if o.sabari %} checked{% endif %}{% if ro %} disabled{% endif %}> 싸바리</label></dd></div>
+    <div class="{{ dc if 'sheet_item_id' in d or 'sheet_price' in d }}"><dt>원지/원단</dt><dd>
+      {% if ro %}{{ o.sheet_item.name if o.sheet_item else "-" }}{% else %}{{ combo("sheet_item", sheet_choices, o.sheet_item.code if o.sheet_item else "", aria="원지/원단") }}{% endif %}
+      <span class="row gap-4"><input class="input input-num" name="sheet_price" value="{{ o.sheet_price | num }}" size="7" aria-label="시트 단가"{% if ro %} disabled{% endif %}> 원/매</span></dd></div>
+    <div class="{{ dc if 'liner_item_id' in d or 'liner_price' in d }}"><dt>합지 원단</dt><dd>
+      {% if ro %}{{ o.liner_item.name if o.liner_item else "-" }}{% else %}{{ combo("liner_item", sheet_choices, o.liner_item.code if o.liner_item else "", aria="합지 원단", placeholder="합지할 때만") }}{% endif %}
+      <span class="row gap-4"><input class="input input-num" name="liner_price" value="{{ o.liner_price | num }}" size="7" aria-label="합지 원단 단가"{% if ro %} disabled{% endif %}> 원/매</span></dd></div>
+    <div class="{{ dc if 'sheet_length' in d or 'sheet_width' in d or 'liner_length' in d or 'liner_width' in d }}"><dt>시트 규격 (mm)</dt><dd class="nowrap">
+      <input class="input input-num" name="sheet_length" value="{{ o.sheet_length or '' }}" size="5" aria-label="시트 장"{% if ro %} disabled{% endif %}> × <input class="input input-num" name="sheet_width" value="{{ o.sheet_width or '' }}" size="5" aria-label="시트 폭"{% if ro %} disabled{% endif %}>
+      <span class="text-sub">합지</span> <input class="input input-num" name="liner_length" value="{{ o.liner_length or '' }}" size="5" aria-label="합지 원단 장"{% if ro %} disabled{% endif %}> × <input class="input input-num" name="liner_width" value="{{ o.liner_width or '' }}" size="5" aria-label="합지 원단 폭"{% if ro %} disabled{% endif %}></dd></div>
+    <div class="{{ dc if 'print_method' in d or 'front_colors' in d or 'front_spot' in d or 'back_colors' in d or 'back_spot' in d }}"><dt>인쇄</dt><dd class="nowrap">
+      <select class="input" name="print_method" aria-label="인쇄 방식"{% if ro %} disabled{% endif %}><option value="">고르기</option>{% for k, label in rules_md.PRINT_METHOD.items() %}<option value="{{ k }}"{% if o.print_method == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      앞 <input class="input input-num" name="front_colors" value="{{ o.front_colors if o.front_colors is not none else '' }}" size="2" aria-label="앞 도수"{% if ro %} disabled{% endif %}>도 + 별색 <input class="input input-num" name="front_spot" value="{{ o.front_spot if o.front_spot is not none else '' }}" size="2" aria-label="앞 별색"{% if ro %} disabled{% endif %}>
+      · 뒤 <input class="input input-num" name="back_colors" value="{{ o.back_colors if o.back_colors is not none else '' }}" size="2" aria-label="뒤 도수"{% if ro %} disabled{% endif %}>도 + 별색 <input class="input input-num" name="back_spot" value="{{ o.back_spot if o.back_spot is not none else '' }}" size="2" aria-label="뒤 별색"{% if ro %} disabled{% endif %}></dd></div>
+    <div class="{{ dc if 'plate_type' in d or 'plate_price' in d or 'spare_sheets' in d }}"><dt>판 · 여분</dt><dd class="nowrap">
+      <select class="input" name="plate_type" aria-label="판 종류"{% if ro %} disabled{% endif %}>{% for k, label in rules_md.PLATE_TYPE.items() %}<option value="{{ k }}"{% if o.plate_type == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <input class="input input-num" name="plate_price" value="{{ o.plate_price | num }}" size="6" aria-label="판 단가"{% if ro %} disabled{% endif %}>원 × {{ qs.plates(o) }}판
+      · 여분 <input class="input input-num" name="spare_sheets" value="{{ o.spare_sheets }}" size="3" aria-label="여분 시트"{% if ro %} disabled{% endif %}>매</dd></div>
+    <div class="{{ dc if 'boxes' in d }}"><dt>박스 구성 (조)</dt><dd>
+      {% set ups = {} %}{% for ob in o.boxes %}{% set _ = ups.update({ob.item_id: ob.up}) %}{% endfor %}
+      {% for b in q.boxes %}<label class="row gap-4"><input class="input input-num" name="up-{{ b.item_id }}" value="{{ ups.get(b.item_id, 0) }}" size="2" aria-label="{{ b.item.name }} 조"{% if ro %} disabled{% endif %}> {{ b.item.name }}{% if b.item_id in ups and o.boxes | length > 1 %} <span class="text-sub">배부 {% for ob in o.boxes if ob.item_id == b.item_id %}{{ (ob.allocation_ratio * 100) | round(1) }}%{% endfor %}</span>{% endif %}</label>{% endfor %}
+      <span class="text-sub">0조 = 이 안에서 뺌. 둘 이상이면 합판</span></dd></div>
+    <div class="{{ dc if 'note' in d }}"><dt>비고</dt><dd><input class="input" name="note" value="{{ o.note or '' }}" aria-label="안 비고"{% if ro %} disabled{% endif %}></dd></div>
+  </dl>
+
+  <h4 class="mt-16 {{ 'is-diff' if 'processes' in d }}">공정 <span class="text-sub">시트 공정은 박스들이 배부 비율로 나눠요. 박스를 고르면 그 박스만</span></h4>
+  <table class="table table-compact mt-4 quote-procs">
+    <thead><tr><th>공정</th><th>세부</th><th>대상</th><th>외주</th>{% if not ro %}<th>빼기</th>{% endif %}</tr></thead>
+    <tbody>
+    {% set rows = o.processes | list %}
+    {% for n in range(1, rows | length + (0 if ro else process_blanks) + 1) %}{% set p = rows[n - 1] if n <= rows | length else none %}
+    <tr>
+      <td><select class="input" name="p-{{ n }}-code" aria-label="공정"{% if ro %} disabled{% endif %}><option value="">{{ "공정 더하기" if not p else "" }}</option>{% for c, nm in processes %}<option value="{{ c }}"{% if p and p.process_code == c %} selected{% endif %}>{{ nm }}</option>{% endfor %}</select></td>
+      <td><select class="input" name="p-{{ n }}-detail" aria-label="세부 공정"{% if ro %} disabled{% endif %}><option value=""></option>{% for did, pc, nm in details %}<option value="{{ did }}" data-process="{{ pc }}"{% if p and p.process_detail_id == did %} selected{% endif %}>{{ pc }} · {{ nm }}</option>{% endfor %}</select></td>
+      <td><select class="input" name="p-{{ n }}-item" aria-label="공정 대상"{% if ro %} disabled{% endif %}><option value="">시트</option>{% for ob in o.boxes %}<option value="{{ ob.item_id }}"{% if p and p.item_id == ob.item_id %} selected{% endif %}>{{ ob.item.name }}</option>{% endfor %}</select></td>
+      <td><input type="checkbox" name="p-{{ n }}-out" value="1"{% if p and p.is_outsourced %} checked{% endif %} aria-label="외주"{% if ro %} disabled{% endif %}></td>
+      {% if not ro %}<td>{% if p %}<input type="checkbox" name="p-{{ n }}-del" value="1" aria-label="빼기">{% endif %}</td>{% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  {% if not ro %}<div class="mt-8"><button class="btn btn-primary btn-s" type="submit">저장 · 계산</button></div>{% endif %}
+</form>
+
+{% if not ro %}
+<div class="row gap-8 mt-8">
+  <form method="post" action="/sales/quotes/{{ q.id }}/options" hx-post="/sales/quotes/{{ q.id }}/options" hx-target="#quote-sheet"><input type="hidden" name="copy_from" value="{{ o.id }}"><button class="btn btn-weak btn-s" type="submit">복사</button></form>
+  <button class="btn btn-weak btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/options/{{ o.id }}/reset" hx-target="#quote-sheet" hx-confirm="지금 공정을 지우고 사양(원지·원단 조합·인쇄)으로 다시 채울까요?">공정 다시 채우기</button>
+  {% if o.excluded %}<button class="btn btn-weak btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/options/{{ o.id }}/include" hx-target="#quote-sheet" hx-confirm="{{ o.name }}을(를) 다시 제안할까요?">다시 제안</button>
+  {% else %}<button class="btn btn-weak btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/options/{{ o.id }}/exclude" hx-target="#quote-sheet" hx-confirm="{{ o.name }}을(를) 견적서·확정에서 뺄까요? 지우지 않아요.">제안 안 함</button>{% endif %}
+  <button class="btn btn-weak btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/options/{{ o.id }}/delete" hx-target="#quote-sheet" hx-confirm="{{ o.name }}을(를) 지울까요?">지우기</button>
+</div>
+{% endif %}
+
+{# 계산: 박스 × 수량 구간 #}
+{% for ob in o.boxes %}
+<div class="mt-16">
+  <strong>{{ ob.item.name }}</strong> <span class="text-sub">{{ ob.up }}조{% if ob.prep_cost %} · 준비비 {{ ob.prep_cost | num }}원 ({{ rules.BILLING[ob.prep_billing] }}){% endif %}</span>
+  <table class="table table-compact mt-4 quote-tiers">
+    <thead><tr><th class="num">수량</th><th class="num">시트</th>{% if can_price %}<th class="num">원가/개</th>{% endif %}<th class="num">단가</th><th class="num">금액</th></tr></thead>
+    <tbody>
+    {% for t in ob.tiers %}
+    <tr{% if ob.confirmed_qty == t.qty %} class="is-picked"{% endif %}>
+      <td class="num">{{ t.qty | num }}</td>
+      <td class="num">{{ t.sheets | num }}</td>
+      {% if can_price %}<td class="num">{{ t.unit_cost | num }}</td>{% endif %}
+      <td class="num">{% if can_price and not ro %}<form class="quote-tier-price" hx-post="/sales/quotes/{{ q.id }}/option-tiers/{{ t.id }}/price" hx-target="#quote-sheet"><input class="input input-num" name="price" value="{{ t.price_override | num if t.price_override is not none else '' }}" placeholder="{{ t.unit_price | num }}" size="6" aria-label="{{ t.qty }}개 조정 단가"><button class="btn btn-weak btn-s" type="submit">조정</button></form>{% else %}{{ tier_price(t) | num }}{% endif %}</td>
+      <td class="num">{{ t.amount | num }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if not ro %}
+  <details class="mt-4"><summary class="text-sub">준비비</summary>
+    <form class="row gap-8 mt-4" hx-post="/sales/quotes/{{ q.id }}/option-boxes/{{ ob.id }}/prep" hx-target="#quote-sheet" style="flex-wrap:wrap">
+      {% set fee = {} %}{% for f in ob.prep_fees %}{% set _ = fee.update({f.kind: f.amount}) %}{% endfor %}
+      {% for k, label in prep_kinds.items() %}<label class="row gap-4">{{ label }} <input class="input input-num" name="prep-{{ k }}" value="{{ fee.get(k) | num if fee.get(k) else '' }}" size="7"></label>{% endfor %}
+      <select class="input" name="prep_billing" aria-label="청구 방식">{% for k, label in rules.BILLING.items() %}<option value="{{ k }}"{% if ob.prep_billing == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <button class="btn btn-secondary btn-s" type="submit">저장</button>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endfor %}
+</article>

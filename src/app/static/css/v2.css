@@ -389,3 +389,35 @@ body.v2-locked { overflow: hidden; }
 }
 /* 넓은 표는 화면이 아니라 표 칸 안에서 민다 (PC 폭에서도, 12/26). 카드 전체를 밀면 카드 안 팝업이 잘려서 표만 감싼다 */
 .theme-v2 .table-scroll { overflow-x: auto; }
+
+/* 견적 박스 표 · 견적 시트 안 카드 (12/29 흐름 개편 2단계): 칸은 값 길이만큼, 첫 안과 다른 칸은 노란 바탕 */
+.quote-boxes td { padding: var(--sp-8); vertical-align: middle; }
+.quote-boxes .input { width: 100%; min-width: 0; padding-left: var(--sp-8); padding-right: var(--sp-8); }
+.quote-boxes .input-num, .quote-option .input-num { padding-left: 6px; padding-right: 6px; text-align: right; }
+.quote-boxes .input-num, .input-num[size="5"] { width: 5rem; }
+.input-num[size="2"] { width: 3rem; }
+.input-num[size="3"] { width: 3.75rem; }
+.input-num[size="6"] { width: 6rem; }
+.input-num[size="7"] { width: 7rem; }
+.quote-options { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(540px, 1fr); gap: var(--sp-16); overflow-x: auto; align-items: start; padding-bottom: var(--sp-8); }
+.quote-option { min-width: 0; overflow: hidden; border: 1px solid var(--grey-200); border-radius: var(--radius-card); padding: var(--sp-16); background: var(--bg-card, #fff); }
+.quote-option.is-chosen { border-color: var(--green-500, #12B886); box-shadow: 0 0 0 1px var(--green-500, #12B886); }
+.quote-option.is-excluded { opacity: .6; }
+.quote-option-name { font-weight: var(--fw-semibold); width: 12rem; }
+.quote-option-rows { margin: 0; }
+.quote-option-rows > div { display: grid; grid-template-columns: 7.5rem 1fr; gap: var(--sp-8); padding: 6px; border-radius: 6px; align-items: center; }
+.quote-option-rows dt { color: var(--grey-600); font-size: var(--fs-13); }
+.quote-option-rows dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.quote-option-rows .combo { flex: 1 1 100%; min-width: 0; }
+.quote-option-rows dd > .input:not(.input-num):not(select) { flex: 1 1 auto; width: auto; min-width: 0; }
+.quote-procs { table-layout: fixed; }
+.quote-procs select.input { width: 100%; max-width: none !important; min-width: 0; }
+.quote-procs th:nth-child(1) { width: 26%; }
+.quote-procs th:nth-child(2) { width: 34%; }
+.quote-procs th:nth-child(4), .quote-procs th:nth-child(5) { width: 2.75rem; }
+.quote-tiers td, .quote-tiers th { white-space: nowrap; }
+.quote-tier-price { display: inline-flex; gap: 4px; align-items: center; justify-content: flex-end; }
+.quote-option select.input { max-width: 12rem; padding-left: var(--sp-8); padding-right: var(--sp-8); }
+.quote-option .table-compact td, .quote-option .table-compact th { padding: 4px 6px; }
+.is-diff { background: var(--warn-bg); }
+tr.is-picked td { background: var(--ok-bg, #E5F8F0); }

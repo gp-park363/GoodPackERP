@@ -348,7 +348,9 @@ def create_request(
 def _die_quotes(db: Session) -> list[Quote]:
     """칼선을 의뢰할 수 있는 견적: 작성·제출, 확정한 칼선·진행 중 칼선 의뢰가 없는 것."""
     rows = db.scalars(
-        select(Quote).where(Quote.status.in_(("draft", "sent"))).order_by(Quote.id.desc())
+        select(Quote)
+        .where(Quote.status.in_(("draft", "sent", "confirmed")))
+        .order_by(Quote.id.desc())
     ).unique()
     return [
         q
@@ -413,8 +415,9 @@ async def create_die_request(
     """칼선 의뢰 만들기 (작성): 견적 + 고른 박스. 고객 도면을 고르면 그 칼선에 붙인다."""
     require_perm(auth, perm.REQUEST_EDIT)
     form = await request.form()
-    data = {k: v for k, v in form.items() if k != "line" and isinstance(v, str)}
+    data = {k: v for k, v in form.items() if k not in ("line", "item") and isinstance(v, str)}
     lines = _ids(form.getlist("line"))
+    items = _ids(form.getlist("item"))  # 견적 박스 (12/29 2단계)
     q = _quote(db, data.get("quote_id"))
     if q is None:
         raise NotFoundError("견적을 찾을 수 없어요.")
@@ -423,7 +426,11 @@ async def create_die_request(
     except FieldErrors as e:
         return _new_die_page(request, db, q, data, e.errors, lines, status_code=422)
     try:
-        req = svc.create_dieline_request(db, q, lines, values)
+        if q.boxes:
+            picked = [b.item for b in q.boxes if b.item_id in set(items)]
+            req = svc.create_dieline_request_for(db, q, picked, values)
+        else:
+            req = svc.create_dieline_request(db, q, lines, values)
         if file is not None and file.filename:
             obj = die_files.store(db, file.file, file.filename, file.content_type)
             ds = req.items[0].dieline_set

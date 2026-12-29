@@ -386,13 +386,20 @@ def _add_dieline(db: Session, req: DesignRequest, ds: DielineSet) -> DesignReque
 def create_dieline_request(
     db: Session, q: Quote, line_ids: list[int], values: dict[str, Any] | None = None
 ) -> DesignRequest:
+    """칼선 의뢰 (영업, 12/29 회의): 고른 견적 줄의 박스로 (견적 줄은 2-3에서 없앰)."""
+    ids = set(line_ids)
+    return create_dieline_request_for(db, q, [ln.item for ln in q.lines if ln.id in ids], values)
+
+
+def create_dieline_request_for(
+    db: Session, q: Quote, items: list[Item], values: dict[str, Any] | None = None
+) -> DesignRequest:
     """칼선 의뢰 (영업, 12/29 회의): 견적에서 한다. 견적 하나 = 칼선 하나.
-    고른 견적 줄의 박스가 칼선의 박스 줄이 된다. 필요한 정보(칼선 이름·요청 내용·희망 납기·
+    고른 견적 박스가 칼선의 박스 줄이 된다. 필요한 정보(칼선 이름·요청 내용·희망 납기·
     고객 도면)를 준다. 목형실이 박스마다 칼선 도면, 판배열(박스·조·시트·칼사이즈·합판 도면)을
     넣어 확정한다."""
     _quote_open(q)
-    lines = [ln for ln in q.lines if ln.id in set(line_ids)]
-    if not lines:
+    if not items:
         raise BusinessError("칼선을 의뢰할 박스를 골라 주세요.")
     _one_per_quote(db, q, "die")
     cur = dielines.of_quote(db, q.id)
@@ -403,14 +410,14 @@ def create_dieline_request(
         )
     vals = dict(values or {})
     name = str(vals.get("title") or "").strip() or (
-        lines[0].item.name + (f" 외 {len(lines) - 1}개" if len(lines) > 1 else "")
+        items[0].name + (f" 외 {len(items) - 1}개" if len(items) > 1 else "")
     )
     vals["title"] = name
     req = _new_request(db, "die", q.customer_id, q.id, vals)
     if cur is not None:  # 견적 판으로 이미 생긴 칼선(작성 중)에 의뢰를 붙이고 박스를 더한다
         ds = cur
-        for ln in lines:
-            dielines._add_box(db, ds, ln.item_id)
+        for it in items:
+            dielines._add_box(db, ds, it.id)
         if not ds.request_id:
             ds.request_id = req.id
         for lay in dielines.set_layouts(db, ds):  # 견적 판 (지금 견적 → 수주 흐름, 2·3a단계까지)
@@ -422,7 +429,7 @@ def create_dieline_request(
             q.customer_id,
             name,
             quote_id=q.id,
-            item_ids=[ln.item_id for ln in lines],
+            item_ids=[it.id for it in items],
             request_id=req.id,
         )
     _add_dieline(db, req, ds)
@@ -431,7 +438,7 @@ def create_dieline_request(
         "create",
         "design_request",
         req.id,
-        summary=f"{req.code} ← {q.code} 칼선 {name} (박스 {len(lines)}개)",
+        summary=f"{req.code} ← {q.code} 칼선 {name} (박스 {len(items)}개)",
     )
     return req
 
@@ -462,8 +469,8 @@ def create_from_quote(
 
 
 def _quote_open(q: Quote) -> None:
-    if q.status not in ("draft", "sent"):
-        raise BusinessError("작성·제출 상태 견적에서만 의뢰할 수 있어요.")
+    if q.status not in ("draft", "sent", "confirmed"):
+        raise BusinessError("작성·제출·확정 상태 견적에서만 의뢰할 수 있어요.")
 
 
 def _one_per_quote(db: Session, q: Quote, kind: str) -> None:

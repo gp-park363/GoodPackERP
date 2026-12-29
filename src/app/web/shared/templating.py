@@ -126,6 +126,7 @@ FLASH_MESSAGES = {
     "lost": "실주로 바꿨어요",
     "reopen": "다시 작성할 수 있어요",
     "converted": "수주로 바꿨어요. 납기를 확인해 주세요",
+    "quote_confirmed": "견적을 확정했어요. 확정 단가가 수주 단가가 돼요",
     "quote_item_added": "견적품을 만들어 견적에 넣고 계산했어요",
     "start": "작업을 시작했어요",
     "proof_sent": "시안을 발송했어요",

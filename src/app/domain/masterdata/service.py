@@ -351,6 +351,7 @@ def create_item(
     source: Item | None = None,
     plate: Layout | None = None,
     up: int = 1,
+    with_plate: bool = True,
 ) -> Item:
     """품목 등록. code를 주면 그 코드로 등록한다 (프로젝트팀이 미리 채번한 이관 데이터, J26).
     이때 코드가 형식·고객·구조와 맞는지 확인하고, 다음 자동 일련이 겹치지 않게 올려 둔다.
@@ -383,7 +384,16 @@ def create_item(
     plate_values = {k: values.pop(k) for k in list(values) if k in PLATE_FIELDS}
     if quote_code:
         return _create_quote_item(
-            db, category, values, plate_values, quote_code, quote_id, source, plate=plate, up=up
+            db,
+            category,
+            values,
+            plate_values,
+            quote_code,
+            quote_id,
+            source,
+            plate=plate,
+            up=up,
+            with_plate=with_plate,
         )
 
     ctx = _code_context(db, category, values)
@@ -414,7 +424,10 @@ def create_item(
     item = Item(code=code, category=category, serial=serial, revision=revision, **values)
     db.add(item)
     db.flush()
-    if plate is not None:
+    # with_plate=False: 견적 박스 (12/29 흐름 개편 2단계). 판은 수주 전환 때 판배열로 (3a)
+    if not with_plate:
+        pass
+    elif plate is not None:
         seat_on_plate(db, item, plate, up)
     else:
         attach_plate(db, item, plate_values)
@@ -443,6 +456,7 @@ def _create_quote_item(
     *,
     plate: Layout | None = None,
     up: int = 1,
+    with_plate: bool = True,
 ) -> Item:
     """견적품 (변경 검토 3.9): 코드 없이 견적한다. 구매 품목은 미리 등록한 품목으로 (R5).
     기존 제품 사양 변경이면 source = 원래 품목 (수주 1차 확정 때 그 품목의 리비전이 된다)."""
@@ -464,7 +478,10 @@ def _create_quote_item(
     db.flush()
     # 견적품의 판은 견적 판 (임시 코드). 사양 변경이면 원래 품목의 판을 복사해 바꾼다.
     # plate를 주면 이 견적의 견적 판에 앉힌다 (견적 ② 판 카드의 [제품 앉히기], 12/25)
-    if plate is not None:
+    # with_plate=False: 견적 박스 (12/29 흐름 개편 2단계). 판은 수주 전환 때 판배열로 (3a)
+    if not with_plate:
+        pass
+    elif plate is not None:
         seat_on_plate(db, item, plate, up)
     else:
         attach_plate(
@@ -479,7 +496,7 @@ def _create_quote_item(
     record_spec(db, item, None, f"견적품 ({source.code} 사양 변경)" if source else "견적품")
     if source is not None:
         copy_structure(db, source, item)
-    else:
+    elif with_plate:
         ensure_default_routing(db, item)
     return item
 

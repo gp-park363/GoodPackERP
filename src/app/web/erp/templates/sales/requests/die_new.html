@@ -13,9 +13,9 @@
         <div class="field field-wide"><label class="field-label" for="f-quote">견적</label>
           {% if quotes %}<select id="f-quote" class="input" name="quote" required style="max-width:none">
             <option value="">칼선을 의뢰할 견적</option>
-            {% for q in quotes %}<option value="{{ q.id }}">{{ q.customer.name }} · {{ q.code }} ({% for ln in q.lines[:3] %}{{ ln.item.name }}{% if not loop.last %}, {% endif %}{% endfor %}{% if q.lines | length > 3 %} 외 {{ q.lines | length - 3 }}개{% endif %})</option>{% endfor %}
+            {% for q in quotes %}<option value="{{ q.id }}">{{ q.customer.name }} · {{ q.code }} {% set names = (q.boxes or q.lines) | map(attribute="item.name") | list %}({{ names[:3] | join(", ") }}{% if names | length > 3 %} 외 {{ names | length - 3 }}개{% endif %})</option>{% endfor %}
           </select>
-          <p class="field-help" data-help="작성·제출 견적 중 칼선을 확정하지 않았고 진행 중인 칼선 의뢰가 없는 견적이에요.">작성·제출 견적 중 칼선을 확정하지 않았고 진행 중인 칼선 의뢰가 없는 견적이에요.</p>
+          <p class="field-help" data-help="작성·제출·확정 견적 중 칼선을 확정하지 않았고 진행 중인 칼선 의뢰가 없는 견적이에요.">작성·제출·확정 견적 중 칼선을 확정하지 않았고 진행 중인 칼선 의뢰가 없는 견적이에요.</p>
           {% else %}<span class="text-sub">칼선을 의뢰할 견적이 없어요. 견적을 먼저 만들어 주세요.</span>{% endif %}</div>
       </div>
     </div>
@@ -41,7 +41,8 @@
         <div class="field"><span class="field-label">고객</span><span>{{ quote.customer.name }} <span class="text-sub">({{ quote.customer.code }})</span></span></div>
         {% if dieline %}<div class="field field-wide"><span class="field-label">칼선</span><span><a class="text-code" href="/design/dielines/{{ dieline.id }}">{{ dieline.code }}</a> {{ dieline.name }} <span class="text-sub">견적 판으로 만든 칼선이에요. 이 칼선에 의뢰가 붙고, 고른 박스가 더해져요.</span></span></div>{% endif %}
         <div class="field field-wide"><span class="field-label">박스</span>
-          <div>{% for ln in quote.lines %}<label class="row gap-8"><input type="checkbox" name="line" value="{{ ln.id }}"{% if picked is none or ln.id in picked %} checked{% endif %}> {{ ln.item.name }} <span class="text-sub">({{ ln.item.code }}) {{ box_size(ln.item) }}</span></label>{% else %}<span class="text-sub">견적에 박스가 없어요.</span>{% endfor %}
+          <div>{% if quote.boxes %}{% for b in quote.boxes %}<label class="row gap-8"><input type="checkbox" name="item" value="{{ b.item_id }}" checked> {{ b.item.name }} <span class="text-sub">({{ b.item.code }}) {{ box_size(b.item) }}</span></label>{% endfor %}
+          {% else %}{% for ln in quote.lines %}<label class="row gap-8"><input type="checkbox" name="line" value="{{ ln.id }}"{% if picked is none or ln.id in picked %} checked{% endif %}> {{ ln.item.name }} <span class="text-sub">({{ ln.item.code }}) {{ box_size(ln.item) }}</span></label>{% else %}<span class="text-sub">견적에 박스가 없어요.</span>{% endfor %}{% endif %}
           <p class="field-help" data-help="칼선에 넣을 박스. 목형실이 이 박스들로 판배열(합판·독판)을 만들어요.">칼선에 넣을 박스. 목형실이 이 박스들로 판배열(합판·독판)을 만들어요.</p></div></div>
         {% for f in fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
         <div class="field field-wide"><label class="field-label" for="f-file">고객 도면</label>

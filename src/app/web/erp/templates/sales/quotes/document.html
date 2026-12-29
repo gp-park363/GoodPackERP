@@ -30,6 +30,35 @@
     <p><span class="stat-label">유효 기한</span><br>{{ q.valid_until or "" }}</p>
     <p><span class="stat-label">공급자</span><br>{{ company.name }}{% if company.ceo %} · 대표 {{ company.ceo }}{% endif %}{% if company.biz_no %}<br>사업자번호 {{ company.biz_no }}{% endif %}{% if company.address %}<br>{{ company.address }}{% endif %}{% if company.phone %}<br>{{ company.phone }}{% endif %}</p>
   </div>
+  {% if q.options %}
+  {# 견적 안 (12/29 2단계): 안 × 박스 × 수량 구간. 확정 견적이면 고른 안의 확정 수량·단가만 #}
+  {% for o in q.options if not o.excluded and (q.status != "confirmed" or o.chosen) %}
+  <h3 class="mt-16">{{ o.name }} <span class="text-sub">{{ o.sheet_item.name if o.sheet_item else "" }}{% if o.print_method in ("offset", "flexo") %} · 인쇄 앞 {{ o.front_colors or 0 }}도{% if o.front_spot %}+별색 {{ o.front_spot }}{% endif %}{% if o.back_colors or o.back_spot %} / 뒤 {{ o.back_colors or 0 }}도{% if o.back_spot %}+별색 {{ o.back_spot }}{% endif %}{% endif %}{% elif o.print_method == "none" %} · 무지{% endif %}{% if o.boxes | length > 1 %} · 합판{% endif %}</span></h3>
+  <table class="table">
+    <thead><tr><th>제품</th><th class="num">수량</th><th class="num">단가(원)</th><th class="num">금액(원)</th></tr></thead>
+    <tbody>
+    {% for ob in o.boxes %}
+      {% if q.status == "confirmed" %}
+      <tr><td>{{ ob.item.name }}{% if ob.item.length %} <span class="text-sub">({{ ob.item.length | mm }}×{{ ob.item.width | mm }}×{{ ob.item.height | mm }})</span>{% endif %}</td>
+        <td class="num">{{ ob.confirmed_qty | num }}</td><td class="num">{{ ob.confirmed_price | round(0) | int | num }}</td><td class="num">{{ (ob.confirmed_price * ob.confirmed_qty) | round(0) | int | num }}</td></tr>
+      {% else %}
+      {% for t in ob.tiers %}
+      <tr>
+        <td>{% if loop.first %}{{ ob.item.name }}{% if ob.item.length %} <span class="text-sub">({{ ob.item.length | mm }}×{{ ob.item.width | mm }}×{{ ob.item.height | mm }})</span>{% endif %}{% endif %}</td>
+        <td class="num">{{ t.qty | num }}</td>
+        <td class="num">{{ tier_price(t) | round(0) | int | num }}</td>
+        <td class="num">{{ (tier_price(t) * t.qty) | round(0) | int | num }}</td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+      {% if ob.prep_billing == "separate" %}{% for f in ob.prep_fees if f.amount %}
+      <tr><td class="indent-1 text-sub">{{ prep_labels.get(f.kind, f.kind) }} (별도)</td><td class="num">1식</td><td class="num">{{ f.amount | num }}</td><td class="num">{{ f.amount | num }}</td></tr>
+      {% endfor %}{% endif %}
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endfor %}
+  {% else %}
   {# 제품 단가 하나: 인서트·패드·판비·가공비를 합친 단가만 보여 준다 (v1.4 3.12, 2장 결정 37) #}
   <table class="table">
     <thead><tr><th>제품</th><th class="num">수량</th><th class="num">단가(원)</th><th class="num">금액(원)</th></tr></thead>
@@ -50,6 +79,7 @@
     {% endfor %}
     </tbody>
   </table>
+  {% endif %}
   <p class="text-sub mt-16">부가세 별도. 수량 구간 중 하나를 골라 주문해 주세요.{% if q.note %} {{ q.note }}{% endif %}</p>
   {% if print_unsettled %}<p class="text-sub mt-8">인쇄 사양(도수 등)은 디자인 확정 때 바뀔 수 있어요. 바뀌면 다시 견적을 드려요.</p>{% endif %}
 {% if in_panel %}</div>{% else %}</body>

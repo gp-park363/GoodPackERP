@@ -32,6 +32,7 @@ from app.web.erp.routers import (
     progress,
     purchase,
     quote_items,
+    quote_sheet,
     quotes,
     release,
     requests,
@@ -67,6 +68,7 @@ app.include_router(customers.router)  # 고객 상세의 담당·납품 주소·
 app.include_router(warehouses.router)  # 창고 상세의 위치 (masters보다 먼저)
 app.include_router(layouts.router)
 app.include_router(masters.router)
+app.include_router(quote_sheet.router)  # 견적 등록·견적 시트 (12/29 2단계, quotes보다 먼저)
 app.include_router(quotes.router)
 app.include_router(quote_items.router)  # 영업 › 견적품 (12/15)
 app.include_router(design_files.router)  # /sales/designs·requests/{id}/files 가 {action}보다 먼저

@@ -1,13 +1,10 @@
 """M2 화면: 견적·디자인·수주 화면이 열리고, 견적 → 컨펌 → 수주 확정 흐름이 화면으로 된다."""
 
-import re
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain.masterdata.models import Item
 from app.domain.sales.demo import seed_sales_demo
 from app.domain.sales.models import Design, Quote, SalesOrder
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
@@ -81,39 +78,3 @@ def test_confirm_design_then_order(sales: TestClient, db: Session) -> None:
     # 속지도 쓴다 → 고객 컨펌이면 납기 확정
     r = sales.post(f"/sales/orders/{o.id}/lines/{box.id}/due-confirm")
     assert r.status_code == 200 and box.due_confirmed_at is not None
-
-
-def test_quote_flow_by_form(sales: TestClient, db: Session) -> None:
-    """새 견적 → 품목 넣기 → 단가 조정 → 제출 → 수주 전환."""
-    cust = _one(db, Quote).customer
-    r = sales.post("/sales/quotes/new", data={"customer_id": cust.code}, follow_redirects=False)
-    assert r.status_code == 303
-    qid = int(re.search(r"/sales/quotes/(\d+)", r.headers["location"]).group(1))  # type: ignore[union-attr]
-    r = sales.post(
-        f"/sales/quotes/{qid}/lines",
-        data={"item_id": "F001050002300", "tiers": "2000 4000"},
-        headers={"HX-Request": "true", "HX-Target": "quote-body"},
-    )
-    assert r.status_code == 200 and "4,000" in r.text
-    q = db.get(Quote, qid)
-    assert q is not None
-    tier = q.lines[0].tiers[0]
-    r = sales.post(
-        f"/sales/quotes/{qid}/tiers/{tier.id}/price",
-        data={"price": "350"},
-        headers={"HX-Request": "true", "HX-Target": "quote-body"},
-    )
-    assert r.status_code == 200 and tier.amount == 700000
-    assert sales.post(f"/sales/quotes/{qid}/send", follow_redirects=False).status_code == 303
-    r = sales.post(
-        f"/sales/quotes/{qid}/convert",
-        data={f"tier-{q.lines[0].id}": str(tier.id)},
-        follow_redirects=False,
-    )
-    assert r.status_code == 303 and "msg=converted" in r.headers["location"]
-    order = db.scalar(select(SalesOrder).where(SalesOrder.quote_id == qid))
-    assert order is not None
-    box = next(ln for ln in order.lines if ln.demand_kind == "order")
-    assert (int(box.qty), int(box.unit_price)) == (2000, 350)
-    insert = db.scalar(select(Item).where(Item.code == "I001050005100"))
-    assert any(ln.item_id == (insert.id if insert else 0) for ln in order.lines)

@@ -57,6 +57,7 @@ from app.domain.sales.models import (
     PrepFee,
     Quote,
     QuoteLine,
+    QuoteOptionTier,
     QuoteTier,
     QuoteVersion,
     SalesOrder,
@@ -1344,7 +1345,7 @@ def set_tier_price(db: Session, q: Quote, tier: QuoteTier, price: Decimal | None
     db.flush()
 
 
-def tier_price(t: QuoteTier) -> Decimal:
+def tier_price(t: QuoteTier | QuoteOptionTier) -> Decimal:
     return t.price_override if t.price_override is not None else t.unit_price
 
 
@@ -1397,8 +1398,9 @@ def quote_warnings(db: Session, q: Quote) -> list[str]:
 
 
 def quote_items(q: Quote) -> list[Item]:
-    """이 견적의 견적품 (임시 코드, 12/15 3.9)."""
-    return [ln.item for ln in q.lines if ln.item.status == "quote"]
+    """이 견적의 견적품 (임시 코드, 12/15 3.9). 12/29부터 견적 박스도."""
+    items = [ln.item for ln in q.lines] + [b.item for b in q.boxes]
+    return list({it.id: it for it in items if it.status == "quote"}.values())
 
 
 def quote_component_items(db: Session, q: Quote) -> list[Item]:
@@ -1423,14 +1425,16 @@ def transition_quote(
     match action:
         case "send":
             _quote_editable(q)
-            if not q.lines or not any(ln.tiers for ln in q.lines):
-                raise BusinessError("품목과 수량 구간을 넣은 뒤 제출해 주세요.")
+            # 견적 안 (12/29 2단계): 제안하는 안이 하나 이상. 옛 견적 줄은 2-3까지
+            offered = [o for o in q.options if not o.excluded and o.boxes]
+            if not offered and (not q.lines or not any(ln.tiers for ln in q.lines)):
+                raise BusinessError("견적 안(또는 품목)과 수량 구간을 넣은 뒤 제출해 주세요.")
             q.status = "sent"
             v = save_quote_version(db, q)
             reason = f"{v.ver_no}차"
         case "lost":
-            if q.status not in ("draft", "sent"):
-                raise BusinessError("작성·제출 상태 견적만 실주로 바꿀 수 있어요.")
+            if q.status not in ("draft", "sent", "confirmed"):
+                raise BusinessError("작성·제출·확정 상태 견적만 실주로 바꿀 수 있어요.")
             if lost_kind not in rules.LOST_KIND:
                 raise BusinessError("실주 사유 구분을 골라 주세요.", "가격·납기·사양·기타 중 하나")
             if lost_kind == "etc" and not reason:
@@ -1441,10 +1445,14 @@ def transition_quote(
             release_quote_plates(db, q, "실주")  # 견적 판 정리 (12/25 판 대장 4단계)
             _tell_lost_designs(db, q, reason)
         case "reopen":
-            if q.status not in ("sent", "lost"):
-                raise BusinessError("제출·실주 상태 견적만 다시 작성할 수 있어요.")
+            if q.status not in ("sent", "confirmed", "lost"):
+                raise BusinessError("제출·확정·실주 상태 견적만 다시 작성할 수 있어요.")
             if q.status == "lost":
                 _set_quote_items_active(db, q, True)
+            if q.status == "confirmed":  # 확정 풀기 (12/29): 고른 안·확정 단가를 지운다
+                from app.domain.sales import quote_sheet
+
+                quote_sheet.unconfirm(q)
             q.status = "draft"
             revive_quote_plates(db, q)
         case _:
@@ -1495,7 +1503,10 @@ def quote_design_status(db: Session, q: Quote) -> list[tuple[Design, str]]:
 
 
 def print_unsettled(db: Session, q: Quote) -> bool:
-    """견적서 단서 (3): 인쇄 품목 중 디자인 확정(인쇄 사양 확정) 전인 것이 있으면 True."""
+    """견적서 단서 (3): 인쇄 품목 중 디자인 확정(인쇄 사양 확정) 전인 것이 있으면 True.
+    견적 안 (12/29): 디자인은 수주 뒤라, 인쇄하는 안이 있으면 늘 True."""
+    if any(o.print_method in PRINTED for o in q.options if not o.excluded):
+        return True
     open_items = {
         d.item_id for d in designs_of_quote(db, q) if d.status not in ("fixed", "stopped")
     }
@@ -1599,6 +1610,38 @@ def quote_snapshot(q: Quote) -> dict[str, Any]:
             }
             for ln in q.lines
         ],
+        # 견적 안 (12/29 2단계): 제안한 안의 박스별 수량 구간 단가, 확정이면 고른 안·수량·단가
+        "options": [
+            {
+                "name": o.name,
+                "chosen": o.chosen,
+                "boxes": [
+                    {
+                        "item_id": ob.item_id,
+                        "item": ob.item.code,
+                        "name": ob.item.name,
+                        "up": ob.up,
+                        "prep_cost": str(ob.prep_cost) if ob.prep_billing == "separate" else "0",
+                        "prep_billing": ob.prep_billing,
+                        "confirmed_qty": ob.confirmed_qty,
+                        "confirmed_price": (
+                            str(ob.confirmed_price) if ob.confirmed_price is not None else None
+                        ),
+                        "tiers": [
+                            {
+                                "qty": t.qty,
+                                "unit_price": str(tier_price(t)),
+                                "amount": str(t.amount),
+                            }
+                            for t in ob.tiers
+                        ],
+                    }
+                    for ob in o.boxes
+                ],
+            }
+            for o in q.options
+            if not o.excluded
+        ],
     }
 
 
@@ -1665,6 +1708,11 @@ QUOTE_LINE_CONVERTED_HOOKS: list[Callable[[Session, QuoteLine, SalesOrderLine], 
 def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOrder:
     """견적 → 수주 원클릭 전환 (13.3 ①). selections = {견적 줄 id: 수량 구간 id}.
     사양·판 구성·디자인·단가를 승계하고 구성품 속지를 붙인다."""
+    if q.boxes:  # 견적 박스·안 (12/29 2단계): 수주 전환은 3a에서 새로
+        raise BusinessError(
+            "이 견적의 수주 전환은 다음 개발 단계에서 열려요.",
+            "확정 견적 + 확정 칼선 + 납기로 수주를 만들어요 (개발 3a).",
+        )
     if q.status not in ("draft", "sent"):
         raise BusinessError("작성·제출 상태 견적만 수주로 바꿀 수 있어요.")
     revive_quote_plates(db, q)  # 기한이 지나 멈춘 견적 판은 다시 쓴다

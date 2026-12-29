@@ -38,6 +38,7 @@ from app.domain.masterdata.models import (
     Item,
     Layout,
     Process,
+    ProcessDetail,
 )
 from app.domain.masterdata.sheet_size import (
     LINER_PAIR,
@@ -54,7 +55,7 @@ from app.domain.masterdata.sheet_size import (
 class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     __tablename__ = "quote"
     __table_args__ = (
-        CheckConstraint("status IN ('draft','sent','won','lost')", name="status"),
+        CheckConstraint("status IN ('draft','sent','confirmed','won','lost')", name="status"),
         CheckConstraint(
             "lost_kind IS NULL OR lost_kind IN ('price','due','spec','etc')", name="lost_kind"
         ),
@@ -76,6 +77,151 @@ class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     lines: Mapped[list[QuoteLine]] = relationship(
         cascade="all, delete-orphan", order_by="QuoteLine.seq", lazy="selectin"
     )
+    # 12/29 흐름 개편 2단계: 견적 박스와 견적 안 (quote_sheet)
+    boxes: Mapped[list[QuoteBox]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteBox.seq", lazy="selectin"
+    )
+    options: Mapped[list[QuoteOption]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteOption.seq", lazy="selectin"
+    )
+
+
+class QuoteBox(IdMixin, AuditMixin, Base):
+    """견적 박스 (12/29 흐름 개편 2단계): 견적 등록 때 넣는 박스 = 견적품(임시 코드 품목).
+    박스 정보(제품명·장×폭×고·박스 유형·종이재질·특이사항)는 품목에 있다. 칼선의 박스와 같다."""
+
+    __tablename__ = "quote_box"
+    __table_args__ = (UniqueConstraint("quote_id", "item_id"),)
+
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quote.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+
+    item: Mapped[Item] = relationship(lazy="joined")
+
+
+class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
+    """견적 안 (12/29): 원지/원단 × 인쇄·코팅·후가공 × 박스 구성. 판배열과 상관없이 영업이 계산한다.
+    박스 구성(박스·조)은 boxes, 공정(코팅·후가공 포함)은 processes. 확정 때 고른 안은 chosen."""
+
+    __tablename__ = "quote_option"
+    __table_args__ = (
+        CheckConstraint("plate_type IN ('CTP','PS')", name="plate_type"),
+        CheckConstraint(
+            "print_method IS NULL OR print_method IN ('offset','flexo','none')",
+            name="print_method",
+        ),
+        CheckConstraint(SIZE_PAIR, name="sheet_size"),
+        CheckConstraint(LINER_PAIR, name="liner_size"),
+    )
+
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quote.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1)
+    name: Mapped[str] = mapped_column(Text)
+    # 원지·원단 조합(원지만/원단만/원지+원단)·싸바리: 처음 공정(표준 공정 순서)이 정해진다
+    production_type: Mapped[str | None] = mapped_column(Text)
+    sabari: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+    sheet_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))  # 매당
+    liner_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 합지 원단
+    liner_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))  # 매당
+    print_method: Mapped[str | None] = mapped_column(Text)
+    front_colors: Mapped[int | None] = mapped_column(Integer)
+    front_spot: Mapped[int | None] = mapped_column(Integer)
+    back_colors: Mapped[int | None] = mapped_column(Integer)
+    back_spot: Mapped[int | None] = mapped_column(Integer)
+    plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
+    plate_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
+    excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    chosen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    note: Mapped[str | None] = mapped_column(Text)
+
+    sheet_item: Mapped[Item | None] = relationship(foreign_keys=[sheet_item_id], lazy="joined")
+    liner_item: Mapped[Item | None] = relationship(foreign_keys=[liner_item_id], lazy="joined")
+    boxes: Mapped[list[QuoteOptionBox]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteOptionBox.seq", lazy="selectin"
+    )
+    processes: Mapped[list[QuoteOptionProcess]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteOptionProcess.seq", lazy="selectin"
+    )
+
+
+class QuoteOptionBox(IdMixin, AuditMixin, Base):
+    """안의 박스 구성 한 줄: 박스·조·배부 비율(조 수로 자동)·구성비·준비비, 확정 수량·단가."""
+
+    __tablename__ = "quote_option_box"
+    __table_args__ = (
+        UniqueConstraint("option_id", "item_id"),
+        CheckConstraint("prep_billing IN ('separate','included','free')", name="prep_billing"),
+    )
+
+    option_id: Mapped[int] = mapped_column(
+        ForeignKey("quote_option.id", ondelete="CASCADE"), index=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    up: Mapped[int] = mapped_column(Integer, default=1)
+    allocation_ratio: Mapped[Decimal] = mapped_column(RATE, default=Decimal(1))
+    component_unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))  # = Σ prep_fees
+    prep_billing: Mapped[str] = mapped_column(Text, default="separate")
+    confirmed_qty: Mapped[int | None] = mapped_column(Integer)
+    confirmed_price: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)
+
+    item: Mapped[Item] = relationship(lazy="joined")
+    tiers: Mapped[list[QuoteOptionTier]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteOptionTier.qty", lazy="selectin"
+    )
+    prep_fees: Mapped[list[PrepFee]] = relationship(
+        cascade="all, delete-orphan", order_by="PrepFee.seq", lazy="selectin"
+    )
+
+
+class QuoteOptionProcess(IdMixin, AuditMixin, Base):
+    """안의 공정 한 줄 (12/29 결정: 안마다 공정 목록). item_id가 비면 시트(판) 공정,
+    박스를 고르면 그 박스의 공정(분할 뒤: 접착·조립 …). 3b에서 수주 공정의 처음 값이 된다."""
+
+    __tablename__ = "quote_option_process"
+
+    option_id: Mapped[int] = mapped_column(
+        ForeignKey("quote_option.id", ondelete="CASCADE"), index=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    process_code: Mapped[str] = mapped_column(ForeignKey("process.code"))
+    process_detail_id: Mapped[int | None] = mapped_column(ForeignKey("process_detail.id"))
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+    is_outsourced: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    loss_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 비우면 공정단가표 기본값
+
+    process: Mapped[Process] = relationship(lazy="joined")
+    detail: Mapped[ProcessDetail | None] = relationship(lazy="joined")
+    item: Mapped[Item | None] = relationship(lazy="joined")
+
+
+class QuoteOptionTier(IdMixin, AuditMixin, Base):
+    """안 박스 × 수량 구간 계산 결과 (calc.quote). 입력이 바뀌면 다시 계산해 덮어쓴다."""
+
+    __tablename__ = "quote_option_tier"
+    __table_args__ = (UniqueConstraint("box_id", "qty"),)
+
+    box_id: Mapped[int] = mapped_column(
+        ForeignKey("quote_option_box.id", ondelete="CASCADE"), index=True
+    )
+    qty: Mapped[int] = mapped_column(Integer)
+    sheets: Mapped[int] = mapped_column(Integer, default=0)
+    material_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    plate_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    process_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    raw_material_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    component_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    total_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    price_override: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)  # 영업이 조정한 단가
 
 
 class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
@@ -297,11 +443,12 @@ class DesignFile(IdMixin, AuditMixin, Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('customer','design','tooling','etc',"
-            "'die_customer','layout','cutline','die_etc')",
+            "'die_customer','layout','cutline','die_etc','quote')",
             name="kind",
         ),
         CheckConstraint(
-            "(kind = 'customer' AND request_id IS NOT NULL)"
+            "(kind = 'quote' AND quote_id IS NOT NULL)"
+            " OR (kind = 'customer' AND request_id IS NOT NULL)"
             " OR (kind IN ('die_customer','layout','cutline','die_etc')"
             " AND (layout_id IS NOT NULL OR dieline_set_id IS NOT NULL))"
             " OR (kind IN ('design','tooling','etc') AND design_id IS NOT NULL)",
@@ -310,6 +457,8 @@ class DesignFile(IdMixin, AuditMixin, Base):
     )
 
     kind: Mapped[str] = mapped_column(Text)
+    # 견적 파일 (12/29 흐름 개편 2단계): 견적 등록 때 영업이 올리는 일러스트·사진 (kind quote)
+    quote_id: Mapped[int | None] = mapped_column(ForeignKey("quote.id"), index=True)
     request_id: Mapped[int | None] = mapped_column(ForeignKey("design_request.id"), index=True)
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"), index=True)
     # 목형 파일이 붙는 판 (12/25). 목형 의뢰 판에서 올렸으면 request_id도 남긴다 (어디서 왔는지)
@@ -544,9 +693,12 @@ class PrepFee(IdMixin, Base):
 
     __tablename__ = "prep_fee"
     __table_args__ = (
-        CheckConstraint("(quote_line_id IS NULL) <> (order_line_id IS NULL)", name="one_line"),
+        CheckConstraint(
+            "num_nonnulls(quote_line_id, order_line_id, option_box_id) = 1", name="one_line"
+        ),
         UniqueConstraint("quote_line_id", "kind", name="uq_prep_fee_quote_kind"),
         UniqueConstraint("order_line_id", "kind", name="uq_prep_fee_order_kind"),
+        UniqueConstraint("option_box_id", "kind", name="uq_prep_fee_option_kind"),
     )
 
     quote_line_id: Mapped[int | None] = mapped_column(
@@ -554,6 +706,10 @@ class PrepFee(IdMixin, Base):
     )
     order_line_id: Mapped[int | None] = mapped_column(
         ForeignKey("sales_order_line.id", ondelete="CASCADE"), index=True
+    )
+    # 견적 안 박스 (12/29 흐름 개편 2단계). 견적 줄(quote_line_id)은 2-3에서 없앤다
+    option_box_id: Mapped[int | None] = mapped_column(
+        ForeignKey("quote_option_box.id", ondelete="CASCADE"), index=True
     )
     kind: Mapped[str] = mapped_column(Text)
     amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))

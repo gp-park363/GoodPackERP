@@ -1,0 +1,212 @@
+"""견적 박스·견적 안 (12/29 흐름 개편 2단계, 개발 현황 14.7.1): 등록·칼선 의뢰 함께·안 계산·확정."""
+
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import app.core.models  # noqa: F401
+from app.core.errors import BusinessError
+from app.domain.masterdata import dielines
+from app.domain.masterdata.demo import seed_demo
+from app.domain.masterdata.models import Customer, Item, Process, ProcessDetail
+from app.domain.sales import quote_sheet as qs
+from app.domain.sales import service as sales
+from app.domain.sales.models import Quote
+
+pytestmark = pytest.mark.db
+
+
+def _customer(db: Session) -> Customer:
+    c = db.scalar(select(Customer).where(Customer.code == "00105"))
+    assert c is not None
+    return c
+
+
+def _paper(db: Session) -> Item:
+    it = db.scalar(select(Item).where(Item.code == "PMNL350"))
+    assert it is not None
+    return it
+
+
+def _register(db: Session, *, dieline: bool = False) -> Quote:
+    seed_demo(db)
+    return qs.register_quote(
+        db,
+        {"customer_id": _customer(db).id, "default_tiers": "1,000 / 3,000"},
+        [
+            {
+                "name": "선물 상자",
+                "length": "200",
+                "width": "150",
+                "height": "80",
+                "box_type": "BT01",
+                "paper_spec": "마닐라 350g",
+                "note": "창문 있음",
+            },
+            {"name": "속 상자", "length": "100", "width": "80", "height": "40"},
+            {"name": ""},  # 빈 줄은 넘긴다
+        ],
+        dieline={"title": "", "note": "두 박스"} if dieline else None,
+    )
+
+
+def _spec(db: Session) -> dict:
+    p = _paper(db)
+    return {
+        "production_type": "paper",
+        "sheet_item_id": p.id,
+        "sheet_length": 788,
+        "sheet_width": 545,
+        "print_method": "offset",
+        "front_colors": 4,
+    }
+
+
+def test_box_types_in_code_table(db: Session) -> None:
+    types = qs.box_types(db)
+    assert len(types) == 12
+    assert list(types.values())[:2] == ["삼면접착형", "맞뚜껑"]
+    assert "손잡이형(끈)" in types.values()
+
+
+def test_register_quote_with_boxes_and_dieline(db: Session) -> None:
+    q = _register(db, dieline=True)
+    assert q.status == "draft" and [b.item.name for b in q.boxes] == ["선물 상자", "속 상자"]
+    gift = q.boxes[0].item
+    assert gift.status == "quote" and gift.code == f"{q.code}-1" and gift.base_layout_id is None
+    assert gift.box_type == "BT01" and gift.paper_spec == "마닐라 350g" and gift.note == "창문 있음"
+    assert gift.height == Decimal(80) and qs.box_type_name(db, gift.box_type) == "삼면접착형"
+    # 칼선 의뢰 함께: 견적 하나 = 칼선 하나, 박스 둘
+    ds = dielines.of_quote(db, q.id)
+    assert ds is not None and ds.request_id is not None
+    assert sorted(b.item_id for b in ds.boxes) == sorted(b.item_id for b in q.boxes)
+    assert ds.name == "선물 상자 외 1개"
+    with pytest.raises(BusinessError, match="칼선"):
+        qs.remove_box(db, q, q.boxes[0])
+    with pytest.raises(BusinessError, match="박스 유형"):
+        qs.add_box(db, q, {"name": "x", "box_type": "없음"})
+    with pytest.raises(BusinessError, match="하나 이상"):
+        qs.register_quote(db, {"customer_id": _customer(db).id}, [{"name": " "}])
+
+
+def test_options_calc_copy_and_diff(db: Session) -> None:
+    q = _register(db)
+    gift, inner = (b.item for b in q.boxes)
+    # 안 1: 합판 (선물 2조 + 속 4조)
+    a = qs.add_option(db, q)
+    assert a.name == "안 1" and [(ob.item_id, ob.up) for ob in a.boxes] == [
+        (gift.id, 1),
+        (inner.id, 1),
+    ]
+    qs.update_option(db, q, a, _spec(db), boxes=[(gift.id, 2), (inner.id, 4)])
+    assert a.sheet_price > 0  # 원지 기준 단가로 채움
+    codes = [p.process_code for p in a.processes]
+    assert codes[:2] == ["OP00", "OP01"] and "OP07" in codes  # 사양으로 공정 처음 값
+    glue = [p for p in a.processes if p.process_code == "OP07"]
+    assert sorted(p.item_id for p in glue) == sorted([gift.id, inner.id])  # 분할 뒤 = 박스마다
+    assert [ob.allocation_ratio for ob in a.boxes] == [Decimal("0.333333"), Decimal("0.666667")]
+    for ob in a.boxes:
+        assert [t.qty for t in ob.tiers] == [1000, 3000]
+        assert all(t.unit_price > 0 and t.sheets > 0 for t in ob.tiers)
+        assert ob.tiers[0].unit_price >= ob.tiers[1].unit_price  # 많이 만들수록 싸다
+    assert not qs.option_warnings(db, a)
+    # 안 2: 복사 → 독판 둘로 나누지 않고 원지만 바꿈 (다른 칸 표시)
+    b = qs.add_option(db, q, copy_from=a)
+    assert b.name == "안 2" and [p.process_code for p in b.processes] == codes
+    art = db.scalars(
+        select(Item).where(Item.category.in_(("P", "S")), Item.id != a.sheet_item_id)
+    ).first()
+    qs.update_option(db, q, b, {"sheet_item_id": art.id})
+    assert qs.differs(a, b) == {"sheet_item_id", "sheet_price"}
+    # 안 3: 선물 상자 독판 + 코팅 공정 더하기
+    c = qs.add_option(db, q, copy_from=a)
+    coat = db.scalar(select(ProcessDetail).where(ProcessDetail.process_code == "OP02"))
+    rows = [
+        {"process_code": p.process_code, "process_detail_id": p.process_detail_id}
+        for p in c.processes
+        if p.item_id is None
+    ] + [{"process_code": "OP02", "process_detail_id": coat.id}]
+    rows.append({"process_code": "OP07", "item_id": gift.id})
+    qs.update_option(
+        db, q, c, {"name": "선물 독판"}, boxes=[(gift.id, 2), (inner.id, 0)], processes=rows
+    )
+    assert [ob.item_id for ob in c.boxes] == [gift.id] and c.boxes[0].allocation_ratio == 1
+    assert {"boxes", "processes"} <= qs.differs(a, c)
+    before = a.boxes[0].tiers[0].unit_price
+    # 마진율을 바꾸면 다시 계산
+    sales.update_quote(db, q, {"margin_rate": q.margin_rate + Decimal("0.1")})
+    qs.recalc_quote(db, q)
+    assert a.boxes[0].tiers[0].unit_price > before
+    # 조정 단가
+    t = a.boxes[0].tiers[0]
+    qs.set_tier_price(db, q, t, Decimal(999))
+    qs.recalc_option(db, q, a)
+    assert qs.tier_price(t) == 999 and t.amount == 999 * t.qty
+    with pytest.raises(BusinessError, match="세부 공정"):
+        qs.update_option(
+            db, q, c, {}, processes=[{"process_code": "OP01", "process_detail_id": coat.id}]
+        )
+    with pytest.raises(BusinessError, match="없는 공정"):
+        qs.update_option(db, q, c, {}, processes=[{"process_code": "OP99"}])
+    assert db.get(Process, "OP07") is not None
+
+
+def test_confirm_covers_boxes_once(db: Session) -> None:
+    q = _register(db)
+    gift, inner = (b.item for b in q.boxes)
+    mixed = qs.add_option(db, q)
+    qs.update_option(db, q, mixed, _spec(db), boxes=[(gift.id, 2), (inner.id, 4)])
+    solo_gift = qs.add_option(db, q, copy_from=mixed)
+    qs.update_option(db, q, solo_gift, {}, boxes=[(gift.id, 2), (inner.id, 0)])
+    solo_inner = qs.add_option(db, q, copy_from=mixed)
+    qs.update_option(db, q, solo_inner, {}, boxes=[(gift.id, 0), (inner.id, 6)])
+    # 박스가 두 번 / 빠짐 / 제안 안 함
+    with pytest.raises(BusinessError, match="두 안"):
+        qs.confirm(
+            db, q, {mixed.id: {gift.id: 1000, inner.id: 1000}, solo_gift.id: {gift.id: 1000}}
+        )
+    with pytest.raises(BusinessError, match="안에 없는 박스"):
+        qs.confirm(db, q, {solo_gift.id: {gift.id: 1000}})
+    qs.set_excluded(db, q, solo_inner, True)
+    with pytest.raises(BusinessError, match="제안 안 함"):
+        qs.confirm(db, q, {solo_gift.id: {gift.id: 1000}, solo_inner.id: {inner.id: 1000}})
+    qs.set_excluded(db, q, solo_inner, False)
+    # 제출 → 확정 (독판 둘, 구간에 없는 수량은 그 수량으로 계산)
+    sales.transition_quote(db, q, "send")
+    qs.confirm(db, q, {solo_gift.id: {gift.id: 1000}, solo_inner.id: {inner.id: 2000}})
+    assert q.status == "confirmed" and solo_gift.chosen and solo_inner.chosen and not mixed.chosen
+    g = solo_gift.boxes[0]
+    assert g.confirmed_qty == 1000 and g.confirmed_price == qs.tier_price(g.tiers[0])
+    i = solo_inner.boxes[0]
+    t1, t3 = (qs.tier_price(t) for t in i.tiers)
+    assert i.confirmed_qty == 2000 and t3 <= i.confirmed_price <= t1
+    assert [ob.item_id for _, ob in qs.confirmed_boxes(q)] == [gift.id, inner.id]
+    snap = sales.quote_versions(db, q.id)[0].snapshot
+    assert [o["chosen"] for o in snap["options"]] == [False, True, True]
+    with pytest.raises(BusinessError, match="작성 상태"):
+        qs.update_option(db, q, mixed, {"spare_sheets": 1})
+    # 다시 작성하면 확정이 풀린다
+    sales.transition_quote(db, q, "reopen")
+    assert q.status == "draft" and not solo_gift.chosen and g.confirmed_price is None
+    # 확정 견적도 실주로
+    qs.confirm(db, q, {mixed.id: {gift.id: 3000, inner.id: 3000}})
+    sales.transition_quote(db, q, "lost", "가격", lost_kind="price")
+    assert q.status == "lost" and not gift.is_active
+
+
+def test_prep_fees_on_option_box(db: Session) -> None:
+    q = _register(db)
+    gift = q.boxes[0].item
+    a = qs.add_option(db, q)
+    qs.update_option(db, q, a, _spec(db), boxes=[(gift.id, 1)])
+    ob = a.boxes[0]
+    before = ob.tiers[0].unit_price
+    qs.set_box_prep(db, q, ob, {"design": Decimal(100000), "die": Decimal(0)}, "included")
+    assert ob.prep_cost == 100000 and [f.kind for f in ob.prep_fees] == ["design"]
+    assert ob.tiers[0].prep_cost == 100000 and ob.tiers[0].unit_price > before
+    copy = qs.add_option(db, q, copy_from=a)
+    assert copy.boxes[0].prep_cost == 100000 and copy.boxes[0].prep_fees[0].kind == "design"
+    with pytest.raises(BusinessError, match="준비비 항목"):
+        qs.set_box_prep(db, q, ob, {"nope": Decimal(1)})

@@ -1,0 +1,640 @@
+"""견적 화면 (12/29 흐름 개편 2단계, 개발 현황 14.3.1·14.3.3·14.7.1).
+
+- 견적 등록: 업체 + 박스 줄(제품명·박스 유형·종이재질·장×폭×고·특이사항) + 파일 첨부(일러스트)
+  + 「칼선 의뢰 함께」.
+- 견적 한 화면: 기본 · 박스 · 칼선 · 파일 · 견적 시트(안 카드 나란히, 첫 안과 다른 칸 표시) ·
+  확정(팝업: 안 고르기 + 박스마다 수량). 칸마다 바로 저장하지 않고 카드마다 [저장] 한 번.
+- 옛 견적(견적 줄로 만든 견적)은 2-3까지 옛 화면(quotes._detail)으로 연다.
+- 수주 전환은 3a에서 새로 만든다 (확정 견적 + 확정 칼선 + 납기).
+
+quotes 라우터보다 먼저 등록한다 (같은 주소 /sales/quotes/{id}/… 를 여기서 먼저 받는다).
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal, InvalidOperation
+from typing import Any
+from urllib.parse import quote as urlquote
+
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import files as core_files
+from app.core.auth.permissions import DATA_PRICE
+from app.core.auth.service import AuthInfo
+from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import dielines
+from app.domain.masterdata import permissions as md_perm
+from app.domain.masterdata import rules as md_rules
+from app.domain.masterdata import service as md
+from app.domain.masterdata.models import Item, Process, ProcessDetail
+from app.domain.sales import design_files as dfiles
+from app.domain.sales import permissions as perm
+from app.domain.sales import prep, rules
+from app.domain.sales import quote_sheet as qs
+from app.domain.sales import request as req_svc
+from app.domain.sales import service as svc
+from app.domain.sales.models import Quote, QuoteOption, QuoteOptionBox, QuoteOptionTier
+from app.web.erp.masters.engine import FieldErrors, display_value, parse_row
+from app.web.erp.routers import quotes as old
+from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
+from app.web.erp.routers.requests import DIE_FIELDS
+from app.web.erp.templating import templates
+from app.web.shared.auth import current_auth
+from app.web.shared.deps import DB
+from app.web.shared.templating import render
+
+router = APIRouter(prefix="/sales/quotes")
+
+BOX_ROWS = 3  # 등록 화면 처음 박스 줄 수
+PROCESS_BLANKS = 2  # 안 공정 표 아래 빈 줄 (더하기)
+
+
+def _quote(db: Session, quote_id: int) -> Quote:
+    return old._quote(db, quote_id)
+
+
+def _is_old(q: Quote) -> bool:
+    """옛 견적: 박스가 없는 견적 (견적 줄로 만든 견적). 2-3에서 없앤다."""
+    return not q.boxes
+
+
+# ================================================================ 입력 읽기
+
+
+def _int(v: Any, what: str) -> int | None:
+    s = str(v or "").replace(",", "").strip()
+    if not s:
+        return None
+    if not s.lstrip("-").isdigit():
+        raise BusinessError(f"{what}은(는) 정수로 넣어 주세요: {s}")
+    return int(s)
+
+
+def _dec(v: Any, what: str) -> Decimal | None:
+    s = str(v or "").replace(",", "").strip()
+    if not s:
+        return None
+    try:
+        return Decimal(s)
+    except InvalidOperation as e:
+        raise BusinessError(f"{what}은(는) 숫자로 넣어 주세요: {s}") from e
+
+
+def _box_rows(data: dict[str, Any], prefix: str = "box") -> dict[str, dict[str, Any]]:
+    """box-<키>-<칸> → {키: {칸: 값}} (키 = 견적 박스 id 또는 new1 …)."""
+    out: dict[str, dict[str, Any]] = {}
+    for k, v in data.items():
+        if not k.startswith(prefix + "-"):
+            continue
+        _, key, field = k.split("-", 2)
+        if field in qs.BOX_FIELDS:
+            out.setdefault(key, {})[field] = v
+    return out
+
+
+def _filled(row: dict[str, Any]) -> bool:
+    return any(str(row.get(k) or "").strip() for k in qs.BOX_FIELDS)
+
+
+def _sheet_choices(db: Session) -> list[tuple[str, str]]:
+    rows = db.execute(
+        select(Item.code, Item.name)
+        .where(Item.category.in_(("P", "S")), Item.is_active.is_(True))
+        .order_by(Item.category, Item.name)
+    ).all()
+    return [(c, n) for c, n in rows]
+
+
+def _item_id(db: Session, code: Any, what: str) -> int | None:
+    s = str(code or "").strip()
+    if not s:
+        return None
+    it = db.scalar(select(Item).where(Item.code == s))
+    if it is None or it.category not in ("P", "S"):
+        raise BusinessError(f"{what}은(는) 원지·원단 목록에서 골라 주세요: {s}")
+    return it.id
+
+
+def _option_values(db: Session, data: dict[str, Any]) -> dict[str, Any]:
+    v: dict[str, Any] = {"name": data.get("name", "")}
+    pt = str(data.get("production_type") or "").strip() or None
+    if pt is not None and pt not in md_rules.PRODUCTION_TYPE:
+        raise BusinessError("원지·원단 조합을 목록에서 골라 주세요.")
+    v["production_type"] = pt
+    v["sabari"] = bool(data.get("sabari"))
+    v["sheet_item_id"] = _item_id(db, data.get("sheet_item"), "원지/원단")
+    v["liner_item_id"] = _item_id(db, data.get("liner_item"), "합지 원단")
+    for k, label in (
+        ("sheet_length", "시트 장"),
+        ("sheet_width", "시트 폭"),
+        ("liner_length", "합지 원단 장"),
+        ("liner_width", "합지 원단 폭"),
+        ("front_colors", "앞 도수"),
+        ("front_spot", "앞 별색"),
+        ("back_colors", "뒤 도수"),
+        ("back_spot", "뒤 별색"),
+    ):
+        v[k] = _int(data.get(k), label)
+    v["spare_sheets"] = _int(data.get("spare_sheets"), "여분 시트") or 0
+    pm = str(data.get("print_method") or "").strip() or None
+    v["print_method"] = pm
+    v["plate_type"] = str(data.get("plate_type") or "CTP")
+    for k, label in (
+        ("sheet_price", "시트 단가"),
+        ("liner_price", "합지 원단 단가"),
+        ("plate_price", "판 단가"),
+    ):
+        d = _dec(data.get(k), label)
+        if d is not None:
+            v[k] = d
+    v["note"] = str(data.get("note") or "").strip() or None
+    return v
+
+
+def _option_boxes(data: dict[str, Any]) -> list[tuple[int, int]]:
+    out = []
+    for k, val in data.items():
+        if k.startswith("up-") and k[3:].isdigit():
+            out.append((int(k[3:]), _int(val, "조") or 0))
+    return out
+
+
+def _option_processes(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """p-<n>-code/detail/item/out/loss, p-<n>-del 이면 뺀다. n 순서대로."""
+    keys = sorted({int(k.split("-")[1]) for k in data if k.startswith("p-") and k.count("-") >= 2})
+    rows = []
+    for n in keys:
+        if data.get(f"p-{n}-del"):
+            continue
+        code = str(data.get(f"p-{n}-code") or "").strip()
+        if not code:
+            continue
+        rows.append(
+            {
+                "process_code": code,
+                "process_detail_id": _int(data.get(f"p-{n}-detail"), "세부 공정"),
+                "item_id": _int(data.get(f"p-{n}-item"), "공정 대상"),
+                "is_outsourced": bool(data.get(f"p-{n}-out")),
+                "loss_rate": _dec(data.get(f"p-{n}-loss"), "로스율"),
+            }
+        )
+    return rows
+
+
+# ================================================================ 화면
+
+
+def _sheet_ctx(db: Session, q: Quote, auth: AuthInfo) -> dict[str, Any]:
+    offered = [o for o in q.options if not o.excluded]
+    base = offered[0] if offered else None
+    ds = dielines.of_quote(db, q.id)
+    return {
+        "page_title": q.code,
+        "q": q,
+        "rules": rules,
+        "rules_md": md_rules,
+        "qs": qs,
+        "box_types": qs.box_types(db),
+        "box_size": md.box_size_text,
+        "base": base,
+        "diff": {o.id: qs.differs(base, o) if base and o is not base else set() for o in q.options},
+        "warnings": {o.id: qs.option_warnings(db, o) for o in q.options},
+        "tier_qtys": qs.tier_qtys(db, q),
+        "tiers_default": svc.quote_tiers(db, q),
+        "tier_price": qs.tier_price,
+        "processes": db.execute(select(Process.code, Process.name).order_by(Process.code)).all(),
+        "details": db.execute(
+            select(ProcessDetail.id, ProcessDetail.process_code, ProcessDetail.name).order_by(
+                ProcessDetail.process_code, ProcessDetail.id
+            )
+        ).all(),
+        "process_blanks": PROCESS_BLANKS,
+        "sheet_choices": _sheet_choices(db),
+        "prep_labels": prep.labels(db),
+        "prep_kinds": prep.kinds(db),
+        "files": qs.files(db, q),
+        "max_mb": dfiles.max_bytes(db) // (1024 * 1024),
+        "dieline": ds,
+        "die_request": req_svc.active_request_of_quote(db, q.id, "die"),
+        "versions": svc.quote_versions(db, q.id),
+        "fields": old.EDIT_FIELDS,
+        "values": {f.name: display_value(db, f, getattr(q, f.name)) for f in old.EDIT_FIELDS},
+        "options": field_options(db, old.EDIT_FIELDS),
+        "errors": {},
+        "editable": q.status == "draft" and auth.can(perm.QUOTE_EDIT),
+        "can_edit": auth.can(perm.QUOTE_EDIT),
+        "can_request": auth.can(perm.REQUEST_EDIT),
+        "can_price": auth.can(DATA_PRICE),
+    }
+
+
+def _sheet(
+    request: Request,
+    db: Session,
+    q: Quote,
+    auth: AuthInfo,
+    *,
+    toast: str | None = None,
+    status_code: int = 200,
+    **extra: Any,
+) -> Response:
+    return render(
+        templates,
+        request,
+        "sales/quotes/sheet.html",
+        {**_sheet_ctx(db, q, auth), **extra},
+        status_code=status_code,
+        block="sheet_body" if request.headers.get("HX-Target") == "quote-sheet" else "content",
+        toast=toast,
+    )
+
+
+@router.get("/new")
+def new_quote(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
+    require_perm(auth, perm.QUOTE_EDIT)
+    return _new_page(request, db, auth)
+
+
+def _new_page(
+    request: Request,
+    db: Session,
+    auth: AuthInfo,
+    data: dict[str, Any] | None = None,
+    errors: dict[str, str] | None = None,
+    status_code: int = 200,
+) -> Response:
+    data = data or {}
+    rows = _box_rows(data)
+    keys = [k for k in rows if _filled(rows[k])] or [f"n{i}" for i in range(1, BOX_ROWS + 1)]
+    return render(
+        templates,
+        request,
+        "sales/quotes/new.html",
+        {
+            "page_title": "견적 등록",
+            "fields": old.HEADER_FIELDS,
+            "values": data,
+            "errors": errors or {},
+            "options": field_options(db, old.HEADER_FIELDS),
+            "box_types": qs.box_types(db),
+            "box_keys": keys,
+            "box_rows": rows,
+            "can_request": auth.can(perm.REQUEST_EDIT),
+            "max_mb": dfiles.max_bytes(db) // (1024 * 1024),
+        },
+        status_code=status_code,
+    )
+
+
+@router.post("/new")
+async def create_quote(
+    request: Request, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """견적 등록 (14.3.1): 업체 + 박스들 + 파일, 「칼선 의뢰 함께」면 등록하며 칼선 의뢰."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    form = await request.form()
+    data = {k: v for k, v in form.items() if isinstance(v, str)}
+    uploads = [f for f in form.getlist("files") if not isinstance(f, str) and f.filename]
+    try:
+        values = parse_row(db, None, data, old.HEADER_FIELDS, partial=False)
+    except FieldErrors as e:
+        return _new_page(request, db, auth, data, e.errors, status_code=422)
+    rows = _box_rows(data)
+    dieline = None
+    if data.get("with_dieline"):
+        require_perm(auth, perm.REQUEST_EDIT)
+        try:
+            die_data = {k.removeprefix("die-"): v for k, v in data.items() if k.startswith("die-")}
+            dieline = parse_row(db, None, die_data, DIE_FIELDS, partial=False)
+        except FieldErrors as e:
+            return _new_page(request, db, auth, data, e.errors, status_code=422)
+    try:
+        q = qs.register_quote(db, values, [rows[k] for k in rows], dieline=dieline)
+        for up in uploads:
+            obj = dfiles.store(db, up.file, up.filename or "file", up.content_type)  # type: ignore[union-attr]
+            qs.add_file(db, q, obj)
+    except BusinessError as e:
+        db.rollback()
+        return _new_page(request, db, auth, data, {"boxes": e.display()}, status_code=422)
+    return flash_redirect(f"/sales/quotes/{q.id}", "created")
+
+
+@router.get("/{quote_id}")
+def quote_detail(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    step: int | None = None,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
+    q = _quote(db, quote_id)
+    if _is_old(q):
+        return old._detail(request, db, q, auth, step=step)
+    return _sheet(request, db, q, auth)
+
+
+# ---------------------------------------------------------------- 기본 · 박스
+
+
+@router.post("/{quote_id}/info")
+def save_info(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    try:
+        values = parse_row(db, None, data, old.EDIT_FIELDS, partial=False)
+    except FieldErrors as e:
+        return _sheet(request, db, q, auth, errors=e.errors, values=data, status_code=422)
+    svc.update_quote(db, q, values)
+    qs.recalc_quote(db, q)
+    return _sheet(request, db, q, auth, toast="저장했어요")
+
+
+@router.post("/{quote_id}/boxes")
+def save_boxes(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """박스 표 [저장] 한 번: 있던 박스 고치기 + 새 줄 더하기."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    require_perm(auth, md_perm.ITEM_PERM["F"])  # 견적 박스 = 견적품
+    q = _quote(db, quote_id)
+    rows = _box_rows(data)
+    by_id = {str(b.id): b for b in q.boxes}
+    for key, row in rows.items():
+        if key in by_id:
+            qs.update_box(db, q, by_id[key], row)
+        elif _filled(row):
+            qs.add_box(db, q, row)
+    return _sheet(request, db, q, auth, toast="저장했어요")
+
+
+@router.post("/{quote_id}/boxes/{box_id}/delete")
+def delete_box(
+    request: Request, quote_id: int, box_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    box = next((b for b in q.boxes if b.id == box_id), None)
+    if box is None:
+        raise NotFoundError("견적 박스를 찾을 수 없어요.")
+    qs.remove_box(db, q, box)
+    return _sheet(request, db, q, auth, toast="박스를 뺐어요")
+
+
+@router.post("/{quote_id}/dieline")
+def request_dieline(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """[칼선 의뢰] (나중에): 박스 모두로. 고객 도면은 의뢰 화면에서 더 올린다."""
+    require_perm(auth, perm.REQUEST_EDIT)
+    q = _quote(db, quote_id)
+    try:
+        values = parse_row(db, None, data, DIE_FIELDS, partial=False)
+    except FieldErrors as e:
+        raise BusinessError(" / ".join(e.errors.values())) from e
+    req = qs.request_dieline(db, q, [b.item_id for b in q.boxes], values)
+    return flash_redirect(f"/sales/requests/{req.id}", "created")
+
+
+# ---------------------------------------------------------------- 파일
+
+
+@router.post("/{quote_id}/files")
+def upload(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    files: list[UploadFile] | None = File(None),
+    note: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    picked = [f for f in files or [] if f.filename]
+    if not picked:
+        raise BusinessError("파일을 골라 주세요.")
+    for f in picked:
+        qs.add_file(db, q, dfiles.store(db, f.file, f.filename or "file", f.content_type), note)
+    return flash_redirect(f"/sales/quotes/{q.id}", "file_uploaded")
+
+
+@router.get("/{quote_id}/files/{file_row_id}")
+def download(
+    quote_id: int, file_row_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)
+    f = qs.get_file(db, file_row_id)
+    if f.quote_id != quote_id:
+        raise NotFoundError("견적 파일을 찾을 수 없어요.")
+    obj, fh = core_files.open_for_download(
+        db, f.file_id, purpose=f"견적 파일 {f.file.original_name}"
+    )
+    return StreamingResponse(
+        fh,
+        media_type=obj.content_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{urlquote(obj.original_name)}"
+        },
+    )
+
+
+@router.post("/{quote_id}/files/{file_row_id}/retire")
+def retire(
+    request: Request,
+    quote_id: int,
+    file_row_id: int,
+    db: DB,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    f = qs.get_file(db, file_row_id)
+    if f.quote_id != q.id:
+        raise NotFoundError("견적 파일을 찾을 수 없어요.")
+    qs.retire_file(db, f)
+    return _sheet(request, db, q, auth, toast="지난 파일로 돌렸어요")
+
+
+# ---------------------------------------------------------------- 견적 안
+
+
+def _opt(q: Quote, option_id: int) -> QuoteOption:
+    return qs._option(q, option_id)
+
+
+@router.post("/{quote_id}/options")
+def add_option(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    copy_from: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """[안 더하기]: copy_from = 복사할 안 (비우면 박스 모두 1조 새 안)."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    src = _opt(q, int(copy_from)) if copy_from.isdigit() else None
+    opt = qs.add_option(db, q, copy_from=src)
+    return _sheet(request, db, q, auth, toast=f"{opt.name}을(를) 더했어요", focus=opt.id)
+
+
+@router.post("/{quote_id}/options/{option_id}")
+def save_option(
+    request: Request,
+    quote_id: int,
+    option_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """안 카드 [저장] 한 번: 칸 · 박스 구성(조) · 공정 목록."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    opt = _opt(q, option_id)
+    procs = _option_processes(data) if data.get("has_processes") else None
+    if not procs and not opt.processes:
+        procs = None  # 첫 저장: 공정이 비었으면 사양(원지·원단 조합·인쇄)으로 채운다
+    qs.update_option(
+        db, q, opt, _option_values(db, data), boxes=_option_boxes(data), processes=procs
+    )
+    return _sheet(request, db, q, auth, toast=f"{opt.name}을(를) 저장하고 계산했어요", focus=opt.id)
+
+
+@router.post("/{quote_id}/options/{option_id}/{action}")
+def option_action(
+    request: Request,
+    quote_id: int,
+    option_id: int,
+    action: str,
+    db: DB,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """안 동작: reset(사양으로 공정 다시) · exclude(제안 안 함) · include · delete."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    opt = _opt(q, option_id)
+    match action:
+        case "reset":
+            qs.reset_processes(db, q, opt)
+            toast = "사양으로 공정을 다시 채웠어요"
+        case "exclude":
+            qs.set_excluded(db, q, opt, True)
+            toast = f"{opt.name}은(는) 제안하지 않아요"
+        case "include":
+            qs.set_excluded(db, q, opt, False)
+            toast = f"{opt.name}을(를) 다시 제안해요"
+        case "delete":
+            qs.delete_option(db, q, opt)
+            toast = f"{opt.name}을(를) 지웠어요"
+        case _:
+            raise NotFoundError("없는 동작이에요.")
+    return _sheet(request, db, q, auth, toast=toast)
+
+
+def _box(q: Quote, box_id: int) -> tuple[QuoteOption, QuoteOptionBox]:
+    for o in q.options:
+        for ob in o.boxes:
+            if ob.id == box_id:
+                return o, ob
+    raise NotFoundError("안의 박스를 찾을 수 없어요.")
+
+
+@router.post("/{quote_id}/option-boxes/{box_id}/prep")
+def save_prep(
+    request: Request,
+    quote_id: int,
+    box_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """안 박스 준비비: prep-<항목> 금액 + 청구 방식."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    opt, ob = _box(q, box_id)
+    fees = {
+        k.removeprefix("prep-"): _dec(v, "준비비") or Decimal(0)
+        for k, v in data.items()
+        if k.startswith("prep-")
+    }
+    qs.set_box_prep(db, q, ob, fees, str(data.get("prep_billing") or ob.prep_billing))
+    return _sheet(request, db, q, auth, toast="준비비를 저장했어요", focus=opt.id)
+
+
+@router.post("/{quote_id}/option-tiers/{tier_id}/price")
+def save_tier_price(
+    request: Request,
+    quote_id: int,
+    tier_id: int,
+    db: DB,
+    price: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    require_perm(auth, perm.QUOTE_EDIT)
+    require_perm(auth, DATA_PRICE)
+    q = _quote(db, quote_id)
+    tier = db.get(QuoteOptionTier, tier_id)
+    if tier is None:
+        raise NotFoundError("수량 구간을 찾을 수 없어요.")
+    opt, _ = _box(q, tier.box_id)
+    qs.set_tier_price(db, q, tier, _dec(price, "단가"))
+    return _sheet(request, db, q, auth, toast="단가를 조정했어요", focus=opt.id)
+
+
+# ---------------------------------------------------------------- 확정
+
+
+@router.get("/{quote_id}/confirm")
+def confirm_form(
+    request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """견적 확정 팝업: 안 고르기 + 박스마다 수량 (고른 안들이 박스를 빠짐없이 한 번씩)."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    return render(
+        templates,
+        request,
+        "sales/quotes/confirm.html",
+        {"page_title": f"{q.code} 견적 확정", "q": q, "tier_price": qs.tier_price},
+    )
+
+
+@router.post("/{quote_id}/confirm")
+def confirm(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """pick-<안 id> = 고름, qty-<안 id>-<박스 품목 id> = 수량."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    picks: dict[int, dict[int, int]] = {}
+    for k in data:
+        if k.startswith("pick-") and k[5:].isdigit():
+            oid = int(k[5:])
+            opt = _opt(q, oid)
+            picks[oid] = {
+                ob.item_id: _int(data.get(f"qty-{oid}-{ob.item_id}"), "수량") or 0
+                for ob in opt.boxes
+            }
+    qs.confirm(db, q, picks)
+    return flash_redirect(f"/sales/quotes/{q.id}", "quote_confirmed")

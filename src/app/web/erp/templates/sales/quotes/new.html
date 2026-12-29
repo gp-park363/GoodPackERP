@@ -1,0 +1,64 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">업체와 견적할 박스들을 넣어요. 박스마다 제품명·박스 유형·종이재질·장×폭×고·특이사항, 일러스트·사진은 파일로 올려요. 「칼선 의뢰 함께」를 고르면 저장할 때 박스 모두로 목형실에 칼선을 의뢰해요(나중에 견적 화면에서 해도 돼요). 계산은 다음 화면의 견적 시트에서 안(원지/원단 × 인쇄·코팅·후가공 × 박스 구성)마다 해요.</p>{% endblock %}
+{% block content %}
+{% from "masters/_macros.html" import field_input, errors_notice %}
+<form class="form" method="post" action="/sales/quotes/new" enctype="multipart/form-data" hx-boost="false">
+<section class="card">
+  {{ errors_notice(errors) }}
+  <div class="form-rows">
+    <div class="form-group">
+      <div class="form-group-head"><h3 class="form-group-title">견적</h3></div>
+      <div class="form-grid">
+        {% for f in fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
+      </div>
+    </div>
+
+    <div class="form-group" x-data="{ extra: 0 }">
+      <div class="form-group-head"><h3 class="form-group-title">박스</h3><span class="text-sub">빈 줄은 넘겨요</span></div>
+      {% if errors.boxes %}<p class="text-danger" role="alert">{{ errors.boxes }}</p>{% endif %}
+      <table class="table quote-boxes">
+        <thead><tr><th>제품명</th><th>박스 유형</th><th>종이재질</th><th>장 × 폭 × 고 (mm)</th><th>특이사항</th></tr></thead>
+        <tbody>
+        {% for key in box_keys %}{% set row = box_rows.get(key, {}) %}
+          {% include "sales/quotes/_box_row.html" %}
+        {% endfor %}
+        <template x-for="i in extra" :key="i">
+          <tr>
+            <td><input class="input" :name="'box-x' + i + '-name'" aria-label="제품명"></td>
+            <td><select class="input" :name="'box-x' + i + '-box_type'" aria-label="박스 유형"><option value="">고르기</option>{% for c, n in box_types.items() %}<option value="{{ c }}">{{ n }}</option>{% endfor %}</select></td>
+            <td><input class="input" :name="'box-x' + i + '-paper_spec'" aria-label="종이재질" size="12"></td>
+            <td class="nowrap"><input class="input input-num" :name="'box-x' + i + '-length'" aria-label="장" size="5"> × <input class="input input-num" :name="'box-x' + i + '-width'" aria-label="폭" size="5"> × <input class="input input-num" :name="'box-x' + i + '-height'" aria-label="고" size="5"></td>
+            <td><input class="input" :name="'box-x' + i + '-note'" aria-label="특이사항"></td>
+          </tr>
+        </template>
+        </tbody>
+      </table>
+      <button class="btn btn-weak btn-s mt-8" type="button" @click="extra++">+ 박스 줄</button>
+    </div>
+
+    <div class="form-group">
+      <div class="form-group-head"><h3 class="form-group-title">파일</h3></div>
+      <div class="form-grid">
+        <div class="field field-wide"><label class="field-label" for="q-files">일러스트·사진</label>
+          <input id="q-files" class="input" type="file" name="files" multiple>
+          <p class="field-help" data-help="고객이 준 일러스트·사진·참고 자료. 한 파일에 {{ max_mb | num }}MB까지, 여러 개 골라도 돼요.">고객이 준 일러스트·사진·참고 자료. 한 파일에 {{ max_mb | num }}MB까지, 여러 개 골라도 돼요.</p></div>
+      </div>
+    </div>
+
+    {% if can_request %}
+    <div class="form-group" x-data="{ on: {{ 'true' if values.get('with_dieline') else 'false' }} }">
+      <div class="form-group-head"><h3 class="form-group-title">칼선 의뢰</h3>
+        <label class="row gap-8"><input type="checkbox" name="with_dieline" value="1" x-model="on"> 칼선 의뢰 함께</label></div>
+      <div class="form-grid" x-show="on" x-cloak>
+        <div class="field"><label class="field-label" for="die-title">칼선 이름</label><input id="die-title" class="input" name="die-title" value="{{ values.get('die-title', '') }}" placeholder="비우면 「첫 박스 외 n개」"></div>
+        <div class="field"><label class="field-label" for="die-due">희망 납기</label><input id="die-due" class="input" type="date" name="die-due_date" value="{{ values.get('die-due_date', '') }}"></div>
+        <div class="field field-wide"><label class="field-label" for="die-note">요청 내용</label><textarea id="die-note" class="input" name="die-note" rows="2" placeholder="박스 형태·크기·구조, 참고할 기존 칼선 등 목형실에 필요한 정보">{{ values.get('die-note', '') }}</textarea></div>
+        <p class="field-help field-wide">박스 모두로 의뢰해요(견적 하나에 칼선 하나). 고객 도면은 의뢰 화면에서 더 올릴 수 있어요.</p>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</section>
+<div><button class="btn btn-primary" type="submit" data-foot-save>견적 등록</button></div>
+</form>
+{% endblock %}
