@@ -50,11 +50,11 @@ def test_v2_shell_menu_title_tabs(v2: TestClient) -> None:
     assert 'class="tab is-active" href="/sales/orders"' in page
     assert 'data-tab="/sales/orders"' in page  # 이 탭 아래 상세는 패널로
     # 부서별 대메뉴 (12/16), 기준정보의 전체·엑셀은 버튼
-    for label in ("기준정보", "영업", "디자인", "생산관리", "생산현장", "출하", "관리", "경리"):
+    for label in ("기준", "영업", "디자인", "목형", "출력", "생산", "공장", "출하", "관리", "경리"):
         assert f">{label}</span>" in page, label
     assert ">출하·원가<" not in page and ">원가</span>" not in page
     md = ok(v2, "/masterdata/customers")
-    assert 'class="btn btn-secondary" href="/masterdata">기준정보 전체' in md
+    assert 'class="btn btn-secondary" href="/masterdata">기준 전체' in md
     assert 'class="tab" href="/masterdata/import"' not in md
     # 화면에 같은 이름 버튼(이 기준정보의 엑셀 등록)이 있으면 메뉴 버튼은 뺀다
     assert md.count(">엑셀 일괄 등록<") == 1
@@ -143,12 +143,11 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     menu = ok(v2, "/ui/stats/menu?m=영업")
     for label in ("견적 제출 대기", "납기 위험"):
         assert label in menu
-    # 디자인 (12/26): 위에는 디자인 의뢰·칼선 의뢰·출력 작업만, 나머지는 탭 줄 오른쪽
-    menu = ok(v2, "/ui/stats/menu?m=디자인")
-    assert menu.count("stat-pill") == 3
-    for label in ("디자인 의뢰", "칼선 의뢰", "출력 작업"):
-        assert label in menu
-    assert "컨펌 대기" not in menu and "판 확정 대기" not in menu
+    # 디자인·목형·출력 (12/29 메뉴 나눔): 위에는 메뉴마다 의뢰·작업 하나, 나머지는 탭 줄 오른쪽
+    for m, label in (("디자인", "디자인 의뢰"), ("목형", "칼선 의뢰"), ("출력", "오늘 소부")):
+        menu = ok(v2, f"/ui/stats/menu?m={m}")
+        assert menu.count("stat-pill") == 1 and label in menu, m
+        assert "컨펌 대기" not in menu and "판 확정 대기" not in menu
     sent = db.scalar(select(func.count()).select_from(Design).where(Design.status == "sent"))
     assert f"컨펌 대기 <b>{sent}</b>" in ok(v2, "/sales/designs?who=all")  # 목록 위 필터
     assert "목형비 결정" in ok(v2, "/ui/stats/tab?t=/design/dies")  # 12/28 칼선 대장 1단계
@@ -170,7 +169,7 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     # 디자인 목록 상태 필터 (탭 지표에서 누를 때)
     assert ok(v2, "/sales/designs?tab=all&status=revision")
     # 지표가 없는 대메뉴·탭, 모르는 값
-    assert "stat-pill" not in ok(v2, "/ui/stats/menu?m=시스템 관리")
+    assert "stat-pill" not in ok(v2, "/ui/stats/menu?m=시스템")
     assert "tab-stat" not in ok(v2, "/ui/stats/tab?t=/nope")
     assert "menu-stats" not in ok(v2, "/admin/users")
 
@@ -185,10 +184,12 @@ def test_stats_respect_permission(client: TestClient, make_user) -> None:  # noq
 
 
 MENU_LABELS = {
-    "기준정보": ("미완 품목",),
-    "디자인": ("디자인 의뢰", "칼선 의뢰", "출력 작업"),
-    "생산관리": ("납기 위험 Job", "계획 대기", "자재 미확약", "외주 납기 지남"),
-    "생산현장": ("지금 할 작업", "반입 대기"),
+    "기준": ("미완 품목",),
+    "디자인": ("디자인 의뢰",),
+    "목형": ("칼선 의뢰",),
+    "출력": ("오늘 소부",),
+    "생산": ("납기 위험 Job", "계획 대기", "자재 미확약", "외주 납기 지남"),
+    "공장": ("지금 할 작업", "반입 대기"),
     "출하": ("출하 대기 수주", "출하 지시", "인수 증빙 대기"),
     "관리": ("회신 기한 지남", "입고 지연"),
     "경리": ("미확정 정산", "월 마감"),
@@ -222,7 +223,7 @@ def test_stats_for_every_menu_and_tab(v2: TestClient) -> None:
 def test_menu_stat_needs_its_own_permission(db: Session) -> None:
     from app.web.erp import stats
 
-    only_os = stats.menu_stats(db, "생산관리", lambda p: p == "outsource.view")
+    only_os = stats.menu_stats(db, "생산", lambda p: p == "outsource.view")
     assert [s.label for s in only_os] == ["외주 납기 지남"]
     assert stats.menu_stats(db, "출하", lambda p: False) == []
 
@@ -253,14 +254,14 @@ def test_shared_screens_follow_last_menu(v2: TestClient) -> None:
     for href in ("/masterdata/equipment", "/masterdata/assets"):
         assert f'class="tab" href="{href}"' in md
     page = ok(v2, "/masterdata/equipment")  # 기억 없음 → 앞 메뉴(기준정보)
-    assert 'data-menu="기준정보">' in page
-    v2.cookies.set("gp-menu", quote("생산관리"))
+    assert 'data-menu="기준">' in page
+    v2.cookies.set("gp-menu", quote("생산"))
     page = ok(v2, "/masterdata/equipment")
-    assert 'data-menu="생산관리">' in page
+    assert 'data-menu="생산">' in page
     assert 'class="tab is-active" href="/masterdata/equipment"' in page
-    v2.cookies.set("gp-menu", quote("디자인"))
-    assert 'data-menu="디자인">' in ok(v2, "/masterdata/assets")
-    assert 'data-menu="기준정보">' in ok(v2, "/masterdata/equipment")  # 디자인엔 설비 없음
+    v2.cookies.set("gp-menu", quote("목형"))
+    assert 'data-menu="목형">' in ok(v2, "/masterdata/assets")
+    assert 'data-menu="기준">' in ok(v2, "/masterdata/equipment")  # 목형엔 설비 없음
     v2.cookies.delete("gp-menu")
 
 
@@ -294,7 +295,7 @@ def test_hidden_menu_keeps_its_menu(v2: TestClient) -> None:
     assert ">전체</a>" not in tabs and ">설비</a>" in tabs
     # 원지·원단은 생산관리 안 묶음 (12/23)
     sheets = ok(v2, "/purchase/sheets/stock")
-    assert '<h1 class="page-title">생산관리</h1>' in sheets
+    assert '<h1 class="page-title">생산</h1>' in sheets
     assert 'aria-label="원지·원단 하위 메뉴"' in sheets
     for url in ("/purchase/orders", "/purchase/receiving"):
         hidden = ok(v2, url)

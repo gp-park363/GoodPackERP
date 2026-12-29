@@ -66,13 +66,13 @@ NAV: tuple[NavSection, ...] = (
         "업무",
         (
             NavGroup(
-                "기준정보",
+                "기준",  # 12/29 기준정보 → 기준
                 "database",
                 perm=MASTER,
                 items=(
                     # 묶음 (12/17): 거래처·공정·금형 대장. 묶음 없는 메뉴는 단독 탭
                     # 단가 (12/26): 기준정보에 없음. 영업 › 단가 관리, 부자재는 관리 › 부자재
-                    # 설비 대장(자재구매)·목형 대장(디자인 › 목형)도 여기에. 같은 화면
+                    # 설비 대장(자재구매)·목형 대장(목형)도 여기에. 같은 화면
                     # 품목 대장 (12/17, 이름 12/21): 분류별 하위 메뉴 (주소의 category로 구분)
                     # 12/21 전체 숨김: 탭에는 없고, 지표·현황·검색 링크로 열면 품목 대장
                     NavItem("품목 전체", "/masterdata/items", part="품목 대장", hidden=True),
@@ -95,7 +95,7 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("위치", "/masterdata/locations", part="창고 대장"),
                     NavItem("파렛트", "/masterdata/pallets", part="창고 대장"),
                     NavItem("엑셀 일괄 등록", "/masterdata/import"),
-                    NavItem("기준정보 전체", "/masterdata", exact=True),
+                    NavItem("기준 전체", "/masterdata", exact=True),
                 ),
             ),
             NavGroup(
@@ -198,35 +198,50 @@ NAV: tuple[NavSection, ...] = (
                     ),
                 ),
             ),
-            # 디자인 (12/14): 디자인 = 디자인실, 목형 = 목형실, 출력 = 출력실 업무 (한 대메뉴)
+            # 디자인·목형·출력 (12/29): 한 대메뉴(12/14)였던 것을 실마다 나눔
             NavGroup(
                 "디자인",
                 "pen",
                 perm="design.view",
                 items=(
                     # 디자인 (12/25): 작업(의뢰 받기→접수→작업→확정) · 대장 · 파일
-                    NavItem("디자인 작업", "/sales/designs", part="디자인"),
-                    NavItem("디자인 대장", "/design/register", part="디자인"),
-                    NavItem("디자인 파일", "/design/files", part="디자인"),
+                    NavItem("디자인 작업", "/sales/designs"),
+                    NavItem("디자인 대장", "/design/register"),
+                    NavItem("디자인 파일", "/design/files"),
                     # 박·수지판 대장은 영업이 관리, 디자인은 조회
-                    NavItem("박·수지판 대장", "/masterdata/plate-assets", part="디자인"),
-                    # 목형 (12/29): 칼선 작업(의뢰→접수→작업→칼선 확정) · 칼선 대장,
-                    # 목형 작업(목형 제작: 의뢰→발주→입고) · 목형 대장 · 목형 파일
-                    NavItem("칼선 작업", "/design/dielines/work", part="목형"),
-                    NavItem("칼선 대장", "/design/dielines", exact=True, part="목형"),
-                    NavItem("목형 작업", "/design/dies", part="목형"),
-                    NavItem("목형 대장", "/masterdata/assets", perm=MASTER, part="목형"),
-                    NavItem("목형 파일", "/design/die-files", part="목형"),
-                    # 출력 (12/25): 출력 작업(소부, 12/16 출력실) 먼저, 교정지·CIP 따로
-                    NavItem("출력 작업", "/production/plates", part="출력"),
-                    NavItem("교정지", "/design/proofs", part="출력"),
-                    NavItem("CIP", "/design/cip", part="출력"),
+                    NavItem("박·수지판 대장", "/masterdata/plate-assets"),
+                    # 디자인·목형·출력 한눈에: 탭이 아니라 제목 줄 버튼 (ui.AS_ACTION)
                     NavItem("디자인 전체", "/design", exact=True),
+                ),
+            ),
+            NavGroup(
+                "목형",
+                "ruler",
+                perm="design.view",
+                items=(
+                    # 12/29: 칼선 작업(의뢰→접수→작업→칼선 확정) · 칼선 대장,
+                    # 목형 작업(목형 제작: 의뢰→발주→입고) · 목형 대장 · 목형 파일
+                    NavItem("칼선 작업", "/design/dielines/work"),
+                    NavItem("칼선 대장", "/design/dielines", exact=True),
+                    NavItem("목형 작업", "/design/dies"),
+                    NavItem("목형 대장", "/masterdata/assets", perm=MASTER),
+                    NavItem("목형 파일", "/design/die-files"),
+                ),
+            ),
+            NavGroup(
+                "출력",
+                "printer",
+                perm="design.view",
+                items=(
+                    # 출력 (12/25): 출력 작업(소부, 12/16 출력실) 먼저, 교정지·CIP 따로
+                    NavItem("출력 작업", "/production/plates"),
+                    NavItem("교정지", "/design/proofs"),
+                    NavItem("CIP", "/design/cip"),
                 ),
             ),
             # 부서별 대메뉴 (12/16): 생산관리·생산현장·출하·관리(예전 자재구매)·경리(예전 재무)
             NavGroup(
-                "생산관리",
+                "생산",  # 12/29 생산관리 → 생산
                 "calendar",
                 items=(
                     # 12/23 순서: 진행 현황 · Job · 작업(계획·지시) · 현황(현황판·목록) · 외주 발주
@@ -273,7 +288,7 @@ NAV: tuple[NavSection, ...] = (
                 ),
             ),
             NavGroup(
-                "생산현장",
+                "공장",  # 12/29 생산현장 → 공장
                 "factory",
                 items=(
                     NavItem("실적 입력", "/mes", perm=FLOOR),
@@ -366,7 +381,7 @@ NAV: tuple[NavSection, ...] = (
         "시스템",
         (
             NavGroup(
-                "시스템 관리",  # 12/23 '관리'는 부서 메뉴(예전 자재구매)가 씀
+                "시스템",  # 12/29 시스템 관리 → 시스템 ('관리'는 부서 메뉴, 12/23)
                 "settings",
                 items=(
                     NavItem("문서 조회", "/admin/docs", perm="admin.docs"),
@@ -400,7 +415,7 @@ def _can(request: Request, perm: Perm) -> bool:
 
 def _score(item: NavItem, path: str, query: Mapping[str, str] | None = None) -> int:
     """맞으면 주소 길이(길수록 우선), 안 맞으면 -1. exact 메뉴는 하위 주소에 가장 낮은 순위로 맞는다
-    (메뉴에 없는 기준정보 화면 → '기준정보 전체').
+    (메뉴에 없는 기준정보 화면 → '기준 전체').
 
     주소에 ?가 있는 메뉴(품목 대장 › 완제품 = /masterdata/items?category=F, 12/17)는 그 값이
     지금 주소에도 있을 때만 맞고, ? 없는 같은 주소 메뉴보다 앞선다

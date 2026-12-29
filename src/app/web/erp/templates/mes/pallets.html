@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ kinds | length | num }}종</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">파렛트 종류별 재고예요. 재고 = 입고 − 출고 − 포장 사용 ± 조정. 포장 사용은 마지막 공정(탈지·접착·조립)에서 포장 정보를 넣으면 저절로 빠져요. 싸바리처럼 외주처가 포장하는 공정은 여기서 그 외주처로 <strong>출고</strong>하고 용도(외주 공정용·고객 납품용)를 골라요. 입고(구매·렌탈)·조정(실사 차이)도 여기서 넣어요. 고객에게 나간 회수 대상 파렛트(KCC 등)는 출하 화면에서 회수 입고해요. 종류는 기준정보 › 파렛트에서 등록해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">파렛트 종류별 재고예요. 재고 = 입고 − 출고 − 포장 사용 ± 조정. 포장 사용은 마지막 공정(탈지·접착·조립)에서 포장 정보를 넣으면 저절로 빠져요. 싸바리처럼 외주처가 포장하는 공정은 여기서 그 외주처로 <strong>출고</strong>하고 용도(외주 공정용·고객 납품용)를 골라요. 입고(구매·렌탈)·조정(실사 차이)도 여기서 넣어요. 고객에게 나간 회수 대상 파렛트(KCC 등)는 출하 화면에서 회수 입고해요. 종류는 기준 › 파렛트에서 등록해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   {% if kinds %}
@@ -19,14 +19,14 @@
     </tbody>
   </table>
   {% else %}
-  <div class="empty-state"><p class="empty-title">등록된 파렛트가 없어요</p><p class="text-sub">기준정보 › 파렛트에서 종류(예: KCC 목재 1100×1100)를 먼저 등록해 주세요.</p>
+  <div class="empty-state"><p class="empty-title">등록된 파렛트가 없어요</p><p class="text-sub">기준 › 파렛트에서 종류(예: KCC 목재 1100×1100)를 먼저 등록해 주세요.</p>
     {% if can(request, "production.pallet.edit") %}<a class="btn btn-primary btn-s mt-8" href="/masterdata/pallets/new">파렛트 등록</a>{% endif %}</div>
   {% endif %}
 </section>
 {% if outstanding %}
 <section class="card">
   <h2 class="card-title">회수 대기 <span class="chip chip-yellow">{{ outstanding | length | num }}건 · {{ outstanding | map(attribute="rows") | sum(start=[]) | sum(attribute="left") | num }}개</span></h2>
-  <p class="text-sub">고객에게 나간 회수 대상 파렛트(기준정보 › 파렛트 '회수 대상') 중 아직 덜 돌아온 출하예요. 출하 화면에서 회수 입고해요.</p>
+  <p class="text-sub">고객에게 나간 회수 대상 파렛트(기준 › 파렛트 '회수 대상') 중 아직 덜 돌아온 출하예요. 출하 화면에서 회수 입고해요.</p>
   <table class="table mt-16">
     <thead><tr><th>출하</th><th>출하일</th><th>고객</th><th>남은 파렛트</th></tr></thead>
     <tbody>

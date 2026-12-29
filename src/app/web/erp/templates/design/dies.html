@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ (cost_tasks if tab == "cost" else rows) | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">목형 제작만 해요. 칼선에 목형 의뢰가 오거나 생산 확정 Job에 목형이 필요하면 「의뢰」에 올라와요. 목형실이 업체·목형비를 넣어 발주하면 칼선이 잠기고(그 칼선의 판도), 입고는 생산관리가 생산관리 › 목형 입고에서 해요. 입고하면 목형 대장에 등록되고 칼선(그 칼선의 판 모두)에 연결돼요. 칼선 확정은 칼선 작업에서 해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">목형 제작만 해요. 칼선에 목형 의뢰가 오거나 생산 확정 Job에 목형이 필요하면 「의뢰」에 올라와요. 목형실이 업체·목형비를 넣어 발주하면 칼선이 잠기고(그 칼선의 판도), 입고는 생산관리가 생산 › 목형 입고에서 해요. 입고하면 목형 대장에 등록되고 칼선(그 칼선의 판 모두)에 연결돼요. 칼선 확정은 칼선 작업에서 해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/design/dies" hx-target="#results"

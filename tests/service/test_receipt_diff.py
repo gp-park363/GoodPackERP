@@ -230,7 +230,7 @@ def test_menus_sheets_in_production_pallets_in_shipping() -> None:
     from app.web.erp.nav import NAV
 
     groups = {g.label: g for s in NAV for g in s.groups}
-    sheets = [i for i in groups["생산관리"].items if i.part == "원지·원단"]
+    sheets = [i for i in groups["생산"].items if i.part == "원지·원단"]
     assert [i.href for i in sheets] == [
         "/purchase/sheets",
         "/purchase/sheets/receiving",
@@ -238,7 +238,7 @@ def test_menus_sheets_in_production_pallets_in_shipping() -> None:
     ]
     assert not any(i.href.startswith("/purchase/sheets") for i in groups["관리"].items)
     assert any(i.href == "/production/pallets" for i in groups["출하"].items)
-    assert not any(i.href == "/production/pallets" for i in groups["생산관리"].items)
+    assert not any(i.href == "/production/pallets" for i in groups["생산"].items)
 
 
 def test_sheet_stock_screen(client: TestClient, db: Session) -> None:  # noqa: F811

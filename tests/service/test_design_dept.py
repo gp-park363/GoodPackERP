@@ -31,40 +31,25 @@ def test_design_dept_screens_open(client: TestClient, db: Session) -> None:  # n
     assert 'id="blank-spec"' in page and 'id="item-dies"' in page
 
 
-def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
-    """3단 (기준정보 › 품목 대장 › 분류처럼): 디자인 › 디자인·목형·출력 › 하위 메뉴."""
-    page = ok(v2, "/design/dies")
-    assert '<h1 class="page-title">디자인</h1>' in page
-    tabs = page.split('aria-label="디자인 묶음"')[1].split("</nav>")[0]
-    assert 'class="tab" href="/sales/designs">디자인</a>' in tabs  # 묶음 탭 = 첫 하위 메뉴로
-    # 목형 묶음 탭 = 첫 하위 메뉴 목형 작업 (12/25 목형 메뉴 정리: 작업 · 대장 · 파일 · 단가)
-    # 12/29 1단계: 목형 묶음 첫 하위 메뉴 = 칼선 작업
-    assert 'href="/design/dielines/work"' in tabs and ">목형</a>" in tabs
-    assert 'class="tab" href="/production/plates">출력</a>' in tabs  # 출력 작업 먼저 (12/25)
-    sub = page.split('aria-label="목형 하위 메뉴"')[1].split("</nav>")[0]
-    for href in ("/masterdata/assets", "/design/die-files"):
-        assert f'class="" href="{href}"' in sub
-    assert 'class="is-active" href="/design/dies" aria-current="page">목형 작업</a>' in sub
-    assert "/sales/requests/die" not in sub
-    assert 'href="/sales/requests"' not in sub and "/design/output" not in sub
-    assert 'href="/design">디자인 전체</a>' in page  # 탭이 아니라 버튼
+def test_v2_design_menu_split(v2: TestClient) -> None:  # noqa: F811
+    """디자인·목형·출력은 대메뉴 셋 (12/29, 예전엔 디자인 › 디자인·목형·출력 › 하위 메뉴)."""
 
-    # 12/25 디자인 메뉴 정리: 작업 · 대장 · 파일 (의뢰 받기·인쇄 사양 확정은 디자인 작업 안에서)
+    def tabs(page: str, menu: str) -> list[str]:
+        assert f'<h1 class="page-title">{menu}</h1>' in page
+        seg = page.split(f'aria-label="{menu} 하위 메뉴"')[1].split("</nav>")[0]
+        return [t.split(">")[-1] for t in seg.split("</a>")[:-1]]
+
+    page = ok(v2, "/design/dies")
+    assert tabs(page, "목형") == ["칼선 작업", "칼선 대장", "목형 작업", "목형 대장", "목형 파일"]
+    assert 'class="tab is-active" href="/design/dies" aria-current="page">목형 작업</a>' in page
+    assert "v2-subtabs" not in page and "/sales/requests/die" not in page
     page = ok(v2, "/sales/designs")
-    sub = page.split('aria-label="디자인 하위 메뉴"')[1].split("</nav>")[0]
-    for label in ("디자인 작업", "디자인 대장", "디자인 파일", "박·수지판 대장"):
-        assert f">{label}</a>" in sub
-    for label in ("디자인 의뢰", "인쇄 사양 확정", "디자인 검토"):
-        assert f">{label}</a>" not in sub
-    assert 'class="tab is-active" href="/sales/designs" aria-current="true">디자인</a>' in page
-    out = ok(v2, "/design/proofs")
-    sub = out.split('aria-label="출력 하위 메뉴"')[1].split("</nav>")[0]
-    labels = [t.split(">")[-1] for t in sub.split("</a>")[:-1]]
-    assert labels == ["출력 작업", "교정지", "CIP"]
+    assert tabs(page, "디자인") == ["디자인 작업", "디자인 대장", "디자인 파일", "박·수지판 대장"]
+    assert 'href="/design">디자인 전체</a>' in page  # 탭이 아니라 버튼
+    assert tabs(ok(v2, "/design/proofs"), "출력") == ["출력 작업", "교정지", "CIP"]
     page = ok(v2, "/design/die-files")
-    assert 'class="tab is-active" href="/design/dielines/work" aria-current="true">목형</a>' in page
-    sub = page.split('aria-label="목형 하위 메뉴"')[1].split("</nav>")[0]
-    assert 'class="is-active" href="/design/die-files" aria-current="page">목형 파일</a>' in sub
+    active = 'class="tab is-active" href="/design/die-files" aria-current="page">목형 파일</a>'
+    assert active in page
     hub = ok(v2, "/design")
     for t in ("디자인실 업무", "목형실 업무", "출력실 업무", 'href="/design/dies"'):
         assert t in hub
@@ -87,7 +72,7 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
     sub = items.split('aria-label="품목 대장 하위 메뉴"')[1].split("</nav>")[0]
     assert '"/masterdata/items?category=P" aria-current="page">원지</a>' in sub
     assert "전체</a>" not in sub and ">완제품</a>" in sub and 'name="category" value="P"' in items
-    assert '<h1 class="page-title">기준정보</h1>' in items  # 탭 화면
+    assert '<h1 class="page-title">기준</h1>' in items  # 탭 화면
     # 전체는 메뉴에서 뺐다 (12/21): 링크로 열면 품목 대장 묶음에 남는다
     every = ok(v2, "/masterdata/items")
     assert 'href="/masterdata/items?category=F" aria-current="true">품목 대장</a>' in every
@@ -104,8 +89,8 @@ def test_v2_design_menu_three_levels(v2: TestClient) -> None:  # noqa: F811
 def test_die_room_role(client: TestClient, make_user) -> None:  # noqa: F811
     c = login_as(("design_die",), make_user)
     for path in ("/design/dies", "/sales/requests/die"):
-        assert '<h1 class="page-title">디자인</h1>' in ok(c, path), path
-    assert '<h1 class="page-title">기준정보</h1>' in ok(c, "/masterdata/layouts")  # 판 대장
+        assert '<h1 class="page-title">목형</h1>' in ok(c, path), path
+    assert '<h1 class="page-title">기준</h1>' in ok(c, "/masterdata/layouts")  # 판 대장
 
 
 def test_output_data_in_output_menu(client: TestClient, db: Session) -> None:  # noqa: F811

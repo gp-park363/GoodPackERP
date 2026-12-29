@@ -12,7 +12,7 @@ pytestmark = pytest.mark.e2e
 
 def test_item_tabs_and_save_toast(logged_in: Page) -> None:
     page = logged_in
-    open_menu(page, "기준정보", "품목 대장", "완제품")
+    open_menu(page, "기준", "품목 대장", "완제품")
     page.get_by_placeholder("코드·품목명·고객").fill("칼라합지박스")
     expect(page).to_have_url(re.compile(r"[?&]q="))  # 검색 결과가 온 뒤에 누른다
     panel = open_detail(page, page.get_by_role("link", name="F001050002300"))
@@ -33,7 +33,7 @@ def test_item_tabs_and_save_toast(logged_in: Page) -> None:
 
 def test_layout_shows_utilization(logged_in: Page) -> None:
     page = logged_in
-    open_menu(page, "기준정보", "판 대장", "판")  # 판 대장은 기준정보 (12/24)
+    open_menu(page, "기준", "판 대장", "판")  # 판 대장은 기준정보 (12/24)
     panel = open_detail(page, page.get_by_role("link", name="L00105001201"))
 
     def stat(label: str) -> float:
@@ -57,7 +57,7 @@ def test_layout_shows_utilization(logged_in: Page) -> None:
 
 def test_master_list_and_import_page(logged_in: Page) -> None:
     page = logged_in
-    open_menu(page, "기준정보", "거래처 대장", "고객")
+    open_menu(page, "기준", "거래처 대장", "고객")
     expect(page.get_by_role("link", name="00105")).to_be_visible()
     page.locator(".page-actions").get_by_role("link", name="엑셀 일괄 등록").click()
     expect(page.get_by_role("heading", name="1. 양식 내려받기")).to_be_visible()

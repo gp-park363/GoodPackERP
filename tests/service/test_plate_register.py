@@ -31,7 +31,7 @@ def test_list_hides_quote_plates_by_default(client: TestClient, db: Session) -> 
     box.base_layout_id = lay.id  # 기준 판은 그대로 (견적 판만 하나 더)
     db.flush()
     page = ok(client, "/masterdata/layouts")
-    assert '<h1 class="page-title">기준정보</h1>' in page and lay.code in page
+    assert '<h1 class="page-title">기준</h1>' in page and lay.code in page
     assert quote_plate.code not in page and "견적 판(임시 코드)은 빼고" in page
     assert quote_plate.code in ok(client, "/masterdata/layouts?quote=on")
     assert "견적 판" in page  # 지표: 견적 판 수

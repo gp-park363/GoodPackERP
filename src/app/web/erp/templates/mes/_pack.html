@@ -132,7 +132,7 @@ function packForm(types, target, boxQty, perPallet, basePallet) {
 </form>
 {% endmacro %}
 
-{% macro _no_types(pallet_types) %}{% if not pallet_types %}<div class="notice notice-warn mt-16">등록된 파렛트가 없어요. 기준정보 › 파렛트에서 먼저 등록해 주세요.</div>{% endif %}{% endmacro %}
+{% macro _no_types(pallet_types) %}{% if not pallet_types %}<div class="notice notice-warn mt-16">등록된 파렛트가 없어요. 기준 › 파렛트에서 먼저 등록해 주세요.</div>{% endif %}{% endmacro %}
 
 {% macro _stats(with_defect) %}
   <div class="stats mt-16" role="status">

@@ -1,7 +1,7 @@
 """영업 › 박·수지판 발주 (12/17): 생산 확정 때 생긴 박·형압판(PP04)·수지판(PP05) 준비 작업을
 영업이 업체·금액(금형 단가표 기본값)·입고 예정일로 발주하고 입고 처리한다.
 디자인부 인원은 추가 역할(design_plate)로 같은 화면을 디자인 메뉴에서 연다.
-목형은 목형실 (디자인 › 목형 발주)."""
+목형은 목형실 (목형 › 목형 작업)."""
 
 from datetime import date
 from decimal import Decimal, InvalidOperation

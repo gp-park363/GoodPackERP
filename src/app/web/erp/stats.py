@@ -356,7 +356,7 @@ def _cip_tab(db: Session) -> list[Stat]:
 
 
 def _output_menu(db: Session) -> list[Stat]:
-    """디자인 메뉴의 출력(출력실) (12/16): 오늘까지 해야 할 소부 (지난 것 포함)."""
+    """출력 메뉴 (12/16 출력실, 12/29 대메뉴): 오늘까지 해야 할 소부 (지난 것 포함)."""
 
     def build() -> list[Stat]:
         today = clock.today()
@@ -371,26 +371,34 @@ def _output_menu(db: Session) -> list[Stat]:
 
 
 def _design_dept_menu(db: Session) -> list[Stat]:
-    """디자인 대메뉴 위 지표 셋 (12/26): 새 디자인 의뢰 · 새 칼선 의뢰 · 오늘까지 출력(소부).
-    컨펌 대기·목형 작업 중·입고 대기·판 확정 대기 등은 각 메뉴 탭 줄 오른쪽에서 본다."""
+    """디자인 대메뉴 위 지표 (12/29 디자인·목형·출력 나눔): 새 디자인 의뢰.
+    컨펌 대기 등은 각 메뉴 탭 줄 오른쪽에서 본다."""
 
     def build() -> list[Stat]:
         dn, did = _count_one(
             db, DesignRequest, DesignRequest.kind == "design", DesignRequest.status == "submitted"
         )
-        mn, mid = _count_one(
-            db, DesignRequest, DesignRequest.kind == "die", DesignRequest.status == "submitted"
-        )
-        out = _output_menu(db)[0]
         return [
             Stat("디자인 의뢰", dn, "/sales/designs", (("tab", "new"),), "warn",
                  only=f"/sales/requests/{did}" if did else None),
-            Stat("칼선 의뢰", mn, "/design/dielines/work", (("tab", "new"),), "warn",
-                 only=f"/sales/requests/{mid}" if mid else None),
-            Stat("출력 작업", out.count, out.path, (), "info"),
         ]  # fmt: skip
 
     return cached("menu.design_dept", build)
+
+
+def _die_dept_menu(db: Session) -> list[Stat]:
+    """목형 대메뉴 위 지표 (12/29): 새 칼선 의뢰. 칼사이즈 없음·입고 대기 등은 탭 줄 오른쪽에."""
+
+    def build() -> list[Stat]:
+        mn, mid = _count_one(
+            db, DesignRequest, DesignRequest.kind == "die", DesignRequest.status == "submitted"
+        )
+        return [
+            Stat("칼선 의뢰", mn, "/design/dielines/work", (("tab", "new"),), "warn",
+                 only=f"/sales/requests/{mid}" if mid else None),
+        ]  # fmt: skip
+
+    return cached("menu.die_dept", build)
 
 
 def _plates_tab(db: Session) -> list[Stat]:
@@ -807,12 +815,14 @@ class TabSpec:
 
 
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
-    "기준정보": (md_perm.VIEW, _md_menu),
+    "기준": (md_perm.VIEW, _md_menu),  # 12/29 기준정보 → 기준
     "영업": (sales_perm.VIEW, _sales_menu),
-    # 디자인 (12/26): 위에는 디자인 의뢰·목형 의뢰·출력 작업만, 나머지는 각 메뉴 탭 줄 오른쪽에
-    "디자인": (sales_perm.DESIGN_VIEW, lambda db: _design_dept_menu(db)),
-    "생산관리": (None, _plan_menu),
-    "생산현장": (None, _mes_menu),
+    # 디자인·목형·출력 (12/29 나눔): 위에는 새 의뢰·오늘 소부만, 나머지는 각 메뉴 탭 줄 오른쪽에
+    "디자인": (sales_perm.DESIGN_VIEW, _design_dept_menu),
+    "목형": (sales_perm.DESIGN_VIEW, _die_dept_menu),
+    "출력": (sales_perm.DESIGN_VIEW, _output_menu),
+    "생산": (None, _plan_menu),  # 12/29 생산관리 → 생산
+    "공장": (None, _mes_menu),  # 12/29 생산현장 → 공장
     "출하": (ship_perm.VIEW, _ship_menu),
     "관리": (None, _purchase_menu),  # 12/23 자재구매 → 관리. 지표마다 권한
     "경리": (None, _cost_menu),  # 12/23 재무 → 경리

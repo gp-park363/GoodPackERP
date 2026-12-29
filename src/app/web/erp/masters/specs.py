@@ -1351,7 +1351,7 @@ _F_PICKS = [
         "기준 파렛트",
         "ref",
         ref=Ref(PalletType, where=lambda m: m.is_active),
-        help="기준정보 › 파렛트에서 골라요. 포장 정보를 넣을 때 먼저 골라져요",
+        help="기준 › 파렛트에서 골라요. 포장 정보를 넣을 때 먼저 골라져요",
     ),
 ]
 # 판 정보 / 박스 정보 (12/24 판 대장·박스 정보 분리): 판 정보 묶음은 판(판 대장)에 저장돼
@@ -1702,7 +1702,8 @@ PALLETS = MasterSpec(
     edit_perm="production.pallet.edit",
     description="포장에 쓰는 파렛트 종류 (12/23): 종류(예: KCC·KPP·자사·일회용)·재질·규격. "
     "마지막 공정(탈지·접착·조립)에서 포장 정보를 넣을 때 파렛트마다 골라요. 쓴 만큼 재고에서 "
-    "빠지고, 입고·출고(용도: 고객 납품용·외주 공정용 등)·조정은 생산관리 › 파렛트 재고에서 넣어요.",
+    "빠지고, 입고·출고(용도: 고객 납품용·외주 공정용 등)·조정은 "
+    "출하 › 재고 관리 › 파렛트 재고에서 넣어요.",
     search=("code", "name", "kind", "note"),
     detail_template="masters/_pallet_stock.html",
     detail_context=_pallet_detail,

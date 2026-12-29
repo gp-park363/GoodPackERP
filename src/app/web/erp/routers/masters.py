@@ -105,7 +105,7 @@ def index(request: Request, auth: AuthInfo = Depends(current_auth)) -> Response:
         templates,
         request,
         "masters/index.html",
-        {"page_title": "기준정보", "specs": [s for s in SPECS.values() if s.screens]},
+        {"page_title": "기준 전체", "specs": [s for s in SPECS.values() if s.screens]},
     )
 
 

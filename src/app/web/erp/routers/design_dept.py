@@ -56,11 +56,11 @@ def _product(db: DB, item_id: int) -> Item:
 def index(request: Request, auth: AuthInfo = Depends(current_auth)) -> Response:
     """디자인 메뉴 한눈에: 디자인(디자인실)·목형(목형실)·출력(출력실) 업무 (12/14)."""
     require_perm(auth, perm.DESIGN_VIEW)
-    item = next(g for s in nav.NAV for g in s.groups if g.label == "디자인")
     parts: dict[str, list[nav.NavItem]] = {}
-    for i in item.items:
-        if i.part and not i.hidden and nav.allowed(auth, i.perm):
-            parts.setdefault(i.part, []).append(i)
+    for g in (g for s in nav.NAV for g in s.groups if g.label in ("디자인", "목형", "출력")):
+        for i in g.items:  # 12/29: 디자인·목형·출력이 대메뉴 셋으로 나뉨
+            if not i.hidden and nav.allowed(auth, i.perm):
+                parts.setdefault(g.label, []).append(i)
     return render(
         templates,
         request,

@@ -50,7 +50,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
         assert [t.split(">")[-1] for t in seg.split("</a>")[:-1]] == want, url
     # 단가는 영업 › 단가 관리에만 (12/26): 기준정보 메뉴에서 열어도 영업 메뉴 안에서
     both = login_as(("sales", "masterdata_admin"), make_user)
-    for menu in ("영업", "기준정보"):
+    for menu in ("영업", "기준"):
         both.cookies.set("gp-menu", quote(menu))
         for url in ("/masterdata/outsource-rates", "/masterdata/die-rates"):
             assert '<h1 class="page-title">영업</h1>' in ok(both, url)

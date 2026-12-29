@@ -402,7 +402,7 @@ def assign(
 def plates(
     request: Request, db: DB, preview: bool = False, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    # 소부 작업 = 디자인 › 출력 (12/16, 출력실). 소부 처리 권한으로도 연다
+    # 소부 작업 = 출력 › 출력 작업 (12/16, 출력실). 소부 처리 권한으로도 연다
     require_perm(auth, sales_perm.DESIGN_VIEW, perm.PLATE_EDIT)
     return render(
         templates,

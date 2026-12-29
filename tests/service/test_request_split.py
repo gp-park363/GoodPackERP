@@ -235,7 +235,7 @@ def test_die_menu_and_stats(
         assert f'href="{href}"' in page
     assert 'href="/sales/requests/die"' not in page
     assert req.code in page and f'action="/sales/requests/{req.id}/accept"' in page
-    assert "칼선 의뢰" in ok(die_c, "/ui/stats/menu?m=디자인")
+    assert "칼선 의뢰" in ok(die_c, "/ui/stats/menu?m=목형")
     first = ok(die_c, "/design/dielines/work")  # 처음 열면 새 의뢰가 있으니 새 의뢰
     assert 'is-active" href="/design/dielines/work?tab=new"' in first
     r = die_c.post(

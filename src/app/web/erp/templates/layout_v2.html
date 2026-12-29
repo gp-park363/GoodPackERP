@@ -130,8 +130,8 @@
       <div class="v2-tabrow">
       {% set parts = menu.tabs | map(attribute="part") | select | unique | list %}
       {% if parts %}
-      {# 3단 (기준정보 › 품목 대장 › 분류처럼): 대메뉴 › 묶음 탭 › 하위 메뉴 (디자인 › 디자인·목형·출력 › …)
-         묶음 없는 메뉴는 순서대로 단독 탭 (12/17 기준정보: 품목 대장 · 거래처 관리 · 공정 관리 · 설비 대장 …) #}
+      {# 3단 (기준 › 품목 대장 › 분류처럼): 대메뉴 › 묶음 탭 › 하위 메뉴
+         묶음 없는 메뉴는 순서대로 단독 탭 (12/17 기준: 품목 대장 · 거래처 관리 · 공정 관리 · 설비 대장 …) #}
       {% set cur_part = tab.part if tab else none %}
       <nav class="tabs v2-tabs" aria-label="{{ menu.label }} 묶음">
         {% for t in menu.tabs %}

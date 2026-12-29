@@ -85,8 +85,8 @@ def test_menus_by_owner(db: Session, make_user: Callable[..., AppUser]) -> None:
     assert s.get("/purchase/accessories") == "영업" and "/production/dies" not in s
     assert "/purchase/accessories/receiving" not in s
     p = _hrefs(db, make_user, "planning")
-    assert p.get("/production/dies") == "생산관리"
-    assert p.get("/purchase/accessories/receiving") == "생산관리"
+    assert p.get("/production/dies") == "생산"
+    assert p.get("/purchase/accessories/receiving") == "생산"
     assert "/purchase/accessories" not in p
     d = _hrefs(db, make_user, "design")
     assert "/sales/tooling" not in d and s.get("/sales/tooling") == "영업"  # 박·수지판 발주
