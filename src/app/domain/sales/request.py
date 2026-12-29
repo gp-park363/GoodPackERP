@@ -20,14 +20,14 @@ from datetime import date
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session
 
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.models import AppUser
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
-from app.domain.masterdata import dielines, tools
+from app.domain.masterdata import dielines
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import DielineSet, Item, Layout, LayoutLine, SpecRevision
@@ -136,12 +136,6 @@ def plate_item(lay: Layout) -> Item | None:
     main = [ll for ll in lay.lines if not ll.is_accessory and ll.allocation_ratio != 0]
     first = (main or list(lay.lines) or [None])[0]
     return first.item if first is not None else None
-
-
-def layout_of(ri: DesignRequestItem) -> Layout:
-    """예전 목형 의뢰 대상 판 (12/29 전 의뢰만)."""
-    assert ri.layout is not None, "판이 있는 예전 목형 의뢰가 아니에요"
-    return ri.layout
 
 
 def dieline_of(ri: DesignRequestItem) -> DielineSet:
@@ -272,32 +266,6 @@ def unlinked_quote_lines(db: Session, req: DesignRequest) -> list[QuoteLine]:
     return [ln for ln in req.quote.lines if active_request_of(db, ln.item_id) is None]
 
 
-def quote_plates(q: Quote) -> list[Layout]:
-    """견적의 판 (② 판마다 묶은 순서, 중지 빼고). 따로 찍는 견적품 구성품의 판도 (12/28)."""
-    out = [lay for lay, _ in sales.quote_plates(q) if lay is not None and lay.status != "stopped"]
-    db = object_session(q)
-    if db is not None:
-        for child in sales.quote_component_items(db, q):
-            lay = child.plate
-            if lay is not None and lay.status != "stopped" and lay not in out:
-                out.append(lay)
-    return out
-
-
-def unlinked_quote_plates(db: Session, q: Quote) -> list[Layout]:
-    """견적의 판 중 아직 진행 중 목형 의뢰에 없는 판."""
-    return [lay for lay in quote_plates(q) if active_die_request_of(db, lay.id) is None]
-
-
-def die_needed(db: Session, lay: Layout) -> str | None:
-    """목형 의뢰가 필요한 까닭 (없으면 None): 확정 전 판, 목형 없는 판."""
-    if lay.status == "draft":
-        return "판 확정 전"
-    if tools.tool(db, lay.id, "MD") is None:
-        return "목형 없음"
-    return None
-
-
 def list_requests(
     db: Session,
     q: str | None = None,
@@ -335,15 +303,6 @@ def _check_free(db: Session, item: Item, req: DesignRequest | None) -> None:
         raise BusinessError(
             f"{item.code}은(는) 진행 중인 디자인 의뢰 {other.code}에 이미 있어요.",
             "같은 제품으로 의뢰를 두 번 만들 수 없어요. 그 의뢰를 쓰거나 중지한 뒤 다시 해 주세요.",
-        )
-
-
-def _check_free_plate(db: Session, lay: Layout, req: DesignRequest | None) -> None:
-    other = active_die_request_of(db, lay.id, exclude_request_id=req.id if req else None)
-    if other is not None:
-        raise BusinessError(
-            f"{lay.code}은(는) 진행 중인 칼선 의뢰 {other.code}에 이미 있어요.",
-            "같은 칼선으로 의뢰를 두 번 만들 수 없어요. 그 의뢰를 쓰거나 중지한 뒤 다시 해 주세요.",
         )
 
 
@@ -405,34 +364,6 @@ def _add_product(db: Session, req: DesignRequest, item: Item) -> DesignRequestIt
     return ri
 
 
-def _add_plate(db: Session, req: DesignRequest, lay: Layout) -> DesignRequestItem:
-    """목형 의뢰에 판 넣기.
-    목형 구분 기본값: 판에 목형이 있으면 기존 목형 사용, 없으면 신규 제작."""
-    if lay.customer_id != req.customer_id:
-        raise BusinessError(f"{lay.code}은(는) 다른 고객의 판이에요.")
-    if lay.status == "stopped":
-        raise BusinessError(f"{lay.code}은(는) 중지된 판이에요.")
-    ds = dielines.ensure(db, lay).set
-    if any(ri.layout_id == lay.id or ri.dieline_set_id == ds.id for ri in req.items):
-        raise BusinessError(f"{lay.code}은(는) 이미 이 의뢰에 있어요.")
-    _check_free_plate(db, lay, req)
-    need = "reuse" if tools.tool(db, lay.id, "MD") is not None else "new"
-    ri = DesignRequestItem(
-        request_id=req.id,
-        seq=_next_seq(req),
-        layout_id=lay.id,
-        dieline_set_id=ds.id,
-        die_need=need,
-    )
-    req.items.append(ri)
-    # 판의 의뢰 (목형 작업·목형비 처리 결정이 이 의뢰를 따른다)
-    old = db.get(DesignRequest, lay.request_id) if lay.request_id else None
-    if old is None or old.status == "stopped" or old.kind != "die":
-        lay.request_id = req.id
-    db.flush()
-    return ri
-
-
 def _add_dieline(db: Session, req: DesignRequest, ds: DielineSet) -> DesignRequestItem:
     """칼선 의뢰에 칼선 넣기 (12/29)."""
     if ds.customer_id != req.customer_id:
@@ -482,6 +413,9 @@ def create_dieline_request(
             dielines._add_box(db, ds, ln.item_id)
         if not ds.request_id:
             ds.request_id = req.id
+        for lay in dielines.set_layouts(db, ds):  # 견적 판 (지금 견적 → 수주 흐름, 2·3a단계까지)
+            if lay.request_id is None:
+                lay.request_id = req.id
     else:
         ds = dielines.create(
             db,
@@ -527,31 +461,6 @@ def create_from_quote(
     return req
 
 
-def create_die_from_quote(
-    db: Session, q: Quote, layout_ids: list[int], values: dict[str, Any] | None = None
-) -> DesignRequest:
-    """견적 → 목형 의뢰. 고른 견적 판이 의뢰 대상이 된다.
-    만들면서 바로 의뢰한다 (목형실 접수 대기)."""
-    _quote_open(q)
-    plates = [lay for lay in quote_plates(q) if lay.id in set(layout_ids)]
-    if not plates:
-        raise BusinessError("의뢰할 판을 골라 주세요.")
-    _one_per_quote(db, q, "die")
-    req = _new_request(db, "die", q.customer_id, q.id, values or {})
-    for lay in plates:
-        _add_plate(db, req, lay)
-    _fill_title(req)
-    audit.record(
-        db,
-        "create",
-        "design_request",
-        req.id,
-        summary=f"{req.code} ← {q.code} (판 {len(plates)}개)",
-    )
-    submit(db, req)
-    return req
-
-
 def _quote_open(q: Quote) -> None:
     if q.status not in ("draft", "sent"):
         raise BusinessError("작성·제출 상태 견적에서만 의뢰할 수 있어요.")
@@ -581,23 +490,6 @@ def create_from_items(
     audit.record(
         db, "create", "design_request", req.id, summary=f"{req.code} ({len(items)}개 제품)"
     )
-    return req
-
-
-def create_die_from_layouts(
-    db: Session, customer_id: Any, layout_ids: list[int], values: dict[str, Any] | None = None
-) -> DesignRequest:
-    """판 → 목형 의뢰 (판 대장에서, 견적과 연결하지 않음). 판 새 버전·칼 변경 등."""
-    cust = _customer(db, customer_id)
-    lays = [db.get(Layout, i) for i in dict.fromkeys(layout_ids)]
-    if not lays or any(lay is None for lay in lays):
-        raise BusinessError("의뢰할 판을 골라 주세요.")
-    req = _new_request(db, "die", cust.id, None, values or {})
-    for lay in lays:
-        assert lay is not None
-        _add_plate(db, req, lay)
-    _fill_title(req)
-    audit.record(db, "create", "design_request", req.id, summary=f"{req.code} (판 {len(lays)}개)")
     return req
 
 
@@ -702,22 +594,6 @@ def link_quote_lines(
             raise BusinessError(f"{ln.item.code}은(는) 이미 이 의뢰에 있어요.")
         added.append(_add_from_line(db, req, ln))
     _after_add(db, req, [item_of(ri).code for ri in added])
-    return added
-
-
-def add_plates(db: Session, req: DesignRequest, layout_ids: list[int]) -> list[DesignRequestItem]:
-    """목형 의뢰에 판 추가: 견적 의뢰면 그 견적의 판, 아니면 같은 고객의 판."""
-    _active(req)
-    if req.kind != "die":
-        raise BusinessError("디자인 의뢰에는 제품을 더해요.")
-    if req.quote is not None:
-        lays = [lay for lay in quote_plates(req.quote) if lay.id in set(layout_ids)]
-    else:
-        lays = [lay for i in layout_ids if (lay := db.get(Layout, i)) is not None]
-    if not lays:
-        raise BusinessError("더할 판을 골라 주세요.")
-    added = [_add_plate(db, req, lay) for lay in lays]
-    _after_add(db, req, [dieline_of(ri).code for ri in added])
     return added
 
 

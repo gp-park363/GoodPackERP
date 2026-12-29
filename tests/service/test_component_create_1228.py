@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 import app.core.models  # noqa: F401
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item
-from app.domain.sales import request as req_svc
 from app.domain.sales import service as sales
 from app.web.erp.masters.engine import display_value
 from app.web.erp.routers.quotes import _product_fields
@@ -87,7 +86,6 @@ def test_quote_new_component_same_and_new_plate(client: TestClient, db: Session)
     db.refresh(line)
     for t in line.tiers:
         assert t.component_cost > before[t.qty]  # 따로 찍는 원가
-    assert own in req_svc.quote_plates(q)  # 목형 의뢰 대상에도
     assert "별도 생산" in r.text
 
     # 빼면 구성품 견적품은 쓰지 않고 그 판도 중지

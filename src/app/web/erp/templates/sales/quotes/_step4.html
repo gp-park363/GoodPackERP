@@ -27,7 +27,7 @@
         <td class="text-code"><a href="/sales/requests/{{ r.id }}" data-ui-panel>{{ r.code }}</a></td>
         <td>{{ rules.REQUEST_KIND[r.kind] }}</td>
         <td>{{ r.title or "" }}</td>
-        <td>{% for ri in r.items %}<span class="text-code">{{ ri.item.code if ri.item else ri.layout.code }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
+        <td>{% for ri in r.items %}<span class="text-code">{{ ri.item.code if ri.item else (ri.dieline_set.code if ri.dieline_set else ri.layout.code) }}</span>{{ ", " if not loop.last }}{% endfor %}</td>
         <td>{{ r.due_date or "" }}</td>
         <td>{% include "sales/requests/_status.html" %}</td>
       </tr>

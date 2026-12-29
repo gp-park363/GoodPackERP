@@ -171,6 +171,26 @@ def test_request_unstop_and_return(demo: Session, asker: AppUser) -> None:
     assert "디자인 작업" in opt.blockers[0]
 
 
+def test_dieline_request_unstop(demo: Session, asker: AppUser) -> None:
+    """칼선 의뢰 다시 진행 (12/29): 같은 칼선이 다른 진행 중 칼선 의뢰에 있으면 막는다."""
+    box = _box(demo)
+    q = sales.create_quote(demo, {"customer_id": box.customer_id})
+    ln = sales.add_quote_line(demo, q, box.id, tiers="1000")
+    due = {"due_date": clock.today() + timedelta(days=9)}
+    req = rq.create_dieline_request(demo, q, [ln.id], due)
+    rq.submit(demo, req)
+    rq.stop(demo, req, "고객 보류")
+    opt = _option(demo, "design_request", req, "request.unstop")
+    assert opt.after == "의뢰" and opt.blockers == []
+    other = rq.create_dieline_request(demo, q, [ln.id], due)  # 같은 견적 = 같은 칼선
+    assert other.items[0].dieline_set_id == req.items[0].dieline_set_id
+    blockers = _option(demo, "design_request", req, "request.unstop").blockers
+    assert any(req.items[0].dieline_set.code in b_ for b_ in blockers)
+    rq.stop(demo, other)
+    _run(demo, "design_request", req, "request.unstop", asker)
+    assert req.status == "submitted"
+
+
 # ================================================================ 디자인
 
 

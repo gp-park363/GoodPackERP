@@ -3592,7 +3592,7 @@ def new_layout_version(
     ]
     # 칼선도 새 버전 (12/29): 이 판의 판배열은 새 칼선의 같은 판배열로. 목형 연결·파일은 이어받는다
     old_dl = dielines.ensure(db, lay)
-    _, dl_map = dielines.new_version(db, old_dl.set)
+    _, dl_map = dielines.new_version(db, old_dl.set, check=False)
     new_dl = dl_map[old_dl.id]
     new.dieline_id = new_dl.id
     for k in dielines.STRUCT:

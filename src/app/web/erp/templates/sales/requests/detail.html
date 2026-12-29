@@ -246,12 +246,6 @@
   <p class="text-sub mt-16">제품이 앉은 판이 아직 없어요. 판은 견적 ② 판·제품이나 판 대장에서 정해요.</p>
   {% endif %}
   {% endif %}
-  {% if addable and can_edit %}
-  <form class="row gap-8 mt-16" method="post" action="/sales/requests/{{ req.id }}/plates" hx-confirm="고른 판을 이 목형 의뢰에 더할까요?">
-    {% for lay in addable %}<label class="row gap-4"><input type="checkbox" name="plate" value="{{ lay.id }}"> {{ lay.name }} <span class="text-sub">({{ lay.code }})</span></label>{% endfor %}
-    <button class="btn btn-secondary btn-s" type="submit">견적 판 더하기</button>
-  </form>
-  {% endif %}
 </section>
 
 <section class="card">

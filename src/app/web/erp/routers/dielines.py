@@ -69,7 +69,12 @@ def register(
             "rows": rows,
             "q": q or "",
             "status": status,
-            "statuses": {"live": "쓰는 칼선", "draft": "작성", "confirmed": "확정", "all": "전체"},
+            "statuses": {
+                "live": "쓰는 칼선",
+                "draft": "작성",
+                "confirmed": "확정",
+                "all": "전체 (지난 버전·중지)",
+            },
             "chip": STATUS_CHIP,
             "md_rules": md_rules,
             "dl": dielines,
@@ -192,7 +197,9 @@ def detail(
             "can_header": auth.can(WORK),
             "can_confirm": can_work and ds.status == "draft",
             "can_accept": req is not None and req.status == "submitted" and auth.can(WORK),
-            "can_version": auth.can(WORK) and ds.status != "stopped",
+            "can_version": auth.can(WORK)
+            and ds.status == "confirmed"
+            and all(v.version <= ds.version for v in versions),
             "can_link": {
                 d.id: can_die and tasks[d.id] is None and d.status != "stopped" for d in dls
             },

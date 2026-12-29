@@ -189,7 +189,7 @@ def test_request_layout_goes_to_order(
     assert db.scalar(select(Layout).where(Layout.request_id.is_not(None))) is None
     lay = ln.layout
     assert lay is not None and lay.quote_id == q.id  # 견적 판 (12/24 판 먼저 구조)
-    rq.create_die_from_quote(db, q, [lay.id], {"due_date": clock.today() + timedelta(9)})
+    rq.create_dieline_request(db, q, [ln.id], {"due_date": clock.today() + timedelta(9)})
     assert lay.request_id is not None
     assert lay.status == "draft"
     assert svc.request_layout_id(db, q, ln.item_id) == lay.id

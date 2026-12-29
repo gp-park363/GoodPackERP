@@ -334,9 +334,8 @@ def test_preorder_cells_follow_each_step(db: Session) -> None:
     assert cell("design") == ("done", "확정 2/2")
 
     assert pg.layouts_of(db, [r.id]) == []  # 디자인 의뢰에는 판이 없다
-    mr = rq.create_die_from_quote(
-        db, q, [l2.layout_id or 0], {"due_date": clock.today() + timedelta(30)}
-    )
+    mr = rq.create_dieline_request(db, q, [l2.id], {"due_date": clock.today() + timedelta(30)})
+    rq.submit(db, mr)
     rq.accept(db, mr)
     (lay,) = pg.layouts_of(db, [mr.id])  # 속지 독판 (목형 의뢰의 판 = 목형 발주 대상)
     base = db.get(Layout, l1.layout_id)

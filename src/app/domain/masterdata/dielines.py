@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.core import audit, clock, numbering
 from app.core.context import current_actor
@@ -98,6 +98,9 @@ def of(db: Session, lay: Layout) -> Dieline:
     return ensure(db, lay)
 
 
+_Older = aliased(DielineSet)
+
+
 def search(
     db: Session,
     q: str | None = None,
@@ -106,12 +109,24 @@ def search(
     customer_id: int | None = None,
     limit: int = 300,
 ) -> list[DielineSet]:
-    """칼선 대장: 고객·코드·이름·견적, 박스(제품)로 찾기. 지난 버전도 나온다."""
+    """칼선 대장: 고객·코드·이름·견적, 박스(제품)로 찾기.
+    live(쓰는 칼선) = 중지 빼고 일련마다 최근 버전만, 그 밖의 상태·전체는 지난 버전도."""
     from app.domain.sales.models import Quote
 
     stmt = select(DielineSet).join(Customer, Customer.id == DielineSet.customer_id)
     if status == "live":
-        stmt = stmt.where(DielineSet.status != "stopped")
+        newer = (
+            select(DielineSet.id)
+            .where(
+                DielineSet.customer_id == _Older.customer_id,
+                DielineSet.serial == _Older.serial,
+                DielineSet.version > _Older.version,
+            )
+            .correlate(_Older)
+            .exists()
+        )
+        older_ids = select(_Older.id).where(newer)
+        stmt = stmt.where(DielineSet.status != "stopped", DielineSet.id.not_in(older_ids))
     elif status:
         stmt = stmt.where(DielineSet.status == status)
     if customer_id:
@@ -269,7 +284,6 @@ def _new_dieline(db: Session, s: DielineSet, name: str | None = None) -> Dieline
         customer_id=s.customer_id,
         status="draft",
     )
-    db.add(dl)
     s.dielines.append(dl)
     db.flush()
     return dl
@@ -711,16 +725,31 @@ def stop(db: Session, s: DielineSet) -> None:
 
 
 def new_version(
-    db: Session, s: DielineSet, *, move: Iterable[Layout] = ()
+    db: Session, s: DielineSet, *, move: Iterable[Layout] = (), check: bool = True
 ) -> tuple[DielineSet, dict[int, Dieline]]:
     """칼선 새 버전 (같은 일련, 버전 +1, 작성): 박스·판배열·목형 연결·파일을 복사한다.
-    move = 새 버전으로 옮길 판 (판 새 버전). 돌려주는 것: 새 칼선, 앞 판배열 id → 새 판배열."""
+    move = 새 버전으로 옮길 판 (판 새 버전). 돌려주는 것: 새 칼선, 앞 판배열 id → 새 판배열.
+    칼선 화면에서는(check) 확정한 칼선의 가장 최근 버전일 때만 (작성 중이면 그대로 고친다).
+    판 새 버전은 검사 없이 판이 쓰던 칼선에서 만든다."""
     cust = _customer(db, s.customer_id)
+    if check and s.status != "confirmed":
+        raise BusinessError(
+            "확정한 칼선만 새 버전을 만들어요.", "작성 중인 칼선은 그대로 고쳐 주세요."
+        )
     latest = db.scalar(
         select(func.max(DielineSet.version)).where(
             DielineSet.customer_id == s.customer_id, DielineSet.serial == s.serial
         )
     )
+    if check and latest is not None and latest > s.version:
+        newer = db.scalar(
+            select(DielineSet).where(
+                DielineSet.customer_id == s.customer_id,
+                DielineSet.serial == s.serial,
+                DielineSet.version == latest,
+            )
+        )
+        raise BusinessError(f"이미 새 버전 {newer.code if newer else ''}이(가) 있어요.")
     code, _ = _code(db, cust, s.serial, (latest or 0) + 1)
     new = DielineSet(
         code=code,
@@ -764,8 +793,7 @@ def new_version(
             for ln in dl.lines
         ]
         _recalc(nd)
-        db.add(nd)
-        new.dielines.append(nd)
+        new.dielines.append(nd)  # db.add 먼저 하면 목록을 읽을 때 한 번 더 들어간다
         db.flush()
         dl_map[dl.id] = nd
     for lay in move:

@@ -122,8 +122,9 @@ def _busy_elsewhere(db: Session, req: DesignRequest) -> list[str]:
     out = []
     for ri in req.items:
         if req.kind == "die":
-            other = req_svc.active_die_request_of(db, ri.layout_id or 0, exclude_request_id=req.id)
-            code = req_svc.layout_of(ri).code
+            ds = req_svc.dieline_of(ri)  # 칼선 의뢰 = 칼선 (12/29)
+            other = req_svc.active_dieline_request_of(db, ds.id, exclude_request_id=req.id)
+            code = ds.code
         else:
             other = req_svc.active_request_of(db, ri.item_id or 0, exclude_request_id=req.id)
             code = req_svc.item_of(ri).code

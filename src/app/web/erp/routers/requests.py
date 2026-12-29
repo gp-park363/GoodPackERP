@@ -18,7 +18,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import dielines
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Item, Layout
+from app.domain.masterdata.models import Item
 from app.domain.production import die
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as prod_rules
@@ -455,38 +455,6 @@ async def create_from_quote(
     return flash_redirect(f"/sales/requests/{req.id}", "request_submit")  # 바로 접수 대기
 
 
-@router.post("/from-quote/{quote_id}/die")
-async def create_die_from_quote(
-    request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
-) -> Response:
-    """견적 → 목형 의뢰 (고른 견적 판). 바로 목형실 접수 대기."""
-    require_perm(auth, perm.REQUEST_EDIT)
-    form = await request.form()
-    data = {k: v for k, v in form.items() if k != "plate" and isinstance(v, str)}
-    try:
-        values = parse_row(db, None, data, _header_fields(db, "die"), partial=False)
-    except FieldErrors as e:
-        raise BusinessError(" / ".join(e.errors.values())) from e
-    q = db.get(Quote, quote_id)
-    if q is None:
-        raise NotFoundError("견적을 찾을 수 없어요.")
-    req = svc.create_die_from_quote(db, q, _ids(form.getlist("plate")), values)
-    if _to_quote(request, form):
-        return _quote_result(request, db, auth, req, "를 요청했어요")
-    return flash_redirect(f"/sales/requests/{req.id}", "request_submit")
-
-
-@router.post("/from-plate/{layout_id}")
-def create_from_plate(layout_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """판 대장 → 목형 의뢰 (작성 상태로 만들고 의뢰 화면에서 정보를 채워 의뢰)."""
-    require_perm(auth, perm.REQUEST_EDIT)
-    lay = db.get(Layout, layout_id)
-    if lay is None:
-        raise NotFoundError("판을 찾을 수 없어요.")
-    req = svc.create_die_from_layouts(db, lay.customer_id, [lay.id], {})
-    return flash_redirect(f"/sales/requests/{req.id}", "created")
-
-
 # ================================================================ 상세
 
 
@@ -559,9 +527,6 @@ def _detail(
             "can_accept": auth.can(_accept_perm(req)),
             "designers": svc.designer_choices(db) if not die_kind else [],
             "done": {ri.id: svc.target_done(db, ri) for ri in req.items},
-            "addable": svc.unlinked_quote_plates(db, req.quote)
-            if die_kind and req.quote is not None and req.status in rules.REQUEST_ACTIVE
-            else [],
             # 판·목형 (v1.4 3.5·3.8·3.11): 목형 의뢰는 그 판, 디자인 의뢰는 제품이 앉은 판 (보기만)
             "dies": die.summary_for_request(db, req),
             "dl": dielines,
@@ -620,20 +585,6 @@ async def link_lines(
     if _to_quote(request, form) and req.quote_id:
         return _quote_result(request, db, auth, req, "에 제품을 더했어요")
     return flash_redirect(f"/sales/requests/{req.id}", "item_added")
-
-
-@router.post("/{request_id}/plates")
-async def add_plates(
-    request: Request, request_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
-) -> Response:
-    """목형 의뢰에 판 더하기 (견적 의뢰는 그 견적의 판)."""
-    require_perm(auth, perm.REQUEST_EDIT)
-    req = _request(db, request_id)
-    form = await request.form()
-    svc.add_plates(db, req, _ids(form.getlist("plate")))
-    if _to_quote(request, form) and req.quote_id:
-        return _quote_result(request, db, auth, req, "에 판을 더했어요")
-    return _back(req, "plate_added")
 
 
 @router.post("/{request_id}/items/{ri_id}")

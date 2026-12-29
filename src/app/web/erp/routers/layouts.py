@@ -503,7 +503,6 @@ def _detail(
             # 칼선 (12/29): 구성·조·칼사이즈·시트 크기·판배열·목형은 칼선에서 온다
             "dl": dielines.brief(db, lay.dieline),
             "sales_rules": sales_rules,
-            "can_die_request": auth.can(sales_perm.REQUEST_EDIT) and lay.status != "stopped",
             "box_size": svc.box_size_text,
             "blank_size": svc.blank_size_text,
             # 발주 변경 (변경 검토 3.6)

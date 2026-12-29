@@ -253,7 +253,7 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     assert lay.request_id is None
     design_req = rq.create_from_quote(demo, q, [box_ln, ins_ln], {"title": "세트", **_due()})
     assert lay.request_id is None  # 디자인 의뢰는 판을 가져가지 않는다
-    req = rq.create_die_from_quote(demo, q, [lay.id], _due())
+    req = rq.create_dieline_request(demo, q, [box_ln, ins_ln], _due())
     assert req.kind == "die" and lay.request_id == req.id
     # 의뢰 뒤에 판을 다시 묶으면 목형 의뢰의 판이 새 판으로 바뀐다
     lay2 = svc.designate_quote_layout(demo, q, [(box_ln, 2, False), (ins_ln, 3, False)])

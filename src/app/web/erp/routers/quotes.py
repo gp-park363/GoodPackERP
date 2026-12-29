@@ -592,12 +592,6 @@ def _detail(
             }
             if step == 4
             else {},
-            # 목형 의뢰 (12/24 분리): 견적의 판마다 진행 중 목형 의뢰·의뢰가 필요한 까닭
-            "plates": req_svc.quote_plates(q),
-            "plate_request": {
-                lay.id: req_svc.active_die_request_of(db, lay.id) for lay in req_svc.quote_plates(q)
-            },
-            "die_needed": {lay.id: req_svc.die_needed(db, lay) for lay in req_svc.quote_plates(q)},
             "open_die_request": req_svc.active_request_of_quote(db, q.id, "die"),
             "quote_dieline": dielines.of_quote(db, q.id) if step == 4 else None,
             "request_due_required": setting.get(db, setting.REQUEST_REQUIRE_DUE),

@@ -14,6 +14,7 @@ from app.core import clock
 from app.core.auth.service import create_user
 from app.core.errors import BusinessError
 from app.core.notify import Notification
+from app.domain.masterdata import dielines
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Asset, Item, Layout, Partner
@@ -50,22 +51,25 @@ def _partner(db: Session) -> Partner:
     return p
 
 
-def _plate(db: Session, name: str | None = None) -> Layout:
-    """박스 2조 + 속지 4조 판 (판 대장에서 영업이 정한 판)."""
+def _quote_plate(db: Session, name: str = "세트 박스") -> tuple[sales.Quote, Layout]:
+    """박스 2조 + 속지 4조 견적 판."""
     box, insert = _item(db, BOX), _item(db, INSERT)
-    return md.create_layout_from_items(
-        db, box.customer_id or 0, [(box.id, 2), (insert.id, 4)], include_components=False, name=name
-    )
+    q = sales.create_quote(db, {"customer_id": box.customer_id})
+    a = sales.add_quote_line(db, q, box.id, tiers="1000")
+    b = sales.add_quote_line(db, q, insert.id, tiers="1000")
+    lay = sales.designate_quote_layout(db, q, [(a.id, 2, False), (b.id, 4, False)])
+    lay.name = name
+    return q, lay
 
 
-def _accepted_request(db: Session, lay: Layout | None = None) -> DesignRequest:
-    """판 → 목형 의뢰 → 목형실 접수."""
-    lay = lay or _plate(db)
-    req = rq.create_die_from_layouts(
+def _accepted_request(db: Session, name: str = "세트 박스") -> DesignRequest:
+    """견적 판 → 칼선 의뢰(견적에서) → 목형실 접수 (12/29: 판에서 의뢰하지 않음)."""
+    q, _ = _quote_plate(db, name)
+    req = rq.create_dieline_request(
         db,
-        lay.customer_id,
-        [lay.id],
-        {"due_date": clock.today() + timedelta(days=20), "title": "세트 박스"},
+        q,
+        [ln.id for ln in q.lines],
+        {"due_date": clock.today() + timedelta(days=20), "title": name},
     )
     rq.submit(db, req)
     rq.accept(db, req)
@@ -81,7 +85,7 @@ def test_layout_from_request_and_die_lock(demo: Session) -> None:
     req = _accepted_request(demo)
     lay = _lay(demo, req)
     assert req.kind == "die" and req.code.startswith("MR-")
-    assert lay.request_id == req.id and lay.status == "draft"
+    assert lay.status == "draft" and lay.dieline.set_id == req.items[0].dieline_set_id
     assert lay.layout_type == "mixed"  # 박스 + 속지 = 합판 (12/21)
     assert sorted((ln.item.code, ln.up) for ln in lay.lines) == [(BOX, 2), (INSERT, 4)]
     assert (lay.sheet_length, lay.sheet_width) == (788, 1091)  # 박스 재단 규격
@@ -112,12 +116,21 @@ def test_die_needs_accepted_die_request(demo: Session) -> None:
     assert lay is not None
     with pytest.raises(BusinessError, match="목형 의뢰가 있는 판배열"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)
-    req = rq.create_die_from_layouts(
-        demo, lay.customer_id, [lay.id], {"due_date": clock.today() + timedelta(days=9)}
+    q, qlay = _quote_plate(demo)
+    req = rq.create_dieline_request(
+        demo, q, [ln.id for ln in q.lines], {"due_date": clock.today() + timedelta(days=9)}
     )
     rq.submit(demo, req)
+    md.confirm_layout(demo, qlay)
     with pytest.raises(BusinessError, match="목형 의뢰가 있는 판배열"):
-        die.order_die(demo, lay, partner_id=_partner(demo).id)  # 의뢰만 하고 접수 전
+        die.order_die(demo, qlay, partner_id=_partner(demo).id)  # 의뢰만 하고 접수 전
+    # 재주문처럼 칼선 의뢰가 없는 판은 판배열의 [목형 의뢰]로 (12/29)
+    for a in demo.scalars(select(Asset).where(Asset.kind == "MD", Asset.layout_id == lay.id)):
+        a.status = "disposed"
+    lay.dieline.die_id = None
+    dielines.request_die(demo, lay.dieline)
+    task = die.order_die(demo, lay, partner_id=_partner(demo).id)
+    assert task.request_id is None and task.dieline_id == lay.dieline_id
 
 
 def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
@@ -126,7 +139,8 @@ def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
     assert lay is not None
     for a in demo.scalars(select(Asset).where(Asset.kind == "MD", Asset.layout_id == lay.id)):
         a.status = "disposed"  # 기존 목형이 없다고 치고
-    _accepted_request(demo, lay)
+    lay.dieline.die_id = None
+    dielines.request_die(demo, lay.dieline)  # 판배열의 [목형 의뢰] (재주문, 12/29)
     task = die.order_die(demo, lay, partner_id=_partner(demo).id, cost=D(200000))
 
     o = demo.scalar(select(SalesOrder))
@@ -205,7 +219,7 @@ def web(client: TestClient, db: Session) -> TestClient:  # noqa: F811
 
 
 def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
-    req = _accepted_request(db, _plate(db, "세트 판 구성"))
+    req = _accepted_request(db, "세트 판 구성")
     # 의뢰 화면에서는 판 구성을 만들지 않는다 (12/15: 견적·판 대장에서)
     page = ok(web, f"/sales/requests/{req.id}")
     assert "판 구성 만들기" not in page

@@ -8,9 +8,6 @@
   {% if lay.status == "confirmed" and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/stop" hx-confirm="중지하면 새 작업에 쓸 수 없어요."><button class="btn btn-secondary" type="submit">중지</button></form>
   {% endif %}
-  {% if can_die_request and not die_request %}
-  <form method="post" action="/sales/requests/from-plate/{{ lay.id }}" hx-confirm="이 판의 칼선으로 칼선 의뢰를 만들까요? 의뢰 화면에서 정보를 채워 목형실에 의뢰해요."><button class="btn btn-secondary" type="submit">칼선 의뢰</button></form>
-  {% endif %}
   {% if lay.status in ("confirmed", "stopped") and can_edit %}
   <form method="post" action="/masterdata/layouts/{{ lay.id }}/new-version"><button class="btn btn-weak" type="submit">새 버전 만들기</button></form>
   {% endif %}

@@ -645,27 +645,29 @@ def link_quote_layouts(db: Session, q: Quote) -> None:
         return
     current = [ln.layout for ln in q.lines if ln.layout is not None]
     for r in reqs:
-        have = {ri.layout_id for ri in r.items if ri.layout_id}
+        have = {ri.dieline_set_id for ri in r.items if ri.dieline_set_id}
         for ri in r.items:
-            old = ri.layout
-            if old is None or old.status != "stopped":
+            ds = ri.dieline_set
+            if ds is None:
                 continue
-            items = {ll.item_id for ll in old.lines}
+            olds = dielines.set_layouts(db, ds, live=False)
+            if not olds or any(lay.status != "stopped" for lay in olds):
+                continue  # 칼선을 쓰는 판이 아직 있음
+            items = {ll.item_id for lay in olds for ll in lay.lines}
             new = next(
                 (
                     lay
                     for lay in current
-                    if lay.id not in have
-                    and lay.status != "stopped"
+                    if lay.status != "stopped"
                     and items & {ll.item_id for ll in lay.lines}
+                    and dielines.ensure(db, lay).set_id not in have
                 ),
                 None,
             )
             if new is None:
                 continue
-            have.add(new.id)
-            ri.layout = new
-            ri.dieline_set = dielines.ensure(db, new).set  # 칼선 의뢰 항목은 칼선으로 (1단계)
+            ri.dieline_set = dielines.ensure(db, new).set  # 견적 판을 다시 짠 칼선으로 (1단계)
+            have.add(ri.dieline_set.id)
             if new.request_id is None:
                 new.request_id = r.id
     db.flush()
@@ -773,17 +775,9 @@ def _plate_kept(db: Session, q: Quote, lay: Layout) -> bool:
         return True
     if md.plate_used(db, lay, q.id):
         return True
-    die_req = db.scalar(
-        select(DesignRequestItem.id)
-        .join(DesignRequest, DesignRequest.id == DesignRequestItem.request_id)
-        .where(
-            DesignRequestItem.layout_id == lay.id,
-            DesignRequest.kind == "die",
-            DesignRequest.status.in_(rules.REQUEST_ACTIVE),
-        )
-        .limit(1)
-    )
-    if die_req:
+    from app.domain.sales import request as req_svc
+
+    if req_svc.active_die_request_of(db, lay.id) is not None:  # 판의 칼선이 진행 중 칼선 의뢰에
         return True
     mine = {ln.item_id for ln in q.lines if ln.item.status == "quote"}
     return any(u.id not in mine for u in md.plate_users(db, lay.id))

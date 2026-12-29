@@ -53,29 +53,32 @@ def _quote(db: Session) -> tuple[Quote, Layout]:
     return q, lay
 
 
-def test_die_request_from_plate_to_confirmed(
+def test_die_request_from_quote_to_confirmed(
     client: TestClient,  # noqa: F811
     db: Session,
     make_user: Callable[..., AppUser],
 ) -> None:
     seed_sales_demo(db)
     die_user = make_user(roles=("design_die",))
-    lay = _plate(db)
+    q, lay = _quote(db)
     page = ok(client, f"/masterdata/layouts/{lay.id}")
-    assert f'action="/sales/requests/from-plate/{lay.id}"' in page  # 판 대장에서 목형 의뢰
+    assert "/sales/requests/from-plate/" not in page  # 판에서 의뢰하지 않음 (12/29, 견적에서)
 
-    r = client.post(f"/sales/requests/from-plate/{lay.id}", follow_redirects=False)
+    r = client.post(
+        "/sales/requests/die/new",
+        data={"quote_id": str(q.id), "line": [str(ln.id) for ln in q.lines]},
+        follow_redirects=False,
+    )
     assert r.status_code == 303
-    req = rq.active_die_request_of(db, lay.id)
+    req = rq.active_die_request_of(db, lay.id)  # 견적 판의 칼선에 붙음
     assert req is not None and req.kind == "die" and req.status == "draft"
-    assert req.code.startswith("MR-") and lay.request_id == req.id
+    assert req.code.startswith("MR-")
     (ri,) = req.items
-    assert ri.item_id is None and ri.layout_id == lay.id and ri.die_need == "new"  # 목형 없음
-    assert ri.dieline_set_id == lay.dieline.set_id  # 칼선 의뢰 대상 = 판의 칼선 (12/29)
-    page = ok(client, f"/masterdata/layouts/{lay.id}")
-    assert req.code in page and f"/sales/requests/from-plate/{lay.id}" not in page
+    assert ri.item_id is None and ri.layout_id is None
+    assert ri.dieline_set_id == lay.dieline.set_id  # 칼선 의뢰 대상 = 견적의 칼선 (12/29)
+    assert req.code in ok(client, f"/masterdata/layouts/{lay.id}")
     with pytest.raises(BusinessError, match="진행 중인 칼선 의뢰"):
-        rq.create_die_from_layouts(db, lay.customer_id, [lay.id])  # 판 하나에 진행 중 하나
+        rq.create_dieline_request(db, q, [q.lines[0].id])  # 견적 하나에 진행 중 하나
 
     # 목록은 종류마다 따로. 칼선 의뢰 목록은 칼선 작업으로 (12/29)
     r = client.get("/sales/requests/die", follow_redirects=False)
@@ -95,8 +98,6 @@ def test_die_request_from_plate_to_confirmed(
 
     r = client.post(f"/sales/requests/{req.id}/accept", follow_redirects=False)  # 담당 지정 없이
     assert r.status_code == 303 and req.status == "accepted" and req.designer_id is None
-    r = client.post(f"/sales/requests/{req.id}/items/{ri.id}", data={"die_need": "modify"})
-    assert ri.die_need == "modify"
     r = client.post(f"/sales/requests/{req.id}/start", follow_redirects=False)
     assert r.status_code == 303 and req.status == "working" and req.started_at is not None
 
@@ -190,7 +191,7 @@ def test_request_contact_from_customer(
     from app.domain.masterdata.models import CustomerContact
 
     seed_sales_demo(db)
-    q, lay = _quote(db)
+    q, _ = _quote(db)
     for c in db.scalars(
         select(CustomerContact).where(CustomerContact.customer_id == q.customer_id)
     ):
@@ -209,7 +210,9 @@ def test_request_contact_from_customer(
     die_req = rq.create_dieline_request(db, q, [q.lines[0].id], _due())  # 칼선 의뢰는 목형 담당
     assert die_req.contact_name == "다목형"
     die_req.status = "stopped"
-    die_req2 = rq.create_die_from_quote(db, q, [lay.id], {**_due(), "contact_name": "직접 입력"})
+    die_req2 = rq.create_dieline_request(
+        db, q, [q.lines[0].id], {**_due(), "contact_name": "직접 입력"}
+    )
     assert die_req2.contact_name == "직접 입력"
     detail = ok(client, f"/sales/requests/{req.id}")
     assert 'list="hd-f-contact_name-list"' in detail or req.status != "draft"
@@ -221,8 +224,8 @@ def test_die_menu_and_stats(
     make_user: Callable[..., AppUser],
 ) -> None:
     seed_sales_demo(db)
-    lay = _plate(db)
-    req = rq.create_die_from_layouts(db, lay.customer_id, [lay.id], _due())
+    q, _ = _quote(db)
+    req = rq.create_dieline_request(db, q, [ln.id for ln in q.lines], _due())
     rq.submit(db, req)
     db.commit()
     die_c = login_as(("design_die",), make_user)

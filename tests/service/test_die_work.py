@@ -16,7 +16,7 @@ from app.core.auth.models import AppUser
 from app.core.errors import BusinessError
 from app.domain.masterdata import dielines, tools
 from app.domain.masterdata import service as md
-from app.domain.masterdata.models import Asset, Item, Partner
+from app.domain.masterdata.models import Asset, Item, Layout, Partner
 from app.domain.production import die
 from app.domain.sales import design_dept, die_files
 from app.domain.sales import request as rq
@@ -36,18 +36,17 @@ def _box(db: Session) -> Item:
     return it
 
 
-def _request(db: Session, name: str) -> DesignRequest:
-    """판 → 목형 의뢰 → 접수."""
+def _request(db: Session, name: str) -> tuple[DesignRequest, Layout]:
+    """견적 판 → 칼선 의뢰(견적에서, 그 판의 칼선에 붙음) → 접수."""
     box = _box(db)
-    lay = md.create_layout_from_items(
-        db, box.customer_id or 0, [(box.id, 3)], include_components=False, name=name
-    )
-    req = rq.create_die_from_layouts(
-        db, lay.customer_id, [lay.id], {"due_date": clock.today() + timedelta(days=20)}
-    )
+    q = sales.create_quote(db, {"customer_id": box.customer_id})
+    ln = sales.add_quote_line(db, q, box.id, tiers="1000")
+    lay = sales.designate_quote_layout(db, q, [(ln.id, 3, False)])
+    lay.name = name
+    req = rq.create_dieline_request(db, q, [ln.id], {"title": name, "due_date": _due()})
     rq.submit(db, req)
     rq.accept(db, req)
-    return req
+    return req, lay
 
 
 def _due() -> date:
@@ -83,10 +82,9 @@ def test_die_files_on_plate(
 ) -> None:
     """판배열 파일은 판배열마다 지금 파일 하나 (layout.file_id도 따라간다), 지난 파일은 남긴다."""
     seed_sales_demo(db)
-    req = _request(db, "파일 판")
+    req, lay = _request(db, "파일 판")
     (ri,) = req.items
-    lay = ri.layout
-    assert lay is not None and ri.dieline_set_id == lay.dieline.set_id
+    assert ri.dieline_set_id == lay.dieline.set_id
     ds, dl = ri.dieline_set, lay.dieline
     back = f"/design/dielines/{ds.id}?ri={ri.id}"
     for name in ("a.dxf", "b.dxf"):
@@ -146,12 +144,11 @@ def test_order_die_with_cutline(client: TestClient, db: Session) -> None:  # noq
     """칼선 확정(목형 없이) → 목형 의뢰 → 목형 작업에서 발주 (판배열 잠금).
     칼선 도면은 그 판배열 것만."""
     seed_sales_demo(db)
-    req = _request(db, "발주 판")
+    req, lay = _request(db, "발주 판")
     (ri,) = req.items
-    lay = ri.layout
     assert lay is not None and lay.status == "draft"
     dl = lay.dieline
-    other_lay = _request(db, "다른 판").items[0].layout
+    _, other_lay = _request(db, "다른 판")
     assert other_lay is not None
     other = other_lay.dieline
     cut = die_files.add(db, dl, "cutline", die_files.store(db, io.BytesIO(b"cad"), "cut.dxf"))
@@ -190,9 +187,9 @@ def test_order_die_with_cutline(client: TestClient, db: Session) -> None:  # noq
 def test_link_existing_die(client: TestClient, db: Session) -> None:  # noqa: F811
     """기존 목형 연결 (발주 없음) → 목형 작업 끝, 목형 대장에서 판·파일·Job."""
     seed_sales_demo(db)
-    req = _request(db, "연결 판")
+    req, lay = _request(db, "연결 판")
     (ri,) = req.items
-    lay, ds = ri.layout, ri.dieline_set
+    ds = ri.dieline_set
     assert lay is not None and ds is not None
     dl = lay.dieline
     asset = Asset(
@@ -351,3 +348,65 @@ def test_dieline_request_from_quote(client: TestClient, db: Session) -> None:  #
     assert lay.dieline_id == b_only.id and lay.blank_length == D(320) and lay.status == "confirmed"
     assert [x.id for x in dielines.layouts_of(db, b_only)] == [lay.id]
     assert ds in dielines.of_item(db, b.id) and ds in dielines.of_item(db, a.id)
+
+
+def test_dieline_version_stop_and_register(client: TestClient, db: Session) -> None:  # noqa: F811
+    """판배열 빼기, 새 버전(확정한 칼선의 최근 버전에서만), 칼선 대장 찾기 (12/29)."""
+    seed_sales_demo(db)
+    q = _quote(db)
+    a, b = (ln.item for ln in q.lines)
+    req = rq.create_dieline_request(db, q, [ln.id for ln in q.lines], {"due_date": _due()})
+    rq.submit(db, req)
+    rq.accept(db, req)
+    ds = req.items[0].dieline_set
+    assert ds is not None
+    keep, drop = dielines.add_dieline(db, ds, "합판"), dielines.add_dieline(db, ds, "뺄 것")
+    base = f"/design/dielines/{ds.id}"
+    r = client.post(f"{base}/dielines/{drop.id}/stop", follow_redirects=False)
+    assert r.status_code == 303 and drop.status == "stopped" and dielines.live(ds) == [keep]
+    with db.begin_nested(), pytest.raises(BusinessError, match="확정한 칼선만"):
+        dielines.new_version(db, ds)  # 작성 중이면 그대로 고친다
+    dielines.update_dieline(
+        db,
+        keep,
+        {
+            "ups": {a.id: "2", b.id: "1"},
+            "sheet_length": "788",
+            "sheet_width": "1091",
+            "blank_length": "640",
+            "blank_width": "480",
+        },
+    )
+    die_files.add(db, keep, "layout", die_files.store(db, io.BytesIO(b"l"), "m.dxf"))
+    dielines.confirm_set(db, ds)
+    assert ds.status == "confirmed" and "새 버전" in ok(client, base)
+
+    r = client.post(f"{base}/new-version", follow_redirects=False)
+    assert r.status_code == 303
+    new = dielines.of_quote(db, q.id)
+    assert new is not None and new.id != ds.id and new.version == 2 and new.status == "draft"
+    assert new.code.endswith("02") and new.serial == ds.serial
+    assert [x.item_id for x in new.boxes] == [a.id, b.id]
+    (nd,) = dielines.live(new)  # 뺀 판배열은 옮기지 않는다
+    assert nd.name == "합판" and dielines.lines_text(nd) == dielines.lines_text(keep)
+    assert nd.file_id == keep.file_id and [f.kind for f in die_files.of_dieline(db, nd.id)]
+    assert ds.status == "confirmed"  # 앞 버전은 그대로 (판이 쓰는 동안)
+    with db.begin_nested(), pytest.raises(BusinessError, match="이미 새 버전"):
+        dielines.new_version(db, ds)
+    assert "/new-version" not in ok(client, base)  # 앞 버전 화면에는 버튼이 없다
+
+    # 칼선 대장: 쓰는 칼선은 최근 버전만, 전체는 지난 버전까지
+    live = ok(client, f"/design/dielines?q={a.name}")
+    assert new.code in live and ds.code not in live
+    assert ds.code in ok(client, f"/design/dielines?q={a.name}&status=all")
+    assert new.code in ok(client, f"/design/dielines?q={q.code}")  # 견적 번호로도
+    found = {x.id for x in dielines.search(db, b.code, status="live")}  # 박스 코드로도
+    assert new.id in found and ds.id not in found
+
+    # 판이 쓰는 판배열은 빼지 못한다
+    lay = md.create_layout_from_items(
+        db, q.customer_id, [(a.id, 2), (b.id, 1)], include_components=False, name="세트 판"
+    )
+    dielines.attach(db, lay, keep)
+    with db.begin_nested(), pytest.raises(BusinessError, match="판이"):
+        dielines.stop_dieline(db, keep)

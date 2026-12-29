@@ -25,7 +25,7 @@ from app.domain.costing.models import MonthClose
 from app.domain.costing.period import month_of
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata import tools
-from app.domain.masterdata.models import Layout
+from app.domain.masterdata.models import Dieline, Layout
 from app.domain.material import permissions as mat_perm
 from app.domain.material import rules as mat_rules
 from app.domain.material import service as mat_svc
@@ -681,14 +681,22 @@ def _request_row(db: Session, r: DesignRequest) -> Row:
 
 
 def layouts_of(db: Session, request_ids: list[int]) -> list[Layout]:
+    """칼선 의뢰의 판: 의뢰 칼선의 판배열을 쓰는 판 (12/29), 예전 의뢰는 의뢰 줄의 판."""
     if not request_ids:
         return []
-    """목형 의뢰에 든 판 (12/24 의뢰 분리: 판은 목형 의뢰의 대상)."""
+    set_ids = select(DesignRequestItem.dieline_set_id).where(
+        DesignRequestItem.request_id.in_(request_ids),
+        DesignRequestItem.dieline_set_id.is_not(None),
+    )
+    lay_ids = select(DesignRequestItem.layout_id).where(
+        DesignRequestItem.request_id.in_(request_ids), DesignRequestItem.layout_id.is_not(None)
+    )
     return list(
         db.scalars(
             select(Layout)
-            .join(DesignRequestItem, DesignRequestItem.layout_id == Layout.id)
-            .where(DesignRequestItem.request_id.in_(request_ids))
+            .outerjoin(Dieline, Dieline.id == Layout.dieline_id)
+            .where(Layout.id.in_(lay_ids) | Dieline.set_id.in_(set_ids))
+            .order_by(Layout.id)
         ).unique()
     )
 
