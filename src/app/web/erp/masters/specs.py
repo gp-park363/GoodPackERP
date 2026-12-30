@@ -1024,7 +1024,7 @@ def _asset_detail(db: Session, asset: Asset) -> dict[str, Any]:
         "open": consign.open_move(db, asset),
         "using": using,
         "numbers": svc.asset_number_log(db, asset.id),  # 관리번호·보관 위치 이력
-        # 목형 대장 (12/25): 판의 지금 목형 파일, 이 판들로 생산한 Job·고객 발주 (최근 20)
+        # 목형 대장 (12/25): 판의 지금 목형 파일, 이 판들로 생산한 Job·발주서 (최근 20)
         "die_files": die_files.current_by_layout(db, ids) if asset.kind == "MD" else {},
         "jobs": list(
             db.scalars(select(Job).where(Job.layout_id.in_(ids)).order_by(Job.id.desc()).limit(20))

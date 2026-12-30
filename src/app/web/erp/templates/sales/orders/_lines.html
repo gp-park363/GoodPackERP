@@ -1,4 +1,4 @@
-{# 고객 발주 품목 (12/26 견적처럼): 수량·단가·납기·판 종류·분할 납품은 표에서 바로, 준비비·기본 정보와 함께
+{# 발주서 품목 (12/26 견적처럼): 수량·단가·납기·판 종류·분할 납품은 표에서 바로, 준비비·기본 정보와 함께
    아래 [저장] 한 번(POST /save). 표의 칸은 form="o-save"로 아래 양식에 붙는다(줄 [더 보기] 양식과 겹치지 않게).
    판 구성·디자인·조달과 줄 동작(빼기·취소·리비전·부족 마감)은 줄의 [더 보기] #}
 {% from "masters/_macros.html" import field_input, errors_notice, name_code %}
@@ -76,7 +76,7 @@
                 <label class="field"><span class="field-label">단가</span><input class="input" name="unit_price" value="{{ d[1] | round(2) }}" inputmode="decimal"></label>
                 <label class="field"><span class="field-label">입고 요청일</span><input class="input" type="date" name="required_date" value="{{ ln.due_date or o.due_date or '' }}"></label>
               </div>
-              <p class="text-sub">입고하면 이 고객 재고가 되고, 고객 발주 수량을 다 받으면 출하 대기에 올라요.</p>
+              <p class="text-sub">입고하면 이 고객 재고가 되고, 발주서 수량을 다 받으면 출하 대기에 올라요.</p>
               <button class="btn btn-primary btn-s" type="submit">발주 보내기</button>
             </form>
           </details>{% endif %}
@@ -135,7 +135,7 @@
               <input class="input" name="reason" required placeholder="사유 (예: 고객 {{ shipped_all[ln.id] | int | num }}개로 마감 합의)" aria-label="부족 마감 사유">
               <button class="btn btn-secondary btn-s" type="submit">마감</button>
             </form>
-            <p class="text-sub">출하 {{ shipped_all[ln.id] | int | num }} / 고객 발주 {{ ln.qty | int | num }}. 진행 중인 Job(보충 Job 포함)이 있으면 마감할 수 없어요.</p>
+            <p class="text-sub">출하 {{ shipped_all[ln.id] | int | num }} / 발주서 {{ ln.qty | int | num }}. 진행 중인 Job(보충 Job 포함)이 있으면 마감할 수 없어요.</p>
           </details>
           {% endif %}
           {% if ln.demand_kind == "order" and ln.status != "cancelled" and (can_review_request or reviews[ln.id]) %}
@@ -156,7 +156,7 @@
     <h3>분할 납품 <span class="text-sub">납품할 때마다 수량·납기를 생산에 알려요 (인쇄는 한 번, 후공정은 Lot)</span></h3>
     {% for ln in split_lines %}
     <div class="card mt-8">
-      <p><strong>{{ ln.item.name }}</strong> <span class="text-code">({{ ln.item.code }})</span> · 고객 발주 {{ ln.qty | num }} · 출하 {{ shipped[ln.id] | num }} · 요청 {{ calls[ln.id] | rejectattr("status", "equalto", "cancelled") | sum(attribute="qty") | num }} · 최종 납기 {{ ln.due_date or o.due_date or "" }}</p>
+      <p><strong>{{ ln.item.name }}</strong> <span class="text-code">({{ ln.item.code }})</span> · 발주서 {{ ln.qty | num }} · 출하 {{ shipped[ln.id] | num }} · 요청 {{ calls[ln.id] | rejectattr("status", "equalto", "cancelled") | sum(attribute="qty") | num }} · 최종 납기 {{ ln.due_date or o.due_date or "" }}</p>
       {% if calls[ln.id] %}
       <div class="table-scroll"><table class="table table-cards table-compact mt-8">
         <thead><tr><th>요청일</th><th class="num">수량</th><th>납기</th><th>메모</th><th>상태</th><th></th></tr></thead>
@@ -216,11 +216,11 @@
   {% endif %}
   {% if reorder %}
   <details id="reorder">
-    <summary class="btn btn-secondary btn-s">지난 고객 발주 불러오기 ({{ reorder | length }})</summary>
+    <summary class="btn btn-secondary btn-s">지난 발주서 불러오기 ({{ reorder | length }})</summary>
     <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/reorder" hx-target="#tab">
-      <p class="text-sub">제품마다 마지막 고객 발주예요. 고르고 수량·납기만 넣으면 지금 판 구성·디자인으로 줄을 만들어요. 디자인·목형·판이 그대로면 준비비는 0원이에요.</p>
+      <p class="text-sub">제품마다 마지막 발주서예요. 고르고 수량·납기만 넣으면 지금 판 구성·디자인으로 줄을 만들어요. 디자인·목형·판이 그대로면 준비비는 0원이에요.</p>
       <div class="table-scroll"><table class="table table-cards mt-8">
-        <thead><tr><th></th><th>제품</th><th>직전 고객 발주</th>{% if can_price %}<th class="num">직전 단가</th>{% endif %}<th>바뀐 것</th><th class="num">수량(EA)</th><th>납기</th></tr></thead>
+        <thead><tr><th></th><th>제품</th><th>직전 발주서</th>{% if can_price %}<th class="num">직전 단가</th>{% endif %}<th>바뀐 것</th><th class="num">수량(EA)</th><th>납기</th></tr></thead>
         <tbody>
         {% for c in reorder %}{% set ln = c.line %}
           <tr>

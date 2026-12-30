@@ -2,7 +2,7 @@
 
 - KINDS: 찾을 수 있는 문서 종류. 번호·상대처·제품 이름으로 찾는다.
 - needs(): 이 문서가 지금 왜 멈췄고 누가 무엇을 해야 하나. 저장하지 않고 지금 데이터로 계산한다.
-  고객 발주·견적·의뢰는 진행 현황 칸을 그대로 쓰고, 발주·작업지시 등은 문서 상태를 직접 본다.
+  발주서·견적·의뢰는 진행 현황 칸을 그대로 쓰고, 발주·작업지시 등은 문서 상태를 직접 본다.
 - 금액은 넣지 않는다. 필요하면 원래 문서를 연다.
 """
 
@@ -58,7 +58,7 @@ from app.domain.shipping.models import Shipment, ShipmentLine
 
 SHIPMENT_STATUS = {"draft": "출하 지시", "confirmed": "출하 확정", "cancelled": "취소"}
 SEARCH_LIMIT = 30  # 종류마다
-MAX_ROWS = 5  # 한 문서가 걸린 고객 발주가 많을 때 (판 구성·합쳐 낸 발주)
+MAX_ROWS = 5  # 한 문서가 걸린 발주서가 많을 때 (판 구성·합쳐 낸 발주)
 HISTORY_LIMIT = 200
 
 
@@ -94,7 +94,7 @@ def _partner_ids(like: Like) -> Any:
 
 
 def _order_ids(like: Like) -> Any:
-    """고객·제품 이름으로 찾은 고객 발주."""
+    """고객·제품 이름으로 찾은 발주서."""
     lines = select(SalesOrderLine.order_id).where(SalesOrderLine.item_id.in_(_items(like)))
     return select(SalesOrder.id).where(
         or_(
@@ -196,7 +196,7 @@ KINDS: dict[str, Kind] = {
         off=("stopped",),
     ),
     "sales_order": Kind(
-        "고객 발주",
+        "발주서",
         SalesOrder,
         sales_rules.ORDER_STATUS,
         lambda o: f"/sales/orders/{o.id}",
@@ -510,7 +510,7 @@ def related(db: Session, doc: Doc, rows: list[pg.Row]) -> list[Doc]:
         elif row.kind == "request":
             layouts = pg.layouts_of(db, [row.obj.id])
         for d in pg.related_docs(db, row):
-            if d.entity == "sales_order":  # 판 구성은 디자인과 고객 발주 사이
+            if d.entity == "sales_order":  # 판 구성은 디자인과 발주서 사이
                 for lay in layouts:
                     add("layout", lay)
             obj = db.get(KINDS[d.entity].model, d.id)
@@ -941,7 +941,7 @@ def release_waiting(o: SalesOrder) -> list[str]:
 
 
 def _change_needs(db: Session, doc: Doc, rows: list[pg.Row]) -> list[Need]:
-    """이 고객 발주에 걸린 승인 대기 변경 요청."""
+    """이 발주서에 걸린 승인 대기 변경 요청."""
     ids = [r.obj.id for r in rows if r.kind == "order"]
     if not ids or doc.entity not in ("sales_order", "job", "work_order", "outsource_order"):
         return []
@@ -1004,7 +1004,7 @@ def _own_keys(doc: Doc) -> list[tuple[str, int]]:
 class Event:
     at: datetime
     who: str
-    part: str  # 딸린 줄 이름 (고객 발주 라인 품목, 작업지시 공정)
+    part: str  # 딸린 줄 이름 (발주서 라인 품목, 작업지시 공정)
     log: ActivityLog | None = None
     audit: AuditLog | None = None
 

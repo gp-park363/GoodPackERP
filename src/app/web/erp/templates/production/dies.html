@@ -12,7 +12,7 @@
         <td>{% if lay %}{{ lay.name }}<br><a class="text-code text-sub" href="/masterdata/layouts/{{ lay.id }}">({{ lay.code }})</a>{% endif %}</td>
         <td>{{ p.name if p else "—" }}</td>
         <td class="nowrap">{{ t.due_date or "" }}{% if t.due_date and t.due_date < today %} <span class="chip chip-red">지남</span>{% endif %}</td>
-        <td>{% if job %}<a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a>{% else %}<span class="text-sub">고객 발주 전 (디자인 의뢰)</span>{% endif %}</td>
+        <td>{% if job %}<a class="text-code" href="/production/jobs/{{ job.id }}">{{ job.code }}</a>{% else %}<span class="text-sub">발주서 전 (디자인 의뢰)</span>{% endif %}</td>
         <td><form method="post" action="/production/dies/{{ t.id }}/receive" hx-confirm="{{ t.code }} 목형을 입고하고 목형 대장에 등록할까요?"><button class="btn btn-primary btn-s" type="submit">입고</button></form></td>
       </tr>
     {% endfor %}

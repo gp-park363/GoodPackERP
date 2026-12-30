@@ -134,7 +134,7 @@ def test_die_needs_accepted_die_request(demo: Session) -> None:
 
 
 def test_die_ordered_before_order_links_to_job(demo: Session) -> None:
-    """고객 발주 확정 때 같은 판 구성의 목형 작업을 새로 만들지 않고 Job에 연결 (3.8)."""
+    """발주서 확정 때 같은 판 구성의 목형 작업을 새로 만들지 않고 Job에 연결 (3.8)."""
     lay = demo.scalar(select(Layout).where(Layout.code == "L00105001201"))
     assert lay is not None
     for a in demo.scalars(select(Asset).where(Asset.kind == "MD", Asset.layout_id == lay.id)):
@@ -275,7 +275,7 @@ def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     assert "비용 처리를 정해 주세요" in ok(web, f"/sales/requests/{req.id}")
     r = web.post(
         f"/sales/requests/{req.id}/dies/{task.id}/cost",
-        data={"option": "asset", "note": "다음 고객 발주 대비"},
+        data={"option": "asset", "note": "다음 발주서 대비"},
         follow_redirects=False,
     )
     assert r.status_code == 303 and task.cost_option == "asset"

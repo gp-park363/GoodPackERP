@@ -20,8 +20,8 @@ ENTITY: dict[str, str] = {
     "layout": "판 구성",
     "dieline_set": "칼선",
     "dieline": "판배열",
-    "sales_order": "고객 발주",
-    "sales_order_line": "고객 발주 라인",
+    "sales_order": "발주서",
+    "sales_order_line": "발주서 라인",
     "change_request": "변경 요청",
     "job": "Job",
     "prep_task": "준비 작업",
@@ -98,7 +98,7 @@ ACTION: dict[str, str] = {
     # 견적·디자인
     "lost": "실주",
     "reopen": "다시 작성",
-    "convert": "고객 발주로 바꿈",
+    "convert": "발주서로 바꿈",
     "add_line": "품목 추가",
     # 견적 박스·견적 안 (12/29 흐름 개편 2단계)
     "add_box": "박스 더하기",
@@ -158,7 +158,7 @@ ACTION: dict[str, str] = {
     "generate": "공정 자동 생성",
     "apply_template": "공정 틀 적용",
     **{f"equipment_{k}": v for k, v in EQUIPMENT_LOG_KIND.items()},
-    # 고객 발주
+    # 발주서
     "cancel_line": "라인 취소",
     "change_cost": "변경 비용",
     "delivery_call": "납품 요청",

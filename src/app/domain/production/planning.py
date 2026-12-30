@@ -97,7 +97,7 @@ def _job(db: Session, wo: WorkOrder) -> Job:
 
 
 def design_pending(job: Job) -> list[str]:
-    """디자인 컨펌 전 품목 코드 (조건부 확정 고객 발주, v1.4
+    """디자인 컨펌 전 품목 코드 (조건부 확정 발주서, v1.4
     3.6). 관문: 소부·편성 확정·외주 발주."""
     return [
         ji.item.code
@@ -1016,7 +1016,7 @@ def on_design_swap(db: Session, lines: list[SalesOrderLine], why: str) -> None:
 
 
 def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
-    """디자인 변경으로 고객 발주 라인 보류 → Job 보류·편성
+    """디자인 변경으로 발주서 라인 보류 → Job 보류·편성
     해제·소부한 판 폐기. 해제되면 다시 준비 중."""
     if not lines:
         return
@@ -1054,7 +1054,7 @@ def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
 
 
 def cancel_job(db: Session, job: Job, reason: str | None) -> list[str]:
-    """고객 발주 취소 → Job 취소: 편성 해제, 남은 작업지시
+    """발주서 취소 → Job 취소: 편성 해제, 남은 작업지시
     취소, 소부한 판 폐기 (손실 원가, 12.1)."""
     removed, scrapped = [], []
     for wo in job.work_orders:
@@ -1067,10 +1067,10 @@ def cancel_job(db: Session, job: Job, reason: str | None) -> list[str]:
         elif wo.process_code == PLATE and wo.status == "done":
             wo.note = "판 폐기 (Job 취소)"
             scrapped.append(wo.code)
-    job.status, job.hold_reason = "cancelled", reason or "고객 발주 취소"
+    job.status, job.hold_reason = "cancelled", reason or "발주서 취소"
     job.cancelled_at = clock.now()
     if removed:
-        body = f"고객 발주 취소로 Job 취소: {', '.join(removed)}"
+        body = f"발주서 취소로 Job 취소: {', '.join(removed)}"
         _notify_planners(db, f"편성 해제 {job.code}", body, "/production/plan")
     audit.record(db, "cancel", "job", job.id, summary=f"{job.code} {reason or ''}".strip())
     return [f"판 폐기 {c} (손실 원가)" for c in scrapped]

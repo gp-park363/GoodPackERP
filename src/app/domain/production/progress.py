@@ -60,7 +60,7 @@ class Line:
     good: Decimal | None = None  # 실적 양품 합계
     plan: WorkPlan | None = None
     os: OutsourceOrder | None = None
-    plan_notes: list[str] = field(default_factory=list)  # 판·제품 공정 비고 (고객 발주 비고, 12/26)
+    plan_notes: list[str] = field(default_factory=list)  # 판·제품 공정 비고 (발주서 비고, 12/26)
     piece: PieceLot | None = None
 
 
@@ -225,7 +225,7 @@ def _load(db: Session, jobs: list[Job]) -> _Data:
         if piece_ids
         else {}
     )
-    notes = NoteBook(db, jobs)  # 공정 비고: 고객 발주 비고 (판·제품, 12/26)
+    notes = NoteBook(db, jobs)  # 공정 비고: 발주서 비고 (판·제품, 12/26)
     return _Data(good, plans, os, notes, pieces)
 
 
@@ -339,7 +339,7 @@ def _group_state(group: list[Line]) -> tuple[State, str]:
 
 
 def _specs(job: Job) -> list[Spec]:
-    """고객 발주 품목(구성품 빼고), 없으면 전부. 생산 화면 job_products와 같은 순서."""
+    """발주서 품목(구성품 빼고), 없으면 전부. 생산 화면 job_products와 같은 순서."""
     items = [ji for ji in job.items if ji.demand_kind == "order"] or list(job.items)
     return [
         Spec(

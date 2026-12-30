@@ -1,6 +1,6 @@
 """통합 테스트 ① (개발 계획 9주차): 설계서 23.2 시나리오를 처음부터 끝까지 서비스 계층으로 돌린다.
 
-시나리오마다 제품을 새로 만들고(builder) 고객 발주 확정 → Job → 자재 → 계획·소부 → MES → Split →
+시나리오마다 제품을 새로 만들고(builder) 발주서 확정 → Job → 자재 → 계획·소부 → MES → Split →
 출하·원가 중 그 시나리오의 확인 포인트를 검증한다. 결과표는 docs/통합테스트_1차_결과.md.
 """
 
@@ -144,7 +144,7 @@ def test_s03_offset_four_up(db: Session) -> None:
     assert p.expected_qty % 4 == 0 and p.good_qty == p.expected_qty  # Split 예상 = 시트 × 4
 
 
-# ---- 4. 한 고객 발주 A·B 이종 합판
+# ---- 4. 한 발주서 A·B 이종 합판
 
 
 def test_s04_mixed_layout_jo_allocation(db: Session) -> None:
@@ -232,7 +232,7 @@ def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
     plates = [r.job.id for r in planning.plate_list(db, preview=True)]
     assert plates.index(j2.id) < plates.index(j1.id)
 
-    # 첫째 Job 소부 완료 뒤 고객 발주 취소 → 편성 해제·판 폐기·손실 원가
+    # 첫째 Job 소부 완료 뒤 발주서 취소 → 편성 해제·판 폐기·손실 원가
     for po_line in db.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.job_id == j1.id)):
         po_line.status = "confirmed"
     plate_wo = planning.wo_of(j1, planning.PLATE)
@@ -507,7 +507,7 @@ def test_s08_separately_made_insert(db: Session) -> None:
     assert req is not None and req.action == "make" and req.job_id == ins_job.id
     assert req.allocated_qty == 500 and req.net_qty == 1500
     assert req.note == f"별도 Job {ins_job.code}"
-    assert mat.available(db, insert.id) == 0  # 충당한 재고는 다른 고객 발주가 못 쓴다
+    assert mat.available(db, insert.id) == 0  # 충당한 재고는 다른 발주서가 못 쓴다
     chk = sales.check_order(db, o, o.lines)  # 다시 검증해도 자기 충당분은 재고로 본다
     assert chk.stock_cover[child.id] == 500
     assert any("재고 500EA 먼저 충당" in n for jp in chk.jobs for n in jp.notes)
@@ -622,7 +622,7 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     assert any(c.wo is plate and c.element == "outsource" for c in cost.common)
 
 
-# ---- 21. 고객 발주 후 디자인 변경 (소부 전 / 소부 후)
+# ---- 21. 발주서 후 디자인 변경 (소부 전 / 소부 후)
 
 
 def _new_version(db: Session, item) -> None:

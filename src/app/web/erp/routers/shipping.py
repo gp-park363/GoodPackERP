@@ -94,7 +94,7 @@ def create(
     require_perm(auth, perm.EDIT)
     order = db.get(SalesOrder, int(str(data.get("order_id") or 0)))
     if order is None:
-        raise NotFoundError("고객 발주를 찾을 수 없어요.")
+        raise NotFoundError("발주서를 찾을 수 없어요.")
     qtys = {
         int(k.removeprefix("qty-")): _dec(v)
         for k, v in data.items()

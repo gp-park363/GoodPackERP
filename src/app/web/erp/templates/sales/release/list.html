@@ -2,7 +2,7 @@
 {% block page_actions %}{% if can_release %}
 <form method="post" action="/sales/release/run" hx-confirm="납기까지 확정된 라인을 지금 생산 확정할까요?"><button class="btn btn-primary" type="submit">지금 실행</button></form>
 {% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">스케줄잡이 매일 {{ times or "—" }}에 디자인·목형·납기가 모두 확정된 고객 발주 라인을 생산 확정해요. 시각은 운영 설정 <span class="text-code">plan.release_times</span>에서 바꿔요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">스케줄잡이 매일 {{ times or "—" }}에 디자인·목형·납기가 모두 확정된 발주서 라인을 생산 확정해요. 시각은 운영 설정 <span class="text-code">plan.release_times</span>에서 바꿔요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <h2 class="card-title">실행 기록</h2>
@@ -29,7 +29,7 @@
   {% if rows %}
   <h3 class="mt-24">{{ state[st] }}</h3>
   <table class="table">
-    <thead><tr><th>고객 발주</th><th>품목</th><th>{{ "초과 생산" if st == "released" else "이유" }}</th></tr></thead>
+    <thead><tr><th>발주서</th><th>품목</th><th>{{ "초과 생산" if st == "released" else "이유" }}</th></tr></thead>
     <tbody>{% for e in rows %}<tr>
       <td class="text-code"><a href="/sales/orders/{{ e.order_id }}?tab=check">{{ e.order_code }}</a></td>
       <td class="text-code">{{ e.lines | join(", ") }}</td>

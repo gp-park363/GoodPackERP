@@ -17,7 +17,7 @@
   {% if tab == "cost" %}
     {% if cost_tasks %}
     <h2 class="card-title">목형비 처리 결정 <span class="chip chip-orange">{{ cost_tasks | length }}</span></h2>
-    <p class="text-sub">의뢰가 중지됐거나 고객 발주가 취소돼 쓸 데가 없어진 목형이에요. 영업리더·경리리더가 고객 청구·회사 부담·자산 보유·폐기 중 정해요 (기본: {{ cost_options[default_cost_option] }}). 회사 부담·폐기는 그달 손실 원가가 돼요.</p>
+    <p class="text-sub">의뢰가 중지됐거나 발주서가 취소돼 쓸 데가 없어진 목형이에요. 영업리더·경리리더가 고객 청구·회사 부담·자산 보유·폐기 중 정해요 (기본: {{ cost_options[default_cost_option] }}). 회사 부담·폐기는 그달 손실 원가가 돼요.</p>
     <table class="table table-cards mt-16" id="die-cost">
       <thead><tr><th>목형 작업</th><th>사유</th><th>근거</th><th class="num">목형비</th>{% if can_decide %}<th>처리</th>{% endif %}</tr></thead>
       <tbody>{% for t in cost_tasks %}{% set c = cost_ctx[t.id] %}<tr>

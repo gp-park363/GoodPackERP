@@ -571,7 +571,7 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     revision_of_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
 
     # 화면에는 보이지 않는 단계 (12/21 [확인] 없앰): quote 견적품(임시 코드, 3.9) / draft 등록 /
-    # confirmed 고객 발주 1차 확정에 쓴 품목 (제품명은 권한자만 변경). 화면의 상태는 is_active.
+    # confirmed 발주서 1차 확정에 쓴 품목 (제품명은 권한자만 변경). 화면의 상태는 is_active.
     # 미완 = 빈 필수 칸 (J4·J25)
     status: Mapped[str] = mapped_column(Text, default="draft")
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -821,7 +821,7 @@ class RoutingLine(IdMixin, AuditMixin, Base):
 class ProcessNote(IdMixin, AuditMixin, Base):
     """공정 비고 (12/26): 판·제품의 비고 탭에서 공정을 골라 적는다. 기본 비고는 판·품목의 비고 칸.
     공정 줄마다 적던 비고(routing_line.note)는 여기로 옮겼다.
-    고객 발주에 제품을 넣으면 고객 발주 비고
+    발주서에 제품을 넣으면 발주서 비고
     (order_note)로 복사되고, 작업지시에는 그 공정의 비고가 보인다."""
 
     __tablename__ = "process_note"
@@ -847,7 +847,7 @@ class ProcessNote(IdMixin, AuditMixin, Base):
 
 class PrepRate(IdMixin, AuditMixin, Base):
     """준비비 기준 단가 (12/24): 고객에게 청구하는 디자인비·목형비·박·수지판비의 기본값.
-    영업이 관리한다. 견적·고객 발주 줄에 디자인·목형·판이 새로
+    영업이 관리한다. 견적·발주서 줄에 디자인·목형·판이 새로
     필요할 때 이 값이 들어가고, 없으면 0원.
     박·수지판비는 판 하나(필요한 박·형압판·수지판 칸 하나)마다. 적용 시작일이 늦은 것이 우선."""
 
@@ -1200,7 +1200,7 @@ class Dieline(IdMixin, AuditMixin, Base):
     die_id: Mapped[int | None] = mapped_column(
         ForeignKey("asset.id", use_alter=True, name="fk_dieline_die_id_asset")
     )
-    # 목형 의뢰 (목형 작업 「의뢰」): 고객 발주 전환 때 저절로 (3단계), 그 전에는 버튼으로
+    # 목형 의뢰 (목형 작업 「의뢰」): 발주서 전환 때 저절로 (3단계), 그 전에는 버튼으로
     die_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     die_requested_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

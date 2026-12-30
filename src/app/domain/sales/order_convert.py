@@ -1,6 +1,6 @@
-"""고객 발주 전환 (12/30 흐름 개편 3a, 문서 14.13).
+"""발주서 전환 (12/30 흐름 개편 3a, 문서 14.13).
 
-확정 견적(고른 안·박스·확정 수량·확정 단가) + 안마다 확정 칼선 안 + 납기 → 고객 발주(등록).
+확정 견적(고른 안·박스·확정 수량·확정 단가) + 안마다 확정 칼선 안 + 납기 → 발주서(등록).
 - 판: 안마다 하나. 같은 고객·같은 칼선 안·같은 판 사양·같은 판 공정의 판이 있으면 그 판,
   없으면 새 판(정식 판 코드). 구성 조·칼사이즈·목형은 칼선 안에서, 사양·공정은 안에서.
 - 제품 코드: 견적품(임시 코드)은 전환 때 정식 코드 (새 코드 / 리비전 / 기존 제품 그대로).
@@ -170,7 +170,7 @@ def same_plate(db: Session, opt: QuoteOption, dl: Dieline | None) -> Layout | No
 def plan(db: Session, q: Quote, picks: dict[int, int | None] | None = None) -> list[OptionPlan]:
     """전환 화면: 고른 안마다 박스·칼선 안 후보·판. picks = {안 id: 칼선 안 id | None}."""
     if q.status != "confirmed":
-        raise BusinessError("확정한 견적만 고객 발주로 바꿀 수 있어요.")
+        raise BusinessError("확정한 견적만 발주서로 바꿀 수 있어요.")
     out: list[OptionPlan] = []
     for opt in [o for o in q.options if o.chosen]:
         cands = candidates(db, q, opt)
@@ -274,7 +274,7 @@ def order_from_quote(
     picks: dict[int, int | None] | None = None,
     codes: dict[int, str] | None = None,
 ) -> SalesOrder:
-    """확정 견적 → 고객 발주(등록).
+    """확정 견적 → 발주서(등록).
     picks = {안 id: 칼선 안 id}, codes = {견적품 id: 코드 고르기}."""
     if due_date is None:
         raise BusinessError("납기를 넣어 주세요.")
@@ -282,7 +282,7 @@ def order_from_quote(
         select(SalesOrder.code).where(SalesOrder.quote_id == q.id, SalesOrder.status != "cancelled")
     )
     if alive:
-        raise BusinessError(f"이 견적으로 만든 고객 발주 {alive}이(가) 있어요.")
+        raise BusinessError(f"이 견적으로 만든 발주서 {alive}이(가) 있어요.")
     plans = plan(db, q, picks)
     for p in plans:
         if p.needs_dieline and p.dieline is None:

@@ -1,4 +1,4 @@
-"""M2 견적·디자인·고객 발주 서비스 (통합 시나리오 9·10·21 일부)."""
+"""M2 견적·디자인·발주서 서비스 (통합 시나리오 9·10·21 일부)."""
 
 from decimal import Decimal as D
 
@@ -43,7 +43,7 @@ def _design(db: Session, item_code: str) -> Design:
 
 def test_quote_tiers_and_set_ratio(demo: Session) -> None:
     q = demo.scalar(select(Quote))
-    assert q is not None and q.status == "won"  # 데모에서 고객 발주로 전환
+    assert q is not None and q.status == "won"  # 데모에서 발주서로 전환
     (line,) = q.lines
     assert line.up == 2
     assert line.allocation_ratio == D(1)  # 세트: 박스 75% + 같은 판 속지 25%
@@ -107,17 +107,17 @@ def test_unconfirmed_design_blocks_order(demo: Session) -> None:
 
 
 def test_layout_items_must_match_order(demo: Session) -> None:
-    """7.3 ②: 판 구성의 속지를 '구매'로 바꾸면 판 구성 품목과 고객 발주가 달라져 확정 불가."""
+    """7.3 ②: 판 구성의 속지를 '구매'로 바꾸면 판 구성 품목과 발주서가 달라져 확정 불가."""
     o = _order(demo)
     svc.reply_proof(demo, _design(demo, "I001050005100"), "confirmed", replied_by="김담당")
     child = next(ln for ln in o.lines if ln.demand_kind == "bom")
     svc.update_order_line(demo, o, child, {"supply": "buy"})
     chk = svc.check_order(demo, o)
-    assert any("고객 발주에 없어요" in e for e in chk.errors)
+    assert any("발주서에 없어요" in e for e in chk.errors)
 
 
 def test_design_flow_and_change_after_order(demo: Session) -> None:
-    """디자인 상태 전이, 고객 발주 후 디자인 변경 → 보류 →
+    """디자인 상태 전이, 발주서 후 디자인 변경 → 보류 →
     재컨펌 시 교체 (7.8, 시나리오 21 일부)."""
     d_ins = _design(demo, "I001050005100")
     with pytest.raises(BusinessError):

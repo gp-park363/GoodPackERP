@@ -5,7 +5,7 @@
 - 견적 한 화면: 기본 · 박스 · 칼선 · 파일 · 견적 시트(안 카드 나란히, 첫 안과 다른 칸 표시) ·
   확정(팝업: 안 고르기 + 박스마다 수량). 칸마다 바로 저장하지 않고 카드마다 [저장] 한 번.
 - 옛 견적(견적 줄로 만든 견적)은 2-3까지 옛 화면(quotes._detail)으로 연다.
-- 고객 발주 전환 (3a, 14.13): 확정 견적 + 안마다 확정 칼선 안 + 납기 → 고객 발주(등록).
+- 발주서 전환 (3a, 14.13): 확정 견적 + 안마다 확정 칼선 안 + 납기 → 발주서(등록).
 
 quotes 라우터보다 먼저 등록한다 (같은 주소 /sales/quotes/{id}/… 를 여기서 먼저 받는다).
 """
@@ -659,7 +659,7 @@ def confirm(
     return flash_redirect(f"/sales/quotes/{q.id}", "quote_confirmed")
 
 
-# ---------------------------------------------------------------- 고객 발주 전환 (3a, 14.13)
+# ---------------------------------------------------------------- 발주서 전환 (3a, 14.13)
 
 
 def _convert_picks(q: Quote, data: Mapping[str, Any]) -> dict[int, int | None]:
@@ -680,7 +680,7 @@ def _convert_page(
         request,
         "sales/quotes/convert.html",
         {
-            "page_title": f"{q.code} 고객 발주 전환",
+            "page_title": f"{q.code} 발주서 전환",
             "q": q,
             "plans": plans,
             "data": data,

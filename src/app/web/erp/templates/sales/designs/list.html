@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ (new_rows if tab == "new" else designs) | length | num }}건</span>{% endblock %}
-{# 디자인 의뢰는 영업 › 디자인 의뢰에서 (12/28): 제품을 골라 의뢰, 디자인비는 견적·고객 발주 준비비 #}
+{# 디자인 의뢰는 영업 › 디자인 의뢰에서 (12/28): 제품을 골라 의뢰, 디자인비는 견적·발주서 준비비 #}
 {% block page_actions %}{% if can(request, "sales.request.edit") %}<a class="btn btn-primary" href="/sales/requests/new">디자인 의뢰</a>{% endif %}{% endblock %}
 {% block page_desc %}<p class="page-desc">영업 의뢰를 받아 접수하고, 제품마다 시안·컨펌을 거쳐 인쇄 사양까지 확정해요. 모두 이 목록에서 해요: 줄의 「다음 할 일」을 누르면 작업 시작은 바로, 시안·컨펌·확정은 옆 패널에서 해요. 한 줄이 제품 하나(디자인 작업)이고, 출처에 의뢰 번호나 고객 제공 등이 보여요. 컨펌 기한 = 희망 납기 − 생산 리드타임 {{ lead }}일.</p>{% endblock %}
 {% block content %}

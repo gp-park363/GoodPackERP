@@ -1,4 +1,4 @@
-"""진행 기록 공통 (12/15): 견적·의뢰·디자인·고객 발주·Job·발주·외주·출하에 '시간·작성자·내용·파일'.
+"""진행 기록 공통 (12/15): 견적·의뢰·디자인·발주서·Job·발주·외주·출하에 '시간·작성자·내용·파일'.
 
 상태가 바뀌면 저절로 한 줄, 사람은 문서 화면 아래 카드에서 메모·파일을 남긴다.
 """
@@ -72,7 +72,7 @@ def test_write_note_on_documents(
     bf = post.files[0]
     assert client.get(f"/board/files/{bf.id}").status_code == 200
 
-    # 고객 발주: 게시판·기록 탭
+    # 발주서: 게시판·기록 탭
     o = db.scalars(select(SalesOrder)).first()
     assert o is not None
     page = ok(client, f"/sales/orders/{o.id}?tab=activity")

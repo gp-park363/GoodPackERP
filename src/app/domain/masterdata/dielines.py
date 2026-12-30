@@ -908,7 +908,7 @@ def die_candidates(db: Session, dl: Dieline) -> list[Asset]:
 
 
 def request_die(db: Session, dl: Dieline) -> None:
-    """목형 의뢰 (목형 작업 「의뢰」). 고객 발주 전환 때 저절로 (3단계), 그 전에는 버튼으로."""
+    """목형 의뢰 (목형 작업 「의뢰」). 발주서 전환 때 저절로 (3단계), 그 전에는 버튼으로."""
     if dl.status != "confirmed":
         raise BusinessError("확정한 칼선 안에서 목형을 의뢰해요.")
     if die(db, dl) is not None:

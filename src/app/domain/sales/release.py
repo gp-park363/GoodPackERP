@@ -1,7 +1,7 @@
 """생산 확정 (변경 검토 3.2): 디자인 확정 + 목형(판 구성) 확정 + 납기 최종 확정이 된 라인을 모아
 지금의 확정 검증(check_order)을 돌리고, 통과하면 Job·준비 작업·발주서를 만든다 (훅).
 
-- 실행 단위: 같은 고객 발주에서 같은 판 구성을 쓰는 라인 + 그 구성품. 한 Job은 한 판 구성이므로
+- 실행 단위: 같은 발주서에서 같은 판 구성을 쓰는 라인 + 그 구성품. 한 Job은 한 판 구성이므로
   하나라도 덜 되면 단위 전체를 대기로 둔다.
 - 상태: released(생산 확정) / failed(세 가지는 됐지만 검증 미통과) / waiting(확정 대기).
 - 미통과는 담당 영업(1차 확정자)에 알린다. 이유가 같으면 처음 한 번만 (6장 Q8).
@@ -121,7 +121,7 @@ def _notify_failed(
 
 
 def release_order(db: Session, o: SalesOrder, run: ReleaseRun) -> list[dict[str, Any]]:
-    """고객 발주 하나의 생산 확정. 단위별 결과를 돌려준다."""
+    """발주서 하나의 생산 확정. 단위별 결과를 돌려준다."""
     results: list[dict[str, Any]] = []
     ready: list[list[SalesOrderLine]] = []
     for unit in units(o):
@@ -170,9 +170,9 @@ def release_order(db: Session, o: SalesOrder, run: ReleaseRun) -> list[dict[str,
 def run(
     db: Session, *, kind: str = "manual", slot: str | None = None, order: SalesOrder | None = None
 ) -> ReleaseRun:
-    """생산 확정 실행. order를 주면 그 고객 발주만 (급한 건 수동 실행)."""
+    """생산 확정 실행. order를 주면 그 발주서만 (급한 건 수동 실행)."""
     if order is not None and order.status != "confirmed":
-        raise BusinessError("1차 확정한 고객 발주만 생산 확정해요.")
+        raise BusinessError("1차 확정한 발주서만 생산 확정해요.")
     r = ReleaseRun(
         kind=kind,
         slot=slot,
@@ -249,7 +249,7 @@ def recent_runs(db: Session, limit: int = 30) -> list[ReleaseRun]:
 def order_results(
     db: Session, order_id: int, limit: int = 20
 ) -> list[tuple[ReleaseRun, dict[str, Any]]]:
-    """고객 발주 하나의 생산 확정 결과 (최근 실행부터). 대기는 마지막 실행 것만 보인다."""
+    """발주서 하나의 생산 확정 결과 (최근 실행부터). 대기는 마지막 실행 것만 보인다."""
     out: list[tuple[ReleaseRun, dict[str, Any]]] = []
     seen_waiting = False
     for r in db.scalars(
@@ -269,8 +269,8 @@ def order_results(
 
 
 def confirm_and_release(db: Session, o: SalesOrder) -> ReleaseRun:
-    """1차 확정 → (기다릴 것이 없으면 납기까지 확정) → 이 고객 발주 생산 확정을 한 번에.
-    재주문처럼 디자인·목형이 이미 확정된 고객 발주, 데모·시험용 (화면·스케줄은 쓰지 않는다).
+    """1차 확정 → (기다릴 것이 없으면 납기까지 확정) → 이 발주서 생산 확정을 한 번에.
+    재주문처럼 디자인·목형이 이미 확정된 발주서, 데모·시험용 (화면·스케줄은 쓰지 않는다).
     품목 인쇄 사양·칼사이즈는 기존 제품으로 보고 확정해 둔다. 다 내려가지 않으면 오류."""
     from app.domain.masterdata.demo import confirm_specs
 

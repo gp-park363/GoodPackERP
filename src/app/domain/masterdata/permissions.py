@@ -20,7 +20,7 @@ ITEM_PERM = {
 }
 ITEM_ANY = (ITEM_EDIT, ITEM_SHEET, ITEM_SUB)
 ITEM_RENAME = define(
-    "masterdata.item.rename", "고객 발주 확정된 품목의 제품명 변경 (영업 팀장, 변경 검토 2.10)", G
+    "masterdata.item.rename", "발주서 확정된 품목의 제품명 변경 (영업 팀장, 변경 검토 2.10)", G
 )
 ROUTING_EDIT = define("masterdata.routing.edit", "공정 등록·수정 (공정 추가·삭제 포함, 영업)", G)
 ROUTING_ADJUST = define(

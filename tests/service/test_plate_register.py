@@ -79,7 +79,7 @@ def test_detail_tabs(client: TestClient, db: Session) -> None:  # noqa: F811
     usage = ok(client, f"/masterdata/layouts/{lay.id}?tab=usage")
     if ql is not None:
         assert f"/sales/quotes/{ql.quote_id}" in usage
-    assert "견적" in usage and "고객 발주" in usage and "Job" in usage
+    assert "견적" in usage and "발주서" in usage and "Job" in usage
     # 새 버전 → 이력 탭에 두 버전
     if lay.status == "draft":
         md.confirm_layout(db, lay)

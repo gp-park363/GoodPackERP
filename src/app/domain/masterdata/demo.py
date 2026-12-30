@@ -531,7 +531,7 @@ def seed_demo(db: Session) -> list[str]:
 
 def _recent_master(db: Session, box: Item, insert: Item) -> list[str]:
     """12/25~26 바뀐 기준정보: 기준 파렛트, 구성품 포장 방식(공정 투입 / 별도 포장), 판·제품 비고.
-    비고는 고객 발주를 넣기 전에 적어 두어 데모 고객 발주로 복사된다."""
+    비고는 발주서를 넣기 전에 적어 두어 데모 발주서로 복사된다."""
     kcc = db.scalar(select(PalletType).where(PalletType.code == "PLT-KCC"))
     box.base_pallet_id = kcc.id if kcc else None
     for comp in svc.components(db, box.id):
@@ -566,7 +566,7 @@ def _recent_master(db: Session, box: Item, insert: Item) -> list[str]:
 def confirm_specs(db: Session, items: Iterable[Item | Layout | None]) -> int:
     """데모·시험: 생산 확정할 제품은 이미 만들어 온 제품(재주문)이라 보고 인쇄 사양·칼사이즈를
     디자인부가 확정해 둔다. 생산 확정은 두 확정이 끝나야 내려간다 (12/18).
-    판 먼저 구조 (12/24): 확정은 판에 있다. 제품은 기준 판을, 판(고객 발주 라인의 판)은 그 판을."""
+    판 먼저 구조 (12/24): 확정은 판에 있다. 제품은 기준 판을, 판(발주서 라인의 판)은 그 판을."""
     n = 0
     seen: set[int] = set()
     for obj in items:

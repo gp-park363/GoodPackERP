@@ -1,8 +1,8 @@
 """구매 완제품 (변경 검토 2.2·3.2): 페트 박스처럼 사서 파는 완제품.
 
-판 구성·생산 확정 없이 고객 발주(1차 확정) → 영업 구매 발주 → 입고(생산) → 출하.
+판 구성·생산 확정 없이 발주서(1차 확정) → 영업 구매 발주 → 입고(생산) → 출하.
 - 발주는 영업이 한다. 공급사·단가는 품목의 자재 단가를 기본값으로 쓴다.
-- 입고하면 그 고객 재고 Lot이 되고, 받은 수량이 고객 발주 수량을 채우면 라인이 '생산 완료'가 된다.
+- 입고하면 그 고객 재고 Lot이 되고, 받은 수량이 발주서 수량을 채우면 라인이 '생산 완료'가 된다.
 - 출하는 다른 완제품과 같다 (출하 대기 → 출하 지시 → 확정).
 """
 
@@ -32,7 +32,7 @@ OPEN = ("cancelled", "rejected")
 
 @dataclass
 class BuyStatus:
-    """고객 발주 라인의 구매 발주 현황."""
+    """발주서 라인의 구매 발주 현황."""
 
     lines: list[tuple[PurchaseOrder, PurchaseOrderLine]] = field(default_factory=list)
 
@@ -76,7 +76,7 @@ def purchase(
     if ln.order_id != o.id or not svc.bought_product(ln):
         raise NotFoundError("구매 완제품 라인이 아니에요.")
     if o.status != "confirmed" or ln.status in ("shipped", "cancelled"):
-        raise BusinessError("1차 확정한 고객 발주의 진행 중인 라인만 발주할 수 있어요.")
+        raise BusinessError("1차 확정한 발주서의 진행 중인 라인만 발주할 수 있어요.")
     if qty <= 0:
         raise BusinessError("발주 수량은 0보다 커야 해요.")
     partner = db.get(Partner, partner_id) if partner_id else None
@@ -89,7 +89,7 @@ def purchase(
         partner_id=partner.id,
         status="draft",
         ship_to=material.ship_to_text(None),
-        note=f"구매 완제품 · 고객 발주 {o.code}",
+        note=f"구매 완제품 · 발주서 {o.code}",
     )
     db.add(po)
     db.flush()
@@ -141,7 +141,7 @@ def _received(db: Session, pl: PurchaseOrderLine, lot: StockLot) -> None:
         "order.bought_received",
         f"구매 완제품 입고 {o.code}",
         body=f"{ln.item.name} {lot.qty:,.0f}{ln.item.base_unit} 입고 "
-        f"(누계 {got:,.0f} / 고객 발주 {ln.qty:,.0f}). 출하할 수 있어요.",
+        f"(누계 {got:,.0f} / 발주서 {ln.qty:,.0f}). 출하할 수 있어요.",
         link=f"/sales/orders/{o.id}",
         entity="sales_order",
         entity_id=o.id,

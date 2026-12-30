@@ -198,10 +198,10 @@ def test_design_progress_log_and_confirm(
     assert r.status_code == 303
     assert any(p.title == "인쇄 뒤 고객 만족" for p in board.posts_for(db, "design", d.id))
 
-    # 청구는 영업이 견적·고객 발주 준비비에서 (12/24), 디자인비 금액은 확정 때 남긴 값 그대로
+    # 청구는 영업이 견적·발주서 준비비에서 (12/24), 디자인비 금액은 확정 때 남긴 값 그대로
     designer = login_as(("design",), make_user)
     page = ok(designer, f"/sales/designs/{d.id}")
-    assert "청구 방식은 영업이 견적·고객 발주의 준비비에서" in page
+    assert "청구 방식은 영업이 견적·발주서의 준비비에서" in page
     r = designer.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1"})
     assert r.status_code >= 400
     db.refresh(d)

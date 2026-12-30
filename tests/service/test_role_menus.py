@@ -83,7 +83,7 @@ def test_outsource_edit_moved_to_planning(db) -> None:
 
 
 def test_design_role_opens_linked_order_and_quote(client: TestClient, make_user, db) -> None:  # noqa: F811
-    """디자인부는 영업 목록은 못 보지만 의뢰·디자인에서 링크한 견적·고객 발주 상세는 본다."""
+    """디자인부는 영업 목록은 못 보지만 의뢰·디자인에서 링크한 견적·발주서 상세는 본다."""
     from sqlalchemy import select
 
     from app.domain.sales.demo import seed_sales_demo

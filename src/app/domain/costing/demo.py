@@ -1,7 +1,7 @@
-"""M6 데모 데이터: 두 번째 고객 발주를 처음부터 끝까지 돌려 출하·정산·원가를 볼 수 있게 한다.
+"""M6 데모 데이터: 두 번째 발주서를 처음부터 끝까지 돌려 출하·정산·원가를 볼 수 있게 한다.
 
-기존 데모 Job(인쇄 계획 보드용)은 건드리지 않는다. 두 번째 데모 고객 발주(PO-DEMO-0002)가 있으면
-아무것도 안 한다. 데모 고객 발주(PO-DEMO-0001)를 본떠 만든다 (직접 넣은 고객 발주는 안 쓴다, 12/16).
+기존 데모 Job(인쇄 계획 보드용)은 건드리지 않는다. 두 번째 데모 발주서(PO-DEMO-0002)가 있으면
+아무것도 안 한다. 데모 발주서(PO-DEMO-0001)를 본떠 만든다 (직접 넣은 발주서는 안 쓴다, 12/16).
 `finish_job`은 테스트에서도 쓴다: 자재 입고 → 소부·인쇄 → 외주 직송 → 사내 반입 → Split → 포장.
 """
 
@@ -181,7 +181,7 @@ def seed_costing_demo(db: Session) -> list[str]:
     job = db.scalar(select(Job).where(Job.order_id == order.id))
     assert job is not None
     finish_job(db, job)
-    log.append(f"고객 발주 {order.code} → Job {job.code} 포장 완료 (M6 데모)")
+    log.append(f"발주서 {order.code} → Job {job.code} 포장 완료 (M6 데모)")
     line = next(ln for ln in order.lines if ln.demand_kind == "order")
     stock = sum((f for _, f in shipping.free_lots(db, line.item_id)), ZERO)
     qty = min(line.qty, stock)

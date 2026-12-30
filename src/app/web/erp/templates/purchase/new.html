@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">고객 발주와 상관없이 부자재·부속품을 사요 (재고 보충). 발주서는 작성 상태로 만들어지고, 확인한 뒤 [발주하기]를 누르면 공급사 포털로 알림이 가요. 입고하면 일반 재고가 되고 고객 발주 확정 때 MRP가 먼저 써요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">발주서와 상관없이 부자재·부속품을 사요 (재고 보충). 발주서는 작성 상태로 만들어지고, 확인한 뒤 [발주하기]를 누르면 공급사 포털로 알림이 가요. 입고하면 일반 재고가 되고 발주서 확정 때 MRP가 먼저 써요.</p>{% endblock %}
 {% block content %}
 {% from "purchase/_item_select.html" import item_select %}
 {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}

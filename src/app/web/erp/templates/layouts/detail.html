@@ -21,7 +21,7 @@
   {% if die_request %}<span>칼선 의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ sales_rules.REQUEST_STATUS[die_request.status] }}</span>
   {% elif request_ %}<span>의뢰 <a class="text-code" href="/sales/requests/{{ request_.id }}">{{ request_.code }}</a></span>{% endif %}
 </p>
-{% if plate_used %}<div class="notice" role="status">생산에 쓰인 판이라 <strong>비고</strong>만 고칠 수 있어요. 이번 고객 발주에 필요한 내용은 그 고객 발주의 비고 탭에 적고, 판을 바꾸려면 새 버전(제품은 리비전)을 만들어 고쳐 주세요. 목형·판은 빈 칸만 연결할 수 있어요.</div>{% endif %}
+{% if plate_used %}<div class="notice" role="status">생산에 쓰인 판이라 <strong>비고</strong>만 고칠 수 있어요. 이번 발주서에 필요한 내용은 그 발주서의 비고 탭에 적고, 판을 바꾸려면 새 버전(제품은 리비전)을 만들어 고쳐 주세요. 목형·판은 빈 칸만 연결할 수 있어요.</div>{% endif %}
 {% if lay.code_pending %}<div class="notice" role="note">견적에서 지정한 판 구성이에요{% if lay.quote_id %} (<a href="/sales/quotes/{{ lay.quote_id }}">견적</a>){% endif %}. 목형실이 조·시트를 확인하고 확정하면 정식 판 구성 코드가 붙어요.</div>{% endif %}
 {% if change %}<div class="notice notice-warn" role="alert">원지·원단 발주 변경을 처리하고 있어요: {{ change.proposal }}. <a href="/masterdata/layouts/{{ lay.id }}?tab=usage">쓰인 곳</a>에서 처리해요.</div>{% endif %}
 {% if lay.changes and not lay.changes_ack_at %}<div class="notice notice-warn" role="alert">목형실이 고친 내용을 영업이 아직 확인하지 않았어요. <a href="/masterdata/layouts/{{ lay.id }}?tab=lines">앉은 제품</a>에서 확인해요.</div>{% endif %}
@@ -250,7 +250,7 @@
 {% elif tab == "usage" %}
 <section class="card" id="usage">
   <h2 class="card-title">쓰인 곳</h2>
-  <p class="text-sub">이 판을 쓰는 견적·고객 발주·Job이에요. 판을 새 버전으로 바꾸면 앞으로의 견적·고객 발주가 새 버전을 써요.</p>
+  <p class="text-sub">이 판을 쓰는 견적·발주서·Job이에요. 판을 새 버전으로 바꾸면 앞으로의 견적·발주서가 새 버전을 써요.</p>
   {% for title, rows in usage %}
   <h3 class="mt-24">{{ title }} <span class="chip chip-grey">{{ rows | length }}</span></h3>
   {% if rows %}
@@ -275,7 +275,7 @@
   <p class="text-sub">확정하기 전에 이미 한 발주를 확인해요. 발주한 규격에 앉힐 수 없으면 변경안을 등록하고, 담당 영업이 처리를 마치면 확정해요.</p>
   {% if purchases %}
   <table class="table mt-16">
-    <thead><tr><th>고객 발주</th><th>자재</th><th>규격</th><th class="num">수량</th><th>발주</th><th>상태 · 할 일</th></tr></thead>
+    <thead><tr><th>발주서</th><th>자재</th><th>규격</th><th class="num">수량</th><th>발주</th><th>상태 · 할 일</th></tr></thead>
     <tbody>{% for p in purchases %}<tr>
       <td><a class="text-code" href="/sales/orders/{{ p.order.id }}?tab=preorder">{{ p.order.code }}</a></td>
       <td>{{ name_code(p.item.name, p.item.code) }}</td>
@@ -285,7 +285,7 @@
       <td class="text-sub">{{ p.hint }}</td>
     </tr>{% endfor %}</tbody>
   </table>
-  {% else %}<p class="text-sub mt-16">이 판 구성을 쓰는 고객 발주의 선발주가 없어요.</p>{% endif %}
+  {% else %}<p class="text-sub mt-16">이 판 구성을 쓰는 발주서의 선발주가 없어요.</p>{% endif %}
 
   {% if change %}
   <div class="notice notice-warn mt-16">목형실 변경안: {{ change.proposal }} <span class="text-sub">({{ change.created_at | dt }})</span></div>
@@ -293,12 +293,12 @@
   <form class="form mt-16" method="post" action="/masterdata/layouts/{{ lay.id }}/sheet-change/{{ change.id }}/resolve">
     <div class="field field-wide"><label class="field-label" for="sc-res">처리 내용 (담당 영업)</label>
       <input id="sc-res" class="input" name="resolution" placeholder="예: 발주서 규격 변경, 공급사 새 입고일 12/20" required></div>
-    <p class="text-sub">비용이 있으면 건마다 고르세요. 고객 발주에 연결만 하고 고객 발주 금액·원가는 바꾸지 않아요. 재고로 돌린 시트는 비용이 아니에요.</p>
+    <p class="text-sub">비용이 있으면 건마다 고르세요. 발주서에 연결만 하고 발주서 금액·원가는 바꾸지 않아요. 재고로 돌린 시트는 비용이 아니에요.</p>
     {% for i in range(3) %}
     <div class="row gap-8">
       <select class="input" name="kind_{{ i }}" aria-label="비용 처리">{% for k, v in cost_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
       <input class="input" name="amount_{{ i }}" inputmode="numeric" placeholder="금액(원)" aria-label="비용 금액">
-      <select class="input" name="order_{{ i }}" aria-label="연결할 고객 발주">{% for o in change_orders %}<option value="{{ o.id }}">{{ o.code }}</option>{% endfor %}</select>
+      <select class="input" name="order_{{ i }}" aria-label="연결할 발주서">{% for o in change_orders %}<option value="{{ o.id }}">{{ o.code }}</option>{% endfor %}</select>
       <input class="input" name="note_{{ i }}" placeholder="내용 (예: 재재단비)" aria-label="비용 내용">
     </div>
     {% endfor %}

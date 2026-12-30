@@ -116,7 +116,7 @@ def test_close_and_pnl_screens_show_losses(client: TestClient, db: Session) -> N
 
     close = ok(client, f"/costing/close?month={month}")
     assert "손실 원가" in close and "선발주 남는 수량" in close and task.code in close
-    assert "목형비 (고객 발주 무산)" in close and pre.item.code in close
+    assert "목형비 (발주서 무산)" in close and pre.item.code in close
 
     pnl = ok(client, f"/costing/pnl?month={month}")
     total = DIE_COST + costing.won(pre.loss_amount)
@@ -162,7 +162,7 @@ def test_cancelled_job_costs_become_month_loss(m5: Session) -> None:  # noqa: F8
 
 
 def test_order_shows_cancel_losses(m5: Session, client: TestClient, make_user) -> None:  # noqa: F811
-    """고객 발주 상세 › 취소 손실 (12/23): 확정 손실·정할 것, 금액은 원가 보기(영업·경리)만."""
+    """발주서 상세 › 취소 손실 (12/23): 확정 손실·정할 것, 금액은 원가 보기(영업·경리)만."""
     job = _job(m5)
     o = job.order
     assert not costing.has_cancellation(m5, o)

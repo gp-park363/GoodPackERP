@@ -252,7 +252,7 @@ a.btn, .btn { display: inline-flex; align-items: center; justify-content: center
 .kpi > .between .chip { white-space: nowrap; flex-shrink: 0; }
 .kpi-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 견적·고객 발주 화면 (M2) */
+/* 견적·발주서 화면 (M2) */
 .meta-row { display: flex; flex-wrap: wrap; gap: var(--sp-8) var(--sp-16); margin: var(--sp-12) 0 0; color: var(--grey-600); font-size: var(--fs-13); }
 .chip, .inline-edit > summary, .nowrap { white-space: nowrap; }
 
@@ -331,7 +331,7 @@ tr.table-group th { background: var(--grey-50); text-align: left; font-weight: v
 .confirm-actions .btn { min-width: 80px; }
 .result-title { margin: 0 0 var(--sp-8); font-size: var(--fs-17, 17px); }
 
-/* 견적 단계 표시줄 (12/15): ① 고객 ─ ② 판·제품 ─ ③ 계산 ─ ④ 디자인 의뢰 ─ ⑤ 고객 발주 */
+/* 견적 단계 표시줄 (12/15): ① 고객 ─ ② 판·제품 ─ ③ 계산 ─ ④ 디자인 의뢰 ─ ⑤ 발주서 */
 .steps { list-style: none; padding: 0; margin: 0 0 var(--sp-16); display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; }
 .steps li { display: flex; align-items: center; gap: var(--sp-8); }
 .steps li + li::before { content: ""; width: 24px; height: 2px; background: var(--grey-300); }
@@ -478,7 +478,7 @@ a.step:hover { background: var(--grey-200); }
 [data-batch-row].is-dirty > td { background: var(--blue-50, #EEF4FF); }
 [data-batch-row].is-error > td { background: #FEECEE; }
 
-/* 고객 발주 제품 넣기 (12/26): 접힌 두 버튼은 한 줄, 펼친 양식은 한 줄 전체 */
+/* 발주서 제품 넣기 (12/26): 접힌 두 버튼은 한 줄, 펼친 양식은 한 줄 전체 */
 .o-add-pick { display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: flex-start; }
 .o-add-pick > details[open] { flex-basis: 100%; }
 .o-lines th { white-space: nowrap; }

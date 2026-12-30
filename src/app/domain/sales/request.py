@@ -420,9 +420,7 @@ def create_dieline_request_for(
             dielines._add_box(db, ds, it.id)
         if not ds.request_id:
             ds.request_id = req.id
-        for lay in dielines.set_layouts(
-            db, ds
-        ):  # 견적 판 (지금 견적 → 고객 발주 흐름, 2·3a단계까지)
+        for lay in dielines.set_layouts(db, ds):  # 견적 판 (지금 견적 → 발주서 흐름, 2·3a단계까지)
             if lay.request_id is None:
                 lay.request_id = req.id
     else:

@@ -34,7 +34,7 @@ def test_post_reply_close(
     o, job = _released(db)
     designer = create_user(db, "bd-design", "디자인", "test-password-1", roles=("design",))
     planner = create_user(db, "bd-plan", "생산관리", "test-password-1", roles=("planning",))
-    # 고객 발주를 대상으로 디자인에 문의 → 디자인만 알림
+    # 발주서를 대상으로 디자인에 문의 → 디자인만 알림
     page = ok(client, f"/board/new?entity=sales_order&entity_id={o.id}&category=change")
     assert o.code in page and 'value="change" checked' in page
     r = client.post(
@@ -62,7 +62,7 @@ def test_post_reply_close(
     assert board.listing(db, planner.id, board.Filter(view="mine")) == []
     assert post in board.listing(db, planner.id, board.Filter(view="all", q="로고"))
     assert "로고 위치 확인" in ok(client, "/board?view=all")
-    # 고객 발주 화면 게시판 (Job에 걸린 글도 함께)
+    # 발주서 화면 게시판 (Job에 걸린 글도 함께)
     board.create_post(db, category="share", title="Job 메모", entity="job", entity_id=job.id)
     tab = ok(client, f"/sales/orders/{o.id}?tab=activity")
     assert "로고 위치 확인" in tab and "Job 메모" in tab

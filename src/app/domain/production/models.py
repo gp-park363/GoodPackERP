@@ -1,7 +1,7 @@
 """Job·준비 작업 (설계서 7.4·10.1, 개발 계획 M3).
 
-Job은 고객 발주 확정 시 같은 판 구성을 지정한 라인 묶음마다
-하나 생긴다. 항상 고객 발주 1건에 속한다.
+Job은 발주서 확정 시 같은 판 구성을 지정한 라인 묶음마다
+하나 생긴다. 항상 발주서 1건에 속한다.
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     __tablename__ = "job"
     __table_args__ = (
         CheckConstraint(f"status IN {JOB_STATUSES}", name="status"),
-        # 고객 발주·판 구성마다 Job 하나. 분할 납품 후공정 Lot(하위 Job)은 같은 고객 발주·판 구성을
+        # 발주서·판 구성마다 Job 하나. 분할 납품 후공정 Lot(하위 Job)은 같은 발주서·판 구성을
         # 쓴다
         Index(
             "uq_job_order_layout",
@@ -154,8 +154,8 @@ class JobRouting(IdMixin, AuditMixin, Base):
 class PrepTask(IdMixin, AuditMixin, Base):
     """준비 작업 PP02~05 (10.1). 해당 공정의 착수 조건으로 연결된다 (11.4, M4).
 
-    v1.4 3.8: 목형(PP03)은 디자인 의뢰의 판 구성에서 고객 발주 전에 시작한다 (Job은 나중에 연결).
-    고객 발주가 무산되면 목형비를 옵션에 따라 처리한다 (3.11).
+    v1.4 3.8: 목형(PP03)은 디자인 의뢰의 판 구성에서 발주서 전에 시작한다 (Job은 나중에 연결).
+    발주서가 무산되면 목형비를 옵션에 따라 처리한다 (3.11).
     """
 
     __tablename__ = "prep_task"
@@ -182,7 +182,7 @@ class PrepTask(IdMixin, AuditMixin, Base):
     asset_id: Mapped[int | None] = mapped_column(ForeignKey("asset.id"))
     # 박·수지판 납품처 (12/17): 그 판을 쓰는 공정이 외주면 그 외주처로 바로. 비면 사내 입고
     deliver_partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"), index=True)
-    # 고객 발주 무산 시 비용 처리: 고객 청구 / 회사 부담 / 자산 보유 / 폐기 (3.11)
+    # 발주서 무산 시 비용 처리: 고객 청구 / 회사 부담 / 자산 보유 / 폐기 (3.11)
     cost_option: Mapped[str | None] = mapped_column(Text)
     cost_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cost_decided_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))

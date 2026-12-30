@@ -1,4 +1,4 @@
-"""고객 발주 전환 (12/30 흐름 개편 3a, 문서 14.13): 확정 견적 + 확정 칼선 안 + 납기 → 고객 발주.
+"""발주서 전환 (12/30 흐름 개편 3a, 문서 14.13): 확정 견적 + 확정 칼선 안 + 납기 → 발주서.
 판 코드·제품 코드는 전환 때 확정, 줄 단가 = 확정 단가, 같은 판이 있으면 그 판."""
 
 import io
@@ -110,9 +110,9 @@ def test_convert_new_products(db: Session) -> None:
         pr.process_code for pr in opt.processes if pr.item_id is None
     ]
     # 한 견적은 한 번만
-    with db.begin_nested(), pytest.raises(BusinessError, match="고객 발주 SO-"):
+    with db.begin_nested(), pytest.raises(BusinessError, match="발주서 SO-"):
         oc.order_from_quote(db, q, due_date=DUE)
-    # 고객 발주 확정 (코드는 이미 붙음)
+    # 발주서 확정 (코드는 이미 붙음)
     sales.confirm_order(db, o)
     assert o.status == "confirmed"
 
@@ -136,11 +136,11 @@ def test_convert_screen(client: TestClient, db: Session) -> None:  # noqa: F811
     gift, inner = (b.item for b in q.boxes)
     _confirm_dieline(db, q, {gift.id: 2, inner.id: 4})
     sheet = ok(client, f"/sales/quotes/{q.id}")
-    assert f'href="/sales/quotes/{q.id}/convert"' in sheet and "고객 발주로 전환" in sheet
+    assert f'href="/sales/quotes/{q.id}/convert"' in sheet and "발주서로 전환" in sheet
     page = ok(client, f"/sales/quotes/{q.id}/convert")
     (opt,) = [o for o in q.options if o.chosen]
     assert f'name="dl-{opt.id}"' in page and f'name="code-{gift.id}"' in page
-    assert "새 판" in page and "고객 발주서 번호" not in page
+    assert "새 판" in page and 'name="customer_po"' not in page
     r = client.post(
         f"/sales/quotes/{q.id}/convert",
         data={"due_date": "2027-01-20", f"code-{gift.id}": "new"},
@@ -149,4 +149,4 @@ def test_convert_screen(client: TestClient, db: Session) -> None:  # noqa: F811
     assert r.status_code == 303 and r.headers["location"].startswith("/sales/orders/")
     assert q.status == "won"
     sheet = ok(client, f"/sales/quotes/{q.id}")
-    assert "고객 발주 SO-" in sheet and f'href="/sales/quotes/{q.id}/convert"' not in sheet
+    assert "발주서 SO-" in sheet and f'href="/sales/quotes/{q.id}/convert"' not in sheet

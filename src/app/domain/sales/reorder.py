@@ -1,10 +1,10 @@
-"""재발주 (12/24): 지난 고객 발주에서 불러온다. 영업은 수량과 납기만 넣는다.
+"""재발주 (12/24): 지난 발주서에서 불러온다. 영업은 수량과 납기만 넣는다.
 
-- 고객의 최근 고객 발주 줄(품목마다 마지막 하나)을 보여 주고, 고르면 같은 품목으로 줄을 만든다.
+- 고객의 최근 발주서 줄(품목마다 마지막 하나)을 보여 주고, 고르면 같은 품목으로 줄을 만든다.
   판 구성·디자인은 지금 쓰는 것(판 새 버전이면 새 버전, 최신 확정 디자인)으로 넣는다.
-- 단가 기본값: ① 유효한 견적의 그 수량 구간 단가 → ② 직전 고객 발주 단가. 어디서 온 값인지 함께.
-- 직전 고객 발주 뒤 사양 차수·판 구성·디자인이 바뀌었으면 그 줄에 표시한다.
-- 준비비는 고객 발주 줄 기본값 그대로: 디자인·목형·판이 그대로면 0원, 새로 만들면 기준 단가.
+- 단가 기본값: ① 유효한 견적의 그 수량 구간 단가 → ② 직전 발주서 단가. 어디서 온 값인지 함께.
+- 직전 발주서 뒤 사양 차수·판 구성·디자인이 바뀌었으면 그 줄에 표시한다.
+- 준비비는 발주서 줄 기본값 그대로: 디자인·목형·판이 그대로면 0원, 새로 만들면 기준 단가.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ class Candidate:
 def last_lines(
     db: Session, customer_id: int, *, exclude_order_id: int | None = None, limit: int = 30
 ) -> list[SalesOrderLine]:
-    """고객의 품목마다 마지막 고객 발주 줄 (취소 제외, 최근 순)."""
+    """고객의 품목마다 마지막 발주서 줄 (취소 제외, 최근 순)."""
     stmt = (
         select(SalesOrderLine)
         .join(SalesOrder, SalesOrder.id == SalesOrderLine.order_id)
@@ -84,7 +84,7 @@ def current_design_id(db: Session, item_id: int) -> int | None:
 
 
 def changes(db: Session, last: SalesOrderLine) -> list[str]:
-    """직전 고객 발주 뒤 바뀐 것: 사양 차수, 판 구성(새 버전), 디자인(새 버전)."""
+    """직전 발주서 뒤 바뀐 것: 사양 차수, 판 구성(새 버전), 디자인(새 버전)."""
     item = last.item
     out: list[str] = []
     if last.spec_rev is not None and item.spec_rev != last.spec_rev:
@@ -102,7 +102,7 @@ def changes(db: Session, last: SalesOrderLine) -> list[str]:
 
 
 def candidates(db: Session, o: SalesOrder) -> list[Candidate]:
-    """고객 발주 화면 「지난 고객 발주 불러오기」 목록: 지금 고객 발주에 이미 있는 품목은 뺀다."""
+    """발주서 화면 「지난 발주서 불러오기」 목록: 지금 발주서에 이미 있는 품목은 뺀다."""
     have = {ln.item_id for ln in o.lines if ln.status != "cancelled"}
     out: list[Candidate] = []
     for ln in last_lines(db, o.customer_id, exclude_order_id=o.id):
@@ -115,7 +115,7 @@ def candidates(db: Session, o: SalesOrder) -> list[Candidate]:
 
 
 def quote_price(db: Session, customer_id: int, item_id: int, qty: Decimal) -> Price | None:
-    """유효한 견적(제출·고객 발주, 유효 기한 안)의 그 수량 구간 단가: 수량 이하의 가장 큰 구간,
+    """유효한 견적(제출·발주서, 유효 기한 안)의 그 수량 구간 단가: 수량 이하의 가장 큰 구간,
     없으면 가장 작은 구간. 최근 견적 먼저."""
     from app.domain.sales import service as svc
 
@@ -145,14 +145,14 @@ def quote_price(db: Session, customer_id: int, item_id: int, qty: Decimal) -> Pr
 
 
 def default_price(db: Session, customer_id: int, item_id: int, qty: Decimal) -> Price | None:
-    """① 유효한 견적의 그 수량 구간 단가 → ② 직전 고객 발주 단가."""
+    """① 유효한 견적의 그 수량 구간 단가 → ② 직전 발주서 단가."""
     p = quote_price(db, customer_id, item_id, qty)
     if p is not None:
         return p
     last = last_line(db, customer_id, item_id)
     if last is not None and last.unit_price > 0:
         order = db.get(SalesOrder, last.order_id)
-        return Price(last.unit_price, f"직전 고객 발주 {order.code if order else ''}")
+        return Price(last.unit_price, f"직전 발주서 {order.code if order else ''}")
     return None
 
 
@@ -166,7 +166,7 @@ class Pick:
 def add_from_last(
     db: Session, o: SalesOrder, picks: list[Pick]
 ) -> list[tuple[SalesOrderLine, str]]:
-    """고른 지난 고객 발주 줄로 고객 발주 줄을 만든다. (만든 줄, 단가 출처) 목록."""
+    """고른 지난 발주서 줄로 발주서 줄을 만든다. (만든 줄, 단가 출처) 목록."""
     from app.domain.sales import service as svc
 
     if not picks:
@@ -176,7 +176,7 @@ def add_from_last(
         last = db.get(SalesOrderLine, p.line_id)
         order = db.get(SalesOrder, last.order_id) if last else None
         if last is None or order is None or order.customer_id != o.customer_id:
-            raise BusinessError("고른 지난 고객 발주 줄을 찾을 수 없어요. 화면을 새로 고쳐 주세요.")
+            raise BusinessError("고른 지난 발주서 줄을 찾을 수 없어요. 화면을 새로 고쳐 주세요.")
         if p.qty <= 0:
             raise BusinessError(f"{last.item.name}의 수량을 넣어 주세요.")
         item: Item = last.item

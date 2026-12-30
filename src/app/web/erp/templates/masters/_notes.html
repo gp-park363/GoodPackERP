@@ -1,7 +1,7 @@
 {# 비고 탭 (12/26): 판·제품 공통. notes_url = 저장 주소, base_note = 기본 비고, notes = 공정 비고,
    note_processes = [(코드, 이름)], can_notes = 고칠 수 있는지, notes_hint = 위 안내 #}
 {% from "masters/_note_macros.html" import note_inputs, note_view %}
-<p class="text-sub mt-0">{{ notes_hint }} 고객 발주에 제품을 넣으면 고객 발주로 복사되고, 고객 발주에서 고칠 수 있어요. 작업지시에는 기본 비고와 그 공정의 비고가 보여요.</p>
+<p class="text-sub mt-0">{{ notes_hint }} 발주서에 제품을 넣으면 발주서로 복사되고, 발주서에서 고칠 수 있어요. 작업지시에는 기본 비고와 그 공정의 비고가 보여요.</p>
 {% if can_notes %}
 <form class="mt-16" hx-post="{{ notes_url }}" hx-target="#tab">
   {{ note_inputs("", base_note, notes, note_processes) }}

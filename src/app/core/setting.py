@@ -305,7 +305,7 @@ DIE_COST_OPTION = define(
     "production.die_cost_option",
     Literal["charge", "company", "asset", "dispose"],
     "company",
-    "고객 발주 무산 시 목형비 처리 기본값 (고객 청구 / 회사 부담 / 자산 보유 / 폐기)",
+    "발주서 무산 시 목형비 처리 기본값 (고객 청구 / 회사 부담 / 자산 보유 / 폐기)",
     "v1.4 3.11 · 7장 4",
 )
 RELEASE_TIMES = define(
@@ -333,7 +333,7 @@ PLATE_TYPE_DEFAULT = define(
     "production.plate_type_default",
     Literal["CTP", "PS"],
     "CTP",
-    "판 종류 기본값 (견적 줄·고객 발주 라인에서 바꿀 수 있음)",
+    "판 종류 기본값 (견적 줄·발주서 라인에서 바꿀 수 있음)",
     "v1.4 3.6",
 )
 QUOTE_TIERS = define(
@@ -374,14 +374,14 @@ ORDER_RISK_DAYS = define(
     "sales.order_risk_days",
     int,
     14,
-    "납기 위험: 확정 전 고객 발주의 납기가 N일 안이면 위험 표시 (가정값, M3 편성 가능일로 대체)",
+    "납기 위험: 확정 전 발주서의 납기가 N일 안이면 위험 표시 (가정값, M3 편성 가능일로 대체)",
     "확정 필요 (14.4)",
 )
 PRODUCTION_LEAD_DAYS = define(
     "purchase.production_lead_days",
     int,
     7,
-    "요청 입고일 = 고객 발주 납기 − 생산 리드타임(일) (가정값, 14.3)",
+    "요청 입고일 = 발주서 납기 − 생산 리드타임(일) (가정값, 14.3)",
     "확정 필요 (14.3)",
 )
 AFTER_PRINT_LEAD_DAYS = define(

@@ -1,10 +1,10 @@
 """목형 작업 (설계 v1.4 3.5·3.8·3.11).
 
-- 목형(PP03)은 디자인 의뢰의 **확정된 판 구성**에서 고객 발주 전에 발주한다.
+- 목형(PP03)은 디자인 의뢰의 **확정된 판 구성**에서 발주서 전에 발주한다.
   발주하면 판 구성이 잠긴다.
 - 완료하면 목형 자산(MD)으로 등록한다. 디자인 버전이 올라가도 같은 목형 작업을 쓴다.
-- 고객 발주를 확정할 때 같은 판 구성의 목형 작업이 있으면 새로 만들지 않고 Job에 연결한다.
-- 의뢰가 중지(고객 발주 무산)되면 목형비를 옵션에 따라 처리한다:
+- 발주서를 확정할 때 같은 판 구성의 목형 작업이 있으면 새로 만들지 않고 Job에 연결한다.
+- 의뢰가 중지(발주서 무산)되면 목형비를 옵션에 따라 처리한다:
   고객 청구 / 회사 부담 / 자산 보유 / 폐기.
 """
 
@@ -288,7 +288,7 @@ def receive_die(db: Session, task: PrepTask) -> Asset:
 
 
 def link_to_job(db: Session, job: Job, why: str) -> PrepTask | None:
-    """고객 발주 확정: 같은 판 구성의 목형 작업이 아직 Job에 없으면 이 Job에 연결한다."""
+    """발주서 확정: 같은 판 구성의 목형 작업이 아직 Job에 없으면 이 Job에 연결한다."""
     task = active_die(db, job.layout_id)
     if task is None or task.job_id is not None:
         return None
@@ -300,15 +300,15 @@ def link_to_job(db: Session, job: Job, why: str) -> PrepTask | None:
     return task
 
 
-# ================================================================ 고객 발주 무산 → 목형비 처리
+# ================================================================ 발주서 무산 → 목형비 처리
 # (3.11)
 
 
 def needs_cost_decision(
     task: PrepTask, req: DesignRequest | None, job_cancelled: bool = False
 ) -> bool:
-    """목형비 처리 결정 대상: 의뢰 중지(고객 발주 전) 또는 연결된
-    Job이 고객 발주 취소로 취소됨 (12/18)."""
+    """목형비 처리 결정 대상: 의뢰 중지(발주서 전) 또는 연결된
+    Job이 발주서 취소로 취소됨 (12/18)."""
     return (
         task.task_code == DIE
         and task.ordered_at is not None
@@ -323,7 +323,7 @@ def job_cancelled(db: Session, task: PrepTask) -> bool:
 
 
 def pending_cost_decisions(db: Session) -> list[PrepTask]:
-    """목형비 처리 결정 대기: 의뢰 중지, 또는 고객 발주 취소로
+    """목형비 처리 결정 대기: 의뢰 중지, 또는 발주서 취소로
     Job 취소 (의뢰 없는 목형 포함, 12/23)."""
     rows = db.execute(
         select(PrepTask, DesignRequest)
@@ -365,9 +365,7 @@ def decide_cost(db: Session, task: PrepTask, option: str | None, note: str | Non
         raise BusinessError("처리 방법은 고객 청구·회사 부담·자산 보유·폐기 중 하나예요.")
     req = db.get(DesignRequest, task.request_id) if task.request_id else None
     if not needs_cost_decision(task, req, job_cancelled(db, task)):
-        raise BusinessError(
-            "중지된 의뢰나 취소된 고객 발주의, 처리 전 목형 작업만 결정할 수 있어요."
-        )
+        raise BusinessError("중지된 의뢰나 취소된 발주서의, 처리 전 목형 작업만 결정할 수 있어요.")
     if option == "asset" and task.asset_id is None and task.status != "working":
         raise BusinessError("입고되지 않은 목형은 자산으로 보유할 수 없어요.")
     task.cost_option = option

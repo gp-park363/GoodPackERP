@@ -126,7 +126,7 @@ def test_designer_saves_fee_while_working(
     assert r.status_code == 200
     db.refresh(d)
     assert d.front_colors == 4
-    # 청구 금액·방식은 영업이 견적·고객 발주 준비비에서 (12/24): 디자인비 금액은 디자인만
+    # 청구 금액·방식은 영업이 견적·발주서 준비비에서 (12/24): 디자인비 금액은 디자인만
     sales = login_as(("sales",), make_user)
     assert sales.post(f"/sales/designs/{d.id}/fee", data={"design_fee": "1"}).status_code == 403
     # 담당자 아닌 디자이너는 보기만, 디자인리더는 처리 (12/28)
@@ -146,8 +146,8 @@ def test_order_line_without_design_goes_to_request(
     client: TestClient,  # noqa: F811
     db: Session,
 ) -> None:
-    """고객 발주 품목 '디자인 없음' → 디자인 의뢰 (12/16): 고객·제품·납기를 채워 연다.
-    의뢰가 진행 중이면 그 의뢰를 보여 준다. 컨펌되면 디자인이 고객 발주 줄에 붙는다 (기존)."""
+    """발주서 품목 '디자인 없음' → 디자인 의뢰 (12/16): 고객·제품·납기를 채워 연다.
+    의뢰가 진행 중이면 그 의뢰를 보여 준다. 컨펌되면 디자인이 발주서 줄에 붙는다 (기존)."""
     seed_demo(db)
     seed_sales_demo(db)
     for d in db.scalars(select(Design)):
@@ -161,7 +161,7 @@ def test_order_line_without_design_goes_to_request(
     url = f"/sales/requests/new?order={o.id}&amp;item={box.code}"
     assert url in page and "디자인 없음 · 의뢰" in page
     new = ok(client, url.replace("&amp;", "&"))
-    assert box.code in new and o.customer.code in new and f"고객 발주 {o.code}" in new
+    assert box.code in new and o.customer.code in new and f"발주서 {o.code}" in new
     req = rq.create_from_items(db, box.customer_id, [box.id], {})
     page = ok(client, f"/sales/orders/{o.id}")
     assert f"/sales/requests/{req.id}" in page and url not in page  # 구성품 줄은 따로
@@ -172,8 +172,8 @@ def test_request_layout_goes_to_order(
     db: Session,
     make_user: Callable[..., AppUser],
 ) -> None:
-    """견적에서 지정한 판은 목형 의뢰에 붙는다 (12/24 분리) → 고객 발주 전환 때 가져오고,
-    목형실 확정 때 판 구성 없는 고객 발주 줄에도 붙인다 (12/16)."""
+    """견적에서 지정한 판은 목형 의뢰에 붙는다 (12/24 분리) → 발주서 전환 때 가져오고,
+    목형실 확정 때 판 구성 없는 발주서 줄에도 붙인다 (12/16)."""
     from datetime import timedelta
 
     from app.core import clock
@@ -192,7 +192,7 @@ def test_request_layout_goes_to_order(
     order = svc.quote_to_order(db, q, {ln.id: ln.tiers[0].id})
     top = next(x for x in order.lines if x.item_id == ln.item_id)
     assert top.layout_id == lay.id
-    top.layout_id = None  # 예전 고객 발주: 판 구성 없이 들어온 줄
+    top.layout_id = None  # 예전 발주서: 판 구성 없이 들어온 줄
     db.flush()
     md.confirm_layout(db, lay)
     db.refresh(top)

@@ -1,12 +1,12 @@
 """원지·원단 선발주와 맞춰 보기, 남는 수량 처리 (v1.4 3.10, 2장 결정 34).
 
-가발주(등록 상태 고객 발주)·1차 확정 고객 발주에서 생산 확정
+가발주(등록 상태 발주서)·1차 확정 발주서에서 생산 확정
 전에 권한자가 원지·원단을 먼저 발주한다.
 판 구성이 확정되기 전에도 된다.
     규격·자재 = 확정값(판 구성 시트 자재) → 없으면 요청값
                 (의뢰 제품의 희망 원지·원단, 품목 기준 원지)
-    수량 = 고객 발주 라인이 고른 견적 수량 구간의 산출 시트 수 → 없으면 직접 입력
-발주 줄에는 "선발주 · 판 구성 미확정"을 적고, 소요량은 고객 발주에 연결한다 (Job은 비워 둔다).
+    수량 = 발주서 라인이 고른 견적 수량 구간의 산출 시트 수 → 없으면 직접 입력
+발주 줄에는 "선발주 · 판 구성 미확정"을 적고, 소요량은 발주서에 연결한다 (Job은 비워 둔다).
 들어온 원지는 그 고객 전용 재고가 된다.
 
 생산 확정 때 Job 투입 시트와 맞춰 본다 (production.create_jobs → reconcile):
@@ -49,7 +49,7 @@ class Suggestion:
     size: SheetSize  # 비어 있으면 선발주할 때 직접 넣는다
     qty: int | None  # 견적 산출 시트 수 (없으면 직접 입력)
     source: str  # "판 구성 확정값" / "작성 중 판 값" / "품목 기준 원지"
-    lines: list[str]  # 근거 고객 발주 라인 품목 코드
+    lines: list[str]  # 근거 발주서 라인 품목 코드
 
 
 def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
@@ -157,7 +157,7 @@ def po_line_of(db: Session, req: Requirement) -> PurchaseOrderLine | None:
 
 
 def open_for_preorder(order: SalesOrder) -> bool:
-    """등록 상태, 또는 1차 확정 뒤 생산 확정 전 라인이 남은 고객 발주 (변경 검토 3.1·7.3)."""
+    """등록 상태, 또는 1차 확정 뒤 생산 확정 전 라인이 남은 발주서 (변경 검토 3.1·7.3)."""
     if order.status == "draft":
         return True
     return order.status == "confirmed" and any(
@@ -178,11 +178,11 @@ def create(
     unit_price: Decimal | None = None,
     size: SheetSize | None = None,
 ) -> Requirement:
-    """가발주·1차 확정 고객 발주에서 원지·원단 선발주 → 발주서 초안 (구매 담당이 확인 후 발주).
+    """가발주·1차 확정 발주서에서 원지·원단 선발주 → 발주서 초안 (구매 담당이 확인 후 발주).
     공급사·단가는 영업이 확정한 값, 비우면 첫 기준 단가 (견적 산출 → 표준 단가, 12/16).
     규격을 비우면 제안 규격 (이 자재의 제안이 한 규격일 때만, 12/20)."""
     if not open_for_preorder(order):
-        raise BusinessError("선발주는 생산 확정 전 고객 발주에서만 해요.")
+        raise BusinessError("선발주는 생산 확정 전 발주서에서만 해요.")
     item = db.get(Item, item_id)
     if item is None or item.category not in SHEET_CATEGORIES:
         raise BusinessError("원지·원단 품목만 선발주할 수 있어요.")
@@ -276,7 +276,7 @@ def _unmatched(db: Session, order_id: int) -> list[Requirement]:
 
 
 def cancel_impact(db: Session, order: SalesOrder) -> list[str]:
-    """고객 발주 취소 영향 (12/23): 쓸 Job이 없게 되는 선발주."""
+    """발주서 취소 영향 (12/23): 쓸 Job이 없게 되는 선발주."""
     if order.status == "cancelled":
         return []
     default = LEFTOVER[setting.get(db, setting.PREORDER_LEFTOVER)]
@@ -289,17 +289,17 @@ def cancel_impact(db: Session, order: SalesOrder) -> list[str]:
         else:
             out.append(
                 f"선발주 {mat.coded(r)} {r.gross_qty:,.0f}{r.unit_code}: 이미 보낸 발주라 "
-                f"남는 수량({default})으로 둬요. 고객 발주 선발주 탭에서 바꿔요"
+                f"남는 수량({default})으로 둬요. 발주서 선발주 탭에서 바꿔요"
             )
     return out
 
 
 def settle_cancelled(db: Session, req: Requirement) -> str:
-    """고객 발주 취소 정리 (12/23): 쓸 Job이 없는 선발주. 발주 초안이면 지우고, 보낸 발주면
+    """발주서 취소 정리 (12/23): 쓸 Job이 없는 선발주. 발주 초안이면 지우고, 보낸 발주면
     전부 남는 수량으로 두고 기본 처리(고객 재고·손실)를 한다. 처리는 선발주 탭에서 바꾼다."""
     order = db.get(SalesOrder, req.order_id)
     if order is None or order.status != "cancelled":
-        raise BusinessError("취소된 고객 발주의 선발주만 정리해요.")
+        raise BusinessError("취소된 발주서의 선발주만 정리해요.")
     if not req.preorder or req.matched_at is not None:
         raise BusinessError("이미 정리한 선발주예요.")
     code = mat.coded(req)
@@ -309,7 +309,7 @@ def settle_cancelled(db: Session, req: Requirement) -> str:
             "preorder_cancel",
             "sales_order",
             order.id,
-            summary=f"{code} 고객 발주 취소로 초안 삭제",
+            summary=f"{code} 발주서 취소로 초안 삭제",
         )
         db.delete(req)
         db.flush()
@@ -325,14 +325,14 @@ def settle_cancelled(db: Session, req: Requirement) -> str:
         "preorder_match",
         "sales_order",
         order.id,
-        summary=f"{code} 고객 발주 취소: 남는 {left:,.0f} → {LEFTOVER[default]}",
+        summary=f"{code} 발주서 취소: 남는 {left:,.0f} → {LEFTOVER[default]}",
     )
     db.flush()
     return f"선발주 {code}: {left:,.0f}{req.unit_code} 남는 수량 → {LEFTOVER[default]}"
 
 
 def on_order_cancelled(db: Session, order: SalesOrder, reason: str | None) -> list[str]:
-    """고객 발주 취소 훅: 쓸 Job이 없는 선발주를 정리한다."""
+    """발주서 취소 훅: 쓸 Job이 없는 선발주를 정리한다."""
     return [settle_cancelled(db, r) for r in _unmatched(db, order.id)]
 
 
@@ -340,7 +340,7 @@ def reconcile(
     db: Session, order: SalesOrder, jobs: Sequence[Job], *, final: bool = True
 ) -> tuple[dict[tuple[int, int], Decimal], list[str]]:
     """생산 확정: 선발주를 Job 투입 시트와 맞춰 본다. (Job, 품목)별 채운 수량과 안내를 돌려준다.
-    final이 아니면(고객 발주에 생산 확정 전 라인이 남음) 이번
+    final이 아니면(발주서에 생산 확정 전 라인이 남음) 이번
     Job에 안 쓴 선발주는 다음 확정까지 둔다."""
     default = setting.get(db, setting.PREORDER_LEFTOVER)
     needs = [

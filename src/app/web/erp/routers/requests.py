@@ -262,7 +262,7 @@ def new_request(
     item: str | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """고객 발주 품목의 '디자인 없음 · 의뢰'에서 오면 고객·제품·희망 납기를 채운다 (12/16)."""
+    """발주서 품목의 '디자인 없음 · 의뢰'에서 오면 고객·제품·희망 납기를 채운다 (12/16)."""
     require_perm(auth, perm.REQUEST_EDIT)
     values: dict[str, Any] = {}
     o = db.get(SalesOrder, order) if order else None
@@ -281,7 +281,7 @@ def new_request(
             "customer_id": o.customer.code,
             "items": item or "",
             "due_date": due.isoformat() if due else "",
-            "note": f"고객 발주 {o.code} 품목 디자인",
+            "note": f"발주서 {o.code} 품목 디자인",
             "contact_name": svc.default_contact(db, o.customer_id, "design") or "",
         }
     return _new_page(request, db, values, customer_id=o.customer_id if o else None)

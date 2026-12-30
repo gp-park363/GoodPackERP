@@ -75,7 +75,7 @@ INDEX_NOTES = {
     "출력": "출력실 업무",
     "/sales/requests": "디자인 의뢰 접수 → 작업 → 확정, 디자인 검토 회신",
     "/sales/designs": "새 의뢰 접수 → 시안·컨펌 → 인쇄 사양까지 확정, 제품마다 한 줄",
-    "/design/register": "확정된 디자인과 파일·쓰인 고객 발주",
+    "/design/register": "확정된 디자인과 파일·쓰인 발주서",
     "/design/files": "고객 파일·디자인 파일·후가공 금형 파일을 한곳에서",
     "/design/print": "인쇄 방식·도수 요청값 → 확정값",
     "/sales/tooling": "박·형압판·수지판 발주·입고 (영업 업무, 추가 역할)",
@@ -402,7 +402,7 @@ def _order_values(db: DB, data: dict[str, Any], *, cost_required: bool) -> dict[
 
 
 def _cost_ctx(db: Session, tasks: list[PrepTask]) -> dict[int, dict[str, Any]]:
-    """결정 대기 목형마다: 왜 결정하는지(의뢰 중지·고객 발주 취소)와 연결된 의뢰·Job·고객 발주."""
+    """결정 대기 목형마다: 왜 결정하는지(의뢰 중지·발주서 취소)와 연결된 의뢰·Job·발주서."""
     out: dict[int, dict[str, Any]] = {}
     for t in tasks:
         job = db.get(Job, t.job_id) if t.job_id else None
@@ -412,9 +412,7 @@ def _cost_ctx(db: Session, tasks: list[PrepTask]) -> dict[int, dict[str, Any]]:
             "order": job.order if job else None,
             "req": req,
             "layout": db.get(Layout, t.layout_id) if t.layout_id else None,
-            "why": "고객 발주 취소"
-            if job is not None and job.status == "cancelled"
-            else "의뢰 중지",
+            "why": "발주서 취소" if job is not None and job.status == "cancelled" else "의뢰 중지",
         }
     return out
 
@@ -427,7 +425,7 @@ def die_cost(
     note: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형비 처리 결정 (12/23): 의뢰 없는 목형(고객 발주 취소)도 여기서. 의뢰 화면과 같은 처리."""
+    """목형비 처리 결정 (12/23): 의뢰 없는 목형(발주서 취소)도 여기서. 의뢰 화면과 같은 처리."""
     require_perm(auth, prod_perm.COST_DECIDE)
     task = db.get(PrepTask, task_id)
     if task is None or task.task_code != die.DIE:

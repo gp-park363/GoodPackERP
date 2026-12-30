@@ -1,5 +1,5 @@
-"""M2 화면: 견적·디자인·고객 발주 화면이 열리고, 견적 → 컨펌 →
-고객 발주 확정 흐름이 화면으로 된다."""
+"""M2 화면: 견적·디자인·발주서 화면이 열리고, 견적 → 컨펌 →
+발주서 확정 흐름이 화면으로 된다."""
 
 import pytest
 from fastapi.testclient import TestClient

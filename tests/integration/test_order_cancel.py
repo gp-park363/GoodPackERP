@@ -1,4 +1,4 @@
-"""고객 발주 전체 취소 (12/18): 영향 확인 → 생산리더 승인, 영업리더 알림, 출하 있으면 막기, 정리."""
+"""발주서 전체 취소 (12/18): 영향 확인 → 생산리더 승인, 영업리더 알림, 출하 있으면 막기, 정리."""
 
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ def test_unreleased_order_cancels_directly_and_sales_lead_told(db: Session) -> N
 
 
 def test_cancel_losses_list_what_is_left_to_decide(db: Session) -> None:
-    """고객 발주 상세 › 취소 손실 (12/23): 처리 대기 원지 발주, 보낸 뒤 취소한 외주."""
+    """발주서 상세 › 취소 손실 (12/23): 처리 대기 원지 발주, 보낸 뒤 취소한 외주."""
     from app.domain.costing import service as costing
     from app.domain.mes import service as mes
 

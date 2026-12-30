@@ -105,7 +105,7 @@ def test_panel_notes_and_log(
     job = _job(db)
     wo = planning.wo_of(job, planning.PRINT)
     assert wo is not None
-    # 공정 비고 (12/26): 고객 발주 비고(판 이 공정)도 같이 보인다
+    # 공정 비고 (12/26): 발주서 비고(판 이 공정)도 같이 보인다
     order_notes.ensure(db, job.order)
     order_notes.save(
         db, job.order, "plate", job.layout_id, "", [(wo.process_code, "별색 잉크 고객 견본 맞춤")]

@@ -495,7 +495,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
 
 def _recent_catalog(db: Session, items: tuple[Item, ...], plates: tuple[Layout, ...]) -> list[str]:
     """12/25~26 바뀐 기준정보: 기준 파렛트(박스당·파렛트당), 판·제품 비고 (기본 + 공정).
-    고객 발주보다 먼저 적어 진행 현황 데모 고객 발주로 복사된다."""
+    발주서보다 먼저 적어 진행 현황 데모 발주서로 복사된다."""
     snack, gift, gift_pad, outer, case = items
     lay_snack, lay_gift, lay_outer = plates
     pallets = {p.code: p for p in db.scalars(select(PalletType))}

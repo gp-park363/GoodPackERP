@@ -1,4 +1,4 @@
-"""E2E: 견적·디자인·고객 발주 화면 (데모 데이터 필요: uv run goodpackerp seed-demo).
+"""E2E: 견적·디자인·발주서 화면 (데모 데이터 필요: uv run goodpackerp seed-demo).
 
 데이터는 바꾸지 않는다.
 """

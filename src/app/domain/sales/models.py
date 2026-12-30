@@ -1,4 +1,4 @@
-"""견적·디자인·고객 발주 (설계서 7·10.2·13장, 개발 계획 M2).
+"""견적·디자인·발주서 (설계서 7·10.2·13장, 개발 계획 M2).
 
 상태값·선택지는 rules.py 표가 기준이다. DB 제약은 그 표와 같게 둔다.
 """
@@ -188,7 +188,7 @@ class QuoteOptionBox(IdMixin, AuditMixin, Base):
 
 class QuoteOptionProcess(IdMixin, AuditMixin, Base):
     """안의 공정 한 줄 (12/29 결정: 안마다 공정 목록). item_id가 비면 시트(판) 공정,
-    박스를 고르면 그 박스의 공정(분할 뒤: 접착·조립 …). 3b에서 고객 발주 공정의 처음 값이 된다."""
+    박스를 고르면 그 박스의 공정(분할 뒤: 접착·조립 …). 3b에서 발주서 공정의 처음 값이 된다."""
 
     __tablename__ = "quote_option_process"
 
@@ -237,7 +237,7 @@ class QuoteOptionTier(IdMixin, AuditMixin, Base):
 
 
 class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
-    """견적 품목 한 줄 (13.1). 판 구성·조·배부 비율이 고객 발주·Job까지 이어진다.
+    """견적 품목 한 줄 (13.1). 판 구성·조·배부 비율이 발주서·Job까지 이어진다.
     시트 장·폭 = 산출할 때의 판 구성 시트, 판 구성이 없으면 제품 규격 (12/20).
     liner_* = 합지 원단 규격 (원지와 다를 수 있다)."""
 
@@ -262,7 +262,7 @@ class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
     plates: Mapped[int] = mapped_column(Integer, default=0)
     plate_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
-    # 판 종류 (v1.4 3.6): 판 단가가 달라진다. 고객 발주 라인으로 이어진다
+    # 판 종류 (v1.4 3.6): 판 단가가 달라진다. 발주서 라인으로 이어진다
     plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     component_unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     # 준비비 (12/24): 영업이 정한다. 12/26부터 항목을 골라 더한다(prep_fees). prep_cost = 합
@@ -579,11 +579,11 @@ class DesignRequestItem(IdMixin, AuditMixin, Base):
     )
 
 
-# ---------------------------------------------------------------- 고객 발주 (7·13.3)
+# ---------------------------------------------------------------- 발주서 (7·13.3)
 
 
 class SalesOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
-    """고객 발주. 확정 = 1차 확정 (변경 검토 3.1): Job은 라인별 생산 확정(스케줄잡)에서 생긴다."""
+    """발주서. 확정 = 1차 확정 (변경 검토 3.1): Job은 라인별 생산 확정(스케줄잡)에서 생긴다."""
 
     __tablename__ = "sales_order"
     __table_args__ = (
@@ -612,10 +612,10 @@ class SalesOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
 
 
 class OrderNote(IdMixin, AuditMixin, Base):
-    """고객 발주 비고 (12/26): 제품을 넣을 때 판·제품의
-    비고(기본 + 공정 비고)를 복사하고 고객 발주에서
+    """발주서 비고 (12/26): 제품을 넣을 때 판·제품의
+    비고(기본 + 공정 비고)를 복사하고 발주서에서
     고친다.
-    판 비고 = 고객 발주 + 판(layout_id), 제품 비고 = 고객 발주
+    판 비고 = 발주서 + 판(layout_id), 제품 비고 = 발주서
     라인(order_line_id). process_code가 비면 기본
     비고이고, 복사할 때 기본 줄은 비어 있어도 만든다(복사했다는 표시)."""
 
@@ -634,7 +634,7 @@ class OrderNote(IdMixin, AuditMixin, Base):
 
 
 class SalesOrderLine(IdMixin, AuditMixin, Base):
-    """고객 발주 라인 (7.2). 구성품 속지는 parent_line_id로 상위 라인에 붙는다 (13.3 ⑤).
+    """발주서 라인 (7.2). 구성품 속지는 parent_line_id로 상위 라인에 붙는다 (13.3 ⑤).
 
     1차 확정 → 납기 최종 확정(due_confirmed_at, 담당 영업) → 생산 확정(released_at, 스케줄잡)
     (변경 검토 3.1·3.2). 구성품 라인은 상위 라인의 납기 확정을 따른다."""
@@ -667,14 +667,14 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     # 판 종류 (v1.4 3.6): 한 Job은 한 종류. 소부 시작 전까지 바꿀 수 있다
     plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     quote_tier_id: Mapped[int | None] = mapped_column(ForeignKey("quote_tier.id"))
-    # 준비비 (12/24): 견적에서 넘어오거나 고객 발주 화면에서 넣는다. 별도 청구면 첫 출하 명세서에
+    # 준비비 (12/24): 견적에서 넘어오거나 발주서 화면에서 넣는다. 별도 청구면 첫 출하 명세서에
     # 저절로.
     # 금액은 항목마다 prep_fees (12/26)
     prep_billing: Mapped[str] = mapped_column(Text, default="separate", server_default="separate")
-    # 고객 발주할 때의 품목 사양 차수 (12/24): 재발주 때 사양이 바뀌었는지 본다
+    # 발주서할 때의 품목 사양 차수 (12/24): 재발주 때 사양이 바뀌었는지 본다
     spec_rev: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(Text, default="registered")
-    on_hold: Mapped[bool] = mapped_column(Boolean, default=False)  # 고객 발주 후 디자인 변경 (7.8)
+    on_hold: Mapped[bool] = mapped_column(Boolean, default=False)  # 발주서 후 디자인 변경 (7.8)
     hold_reason: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
     due_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -703,7 +703,7 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
 
 
 class PrepFee(IdMixin, Base):
-    """준비비 한 항목 (12/26): 견적 줄 또는 고객 발주 줄에 항목(코드표 prep_kind)마다 금액 하나.
+    """준비비 한 항목 (12/26): 견적 줄 또는 발주서 줄에 항목(코드표 prep_kind)마다 금액 하나.
 
     디자인비·목형비·박·수지판비는 기준 단가로 저절로 채우고, 샘플비·교정비 등은 영업이 더한다."""
 
@@ -754,7 +754,7 @@ class DeliveryCall(IdMixin, AuditMixin, Base):
 
 class DesignReview(IdMixin, AuditMixin, Base):
     """디자인 검토 (변경 검토 3.5): 만들 수 있는지 사내에서 미리 확인한다 (고객 컨펌과 다름).
-    견적 라인에서 요청하면 고객 발주로 전환할 때 고객 발주 라인에 이어진다. 다시 요청하면 새 줄,
+    견적 라인에서 요청하면 발주서로 전환할 때 발주서 라인에 이어진다. 다시 요청하면 새 줄,
     라인의 현재 검토 = 가장 최근 줄. 결과: 가능 / 조건부 가능 / 불가."""
 
     __tablename__ = "design_review"
@@ -796,8 +796,8 @@ class SheetChange(IdMixin, AuditMixin, Base):
 
 
 class ChangeCost(IdMixin, AuditMixin, Base):
-    """변경 비용 (변경 검토 3.6): 취소·재재단·재발주로 생긴 비용. 고객 발주에 연결만 하고
-    고객 발주 금액·원가는 바꾸지 않는다. 고객 청구 / 영업비 / 손실 처리 중 하나."""
+    """변경 비용 (변경 검토 3.6): 취소·재재단·재발주로 생긴 비용. 발주서에 연결만 하고
+    발주서 금액·원가는 바꾸지 않는다. 고객 청구 / 영업비 / 손실 처리 중 하나."""
 
     __tablename__ = "change_cost"
     __table_args__ = (CheckConstraint("kind IN ('charge','sales','loss')", name="kind"),)
@@ -819,7 +819,7 @@ class ReleaseRun(IdMixin, AuditMixin, Base):
 
     kind: Mapped[str] = mapped_column(Text)
     slot: Mapped[str | None] = mapped_column(Text, unique=True)
-    order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order.id"))  # 고객 발주 하나만
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order.id"))  # 발주서 하나만
     ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ran_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     released: Mapped[int] = mapped_column(Integer, default=0)

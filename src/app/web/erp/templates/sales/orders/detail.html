@@ -14,14 +14,14 @@
   {% endif %}
   {% if o.status != "cancelled" and can_confirm %}
   {% set cancel_pending = changes | selectattr("kind", "equalto", "cancel_order") | selectattr("status", "equalto", "pending") | list %}
-  {% if cancel_pending %}<span class="chip chip-orange" title="{{ cancel_pending[0].reason or '' }}">고객 발주 취소 승인 대기 (생산리더)</span>
-  {% else %}<form class="pc-only" method="get" action="/sales/orders/{{ o.id }}/cancel-check" data-ui-modal><button class="btn btn-secondary" type="submit">고객 발주 취소</button></form>{% endif %}
+  {% if cancel_pending %}<span class="chip chip-orange" title="{{ cancel_pending[0].reason or '' }}">발주서 취소 승인 대기 (생산리더)</span>
+  {% else %}<form class="pc-only" method="get" action="/sales/orders/{{ o.id }}/cancel-check" data-ui-modal><button class="btn btn-secondary" type="submit">발주서 취소</button></form>{% endif %}
   {% endif %}
 {% endblock %}
 {% block page_desc %}
 <p class="page-desc">
   <span>고객 {{ o.customer.code }} {{ o.customer.name }}</span>
-  <span>고객 발주일 {{ o.order_date }}</span>
+  <span>발주일 {{ o.order_date }}</span>
   {% if o.due_date %}<span>납기 {{ o.due_date }}</span>{% endif %}
   {% if o.quote %}<span>견적 <a href="/sales/quotes/{{ o.quote.id }}">{{ o.quote.code }}</a></span>{% endif %}
   {% if can_price %}<span>금액 <strong>{{ total | num }}</strong>원</span>{% endif %}
@@ -97,7 +97,7 @@
     {% endfor %}
     </tbody>
   </table>
-  <p class="text-sub mt-16">초과분은 그 품목 재고로 들어가고 같은 고객의 다음 고객 발주에서 차감해요 (7.5).</p>
+  <p class="text-sub mt-16">초과분은 그 품목 재고로 들어가고 같은 고객의 다음 발주서에서 차감해요 (7.5).</p>
   {% for n in j.notes %}<p class="text-sub mt-16">{{ n }}</p>{% endfor %}
   {% if j.prep %}
   <h3 class="mt-24">준비 작업 (생산 확정 때 생성)</h3>
@@ -158,7 +158,7 @@
   {% endif %}
   <ol class="text-sub mt-24">
     <li>판 구성이 확정 상태</li>
-    <li>판 구성 품목 = 고객 발주 라인·구성품</li>
+    <li>판 구성 품목 = 발주서 라인·구성품</li>
     <li>같은 Job 품목의 시트 자재가 같음</li>
     <li>같은 Job 품목의 Split 전 공정이 같음</li>
     <li>초과 생산은 "n% 초과"로 표시만 (경고·사유 없음)</li>
@@ -168,7 +168,7 @@
 </section>
 {% if runs %}
 <section class="card">
-  <h2 class="card-title">이 고객 발주의 생산 확정 결과</h2>
+  <h2 class="card-title">이 발주서의 생산 확정 결과</h2>
   <table class="table table-cards">
     <thead><tr><th>실행</th><th>품목</th><th>결과</th><th>이유</th></tr></thead>
     <tbody>{% for r, e in runs %}<tr>
@@ -187,7 +187,7 @@
 {% endif %}
 <section class="card">
   <h2 class="card-title">원지·원단 선발주</h2>
-  <p class="text-sub">가발주에서 판 구성이 확정되기 전에도 먼저 발주해요. 들어온 원지는 이 고객 전용 재고가 되고, 고객 발주를 확정하면 Job 투입 시트와 맞춰 봐요.</p>
+  <p class="text-sub">가발주에서 판 구성이 확정되기 전에도 먼저 발주해요. 들어온 원지는 이 고객 전용 재고가 되고, 발주서를 확정하면 Job 투입 시트와 맞춰 봐요.</p>
   {% if preorders %}
   <table class="table table-cards mt-16">
     <thead><tr><th>원지·원단</th><th class="num">수량</th><th>발주</th><th>Job</th><th class="num">남는 수량</th><th>처리</th><th></th></tr></thead>
@@ -209,7 +209,7 @@
           {% if r.written_off_qty %}<span class="text-sub">손실 {{ r.written_off_qty | num }}매 · {{ r.loss_amount | num }}원</span>{% endif %}
         {% endif %}</td>
         <td>{% if o.status == "cancelled" and not r.matched_at %}
-          {% if can_preorder or can_leftover %}<button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/preorders/{{ r.id }}/settle" hx-target="#tab" hx-confirm="고객 발주가 취소돼 쓸 Job이 없어요. 발주 초안이면 지우고, 보낸 발주면 전부 남는 수량으로 둘까요?">취소 정리</button>{% endif %}
+          {% if can_preorder or can_leftover %}<button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/preorders/{{ r.id }}/settle" hx-target="#tab" hx-confirm="발주서가 취소돼 쓸 Job이 없어요. 발주 초안이면 지우고, 보낸 발주면 전부 남는 수량으로 둘까요?">취소 정리</button>{% endif %}
         {% elif can_preorder and not r.matched_at %}<button class="btn btn-secondary btn-s" hx-post="/sales/orders/{{ o.id }}/preorders/{{ r.id }}/cancel" hx-target="#tab" hx-confirm="선발주를 취소할까요?">취소</button>{% endif %}</td>
       </tr>
     {% endfor %}
@@ -247,7 +247,7 @@
   </table>
   {% endif %}
   {{ errors_notice(errors) }}
-  <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab" hx-confirm="선발주할까요? 고객 발주 확정 전에 자재를 먼저 발주해요.">
+  <form class="form mt-16" hx-post="/sales/orders/{{ o.id }}/preorders" hx-target="#tab" hx-confirm="선발주할까요? 발주서 확정 전에 자재를 먼저 발주해요.">
     <div class="form-grid">{% for f in pre_fields | form_units %}{{ field_input(f, {}, errors, options) }}{% endfor %}
       <div class="field"><label class="field-label" for="pre-partner">공급사</label>
         <select id="pre-partner" class="input" name="partner_id"><option value="">기준 단가의 공급사</option>{% for p in suppliers %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></div>
@@ -263,7 +263,7 @@
 
 <section class="card" id="change-costs">
   <h2 class="card-title">변경 비용</h2>
-  <p class="text-sub">취소·재재단·재발주로 생긴 비용이에요 (변경 검토 3.6). 고객 발주에 연결만 하고 고객 발주 금액·원가는 바꾸지 않아요.</p>
+  <p class="text-sub">취소·재재단·재발주로 생긴 비용이에요 (변경 검토 3.6). 발주서에 연결만 하고 발주서 금액·원가는 바꾸지 않아요.</p>
   {% if change_costs %}
   <table class="table table-cards mt-16">
     <thead><tr><th>날짜</th><th>처리</th><th class="num">금액</th><th>내용</th></tr></thead>
@@ -284,7 +284,7 @@
 {% from "masters/_note_macros.html" import note_inputs, note_view %}
 <section class="card">
   <h2 class="card-title">비고</h2>
-  <p class="text-sub">제품을 넣을 때 판·제품의 비고(기준정보)를 이 고객 발주로 복사했어요. 여기서 고치면 이 고객 발주에만 바뀌고, 작업지시에는 판 기본 → 판 그 공정 → 제품 기본 → 제품 그 공정 비고가 보여요.</p>
+  <p class="text-sub">제품을 넣을 때 판·제품의 비고(기준정보)를 이 발주서로 복사했어요. 여기서 고치면 이 발주서에만 바뀌고, 작업지시에는 판 기본 → 판 그 공정 → 제품 기본 → 제품 그 공정 비고가 보여요.</p>
   {% if plate_notes or line_notes %}
   {% set editing = can_notes %}
   {% if editing %}<form hx-post="/sales/orders/{{ o.id }}/notes" hx-target="#tab">{% endif %}

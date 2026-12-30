@@ -172,7 +172,7 @@ def add_log(
     board_svc.quick_post(db, "job", job.id, content)
     toast = "게시판에 남겼어요."
     user_ids = [u for u in company.recipients(db, [t for t in to if t]) if u != auth.user_id]
-    # 생산 진행 현황을 못 여는 사람(출하·경리 등)은 전사 진행 현황의 그 고객 발주로 (12/23)
+    # 생산 진행 현황을 못 여는 사람(출하·경리 등)은 전사 진행 현황의 그 발주서로 (12/23)
     can_open = [
         u for u in user_ids if any(permissions.has(user_permissions(db, u), c) for c in VIEW_PERMS)
     ]

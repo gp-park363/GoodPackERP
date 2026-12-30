@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">확정 견적을 고객 발주로 바꿔요. 안마다 목형실이 확정한 칼선 안을 고르면 판(판 코드)이 정해지고(같은 칼선 안·같은 사양의 판이 있으면 그 판), 견적품은 제품 코드가 정해져요. 수량·단가는 견적 확정 값 그대로예요. 바꿀 것이 있으면 견적으로 돌아가 고쳐 주세요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">확정 견적을 발주서로 바꿔요. 안마다 목형실이 확정한 칼선 안을 고르면 판(판 코드)이 정해지고(같은 칼선 안·같은 사양의 판이 있으면 그 판), 견적품은 제품 코드가 정해져요. 수량·단가는 견적 확정 값 그대로예요. 바꿀 것이 있으면 견적으로 돌아가 고쳐 주세요.</p>{% endblock %}
 {% block content %}
-<form id="convert" class="form" method="post" action="/sales/quotes/{{ q.id }}/convert" hx-confirm="이대로 고객 발주를 만들까요? 제품 코드·판 코드가 정해져요.">
+<form id="convert" class="form" method="post" action="/sales/quotes/{{ q.id }}/convert" hx-confirm="이대로 발주서를 만들까요? 제품 코드·판 코드가 정해져요.">
 <section class="card">
   <h2 class="card-title">{{ q.customer.name }} <span class="text-sub">견적 {{ q.code }}</span></h2>
   <div class="row gap-16 mt-8">
@@ -54,11 +54,11 @@
 </section>
 {% endfor %}
 
-<p class="mt-16 row gap-8">고객 발주 금액 <strong>{{ total | num }}원</strong></p>
+<p class="mt-16 row gap-8">발주서 금액 <strong>{{ total | num }}원</strong></p>
 <div class="mt-16 row gap-8">
   <a class="btn" href="/sales/quotes/{{ q.id }}">견적으로</a>
   {% set blocked = plans | selectattr('needs_dieline') | rejectattr('dieline') | list %}
-  <button class="btn btn-primary" type="submit" data-foot-save{% if blocked %} disabled title="확정한 칼선 안이 있어야 해요"{% endif %}>고객 발주 만들기</button>
+  <button class="btn btn-primary" type="submit" data-foot-save{% if blocked %} disabled title="확정한 칼선 안이 있어야 해요"{% endif %}>발주서 만들기</button>
 </div>
 </form>
 {% endblock %}

@@ -1,4 +1,4 @@
-"""고객 발주 화면 (설계서 7·13.3).
+"""발주서 화면 (설계서 7·13.3).
 
 등록(견적 전환·직접) → 라인(구성품 속지 자동) → 1차 확정 → 라인별 납기 최종 확정
 → 생산 확정(스케줄잡 11·15시, 급한 건 수동) (변경 검토 3.1·3.2).
@@ -68,7 +68,7 @@ ADD_LINE_FIELDS = [
     Field("item_id", "품목", "ref", required=True, ref=PRODUCT, help="박스만 넣으면 속지가 붙어요"),
     Field("qty", "수량(EA)", "decimal", required=True),
     Field("unit_price", "단가(원)", "decimal"),
-    Field("due_date", "납기", "date", help="비우면 고객 발주 납기"),
+    Field("due_date", "납기", "date", help="비우면 발주서 납기"),
     Field("layout_id", "판 구성", "ref", ref=LAYOUT, help="비우면 품목의 기준 판 구성"),
     Field("design_id", "디자인 작업", "ref", ref=DESIGN, help="비우면 최신 컨펌 버전"),
     Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="비우면 기본값"),
@@ -104,7 +104,7 @@ TABS = [
     ("history", "변경 이력"),
 ]
 # 품목 탭 보기 세 가지 (12/26, 견적과 같게): 한 화면 · 단계 탭 · 좌우 2단, 사용자마다 쿠키로 기억
-# 취소가 있는 고객 발주에만 (12/23): 고객 발주 취소로 생긴 손실과 아직 정할 비용
+# 취소가 있는 발주서에만 (12/23): 발주서 취소로 생긴 손실과 아직 정할 비용
 CANCEL_TAB = ("losses", "취소 손실")
 SHEET = Ref(Item, where=lambda m: m.category.in_(("P", "S")))
 PREORDER_FIELDS = [
@@ -135,7 +135,7 @@ TAG_LABELS = {
 
 
 def _plate_groups(roots: list[SalesOrderLine]) -> list[tuple[Layout | None, list[SalesOrderLine]]]:
-    """고객 발주 라인을 판마다 묶는다 (처음 나온 순서). 판이 없는 라인(구매품)은 라인마다."""
+    """발주서 라인을 판마다 묶는다 (처음 나온 순서). 판이 없는 라인(구매품)은 라인마다."""
     out: list[tuple[Layout | None, list[SalesOrderLine]]] = []
     at: dict[int, int] = {}
     for ln in roots:
@@ -177,7 +177,7 @@ def _overrun(db: Session, o: SalesOrder, chk: svc.OrderCheck) -> dict[int, str]:
 
 
 def can_release(auth: AuthInfo, o: SalesOrder) -> bool:
-    """이 고객 발주 생산 확정 수동 실행: 영업리더·생산리더(전부) 또는 작성한 영업 담당자 (12/18).
+    """이 발주서 생산 확정 수동 실행: 영업리더·생산리더(전부) 또는 작성한 영업 담당자 (12/18).
 
     실행은 스케줄과 같은 생산 확정 조건 검사를 거친다 (release.run → 미통과면 확정 안 함)."""
     return auth.can(perm.ORDER_RELEASE) or (
@@ -188,14 +188,14 @@ def can_release(auth: AuthInfo, o: SalesOrder) -> bool:
 def _order(db: Session, order_id: int) -> SalesOrder:
     o = db.get(SalesOrder, order_id)
     if o is None:
-        raise NotFoundError("고객 발주를 찾을 수 없어요.")
+        raise NotFoundError("발주서를 찾을 수 없어요.")
     return o
 
 
 def _line(o: SalesOrder, line_id: int) -> SalesOrderLine:
     line = next((ln for ln in o.lines if ln.id == line_id), None)
     if line is None:
-        raise NotFoundError("고객 발주 라인을 찾을 수 없어요.")
+        raise NotFoundError("발주서 라인을 찾을 수 없어요.")
     return line
 
 
@@ -236,7 +236,7 @@ def list_orders(
         request,
         "sales/orders/list.html",
         {
-            "page_title": "고객 발주",
+            "page_title": "발주서",
             "orders": orders,
             "q": q or "",
             "status": status or "",
@@ -245,7 +245,7 @@ def list_orders(
             "flag_labels": FLAG_LABELS,
             "rules": rules,
             "totals": {o.id: svc.order_total(o) for o in orders},
-            # 고객 발주 단계 (12/15): 지금 할 단계와 끝난 라인 수
+            # 발주서 단계 (12/15): 지금 할 단계와 끝난 라인 수
             "order_steps": (osteps := {o.id: svc.order_steps(o) for o in orders}),
             "steps_now": {oid: svc.order_step_now(st) for oid, st in osteps.items()},
             "can_edit": auth.can(perm.ORDER_EDIT),
@@ -268,10 +268,9 @@ def _new_page(
         request,
         "sales/new.html",
         {
-            "page_title": "새 고객 발주",
+            "page_title": "새 발주서",
             "action": "/sales/orders/new",
-            "desc": "견적이 있으면 견적 화면의 '고객 발주로 바꾸기'가 편해요. 만든 뒤 품목을 "
-            "넣어요.",
+            "desc": "견적이 있으면 견적 화면의 '발주서로 바꾸기'가 편해요. 만든 뒤 품목을 넣어요.",
             "fields": HEADER_FIELDS,
             "values": values or {},
             "errors": errors or {},
@@ -370,7 +369,7 @@ def _detail(
         ]
         if o.status == "draft"
         else [],
-        # 고객 발주 단계 (12/15): 표시줄 + 품목 탭 위의 단계 카드 (?step=N, 기본은 지금 할 단계)
+        # 발주서 단계 (12/15): 표시줄 + 품목 탭 위의 단계 카드 (?step=N, 기본은 지금 할 단계)
         "steps": steps,
         "step_now": step_now,
         "step": step if step in svc.ORDER_STEPS else step_now,
@@ -447,7 +446,7 @@ def _detail(
             ln.id: new for ln in lines if (new := svc.revision_hold_item(db, ln)) is not None
         }
         ctx["can_change_approve"] = auth.can(prod_perm.CHANGE_APPROVE)
-        # 리비전으로 바꾸기 (12/25 Q3): 확정 고객 발주의 제품 라인에 뒤 리비전이 있으면
+        # 리비전으로 바꾸기 (12/25 Q3): 확정 발주서의 제품 라인에 뒤 리비전이 있으면
         ctx["newer_revs"] = (
             {
                 ln.id: revs
@@ -468,7 +467,7 @@ def _detail(
         ctx["prep_kinds"] = prep.kinds(db)
         ctx["prep_labels"] = prep.labels(db)
         ctx["prep_kind_rates"] = prep.rates(db, ctx["prep_kinds"])
-        # 재발주 (12/24): 등록 상태 고객 발주에서 지난 고객 발주 줄을 불러온다
+        # 재발주 (12/24): 등록 상태 발주서에서 지난 발주서 줄을 불러온다
         ctx["reorder"] = (
             reorder.candidates(db, o) if o.status == "draft" and ctx["can_edit"] else []
         )
@@ -543,7 +542,7 @@ def order_detail(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     # 상세는 디자인 조회로도 (링크), 생산 확정 실행 권한(생산리더)으로도 (12/18).
-    # 생산관리도 (12/23): 컨펌 기한·변경 결과 알림이 고객 발주로 간다. 목록은 여전히 영업 조회
+    # 생산관리도 (12/23): 컨펌 기한·변경 결과 알림이 발주서로 간다. 목록은 여전히 영업 조회
     require_perm(auth, perm.VIEW, perm.DESIGN_VIEW, perm.ORDER_RELEASE, prod_perm.PLAN_EDIT)
     return _detail(request, db, _order(db, order_id), auth, tab, step=step)
 
@@ -614,7 +613,7 @@ def add_preorder(
 def settle_preorder(
     request: Request, order_id: int, req_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """취소된 고객 발주의 선발주 정리 (12/23): 초안이면 지우고, 보낸 발주면 남는 수량으로."""
+    """취소된 발주서의 선발주 정리 (12/23): 초안이면 지우고, 보낸 발주면 남는 수량으로."""
     require_perm(auth, mat_perm.PREORDER, prod_perm.COST_DECIDE)
     o = _order(db, order_id)
     msg = preorder.settle_cancelled(db, _preorder(o, db, req_id))
@@ -650,11 +649,11 @@ def preorder_leftover(
 async def save_notes(
     request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """고객 발주 비고 탭 저장 (12/26): 판·제품마다 기본 비고 + 공정 비고. 기준정보는 그대로."""
+    """발주서 비고 탭 저장 (12/26): 판·제품마다 기본 비고 + 공정 비고. 기준정보는 그대로."""
     require_perm(auth, perm.ORDER_EDIT)
     o = _order(db, order_id)
     if o.status == "cancelled":
-        raise BusinessError("취소된 고객 발주예요.")
+        raise BusinessError("취소된 발주서예요.")
     order_notes.ensure(db, o)
     form = await request.form()
     plates, lines = order_notes.note_sets(db, o)
@@ -824,7 +823,7 @@ def add_from_last(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """지난 고객 발주 불러오기 (12/24): pick-{줄 id} 체크, qty-{줄 id}, due-{줄 id}."""
+    """지난 발주서 불러오기 (12/24): pick-{줄 id} 체크, qty-{줄 id}, due-{줄 id}."""
     require_perm(auth, perm.ORDER_EDIT)
     o = _order(db, order_id)
     picks: list[reorder.Pick] = []
@@ -1000,7 +999,7 @@ def add_change_cost(
     note: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """변경 비용 기록 (변경 검토 3.6): 고객 청구·영업비·손실 처리, 고객 발주에 연결만."""
+    """변경 비용 기록 (변경 검토 3.6): 고객 청구·영업비·손실 처리, 발주서에 연결만."""
     require_perm(auth, perm.ORDER_EDIT)
     o = _order(db, order_id)
     try:
@@ -1015,7 +1014,7 @@ def add_change_cost(
 def release_now(
     request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """이 고객 발주만 지금 생산 확정 (급한 건). 스케줄잡과 같은 검사를 한다."""
+    """이 발주서만 지금 생산 확정 (급한 건). 스케줄잡과 같은 검사를 한다."""
     o = _order(db, order_id)
     if not can_release(auth, o):
         require_perm(auth, perm.ORDER_RELEASE)  # 권한 없음 응답
@@ -1033,7 +1032,7 @@ def release_now(
 def cancel_check(
     request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """고객 발주 전체 취소 확인 팝업 (12/18): 막는 문제·영향을 보여 주고 확인 뒤 취소(요청)."""
+    """발주서 전체 취소 확인 팝업 (12/18): 막는 문제·영향을 보여 주고 확인 뒤 취소(요청)."""
     require_perm(auth, perm.ORDER_CONFIRM)
     o = _order(db, order_id)
     pending = [cr for cr in changes.pending(db, order_id=o.id) if cr.kind == "cancel_order"]
@@ -1042,7 +1041,7 @@ def cancel_check(
         request,
         "sales/orders/cancel_check.html",
         {
-            "page_title": f"고객 발주 취소 확인 {o.code}",
+            "page_title": f"발주서 취소 확인 {o.code}",
             "o": o,
             "blocks": svc.cancel_blocks(db, o) if o.status != "cancelled" else [],
             "impact": svc.cancel_impact(db, o) if o.status != "cancelled" else [],
@@ -1059,7 +1058,7 @@ def cancel_request(
     reason: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """생산 확정한 고객 발주 전체 취소 요청 → 생산리더 승인, 영업리더 알림 (12/18)."""
+    """생산 확정한 발주서 전체 취소 요청 → 생산리더 승인, 영업리더 알림 (12/18)."""
     require_perm(auth, perm.ORDER_CONFIRM)
     changes.request_cancel_order(db, _order(db, order_id), reason)
     return flash_redirect(f"/sales/orders/{order_id}", "cancel_requested")

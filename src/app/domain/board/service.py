@@ -89,7 +89,7 @@ class Target:
 
 
 TARGETS: dict[str, Target] = {
-    "sales_order": Target("고객 발주", "/sales/orders/{id}"),
+    "sales_order": Target("발주서", "/sales/orders/{id}"),
     "quote": Target("견적", "/sales/quotes/{id}"),
     "item": Target("품목", "/masterdata/items/{id}"),
     "layout": Target("판", "/masterdata/layouts/{id}"),
@@ -408,7 +408,7 @@ def listing(db: Session, user_id: int | None, f: Filter, limit: int = 300) -> li
 
 
 def for_targets(db: Session, pairs: Iterable[tuple[str, int]]) -> list[BoardPost]:
-    """여러 대상에 걸린 글 (고객 발주 탭: 고객 발주·라인 품목·판·Job·출하)."""
+    """여러 대상에 걸린 글 (발주서 탭: 발주서·라인 품목·판·Job·출하)."""
     conds = [(BoardPost.entity == e) & (BoardPost.entity_id == i) for e, i in dict.fromkeys(pairs)]
     if not conds:
         return []
@@ -416,7 +416,7 @@ def for_targets(db: Session, pairs: Iterable[tuple[str, int]]) -> list[BoardPost
 
 
 def order_targets(db: Session, order: Any) -> list[tuple[str, int]]:
-    """고객 발주에 이어진 대상: 고객 발주·견적·라인 품목·Job·Job의 판·출하."""
+    """발주서에 이어진 대상: 발주서·견적·라인 품목·Job·Job의 판·출하."""
     from app.domain.production.models import Job
     from app.domain.shipping.models import Shipment
 
@@ -435,7 +435,7 @@ def order_targets(db: Session, order: Any) -> list[tuple[str, int]]:
     from app.domain.sales.models import Design
 
     item_ids = [ln.item_id for ln in order.lines if ln.item_id]
-    if item_ids:  # 디자인 작업 글도 고객 발주에 모은다 (12/28)
+    if item_ids:  # 디자인 작업 글도 발주서에 모은다 (12/28)
         pairs += [
             ("design", i) for i in db.scalars(select(Design.id).where(Design.item_id.in_(item_ids)))
         ]

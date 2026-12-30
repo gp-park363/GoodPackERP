@@ -59,7 +59,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     assert "발주 취소" in detail and "회신 대리 입력" not in detail  # 대리 입력은 생산관리 (12/18)
     r = c.post(
         f"/purchase/orders/{sheet.id}/cancel",
-        data={"reason": "고객 발주 취소"},
+        data={"reason": "발주서 취소"},
         headers={"referer": f"http://testserver/sales/sheet-orders/{sheet.id}"},
         follow_redirects=False,
     )

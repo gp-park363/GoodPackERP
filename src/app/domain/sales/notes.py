@@ -1,10 +1,10 @@
-"""고객 발주 비고 (12/26 공정 비고 정리).
+"""발주서 비고 (12/26 공정 비고 정리).
 
-고객 발주에 제품을 넣으면 판·제품의 비고(기본 비고 + 공정 비고)를 고객
-발주로 복사한다. 판 비고는 고객 발주 + 판,
-제품 비고는 고객 발주 라인마다. 고객 발주에서 고치고, 작업지시에는 그 공정에 해당하는 비고가 보인다
+발주서에 제품을 넣으면 판·제품의 비고(기본 비고 + 공정 비고)를 고객
+발주로 복사한다. 판 비고는 발주서 + 판,
+제품 비고는 발주서 라인마다. 발주서에서 고치고, 작업지시에는 그 공정에 해당하는 비고가 보인다
 (판 기본 + 판 이 공정 + 제품 기본 + 제품 이 공정).
-복사 전 고객 발주(지난 고객 발주)는 기준정보의 비고를 읽는다.
+복사 전 발주서(지난 발주서)는 기준정보의 비고를 읽는다.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def _add(db: Session, o: SalesOrder, notes: Notes, **key: Any) -> None:
 
 
 def ensure(db: Session, o: SalesOrder) -> int:
-    """아직 복사하지 않은 판·제품의 비고를 고객 발주로 복사한다 (기본 줄 = 복사했다는 표시).
+    """아직 복사하지 않은 판·제품의 비고를 발주서로 복사한다 (기본 줄 = 복사했다는 표시).
     라인을 넣을 때·리비전으로 바꿀 때·생산 확정 때·비고 탭을 열 때 부른다. 복사한 수 (판 + 라인)."""
     have = db.execute(
         select(OrderNote.layout_id, OrderNote.order_line_id).where(
@@ -72,10 +72,10 @@ def ensure(db: Session, o: SalesOrder) -> int:
 
 @dataclass
 class NoteSet:
-    """비고 탭의 판 하나 또는 제품(고객 발주 라인) 하나."""
+    """비고 탭의 판 하나 또는 제품(발주서 라인) 하나."""
 
     kind: str  # plate | line
-    key: int  # 판 id 또는 고객 발주 라인 id
+    key: int  # 판 id 또는 발주서 라인 id
     title: str
     code: str
     base: str
@@ -84,7 +84,7 @@ class NoteSet:
 
     @property
     def prefix(self) -> str:
-        """양식 칸 앞머리 (p12_ = 판 12, l34_ = 고객 발주 라인 34)."""
+        """양식 칸 앞머리 (p12_ = 판 12, l34_ = 발주서 라인 34)."""
         return f"{self.kind[0]}{self.key}_"
 
 
@@ -131,15 +131,15 @@ def save(
     base: str | None,
     rows: Iterable[tuple[str, str]],
 ) -> bool:
-    """판 하나·제품 하나의 고객 발주 비고를 바꾼다 (기준정보는 그대로). 바뀌었는지."""
+    """판 하나·제품 하나의 발주서 비고를 바꾼다 (기준정보는 그대로). 바뀌었는지."""
     if kind == "plate":
         if all(ln.layout_id != key for ln in _active_lines(o)):
-            raise BusinessError("이 고객 발주에 쓰지 않는 판이에요.")
+            raise BusinessError("이 발주서에 쓰지 않는 판이에요.")
         owner: dict[str, Any] = {"layout_id": key}
         cond = OrderNote.layout_id == key
     else:
         if all(ln.id != key for ln in _active_lines(o)):
-            raise BusinessError("이 고객 발주의 라인이 아니에요.")
+            raise BusinessError("이 발주서의 라인이 아니에요.")
         owner = {"order_line_id": key}
         cond = OrderNote.order_line_id == key
     merged: dict[str, list[str]] = {}
@@ -176,9 +176,9 @@ class NoteBook:
 
     def __init__(self, db: Session, jobs: Iterable[Any]) -> None:
         jobs = list(jobs)
-        self.plate: dict[tuple[int, int], Notes] = {}  # (고객 발주, 판) → 비고
-        self.line: dict[int, Notes] = {}  # 고객 발주 라인 → 비고
-        self.items: dict[int, list[tuple[int, str]]] = {}  # Job → [(고객 발주 라인, 제품 이름)]
+        self.plate: dict[tuple[int, int], Notes] = {}  # (발주서, 판) → 비고
+        self.line: dict[int, Notes] = {}  # 발주서 라인 → 비고
+        self.items: dict[int, list[tuple[int, str]]] = {}  # Job → [(발주서 라인, 제품 이름)]
         if not jobs:
             return
         order_ids = {j.order_id for j in jobs}
@@ -198,7 +198,7 @@ class NoteBook:
             pk = ("p", j.order_id, j.layout_id)
             if pk in bases:
                 self.plate[(j.order_id, j.layout_id)] = copied(pk)
-            else:  # 복사 전 고객 발주: 기준정보
+            else:  # 복사 전 발주서: 기준정보
                 lay = db.get(Layout, j.layout_id)
                 self.plate[(j.order_id, j.layout_id)] = _master(db, lay) if lay else ("", {})
             items: list[tuple[int, str]] = []
@@ -237,7 +237,7 @@ class NoteBook:
 
 
 def piece_line(job: Any, piece: Any) -> int | None:
-    """개체 Lot의 고객 발주 라인 (분할 뒤 작업지시의 제품
+    """개체 Lot의 발주서 라인 (분할 뒤 작업지시의 제품
     비고). Lot에 없으면 Job의 같은 품목 라인."""
     if piece is None:
         return None

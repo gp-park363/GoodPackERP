@@ -450,9 +450,9 @@
     {% endif %}
   {% elif tab == "revisions" %}
     {# 리비전 이력 (12/25): 생산에 쓰인 품목은 고치지 않고 리비전을 만든다 #}
-    <p class="text-sub">생산에 쓰인 품목은 비고·포장 정보만 고치고, 사양은 리비전을 만들어 고쳐요. 리비전마다 앞 리비전과 달라진 칸, 사유, 쓰인 고객 발주·Job이에요.</p>
+    <p class="text-sub">생산에 쓰인 품목은 비고·포장 정보만 고치고, 사양은 리비전을 만들어 고쳐요. 리비전마다 앞 리비전과 달라진 칸, 사유, 쓰인 발주서·Job이에요.</p>
     <table class="table table-cards mt-8">
-      <thead><tr><th>리비전</th><th>바뀐 칸 (앞 → 이 리비전)</th><th>사유</th><th>만든 사람</th><th>고객 발주 · Job</th></tr></thead>
+      <thead><tr><th>리비전</th><th>바뀐 칸 (앞 → 이 리비전)</th><th>사유</th><th>만든 사람</th><th>발주서 · Job</th></tr></thead>
       <tbody>{% for r in rev_rows %}
         <tr{% if r.item.id == item.id %} class="is-current"{% endif %}>
           <td class="card-head nowrap"><a class="text-code" href="/masterdata/items/{{ r.item.id }}?tab=revisions">{{ r.item.code }}</a>
@@ -460,7 +460,7 @@
           <td data-label="바뀐 칸">{% if loop.first %}<span class="text-sub">처음</span>{% elif r.changes %}{% for label, a, b in r.changes %}<div>{{ label }}: {{ a }} → <strong>{{ b }}</strong></div>{% endfor %}{% else %}<span class="text-sub">바뀐 칸 없음</span>{% endif %}</td>
           <td data-label="사유">{{ r.reason or "" }}</td>
           <td class="nowrap" data-label="만든 사람">{{ rev_names.get(r.item.created_by, "") }}<br><span class="text-sub">{{ r.item.created_at | dt }}</span></td>
-          <td data-label="고객 발주 · Job">{% for o in rev_orders[r.item.id][:5] %}<a class="text-code" href="/sales/orders/{{ o.id }}">{{ o.code }}</a>{{ ", " if not loop.last }}{% endfor %}{% if rev_orders[r.item.id] | length > 5 %} 외 {{ rev_orders[r.item.id] | length - 5 }}건{% endif %}
+          <td data-label="발주서 · Job">{% for o in rev_orders[r.item.id][:5] %}<a class="text-code" href="/sales/orders/{{ o.id }}">{{ o.code }}</a>{{ ", " if not loop.last }}{% endfor %}{% if rev_orders[r.item.id] | length > 5 %} 외 {{ rev_orders[r.item.id] | length - 5 }}건{% endif %}
             {% if rev_jobs[r.item.id] %}<br>{% for code, href in rev_jobs[r.item.id][:5] %}<a class="text-code text-sub" href="{{ href }}">{{ code }}</a>{{ ", " if not loop.last }}{% endfor %}{% endif %}</td>
         </tr>{% endfor %}</tbody>
     </table>

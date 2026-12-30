@@ -1,6 +1,6 @@
 """출하 (설계서 18장, 개발 계획 M6): 출하 지시 → 완제품 Lot 할당 → 출하 확정(= 매출)·거래명세서.
 
-- 출하 지시는 고객 발주 라인 단위로 낸다. 한 출하에 같은 고객 발주의 여러 라인을 담을 수 있다.
+- 출하 지시는 발주서 라인 단위로 낸다. 한 출하에 같은 발주서의 여러 라인을 담을 수 있다.
 - 출하 확정 때 할당한 Lot 수량을 차감하고 거래명세서를 발행한다. 매출은 출하일 기준.
 """
 
@@ -67,7 +67,7 @@ class Shipment(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
 
 
 class ShipmentLine(IdMixin, AuditMixin, Base):
-    """출하 라인 = 고객 발주 라인 × 수량. 금액 = 납품수량 × 고객 발주 단가.
+    """출하 라인 = 발주서 라인 × 수량. 금액 = 납품수량 × 발주서 단가.
 
     qty = 납품수량 (청구), free_qty = 무상 (변경 검토 3.8). 재고는 둘을 더해 뺀다."""
 
@@ -113,7 +113,7 @@ class ShipmentCharge(IdMixin, AuditMixin, Base):
         ForeignKey("change_cost.id"), unique=True, index=True
     )
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"), unique=True, index=True)
-    # 준비비 (12/24): 그 고객 발주 줄의 준비비(design/die/plate)를 청구한 줄. 취소한 출하 밖에서 한
+    # 준비비 (12/24): 그 발주서 줄의 준비비(design/die/plate)를 청구한 줄. 취소한 출하 밖에서 한
     # 번만
     order_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_line.id"), index=True)
     prep_kind: Mapped[str | None] = mapped_column(Text)

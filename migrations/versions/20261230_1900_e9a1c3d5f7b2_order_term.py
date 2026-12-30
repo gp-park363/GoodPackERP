@@ -1,4 +1,4 @@
-"""용어 (12/30): 사내에서는 수주 → 고객 발주. 역할 설명 문구만 바꾼다
+"""용어 (12/30): 사내에서는 수주 → 발주서(고객이 준 주문). 역할 설명 문구만 바꾼다
 
 Revision ID: e9a1c3d5f7b2
 Revises: d8f0b2c4e6a9
@@ -18,13 +18,14 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.execute(
-        "UPDATE role SET description = replace(description, '수주', '고객 발주') "
-        "WHERE description LIKE '%수주%'"
+        "UPDATE role SET description = "
+        "replace(replace(description, '고객 발주', '발주서'), '수주', '발주서') "
+        "WHERE description LIKE '%수주%' OR description LIKE '%고객 발주%'"
     )
 
 
 def downgrade() -> None:
     op.execute(
-        "UPDATE role SET description = replace(description, '고객 발주', '수주') "
-        "WHERE description LIKE '%고객 발주%'"
+        "UPDATE role SET description = replace(description, '발주서', '수주') "
+        "WHERE description LIKE '%발주서%' AND code IN ('sales', 'view_sales')"
     )

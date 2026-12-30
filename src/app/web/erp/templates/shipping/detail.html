@@ -14,7 +14,7 @@
 {% block page_desc %}
 <p class="page-desc">
   <span>고객 {{ sh.customer.name }}</span>
-  <span>고객 발주 <a href="/sales/orders/{{ order.id }}">{{ order.code }}</a></span>
+  <span>발주서 <a href="/sales/orders/{{ order.id }}">{{ order.code }}</a></span>
   <span>출하일 <strong>{{ sh.ship_date }}</strong></span>
   {% if sh.vehicle %}<span>차량 {{ sh.vehicle }}</span>{% endif %}
   {% if sh.ship_to %}<span>납품처 {{ sh.ship_to }}</span>{% endif %}
@@ -56,13 +56,13 @@
 {% if sh.charges or can_bill %}
 <section class="card">
   <h2 class="card-title">거래명세표 추가 항목</h2>
-  <p class="text-sub mt-8">개발비처럼 품목이 없는 줄이에요. 공급가액(매출)에 더해지고 부가세가 붙어요. 개발비는 세부 항목(디자인비·목형비·금형비 등)을 적어요. 고객 발주에서 별도 청구로 정한 준비비(디자인비·목형비·박·수지판비)는 출하 지시를 만들 때 저절로 들어가요. 빼면 다음 출하 명세서에 다시 들어가니, 청구하지 않을 거면 고객 발주에서 청구 방식을 바꿔 주세요.</p>
+  <p class="text-sub mt-8">개발비처럼 품목이 없는 줄이에요. 공급가액(매출)에 더해지고 부가세가 붙어요. 개발비는 세부 항목(디자인비·목형비·금형비 등)을 적어요. 발주서에서 별도 청구로 정한 준비비(디자인비·목형비·박·수지판비)는 출하 지시를 만들 때 저절로 들어가요. 빼면 다음 출하 명세서에 다시 들어가니, 청구하지 않을 거면 발주서에서 청구 방식을 바꿔 주세요.</p>
   {% if sh.charges %}
   <table class="table table-cards mt-16">
     <thead><tr><th>항목</th><th class="num">금액</th><th></th></tr></thead>
     <tbody>
     {% for c in sh.charges %}
-      <tr><td class="card-head">{{ c.description }}{% if c.detail %} · {{ c.detail }}{% endif %}{% if c.change_cost_id %} <span class="chip chip-grey">변경 비용</span>{% endif %}{% if c.prep_kind %} <span class="chip chip-grey">준비비 (고객 발주)</span>{% elif c.design_id %} <span class="chip chip-grey">디자인비</span>{% endif %}</td><td class="num">{{ c.amount | int | num }}</td>
+      <tr><td class="card-head">{{ c.description }}{% if c.detail %} · {{ c.detail }}{% endif %}{% if c.change_cost_id %} <span class="chip chip-grey">변경 비용</span>{% endif %}{% if c.prep_kind %} <span class="chip chip-grey">준비비 (발주서)</span>{% elif c.design_id %} <span class="chip chip-grey">디자인비</span>{% endif %}</td><td class="num">{{ c.amount | int | num }}</td>
         <td>{% if can_bill %}<form method="post" action="/shipping/shipments/{{ sh.id }}/charges/{{ c.id }}/delete"><button class="btn btn-ghost btn-s" type="submit">삭제</button></form>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
@@ -106,7 +106,7 @@
   {% if can_edit and sh.status == "draft" %}
   <form class="row gap-8 mt-8" method="post" action="/shipping/shipments/{{ sh.id }}/qty">
     <input type="hidden" name="line_id" value="{{ sl.id }}">
-    <label class="field"><span class="field-label">실제 출하 수량 (EA) · 거래명세서는 이 수량으로 납품수량(고객 발주 남은 수량까지) + 무상(넘는 몫)</span><input class="input" name="qty" value="{{ tq | int }}" inputmode="numeric" style="width:8rem"></label>
+    <label class="field"><span class="field-label">실제 출하 수량 (EA) · 거래명세서는 이 수량으로 납품수량(발주서 남은 수량까지) + 무상(넘는 몫)</span><input class="input" name="qty" value="{{ tq | int }}" inputmode="numeric" style="width:8rem"></label>
     <button class="btn btn-secondary" type="submit" style="align-self:flex-end">수량 저장</button>
   </form>
   {% endif %}

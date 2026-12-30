@@ -1,8 +1,8 @@
 """준비비 한 번 (12/24)과 재발주 불러오기.
 
 - 준비비 세 칸(디자인비·목형비·박·수지판비): 새로 만들 것만 기준 단가, 판에 하나인 칸은 첫 제품만
-- 견적 → 고객 발주로 그대로, 디자인 확정 때 영업 값과 다를 때만 알림
-- 지난 고객 발주 불러오기: 단가 기본값(유효 견적 구간 → 직전 고객 발주)과 바뀐 것 표시
+- 견적 → 발주서로 그대로, 디자인 확정 때 영업 값과 다를 때만 알림
+- 지난 발주서 불러오기: 단가 기본값(유효 견적 구간 → 직전 발주서)과 바뀐 것 표시
 """
 
 from decimal import Decimal as D
@@ -79,7 +79,7 @@ def test_prep_defaults_only_for_new_and_first_on_plate(db: Session) -> None:
         r.kind == "design" and r.amount == D(120000) and d.ver_label in r.source for r in refs
     )
 
-    # 견적 → 고객 발주: 세 칸·청구 방식을 그대로
+    # 견적 → 발주서: 세 칸·청구 방식을 그대로
     o = sales.quote_to_order(db, q, {la.id: la.tiers[0].id, lb.id: lb.tiers[0].id})
     by_item = {ln.item_id: ln for ln in o.lines if ln.demand_kind == "order"}
     assert prep.fees(by_item[box.id]) == prep.fees(la)
@@ -139,7 +139,7 @@ def test_reorder_from_last_order(
     (c,) = [x for x in reorder.candidates(db, o) if x.line.item_id == box.id]
     assert c.order.id == last.id and c.changes == []
     page = ok(client, f"/sales/orders/{o.id}")
-    assert "지난 고객 발주 불러오기" in page and f'name="pick-{c.line.id}"' in page
+    assert "지난 발주서 불러오기" in page and f'name="pick-{c.line.id}"' in page
 
     # 사양이 바뀌면 표시
     box.spec_rev += 1
@@ -147,7 +147,7 @@ def test_reorder_from_last_order(
     (c,) = [x for x in reorder.candidates(db, o) if x.line.item_id == box.id]
     assert any("사양" in ch for ch in c.changes)
 
-    # 단가 ②: 직전 고객 발주
+    # 단가 ②: 직전 발주서
     p = reorder.default_price(db, w.cust.id, box.id, D(2000))
     assert p is not None and p.amount == D(500) and last.code in p.source
 

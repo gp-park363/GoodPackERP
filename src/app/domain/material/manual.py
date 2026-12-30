@@ -1,6 +1,6 @@
 """부자재·부속품 직접 발주 (12/16, 자재구매).
 
-MRP(고객 발주 확정)가 만드는 발주와 달리 구매 담당이 공급사·품목·수량을 골라 발주서를 만든다.
+MRP(발주서 확정)가 만드는 발주와 달리 구매 담당이 공급사·품목·수량을 골라 발주서를 만든다.
 재고 보충용이라 Job에 묶지 않는다. 입고하면 일반 재고가 되고 MRP가 재고 충당에 쓴다.
 발주서를 만든 뒤(작성)는 MRP 발주와 같다: 고치기 → 발주하기 → 공급사 회신 → 입고.
 """
@@ -175,7 +175,7 @@ def remove_line(db: Session, po: PurchaseOrder, line: PurchaseOrderLine) -> None
         raise BusinessError("발주하기 전에만 품목을 뺄 수 있어요.")
     linked = db.scalar(select(Requirement.id).where(Requirement.po_line_id == line.id).limit(1))
     if linked or line.job_id or line.preorder_order_id or line.order_line_id:
-        raise BusinessError("고객 발주·Job 소요로 만든 줄은 뺄 수 없어요.", "수량을 고쳐 주세요.")
+        raise BusinessError("발주서·Job 소요로 만든 줄은 뺄 수 없어요.", "수량을 고쳐 주세요.")
     if len(po.lines) == 1:
         raise BusinessError("마지막 품목이에요.", "발주서를 취소해 주세요.")
     code = line.item.code

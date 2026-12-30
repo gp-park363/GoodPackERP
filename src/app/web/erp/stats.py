@@ -104,11 +104,11 @@ def _one(path: str, ids: list[int]) -> str | None:
     return f"{path}/{ids[0]}" if len(ids) == 1 else None
 
 
-# ------------------------------------------------------------ 견적·디자인·고객 발주
+# ------------------------------------------------------------ 견적·디자인·발주서
 
 
 def _order_flags(db: Session) -> dict[str, list[int]]:
-    """진행 중 고객 발주(목록 기본과 같은 범위)의 위험 표시별 고객 발주 id."""
+    """진행 중 발주서(목록 기본과 같은 범위)의 위험 표시별 발주서 id."""
 
     def build() -> dict[str, list[int]]:
         stmt = (
@@ -727,7 +727,7 @@ def _ship_menu(db: Session) -> list[Stat]:
         )
         p = "/shipping/shipments"
         return [
-            Stat("출하 대기 고객 발주", len(orders), "/shipping", (), "info"),
+            Stat("출하 대기 발주서", len(orders), "/shipping", (), "info"),
             Stat("출하 지시", dn, p, (), "info", only=f"{p}/{did}" if did else None),
             Stat("인수 증빙 대기", pn, p, (("flag", "proof"),), "warn",
                  only=f"{p}/{pid}" if pid else None),

@@ -251,7 +251,7 @@ class JobCost:
 
     @property
     def cancelled(self) -> bool:
-        """고객 발주 취소로 Split 전에 멈춘 Job: 들어간 원가는 전부 손실 (12.1)."""
+        """발주서 취소로 Split 전에 멈춘 Job: 들어간 원가는 전부 손실 (12.1)."""
         return self.job.status == "cancelled"
 
     @property
@@ -512,10 +512,8 @@ class Compare:
     line: SalesOrderLine
     tier: QuoteTier | None
     item: ItemCost | None
-    quote: dict[str, Decimal]  # 고객 발주 수량으로 환산한 견적 원가
-    actual: dict[
-        str, Decimal
-    ]  # 완성 양품 기준이 아니라 고객 발주 수량 기준 (개당 원가 × 고객 발주 수량)
+    quote: dict[str, Decimal]  # 발주서 수량으로 환산한 견적 원가
+    actual: dict[str, Decimal]  # 완성 양품 기준이 아니라 발주서 수량 기준 (개당 원가 × 발주서 수량)
 
 
 COMPARE_KEYS = {
@@ -877,13 +875,13 @@ def _recost_picks(db: Session, lot: StockLot) -> None:
 # ============================================================ 손실 원가 (설계서 12.1·12.4·14.3)
 
 LOSS_KIND = {
-    "die": "목형비 (고객 발주 무산)",
+    "die": "목형비 (발주서 무산)",
     "preorder": "선발주 남는 수량",
     "job": "취소된 Job (판비·가공비)",
     "supplement": "불량 보충 생산 (원 Job 원가를 넘는 부분)",
     "change": "변경 비용 (손실 처리)",
 }
-# 목형비 처리 중 손실이 되는 것 (12.4). 고객 청구는 청구하면 매출, 자산 보유는 다음 고객 발주에서
+# 목형비 처리 중 손실이 되는 것 (12.4). 고객 청구는 청구하면 매출, 자산 보유는 다음 발주서에서
 # 상각
 DIE_LOSS_OPTIONS = ("company", "dispose")
 
@@ -892,7 +890,7 @@ DIE_LOSS_OPTIONS = ("company", "dispose")
 class LossRow:
     kind: str  # die / preorder / job
     on: date
-    ref: str  # 목형 작업 코드 / 고객 발주 번호
+    ref: str  # 목형 작업 코드 / 발주서 번호
     customer: str
     label: str
     amount: Decimal
@@ -944,7 +942,7 @@ def cancelled_job_losses(
     """취소된 Job에서 이미 쓴 Split 전 비용(소부한 판, 인쇄·가공 실적) = 취소한 달 손실 (11.5).
 
     재소부·디자인 변경으로 버린 판은 Job 원가의 '손실 원가' 요소로 제품 원가에 들어가므로 빼고,
-    Split까지 끝난 Job은 개체 Lot이 재고로 남으므로 대상이 아니다. order_id: 그 고객 발주의 Job만.
+    Split까지 끝난 Job은 개체 Lot이 재고로 남으므로 대상이 아니다. order_id: 그 발주서의 Job만.
     """
     stmt = select(Job).where(Job.status == "cancelled", Job.cancelled_at.is_not(None))
     if order_id is not None:
@@ -976,7 +974,7 @@ def cancelled_job_losses(
     return out
 
 
-# ------------------------------------------------------------ 고객 발주 취소 손실 (12/23)
+# ------------------------------------------------------------ 발주서 취소 손실 (12/23)
 
 
 @dataclass
@@ -1001,7 +999,7 @@ class OrderLosses:
 
 
 def has_cancellation(db: Session, o: SalesOrder) -> bool:
-    """취소 손실 탭을 보일지: 고객 발주 취소, 취소된 라인 또는 Job이 있으면."""
+    """취소 손실 탭을 보일지: 발주서 취소, 취소된 라인 또는 Job이 있으면."""
     if o.status == "cancelled" or any(ln.status == "cancelled" for ln in o.lines):
         return True
     return bool(
@@ -1010,9 +1008,9 @@ def has_cancellation(db: Session, o: SalesOrder) -> bool:
 
 
 def order_cancel_losses(db: Session, o: SalesOrder) -> OrderLosses:
-    """고객 발주 취소로 생긴 손실을 고객 발주에서 본다 (12/23): 확정된 손실 + 아직 정할 것.
+    """발주서 취소로 생긴 손실을 발주서에서 본다 (12/23): 확정된 손실 + 아직 정할 것.
 
-    확정 손실은 월 마감 손실 원가(losses)와 같은 계산을 이 고객 발주로 거른 것이고, 여기에 영업이
+    확정 손실은 월 마감 손실 원가(losses)와 같은 계산을 이 발주서로 거른 것이고, 여기에 영업이
     넣은 '손실 처리' 변경 비용을 더한다.
     """
     from app.domain.material.permissions import PREORDER, SHEET_VIEW
@@ -1140,7 +1138,7 @@ def order_cancel_losses(db: Session, o: SalesOrder) -> OrderLosses:
         for r in preorder.preorders(db, o.id):
             name = f"선발주 {r.item.code} {material.named(r)}"
             link = f"/sales/orders/{o.id}?tab=preorder"
-            if r.matched_at is None:  # 12/23 전에 취소한 고객 발주
+            if r.matched_at is None:  # 12/23 전에 취소한 발주서
                 out.pending.append(
                     PendingCost(
                         name,
@@ -1265,7 +1263,7 @@ def bill_charge(
     )
 
 
-# ============================================================ 손익 리포트 (고객 발주·고객·제품군별)
+# ============================================================ 손익 리포트 (발주서·고객·제품군별)
 
 
 @dataclass
@@ -1305,7 +1303,7 @@ def shipped_lines(db: Session, month: str | None = None) -> list[tuple[ShipmentL
     return [(sl, sh) for sl, sh in db.execute(stmt.order_by(Shipment.ship_date)).all()]
 
 
-GROUPS = {"order": "고객 발주별", "customer": "고객별", "group": "제품군별", "item": "품목별"}
+GROUPS = {"order": "발주서별", "customer": "고객별", "group": "제품군별", "item": "품목별"}
 
 
 def _compare_cost(db: Session, sl: ShipmentLine, cache: dict[int, JobCost]) -> tuple[Decimal, bool]:
