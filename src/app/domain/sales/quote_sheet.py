@@ -1,7 +1,8 @@
 """견적 박스·견적 안 (12/29 흐름 개편 2단계, 개발 현황 14.3.1·14.3.3·14.7.1).
 
 - 견적 등록: 업체 + 박스들. 박스 = 견적품(임시 코드, 판 없음). 박스 정보는 품목에
-  (제품명·장×폭×고·박스 유형·종이재질·특이사항 = 비고). 「칼선 의뢰 함께」면 등록하며 의뢰한다.
+  (제품명·장×폭×고·박스 유형·특이사항 = 비고, 원지·원단 고르기는 견적 박스에).
+  「칼선 의뢰 함께」면 등록하며 의뢰한다.
 - 견적 안: 원지/원단 × 인쇄·코팅·후가공 × 박스 구성. 판배열과 상관없이 영업이 계산한다.
   [안 더하기] = 지금 안 복사. 공정은 안마다 목록: 처음 값은 사양(원지·원단 조합·인쇄)으로 채우고
   영업이 더하고 뺀다. 시트 공정(item 없음)은 박스들이 배부 비율로 나누고, 박스 공정은 그 박스만.
@@ -42,7 +43,10 @@ from app.domain.sales.models import (
 
 BOX_TYPE = "box_type"
 # 박스 칸 (품목에 저장). note = 특이사항
-BOX_FIELDS = ("name", "length", "width", "height", "box_type", "paper_spec", "note")
+BOX_FIELDS = ("name", "length", "width", "height", "box_type", "note")
+# 원지·원단 고르기 (견적 박스에 저장, 12/30): 칸 → 품목 분류
+PAPER_FIELDS = {"paper_item_id": "P", "board_item_id": "S"}
+PAPER_LABEL = {"paper_item_id": "원지", "board_item_id": "원단"}
 # 안 칸 (복사·다른 칸 표시에 쓴다)
 OPTION_FIELDS = (
     "production_type",
@@ -100,7 +104,7 @@ def _editable(q: Quote) -> None:
 
 def _clean_box(db: Session, values: Mapping[str, Any]) -> dict[str, Any]:
     out = {k: values[k] for k in BOX_FIELDS if k in values}
-    for k in ("name", "box_type", "paper_spec", "note"):
+    for k in ("name", "box_type", "note"):
         if k in out:
             out[k] = str(out[k] or "").strip() or None
     if "name" in out and not out["name"]:
@@ -122,10 +126,32 @@ def _clean_box(db: Session, values: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _clean_papers(db: Session, values: Mapping[str, Any]) -> dict[str, int | None]:
+    """원지·원단 고르기: 품목 id 또는 코드 → id (원지는 분류 P, 원단은 S)."""
+    out: dict[str, int | None] = {}
+    for k, cat in PAPER_FIELDS.items():
+        if k not in values:
+            continue
+        v = values[k]
+        if v in ("", None):
+            out[k] = None
+            continue
+        it = (
+            db.get(Item, v)
+            if isinstance(v, int)
+            else db.scalar(select(Item).where(Item.code == str(v).split()[0].strip()))
+        )
+        if it is None or it.category != cat:
+            raise BusinessError(f"{PAPER_LABEL[k]} 목록에 없는 값이에요: {v}")
+        out[k] = it.id
+    return out
+
+
 def add_box(db: Session, q: Quote, values: Mapping[str, Any]) -> QuoteBox:
     """견적 박스 하나: 견적품(임시 코드 견적번호-n, 판 없음)을 만들고 견적에 붙인다."""
     _editable(q)
     vals = _clean_box(db, values)
+    papers = _clean_papers(db, values)
     if not vals.get("name"):
         raise BusinessError("박스 제품명을 넣어 주세요.")
     item = md.create_item(
@@ -137,7 +163,7 @@ def add_box(db: Session, q: Quote, values: Mapping[str, Any]) -> QuoteBox:
         quote_id=q.id,
         with_plate=False,
     )
-    box = QuoteBox(seq=max((b.seq for b in q.boxes), default=0) + 10, item_id=item.id)
+    box = QuoteBox(seq=max((b.seq for b in q.boxes), default=0) + 10, item_id=item.id, **papers)
     q.boxes.append(box)
     db.flush()
     audit.record(db, "add_box", "quote", q.id, summary=f"{q.code} 박스 {item.code} {item.name}")
@@ -147,6 +173,8 @@ def add_box(db: Session, q: Quote, values: Mapping[str, Any]) -> QuoteBox:
 def update_box(db: Session, q: Quote, box: QuoteBox, values: Mapping[str, Any]) -> None:
     _editable(q)
     vals = _clean_box(db, values)
+    for k, v in _clean_papers(db, values).items():
+        setattr(box, k, v)
     item = box.item
     for k, v in vals.items():
         setattr(item, k, v)
@@ -177,6 +205,11 @@ def remove_box(db: Session, q: Quote, box: QuoteBox) -> None:
     audit.record(db, "remove_box", "quote", q.id, summary=f"{q.code} 박스 {box.item.code}")
 
 
+def box_filled(row: Mapping[str, Any]) -> bool:
+    """박스 줄에 넣은 값이 있는지 (빈 줄은 넘긴다)."""
+    return any(str(row.get(k) or "").strip() for k in (*BOX_FIELDS, *PAPER_FIELDS))
+
+
 def register_quote(
     db: Session,
     values: Mapping[str, Any],
@@ -185,7 +218,7 @@ def register_quote(
     dieline: Mapping[str, Any] | None = None,
 ) -> Quote:
     """견적 등록 (14.3.1): 업체 + 박스들. dieline을 주면 「칼선 의뢰 함께」(박스 모두)."""
-    rows = [b for b in boxes if any(str(b.get(k) or "").strip() for k in BOX_FIELDS)]
+    rows = [b for b in boxes if box_filled(b)]
     if not rows:
         raise BusinessError("박스를 하나 이상 넣어 주세요.")
     q = svc.create_quote(db, dict(values))
@@ -252,6 +285,7 @@ def add_option(db: Session, q: Quote, *, copy_from: QuoteOption | None = None) -
                 )
             )
     else:
+        _papers_from_boxes(db, q, opt)
         opt.spare_sheets = setting.get(db, setting.DEFAULT_SPARE_SHEETS)
         opt.plate_type = svc.plate_type_default(db)
         opt.plate_price = svc.plate_unit_price(db, opt.plate_type)
@@ -279,6 +313,24 @@ def add_option(db: Session, q: Quote, *, copy_from: QuoteOption | None = None) -
     return opt
 
 
+def _papers_from_boxes(db: Session, q: Quote, opt: QuoteOption) -> None:
+    """새 안의 처음 원지/원단 (12/30): 첫 박스에서 고른 원지·원단. 둘 다면 원지 + 합지 원단,
+    원지·원단 조합도 그대로 (원지만·원단만·원지+원단). 공정은 인쇄를 넣고 저장할 때 채운다."""
+    b = next((b for b in q.boxes if b.paper_item_id or b.board_item_id), None)
+    if b is None:
+        return
+    if b.paper_item_id and b.board_item_id:
+        opt.production_type = "paper_board"
+    else:
+        opt.production_type = "paper" if b.paper_item_id else "board"
+    sheet, liner = (b.paper_item, b.board_item) if b.paper_item_id else (b.board_item, None)
+    # 단가는 시트 규격을 넣고 저장할 때 채운다 (update_option)
+    if sheet is not None:
+        opt.sheet_item_id = sheet.id
+    if liner is not None:
+        opt.liner_item_id = liner.id
+
+
 def update_option(
     db: Session,
     q: Quote,
@@ -303,10 +355,15 @@ def update_option(
             setattr(opt, k, v)
     _check_option(db, opt)
     # 자재·판 종류를 바꾸고 단가는 그대로면 (화면은 단가 칸도 늘 보낸다) 기준 단가로 다시 채운다
-    if opt.sheet_item_id != before["sheet_item_id"] and opt.sheet_price == before["sheet_price"]:
+    # 단가가 비었으면(박스에서 원지만 받아 시트 규격이 없던 새 안, 12/30) 저장할 때 채운다
+    if (
+        opt.sheet_item_id != before["sheet_item_id"] or not before["sheet_price"]
+    ) and opt.sheet_price == before["sheet_price"]:
         sheet = db.get(Item, opt.sheet_item_id) if opt.sheet_item_id else None
         opt.sheet_price = svc.sheet_unit_price(db, sheet, opt.size)
-    if opt.liner_item_id != before["liner_item_id"] and opt.liner_price == before["liner_price"]:
+    if (
+        opt.liner_item_id != before["liner_item_id"] or not before["liner_price"]
+    ) and opt.liner_price == before["liner_price"]:
         liner = db.get(Item, opt.liner_item_id) if opt.liner_item_id else None
         opt.liner_price = svc.sheet_unit_price(db, liner, opt.liner_size)
     if opt.plate_type != before["plate_type"] and opt.plate_price == before["plate_price"]:

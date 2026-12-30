@@ -606,10 +606,9 @@ class Item(IdMixin, AuditMixin, VersionMixin, Base):
     length: Mapped[Decimal | None] = mapped_column(MM)  # 박스 규격 장 mm (미결 26 종결)
     width: Mapped[Decimal | None] = mapped_column(MM)
     height: Mapped[Decimal | None] = mapped_column(MM)
-    # 견적 박스 정보 (12/29 흐름 개편 2단계): 박스 유형(코드표 box_type)·종이재질(글).
-    # 종이재질은 견적 안에서 원지/원단을 고를 때 처음 값. 특이사항은 비고(note)
+    # 견적 박스 정보 (12/29 흐름 개편 2단계): 박스 유형(코드표 box_type). 특이사항은 비고(note).
+    # 원지·원단 고르기는 견적 박스(quote_box)에 (12/30)
     box_type: Mapped[str | None] = mapped_column(Text)
-    paper_spec: Mapped[str | None] = mapped_column(Text)
     # 포장단위 (12/25 결속단위 → 포장단위): 박스당 개수 · 파렛트당 박스 수 · 기준 파렛트
     bundle_qty: Mapped[int | None] = mapped_column(Integer)  # 박스당 개수 (EA)
     pallet_bundles: Mapped[int | None] = mapped_column(Integer)  # 파렛트당 박스 수

@@ -1,9 +1,15 @@
-{# 견적 박스 한 줄 (등록·견적 화면). key = 견적 박스 id 또는 새 줄 키, row = 값 dict, ro = 읽기 전용 #}
+{# 견적 박스 하나 = 두 줄 (12/30): 제품명 ~ 장×폭×고 / 특이사항. 등록·견적 화면 공통.
+   key = 견적 박스 id 또는 새 줄 키, row = 값 dict, ro = 읽기 전용 #}
+<tbody class="quote-box">
 <tr>
   <td><input class="input" name="box-{{ key }}-name" value="{{ row.get('name') or '' }}" aria-label="제품명"{% if ro %} disabled{% endif %}></td>
-  <td><select class="input" name="box-{{ key }}-box_type" aria-label="박스 유형"{% if ro %} disabled{% endif %}><option value="">고르기</option>{% for c, n in box_types.items() %}<option value="{{ c }}"{% if row.get('box_type') == c %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></td>
-  <td><input class="input" name="box-{{ key }}-paper_spec" value="{{ row.get('paper_spec') or '' }}" aria-label="종이재질" size="12"{% if ro %} disabled{% endif %}></td>
-  <td class="nowrap"><input class="input input-num" name="box-{{ key }}-length" value="{{ row.get('length') | num if row.get('length') else '' }}" aria-label="장" size="5"{% if ro %} disabled{% endif %}> × <input class="input input-num" name="box-{{ key }}-width" value="{{ row.get('width') | num if row.get('width') else '' }}" aria-label="폭" size="5"{% if ro %} disabled{% endif %}> × <input class="input input-num" name="box-{{ key }}-height" value="{{ row.get('height') | num if row.get('height') else '' }}" aria-label="고" size="5"{% if ro %} disabled{% endif %}></td>
-  <td><input class="input" name="box-{{ key }}-note" value="{{ row.get('note') or '' }}" aria-label="특이사항"{% if ro %} disabled{% endif %}></td>
+  <td><select class="input quote-box-type" name="box-{{ key }}-box_type" aria-label="박스 유형"{% if ro %} disabled{% endif %}><option value="">고르기</option>{% for c, n in box_types.items() %}<option value="{{ c }}"{% if row.get('box_type') == c %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></td>
+  <td class="nowrap">{% for k, label in (("paper_item_id", "원지"), ("board_item_id", "원단")) %}<select class="input quote-paper" name="box-{{ key }}-{{ k }}" aria-label="{{ label }}"{% if ro %} disabled{% endif %}><option value="">{{ label }}</option>{% for c, n in paper_choices[k] %}<option value="{{ c }}"{% if row.get(k) == c %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>{% endfor %}</td>
+  <td class="nowrap"><input class="input input-num" name="box-{{ key }}-length" value="{{ row.get('length') | num if row.get('length') else '' }}" aria-label="장" size="4"{% if ro %} disabled{% endif %}> × <input class="input input-num" name="box-{{ key }}-width" value="{{ row.get('width') | num if row.get('width') else '' }}" aria-label="폭" size="4"{% if ro %} disabled{% endif %}> × <input class="input input-num" name="box-{{ key }}-height" value="{{ row.get('height') | num if row.get('height') else '' }}" aria-label="고" size="4"{% if ro %} disabled{% endif %}></td>
   {% if box %}<td class="nowrap"><span class="text-code text-sub">{{ box.item.code }}</span>{% if not ro %} <button class="btn btn-weak btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/boxes/{{ box.id }}/delete" hx-target="#quote-sheet" hx-confirm="{{ box.item.name }}을(를) 견적에서 뺄까요?">빼기</button>{% endif %}</td>{% endif %}
 </tr>
+<tr class="quote-box-note">
+  <td colspan="4"><div class="quote-box-note-row"><span class="text-sub">특이사항</span><input class="input" name="box-{{ key }}-note" value="{{ row.get('note') or '' }}" aria-label="특이사항" placeholder="창문·손잡이 위치, 고객 요청 등"{% if ro %} disabled{% endif %}></div></td>
+  {% if box %}<td></td>{% endif %}
+</tr>
+</tbody>

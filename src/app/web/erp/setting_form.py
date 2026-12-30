@@ -106,7 +106,9 @@ HINTS: dict[str, Hint] = {
         choices={"separate": "별도 청구", "included": "단가에 포함"},
     ),
     "sales.quote_margin_rate": Hint(hi=Decimal("0.9"), help="비율로 넣어요. 0.20 = 20%"),
-    "sales.quote_tiers": Hint(check=_tiers, help="쉼표로 구분해요. 예: 1000, 3000, 5000"),
+    "sales.quote_tiers": Hint(
+        check=_tiers, help="쉼표로 구분해요. 견적 화면은 앞 3개. 예: 1000, 5000, 10000"
+    ),
     "sales.quote_valid_days": Hint(lo=1, hi=365),
     "sales.request_required_f": Hint(
         choices=_fields(_REQUEST_F), multi=True, required=False, empty="없음"

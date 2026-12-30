@@ -42,7 +42,7 @@ def _register(db: Session, *, dieline: bool = False) -> Quote:
                 "width": "150",
                 "height": "80",
                 "box_type": "BT01",
-                "paper_spec": "마닐라 350g",
+                "paper_item_id": "PMNL350",  # 원지 고르기 (코드 또는 id)
                 "note": "창문 있음",
             },
             {"name": "속 상자", "length": "100", "width": "80", "height": "40"},
@@ -76,7 +76,8 @@ def test_register_quote_with_boxes_and_dieline(db: Session) -> None:
     assert q.status == "draft" and [b.item.name for b in q.boxes] == ["선물 상자", "속 상자"]
     gift = q.boxes[0].item
     assert gift.status == "quote" and gift.code == f"{q.code}-1" and gift.base_layout_id is None
-    assert gift.box_type == "BT01" and gift.paper_spec == "마닐라 350g" and gift.note == "창문 있음"
+    assert gift.box_type == "BT01" and gift.note == "창문 있음"
+    assert q.boxes[0].paper_item_id == _paper(db).id and q.boxes[0].board_item_id is None
     assert gift.height == Decimal(80) and qs.box_type_name(db, gift.box_type) == "삼면접착형"
     # 칼선 의뢰 함께: 견적 하나 = 칼선 하나, 박스 둘
     ds = dielines.of_quote(db, q.id)
@@ -87,6 +88,13 @@ def test_register_quote_with_boxes_and_dieline(db: Session) -> None:
         qs.remove_box(db, q, q.boxes[0])
     with pytest.raises(BusinessError, match="박스 유형"):
         qs.add_box(db, q, {"name": "x", "box_type": "없음"})
+    with pytest.raises(BusinessError, match="원단 목록에 없는"):
+        qs.add_box(db, q, {"name": "x", "board_item_id": "PMNL350"})  # 원지는 원단 칸에 못 넣음
+    # 새 안의 처음 원지/원단 = 박스에서 고른 것, 조합·공정도 (12/30)
+    opt = qs.add_option(db, q)
+    assert opt.sheet_item_id == _paper(db).id and opt.production_type == "paper"
+    qs.update_option(db, q, opt, {"sheet_length": 788, "sheet_width": 545})
+    assert opt.sheet_price and opt.processes  # 저장하면 기준 단가·사양 공정으로
     with pytest.raises(BusinessError, match="하나 이상"):
         qs.register_quote(db, {"customer_id": _customer(db).id}, [{"name": " "}])
 

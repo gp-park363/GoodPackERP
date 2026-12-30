@@ -339,8 +339,8 @@ PLATE_TYPE_DEFAULT = define(
 QUOTE_TIERS = define(
     "sales.quote_tiers",
     str,
-    "1000, 3000, 5000",
-    "견적 수량 구간 기본값 (견적마다 바꿀 수 있음)",
+    "1000, 5000, 10000",
+    "견적 수량 구간 기본값 (견적마다 바꿀 수 있음, 견적 화면 칸 3개)",
     "확정 필요 (13.1 예시값)",
 )
 QUOTE_VALID_DAYS = define(

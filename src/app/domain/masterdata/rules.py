@@ -342,7 +342,6 @@ SPEC_FIELDS: dict[str, tuple[str, ...]] = {
     "width": ("디자인", "판 구성·목형", "견적"),
     "height": ("디자인", "판 구성·목형", "견적"),
     "box_type": ("판 구성·목형", "견적"),  # 12/29 견적 박스
-    "paper_spec": ("견적",),
     "blank_length": ("판 구성·목형",),
     "blank_width": ("판 구성·목형",),
     "base_sheet_item_id": ("판 구성·목형", "선발주", "견적"),

@@ -1,0 +1,9 @@
+{# 수량 구간 칸 (12/30): [ ] [ ] [ ], 처음 값 = 설정 기본값. 넣은 칸만 계산한다 #}
+<div class="field field-wide">
+  <span class="field-label" id="tiers-label">수량 구간</span>
+  <div class="quote-tier-inputs" role="group" aria-labelledby="tiers-label">
+    {% for v in tier_inputs %}<input class="input input-num" name="tier-{{ loop.index }}" value="{{ v }}" inputmode="numeric" size="9" maxlength="9" aria-label="수량 구간 {{ loop.index }}"{% if ro %} disabled{% endif %}>{% endfor %}
+  </div>
+  <p class="field-help" data-help="안마다 이 수량으로 계산해요. 빈 칸은 넘겨요.">안마다 이 수량으로 계산해요. 빈 칸은 넘겨요.</p>
+  {%- if errors.get("default_tiers") %}<p class="field-error">{{ errors["default_tiers"] }}</p>{% endif %}
+</div>

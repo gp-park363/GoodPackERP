@@ -88,7 +88,8 @@ class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
 
 class QuoteBox(IdMixin, AuditMixin, Base):
     """견적 박스 (12/29 흐름 개편 2단계): 견적 등록 때 넣는 박스 = 견적품(임시 코드 품목).
-    박스 정보(제품명·장×폭×고·박스 유형·종이재질·특이사항)는 품목에 있다. 칼선의 박스와 같다."""
+    박스 정보(제품명·장×폭×고·박스 유형·특이사항)는 품목에 있다. 칼선의 박스와 같다.
+    원지·원단(12/30)은 고객이 바라는 자재라 견적 박스에: 새 안의 처음 원지/원단이 된다."""
 
     __tablename__ = "quote_box"
     __table_args__ = (UniqueConstraint("quote_id", "item_id"),)
@@ -96,8 +97,12 @@ class QuoteBox(IdMixin, AuditMixin, Base):
     quote_id: Mapped[int] = mapped_column(ForeignKey("quote.id", ondelete="CASCADE"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=10)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
+    paper_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 원지 (P)
+    board_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 원단 (S)
 
-    item: Mapped[Item] = relationship(lazy="joined")
+    item: Mapped[Item] = relationship(lazy="joined", foreign_keys=[item_id])
+    paper_item: Mapped[Item | None] = relationship(foreign_keys=[paper_item_id])
+    board_item: Mapped[Item | None] = relationship(foreign_keys=[board_item_id])
 
 
 class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):

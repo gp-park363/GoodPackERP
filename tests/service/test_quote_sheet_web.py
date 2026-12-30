@@ -16,6 +16,7 @@ from app.domain.sales import quote_sheet as qs
 from app.domain.sales import service as sales_svc
 from app.domain.sales.models import Quote
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
+from tests.service.test_product_form import _form_data
 
 pytestmark = pytest.mark.db
 
@@ -25,12 +26,17 @@ def _register(c: TestClient, db: Session, *, dieline: bool = True) -> Quote:
     assert cust is not None
     page = ok(c, "/sales/quotes/new")
     assert "견적 등록" in page and "칼선 의뢰 함께" in page and "삼면접착형" in page
+    # 수량 구간 칸 셋 (처음 값 = 설정 기본값), 원지·원단 고르기 두 칸
+    assert 'name="tier-3" value="10,000"' in page and 'name="tier-2" value="5,000"' in page
+    assert 'name="box-n1-paper_item_id"' in page and 'name="box-n1-board_item_id"' in page
     data = {
         "customer_id": cust.code,
-        "default_tiers": "1,000 / 3,000",
+        "tier-1": "1,000",
+        "tier-2": "3,000",
+        "tier-3": "",
         "box-n1-name": "선물 상자",
         "box-n1-box_type": "BT02",
-        "box-n1-paper_spec": "마닐라",
+        "box-n1-paper_item_id": "PMNL350",
         "box-n1-length": "200",
         "box-n1-width": "150",
         "box-n1-height": "80",
@@ -65,21 +71,26 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
     r = client.get(f"/sales/quotes/{q.id}/files/{f.id}")
     assert r.status_code == 200 and r.content == b"AI"
 
-    # 박스 고치기 + 새 줄 더하기 (저장 한 번)
+    # 박스 고치기 + 새 줄 더하기: 화면 아래 [저장] 하나 (12/30 탭·저장 하나)
+    save = f"/sales/quotes/{q.id}/save"
     gift, inner = q.boxes
+    page = ok(client, f"/sales/quotes/{q.id}?tab=boxes")
+    for t in ("기본 정보", "박스 · 칼선", "견적 시트", "data-foot-save"):
+        assert t in page, t
+    data = _form_data(page, save)
+    assert data["tab"] == "boxes"
     r = client.post(
-        f"/sales/quotes/{q.id}/boxes",
-        data={
-            f"box-{gift.id}-name": "선물 상자",
-            f"box-{gift.id}-height": "90",
-            f"box-{inner.id}-name": "속 상자",
-            "box-new1-name": "띠지",
-        },
+        save,
+        data={**data, f"box-{gift.id}-height": "90", "box-new1-name": "띠지"},
+        files=[("files", ("photo.jpg", io.BytesIO(b"JPG"), "image/jpeg"))],
+        headers={"HX-Request": "true", "HX-Target": "quote-sheet"},
     )
-    assert r.status_code == 200
+    assert r.status_code == 200, r.text[:300]
     assert json.loads(r.headers["HX-Trigger"])["toast"]["message"] == "저장했어요"
+    assert 'value="boxes"' in r.text  # 저장해도 보던 탭 그대로
     db.refresh(q)
     assert gift.item.height == 90 and [b.item.name for b in q.boxes][-1] == "띠지"
+    assert sorted(f.file.original_name for f in qs.files(db, q)) == ["illust.ai", "photo.jpg"]
 
     # 안 더하기 → 저장(원지·시트·인쇄·조) → 복사 → 다른 칸 표시
     r = client.post(
@@ -88,6 +99,7 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
     assert r.status_code == 200 and "안 1" in r.text
     a = q.options[0]
     paper = db.scalar(select(Item).where(Item.code == "PMNL350"))
+    pa = f"o{a.id}-"
     form = {
         "name": "합판",
         "production_type": "paper",
@@ -97,15 +109,13 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
         "sheet_width": "545",
         "print_method": "offset",
         "front_colors": "4",
-        "plate_type": "CTP",
-        "plate_price": str(a.plate_price),
         "spare_sheets": "30",
         f"up-{gift.item_id}": "2",
         f"up-{inner.item_id}": "4",
         f"up-{q.boxes[2].item_id}": "0",
-        "has_processes": "1",
     }
-    r = client.post(f"/sales/quotes/{q.id}/options/{a.id}", data=form)
+    data = _form_data(ok(client, f"/sales/quotes/{q.id}"), save)
+    r = client.post(save, data={**data, **{pa + k: v for k, v in form.items()}})
     assert r.status_code == 200, r.text[:300]
     db.refresh(a)
     assert a.name == "합판" and a.sheet_item_id == paper.id and a.sheet_price > 0
@@ -113,24 +123,22 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
     client.post(f"/sales/quotes/{q.id}/options", data={"copy_from": str(a.id)})
     db.refresh(q)
     b = q.options[1]
-    rows = {f"p-{i}-code": p.process_code for i, p in enumerate(b.processes, start=1)}
-    rows |= {
-        f"p-{i}-detail": str(p.process_detail_id or "") for i, p in enumerate(b.processes, start=1)
-    }
-    rows |= {f"p-{i}-item": str(p.item_id or "") for i, p in enumerate(b.processes, start=1)}
+    data = _form_data(ok(client, f"/sales/quotes/{q.id}"), save)
+    assert data[f"o{b.id}-spare_sheets"] == "30"  # 복사한 안의 칸
+    tier = a.boxes[0].tiers[0]
     r = client.post(
-        f"/sales/quotes/{q.id}/options/{b.id}",
+        save,
         data={
-            **form,
-            **rows,
-            "name": "합판 여분 50",
-            "spare_sheets": "50",
-            "sheet_price": str(a.sheet_price),
+            **data,
+            f"o{b.id}-name": "합판 여분 50",
+            f"o{b.id}-spare_sheets": "50",
+            f"t-{tier.id}-price": "123",  # 조정 단가도 같은 [저장]으로
         },
     )
     assert r.status_code == 200
     db.refresh(b)
     assert b.spare_sheets == 50 and qs.differs(a, b) == {"spare_sheets"}
+    assert tier.price_override == 123
     page = ok(client, f"/sales/quotes/{q.id}")
     assert "is-diff" in page and "기준 안" in page
 
