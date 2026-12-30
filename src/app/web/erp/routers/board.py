@@ -20,6 +20,7 @@ from app.web.erp.routers.masters import flash_redirect
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
 from app.web.shared.deps import DB
+from app.web.shared.responses import redirect
 from app.web.shared.templating import render
 
 router = APIRouter(prefix="/board")
@@ -159,6 +160,7 @@ def create(
 
 @router.post("/quick")
 def quick(
+    request: Request,
     db: DB,
     entity: str = Form(...),
     entity_id: int = Form(...),
@@ -176,7 +178,7 @@ def quick(
     url = next if next.startswith("/") and not next.startswith("//") else board.target_url(post)
     url = (url or f"/board/{post.id}").split("#")[0]
     sep = "&" if "?" in url else "?"
-    return RedirectResponse(f"{url}{sep}msg=board_posted#board", status_code=303)
+    return redirect(request, f"{url}{sep}msg=board_posted#board")  # HX면 #board까지 (12/30)
 
 
 @router.get("/change/{cr_id}")

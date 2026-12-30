@@ -529,3 +529,50 @@ document.addEventListener("submit", async (e) => {
   } else location.reload();
   batchToast(`${rows.length}줄을 저장했어요`);
 }, true);
+
+// htmx가 보내지 않는 POST 양식(hx-boost="false", 파일 올리기 등, 12/30): 브라우저가 그냥 보내면
+// CSRF 머리(X-CSRF-Token)가 없어 서버가 막는다 → 여기서 fetch로 보내고 결과를 따른다.
+// 성공 = 서버가 보낸 주소로 이동(HX-Redirect·303), 오류 = 토스트, 화면을 다시 그린 응답 = 그 화면으로.
+document.addEventListener("submit", async (e) => {
+  const form = e.target;
+  if (!(form instanceof HTMLFormElement) || e.defaultPrevented) return;
+  if ((form.getAttribute("method") || "get").toLowerCase() !== "post") return;
+  if (form.getAttribute("hx-boost") !== "false" || form.matches("[data-batch]")) return;
+  e.preventDefault();
+  const q = form.getAttribute("hx-confirm");
+  if (q && !(await askConfirm(q))) return;
+  let token = "";
+  try { token = JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch { /* 없음 */ }
+  const by = e.submitter;
+  const body = new FormData(form, by && by.form === form ? by : undefined);
+  if (by) by.disabled = true;
+  let res;
+  try {
+    res = await fetch(form.action, {
+      method: "POST", body,
+      headers: { "HX-Request": "true", "HX-Boosted": "true", "X-CSRF-Token": token },
+    });
+  } catch {
+    if (by) by.disabled = false;
+    batchToast("서버에 닿지 못했어요. 잠시 뒤 다시 해 주세요.", "error");
+    return;
+  }
+  const go = res.headers.get("HX-Redirect");
+  if (go) { location.assign(go); return; }
+  let toast = null;
+  try { toast = JSON.parse(res.headers.get("HX-Trigger") || "{}").toast || null; } catch { /* 없음 */ }
+  if (!res.ok && (toast || res.headers.get("HX-Reswap") === "none")) {
+    if (by) by.disabled = false;
+    batchToast((toast && toast.message) || "저장하지 못했어요.", "error");
+    return;
+  }
+  if (res.redirected) { location.assign(res.url); return; }
+  // 화면을 다시 그린 응답(칸 오류 422 등): hx-boost처럼 body를 바꾼다
+  const html = await res.text();
+  if (window.htmx && html.includes("<body")) {
+    htmx.swap(document.body, html, { swapStyle: "innerHTML" });
+    if (res.ok) history.pushState(null, "", res.url);
+    if (toast) batchToast(toast.message, toast.tone);
+  } else if (res.ok) location.reload();
+  else { if (by) by.disabled = false; batchToast("저장하지 못했어요.", "error"); }
+});
