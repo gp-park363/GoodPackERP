@@ -785,17 +785,11 @@ def confirm(db: Session, q: Quote, picks: Mapping[int, Mapping[int, int]]) -> No
         for ob in opt.boxes:
             ob.confirmed_qty = ob.confirmed_price = None
     for opt in chosen:
+        _check_sheets(opt, picks[opt.id])
         cost = option_cost(db, opt)
         for ob in opt.boxes:
             qty = int(picks[opt.id].get(ob.item_id) or 0)
-            if qty <= 0:
-                raise BusinessError(f"{ob.item.name}의 수량을 넣어 주세요.")
-            tier = next((t for t in ob.tiers if t.qty == qty), None)
-            if tier is not None:
-                price = tier_price(tier)
-            else:
-                price = quote_calc.estimate(box_input(db, q, opt, ob, qty, cost)).unit_price
-            ob.confirmed_qty, ob.confirmed_price = qty, price
+            ob.confirmed_qty, ob.confirmed_price = qty, price_at(db, q, opt, ob, qty, cost)
     q.status = "confirmed"
     db.flush()
     v = svc.save_quote_version(db, q)
@@ -806,6 +800,45 @@ def confirm(db: Session, q: Quote, picks: Mapping[int, Mapping[int, int]]) -> No
         q.id,
         summary=f"{q.code} {v.ver_no}차 확정 ({', '.join(o.name for o in chosen)})",
     )
+
+
+def price_at(
+    db: Session,
+    q: Quote,
+    opt: QuoteOption,
+    ob: QuoteOptionBox,
+    qty: int,
+    cost: OptionCost | None = None,
+) -> Decimal:
+    """그 수량의 단가: 수량 구간에 있으면 그 단가(조정 단가 먼저), 없으면 그 수량으로 계산."""
+    tier = next((t for t in ob.tiers if t.qty == qty), None)
+    if tier is not None:
+        return tier_price(tier)
+    cost = cost or option_cost(db, opt)
+    return quote_calc.estimate(box_input(db, q, opt, ob, qty, cost)).unit_price
+
+
+def sheets_for(qty: int, up: int) -> int:
+    """박스 수량에 드는 시트 수 = 수량 ÷ 조 (올림)."""
+    return -(-qty // up) if up > 0 else 0
+
+
+def _check_sheets(opt: QuoteOption, qtys: Mapping[int, int]) -> None:
+    """합판(박스 둘 이상)은 같은 시트에서 박스마다 조 수만큼 나온다 (12/30):
+    박스마다 수량 ÷ 조(올림)가 같은 시트 수여야 한다. 확정 화면은 이 비율로 채운다."""
+    for ob in opt.boxes:
+        if int(qtys.get(ob.item_id) or 0) <= 0:
+            raise BusinessError(f"{ob.item.name}의 수량을 넣어 주세요.")
+    if len(opt.boxes) < 2:
+        return
+    sheets = {sheets_for(int(qtys[ob.item_id]), ob.up) for ob in opt.boxes}
+    if len(sheets) > 1:
+        n = max(sheets)
+        want = " · ".join(f"{ob.item.name} {n * ob.up:,}개" for ob in opt.boxes)
+        raise BusinessError(
+            f"{opt.name}은(는) 합판이라 박스 수량이 조 수에 맞아야 해요.",
+            f"시트 {n:,}매면 {want}",
+        )
 
 
 def unconfirm(q: Quote) -> None:

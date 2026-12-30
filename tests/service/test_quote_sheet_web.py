@@ -152,6 +152,18 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
     assert r.status_code == 303 and q.status == "sent"
     page = ok(client, f"/sales/quotes/{q.id}/confirm")
     assert "견적 확정" in page and f"pick-{a.id}" in page
+    # 수량을 넣으면 적용 단가·금액 (12/30): 구간에 있으면 그 단가, 없으면 그 수량으로 계산
+    r = client.get(
+        f"/sales/quotes/{q.id}/confirm/prices",
+        params={"o": b.id, f"qty-{gift.item_id}": 1000, f"qty-{inner.item_id}": 2000},
+    )
+    got = r.json()
+    g = got["items"][str(gift.item_id)]
+    assert (
+        g["price"] == float(qs.tier_price(b.boxes[0].tiers[0])) and g["amount"] == g["price"] * 1000
+    )
+    assert got["items"][str(inner.item_id)]["price"] > 0
+    assert got["total"] == g["amount"] + got["items"][str(inner.item_id)]["amount"]
     r = client.post(
         f"/sales/quotes/{q.id}/confirm",
         data={

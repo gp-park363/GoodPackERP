@@ -18,7 +18,7 @@ from typing import Any
 from urllib.parse import quote as urlquote
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -603,8 +603,30 @@ def confirm_form(
         templates,
         request,
         "sales/quotes/confirm.html",
-        {"page_title": f"{q.code} 견적 확정", "q": q, "tier_price": qs.tier_price},
+        {"page_title": f"{q.code} 견적 확정", "q": q, "qs": qs, "tier_price": qs.tier_price},
     )
+
+
+@router.get("/{quote_id}/confirm/prices")
+def confirm_prices(
+    request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """확정 화면: 안 o의 박스 수량(qty-<품목 id>)마다 적용 단가·금액 (12/30)."""
+    require_perm(auth, perm.QUOTE_EDIT)
+    q = _quote(db, quote_id)
+    opt = _opt(q, _int(request.query_params.get("o"), "안") or 0)
+    cost = qs.option_cost(db, opt)
+    rows: dict[str, dict[str, float | None]] = {}
+    total = Decimal(0)
+    for ob in opt.boxes:
+        n = _int(request.query_params.get(f"qty-{ob.item_id}"), "수량") or 0
+        if n <= 0:
+            rows[str(ob.item_id)] = {"price": None, "amount": None}
+            continue
+        price = qs.price_at(db, q, opt, ob, n, cost)
+        rows[str(ob.item_id)] = {"price": float(price), "amount": float(price * n)}
+        total += price * n
+    return JSONResponse({"items": rows, "total": float(total)})
 
 
 @router.post("/{quote_id}/confirm")

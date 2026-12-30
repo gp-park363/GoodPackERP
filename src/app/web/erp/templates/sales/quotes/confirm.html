@@ -1,27 +1,58 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">고객과 정한 안을 고르고 박스마다 수량을 넣어요. 고른 안들이 박스를 빠짐없이 한 번씩 덮어야 해요(예: 「A+B 합판」 하나, 또는 「A 독판」 + 「B 독판」). 그 수량의 단가(조정 단가 먼저, 수량 구간에 없으면 그 수량으로 계산)가 확정 단가가 되고 수주에서 그대로 써요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">고객과 정한 안을 고르고 박스마다 수량을 넣어요. 합판은 한 시트에서 박스마다 조 수만큼 나오니, 한 박스 수량을 넣으면 시트 수(수량 ÷ 조, 올림)에 맞춰 다른 박스 수량을 채워요. 고른 안들이 박스를 빠짐없이 한 번씩 덮어야 해요(예: 「A+B 합판」 하나, 또는 「A 독판」 + 「B 독판」). 그 수량의 단가(조정 단가 먼저, 수량 구간에 없으면 그 수량으로 계산)가 확정 단가가 되고 수주에서 그대로 써요.</p>{% endblock %}
 {% block content %}
-<form class="form" method="post" action="/sales/quotes/{{ q.id }}/confirm" hx-confirm="고른 안으로 견적을 확정할까요?">
+<form class="form" method="post" action="/sales/quotes/{{ q.id }}/confirm" hx-confirm="고른 안으로 견적을 확정할까요?"
+  x-data="{ tot: {}, get total() { return Object.values(this.tot).reduce((a, b) => a + b, 0); } }">
 <section class="card">
   <p class="text-sub">박스 {% for b in q.boxes %}<strong>{{ b.item.name }}</strong>{% if not loop.last %} · {% endif %}{% endfor %}</p>
   {% for o in q.options if not o.excluded %}
-  <div class="mt-16" x-data="{ on: {{ 'true' if o.chosen else 'false' }} }">
+  {% set first = o.boxes[0] if o.boxes else none %}
+  {% set start = (first.confirmed_qty or (first.tiers[0].qty if first.tiers else 0)) if first else 0 %}
+  <div class="mt-16" x-data="{ on: {{ 'true' if o.chosen else 'false' }},
+      ups: {{ o.boxes | map(attribute='up') | list | tojson }},
+      sheets: {{ qs.sheets_for(start, first.up) if first else 0 }},
+      qty: {{ (o.boxes | map(attribute='confirmed_qty') | list) | tojson }},
+      items: {{ o.boxes | map(attribute='item_id') | list | tojson }},
+      res: {}, sum: 0, timer: null,
+      init() { if (this.ups.length > 1 || !this.qty[0]) this.fill(-1);
+        if (this.ups.length === 1 && !this.qty[0]) this.qty[0] = {{ start or 0 }};
+        this.reprice(); this.$watch('on', () => this.post()); },
+      post() { tot[{{ o.id }}] = this.on ? this.sum : 0; },
+      reprice() { clearTimeout(this.timer); this.timer = setTimeout(async () => {
+        const p = new URLSearchParams({ o: {{ o.id }} });
+        this.items.forEach((id, j) => p.set('qty-' + id, this.qty[j] || 0));
+        const r = await fetch('/sales/quotes/{{ q.id }}/confirm/prices?' + p);
+        if (!r.ok) return;
+        const d = await r.json(); this.res = d.items; this.sum = d.total; this.post(); }, 250); },
+      won(v) { return v == null ? '-' : Number(v).toLocaleString('ko-KR'); },
+      fill(i) { this.ups.forEach((u, j) => { if (j !== i) this.qty[j] = this.sheets * u; }); },
+      typed(i, v) { const n = parseInt(String(v).replace(/,/g, '')) || 0; this.qty[i] = n;
+        if (this.ups.length > 1) { this.sheets = Math.ceil(n / this.ups[i]); this.fill(i); }
+        this.reprice(); } }">
     <label class="row gap-8"><input type="checkbox" name="pick-{{ o.id }}" value="1" x-model="on"> <strong>{{ o.name }}</strong>
       <span class="text-sub">{% for ob in o.boxes %}{{ ob.item.name }} {{ ob.up }}조{% if not loop.last %} + {% endif %}{% endfor %}</span></label>
     <table class="table table-compact mt-4" x-show="on" x-cloak>
-      <thead><tr><th>박스</th><th class="num">수량</th><th>수량 구간 단가</th></tr></thead>
+      <thead><tr><th>박스</th><th class="num">조</th><th class="num">수량</th><th class="num">적용 단가</th><th class="num">금액</th><th>수량 구간 단가</th></tr></thead>
       <tbody>
       {% for ob in o.boxes %}
       <tr>
         <td>{{ ob.item.name }}</td>
-        <td class="num"><input class="input input-num" name="qty-{{ o.id }}-{{ ob.item_id }}" value="{{ ob.confirmed_qty or (ob.tiers[0].qty if ob.tiers else '') }}" size="7" aria-label="{{ o.name }} {{ ob.item.name }} 수량"></td>
+        <td class="num">{{ ob.up }}</td>
+        <td class="num"><input class="input input-num" name="qty-{{ o.id }}-{{ ob.item_id }}" value="{{ ob.confirmed_qty or (qs.sheets_for(start, first.up) * ob.up if o.boxes | length > 1 else start) or '' }}" :value="qty[{{ loop.index0 }}] || ''" @input="typed({{ loop.index0 }}, $event.target.value)" size="7" aria-label="{{ o.name }} {{ ob.item.name }} 수량"></td>
+        <td class="num" x-text="won(res['{{ ob.item_id }}']?.price)">-</td>
+        <td class="num" x-text="won(res['{{ ob.item_id }}']?.amount)">-</td>
         <td class="text-sub">{% for t in ob.tiers %}{{ t.qty | num }}개 {{ tier_price(t) | num }}원{% if not loop.last %} · {% endif %}{% endfor %}</td>
       </tr>
       {% endfor %}
       </tbody>
+      <tfoot><tr>
+        <td class="text-sub" colspan="4">{% if o.boxes | length > 1 %}합판 · 시트 <strong x-text="sheets.toLocaleString()">{{ qs.sheets_for(start, first.up) }}</strong>매{% endif %}</td>
+        <td class="num"><strong x-text="won(sum)">-</strong></td><td class="text-sub">{{ o.name }} 금액</td>
+      </tr></tfoot>
     </table>
   </div>
   {% else %}<p class="text-sub">제안하는 안이 없어요.</p>{% endfor %}
+  <p class="mt-16 row gap-8 quote-confirm-total">고른 안 총 금액 <strong x-text="total.toLocaleString('ko-KR') + '원'">-</strong></p>
 </section>
 <div class="mt-16"><button class="btn btn-primary" type="submit" data-foot-save>견적 확정</button></div>
 </form>

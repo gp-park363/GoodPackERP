@@ -229,7 +229,11 @@ def test_confirm_covers_boxes_once(db: Session) -> None:
     sales.transition_quote(db, q, "reopen")
     assert q.status == "draft" and not solo_gift.chosen and g.confirmed_price is None
     # 확정 견적도 실주로
-    qs.confirm(db, q, {mixed.id: {gift.id: 3000, inner.id: 3000}})
+    # 합판은 조 수에 맞게 (선물 2조 · 속 4조 → 시트 1,500매 = 3,000 · 6,000)
+    with pytest.raises(BusinessError, match="조 수에 맞아야") as e:
+        qs.confirm(db, q, {mixed.id: {gift.id: 3000, inner.id: 3000}})
+    assert "시트 1,500매면" in str(e.value.hint) and "6,000개" in str(e.value.hint)
+    qs.confirm(db, q, {mixed.id: {gift.id: 3000, inner.id: 6000}})
     sales.transition_quote(db, q, "lost", "가격", lost_kind="price")
     assert q.status == "lost" and not gift.is_active
 
