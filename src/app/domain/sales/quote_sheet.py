@@ -66,7 +66,7 @@ OPTION_FIELDS = (
     "back_spot",
     "plate_type",
     "plate_price",
-    "spare_sheets",
+    "freight",
     "note",
 )
 PRINTED = ("offset", "flexo")
@@ -286,10 +286,10 @@ def add_option(db: Session, q: Quote, *, copy_from: QuoteOption | None = None) -
             )
     else:
         _papers_from_boxes(db, q, opt)
-        opt.spare_sheets = setting.get(db, setting.DEFAULT_SPARE_SHEETS)
+        opt.freight = setting.get(db, setting.QUOTE_FREIGHT)
         opt.plate_type = svc.plate_type_default(db)
         opt.plate_price = svc.plate_unit_price(db, opt.plate_type)
-        billing = setting.get(db, setting.PREP_COST_BILLING)
+        billing = "separate"  # 견적 시트의 준비비는 별도 청구 (12/30)
         for b in q.boxes:
             opt.boxes.append(
                 QuoteOptionBox(
@@ -384,13 +384,15 @@ def _check_option(db: Session, opt: QuoteOption) -> None:
     if opt.print_method not in (None, "offset", "flexo", "none"):
         raise BusinessError("인쇄 방식은 오프셋·플렉소·무지 중 하나예요.")
     svc.check_plate_type(opt.plate_type)
-    for k in ("front_colors", "front_spot", "back_colors", "back_spot", "spare_sheets"):
+    for k in ("front_colors", "front_spot", "back_colors", "back_spot"):
         v = getattr(opt, k)
         if v is not None and v < 0:
-            raise BusinessError("도수·여분 시트는 0 이상이어야 해요.")
+            raise BusinessError("도수는 0 이상이어야 해요.")
     for k in ("sheet_price", "liner_price", "plate_price"):
         if (getattr(opt, k) or 0) < 0:
             raise BusinessError("단가는 0 이상이어야 해요.")
+    if (opt.freight or 0) < 0:
+        raise BusinessError("운송비는 0 이상이어야 해요.")
     if (opt.sheet_length is None) != (opt.sheet_width is None):
         raise BusinessError("시트 규격은 장·폭을 함께 넣어 주세요.")
     if (opt.liner_length is None) != (opt.liner_width is None):
@@ -644,7 +646,7 @@ def box_input(
         qty=qty,
         up=ob.up,
         yield_=cost.yield_,
-        spare_sheets=opt.spare_sheets,
+        spare_sheets=0,  # 여분 시트는 견적에서 빼고 생산에서 (12/30)
         sheet_price=opt.sheet_price,
         liner_price=opt.liner_price,
         allocation_ratio=ob.allocation_ratio,
@@ -653,6 +655,7 @@ def box_input(
         processes=[*cost.sheet, *cost.by_box.get(ob.item_id, [])],
         component_unit_cost=ob.component_unit_cost,
         prep_cost_included=ob.prep_cost if ob.prep_billing == "included" else Decimal(0),
+        freight=(opt.freight or Decimal(0)) * ob.allocation_ratio,
         margin_rate=q.margin_rate,
     )
 
@@ -671,6 +674,7 @@ def recalc_option(db: Session, q: Quote, opt: QuoteOption) -> None:
             t.sheets, t.material_cost, t.plate_cost = r.sheets, r.material, r.plate
             t.process_cost, t.raw_material_cost = r.process, r.raw_material
             t.component_cost, t.prep_cost, t.total_cost = r.component, r.prep, r.cost
+            t.freight_cost = r.freight
             t.unit_cost, t.unit_price = r.unit_cost, r.unit_price
             t.amount = tier_price(t) * n
             tiers.append(t)

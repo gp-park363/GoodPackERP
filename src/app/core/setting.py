@@ -343,6 +343,13 @@ QUOTE_TIERS = define(
     "견적 수량 구간 기본값 (견적마다 바꿀 수 있음, 견적 화면 칸 3개)",
     "확정 필요 (13.1 예시값)",
 )
+QUOTE_FREIGHT = define(
+    "sales.quote_freight",
+    Decimal,
+    Decimal("50000"),
+    "견적 안 운송비 기본값(원, 수량 구간마다 한 번, 안마다 바꿀 수 있음)",
+    "가정값 (12/30)",
+)
 QUOTE_VALID_DAYS = define(
     "sales.quote_valid_days", int, 30, "견적 유효 기간(일) (가정값)", "확정 필요"
 )

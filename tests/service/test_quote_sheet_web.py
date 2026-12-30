@@ -109,7 +109,7 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
         "sheet_width": "545",
         "print_method": "offset",
         "front_colors": "4",
-        "spare_sheets": "30",
+        "note": "기본 사양",
         f"up-{gift.item_id}": "2",
         f"up-{inner.item_id}": "4",
         f"up-{q.boxes[2].item_id}": "0",
@@ -124,23 +124,25 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
     db.refresh(q)
     b = q.options[1]
     data = _form_data(ok(client, f"/sales/quotes/{q.id}"), save)
-    assert data[f"o{b.id}-spare_sheets"] == "30"  # 복사한 안의 칸
+    assert data[f"o{b.id}-note"] == "기본 사양"  # 복사한 안의 칸
+    assert "spare_sheets" not in "".join(data)  # 여분 시트는 견적에서 뺌 (12/30)
     tier = a.boxes[0].tiers[0]
     r = client.post(
         save,
         data={
             **data,
-            f"o{b.id}-name": "합판 여분 50",
-            f"o{b.id}-spare_sheets": "50",
+            f"o{b.id}-name": "합판 운송비 7만",
+            f"o{b.id}-freight": "70,000",
             f"t-{tier.id}-price": "123",  # 조정 단가도 같은 [저장]으로
         },
     )
     assert r.status_code == 200
     db.refresh(b)
-    assert b.spare_sheets == 50 and qs.differs(a, b) == {"spare_sheets"}
+    assert b.freight == 70000 and qs.differs(a, b) == {"freight"}
     assert tier.price_override == 123
     page = ok(client, f"/sales/quotes/{q.id}")
     assert "is-diff" in page and "기준 안" in page
+    assert f"o{a.id}-freight" in page and "별도 청구" in page and "공정비" in page
 
     # 띠지는 안에 없어 확정할 수 없다 → 빼고 확정
     client.post(f"/sales/quotes/{q.id}/boxes/{q.boxes[2].id}/delete")
@@ -165,7 +167,7 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
     page = ok(client, f"/sales/quotes/{q.id}")
     assert "확정 단가" in page and "다음 단계" in page
     doc = ok(client, f"/sales/quotes/{q.id}/document")
-    assert "합판 여분 50" in doc and '<h3 class="mt-16">합판 <' not in doc  # 고른 안만
+    assert "합판 운송비 7만" in doc and '<h3 class="mt-16">합판 <' not in doc  # 고른 안만
     assert "두 박스" not in doc  # 칼선 요청 내용은 견적 비고가 아니다
     # 수주 전환은 3a에서 (옛 전환 길은 없앰)
     with pytest.raises(BusinessError, match="다음 개발 단계"):

@@ -170,7 +170,6 @@ def _option_values(db: Session, data: dict[str, Any]) -> dict[str, Any]:
         ("back_spot", "뒤 별색"),
     ):
         v[k] = _int(data.get(k), label)
-    v["spare_sheets"] = _int(data.get("spare_sheets"), "여분 시트") or 0
     pm = str(data.get("print_method") or "").strip() or None
     v["print_method"] = pm
     v["plate_type"] = str(data.get("plate_type") or "CTP")
@@ -178,6 +177,7 @@ def _option_values(db: Session, data: dict[str, Any]) -> dict[str, Any]:
         ("sheet_price", "시트 단가"),
         ("liner_price", "합지 원단 단가"),
         ("plate_price", "판 단가"),
+        ("freight", "운송비"),
     ):
         d = _dec(data.get(k), label)
         if d is not None:

@@ -69,6 +69,7 @@ class QuoteInput:
     processes: Sequence[ProcessCost] = ()
     component_unit_cost: Decimal = Decimal(0)  # 속지·부속품 개당 원가 합
     prep_cost_included: Decimal = Decimal(0)  # 단가에 포함하는 준비 비용 (미결 20)
+    freight: Decimal = Decimal(0)  # 운송비 (수량 구간마다 한 번, 배부 비율로 나눈 몫, 12/30)
     margin_rate: Decimal = Decimal(0)
     colors: int = 0  # 인쇄 도수 합 (앞·뒤 도수 + 별색)
     sheet_area: Decimal = Decimal(0)  # 시트 1매 면적 ㎡
@@ -98,6 +99,7 @@ class QuoteResult:
     unit_price: Decimal  # 견적단가 (원)
     amount: Decimal  # 견적금액
     process_lines: list[ProcessLine]
+    freight: Decimal = Decimal(0)  # 운송비
 
 
 def process_amount(p: ProcessCost, qty: Decimal | int) -> Decimal:
@@ -154,7 +156,8 @@ def estimate(q: QuoteInput) -> QuoteResult:
     raw_material = sum((ln.material for ln in lines), Decimal(0))
     component = won(q.component_unit_cost * q.qty)
     prep = won(q.prep_cost_included)
-    cost = material + plate + process + component + prep
+    freight = won(q.freight)
+    cost = material + plate + process + component + prep + freight
     unit_cost = (cost / q.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     unit_price = Decimal(ceil_int(cost / q.qty * (1 + q.margin_rate)))
     return QuoteResult(
@@ -171,6 +174,7 @@ def estimate(q: QuoteInput) -> QuoteResult:
         unit_price=unit_price,
         amount=unit_price * q.qty,
         process_lines=lines,
+        freight=freight,
     )
 
 

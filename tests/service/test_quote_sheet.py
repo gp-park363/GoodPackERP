@@ -120,6 +120,14 @@ def test_options_calc_copy_and_diff(db: Session) -> None:
         assert all(t.unit_price > 0 and t.sheets > 0 for t in ob.tiers)
         assert ob.tiers[0].unit_price >= ob.tiers[1].unit_price  # 많이 만들수록 싸다
     assert not qs.option_warnings(db, a)
+    # 운송비 (12/30): 처음 값 = 설정 50,000, 박스마다 배부 비율 몫이 원가에
+    assert a.freight == 50000
+    assert sum(ob.tiers[0].freight_cost for ob in a.boxes) == 50000
+    t0 = a.boxes[0].tiers[0]
+    cost0 = t0.total_cost
+    qs.update_option(db, q, a, {"freight": Decimal(0)})
+    assert t0.freight_cost == 0 and t0.total_cost == cost0 - 16667
+    qs.update_option(db, q, a, {"freight": Decimal(50000)})
     # 안 2: 복사 → 독판 둘로 나누지 않고 원지만 바꿈 (다른 칸 표시)
     b = qs.add_option(db, q, copy_from=a)
     assert b.name == "안 2" and [p.process_code for p in b.processes] == codes
@@ -159,6 +167,8 @@ def test_options_calc_copy_and_diff(db: Session) -> None:
     with pytest.raises(BusinessError, match="없는 공정"):
         qs.update_option(db, q, c, {}, processes=[{"process_code": "OP99"}])
     assert db.get(Process, "OP07") is not None
+    with pytest.raises(BusinessError, match="운송비"):
+        qs.update_option(db, q, c, {"freight": Decimal(-1)})
 
 
 def test_confirm_covers_boxes_once(db: Session) -> None:
@@ -194,7 +204,7 @@ def test_confirm_covers_boxes_once(db: Session) -> None:
     snap = sales.quote_versions(db, q.id)[0].snapshot
     assert [o["chosen"] for o in snap["options"]] == [False, True, True]
     with pytest.raises(BusinessError, match="작성 상태"):
-        qs.update_option(db, q, mixed, {"spare_sheets": 1})
+        qs.update_option(db, q, mixed, {"note": "x"})
     # 다시 작성하면 확정이 풀린다
     sales.transition_quote(db, q, "reopen")
     assert q.status == "draft" and not solo_gift.chosen and g.confirmed_price is None

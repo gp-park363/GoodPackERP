@@ -138,6 +138,9 @@ class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     plate_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
+    freight: Mapped[Decimal] = mapped_column(
+        MONEY, default=Decimal(0), server_default="0"
+    )  # 운송비
     excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     chosen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     note: Mapped[str | None] = mapped_column(Text)
@@ -222,6 +225,9 @@ class QuoteOptionTier(IdMixin, AuditMixin, Base):
     raw_material_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     component_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    freight_cost: Mapped[Decimal] = mapped_column(
+        MONEY, default=Decimal(0), server_default="0"
+    )  # 운송비 몫
     total_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
