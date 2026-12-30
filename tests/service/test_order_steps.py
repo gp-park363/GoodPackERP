@@ -7,9 +7,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain.sales import service as svc
 from app.domain.sales.demo import seed_sales_demo
-from app.domain.sales.models import Design, SalesOrder
+from app.domain.sales.models import SalesOrder
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 from tests.service.test_release import ready_specs
 
@@ -27,58 +26,25 @@ def _current(page: str) -> str:
     return m.group(1).strip()
 
 
-def test_order_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F811
+def test_order_confirm_and_tasks(client: TestClient, db: Session) -> None:  # noqa: F811
+    """발주서 확정 (12/31 흐름 개편 4-1): 단계 표시줄 대신 확정 카드 → 확정하면 납기가 바로
+    정해지고 할 일 카드(디자인 의뢰·목형 의뢰·원지·원단 발주·생산 오더)."""
     assert seed_sales_demo(db)
     ready_specs(db)  # 박스 인쇄 사양·칼사이즈, 속지 칼사이즈 확정 (12/18)
     o = db.scalar(select(SalesOrder))
     assert o is not None and o.status == "draft"
-    steps = svc.order_steps(o)
-    assert [s.label for s in steps] == list(svc.ORDER_STEPS.values())
-    assert svc.order_step_now(steps) == 1
     page = ok(client, f"/sales/orders/{o.id}")
-    assert "발주서 단계" in page and _current(page) == "1차 확정" and "1차 확정 →" in page
-    assert "① 1차 확정" in ok(client, "/sales/orders")
+    assert "발주서 단계" not in page and "발주서 확정 →" in page and "생산 오더" in page
+    assert "[발주서 확정]" in ok(client, "/sales/orders")
 
-    # 1차 확정 → 디자인 확정 차례 (속지 디자인 컨펌 전)
     r = client.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
     assert r.status_code == 303 and o.status == "confirmed"
-    steps = svc.order_steps(o)
-    assert steps[0].complete and svc.order_step_now(steps) == 2
-    design_step = steps[1]
-    assert design_step.lines and len(design_step.done) < len(design_step.lines)
+    tops = [ln for ln in o.lines if ln.parent_line_id is None]
+    assert all(ln.due_confirmed_at is not None for ln in tops)  # 납기 최종 확정 단계 없음
     page = ok(client, f"/sales/orders/{o.id}")
-    assert _current(page) == "디자인 확정" and design_step.count in page
-
-    # 디자인 컨펌 → 목형(판 구성)은 데모에서 확정돼 있어 납기 확정 차례
-    d = db.scalar(select(Design).where(Design.code == "I001050005100-D01-00"))
-    assert d is not None
-    client.post(
-        f"/sales/designs/{d.id}/confirm",
-        data={"confirmed_by_name": "김담당"},
-        follow_redirects=False,
-    )
-    db.refresh(o)
-    # 인쇄 사양 확정은 판에 하나 (12/24 판 먼저 구조): 데모 박스·속지는 한 판이라 박스 쪽에서
-    # 이미 확정한 판의 인쇄 사양을 속지도 쓴다 → 고객 컨펌으로 디자인 확정 단계가 끝난다
-    assert svc.order_steps(o)[1].complete
-    svc.fix_design(db, d)
-    steps = svc.order_steps(o)
-    assert steps[1].complete and steps[2].complete and svc.order_step_now(steps) == 4
-    page = ok(client, f"/sales/orders/{o.id}")
-    assert _current(page) == "납기 확정" and "/due-confirm" in page
-    box = next(ln for ln in o.lines if ln.parent_line_id is None)
-    r = client.post(
-        f"/sales/orders/{o.id}/lines/{box.id}/due-confirm",
-        headers={"HX-Request": "true", "HX-Target": "tab"},
-    )
-    assert r.status_code == 200 and _current(r.text) == "생산 확정"
-    # 다른 단계도 연다
-    for n, label in svc.ORDER_STEPS.items():
-        page = ok(client, f"/sales/orders/{o.id}?tab=lines&step={n}")
-        assert _current(page) == label
-    # 다른 탭에도 표시줄은 있고 단계 카드는 없다
+    assert "order-tasks" in page and "생산관리 확인 대기" in page and "/due-confirm" not in page
     jobs = ok(client, f"/sales/orders/{o.id}?tab=jobs")
-    assert "발주서 단계" in jobs and "지금 할 단계" not in jobs
+    assert "발주서 단계" not in jobs and "order-tasks" not in jobs
 
 
 def test_order_views_and_one_save(client: TestClient, db: Session) -> None:  # noqa: F811
@@ -89,7 +55,7 @@ def test_order_views_and_one_save(client: TestClient, db: Session) -> None:  # n
     o = db.scalar(select(SalesOrder))
     assert o is not None and o.status == "draft"
     page = ok(client, f"/sales/orders/{o.id}")
-    assert 'class="step is-current"' in page and 'id="o-save"' in page and "더 보기" in page
+    assert "발주서 확정 →" in page and 'id="o-save"' in page and "더 보기" in page
     assert "q-stack" not in page and "q-split" not in page and "좌우 2단" not in page
     ln = next(x for x in o.lines if x.demand_kind == "order")
     hx = {"HX-Request": "true", "HX-Target": "tab"}

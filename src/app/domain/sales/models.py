@@ -519,6 +519,11 @@ class DesignRequest(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     kind: Mapped[str] = mapped_column(Text, default="design", server_default="design")
     customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
     quote_id: Mapped[int | None] = mapped_column(ForeignKey("quote.id"), index=True)
+    # 발주서 확정 때 만든 의뢰 (12/31, 4-1)
+    order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales_order.id", use_alter=True, name="fk_design_request_order_id_sales_order"),
+        index=True,
+    )
     status: Mapped[str] = mapped_column(Text, default="draft")
     title: Mapped[str | None] = mapped_column(Text)
     due_date: Mapped[date | None] = mapped_column(Date)  # 희망 납기

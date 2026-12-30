@@ -1,10 +1,10 @@
 {% extends "layout.html" %}
 {% block page_status %}{% from "sales/_macros.html" import order_status, flag_chips %}{{ order_status(o.status, rules) }} {{ flag_chips(flags, flag_labels) }}{% endblock %}
-{% block page_meta %}{% if o.confirmed_at %}1차 확정 {{ o.confirmed_at | dt }}{% endif %}{% endblock %}
+{% block page_meta %}{% if o.confirmed_at %}확정 {{ o.confirmed_at | dt }}{% endif %}{% endblock %}
 {% block page_actions %}
   {% if o.status == "draft" and can_confirm %}
-  <form id="order-confirm" method="post" action="/sales/orders/{{ o.id }}/confirm"{% if quote_items %} hx-confirm="견적품 {{ quote_items | length }}개에 고른 코드를 붙이고 1차 확정해요."{% endif %}>
-    <button class="btn btn-primary" type="submit"{% if not o.lines %} disabled title="품목을 넣어 주세요"{% endif %}>1차 확정</button>
+  <form id="order-confirm" method="post" action="/sales/orders/{{ o.id }}/confirm" hx-confirm="발주서를 확정할까요? 납기가 정해지고 디자인·목형 의뢰, 원지·원단 발주서 초안, 생산 오더가 만들어져요.{% if quote_items %} 견적품 {{ quote_items | length }}개에는 고른 코드를 붙여요.{% endif %}">
+    <button class="btn btn-primary" type="submit"{% if not o.lines %} disabled title="품목을 넣어 주세요"{% endif %}>발주서 확정</button>
   </form>
   {% endif %}
   {% if pending_release and can_release %}
@@ -44,8 +44,6 @@
 {% if tab == "lines" %}
 {# 품목 탭 (12/26 견적처럼): 단계 표시줄 · 진행 단계 카드(_stepcard) · 품목·준비비·기본 정보(_lines) #}
 {% include "sales/orders/_view.html" %}
-{% else %}
-{% if o.status != "cancelled" %}{% include "sales/orders/_steps.html" %}{% endif %}
 {% endif %}
 
 {% if tab == "jobs" %}

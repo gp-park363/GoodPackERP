@@ -5,16 +5,16 @@
 {# 발주서 단계 카드 (12/15): 이 단계의 라인과 할 일 #}
 <section class="card">
   <div class="between">
-    <h2 class="card-title">{{ "①②③④⑤"[step - 1] }} {{ st.label }}{% if st.count %} <span class="text-sub">{{ st.count }}</span>{% endif %}</h2>
+    <h2 class="card-title">{% if step == 1 %}발주서 확정{% else %}{{ "①②③④⑤"[step - 1] }} {{ st.label }}{% endif %}{% if st.count %} <span class="text-sub">{{ st.count }}</span>{% endif %}</h2>
     {% if st.complete %}<span class="chip chip-green">끝남</span>{% elif step == step_now %}<span class="chip chip-blue">지금 할 단계</span>{% endif %}
   </div>
   {% if step == 1 %}
-  <p class="text-sub">1차 확정하면 디자인·목형 작업과 원지·원단 선발주를 시작해요(디자인·목형이 정해지기 전에도).</p>
+  <p class="text-sub">확정하면 납기가 정해지고 디자인 의뢰·목형 의뢰(필요할 때), 원지·원단 발주서 초안, 생산 오더(생산관리 확인 대기)가 만들어져요.</p>
   {% if quote_items and can_confirm %}{{ quote_codes(inside=true) }}{% endif %}
   {% if o.status == "draft" %}
-    {% if can_confirm %}<div class="step-next pc-only"><button class="btn btn-primary" type="submit" form="order-confirm"{% if not o.lines %} disabled title="품목을 넣어 주세요"{% endif %}>1차 확정 →</button></div>{% endif %}
+    {% if can_confirm %}<div class="step-next pc-only"><button class="btn btn-primary" type="submit" form="order-confirm"{% if not o.lines %} disabled title="품목을 넣어 주세요"{% endif %}>발주서 확정 →</button></div>{% endif %}
   {% else %}
-  <p class="mt-16">{{ o.confirmed_at | dt }}에 1차 확정했어요.</p>
+  <p class="mt-16">{{ o.confirmed_at | dt }}에 확정했어요.</p>
   {% endif %}
   {% else %}
   <p class="text-sub">{% if step == 2 %}인쇄 품목은 디자인실이 고객 컨펌을 받아 디자인을 확정해요.{% elif step == 3 %}목형실이 판 구성을 확인·확정해요. 견적에서 만든 판 구성(임시 코드)은 이때 정식 코드가 붙어요.{% elif step == 4 %}디자인·목형이 확정된 라인의 납기를 담당 영업이 최종 확정해요. 구성품은 상위 품목과 함께예요.{% else %}납기까지 확정된 라인은 스케줄잡({{ release_times }})이 검사해 생산 확정해요. 검사 결과는 '확정 점검' 탭에서 봐요.{% endif %}</p>

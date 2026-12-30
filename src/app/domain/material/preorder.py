@@ -78,6 +78,9 @@ def suggest(db: Session, order: SalesOrder) -> list[Suggestion]:
             continue
         tier = db.get(QuoteTier, ln.quote_tier_id) if ln.quote_tier_id else None
         need = tier.sheets if tier and tier.sheets else None
+        if need is None and lay is not None:  # 견적 안 (12/31): 수량 ÷ 판의 조 (올림)
+            up = next((x.up for x in lay.lines if x.item_id == ln.item_id), 0)
+            need = -(-int(ln.qty) // up) if up else None
         key = ("layout", ln.layout_id) if ln.layout_id else ("line", ln.id)
         if key in groups:
             old, old_qty, old_src, codes = groups[key]
@@ -114,7 +117,27 @@ def price_bases(db: Session, order: SalesOrder, item: Item, size: SheetSize) -> 
     options = md.sheet_price_options(db, item, size)
     out: list[PriceBasis] = []
     q = db.get(Quote, order.quote_id) if order.quote_id else None
-    if q is not None:
+    if q is not None:  # 확정 견적 안 (12/31): 고른 안의 시트·합지 원단 단가
+        for opt in (o for o in q.options if o.chosen):
+            for which, size_of in (("sheet", opt.size), ("liner", opt.liner_size)):
+                price = getattr(opt, f"{which}_price")
+                if getattr(opt, f"{which}_item_id") != item.id or not price or size_of != size:
+                    continue
+                same = next(
+                    (o for o in options if abs(o.per_sheet - price) < Decimal("0.01")), None
+                )
+                out.append(
+                    PriceBasis(
+                        "견적 산출",
+                        same.partner if same else None,
+                        price,
+                        f"견적 {q.code} {opt.name}",
+                    )
+                )
+                break
+            if out:
+                break
+    if q is not None and not out:
         for ln in q.lines:
             for which in ("sheet", "liner"):
                 price = getattr(ln, f"{which}_price")
@@ -194,8 +217,8 @@ def create(
     size = mat.require_size(item, size)
     bases = price_bases(db, order, item, size)
     first = bases[0] if bases else None
-    if partner_id is None and first is not None and first.partner is not None:
-        partner_id = first.partner.id
+    if partner_id is None:  # 공급사를 아는 첫 기준 단가 (견적 산출은 공급사가 없을 수 있다)
+        partner_id = next((b.partner.id for b in bases if b.partner is not None), None)
     if unit_price is None and first is not None:
         unit_price = first.price
     if partner_id is None or db.get(Partner, partner_id) is None:

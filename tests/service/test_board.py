@@ -59,7 +59,7 @@ def test_post_reply_close(
 
     # 목록: 디자인의 「내 부서」에 보이고 생산관리에는 안 보인다. 전체에는 보인다
     assert board.listing(db, designer.id, board.Filter(view="mine")) == [post]
-    assert board.listing(db, planner.id, board.Filter(view="mine")) == []
+    assert post not in board.listing(db, planner.id, board.Filter(view="mine"))
     assert post in board.listing(db, planner.id, board.Filter(view="all", q="로고"))
     assert "로고 위치 확인" in ok(client, "/board?view=all")
     # 발주서 화면 게시판 (Job에 걸린 글도 함께)
@@ -104,7 +104,11 @@ def test_change_request_on_board(client: TestClient, db: Session) -> None:  # no
     # 알림은 승인할 사람에게 한 번 (게시판 글로 연다)
     n = db.scalar(select(Notification).where(Notification.kind == "production.change_request"))
     assert n is not None and n.link == f"/board/change/{cr.id}"
-    assert not _to(db, "board.post")
+    assert not db.scalars(  # 이 글로는 게시판 알림을 따로 보내지 않는다
+        select(Notification).where(
+            Notification.kind == "board.post", Notification.entity_id == post.id
+        )
+    ).all()
     r = client.get(f"/board/change/{cr.id}", follow_redirects=False)
     assert r.headers["location"] == f"/board/{post.id}"
     # 예전 목록 주소는 게시판으로

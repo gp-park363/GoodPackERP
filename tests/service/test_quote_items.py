@@ -1,6 +1,7 @@
 """견적품 (12/15, 변경 검토 3.9): 코드 없이 견적, 발주서 1차
 확정 때 코드·품목 확정, 견적 판 구성."""
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import app.core.models  # noqa: F401
+from app.core import clock
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
@@ -109,7 +111,9 @@ def test_lost_quote_deactivates_quote_items(client: TestClient, db: Session) -> 
 
 def _order_from_quote(db: Session, q: Quote) -> SalesOrder:
     db.refresh(q)
-    return sales.quote_to_order(db, q, {ln.id: ln.tiers[0].id for ln in q.lines})
+    o = sales.quote_to_order(db, q, {ln.id: ln.tiers[0].id for ln in q.lines})
+    o.due_date = clock.today() + timedelta(days=14)  # 확정에는 납기가 있어야 (12/31)
+    return o
 
 
 def test_order_confirm_codes_quote_items(client: TestClient, db: Session) -> None:  # noqa: F811

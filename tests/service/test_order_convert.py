@@ -128,9 +128,30 @@ def test_convert_new_products(db: Session) -> None:
     assert q.status == "confirmed"
     o = oc.order_from_quote(db, q, due_date=DUE)
     assert o.lines[0].layout_id == lay.id and q.status == "won"
-    # 발주서 확정 (코드는 이미 붙음)
+    # 발주서 확정 (코드는 이미 붙음) → 납기 확정 + 할 일 (4-1)
     sales.confirm_order(db, o)
     assert o.status == "confirmed"
+    tops = [ln for ln in o.lines if ln.demand_kind == "order"]
+    assert all(ln.due_confirmed_at is not None for ln in tops)
+    from app.domain.board.models import BoardPost
+    from app.domain.material import preorder
+    from app.domain.sales import order_tasks
+    from app.domain.sales.models import DesignRequest
+
+    req = db.scalar(select(DesignRequest).where(DesignRequest.order_id == o.id))
+    assert req is not None and req.status == "submitted"
+    assert {ri.item_id for ri in req.items} == {gift.id, inner.id}
+    assert lay.dieline is not None and lay.dieline.die_requested_at is not None
+    sheet = preorder.preorders(db, o.id)
+    assert [r.item_id for r in sheet] == [opt.sheet_item_id] and sheet[0].gross_qty == 2000
+    post = db.scalar(
+        select(BoardPost).where(BoardPost.entity == "sales_order", BoardPost.entity_id == o.id)
+    )
+    assert post is not None and post.title.startswith("생산 오더") and post.depts == ["planning"]
+    t = {x.key: x for x in order_tasks.tasks(db, o)}
+    assert t["design"].tone == "wait" and t["design"].links[0][0] == req.code
+    assert "의뢰함" in t["die"].state and t["sheet"].state == "초안 (발주 전)"
+    assert t["production"].state.startswith("생산관리 확인 대기")
 
 
 def test_same_plate_is_reused(db: Session) -> None:

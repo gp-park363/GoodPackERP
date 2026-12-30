@@ -99,6 +99,7 @@ ACTION: dict[str, str] = {
     "lost": "실주",
     "reopen": "다시 작성",
     "convert": "발주서로 바꿈",
+    "unconvert": "발주서 취소로 견적 확정으로",
     "add_line": "품목 추가",
     # 견적 박스·견적 안 (12/29 흐름 개편 2단계)
     "add_box": "박스 더하기",

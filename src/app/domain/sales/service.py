@@ -3276,14 +3276,16 @@ def _same_plate(db: Session, ln: SalesOrderLine, it: Item, target: Item) -> None
 def confirm_order(
     db: Session, o: SalesOrder, choices: dict[int, str] | None = None
 ) -> list[SalesOrderLine]:
-    """발주서 1차 확정 (변경 검토 3.1). Job은 만들지 않는다 (생산 확정 = 스케줄잡).
-    디자인 미확정·목형 미확정이어도 확정한다 (조건부 확정 없앰, 6장 Q4).
-    기다릴 것이 없는 라인(재주문 등)은 납기까지 확정한다. 납기까지 확정한 라인을 돌려준다."""
+    """발주서 확정 (12/31 흐름 개편 4-1). 디자인·목형이 덜 됐어도 확정하고, 납기는 바로 확정한다.
+    할 일(디자인·목형 의뢰, 원지·원단 발주서 초안, 생산 오더)을 만든다 (order_tasks).
+    Job은 생산관리가 생산 오더를 확인할 때. 납기까지 확정한 라인을 돌려준다."""
     if o.status != "draft":
         raise BusinessError("등록 상태 발주서만 확정할 수 있어요.")
     lines = _active(o)
     if not lines:
         raise BusinessError("발주서 품목이 없어요.")
+    if any(ln.parent_line_id is None and not (ln.due_date or o.due_date) for ln in lines):
+        raise BusinessError("납기를 넣은 뒤 확정해 주세요.", "발주서 납기나 줄 납기를 넣어 주세요.")
     coded = code_quote_items(db, o, choices)  # 견적품 → 정식 코드 (3.9)
     for ln in lines:
         md.confirm_item_on_order(db, ln.item)  # 품목 확정 = 발주서 1차 확정 (3.9 R4)
@@ -3300,19 +3302,19 @@ def confirm_order(
             continue
         if ln.parent_line_id is not None:
             continue
-        unit = _unit_lines(o, ln)
-        if (ln.due_date or o.due_date) and not any(line_waiting(x) for x in unit):
-            _set_due(o, unit)
-            auto.append(ln)
+        _set_due(o, _unit_lines(o, ln))  # 납기 = 발주서 납기로 바로 확정 (12/31, 4-1)
+        auto.append(ln)
+    from app.domain.sales import order_tasks  # 순환 참조 피하기
+
+    made = order_tasks.make(db, o)  # 디자인·목형 의뢰, 원지·원단 발주서, 생산 오더
     audit.record(
         db,
         "confirm",
         "sales_order",
         o.id,
-        summary=f"{o.code} 1차 확정"
+        summary=f"{o.code} 확정"
         + (f", 코드 {', '.join(coded)}" if coded else "")
-        + (f", 납기까지 확정 {len(auto)}건" if auto else "")
-        + f", 납기 미확정 {len([ln for ln in lines if 'due' in line_tags(o, ln)])}건",
+        + (f", {', '.join(made)}" if made else ""),
     )
     return auto
 

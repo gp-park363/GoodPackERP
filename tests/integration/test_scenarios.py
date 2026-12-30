@@ -557,8 +557,8 @@ def test_s10b_lines_released_separately(db: Session) -> None:
     # 판 먼저 구조 (12/24): 나는 등록 때 생긴 작성 중 독판 → 목형 미확정
     assert line_b.layout is not None and line_b.layout.id == box_b.base_layout_id
     assert line_b.layout.status == "draft"
-    assert sales.confirm_order(db, o) == [line_a]  # 가는 기다릴 것이 없어 납기까지
-    assert sales.line_tags(o, line_b) == ["due", "die"]
+    assert sales.confirm_order(db, o) == [line_a, line_b]  # 납기는 확정 때 바로 (12/31)
+    assert sales.line_tags(o, line_b) == ["die"]
 
     r = release.run(db, order=o)
     assert (r.released, r.waiting) == (1, 1)

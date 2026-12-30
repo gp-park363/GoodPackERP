@@ -105,18 +105,16 @@ def _printer(db: Session) -> Equipment:
 
 
 def test_first_confirm_makes_no_job(demo: Session) -> None:
-    """1차 확정은 디자인 미확정이어도 된다. Job은 생기지 않고 태그로 기다릴 것을 보여 준다."""
+    """발주서 확정은 디자인 미확정이어도 된다 (12/31: 납기는 바로 확정). Job은 생기지 않고
+    태그로 기다릴 것을 보여 준다."""
     o = _order(demo)
-    assert sales.confirm_order(demo, o) == []  # 속지 디자인 대기라 납기까지 확정하지 않는다
-    assert o.status == "confirmed" and _jobs(demo, o) == []
     box, ins = _line(o, BOX), _line(o, INSERT)
-    assert sales.line_tags(o, box) == ["due"]
-    assert sales.line_tags(o, ins) == ["due", "design"]  # 구성품은 상위 라인의 납기를 따른다
-    assert {"due", "design"} <= set(sales.order_flags(demo, o))
-    with pytest.raises(BusinessError, match="디자인 확정 전"):
-        sales.confirm_due(demo, o, box)  # 함께 앉는 속지 디자인이 아직
-    with pytest.raises(BusinessError, match="상위 품목과 함께"):
-        sales.confirm_due(demo, o, ins)
+    assert sales.confirm_order(demo, o) == [box]
+    assert o.status == "confirmed" and _jobs(demo, o) == []
+    assert box.due_confirmed_at is not None and ins.due_confirmed_at is not None
+    assert sales.line_tags(o, box) == []
+    assert sales.line_tags(o, ins) == ["design"]
+    assert "design" in set(sales.order_flags(demo, o))
     assert preorder.open_for_preorder(o)  # 1차 확정 뒤에도 생산 확정 전이면 선발주
     with pytest.raises(BusinessError, match="등록 상태"):
         sales.confirm_order(demo, o)
@@ -126,14 +124,9 @@ def test_due_confirm_then_release(demo: Session) -> None:
     o = _order(demo)
     sales.confirm_order(demo, o)
     box = _line(o, BOX)
-    _confirm_insert(demo)  # 디자인·목형이 다 됐다 → 담당 영업에 "납기 최종 확정 필요"
-    assert box.due_ready_notified_at is not None
-    r = release.run(demo)
+    r = release.run(demo)  # 속지 디자인 대기
     assert (r.released, r.failed, r.waiting) == (0, 0, 1)
-    assert r.results[0]["reasons"] == [f"{BOX} 납기 미확정", f"{INSERT} 납기 미확정"]
-
-    sales.confirm_due(demo, o, box)
-    assert sales.line_tags(o, box) == [] and _line(o, INSERT).due_confirmed_at is not None
+    _confirm_insert(demo)  # 디자인·목형이 다 됐다 (납기는 확정 때 이미)
     r = release.run(demo)
     assert r.released == 1 and r.results[0]["lines"] == [BOX, INSERT]
     (job,) = _jobs(demo, o)
@@ -250,17 +243,16 @@ def test_web_release_flow(client: TestClient, db: Session) -> None:  # noqa: F81
     assert seed_sales_demo(db)
     ready_specs(db)
     o = _order(db)
-    assert "1차 확정</button>" in ok(client, f"/sales/orders/{o.id}")
+    assert "발주서 확정</button>" in ok(client, f"/sales/orders/{o.id}")
     r = client.post(f"/sales/orders/{o.id}/confirm", follow_redirects=False)
     assert r.status_code == 303 and o.status == "confirmed"
     page = ok(client, f"/sales/orders/{o.id}")
-    assert "납기 미확정" in page and "디자인 미확정" in page and "지금 생산 확정" in page
+    assert "디자인 미확정" in page and "지금 생산 확정" in page
     assert "생산 확정 검증" in ok(client, f"/sales/orders/{o.id}?tab=check")
 
     _confirm_insert(db)
     box = _line(o, BOX)
-    r = client.post(f"/sales/orders/{o.id}/lines/{box.id}/due-confirm")
-    assert r.status_code == 200 and box.due_confirmed_at is not None
+    assert box.due_confirmed_at is not None
     r = client.post(f"/sales/orders/{o.id}/release")
     assert r.status_code == 200 and box.released_at is not None
     assert "생산 확정 1건" in json.loads(r.headers["HX-Trigger"])["toast"]["message"]
@@ -279,19 +271,16 @@ def test_item_spec_confirms_gate_release(demo: Session) -> None:
     box.item.print_confirmed_at = None
     demo.flush()
     sales.confirm_order(demo, o)
-    assert box.due_confirmed_at is None  # 기다릴 것이 있어 납기도 확정 안 됨
-    assert sales.line_tags(o, box) == ["due", "design", "die"]
-    with pytest.raises(BusinessError):
-        sales.confirm_due(demo, o, box)
+    assert box.due_confirmed_at is not None  # 납기는 확정 때 바로 (12/31)
+    assert sales.line_tags(o, box) == ["design", "die"]
     r = release.run(demo, order=o)
     assert r.released == 0 and box.released_at is None
     reasons = r.results[0]["reasons"]
     assert f"{BOX} 디자인 미확정 (인쇄 사양 확정 전)" in reasons
     assert f"{BOX} 목형 미확정 (칼사이즈 확정 전)" in reasons
-    # 목형실·디자인실이 확정하면 납기 확정 → 생산 확정
+    # 목형실·디자인실이 확정하면 생산 확정
     md.confirm_blank(demo, box.item)
     md.confirm_print(demo, box.item, md.print_values(box.item))
-    sales.confirm_due(demo, o, box)
     assert release.run(demo, order=o).released == 1 and box.released_at is not None
 
 

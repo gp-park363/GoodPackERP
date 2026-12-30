@@ -1,0 +1,16 @@
+{# 발주서 확정 뒤 할 일 (12/31, 4-1): 디자인 의뢰 · 목형 의뢰 · 원지·원단 발주 · 생산 오더 #}
+<section class="card order-tasks">
+  <h2 class="card-title">할 일 <span class="text-sub">발주서 확정 때 만들어졌어요. 생산관리가 생산 오더를 확인하면 생산 작업(Job)이 생겨요</span></h2>
+  <table class="table table-cards mt-8">
+    <tbody>
+    {% for t in tasks %}
+    <tr>
+      <td class="card-head nowrap">{{ t.label }}</td>
+      <td><span class="chip {{ {'ok': 'chip-green', 'wait': 'chip-blue', 'none': 'chip-grey'}[t.tone] }}">{{ t.state }}</span></td>
+      <td>{% for text, href in t.links %}<a href="{{ href }}">{{ text }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+        {% if t.key == "sheet" and not t.links and can_sheet %}<a href="/sales/orders/{{ o.id }}?tab=preorder">원지·원단 발주서 만들기</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>

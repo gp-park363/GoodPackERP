@@ -1,6 +1,7 @@
-{# 발주서 품목 탭 (12/26): 단계 표시줄 + 그 단계 카드 + 품목·준비비·기본 정보. 한 화면·좌우 2단 보기는 없앴다 #}
+{# 발주서 품목 탭 (12/26): 확정 카드 또는 할 일 카드 + 품목·준비비·기본 정보 #}
 {% from "sales/orders/_macros.html" import step_summary, quote_codes with context %}
 {% set active = o.status != "cancelled" %}
-{% if active %}{% include "sales/orders/_steps.html" %}{% endif %}
-{% if active and step %}{% include "sales/orders/_stepcard.html" %}{% elif quote_items and can_confirm %}{{ quote_codes() }}{% endif %}
+{# 12/31 (4-1): 단계 표시줄 대신 등록 상태는 확정 카드, 확정 뒤는 할 일 카드 #}
+{% if active and o.status == "draft" %}{% set step = 1 %}{% include "sales/orders/_stepcard.html" %}
+{% elif active and tasks %}{% include "sales/orders/_tasks.html" %}{% endif %}
 {% include "sales/orders/_lines.html" %}

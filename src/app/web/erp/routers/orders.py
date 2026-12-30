@@ -31,7 +31,7 @@ from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as job_rules
 from app.domain.production import service as prod
 from app.domain.production.models import Job
-from app.domain.sales import buy, prep, release, reorder, review, rules, sheet_change
+from app.domain.sales import buy, order_tasks, prep, release, reorder, review, rules, sheet_change
 from app.domain.sales import notes as order_notes
 from app.domain.sales import permissions as perm
 from app.domain.sales import request as req_svc
@@ -392,6 +392,8 @@ def _detail(
         if c.status == "pending" and c.order_line_id:
             ctx["pending_lines"].setdefault(c.order_line_id, []).append(c)
     if ctx["tab"] == "lines":
+        ctx["tasks"] = order_tasks.tasks(db, o)  # 확정 뒤 할 일 (12/31, 4-1)
+        ctx["can_sheet"] = auth.can("purchase.sheet.order")
         bought = [ln for ln in o.lines if ln.id in ctx["bought"]]
         ctx["buy"] = {ln.id: buy.status(db, ln) for ln in bought}
         ctx["buy_defaults"] = {ln.id: buy.defaults(db, ln) for ln in bought}
