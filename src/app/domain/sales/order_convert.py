@@ -320,6 +320,7 @@ def order_from_quote(
                     "plate_type": p.opt.plate_type,
                     "prep": {f.kind: f.amount for f in b.ob.prep_fees},
                     "prep_billing": b.ob.prep_billing,
+                    "option_box_id": b.ob.id,
                 },
             )
     coded = svc.code_quote_items(db, o, codes)  # 견적품 → 정식 제품 코드

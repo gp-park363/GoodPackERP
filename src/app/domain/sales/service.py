@@ -2414,6 +2414,7 @@ def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesO
         design_id=design_id,
         plate_type=check_plate_type(values.get("plate_type") or plate_type_default(db)),
         quote_tier_id=values.get("quote_tier_id"),
+        option_box_id=values.get("option_box_id"),
         note=values.get("note"),
         split_delivery=bool(values.get("split_delivery")),
         spec_rev=item.spec_rev,
@@ -2552,6 +2553,8 @@ def update_order_line(
     if o.status == "cancelled" or line.status == "cancelled":
         raise BusinessError("취소된 발주서·라인은 고칠 수 없어요.")
     qty = values.get("qty")
+    if line.option_box_id and not approved:
+        _check_quote_line(line, values)
     if released(o, line) and qty is not None and qty != line.qty and not approved:
         raise BusinessError(
             "생산 확정한 라인이라 수량 변경은 생산관리 승인을 거쳐요.",
@@ -2651,8 +2654,24 @@ def set_plate_type(db: Session, o: SalesOrder, line: SalesOrderLine, plate_type:
     return msgs
 
 
+def _check_quote_line(line: SalesOrderLine, values: dict[str, Any]) -> None:
+    """견적에서 온 줄 (12/31, 3a): 수량·단가는 확정 견적 그대로. 생산 확정 뒤 수량 변경은
+    생산관리 승인(approved)으로만."""
+    for k, label in (("qty", "수량"), ("unit_price", "단가")):
+        v = values.get(k)
+        if v is not None and v != getattr(line, k):
+            raise BusinessError(
+                f"견적에서 온 줄이라 {label}는 견적에서 정해요.",
+                "바꾸려면 발주서를 취소하고 견적을 다시 확정해 전환해 주세요.",
+            )
+
+
 def delete_order_line(db: Session, o: SalesOrder, line: SalesOrderLine) -> None:
     _order_open(o)
+    if line.option_box_id:
+        raise BusinessError(
+            "견적에서 온 줄은 뺄 수 없어요.", "필요하면 줄을 취소하거나 발주서를 취소해 주세요."
+        )
     if line.demand_kind == "bom":
         raise BusinessError("구성품 라인은 상위 라인을 빼면 같이 빠져요.")
     for ch in _children(o, line):
@@ -3451,12 +3470,27 @@ def cancel_impact(db: Session, o: SalesOrder) -> list[str]:
     return out
 
 
+def _quote_back(db: Session, o: SalesOrder) -> None:
+    """전환한 발주서를 모두 취소하면 견적(새 구조: 견적 안)을 「확정」으로 되돌린다."""
+    q = o.quote
+    if q is None or q.status != "won" or not q.options:
+        return
+    alive = db.scalar(
+        select(SalesOrder.id).where(
+            SalesOrder.quote_id == q.id, SalesOrder.status != "cancelled", SalesOrder.id != o.id
+        )
+    )
+    if alive is None:
+        q.status = "confirmed"
+        audit.record(db, "unconvert", "quote", q.id, summary=f"{q.code} ← {o.code} 취소")
+
+
 def cancel_order(
     db: Session, o: SalesOrder, reason: str | None = None, *, approved: bool = False
 ) -> list[str]:
-    """발주서 취소. 확정 뒤면 Job 취소·편성 해제·판
-    폐기·외주 취소까지 (훅), 처리 내용을 돌려준다.
-    생산 확정한 라인이 있으면 생산리더 승인 뒤 (12/18), 출하한 라인이 있으면 막는다."""
+    """발주서 취소. 확정 뒤면 Job 취소·편성 해제·판 폐기·외주 취소까지 (훅), 처리 내용을
+    돌려준다. 생산 확정한 라인이 있으면 생산리더 승인 뒤 (12/18), 출하한 라인이 있으면 막는다.
+    견적에서 전환한 발주서면 견적은 다시 「확정」으로 (12/31): 다시 전환하거나 다시 작성한다."""
     if o.status == "cancelled":
         return []
     if order_released(o) and not approved:
@@ -3471,6 +3505,7 @@ def cancel_order(
     for ln in o.lines:
         ln.status = "cancelled"
     audit.record(db, "cancel", "sales_order", o.id, summary=f"{o.code} {reason or ''}".strip())
+    _quote_back(db, o)
     out: list[str] = []
     if was_confirmed:
         for hook in LINE_CANCEL_HOOKS:

@@ -667,6 +667,10 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     # 판 종류 (v1.4 3.6): 한 Job은 한 종류. 소부 시작 전까지 바꿀 수 있다
     plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     quote_tier_id: Mapped[int | None] = mapped_column(ForeignKey("quote_tier.id"))
+    # 견적에서 온 줄 (12/31, 3a): 확정 견적의 안 박스. 수량·단가는 견적에서 고친다
+    option_box_id: Mapped[int | None] = mapped_column(
+        ForeignKey("quote_option_box.id", ondelete="SET NULL"), index=True
+    )
     # 준비비 (12/24): 견적에서 넘어오거나 발주서 화면에서 넣는다. 별도 청구면 첫 출하 명세서에
     # 저절로.
     # 금액은 항목마다 prep_fees (12/26)

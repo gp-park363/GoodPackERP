@@ -109,9 +109,24 @@ def test_convert_new_products(db: Session) -> None:
     assert [r.process_code for r in md.plate_routing_lines(db, lay.id)] == [
         pr.process_code for pr in opt.processes if pr.item_id is None
     ]
+    # 견적에서 온 줄 (3a): 수량·단가는 견적에서, 뺄 수 없음, 납기는 고침
+    top = tops[0]
+    assert top.option_box_id == obs[top.item_id].id
+    for values in ({"qty": 5000}, {"unit_price": top.unit_price + 1}):
+        with db.begin_nested(), pytest.raises(BusinessError, match="견적에서 온 줄"):
+            sales.update_order_line(db, o, top, values)
+    with db.begin_nested(), pytest.raises(BusinessError, match="뺄 수 없어요"):
+        sales.delete_order_line(db, o, top)
+    sales.update_order_line(db, o, top, {"qty": top.qty, "due_date": date(2027, 1, 15)})
+    assert top.due_date == date(2027, 1, 15)
     # 한 견적은 한 번만
     with db.begin_nested(), pytest.raises(BusinessError, match="발주서 SO-"):
         oc.order_from_quote(db, q, due_date=DUE)
+    # 발주서를 취소하면 견적은 다시 확정 → 다시 전환 (판은 같은 판)
+    sales.cancel_order(db, o, "고객 수량 변경")
+    assert q.status == "confirmed"
+    o = oc.order_from_quote(db, q, due_date=DUE)
+    assert o.lines[0].layout_id == lay.id and q.status == "won"
     # 발주서 확정 (코드는 이미 붙음)
     sales.confirm_order(db, o)
     assert o.status == "confirmed"

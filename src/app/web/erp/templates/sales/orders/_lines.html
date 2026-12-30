@@ -48,11 +48,12 @@
           {% if ed and ln.demand_kind == "order" and not rel and ln.parent_line_id is none %}
           <br><input type="hidden" name="split-shown-{{ ln.id }}" value="1" form="o-save"><label class="check text-sub"><input type="checkbox" name="split-{{ ln.id }}" form="o-save"{% if ln.split_delivery %} checked{% endif %}> 분할 납품</label>
           {% endif %}</td>
-        <td class="num">{% if ed %}<input class="input input-s" name="qty-{{ ln.id }}" value="{{ lv.qty }}" inputmode="decimal" form="o-save" aria-label="{{ ln.item.name }} 수량" style="width:7rem">{% else %}{{ ln.qty | num }}{% endif %}
+        <td class="num">{% if ed and (not ln.option_box_id or rel) %}<input class="input input-s" name="qty-{{ ln.id }}" value="{{ lv.qty }}" inputmode="decimal" form="o-save" aria-label="{{ ln.item.name }} 수량" style="width:7rem">{% else %}{{ ln.qty | num }}{% endif %}
+          {% if ln.option_box_id %}<br><span class="text-sub" title="견적에서 온 줄: 수량·단가는 확정 견적 그대로">견적 확정</span>{% endif %}
           {% if overrun.get(ln.id) %}<br><span class="text-sub">{{ overrun[ln.id] }}</span>{% endif %}
           {% for c in pending_lines.get(ln.id, []) %}<br><span class="chip chip-orange" title="{{ c.summary }}">{{ change_kind[c.kind] }} 승인 대기</span>{% endfor %}</td>
         {% if can_price %}
-        <td class="num">{% if ln.demand_kind == "order" %}{% if ed and (o.status == "draft" or not rel) %}<input class="input input-s" name="price-{{ ln.id }}" value="{{ lv.unit_price }}" inputmode="decimal" form="o-save" aria-label="{{ ln.item.name }} 단가" style="width:6.5rem">{% else %}{{ ln.unit_price | round(0) | int | num }}{% endif %}{% endif %}</td>
+        <td class="num">{% if ln.demand_kind == "order" %}{% if ed and not ln.option_box_id and (o.status == "draft" or not rel) %}<input class="input input-s" name="price-{{ ln.id }}" value="{{ lv.unit_price }}" inputmode="decimal" form="o-save" aria-label="{{ ln.item.name }} 단가" style="width:6.5rem">{% else %}{{ ln.unit_price | round(0) | int | num }}{% endif %}{% endif %}</td>
         <td class="num">{{ ln.amount | num if ln.demand_kind == "order" else "" }}</td>
         {% endif %}
         <td class="nowrap">{% if ed and (ln.demand_kind == "order" or not rel) %}<input class="input input-s" type="date" name="due-{{ ln.id }}" value="{{ ln.due_date or '' }}" form="o-save" aria-label="{{ ln.item.name }} 납기" style="width:10rem">{% else %}{{ ln.due_date or "" }}{% endif %}
@@ -100,7 +101,7 @@
             {% endif %}
             {% if can_drop %}
             <div class="row gap-8 mt-8">
-              {% if o.status == "draft" %}
+              {% if o.status == "draft" and not ln.option_box_id %}
               <button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/delete" hx-target="#tab" hx-confirm="이 품목을 뺄까요? (속지도 같이 빠져요)">빼기</button>
               {% elif rel %}
               <button class="btn btn-secondary btn-s" type="button" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/cancel" hx-include="#o-change-reason" hx-target="#tab" hx-confirm="생산 확정한 라인이에요. 부분 취소를 생산관리에 요청할까요? (사유는 아래 변경 사유 칸)">취소 요청</button>
