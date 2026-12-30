@@ -13,7 +13,7 @@
   {% else %}<p class="text-sub mt-8">아직 연결된 판 구성이 없어요. 판 구성 화면의 목형·판에서 연결해요.</p>{% endif %}
 </section>
 <section class="card">
-  <h2 class="card-title">쓰인 Job·수주 {{ detail.jobs | length }}건{% if detail.jobs | length == 20 %} <span class="text-sub">(최근 20건)</span>{% endif %}</h2>
+  <h2 class="card-title">쓰인 Job·고객 발주 {{ detail.jobs | length }}건{% if detail.jobs | length == 20 %} <span class="text-sub">(최근 20건)</span>{% endif %}</h2>
   {% if detail.jobs %}
   <ul class="list">{% for j in detail.jobs %}
     <li class="list-row"><a href="/production/jobs/{{ j.id }}"><p class="list-title"><span class="text-code">{{ j.code }}</span> {{ j.order.customer.name }}</p></a>

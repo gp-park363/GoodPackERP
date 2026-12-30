@@ -5,7 +5,7 @@
   {% if can_accept %}<form method="post" action="/sales/requests/{{ req.id }}/accept" hx-confirm="{{ req.code }}을(를) 접수할까요?"><input type="hidden" name="back" value="{{ back }}"><button class="btn btn-primary" type="submit">의뢰 접수</button></form>{% endif %}
   {% if can_version %}<form method="post" action="/design/dielines/{{ ds.id }}/new-version" hx-confirm="칼선 새 버전을 만들까요? 작성 상태로 박스·칼선 안·목형 연결·파일을 복사해요. 판은 그대로 이 버전을 써요."><button class="btn btn-weak" type="submit">새 버전</button></form>{% endif %}
 {% endblock %}
-{% block page_desc %}<p class="page-desc">칼선 = 견적 하나에 하나(의뢰 하나). 의뢰를 보고 칼선 안(구성 조 · 칼사이즈 · 파일 하나)을 여러 개 써 본 뒤, 하나를 골라 [이 안으로 확정]해요. 확정한 안이 목형 기준이 되고, 나머지 안은 빠져요(지우지는 않아요).<br>영업은 확정 견적과 이 칼선으로 수주 전환해요. 목형을 발주하면 잠기고, 그 뒤에는 새 버전으로 고쳐요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선 = 견적 하나에 하나(의뢰 하나). 의뢰를 보고 칼선 안(구성 조 · 칼사이즈 · 파일 하나)을 여러 개 써 본 뒤, 하나를 골라 [이 안으로 확정]해요. 확정한 안이 목형 기준이 되고, 나머지 안은 빠져요(지우지는 않아요).<br>영업은 확정 견적과 이 칼선으로 고객 발주 전환해요. 목형을 발주하면 잠기고, 그 뒤에는 새 버전으로 고쳐요.</p>{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import name_code %}
 
@@ -80,7 +80,7 @@
             <button class="btn btn-secondary btn-s" type="submit" form="dl-link-{{ d.id }}">연결</button></div>
           {% else %}<span class="text-sub">연결할 수 있는 목형(같은 고객·범용)이 목형 대장에 없어요.</span>{% endif %}</div>
         {% endif %}
-        <div class="field field-wide"><span class="field-label">판</span><span>{% for lay in layouts[d.id] %}{{ name_code(lay.name, lay.code, "/masterdata/layouts/" ~ lay.id) }}{% if lay.status == "stopped" %} <span class="chip chip-grey">중지</span>{% endif %}{% if not loop.last %} · {% endif %}{% else %}<span class="text-sub">아직 없어요. 판은 수주 전환 때 확정 안 + 견적 사양으로 생겨요.</span>{% endfor %}</span></div>
+        <div class="field field-wide"><span class="field-label">판</span><span>{% for lay in layouts[d.id] %}{{ name_code(lay.name, lay.code, "/masterdata/layouts/" ~ lay.id) }}{% if lay.status == "stopped" %} <span class="chip chip-grey">중지</span>{% endif %}{% if not loop.last %} · {% endif %}{% else %}<span class="text-sub">아직 없어요. 판은 고객 발주 전환 때 확정 안 + 견적 사양으로 생겨요.</span>{% endfor %}</span></div>
         <div class="field field-wide"><label class="field-label" for="{{ p }}note">목형실 의견</label>
           <input id="{{ p }}note" class="input" name="{{ p }}note" value="{{ d.note or '' }}"{% if not can_work %} disabled{% endif %}></div>
       </div>

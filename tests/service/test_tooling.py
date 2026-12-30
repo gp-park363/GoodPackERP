@@ -277,7 +277,7 @@ def test_layout_screen_links_tools_by_department(
 def test_die_cost_without_request_decided_on_die_page(
     job: Job, db: Session, make_user: Callable[..., AppUser]
 ) -> None:
-    """의뢰 없는 목형 (12/23): 수주 취소 → 목형 발주 화면에서 영업리더가 목형비 처리 결정."""
+    """의뢰 없는 목형 (12/23): 고객 발주 취소 → 목형 발주 화면에서 영업리더가 목형비 처리 결정."""
     from app.core.notify import Notification
     from app.domain.costing import service as costing
     from app.domain.sales import service as sales
@@ -297,7 +297,7 @@ def test_die_cost_without_request_decided_on_die_page(
     assert note is not None and note.link == "/design/dies?tab=cost"
 
     page = ok(lead, "/design/dies")
-    assert "목형비 처리 결정" in page and t.code in page and "수주 취소" in page
+    assert "목형비 처리 결정" in page and t.code in page and "고객 발주 취소" in page
     assert job.order.code in page
     r = lead.post(f"/design/dies/{t.id}/cost", data={"option": "company"}, follow_redirects=False)
     assert r.status_code == 303

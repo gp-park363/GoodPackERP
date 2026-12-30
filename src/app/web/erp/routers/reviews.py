@@ -1,4 +1,4 @@
-"""디자인 검토 (변경 검토 3.5): 회신(디자인부), 수주 라인에서 요청(영업).
+"""디자인 검토 (변경 검토 3.5): 회신(디자인부), 고객 발주 라인에서 요청(영업).
 
 12/17 목록은 디자인 의뢰 화면에 합쳤다 (review_context). 예전 주소는 그리로 보낸다."""
 
@@ -56,7 +56,7 @@ def request_review(
     order_line: int | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """수주 라인에서 디자인 검토 요청 (영업). 견적은 디자인 의뢰에서 본다."""
+    """고객 발주 라인에서 디자인 검토 요청 (영업). 견적은 디자인 의뢰에서 본다."""
     try:
         due = date.fromisoformat(reply_by) if reply_by else None
     except ValueError as e:
@@ -66,7 +66,7 @@ def request_review(
     require_perm(auth, perm.ORDER_EDIT)
     ol = db.get(SalesOrderLine, order_line) if order_line is not None else None
     if ol is None:
-        raise NotFoundError("수주 라인을 찾을 수 없어요.")
+        raise NotFoundError("고객 발주 라인을 찾을 수 없어요.")
     review.request(db, order_line=ol, text=text, reply_by=due)
     return flash_redirect(f"/sales/orders/{ol.order_id}", "review_requested")
 

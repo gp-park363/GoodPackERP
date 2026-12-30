@@ -194,7 +194,7 @@ def _wo_page(
             "wo": wo,
             "job": job,
             "piece": piece,
-            # 공정 비고 (12/26): 판 기본 → 판 이 공정 → 제품 기본 → 제품 이 공정 (수주 비고)
+            # 공정 비고 (12/26): 판 기본 → 판 이 공정 → 제품 기본 → 제품 이 공정 (고객 발주 비고)
             "plan_notes": NoteBook(db, [job]).for_wo(job, wo.process_code, piece_line(job, piece)),
             "flow": flow,
             "results": results,

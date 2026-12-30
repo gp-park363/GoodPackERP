@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">고객과 정한 안을 고르고 박스마다 수량을 넣어요. 합판은 한 시트에서 박스마다 조 수만큼 나오니, 한 박스 수량을 넣으면 시트 수(수량 ÷ 조, 올림)에 맞춰 다른 박스 수량을 채워요. 고른 안들이 박스를 빠짐없이 한 번씩 덮어야 해요(예: 「A+B 합판」 하나, 또는 「A 독판」 + 「B 독판」). 그 수량의 단가(조정 단가 먼저, 수량 구간에 없으면 그 수량으로 계산)가 확정 단가가 되고 수주에서 그대로 써요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">고객과 정한 안을 고르고 박스마다 수량을 넣어요. 합판은 한 시트에서 박스마다 조 수만큼 나오니, 한 박스 수량을 넣으면 시트 수(수량 ÷ 조, 올림)에 맞춰 다른 박스 수량을 채워요. 고른 안들이 박스를 빠짐없이 한 번씩 덮어야 해요(예: 「A+B 합판」 하나, 또는 「A 독판」 + 「B 독판」). 그 수량의 단가(조정 단가 먼저, 수량 구간에 없으면 그 수량으로 계산)가 확정 단가가 되고 고객 발주에서 그대로 써요.</p>{% endblock %}
 {% block content %}
 <form class="form" method="post" action="/sales/quotes/{{ q.id }}/confirm" hx-confirm="고른 안으로 견적을 확정할까요?"
   x-data="{ tot: {}, get total() { return Object.values(this.tot).reduce((a, b) => a + b, 0); } }">

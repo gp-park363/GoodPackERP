@@ -103,7 +103,7 @@ NAV: tuple[NavSection, ...] = (
                 "file",
                 perm="sales.view",
                 items=(
-                    # 묶음 (12/17): 견적 관리 · 수주 관리 · 발주 관리 · 단가 관리
+                    # 묶음 (12/30): 견적 관리 · 발주 관리 · 단가 관리
                     # 박·형압판·수지판 발주와 단가, 외주처 단가는 영업
                     NavItem("견적", "/sales/quotes", part="견적 관리"),
                     NavItem("견적품", "/sales/quote-items", part="견적 관리"),
@@ -121,40 +121,45 @@ NAV: tuple[NavSection, ...] = (
                         perm="sales.request.edit",
                         part="견적 관리",
                     ),
-                    NavItem("수주", "/sales/orders", part="수주 관리"),
-                    NavItem("생산 확정", "/sales/release", part="수주 관리"),
-                    NavItem("변경 비용", "/sales/change-costs", part="수주 관리"),
-                    # 공정 조정 승인은 게시판 변경 요청 글에서 (12/25)
+                    # 발주 관리 (12/30): 발주 업무 · 박·수지판 대장 · 변경 비용. 고객 주문 = 고객
+                    # 발주.
+                    # 발주 업무에서 고객 발주 확정 → 디자인·목형 의뢰 · 원지·원단 발주 · 생산 오더.
+                    # 원지·원단·박·수지판·외주·부속품 발주 목록은 메뉴에서 숨기고 발주 업무 탭으로
+                    NavItem("발주 업무", "/sales/orders", part="발주 관리"),
+                    NavItem(
+                        "박·수지판 대장",
+                        "/masterdata/plate-assets",
+                        perm=MASTER,
+                        part="발주 관리",
+                    ),
+                    NavItem("변경 비용", "/sales/change-costs", part="발주 관리"),
                     NavItem(
                         "원지·원단 발주",
                         "/sales/sheet-orders",
                         perm="purchase.sheet.order",
                         part="발주 관리",
+                        hidden=True,
                     ),
                     NavItem(
                         "박·수지판 발주",
                         "/sales/tooling",
                         perm="production.plate.resin",
                         part="발주 관리",
+                        hidden=True,
                     ),
-                    # 12/24: 수주에 딸린 발주는 영업 (외주·구매 부속품). 목형은 목형실
                     NavItem(
                         "외주 발주",
                         "/outsource/orders",
                         perm="outsource.order",
                         part="발주 관리",
+                        hidden=True,
                     ),
                     NavItem(
                         "부속품 발주",
                         "/purchase/accessories",
                         perm="purchase.acc.order",
                         part="발주 관리",
-                    ),
-                    NavItem(
-                        "박·수지판 대장",
-                        "/masterdata/plate-assets",
-                        perm=MASTER,
-                        part="발주 관리",
+                        hidden=True,
                     ),
                     # 단가 관리 (12/26): 부자재·설비를 뺀 모든 단가. 등록·수정은 영업
                     NavItem(

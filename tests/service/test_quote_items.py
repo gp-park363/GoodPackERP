@@ -1,4 +1,5 @@
-"""견적품 (12/15, 변경 검토 3.9): 코드 없이 견적, 수주 1차 확정 때 코드·품목 확정, 견적 판 구성."""
+"""견적품 (12/15, 변경 검토 3.9): 코드 없이 견적, 고객 발주 1차
+확정 때 코드·품목 확정, 견적 판 구성."""
 
 from decimal import Decimal
 
@@ -112,7 +113,7 @@ def _order_from_quote(db: Session, q: Quote) -> SalesOrder:
 
 
 def test_order_confirm_codes_quote_items(client: TestClient, db: Session) -> None:  # noqa: F811
-    """수주 1차 확정 (3.9 R4): 새 제품 → 새 코드, 사양 변경(바꾼 것 없음) → 원래 품목 그대로,
+    """고객 발주 1차 확정 (3.9 R4): 새 제품 → 새 코드, 사양 변경(바꾼 것 없음) → 원래 품목 그대로,
     사양 변경(바꿈) → 원래 품목 리비전. 품목은 확정, 디자인 번호도 정식 코드로."""
     assert seed_sales_demo(db)
     box = _box(db)
@@ -145,7 +146,7 @@ def test_order_confirm_codes_quote_items(client: TestClient, db: Session) -> Non
     assert same.status == "quote" and same.is_active is False  # 이력으로 남는다
     items = {ln.item_id for ln in o.lines if ln.parent_line_id is None}
     assert items == {new.id, box.id, changed.id}
-    assert box.status == "confirmed"  # 품목 확정 = 수주 1차 확정
+    assert box.status == "confirmed"  # 품목 확정 = 고객 발주 1차 확정
 
 
 def test_order_confirm_choice_new_code_for_spec_change(

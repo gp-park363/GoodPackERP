@@ -1,0 +1,14 @@
+{# 발주 업무 탭 (12/30): 영업 › 발주 관리 › 발주 업무 안에서 여는 목록. current = 지금 탭 주소.
+   원지·원단·박·수지판·외주·부속품 발주는 메뉴에서 숨기고 여기서 연다. 권한 있는 탭만 #}
+{% set work_tabs = [
+  ("고객 발주", "/sales/orders", "sales.view"),
+  ("원지·원단 발주", "/sales/sheet-orders", "purchase.sheet.order"),
+  ("박·수지판 발주", "/sales/tooling", "production.plate.resin"),
+  ("외주 발주", "/outsource/orders", "outsource.order"),
+  ("부속품 발주", "/purchase/accessories", "purchase.acc.order"),
+] %}
+<nav class="tabs order-work-tabs" aria-label="발주 업무">
+  {% for label, href, p in work_tabs if auth and auth.can(p) %}
+  <a class="tab{{ ' is-active' if current == href }}" href="{{ href }}"{% if current == href %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

@@ -39,7 +39,7 @@ pytestmark = pytest.mark.db
 
 
 def make_order(db: Session) -> tuple[SalesOrder, Job]:
-    """생산 확정까지 간 수주: 원단 발주, 외주 코팅이 있는 Job."""
+    """생산 확정까지 간 고객 발주: 원단 발주, 외주 코팅이 있는 Job."""
     w = b.world(db)
     bd = b.sheet(w, "S", "문서조회 원단", 900, flute="BD")
     steps: list[b.Step] = [

@@ -16,7 +16,7 @@
   {% from "masters/_macros.html" import name_code %}
   {% if rows %}
   <table class="table">
-    <thead><tr style="white-space:nowrap"><th>품목</th><th>고객</th><th>디자인 번호</th><th>출처</th><th>인쇄 방식·도수</th><th>컨펌</th><th>컨펌본</th><th>파일</th><th>쓰인 수주</th><th>교정지 번호</th><th>상태</th></tr></thead>
+    <thead><tr style="white-space:nowrap"><th>품목</th><th>고객</th><th>디자인 번호</th><th>출처</th><th>인쇄 방식·도수</th><th>컨펌</th><th>컨펌본</th><th>파일</th><th>쓰인 고객 발주</th><th>교정지 번호</th><th>상태</th></tr></thead>
     <tbody>{% for r in rows %}{% set d = r.design %}{% set it = d.item %}
       <tr{% if not r.current %} class="is-off"{% endif %}>
         <td>{{ name_code(it.name, it.code, "/masterdata/items/" ~ it.id) }}</td>

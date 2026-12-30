@@ -4,7 +4,7 @@
   (샘플비·교정비 …). 줄마다 항목 하나에 금액 하나(PrepFee).
 - 저절로 채우는 항목은 디자인비·목형비·박·수지판비(AUTO)뿐이다.
 
-- 금액과 청구 방식(별도 청구·단가 포함·무상)은 영업이 정한다. 견적 → 수주로 그대로 넘어간다.
+- 금액과 청구 방식(별도 청구·단가 포함·무상)은 영업이 정한다. 견적 → 고객 발주로 그대로 넘어간다.
 - 기본값 = 준비비 기준 단가(영업, PrepRate). 이미 쓸 수 있는 디자인·목형·판이 있으면 0원,
   기준 단가가 없어도 0원. 목형비·박·수지판비는 판에 하나라 같은 판의 첫 제품 줄에만 넣는다.
 - 참고 값: 디자인부 디자인비, 목형 발주 금액·목형 단가, 박·수지판 단가. 영업이 [이 값 쓰기].
@@ -126,7 +126,7 @@ def missing_plates(db: Session, lay: Layout) -> list[tools.SlotKey]:
 
 
 def defaults(db: Session, item: Item, lay: Layout | None, *, first: bool) -> dict[str, Decimal]:
-    """새로 만들어야 하는 것만 기준 단가. first = 이 견적·수주에서 그 판의 첫 제품 줄."""
+    """새로 만들어야 하는 것만 기준 단가. first = 이 견적·고객 발주에서 그 판의 첫 제품 줄."""
     out = dict.fromkeys(KINDS, ZERO)
     if lay is None:  # 사서 파는 완제품 등 판이 없는 품목
         return out
@@ -316,7 +316,7 @@ class Due:
 
 
 def billed(db: Session, line_ids: Iterable[int]) -> set[tuple[int, str]]:
-    """취소하지 않은 출하에 이미 넣은 (수주 줄, 준비비)."""
+    """취소하지 않은 출하에 이미 넣은 (고객 발주 줄, 준비비)."""
     from app.domain.shipping.models import Shipment, ShipmentCharge
 
     ids = list(line_ids)

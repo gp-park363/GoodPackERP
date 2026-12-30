@@ -9,7 +9,7 @@
   </div></div>
   {% if rows %}
   <table class="table table-cards">
-    <thead><tr><th>출하</th><th>출하일</th><th>고객</th><th>수주</th><th>품목</th>{% if can_price %}<th class="num">공급가액</th>{% endif %}<th>상태</th></tr></thead>
+    <thead><tr><th>출하</th><th>출하일</th><th>고객</th><th>고객 발주</th><th>품목</th>{% if can_price %}<th class="num">공급가액</th>{% endif %}<th>상태</th></tr></thead>
     <tbody>
     {% for sh in rows %}
       <tr{% if sh.status == "cancelled" %} class="is-off"{% endif %}>

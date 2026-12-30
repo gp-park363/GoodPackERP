@@ -1,8 +1,8 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc"><span>고객 {{ o.customer.name }}</span><span>수주 {{ o.code }}</span>{% if released %}<span>생산 확정한 라인이 있어 <strong>생산리더 승인</strong> 뒤 취소돼요</span>{% endif %}</p>{% endblock %}
+{% block page_desc %}<p class="page-desc"><span>고객 {{ o.customer.name }}</span><span>고객 발주 {{ o.code }}</span>{% if released %}<span>생산 확정한 라인이 있어 <strong>생산리더 승인</strong> 뒤 취소돼요</span>{% endif %}</p>{% endblock %}
 {% block content %}
 {% if o.status == "cancelled" %}
-<section class="card"><p>이미 취소한 수주예요.</p></section>
+<section class="card"><p>이미 취소한 고객 발주예요.</p></section>
 {% elif pending %}
 <section class="card"><div class="notice notice-warn">생산리더 승인을 기다리는 취소 요청이 있어요 ({{ pending[0].reason or "" }}).</div></section>
 {% else %}
@@ -25,7 +25,7 @@
     <label class="field field-wide"><span class="field-label">취소 사유</span>
       <input class="input" name="reason" required placeholder="예: 고객 사정으로 발주 취소"></label>
     <label class="row gap-8 mt-8"><input type="checkbox" name="confirm" required> 위 내용을 확인했어요</label>
-    <div class="row gap-8 mt-16"><button class="btn btn-primary" type="submit">{{ "생산리더에게 취소 요청" if released else "수주 취소" }}</button></div>
+    <div class="row gap-8 mt-16"><button class="btn btn-primary" type="submit">{{ "생산리더에게 취소 요청" if released else "고객 발주 취소" }}</button></div>
   </form>
 </section>
 {% endif %}

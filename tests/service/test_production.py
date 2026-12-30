@@ -1,4 +1,4 @@
-"""M3: 수주 확정 → Job·MRP·발주서 → 공급사 회신(분할 확약) → 편성 가능일 → 일정 변경 → 입고.
+"""M3: 고객 발주 확정 → Job·MRP·발주서 → 공급사 회신(분할 확약) → 편성 가능일 → 일정 변경 → 입고.
 
 통합 시나리오 (개발 계획 M3): 발주 → 포털 회신 → 편성 가능일 반영 → 일정 변경 시 납기 위험 알림.
 """
@@ -61,7 +61,7 @@ def test_confirm_creates_job_mrp_and_po(m3: Session) -> None:
     sheets = [r for r in reqs if r.kind == "sheet"]  # 칼라합지: 원지 + 원단
     assert len(sheets) == 2
     assert all(r.gross_qty == job.input_sheets and r.action == "purchase" for r in sheets)
-    # 판재도 수주별 소요 (v1.4 3.10): 기본 CTP판 → RPL0001, 재고·공급 단가가 없으면 '확인 필요'
+    # 판재도 고객 발주별 소요 (v1.4 3.10): 기본 CTP판 → RPL0001, 재고·공급 단가가 없으면 '확인 필요'
     plates = [r for r in reqs if r.kind == "plate"]
     assert [(r.item.code, r.gross_qty, r.action) for r in plates] == [
         ("RPL0001", job.plates, "none")
@@ -161,7 +161,7 @@ def test_prep_task_status(m3: Session) -> None:
 
 
 def test_stock_covers_next_order(m3: Session) -> None:
-    """입고된 재고는 다음 수주 소요량에서 먼저 충당한다 (가용 재고 = 보유 − 다른 Job 충당)."""
+    """입고된 재고는 다음 고객 발주 소요량에서 먼저 충당한다 (가용 재고 = 보유 − 다른 Job 충당)."""
     sheet = m3.scalar(select(Requirement).where(Requirement.kind == "sheet"))
     assert sheet is not None
     # 그 원지의 발주 라인 (발주서가 여럿이면 순서가 정해져 있지 않다)

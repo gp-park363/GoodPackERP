@@ -60,7 +60,7 @@ ROUTING_FORM = [f for f in ROUTING.fields if f.name != "item_id"]
 
 
 def note_rows(form: Any, pre: str = "") -> list[tuple[str, str]]:
-    """비고 탭 폼의 공정 비고 줄 (공정, 글) (12/26). pre = 칸 이름 앞머리 (수주 비고 탭)."""
+    """비고 탭 폼의 공정 비고 줄 (공정, 글) (12/26). pre = 칸 이름 앞머리 (고객 발주 비고 탭)."""
     codes, texts = form.getlist(f"{pre}process_code"), form.getlist(f"{pre}text")
     return [(str(c), str(t)) for c, t in zip(codes, texts, strict=False)]
 
@@ -524,7 +524,7 @@ def _detail(
     elif tab == "history":
         ctx["logs"] = svc.item_history(db, item.id)
     elif tab == "revisions":
-        # 리비전 이력 (12/25): 리비전마다 바뀐 칸·사유·만든 사람, 쓰인 수주·Job
+        # 리비전 이력 (12/25): 리비전마다 바뀐 칸·사유·만든 사람, 쓰인 고객 발주·Job
         rows = svc.revision_history(db, item)
         ids = [r.item.id for r in rows]
         used: dict[int, list[tuple[str, str]]] = {i: [] for i in ids}
@@ -785,7 +785,7 @@ def _no_sales_routing(db: Session, item: Item) -> None:
         raise BusinessError(
             f"생산에 쓰인 품목이라 공정을 고칠 수 없어요: {item.code}",
             "이번 생산의 공정은 생산관리가 Job 화면에서 조정해요. "
-            "다음 수주부터 바꾸려면 [리비전 만들기]로 고쳐 주세요.",
+            "다음 고객 발주부터 바꾸려면 [리비전 만들기]로 고쳐 주세요.",
         )
 
 

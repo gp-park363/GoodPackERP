@@ -115,7 +115,7 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
         "MR-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="목형 의뢰", decision="12/24 확정"
     ),
     "sales_order": NumberFormat(
-        "SO-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="수주", decision="미결 28"
+        "SO-{date:%Y%m%d}-{seq:03d}", "{date:%Y%m%d}", label="고객 발주", decision="미결 28"
     ),
     "job": NumberFormat("{order_no}-J{seq:02d}", "{order_no}", label="Job", decision="미결 28"),
     "piece_lot": NumberFormat(
@@ -157,7 +157,7 @@ FIELD_LABELS: dict[str, str] = {
     "vendor": "업체가 준 디자인 데이터 차수",
     "edit": "사내 디자인 수정 차수",
     "date": "날짜",
-    "order_no": "수주 번호",
+    "order_no": "고객 발주 번호",
     "job_no": "Job 번호",
     "parent_no": "상위 번호 (Job·개체 Lot)",
     "routing_seq": "공정 순번",

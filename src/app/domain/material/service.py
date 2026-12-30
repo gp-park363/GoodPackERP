@@ -1,6 +1,6 @@
 """MRP·발주·회신·입고·편성 가능일 (설계서 14장, 17.3·17.5, 개발 계획 M3).
 
-- 소요량은 수주 확정(Job 생성) 시점에 확정한다 (14.1). 가소요(선발주)는 두지 않는다.
+- 소요량은 고객 발주 확정(Job 생성) 시점에 확정한다 (14.1). 가소요(선발주)는 두지 않는다.
 - 회신·확약·일정 변경·출하 통지는 포털(공급사)과 내부 대리 입력이 같은 함수를 쓴다.
   포털에서 부를 때는 partner_id로 범위를 강제한다 (다른 협력사 거래는 '없음'으로 보인다).
 - 날짜(확약 입고일)는 공급사 입력 즉시 반영하고 이력과 알림을 남긴다.
@@ -141,7 +141,7 @@ def available(
 
 
 def customer_stock(db: Session, customer_id: int) -> list[tuple[Item, SheetSize, Decimal]]:
-    """고객 전용 재고 중 아직 그 고객 수주가 충당하지 않은 수량 ("사용 가능한 재고 N매").
+    """고객 전용 재고 중 아직 그 고객 발주가 충당하지 않은 수량 ("사용 가능한 재고 N매").
     품목·규격마다 한 줄."""
     out = []
     for item_id, length, width in db.execute(
@@ -204,7 +204,7 @@ def _req(
         else min(gross, available(db, item.id, order.customer_id, size))
     )
     net = gross - alloc
-    # 판재도 수주별 소요: 재고 먼저 충당하고 모자란 만큼만 발주 (v1.4 3.10)
+    # 판재도 고객 발주별 소요: 재고 먼저 충당하고 모자란 만큼만 발주 (v1.4 3.10)
     if action is None and net <= 0:
         action = "stock"
     elif action is None:
@@ -323,7 +323,7 @@ def plan_materials(
 ) -> list[Requirement]:
     """생산 확정 시 소요량 계산 → 재고 충당 → 공급사별 발주서 초안.
     covered: 선발주로 이미 채운 (Job, 품목) 수량 (v1.4 3.10). 모자란 만큼만 새로 잡는다.
-    lines: 이번에 생산 확정한 라인 (없으면 수주 전체). 구성품 속지는 이 안에서만 잡는다."""
+    lines: 이번에 생산 확정한 라인 (없으면 고객 발주 전체). 구성품 속지는 이 안에서만 잡는다."""
     covered = covered or {}
     scope = list(lines) if lines is not None else list(order.lines)
 
@@ -343,7 +343,7 @@ def plan_materials(
                 reqs.append(_req(db, order, job, sheet, "sheet", gross, need, size=size))
         # 판재 = 계획 판 수 × 판 종류별 판재 (v1.4 3.10)
         reqs += plate_requirements(db, order, job, job.plates, need)
-        # 부속품(패드 등, 수주 수량 기준): 구성품에서. 잉크·접착제 등 공정 원료는
+        # 부속품(패드 등, 고객 발주 수량 기준): 구성품에서. 잉크·접착제 등 공정 원료는
         # 재고로 두지 않고 원료비로만 계산한다 (v1.4 3.4)
         totals: dict[tuple[int, str], Decimal] = {}
         for ji in job.items:
@@ -351,7 +351,7 @@ def plan_materials(
                 select(ProductComponent).where(ProductComponent.parent_item_id == ji.item_id)
             ):
                 if b.child.category != "A":
-                    continue  # 속지·인서트는 수주 종속 라인으로 (아래)
+                    continue  # 속지·인서트는 고객 발주 종속 라인으로 (아래)
                 key = (b.child_item_id, "accessory")
                 totals[key] = totals.get(key, ZERO) + b.qty * ji.required_qty
         for (item_id, kind), qty in totals.items():
@@ -373,8 +373,8 @@ def plan_materials(
 
 
 def component_stock(db: Session, order: SalesOrder, line: SalesOrderLine) -> Decimal:
-    """별도 생산 속지의 가용 재고 (수주 확정 검증이 Job 수량을 줄이는 데 쓴다, 14.2 ①)."""
-    own = db.scalar(  # 이 수주가 이미 충당한 수량은 다시 검증할 때 되돌려 본다
+    """별도 생산 속지의 가용 재고 (고객 발주 확정 검증이 Job 수량을 줄이는 데 쓴다, 14.2 ①)."""
+    own = db.scalar(  # 이 고객 발주가 이미 충당한 수량은 다시 검증할 때 되돌려 본다
         select(func.sum(Requirement.allocated_qty)).where(
             Requirement.order_id == order.id, Requirement.item_id == line.item_id
         )
@@ -433,7 +433,7 @@ def ship_to_text(partner: Partner | None) -> str:
 
 
 def _quote_supplier_price(db: Session, r: Requirement) -> tuple[int, Decimal] | None:
-    """원지·원단: 수주의 견적에서 영업이 적용한 공급사·단가 (선발주와 같은 기준, 12/21).
+    """원지·원단: 고객 발주의 견적에서 영업이 적용한 공급사·단가 (선발주와 같은 기준, 12/21).
 
     견적 줄에는 공급사를 두지 않으므로 같은 규격 표준 단가 중 매당 단가가 같은 공급사로 본다.
     공급사를 알 수 없으면 None → 싼 표준 단가 (supplier_price)."""
@@ -1057,7 +1057,7 @@ def receive(
     return lot
 
 
-# 입고 뒤 할 일 (영업: 구매 완제품 입고 → 수주 라인 출하 가능, 변경 검토 3.2)
+# 입고 뒤 할 일 (영업: 구매 완제품 입고 → 고객 발주 라인 출하 가능, 변경 검토 3.2)
 RECEIVED_HOOKS: list[Callable[[Session, PurchaseOrderLine, StockLot], object]] = []
 
 

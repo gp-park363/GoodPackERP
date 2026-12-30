@@ -81,7 +81,7 @@ def _status_name(entity: str, value: str) -> str:
     return str(docs.KINDS[entity].status.get(value, value))
 
 
-# ================================================================ 견적: 수주 → 제출
+# ================================================================ 견적: 고객 발주 → 제출
 
 
 def _quote_orders(db: Session, q: Quote) -> list[SalesOrder]:
@@ -91,7 +91,7 @@ def _quote_orders(db: Session, q: Quote) -> list[SalesOrder]:
 def _quote_blockers(db: Session, q: Quote) -> list[str]:
     alive = [o.code for o in _quote_orders(db, q) if o.status != "cancelled"]
     if alive:
-        return [f"이 견적으로 만든 수주 {', '.join(alive)}을(를) 먼저 취소해 주세요."]
+        return [f"이 견적으로 만든 고객 발주 {', '.join(alive)}을(를) 먼저 취소해 주세요."]
     return []
 
 
@@ -100,7 +100,8 @@ def _quote_effects(db: Session, q: Quote) -> list[str]:
     gone = [o.code for o in _quote_orders(db, q)]
     if gone:
         out.append(
-            f"취소한 수주 {', '.join(gone)}은(는) 그대로 남아요. 다시 바꾸면 새 수주가 생겨요."
+            f"취소한 고객 발주 {', '.join(gone)}은(는) 그대로 남아요. 다시 바꾸면 새 고객 발주가 "
+            "생겨요."
         )
     return out
 
@@ -226,7 +227,9 @@ def _unfix_blockers(db: Session, d: Design) -> list[str]:
     out = _newer(db, d)
     started = planning.plate_started_lines(db, _item_lines(db, d))
     if started:
-        out.append(f"이 품목의 소부(또는 인쇄)를 시작한 Job이 있어요 (수주 라인 {len(started)}개).")
+        out.append(
+            f"이 품목의 소부(또는 인쇄)를 시작한 Job이 있어요 (고객 발주 라인 {len(started)}개)."
+        )
     return out
 
 
@@ -243,7 +246,7 @@ def _unfix_effects(db: Session, d: Design) -> list[str]:
     lines = _due_lines(db, d)
     if lines:
         codes = sorted({db.get(SalesOrder, ln.order_id).code for ln in lines})  # type: ignore[union-attr]
-        out.append(f"수주 {', '.join(codes)}의 납기 확정을 풀어요. 영업이 다시 확정해요.")
+        out.append(f"고객 발주 {', '.join(codes)}의 납기 확정을 풀어요. 영업이 다시 확정해요.")
     return out
 
 
@@ -313,7 +316,7 @@ def _unstop_layout_do(_db: Session, lay: Layout, _reason: str) -> None:
     lay.status = "confirmed" if lay.confirmed_at else "draft"
 
 
-# ================================================================ 수주: 1차 확정 취소
+# ================================================================ 고객 발주: 1차 확정 취소
 
 
 def _order_lines(o: SalesOrder) -> list[SalesOrderLine]:
@@ -337,7 +340,7 @@ def _unconfirm_blockers(db: Session, o: SalesOrder) -> list[str]:
         )
     )
     if pos:
-        out.append(f"이 수주에 걸린 발주·선발주 줄이 {pos}개 있어요. 먼저 취소해 주세요.")
+        out.append(f"이 고객 발주에 걸린 발주·선발주 줄이 {pos}개 있어요. 먼저 취소해 주세요.")
     if db.scalar(select(func.count(Requirement.id)).where(Requirement.order_id == o.id)):
         out.append("자재 소요가 계산돼 있어요.")
     ships = db.scalars(
@@ -451,7 +454,7 @@ def _none(_db: Session, _o: Any) -> list[str]:
 
 ACTIONS: list[Action] = [
     Action(
-        "quote.reopen", "quote", "수주 → 제출로 되돌리기",
+        "quote.reopen", "quote", "고객 발주 → 제출로 되돌리기",
         lambda q: q.status == "won", _const("sent"),
         _quote_blockers, _quote_effects, _quote_do,
         lambda _db, q: _ids(q.created_by),

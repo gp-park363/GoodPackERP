@@ -1,4 +1,4 @@
-"""수주 단계 (12/15): 1차 확정 → 디자인 확정 → 목형 확정 → 납기 확정 → 생산 확정."""
+"""고객 발주 단계 (12/15): 1차 확정 → 디자인 확정 → 목형 확정 → 납기 확정 → 생산 확정."""
 
 import re
 
@@ -36,7 +36,7 @@ def test_order_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
     assert [s.label for s in steps] == list(svc.ORDER_STEPS.values())
     assert svc.order_step_now(steps) == 1
     page = ok(client, f"/sales/orders/{o.id}")
-    assert "수주 단계" in page and _current(page) == "1차 확정" and "1차 확정 →" in page
+    assert "고객 발주 단계" in page and _current(page) == "1차 확정" and "1차 확정 →" in page
     assert "① 1차 확정" in ok(client, "/sales/orders")
 
     # 1차 확정 → 디자인 확정 차례 (속지 디자인 컨펌 전)
@@ -78,11 +78,11 @@ def test_order_steps_flow(client: TestClient, db: Session) -> None:  # noqa: F81
         assert _current(page) == label
     # 다른 탭에도 표시줄은 있고 단계 카드는 없다
     jobs = ok(client, f"/sales/orders/{o.id}?tab=jobs")
-    assert "수주 단계" in jobs and "지금 할 단계" not in jobs
+    assert "고객 발주 단계" in jobs and "지금 할 단계" not in jobs
 
 
 def test_order_views_and_one_save(client: TestClient, db: Session) -> None:  # noqa: F811
-    """수주 품목 탭 (12/26 견적처럼): 단계 탭 하나 + 줄 칸·준비비·기본 정보를 [저장] 한 번."""
+    """고객 발주 품목 탭 (12/26 견적처럼): 단계 탭 하나 + 줄 칸·준비비·기본 정보를 [저장] 한 번."""
     from app.domain.sales import prep
 
     assert seed_sales_demo(db)

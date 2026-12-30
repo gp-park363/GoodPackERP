@@ -1,11 +1,11 @@
-{# 문서 화면의 게시판 (12/25): 그 문서(수주는 이어진 품목·판·Job·출하까지)에 걸린 글과 글쓰기.
-   obj = 대상 문서 (수주·견적·품목·판·Job 등), related = 수주면 이어진 대상까지 #}
+{# 문서 화면의 게시판 (12/25): 그 문서(고객 발주는 이어진 품목·판·Job·출하까지)에 걸린 글과 글쓰기.
+   obj = 대상 문서 (고객 발주·견적·품목·판·Job 등), related = 고객 발주면 이어진 대상까지 #}
 {% macro board_card(obj, related=false, card=true, title="게시판", next=none, placeholder=none, hint=none) %}
 {% set entity, entity_id = obj.__tablename__, obj.id %}
 {% set order = related and entity in ("sales_order", "design") %}
 {% set posts = board_posts(obj, related) %}
 <section class="{{ 'card' if card else '' }}" id="board">
-  {% set desc %}{{ hint or "진행 상황·의견·전달 사항을 남겨요. 영업부터 경리까지 모든 부서가 함께 봐요. 받는 부서를 고르면 그 부서에 알림이 가요." }}{% if order and entity == "sales_order" %} 이 수주의 품목·판·Job·출하·디자인 작업에 걸린 글도 함께 보여요.{% elif order %} 이 품목에 걸린 글도 함께 보여요.{% endif %}{% endset %}
+  {% set desc %}{{ hint or "진행 상황·의견·전달 사항을 남겨요. 영업부터 경리까지 모든 부서가 함께 봐요. 받는 부서를 고르면 그 부서에 알림이 가요." }}{% if order and entity == "sales_order" %} 이 고객 발주의 품목·판·Job·출하·디자인 작업에 걸린 글도 함께 보여요.{% elif order %} 이 품목에 걸린 글도 함께 보여요.{% endif %}{% endset %}
   <div class="between" style="align-items:flex-start">
     {% if card %}<h2 class="card-title">{{ title }} <span class="chip chip-grey">{{ posts | length }}</span></h2>{% else %}<p class="text-sub" style="margin:0">{{ desc }}</p>{% endif %}
     <a class="btn btn-secondary btn-s nowrap" href="/board/new?entity={{ entity }}&amp;entity_id={{ entity_id }}">글쓰기</a>

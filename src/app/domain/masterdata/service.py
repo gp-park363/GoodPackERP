@@ -424,7 +424,7 @@ def create_item(
     item = Item(code=code, category=category, serial=serial, revision=revision, **values)
     db.add(item)
     db.flush()
-    # with_plate=False: 견적 박스 (12/29 흐름 개편 2단계). 판은 수주 전환 때 판배열로 (3a)
+    # with_plate=False: 견적 박스 (12/29 흐름 개편 2단계). 판은 고객 발주 전환 때 판배열로 (3a)
     if not with_plate:
         pass
     elif plate is not None:
@@ -439,7 +439,7 @@ def create_item(
 
 
 def quote_item_code(db: Session, quote_code: str) -> str:
-    """견적품 임시 코드: 견적번호-n (12/15). 정식 코드는 수주 1차 확정 때."""
+    """견적품 임시 코드: 견적번호-n (12/15). 정식 코드는 고객 발주 1차 확정 때."""
     used = db.scalars(select(Item.code).where(Item.code.like(f"{quote_code}-%"))).all()
     nums = [int(c.rsplit("-", 1)[1]) for c in used if c.rsplit("-", 1)[1].isdigit()]
     return f"{quote_code}-{max(nums, default=0) + 1}"
@@ -459,7 +459,7 @@ def _create_quote_item(
     with_plate: bool = True,
 ) -> Item:
     """견적품 (변경 검토 3.9): 코드 없이 견적한다. 구매 품목은 미리 등록한 품목으로 (R5).
-    기존 제품 사양 변경이면 source = 원래 품목 (수주 1차 확정 때 그 품목의 리비전이 된다)."""
+    기존 제품 사양 변경이면 source = 원래 품목 (고객 발주 1차 확정 때 그 품목의 리비전이 된다)."""
     if values.get("procurement") == "buy":
         raise BusinessError(
             "구매 품목은 견적에서 새로 만들지 않아요.",
@@ -478,7 +478,7 @@ def _create_quote_item(
     db.flush()
     # 견적품의 판은 견적 판 (임시 코드). 사양 변경이면 원래 품목의 판을 복사해 바꾼다.
     # plate를 주면 이 견적의 견적 판에 앉힌다 (견적 ② 판 카드의 [제품 앉히기], 12/25)
-    # with_plate=False: 견적 박스 (12/29 흐름 개편 2단계). 판은 수주 전환 때 판배열로 (3a)
+    # with_plate=False: 견적 박스 (12/29 흐름 개편 2단계). 판은 고객 발주 전환 때 판배열로 (3a)
     if not with_plate:
         pass
     elif plate is not None:
@@ -506,7 +506,8 @@ PRODUCT_SPEC_FIELDS = set(rules.SPEC_FIELDS) - set(PLATE_FIELDS) - {"base_layout
 
 
 def same_spec(db: Session, a: Item, b: Item) -> bool:
-    """사양 변경 견적품이 원래 품목과 같은지: 사양·구성품·공정 (같으면 수주 때 원래 품목 그대로)."""
+    """사양 변경 견적품이 원래 품목과 같은지: 사양·구성품·공정
+    (같으면 고객 발주 때 원래 품목 그대로)."""
     # 판 사양(원지·인쇄·칼사이즈·분할 전 공정)은 보지 않는다: 판이 바뀌어도 제품 코드는 그대로
     # (12/24). 제품 칸(박스 규격·결속·구성품·분할 뒤 공정)이 바뀌면 리비전
     keys = PRODUCT_SPEC_FIELDS | {"name", "customer_id", "category"}
@@ -524,7 +525,7 @@ def same_spec(db: Session, a: Item, b: Item) -> bool:
 
 
 def code_quote_item(db: Session, item: Item, revision_of: Item | None = None) -> str:
-    """견적품에 정식 코드를 붙인다 (수주 1차 확정, 3.9 R4): 새 품목 또는 기존 품목의 리비전.
+    """견적품에 정식 코드를 붙인다 (고객 발주 1차 확정, 3.9 R4): 새 품목 또는 기존 품목의 리비전.
     품목도 이때 확정한다 (디자인·목형 확정 전이어도). 임시 코드를 돌려준다."""
     if item.status != "quote":
         raise BusinessError(f"{item.code}은(는) 견적품이 아니에요.")
@@ -562,7 +563,8 @@ def code_quote_item(db: Session, item: Item, revision_of: Item | None = None) ->
 
 
 def confirm_item_on_order(db: Session, item: Item) -> None:
-    """수주 1차 확정 때 품목 확정 (3.9 R4). 디자인·목형 확정은 기다리지 않는다 (태그로 보인다)."""
+    """고객 발주 1차 확정 때 품목 확정 (3.9 R4). 디자인·목형
+    확정은 기다리지 않는다 (태그로 보인다)."""
     if item.status == "confirmed":
         return
     item.status = "confirmed"
@@ -728,7 +730,7 @@ _JOB = table("job", column("layout_id"))
 CONFIRM_OWNER_PERM = {"print": "masterdata.print.confirm", "blank": "masterdata.blank.confirm"}
 
 IN_PRODUCTION_HINT = (
-    "이번 수주에 필요한 내용은 수주 › 비고 탭에 적고, 사양을 바꾸려면 [리비전 만들기]로 "
+    "이번 고객 발주에 필요한 내용은 고객 발주 › 비고 탭에 적고, 사양을 바꾸려면 [리비전 만들기]로 "
     "새 리비전을 만들어 고쳐 주세요 (지난 생산 사양은 그대로 남아요)."
 )
 # 생산에 쓰인 품목에서도 고치는 칸 (12/26): 비고(비고 탭)와 포장 정보만, 나머지는 리비전
@@ -916,7 +918,7 @@ def update_item(
     owner: str | None = None,
 ) -> Item:
     """품목 수정. 완제품·구성품의 사양 칸이 바뀌면 사양 차수를 올린다 (reason = 변경 사유).
-    수주 확정된 품목의 제품명은 권한자만 바꾼다 (can_rename, 변경 검토 2.10).
+    고객 발주 확정된 품목의 제품명은 권한자만 바꾼다 (can_rename, 변경 검토 2.10).
     코드·리비전·디자인 버전은 그대로, 이력은 사양 차수·변경 이력에 남는다.
 
     생산에 쓰인 품목은 고치지 않는다 (리비전으로, 12/25). 확정한 칸(인쇄 정보·칼사이즈 묶음)이
@@ -937,7 +939,7 @@ def update_item(
     if new_name is not None and str(new_name).strip() != item.name:
         if item.status == "confirmed" and not can_rename:
             raise BusinessError(
-                "수주 확정된 품목의 제품명은 권한자만 바꿀 수 있어요.",
+                "고객 발주 확정된 품목의 제품명은 권한자만 바꿀 수 있어요.",
                 "영업 팀장에게 요청해 주세요.",
             )
         values["name"] = str(new_name).strip()
@@ -1444,7 +1446,7 @@ def item_history(db: Session, item_id: int) -> list[audit.AuditLog]:
 
 
 def open_order_usage(db: Session, item_id: int) -> list[str]:
-    """진행 중 수주에서 이 품목을 쓰는지 (J46 영향 경고)."""
+    """진행 중 고객 발주에서 이 품목을 쓰는지 (J46 영향 경고)."""
     from app.domain.sales.service import open_orders_using  # 영업 → 기준정보 의존 방향 유지
 
     return open_orders_using(db, item_id)
@@ -2290,7 +2292,7 @@ def plate_routing_lines(db: Session, layout_id: int | None) -> list[RoutingLine]
 
 
 def job_routing_lines(db: Session, layout_id: int | None, item_id: int) -> list[RoutingLine]:
-    """수주·Job에서 그 판으로 만들 때의 공정: 그 판의 공정 + 제품의 공정."""
+    """고객 발주·Job에서 그 판으로 만들 때의 공정: 그 판의 공정 + 제품의 공정."""
     return plate_routing_lines(db, layout_id) + item_routing_lines(db, item_id)
 
 
@@ -2695,13 +2697,13 @@ def set_base_plate(db: Session, item: Item, lay: Layout) -> None:
         audit.record(db, "stop", "layout", old.id, summary=f"{old.code} ({item.code} 판 옮김)")
 
 
-# 판을 쓰는 곳 (sales·production이 등록): 수주 라인·견적 줄·Job이 이 판을 쓰면 True.
+# 판을 쓰는 곳 (sales·production이 등록): 고객 발주 라인·견적 줄·Job이 이 판을 쓰면 True.
 # 세 번째 인자 = 빼고 볼 견적 id (그 견적의 ② 판 구성을 다시 짜는 중이면 그 견적 줄은 안 센다)
 PLATE_USED_CHECKS: list[Callable[[Session, Layout, int | None], bool]] = []
 
 
 def plate_used(db: Session, lay: Layout, quote_id: int | None = None) -> bool:
-    """견적 줄(quote_id 견적은 빼고)·수주 라인·Job이 이 판을 쓰는지."""
+    """견적 줄(quote_id 견적은 빼고)·고객 발주 라인·Job이 이 판을 쓰는지."""
     return any(check(db, lay, quote_id) for check in PLATE_USED_CHECKS)
 
 
@@ -3486,7 +3488,7 @@ def layout_warnings(db: Session, lay: Layout) -> list[str]:
     return warns
 
 
-# 영업이 등록: 목형실 판 구성 확정 → 수주 라인 "납기 최종 확정 필요" 알림 (변경 검토 3.1)
+# 영업이 등록: 목형실 판 구성 확정 → 고객 발주 라인 "납기 최종 확정 필요" 알림 (변경 검토 3.1)
 LAYOUT_CONFIRMED_HOOKS: list[Callable[[Session, Layout], None]] = []
 # 영업이 등록: 판 구성 확정을 막는 이유 (예: 발주 변경 처리 중, 변경 검토 3.6). 없으면 None
 LAYOUT_CONFIRM_CHECKS: list[Callable[[Session, Layout], str | None]] = []

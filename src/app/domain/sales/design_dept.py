@@ -461,7 +461,7 @@ def design_register(
 
 
 def orders_of_designs(db: Session, design_ids: list[int]) -> dict[int, list[tuple[int, str]]]:
-    """디자인 대장 「쓰인 곳」 (12/25): 디자인 id → 그 디자인으로 받은 수주 (id, 코드)."""
+    """디자인 대장 「쓰인 곳」 (12/25): 디자인 id → 그 디자인으로 받은 고객 발주 (id, 코드)."""
     from app.domain.sales.models import SalesOrder, SalesOrderLine
 
     out: dict[int, list[tuple[int, str]]] = {}

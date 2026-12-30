@@ -347,7 +347,7 @@ def request_die(
     back: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """목형 의뢰 → 목형 작업 「의뢰」. 수주 전환 때 저절로 생기기 전까지 (3단계) 버튼으로."""
+    """목형 의뢰 → 목형 작업 「의뢰」. 고객 발주 전환 때 저절로 생기기 전까지 (3단계) 버튼으로."""
     require_perm(auth, perm.REQUEST_EDIT, prod_perm.DIE_ORDER)
     ds = dielines.get_set(db, set_id)
     dielines.request_die(db, _dl(db, ds, dieline_id))

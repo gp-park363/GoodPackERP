@@ -1,6 +1,6 @@
 """Job 화면 (설계서 7.4·10.1·14.4).
 
-Job은 수주 확정 시 생긴다. 여기서는 준비 작업(목형·판 제작)을 처리하고,
+Job은 고객 발주 확정 시 생긴다. 여기서는 준비 작업(목형·판 제작)을 처리하고,
 판배열은 목형실이 확정한 판 구성과 그 판배열 파일을 받아 쓴다 (12/17).
 자재 확약으로 계산된 편성 가능일·예상 완료일과 납기 위험을 본다.
 """
@@ -148,7 +148,7 @@ def job_detail(
             },
             "can_purchase": auth.can("purchase.view"),
             "can_remake": auth.can_any(perm.PLATE_REMAKE, perm.PLATE_EDIT),
-            # 외주 변경 (12/18): 외주 → 자체 / 업체 변경, 영업(수주 담당) 승인 뒤 반영
+            # 외주 변경 (12/18): 외주 → 자체 / 업체 변경, 영업(고객 발주 담당) 승인 뒤 반영
             "can_os_change": auth.can(mes_perm.OS_EDIT)
             and job.status not in ("closed", "cancelled"),
             "os_pending": changes.pending_wo(db, job),
@@ -247,7 +247,7 @@ def add_supplement(
     job = _job(db, job_id)
     line = db.get(SalesOrderLine, int(data.get("line_id") or 0))
     if line is None:
-        raise BusinessError("수주 라인을 골라 주세요.")
+        raise BusinessError("고객 발주 라인을 골라 주세요.")
     try:
         qty = Decimal(str(data.get("qty") or "").replace(",", ""))
     except InvalidOperation:

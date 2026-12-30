@@ -1,4 +1,4 @@
-"""E2E: 견적·디자인·수주 화면 (데모 데이터 필요: uv run goodpackerp seed-demo).
+"""E2E: 견적·디자인·고객 발주 화면 (데모 데이터 필요: uv run goodpackerp seed-demo).
 
 데이터는 바꾸지 않는다.
 """
@@ -15,7 +15,7 @@ pytestmark = pytest.mark.e2e
 
 def test_order_tabs_show_check_and_jobs(logged_in: Page) -> None:
     page = logged_in
-    open_menu(page, "영업", "수주 관리", "수주")
+    open_menu(page, "영업", "발주 관리", "발주 업무")
     panel = open_detail(page, page.get_by_role("link", name=re.compile(r"^SO-\d{8}-\d{3}$")))
     tabs = panel.locator("nav.tabs")
     tabs.locator("a[href$='tab=check']").click()

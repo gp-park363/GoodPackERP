@@ -226,7 +226,7 @@ def test_link_existing_die(client: TestClient, db: Session) -> None:  # noqa: F8
 
     die_files.add(db, dl, "layout", die_files.store(db, io.BytesIO(b"l"), "plate.dxf"))
     page = ok(client, f"/masterdata/assets/{asset.id}")
-    assert "plate.dxf" in page and "쓰인 Job·수주" in page and lay.code in page
+    assert "plate.dxf" in page and "쓰인 Job·고객 발주" in page and lay.code in page
 
 
 def test_dieline_work_tabs_and_die_tabs(client: TestClient, db: Session) -> None:  # noqa: F811

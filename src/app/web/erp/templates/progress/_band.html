@@ -1,4 +1,4 @@
-{# 진행 띠 (12/18): 견적·디자인·목형·수주·자재·생산·출하 7칸. 칸 모양 = 해당 없음/아직/진행 중/완료/막힘, 지연은 테두리 #}
+{# 진행 띠 (12/18): 견적·디자인·목형·고객 발주·자재·생산·출하 7칸. 칸 모양 = 해당 없음/아직/진행 중/완료/막힘, 지연은 테두리 #}
 {% macro band(row, state_label, compact=false, names=false) %}
 <ol class="pg-band{{ ' is-compact' if compact }}{{ ' has-names' if names }}" aria-label="진행 단계">
 {% for c in row.cells %}

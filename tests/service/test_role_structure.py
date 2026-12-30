@@ -164,7 +164,8 @@ def test_release_own_order(
     make_user: Callable[..., AppUser],
     db: Session,
 ) -> None:
-    """생산 확정 수동 실행: 영업은 자기 수주만, 영업리더·생산리더는 전부, 생산관리는 못 한다."""
+    """생산 확정 수동 실행: 영업은 자기 고객 발주만,
+    영업리더·생산리더는 전부, 생산관리는 못 한다."""
     from app.domain.sales.demo import seed_sales_demo
     from app.domain.sales.models import SalesOrder
 
@@ -185,7 +186,7 @@ def test_release_own_order(
     assert "지금 생산 확정" not in ok(other, f"/sales/orders/{o.id}")
     assert other.post(f"/sales/orders/{o.id}/release").status_code == 403
     assert planner.post(f"/sales/orders/{o.id}/release").status_code == 403
-    # 생산리더는 영업 조회 없이 전부 (생산관리 메뉴의 생산 확정, 수주 상세)
+    # 생산리더는 영업 조회 없이 전부 (생산관리 메뉴의 생산 확정, 고객 발주 상세)
     plead, _ = users.login(("planning", "production_lead"))
     assert 'href="/sales/release"' in ok(plead, "/production/jobs")
     assert "지금 생산 확정" in ok(plead, f"/sales/orders/{o.id}")

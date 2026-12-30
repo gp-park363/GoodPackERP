@@ -29,7 +29,7 @@ from app.domain.sales.models import SalesOrder, SalesOrderLine
 def create_jobs(
     db: Session, order: SalesOrder, chk: sales.OrderCheck, final: bool = True
 ) -> list[Job]:
-    """생산 확정한 라인(chk.lines)의 Job. final = 수주의 남은 생산 라인이 모두 확정됨."""
+    """생산 확정한 라인(chk.lines)의 Job. final = 고객 발주의 남은 생산 라인이 모두 확정됨."""
     jobs: list[Job] = []
     for jp in chk.jobs:
         dues = [it.line.due_date for it in jp.items if it.line.due_date]
@@ -216,7 +216,8 @@ def order_jobs(db: Session, order_id: int) -> list[Job]:
 
 
 def job_flags(db: Session, order: SalesOrder, today: date | None = None) -> list[str]:
-    """수주 목록 '납기 위험': Job 예상 완료일이 납기를 넘거나, 자재 확약이 없어 계산이 안 됨."""
+    """고객 발주 목록 '납기 위험': Job 예상 완료일이 납기를
+    넘거나, 자재 확약이 없어 계산이 안 됨."""
     if order.status != "confirmed":
         return []
     out: list[str] = []
@@ -247,7 +248,7 @@ def late_jobs(db: Session, limit: int = 50) -> list[Job]:
 
 # ---------------------------------------------------------------- 훅 등록 (한 번만)
 def on_lines_cancelled(db: Session, lines: list[SalesOrderLine], reason: str | None) -> list[str]:
-    """수주·라인 취소 (7.8). Job의 라인이 모두 취소되면 Job 취소 → 편성 해제·판 폐기·외주 취소.
+    """고객 발주·라인 취소 (7.8). Job의 라인이 모두 취소되면 Job 취소 → 편성 해제·판 폐기·외주 취소.
 
     일부만 취소면 Job은 그대로 두고 경고만 (투입 시트 재계산은 시나리오 19).
     """

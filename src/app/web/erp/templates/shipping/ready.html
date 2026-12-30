@@ -1,16 +1,16 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">확정 수주의 판매 라인 중 아직 출하하지 않은 수량이에요. 완제품 재고가 있는 라인이 위에 와요. 이번 출하 기본값은 그 라인 몫으로 만든 재고 전부(초과 생산분 포함)예요. 수량을 넣고 출하 지시를 만들면 그 라인 몫 Lot부터 할당해요 (18장). 거래명세서는 실제 출하 수량 기준으로 남은 수량까지 납품수량, 넘는 몫은 무상으로 적고, 확정 전에 출하 수량·무상을 고칠 수 있어요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">확정 고객 발주의 판매 라인 중 아직 출하하지 않은 수량이에요. 완제품 재고가 있는 라인이 위에 와요. 이번 출하 기본값은 그 라인 몫으로 만든 재고 전부(초과 생산분 포함)예요. 수량을 넣고 출하 지시를 만들면 그 라인 몫 Lot부터 할당해요 (18장). 거래명세서는 실제 출하 수량 기준으로 남은 수량까지 납품수량, 넘는 몫은 무상으로 적고, 확정 전에 출하 수량·무상을 고칠 수 있어요.</p>{% endblock %}
 {% block content %}
 {% for rows in groups %}{% set o = rows[0].order %}
 <section class="card">
   <div class="between">
-    <h2 class="card-title"><a href="/sales/orders/{{ o.id }}">{{ o.code }}</a> <span class="text-sub">{{ o.customer.name }}{% if o.customer_po %} · 고객 발주 {{ o.customer_po }}{% endif %}</span></h2>
+    <h2 class="card-title"><a href="/sales/orders/{{ o.id }}">{{ o.code }}</a> <span class="text-sub">{{ o.customer.name }}{% if o.customer_po %} · 고객 발주서 {{ o.customer_po }}{% endif %}</span></h2>
     <span class="text-sub">납기 {{ o.due_date or "-" }}</span>
   </div>
   <form class="form mt-16 phone-view" method="post" action="/shipping/shipments" hx-confirm="출하를 지시할까요?">
     <input type="hidden" name="order_id" value="{{ o.id }}">
     <table class="table table-cards">
-      <thead><tr><th>품목</th><th class="num">수주</th><th class="num">출하 확정</th><th class="num">남은 수량</th><th class="num">완제품 재고</th><th>라인 상태</th>{% if can_edit %}<th>이번 출하 (EA)</th>{% endif %}</tr></thead>
+      <thead><tr><th>품목</th><th class="num">고객 발주</th><th class="num">출하 확정</th><th class="num">남은 수량</th><th class="num">완제품 재고</th><th>라인 상태</th>{% if can_edit %}<th>이번 출하 (EA)</th>{% endif %}</tr></thead>
       <tbody>
       {% for r in rows %}
         <tr>
@@ -45,6 +45,6 @@
   </form>
 </section>
 {% else %}
-<section class="card"><div class="empty-state"><p class="empty-title">출하할 수주가 없어요</p></div></section>
+<section class="card"><div class="empty-state"><p class="empty-title">출하할 고객 발주가 없어요</p></div></section>
 {% endfor %}
 {% endblock %}

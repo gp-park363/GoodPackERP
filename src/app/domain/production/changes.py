@@ -3,10 +3,11 @@
 생산으로 넘어간 뒤에는 영업이 바로 바꾸지 않고 요청한다. 생산관리 중 권한자(추가 역할
 production_change)가 Job·발주를 보고 승인하면 그때 반영하고, 반려하면 사유를 남긴다.
 
-- 수량·납기 변경·라인 취소: 생산 확정한 수주 라인 (sales.released)
+- 수량·납기 변경·라인 취소: 생산 확정한 고객 발주 라인 (sales.released)
 - 공정 추가·변경·삭제: 생산 확정했고 아직 생산이 끝나지 않은 라인이 있는 품목
 - 거꾸로 생산관리의 공정 조정 (사내/외주·외주처·세부 공정·순서)은 영업이 승인한다 (12/18)
-- 생산 확정된 Job의 외주 작업지시를 자체로 돌리거나 업체를 바꾸는 것도 영업(수주 담당) 승인 (12/18).
+- 생산 확정된 Job의 외주 작업지시를 자체로 돌리거나 업체를 바꾸는
+  것도 영업(고객 발주 담당) 승인 (12/18).
   생산 확정된 품목의 공정은 영업이 고치지 않는다 (요청도 없음, 12/18 2차)
 """
 
@@ -49,7 +50,7 @@ KIND = {
     "routing_adjust": "공정 조정",
     "wo_outsource": "외주 변경",
     "supplement": "부족분 추가 생산",
-    "cancel_order": "수주 전체 취소",
+    "cancel_order": "고객 발주 전체 취소",
     "component_add": "구성품 추가",
     "component_update": "구성품 변경",
     "component_delete": "구성품 삭제",
@@ -72,7 +73,7 @@ SIDE_KINDS = {
         "supplement",
         "cancel_order",
         *COMPONENT_KINDS,
-        "revision_swap",  # 진행 중 수주에 새 리비전 (12/25 Q3): 생산리더 승인
+        "revision_swap",  # 진행 중 고객 발주에 새 리비전 (12/25 Q3): 생산리더 승인
     ),
     "sales": ("routing_adjust", "wo_outsource"),
 }
@@ -101,7 +102,7 @@ def deciders(db: Session, cr: ChangeRequest) -> list[int]:
     """승인할 사람. 공정 조정은 영업 중 그 품목을 등록한 사람만 (12/18 "자신의 건만").
     등록한 사람이 영업 권한이 없으면(퇴사·이동) 영업 누구나."""
     ids = users_with_permission(db, approver_perm(cr), explicit=True)
-    if cr.kind == "wo_outsource":  # 작업지시 외주 변경: 그 수주의 영업 담당 (12/18)
+    if cr.kind == "wo_outsource":  # 작업지시 외주 변경: 그 고객 발주의 영업 담당 (12/18)
         o = db.get(SalesOrder, cr.order_id) if cr.order_id else None
         if o is not None and o.created_by in ids:
             return [o.created_by]
@@ -149,7 +150,8 @@ def _n(q: Decimal) -> str:
 
 
 def routing_locked(db: Session, item_id: int) -> bool:
-    """이 품목이 생산 중이면 (생산 확정했고 끝나지 않은 수주 라인) 공정 변경은 승인을 거친다."""
+    """이 품목이 생산 중이면 (생산 확정했고 끝나지 않은 고객
+    발주 라인) 공정 변경은 승인을 거친다."""
     return (
         db.scalar(
             select(SalesOrderLine.id)
@@ -184,7 +186,7 @@ def pending(
 
 
 def for_order(db: Session, order_id: int, limit: int = 20) -> list[ChangeRequest]:
-    """수주 화면: 이 수주의 변경 요청 (대기 먼저, 최근 것부터)."""
+    """고객 발주 화면: 이 고객 발주의 변경 요청 (대기 먼저, 최근 것부터)."""
     rows = db.scalars(
         select(ChangeRequest)
         .where(ChangeRequest.order_id == order_id)
@@ -237,7 +239,7 @@ def _no_dup(db: Session, **where: int | None) -> None:
 
 
 def _no_dup_line(db: Session, line_id: int, kind: str) -> None:
-    """수주 라인: 같은 종류가 대기 중이면 막는다. 취소는 다른 요청과 같이 둘 수 없다."""
+    """고객 발주 라인: 같은 종류가 대기 중이면 막는다. 취소는 다른 요청과 같이 둘 수 없다."""
     q = select(ChangeRequest.id).where(
         ChangeRequest.status == "pending", ChangeRequest.order_line_id == line_id
     )
@@ -351,7 +353,7 @@ def request_cancel(
 def request_revision_swap(
     db: Session, o: SalesOrder, line: SalesOrderLine, new: Item, reason: str | None = None
 ) -> ChangeRequest:
-    """진행 중 수주 라인을 새 리비전으로 (12/25 Q3): 게시판 변경 요청 글 → 생산리더 승인.
+    """진행 중 고객 발주 라인을 새 리비전으로 (12/25 Q3): 게시판 변경 요청 글 → 생산리더 승인.
     생산 확정 전이면 요청 없이 라인을 바로 고친다."""
     if line.demand_kind == "bom":
         raise BusinessError("구성품 라인은 상위 라인을 따라가요.")
@@ -687,10 +689,10 @@ def _apply(db: Session, cr: ChangeRequest) -> list[str]:
     if cr.kind == "cancel_order":
         o = db.get(SalesOrder, cr.order_id)
         if o is None:
-            raise BusinessError("수주를 찾을 수 없어요.")
+            raise BusinessError("고객 발주를 찾을 수 없어요.")
         out = sales.cancel_order(db, o, cr.reason, approved=True)
         _tell_sales_lead(
-            db, o, f"수주 전체 취소 승인: {o.code} {o.customer.name}", " / ".join(out) or None
+            db, o, f"고객 발주 전체 취소 승인: {o.code} {o.customer.name}", " / ".join(out) or None
         )
         return out
     if cr.kind == "revision_swap":
@@ -698,13 +700,13 @@ def _apply(db: Session, cr: ChangeRequest) -> list[str]:
         line = db.get(SalesOrderLine, cr.order_line_id)
         new = db.get(Item, v.get("item_id"))
         if o is None or line is None or new is None:
-            raise BusinessError("수주 라인이나 리비전을 찾을 수 없어요.")
+            raise BusinessError("고객 발주 라인이나 리비전을 찾을 수 없어요.")
         return sales.swap_line_revision(db, o, line, new)
     if cr.kind in ("qty", "due", "cancel_line"):
         o = db.get(SalesOrder, cr.order_id)
         line = db.get(SalesOrderLine, cr.order_line_id)
         if o is None or line is None:
-            raise BusinessError("수주 라인을 찾을 수 없어요.")
+            raise BusinessError("고객 발주 라인을 찾을 수 없어요.")
         if cr.kind == "qty":
             return sales.update_order_line(db, o, line, {"qty": v["qty"]}, approved=True)
         if cr.kind == "due":
@@ -763,17 +765,17 @@ def request_supplement(
 
 
 def request_cancel_order(db: Session, o: SalesOrder, reason: str | None) -> ChangeRequest:
-    """영업: 생산 확정한 수주 전체 취소 요청 → 생산리더 승인 (12/18). 영향은 요청에 남기고
+    """영업: 생산 확정한 고객 발주 전체 취소 요청 → 생산리더 승인 (12/18). 영향은 요청에 남기고
     생산리더(승인 화면)·영업리더(알림)에게 보인다."""
     if o.status != "confirmed":
-        raise BusinessError("1차 확정한 수주만 취소 요청을 해요.")
+        raise BusinessError("1차 확정한 고객 발주만 취소 요청을 해요.")
     if not _reason(reason):
         raise BusinessError("취소 사유를 넣어 주세요.")
     if blocks := sales.cancel_blocks(db, o):
         raise BusinessError(blocks[0])
     for cr in pending(db, order_id=o.id):
         if cr.kind == "cancel_order":
-            raise BusinessError("이미 승인 대기 중인 수주 취소 요청이 있어요.")
+            raise BusinessError("이미 승인 대기 중인 고객 발주 취소 요청이 있어요.")
     impact = sales.cancel_impact(db, o)
     cr = _create(
         db,
@@ -781,14 +783,14 @@ def request_cancel_order(db: Session, o: SalesOrder, reason: str | None) -> Chan
             kind="cancel_order",
             order_id=o.id,
             payload={"impact": impact},
-            summary=f"{o.code} {o.customer.name} 수주 전체 취소",
+            summary=f"{o.code} {o.customer.name} 고객 발주 전체 취소",
             reason=_reason(reason),
         ),
     )
     _tell_sales_lead(
         db,
         o,
-        f"수주 전체 취소 요청: {o.code} {o.customer.name}",
+        f"고객 발주 전체 취소 요청: {o.code} {o.customer.name}",
         f"사유: {cr.reason}. 영향: " + (" / ".join(impact) or "없음"),
     )
     return cr
@@ -892,7 +894,7 @@ def request_component(
     live = ", ".join(_live_orders(db, item.id)) or "-"
     _tell_lead(
         db, "item.component_info", f"구성품 변경 요청 (생산리더 승인): {summary}",
-        f"사유: {cr.reason}. 생산 중 수주: {live}",
+        f"사유: {cr.reason}. 생산 중 고객 발주: {live}",
         f"/masterdata/items/{item.id}?tab=components", "item", item.id,
     )  # fmt: skip
     return cr
@@ -931,7 +933,11 @@ def _apply_component(db: Session, cr: ChangeRequest, v: dict[str, Any]) -> list[
             md.delete_component(db, comp)
     db.flush()
     live = _live_orders(db, item.id)
-    out = [f"생산 중 수주 {', '.join(live)}: 수주의 구성품 라인은 그대로예요"] if live else []
+    out = (
+        [f"생산 중 고객 발주 {', '.join(live)}: 고객 발주의 구성품 라인은 그대로예요"]
+        if live
+        else []
+    )
     _tell_lead(
         db, "item.component_info", f"구성품 변경 승인: {cr.summary}", " / ".join(out) or None,
         f"/masterdata/items/{item.id}?tab=components", "item", item.id,
@@ -953,7 +959,7 @@ def _apply_supplement(db: Session, cr: ChangeRequest, v: dict[str, Any]) -> list
     job = db.get(Job, int(v["job_id"]))
     line = db.get(SalesOrderLine, cr.order_line_id)
     if job is None or line is None:
-        raise BusinessError("Job이나 수주 라인을 찾을 수 없어요.")
+        raise BusinessError("Job이나 고객 발주 라인을 찾을 수 없어요.")
     due = date.fromisoformat(v["due_date"]) if v.get("due_date") else None
     sup = supplement.create_supplement(db, job, line, v["qty"], cr.reason or "", due)
     return [f"보충 Job {sup.code} 투입 {sup.input_sheets:,}매"]

@@ -1,5 +1,5 @@
-{# 공정 비고 입력 (12/26): 기본 비고 + 공정을 골라 적는 공정 비고 줄. 판·제품·수주 비고 탭 공통.
-   pre = 칸 이름 앞머리 (수주는 판·라인마다 p12_ / l34_), rows = [process_code·text 있는 줄],
+{# 공정 비고 입력 (12/26): 기본 비고 + 공정을 골라 적는 공정 비고 줄. 판·제품·고객 발주 비고 탭 공통.
+   pre = 칸 이름 앞머리 (고객 발주는 판·라인마다 p12_ / l34_), rows = [process_code·text 있는 줄],
    processes = [(코드, 이름)] #}
 {% macro note_inputs(pre, base, rows, processes, base_label="기본 비고") %}
 <div x-data="{ keep: {{ range(rows | length) | list | tojson | forceescape }}, added: [], n: 0 }">

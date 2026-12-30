@@ -82,7 +82,7 @@ def free_lots(
     """출하에 쓸 수 있는 Lot과 남은 수량 (다른 출하 지시가 잡은 수량 제외), 먼저 만든 순.
 
     partner_id가 없으면 사내 재고만, 있으면 그 외주처에 있는 재고만 (고객 직납, 16.1 ③).
-    order_line_id가 있으면 그 수주 라인 몫으로 만든 Lot을 앞에 둔다 (12/23).
+    order_line_id가 있으면 그 고객 발주 라인 몫으로 만든 Lot을 앞에 둔다 (12/23).
     """
     where = (
         StockLot.holder_partner_id.is_(None)
@@ -105,12 +105,12 @@ def free_lots(
 
 
 def _line_lot_nos(db: Session, order_line_id: int) -> set[str]:
-    """그 수주 라인 몫으로 만든 완제품 Lot 번호 (= 생산 Lot 코드)."""
+    """그 고객 발주 라인 몫으로 만든 완제품 Lot 번호 (= 생산 Lot 코드)."""
     return set(db.scalars(select(PieceLot.code).where(PieceLot.order_line_id == order_line_id)))
 
 
 def made_for_line(db: Session, line: SalesOrderLine, exclude: int | None = None) -> Decimal:
-    """그 수주 라인 몫으로 만들어 아직 출하 지시가 잡지 않은 사내 재고 (초과 생산분 포함)."""
+    """그 고객 발주 라인 몫으로 만들어 아직 출하 지시가 잡지 않은 사내 재고 (초과 생산분 포함)."""
     own = _line_lot_nos(db, line.id)
     return sum((f for lot, f in free_lots(db, line.item_id, exclude) if lot.lot_no in own), ZERO)
 
@@ -139,7 +139,8 @@ class ReadyLine:
 
 
 def ready_lines(db: Session) -> list[ReadyLine]:
-    """출하 대기: 확정 수주의 판매 라인 중 남은 수량이 있는 것, 완제품 재고가 있는 것을 위로."""
+    """출하 대기: 확정 고객 발주의 판매 라인 중 남은 수량이
+    있는 것, 완제품 재고가 있는 것을 위로."""
     out = []
     for line, order in db.execute(
         select(SalesOrderLine, SalesOrder)
@@ -182,7 +183,7 @@ def create_shipment(
 
     partner_id = 외주처 직납: 그 외주처에 있는 재고에서 할당한다."""
     if order.status != "confirmed":
-        raise BusinessError("확정된 수주만 출하할 수 있어요.")
+        raise BusinessError("확정된 고객 발주만 출하할 수 있어요.")
     qtys = {k: v for k, v in qtys.items() if v and v > 0}
     if not qtys:
         raise BusinessError("출하할 수량을 넣어 주세요.")
@@ -204,8 +205,8 @@ def create_shipment(
     for seq, (line_id, qty) in enumerate(qtys.items(), start=1):
         ol = lines.get(line_id)
         if ol is None or ol.demand_kind != "order":
-            raise NotFoundError("수주 라인을 찾을 수 없어요.")
-        # 수주 수량을 넘는 몫은 무상으로 먼저 채운다. 영업이 확정 전에 고친다 (변경 검토 3.8)
+            raise NotFoundError("고객 발주 라인을 찾을 수 없어요.")
+        # 고객 발주 수량을 넘는 몫은 무상으로 먼저 채운다. 영업이 확정 전에 고친다 (변경 검토 3.8)
         left = max(ol.qty - shipped_qty(db, ol.id, with_draft=True), ZERO)
         billed = min(qty, left)
         sl = ShipmentLine(
@@ -351,7 +352,7 @@ def _take_separate(db: Session, sh: Shipment, sl: ShipmentLine) -> tuple[Decimal
 
 
 def confirm(db: Session, sh: Shipment, user_id: int | None) -> list[str]:
-    """출하 확정 = 매출 확정: Lot 차감, 매출 원가, 수주 라인 출하 완료, 거래명세서 발행.
+    """출하 확정 = 매출 확정: Lot 차감, 매출 원가, 고객 발주 라인 출하 완료, 거래명세서 발행.
     별도 포장 구성품·부속품도 차감한다 (모자라면 있는 만큼, 모자란 것을 돌려준다)."""
     if sh.status != "draft":
         raise BusinessError("출하 지시 상태에서만 확정할 수 있어요.")
@@ -419,7 +420,8 @@ def set_free(db: Session, sh: Shipment, line_id: int, free: Decimal) -> Shipment
 
 def set_qty(db: Session, sh: Shipment, line_id: int, total: Decimal) -> ShipmentLine:
     """실제로 나가는 수량을 고친다 (12/23): Lot을 다시 할당하고, 거래명세서는 그 수량 기준
-    납품수량(수주 남은 수량까지) + 무상(넘는 몫)으로 다시 나눈다. 적재한 Lot은 적재 표시 유지."""
+    납품수량(고객 발주 남은 수량까지) + 무상(넘는 몫)으로 다시
+    나눈다. 적재한 Lot은 적재 표시 유지."""
     _draft(sh)
     sl = next((x for x in sh.lines if x.id == line_id), None)
     if sl is None:
@@ -476,7 +478,7 @@ def add_charge(
     prep_due: prep.Due | None = None,
 ) -> ShipmentCharge:
     """품목 없는 줄: 개발비(세부 항목: 디자인비·목형비·금형비 등), 또는 고객 청구 변경 비용.
-    prep_due를 주면 그 수주 줄의 준비비(별도 청구)를 개발비로 넣는다 (한 번만, 12/24)."""
+    prep_due를 주면 그 고객 발주 줄의 준비비(별도 청구)를 개발비로 넣는다 (한 번만, 12/24)."""
     _draft(sh)
     if prep_due is not None:
         due = next(
@@ -488,13 +490,13 @@ def add_charge(
             None,
         )
         if due is None:
-            raise BusinessError("이 수주에서 청구할 준비비가 아니거나 이미 넣은 준비비예요.")
+            raise BusinessError("이 고객 발주에서 청구할 준비비가 아니거나 이미 넣은 준비비예요.")
         description = description or "개발비"
         detail = detail or due.detail
         amount = amount or due.amount
     if change_cost is not None:
         if change_cost.order_id != sh.order_id or change_cost.kind != "charge":
-            raise BusinessError("이 수주의 고객 청구 비용이 아니에요.")
+            raise BusinessError("이 고객 발주의 고객 청구 비용이 아니에요.")
         if change_cost not in unbilled_costs(db, sh.order_id):
             raise BusinessError("이미 거래명세표에 넣은 비용이에요.")
         description = description or f"변경 비용 {change_cost.note or ''}".strip()
@@ -552,7 +554,7 @@ def direct_ship(
     piece = db.scalar(select(PieceLot).where(PieceLot.code == lot.lot_no))
     line = db.get(SalesOrderLine, piece.order_line_id) if piece and piece.order_line_id else None
     if line is None or line.demand_kind != "order":
-        raise BusinessError("고객 수주에 바로 납품하는 품목이 아니에요. 사내로 보내 주세요.")
+        raise BusinessError("고객 발주에 바로 납품하는 품목이 아니에요. 사내로 보내 주세요.")
     if qty <= 0 or qty > free_qty(db, lot):
         raise BusinessError("보낼 수량을 확인해 주세요.")
     order = db.get(SalesOrder, line.order_id)

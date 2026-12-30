@@ -81,9 +81,9 @@ class PurchaseOrderLine(IdMixin, AuditMixin, SheetSizeMixin, Base):
     seq: Mapped[int] = mapped_column(Integer)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), index=True)
-    # 원지·원단 선발주 (v1.4 3.10): 가수주에 연결, Job은 수주 확정 때 맞춰 보고 채운다
+    # 원지·원단 선발주 (v1.4 3.10): 가발주에 연결, Job은 고객 발주 확정 때 맞춰 보고 채운다
     preorder_order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order.id"), index=True)
-    # 구매해서 파는 완제품: 영업이 발주한 수주 라인 (변경 검토 3.2). 입고 = 출하 가능 재고
+    # 구매해서 파는 완제품: 영업이 발주한 고객 발주 라인 (변경 검토 3.2). 입고 = 출하 가능 재고
     order_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_line.id"), index=True)
     qty: Mapped[Decimal] = mapped_column(QTY)
     unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))
@@ -183,7 +183,7 @@ class StockLot(IdMixin, AuditMixin, SheetSizeMixin, Base):
     delivery_id: Mapped[int | None] = mapped_column(ForeignKey("po_delivery.id"))
     supplier_lot: Mapped[str | None] = mapped_column(Text)
     maker: Mapped[str | None] = mapped_column(Text)  # 제조사 (기록만, 재고는 나누지 않는다, 12/20)
-    # 고객 전용 재고 (v1.4 3.10): 선발주로 들어온 원지·원단. 그 고객 수주가 먼저 쓴다
+    # 고객 전용 재고 (v1.4 3.10): 선발주로 들어온 원지·원단. 그 고객 발주가 먼저 쓴다
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customer.id"), index=True)
     # 기준 단위당 단가: 입고 = 발주 단가, 완제품·구성품 = 원가 확정 때 (M6). 비면 계산값
     unit_cost: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)
@@ -243,7 +243,7 @@ class Requirement(IdMixin, AuditMixin, SheetSizeMixin, Base):
     )  # 발주 / 재고 충당 / 안전재고 보충 / 같은 판 / 별도 Job
     po_line_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_order_line.id"))
     note: Mapped[str | None] = mapped_column(Text)
-    # 선발주 (v1.4 3.10): 수주 확정 때 Job 시트와 맞춰 본다 (matched_at). 남는 수량은
+    # 선발주 (v1.4 3.10): 고객 발주 확정 때 Job 시트와 맞춰 본다 (matched_at). 남는 수량은
     # 고객 재고(stock) 또는 손실(loss, 입고되면 그 수량을 빼고 그달 손실 금액으로)
     preorder: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

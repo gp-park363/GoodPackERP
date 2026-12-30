@@ -1,8 +1,8 @@
-{# 수주 진행 단계 카드 (12/15, 조각 12/26): 이 단계의 줄과 할 일. 보기 세 가지가 같이 쓴다 #}
+{# 고객 발주 진행 단계 카드 (12/15, 조각 12/26): 이 단계의 줄과 할 일. 보기 세 가지가 같이 쓴다 #}
 {% from "sales/orders/_macros.html" import no_design, quote_codes with context %}
 {% from "sales/_macros.html" import design_status %}
 {% set st = steps[step - 1] %}
-{# 수주 단계 카드 (12/15): 이 단계의 라인과 할 일 #}
+{# 고객 발주 단계 카드 (12/15): 이 단계의 라인과 할 일 #}
 <section class="card">
   <div class="between">
     <h2 class="card-title">{{ "①②③④⑤"[step - 1] }} {{ st.label }}{% if st.count %} <span class="text-sub">{{ st.count }}</span>{% endif %}</h2>

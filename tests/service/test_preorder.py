@@ -1,4 +1,5 @@
-"""v1.4 7단계: 원지·원단 선발주, 수주 확정 때 맞춰 보기, 남는 수량 처리, 고객 전용 재고 (3.10)."""
+"""v1.4 7단계: 원지·원단 선발주, 고객 발주 확정 때 맞춰 보기,
+남는 수량 처리, 고객 전용 재고 (3.10)."""
 
 from collections.abc import Callable
 from decimal import Decimal as D
@@ -37,7 +38,7 @@ SIZE = SheetSize(788, 1091)
 
 @pytest.fixture
 def demo(db: Session) -> Session:
-    """등록 상태 수주 (판 구성 확정: 원지 + 합지 원단, 견적 산출 1,011매)."""
+    """등록 상태 고객 발주 (판 구성 확정: 원지 + 합지 원단, 견적 산출 1,011매)."""
     assert seed_demo(db)
     assert seed_sales_demo(db)
     return db
@@ -429,7 +430,7 @@ def test_release_po_follows_quote_supplier(demo: Session) -> None:
 
 
 def test_cancel_order_settles_preorders(demo: Session) -> None:
-    """수주 취소 (12/23): 초안 선발주는 지우고, 보낸 선발주는 전부 남는 수량 → 선발주 탭."""
+    """고객 발주 취소 (12/23): 초안 선발주는 지우고, 보낸 선발주는 전부 남는 수량 → 선발주 탭."""
     from app.domain.costing import service as costing
 
     o = _order(demo)
@@ -460,7 +461,7 @@ def test_settle_preorder_of_order_cancelled_before(
     client: TestClient,  # noqa: F811
     db: Session,
 ) -> None:
-    """12/23 전에 취소한 수주: 선발주 탭 [취소 정리]."""
+    """12/23 전에 취소한 고객 발주: 선발주 탭 [취소 정리]."""
     assert seed_sales_demo(db)
     o = _order(db)
     req = preorder.create(db, o, _item(db, PAPER).id, D(800))
@@ -469,7 +470,7 @@ def test_settle_preorder_of_order_cancelled_before(
     po = db.get(PurchaseOrder, line.po_id)
     assert po is not None
     mat.send_po(db, po)
-    o.status = "cancelled"  # 훅 없이 취소된 옛 수주
+    o.status = "cancelled"  # 훅 없이 취소된 옛 고객 발주
     db.flush()
     page = ok(client, f"/sales/orders/{o.id}?tab=preorder")
     assert f"/preorders/{req.id}/settle" in page

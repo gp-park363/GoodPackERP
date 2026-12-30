@@ -1,11 +1,11 @@
-"""견적·디자인·수주 권한 코드. 역할별 부여는 DB role_permission (마이그레이션에 제안값)."""
+"""견적·디자인·고객 발주 권한 코드. 역할별 부여는 DB role_permission (마이그레이션에 제안값)."""
 
 from app.core.auth.permissions import define
 
 G = "영업"
 
-VIEW = define("sales.view", "견적·수주 조회 (영업 메뉴)", G)
-# 메뉴별 조회 (12/16): 디자인 메뉴. 견적·수주 상세는 링크로 볼 수 있다 (목록은 영업 조회)
+VIEW = define("sales.view", "견적·고객 발주 조회 (영업 메뉴)", G)
+# 메뉴별 조회 (12/16): 디자인 메뉴. 견적·고객 발주 상세는 링크로 볼 수 있다 (목록은 영업 조회)
 DESIGN_VIEW = define(
     "design.view", "디자인 의뢰·작업·검토, 디자인부 화면 조회 (디자인 메뉴)", "디자인"
 )
@@ -17,10 +17,13 @@ DESIGN_LEAD = define("sales.design.lead", "다른 담당자의 디자인 작업�
 DESIGN_OUTPUT = define(
     "sales.design.output", "교정지 번호·별색·CIP 데이터 (디자인부 출력실, 변경 검토 2.4)", G
 )
-ORDER_EDIT = define("sales.order.edit", "수주 등록·수정", G)
-# 생산 확정 수동 실행 (12/18): 영업 = 자기가 작성한 수주, 영업리더·생산리더 = 전부(ORDER_RELEASE)
-RELEASE_OWN = define("sales.order.release.own", "자기 수주 생산 확정 수동 실행 (영업 담당자)", G)
-ORDER_CONFIRM = define("sales.order.confirm", "수주 1차 확정·납기 최종 확정·취소", G)
+ORDER_EDIT = define("sales.order.edit", "고객 발주 등록·수정", G)
+# 생산 확정 수동 실행 (12/18): 영업 = 자기가 작성한 고객 발주, 영업리더·생산리더 =
+# 전부(ORDER_RELEASE)
+RELEASE_OWN = define(
+    "sales.order.release.own", "자기 고객 발주 생산 확정 수동 실행 (영업 담당자)", G
+)
+ORDER_CONFIRM = define("sales.order.confirm", "고객 발주 1차 확정·납기 최종 확정·취소", G)
 ORDER_RELEASE = define(
     "sales.order.release", "생산 확정 수동 실행 전체 (영업리더·생산리더, 생산 확정 조건 검사)", G
 )

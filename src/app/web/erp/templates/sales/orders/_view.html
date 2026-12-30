@@ -1,4 +1,4 @@
-{# 수주 품목 탭 (12/26): 단계 표시줄 + 그 단계 카드 + 품목·준비비·기본 정보. 한 화면·좌우 2단 보기는 없앴다 #}
+{# 고객 발주 품목 탭 (12/26): 단계 표시줄 + 그 단계 카드 + 품목·준비비·기본 정보. 한 화면·좌우 2단 보기는 없앴다 #}
 {% from "sales/orders/_macros.html" import step_summary, quote_codes with context %}
 {% set active = o.status != "cancelled" %}
 {% if active %}{% include "sales/orders/_steps.html" %}{% endif %}

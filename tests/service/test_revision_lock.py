@@ -66,7 +66,8 @@ def test_item_in_job_is_read_only(client: TestClient, db: Session) -> None:  # n
 
 
 def test_revision_plate_history_and_swap(client: TestClient, db: Session) -> None:  # noqa: F811
-    """리비전은 앞 판의 새 버전에 앉고, 이력 탭에 바뀐 칸, 진행 중 수주는 게시판 요청으로 바꾼다."""
+    """리비전은 앞 판의 새 버전에 앉고, 이력 탭에 바뀐 칸, 진행
+    중 고객 발주는 게시판 요청으로 바꾼다."""
     assert seed_sales_demo(db)
     create_user(db, "rv-appr", "생산리더", "test-password-1", roles=("planning", "production_lead"))
     o, job = _released(db)
@@ -81,7 +82,7 @@ def test_revision_plate_history_and_swap(client: TestClient, db: Session) -> Non
     hist = ok(client, f"/masterdata/items/{new.id}?tab=revisions")
     assert "고객 문구 변경" in hist and item.code in hist and job.code in hist
 
-    # 진행 중 수주 라인 → 게시판 변경 요청 → 생산리더 승인 → 소부 전이면 새 리비전 라인
+    # 진행 중 고객 발주 라인 → 게시판 변경 요청 → 생산리더 승인 → 소부 전이면 새 리비전 라인
     page = ok(client, f"/sales/orders/{o.id}")
     assert "리비전으로 바꾸기" in page
     r = client.post(

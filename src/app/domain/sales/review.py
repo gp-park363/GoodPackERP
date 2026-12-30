@@ -1,10 +1,10 @@
 """디자인 검토 (변경 검토 3.5): 만들 수 있는지 사내에서 미리 확인 (고객 컨펌과 다름).
 
-영업이 수주 라인에서 요청 → 디자인 검토 목록·알림 → 디자인부가 가능/조건부 가능/불가 회신
-→ 요청한 영업에 알림. 검토 중이어도 견적 제출·수주 1차 확정은 된다 (표시만).
+영업이 고객 발주 라인에서 요청 → 디자인 검토 목록·알림 → 디자인부가 가능/조건부 가능/불가 회신
+→ 요청한 영업에 알림. 검토 중이어도 견적 제출·고객 발주 1차 확정은 된다 (표시만).
 "불가"는 디자인이 확정되지 않으므로 생산 확정으로 내려가지 않는다 (막지 않고 표시만).
 견적에서는 따로 요청하지 않고 디자인 의뢰(요청 사항·접수·보완 요청)에서 함께 본다 (12/15).
-예전에 견적에서 한 검토는 수주 전환 때 수주 라인으로 이어진다.
+예전에 견적에서 한 검토는 고객 발주 전환 때 고객 발주 라인으로 이어진다.
 """
 
 from datetime import date
@@ -38,7 +38,7 @@ def request(
             "디자인 의뢰의 요청 사항에 적어 주세요.",
         )
     if order_line is None:
-        raise BusinessError("수주 라인에서 요청해요.")
+        raise BusinessError("고객 발주 라인에서 요청해요.")
     text = (text or "").strip()
     if not text:
         raise BusinessError(
@@ -137,7 +137,7 @@ def _link(db: Session, rv: DesignReview) -> str:
 def latest(
     db: Session, *, quote_line: QuoteLine | None = None, order_line: SalesOrderLine | None = None
 ) -> DesignReview | None:
-    """라인의 현재 검토 (가장 최근 요청). 수주 라인은 견적에서 이어 온 검토도 본다."""
+    """라인의 현재 검토 (가장 최근 요청). 고객 발주 라인은 견적에서 이어 온 검토도 본다."""
     conds = []
     if quote_line is not None:
         conds.append(DesignReview.quote_line_id == quote_line.id)
@@ -156,7 +156,7 @@ def latest(
 
 
 def carry_to_order(db: Session, quote_line: QuoteLine, order_line: SalesOrderLine) -> None:
-    """견적에서 한 검토는 수주로 이어진다 (다시 체크하지 않아도 된다)."""
+    """견적에서 한 검토는 고객 발주로 이어진다 (다시 체크하지 않아도 된다)."""
     for rv in db.scalars(
         select(DesignReview).where(
             DesignReview.quote_line_id == quote_line.id, DesignReview.order_line_id.is_(None)

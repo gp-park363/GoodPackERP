@@ -1,8 +1,8 @@
 """전사 진행 현황 (12/18): 로그인 첫 화면. 사내 전 사용자가 보고, 같은 화면에서 기록·알림을 남긴다.
 
-- 목록: 고객으로 묶은 수주 건(수주 전이면 견적·디자인 의뢰 건)과 칸 7개.
+- 목록: 고객으로 묶은 고객 발주 건(고객 발주 전이면 견적·디자인 의뢰 건)과 칸 7개.
 - 상세 패널: 진행 단계, 지금 차례, 이어진 문서, 진행 기록(이어진 문서 기록을 합침) + 쓰기.
-- 쓰기는 그 줄의 문서(수주·견적·의뢰)에 남고, 고른 부서·사람에게 ERP 안 알림을 보낸다.
+- 쓰기는 그 줄의 문서(고객 발주·견적·의뢰)에 남고, 고른 부서·사람에게 ERP 안 알림을 보낸다.
 """
 
 import json
@@ -138,7 +138,7 @@ def add_log(
     file: UploadFile | None = File(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """진행 현황에서 남기는 기록: 그 줄의 문서(수주·견적·의뢰)에 남기고, 고른 곳에 알린다."""
+    """진행 현황에서 남기는 기록: 그 줄의 문서(고객 발주·견적·의뢰)에 남기고, 고른 곳에 알린다."""
     row = _row(db, key)
     doc = svc.main_doc(row)
     uploads = [(file.file, file.filename, file.content_type)] if file and file.filename else []

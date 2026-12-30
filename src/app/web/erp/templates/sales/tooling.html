@@ -2,6 +2,7 @@
 {% block page_status %}<span class="chip chip-grey">{{ tasks | length | num }}건</span>{% endblock %}
 {% block page_desc %}<p class="page-desc">생산 확정 때 생긴 박·형압판·수지판 준비 작업을 영업이 발주하고 입고해요. 디자인부가 디자인 작업에 올린 후가공 금형 파일을 골라 함께 발주해요 (파일은 디자인 › 디자인 파일). 금액은 박·수지판 단가(그 업체 → 공통 단가)로 미리 채워지고 고칠 수 있어요. 입고하면 그 공정의 착수 조건이 풀리고 박·수지판 대장에 등록돼요 (같은 판 구성은 다음에 다시 발주하지 않아요). 판을 쓰는 공정(수지판 = 인쇄, 박·형압판 = 후가공)이 외주면 납품처가 그 외주처로 미리 골라져요. 판 업체가 바로 보내고, 외주처가 포털에서 수령 확인해요. 목형은 목형실이 목형 › 목형 작업에서 해요.</p>{% endblock %}
 {% block content %}
+{% with current = "/sales/tooling" %}{% include "sales/_order_work_tabs.html" %}{% endwith %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="보기">
     <a class="btn btn-s {{ 'btn-primary' if view != 'all' else 'btn-secondary' }}" href="/sales/tooling">진행 중</a>

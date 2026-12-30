@@ -230,7 +230,8 @@ def test_planning_proxy_reply_only(
 def test_wo_outsource_change_screens(
     m3: TestClient, db: Session, make_user: Callable[..., AppUser]
 ) -> None:
-    """생산관리: Job 화면에서 외주 변경 요청 → 영업(수주 담당) 공정 조정 승인에서 승인 (12/18)."""
+    """생산관리: Job 화면에서 외주 변경 요청 → 영업(고객 발주
+    담당) 공정 조정 승인에서 승인 (12/18)."""
     from app.domain.mes import service as mes
     from app.domain.mes.models import OutsourceOrder
     from app.domain.production import changes

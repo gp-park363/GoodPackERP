@@ -35,7 +35,7 @@
     {% if cr.result %}<div><dt>반영</dt><dd>{{ cr.result }}</dd></div>{% endif %}
   </dl>
   {% if cr.payload and cr.payload.impact %}<details class="mt-8"{% if cr.status == "pending" %} open{% endif %}><summary class="text-sub">취소 영향 {{ cr.payload.impact | length }}건</summary><ul>{% for i in cr.payload.impact %}<li class="text-sub">{{ i }}</li>{% endfor %}</ul></details>{% endif %}
-  <p class="text-sub mt-8">{% if cr.order_id %}<a href="/sales/orders/{{ cr.order_id }}?tab=jobs">수주 Job 보기</a>{% endif %}{% if cr.item_id %}{% if cr.order_id %} · {% endif %}<a href="/masterdata/items/{{ cr.item_id }}?tab=routing">품목 공정</a>{% endif %}</p>
+  <p class="text-sub mt-8">{% if cr.order_id %}<a href="/sales/orders/{{ cr.order_id }}?tab=jobs">고객 발주 Job 보기</a>{% endif %}{% if cr.item_id %}{% if cr.order_id %} · {% endif %}<a href="/masterdata/items/{{ cr.item_id }}?tab=routing">품목 공정</a>{% endif %}</p>
   {% if may_decide %}
   <form class="row gap-8 mt-16 on-phone" method="post" action="/board/{{ post.id }}/decide" hx-confirm="승인하면 바로 반영돼요. 승인할까요?">
     <input class="input" name="note" placeholder="메모 (반려는 사유 필수)" aria-label="메모" style="flex:1;min-width:12rem">

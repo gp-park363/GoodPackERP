@@ -143,7 +143,7 @@
 
 <section class="card" id="fee">
   <h2 class="card-title">디자인비</h2>
-  <p class="text-sub">디자인비 금액은 디자인이 작업 중에 여기서만 남겨요 (확정 때 이 금액으로 기록). 고객에게 청구할 금액과 청구 방식은 영업이 견적·수주의 준비비에서 정하고, 이 금액은 거기에 참고 값으로 보여요. 확정할 때 영업 값과 다르면 영업에 알려요.</p>
+  <p class="text-sub">디자인비 금액은 디자인이 작업 중에 여기서만 남겨요 (확정 때 이 금액으로 기록). 고객에게 청구할 금액과 청구 방식은 영업이 견적·고객 발주의 준비비에서 정하고, 이 금액은 거기에 참고 값으로 보여요. 확정할 때 영업 값과 다르면 영업에 알려요.</p>
   <form class="form mt-16" hx-post="/sales/designs/{{ d.id }}/fee" hx-target="#design-body">
     <div class="form-grid">
       {% for f in fee_fields | form_units %}{{ field_input(f, values, errors, options, readonly=not fee_amount_editable, prefix="fee-") }}{% endfor %}

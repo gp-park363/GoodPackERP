@@ -1,10 +1,10 @@
-"""수주 전체 취소 (12/18): 영향 미리 보기와 취소 뒤 정리.
+"""고객 발주 전체 취소 (12/18): 영향 미리 보기와 취소 뒤 정리.
 
 - 영향(cancel_impact): 영업 담당이 취소 팝업에서 확인, 생산리더가 승인 화면에서, 영업리더 알림에.
 - 정리: Split 전 Job은 취소(편성 해제·작업지시·판 폐기·외주 발주, production.service),
   Split 뒤 Job은 포장 전 개체 Lot 작업을 멈추고 외주 발주를 취소한다(만든 수량은 재고로).
   준비 작업은 발주 전이면 생략, 발주한 박·수지판은 담당에 확인 알림,
-  목형은 다른 수주에 쓸 수 있어 그대로 두고 비용 결정 알림.
+  목형은 다른 고객 발주에 쓸 수 있어 그대로 두고 비용 결정 알림.
   납품 요청·승인 대기 요청·확정 전 출하 지시도 함께 정리한다.
 """
 
@@ -113,7 +113,9 @@ def impact(db: Session, o: SalesOrder) -> list[str]:
             if t.ordered_at is None and t.status == "open":
                 out.append(f"준비 작업 {t.code} {name}: 생략")
             elif t.task_code == die.DIE:
-                out.append(f"목형 {t.code}: 그대로 둬요 (다른 수주에 씀), 목형비 처리 결정 알림")
+                out.append(
+                    f"목형 {t.code}: 그대로 둬요 (다른 고객 발주에 씀), 목형비 처리 결정 알림"
+                )
             else:
                 out.append(f"{name} {t.code}: 발주돼 담당에게 업체 취소 확인 알림")
         for t in job.prep_tasks:
@@ -196,11 +198,11 @@ def stop_split_job(db: Session, job: Job, reason: str | None) -> list[str]:
     if stopped:
         audit.record(
             db, "stop", "job", job.id,
-            summary=f"{job.code} 수주 취소로 Split 뒤 작업 중단: {', '.join(stopped)}",
+            summary=f"{job.code} 고객 발주 취소로 Split 뒤 작업 중단: {', '.join(stopped)}",
         )  # fmt: skip
         out.insert(0, f"{job.code} Split 뒤 작업지시 {len(stopped)}개 중단 (만든 수량은 재고)")
         planning._notify_planners(
-            db, f"수주 취소: {job.code} 작업 중단", reason, f"/production/jobs/{job.id}"
+            db, f"고객 발주 취소: {job.code} 작업 중단", reason, f"/production/jobs/{job.id}"
         )
     return out
 
@@ -217,7 +219,7 @@ def close_prep(db: Session, job: Job, reason: str | None) -> list[str]:
             continue
         if t.ordered_at is None and t.status == "open":
             t.status, t.done_at = "skipped", clock.now()
-            t.note = f"수주 취소로 생략: {reason or ''}".strip()
+            t.note = f"고객 발주 취소로 생략: {reason or ''}".strip()
             out.append(f"준비 작업 {t.code} {name} 생략")
             continue
         if t.task_code == die.DIE:
@@ -229,7 +231,7 @@ def close_prep(db: Session, job: Job, reason: str | None) -> list[str]:
             notify.notify(
                 db,
                 "prep.order_cancel",
-                f"{name} {t.code} 확인: {job.order.code} 수주 취소",
+                f"{name} {t.code} 확인: {job.order.code} 고객 발주 취소",
                 body="발주한 판이에요. 업체에 취소할지, 받아서 보관할지 정해 주세요.",
                 link=f"/production/jobs/{job.id}",
                 entity="prep_task",
@@ -249,7 +251,7 @@ def _tell_cost(db: Session, job: Job, t: PrepTask) -> None:
     notify.notify(
         db,
         "die.cost",
-        f"목형비 처리 결정 필요: {t.code} ({job.order.code} 수주 취소)",
+        f"목형비 처리 결정 필요: {t.code} ({job.order.code} 고객 발주 취소)",
         body=f"{t.cost or 0:,.0f}원. 고객 청구·회사 부담·자산 보유·폐기 중 정해 주세요.",
         link=link,
         entity="prep_task",
@@ -259,7 +261,7 @@ def _tell_cost(db: Session, job: Job, t: PrepTask) -> None:
 
 
 def on_order_cancelled(db: Session, o: SalesOrder, reason: str | None) -> list[str]:
-    """수주 단위 정리: 납품 요청 취소, 승인 대기 요청 철회, 확정 전 출하 지시 취소."""
+    """고객 발주 단위 정리: 납품 요청 취소, 승인 대기 요청 철회, 확정 전 출하 지시 취소."""
     from app.domain.shipping import service as shipping
 
     out = []
@@ -271,7 +273,7 @@ def on_order_cancelled(db: Session, o: SalesOrder, reason: str | None) -> list[s
     crs = _pending_crs(db, o)
     for cr in crs:
         cr.status, cr.decided_at = "withdrawn", clock.now()
-        cr.decision_note = "수주 전체 취소로 철회"
+        cr.decision_note = "고객 발주 전체 취소로 철회"
     if crs:
         out.append(f"승인 대기 요청 {len(crs)}건 철회")
     for sh in _draft_shipments(db, o):

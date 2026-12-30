@@ -419,7 +419,7 @@ def update_fee(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """디자인비 금액은 디자인이 작업 중에 남긴다. 청구 금액·방식은 영업이 견적·수주 줄에서
+    """디자인비 금액은 디자인이 작업 중에 남긴다. 청구 금액·방식은 영업이 견적·고객 발주 줄에서
     정한다 (12/24 준비비 한 번): 여기 금액은 그 줄의 참고 값."""
     d = _design(db, design_id)
     if not _fee_editable(d, auth):

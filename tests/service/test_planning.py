@@ -83,7 +83,7 @@ def test_reorder_moves_plate_list(m4: Session) -> None:
     job = _job(m4)
     plan = m4.scalar(select(WorkPlan))
     assert plan is not None
-    # 두 번째 Job: 다른 수주에 작업지시만 가진 Job을 직접 만든다
+    # 두 번째 Job: 다른 고객 발주에 작업지시만 가진 Job을 직접 만든다
     o2 = sales.create_order(m4, {"customer_id": job.order.customer_id})
     other = Job(
         code="SO-TEST-J01",
@@ -155,7 +155,7 @@ def test_plate_flow_and_remake(m4: Session) -> None:
 
 
 def test_design_change_unplans_job(m4: Session) -> None:
-    """수주 후 디자인 변경 → Job 보류·편성 해제·판 폐기, 재컨펌 → 다시 준비 중 (7.8, 11.5)."""
+    """고객 발주 후 디자인 변경 → Job 보류·편성 해제·판 폐기, 재컨펌 → 다시 준비 중 (7.8, 11.5)."""
     job = _job(m4)
     plate = planning.wo_of(job, "OP00")
     assert plate is not None

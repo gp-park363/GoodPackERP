@@ -2,8 +2,8 @@
 
 uv run goodpackerp erp | portal | worker
 uv run goodpackerp create-user <아이디> <이름> --role sysadmin [--partner-id N]
-uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 00105 …) + 견적·디자인·수주
-uv run goodpackerp seed-demo --master   # 기준정보만 (견적·수주·생산·외주·발주 없음)
+uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 00105 …) + 견적·디자인·고객 발주
+uv run goodpackerp seed-demo --master   # 기준정보만 (견적·고객 발주·생산·외주·발주 없음)
 uv run goodpackerp reset-demo --master --yes   # 개발 DB를 비우고 데모 다시 (계정·역할은 남김)
 uv run goodpackerp reset-sales --yes   # 영업부터 진행된 데이터만 비우기 (기준정보·계정은 남김)
 uv run goodpackerp reset-sales --products --yes   # + 완제품·구성품·디자인·판 구성·목형까지
@@ -81,14 +81,14 @@ def _seed(db: Any, master: bool) -> list[str]:
     if master:  # 기준정보만: 품목 확정·판 구성 확정·디자인 버전·인쇄기
         log += seed_product_demo(db) + seed_equipment_demo(db)
         return log + seed_catalog_demo(db)  # 고객 3곳·생산 유형·판 구성 모양 (12/17)
-    log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·수주가 없으면 넣는다
-    log += seed_production_demo(db)  # 수주 확정 → Job·발주 (M3)
+    log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·고객 발주가 없으면 넣는다
+    log += seed_production_demo(db)  # 고객 발주 확정 → Job·발주 (M3)
     log += seed_planning_demo(db)  # 인쇄기·작업지시·인쇄 계획 (M4)
     log += seed_mes_demo(db)  # 외주 발주 (M5)
-    log += seed_costing_demo(db)  # 두 번째 수주 끝까지 → 출하·정산 (M6)
+    log += seed_costing_demo(db)  # 두 번째 고객 발주 끝까지 → 출하·정산 (M6)
     log += seed_catalog_demo(db)  # 고객 3곳·생산 유형·판 구성 모양 (12/17), 데모 흐름 뒤에
-    log += seed_progress_demo(db)  # 식품·전자 견적·수주 단계별 3건씩 (12/18, 진행 현황)
-    log += seed_recent_demo(db)  # 수주 비고·게시판·생산 뒤 리비전 (12/26)
+    log += seed_progress_demo(db)  # 식품·전자 견적·고객 발주 단계별 3건씩 (12/18, 진행 현황)
+    log += seed_recent_demo(db)  # 고객 발주 비고·게시판·생산 뒤 리비전 (12/26)
     return log
 
 
@@ -236,7 +236,8 @@ def _reset_sales(yes: bool, products: bool = False) -> None:
         sys.exit("개발·시연·테스트 서버에서만 쓸 수 있어요 (GP_ENV).")
     if not yes:
         sys.exit(
-            "견적·디자인·수주·생산·발주·재고·출하·정산 데이터를 지워요. 맞으면 --yes 를 붙여요."
+            "견적·디자인·고객 발주·생산·발주·재고·출하·정산 데이터를 지워요. 맞으면 --yes 를 "
+            "붙여요."
         )
     with SessionLocal.begin() as db:
         log = clear_products(db) if products else clear_sales_data(db)
@@ -287,10 +288,12 @@ def main() -> None:
     cu.add_argument("--partner", help="협력사 사용자면 협력사 코드 (예: V0004)")
     cu.add_argument("--password", help="생략하면 입력을 받는다 (스크립트용)")
 
-    sd = sub.add_parser("seed-demo", help="설계서 예시 기준정보·견적·수주·Job·발주·인쇄 계획 넣기")
-    sd.add_argument("--master", action="store_true", help="기준정보만 (견적·수주·생산 없음)")
+    sd = sub.add_parser(
+        "seed-demo", help="설계서 예시 기준정보·견적·고객 발주·Job·발주·인쇄 계획 넣기"
+    )
+    sd.add_argument("--master", action="store_true", help="기준정보만 (견적·고객 발주·생산 없음)")
     rd = sub.add_parser("reset-demo", help="개발 DB를 비우고 데모 다시 넣기 (계정·역할은 남김)")
-    rd.add_argument("--master", action="store_true", help="기준정보만 (견적·수주·생산 없음)")
+    rd.add_argument("--master", action="store_true", help="기준정보만 (견적·고객 발주·생산 없음)")
     rd.add_argument("--yes", action="store_true", help="지우는 것에 동의")
     rs = sub.add_parser(
         "reset-sales",

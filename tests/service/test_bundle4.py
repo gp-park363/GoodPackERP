@@ -249,7 +249,7 @@ def test_design_review_request_answer_and_tags(demo: Session) -> None:
             Notification.kind == "design.review_answered", Notification.recipient_user_id == rep.id
         )
     )
-    # 견적 라인에서도 같은 검토가 보인다 (견적 → 수주로 이어짐)
+    # 견적 라인에서도 같은 검토가 보인다 (견적 → 고객 발주로 이어짐)
     ql = demo.get(QuoteLine, rv.quote_line_id)
     assert ql is not None and review.latest(demo, quote_line=ql) is rv
     assert review.carry_to_order in sales.QUOTE_LINE_CONVERTED_HOOKS
@@ -309,7 +309,7 @@ PAPER = "PMNL350"
 
 
 def _draft_layout_with_preorder(db: Session) -> tuple[SalesOrder, Layout]:
-    """등록 수주의 박스·속지를 새 버전(작성) 판 구성에 놓고 원지를 선발주한 상태."""
+    """등록 고객 발주의 박스·속지를 새 버전(작성) 판 구성에 놓고 원지를 선발주한 상태."""
     o = db.scalar(select(SalesOrder))
     assert o is not None
     lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
@@ -386,7 +386,7 @@ def test_sheet_change_screens(
 
 @pytest.fixture
 def shippable(make_user: Callable[..., AppUser], db: Session) -> tuple[SalesOrderLine, D]:
-    """생산을 마친 수주 라인과 출하 가능 수량."""
+    """생산을 마친 고객 발주 라인과 출하 가능 수량."""
     from app.domain.costing.demo import finish_job
     from app.domain.production.demo import seed_production_demo
     from app.domain.production.models import Job
@@ -414,7 +414,7 @@ def test_invoice_free_qty_and_charges(
     line, qty = shippable
     order = db.get(SalesOrder, line.order_id)
     assert order is not None
-    # 수주 수량을 30 넘겨 보내면 넘는 몫은 무상으로 먼저 잡힌다
+    # 고객 발주 수량을 30 넘겨 보내면 넘는 몫은 무상으로 먼저 잡힌다
     line.qty = qty - 30
     sh = shipping.create_shipment(db, order, {line.id: qty})
     sl = sh.lines[0]
@@ -471,7 +471,7 @@ def test_invoice_follows_actual_ship_qty(
     line, made = shippable
     order = db.get(SalesOrder, line.order_id)
     assert order is not None
-    # 수주보다 50 더 만들었다: 기본값은 수주 수량이 아니라 그 라인 몫 재고 전부
+    # 고객 발주보다 50 더 만들었다: 기본값은 고객 발주 수량이 아니라 그 라인 몫 재고 전부
     line.qty = made - 50
     r = next(r for r in shipping.ready_lines(db) if r.line.id == line.id)
     assert r.made == made and r.remaining == made - 50 and r.can_ship == made
@@ -487,7 +487,7 @@ def test_invoice_follows_actual_ship_qty(
     assert (sl.qty, sl.free_qty) == (made - 50, D(30))
     assert sum(p.qty for p in sl.picks) == made - 20
     assert all(p.loaded_at for p in sl.picks)
-    # 수주보다 적게 나가면 무상 없이 그 수량만 납품, 금액도 그 수량으로
+    # 고객 발주보다 적게 나가면 무상 없이 그 수량만 납품, 금액도 그 수량으로
     c = as_role("shipping")
     res = c.post(
         f"/shipping/shipments/{sh.id}/qty",
@@ -739,7 +739,7 @@ def test_invoice_prep_fees(
     assert c.detail is not None and "디자인비" in c.detail and line.item.name in c.detail
     assert mine["sample"].detail is not None and "샘플비" in mine["sample"].detail
     assert shipping.unbilled_prep(db, order.id) == []
-    # 넣은 칸은 수주에서 못 고친다
+    # 넣은 칸은 고객 발주에서 못 고친다
     with pytest.raises(BusinessError, match="이미 거래명세서"):
         sales.set_order_prep(db, order, line, {"die": D(1)}, None)
     with pytest.raises(BusinessError, match="이미 거래명세서"):  # 표에서 빼도 안 된다

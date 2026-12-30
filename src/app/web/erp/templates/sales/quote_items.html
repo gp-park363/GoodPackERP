@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ total | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">견적에서 만든 제품이에요. 코드는 임시(견적번호-n)이고, 수주 1차 확정 때 정식 코드를 받아 기준정보 품목으로 넘어가요. 새로 만들기·사양 변경은 견적 화면에서 해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">견적에서 만든 제품이에요. 코드는 임시(견적번호-n)이고, 고객 발주 1차 확정 때 정식 코드를 받아 기준정보 품목으로 넘어가요. 새로 만들기·사양 변경은 견적 화면에서 해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/sales/quote-items" hx-target="#results"

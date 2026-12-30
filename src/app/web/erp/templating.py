@@ -63,7 +63,8 @@ env.globals.update(
 
 
 def board_posts(obj: object, related: bool = False) -> list:
-    """문서 화면 게시판 (12/25): 그 문서에 걸린 글. related면 수주에 이어진 품목·판·Job·출하까지.
+    """문서 화면 게시판 (12/25): 그 문서에 걸린 글. related면
+    고객 발주에 이어진 품목·판·Job·출하까지.
     문서를 읽은 요청의 세션으로 읽는다."""
     from sqlalchemy.orm import object_session
 

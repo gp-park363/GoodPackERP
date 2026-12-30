@@ -22,17 +22,12 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     assert '<h1 class="page-title">영업</h1>' in nav
     tabs = nav.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
-    assert labels == ["견적 관리", "수주 관리", "발주 관리", "단가 관리"]  # 묶음 (12/17)
+    assert labels == ["견적 관리", "발주 관리", "단가 관리"]  # 묶음 (12/30)
     subs = {
         "/sales/quotes": ["견적", "견적품", "디자인 의뢰", "칼선 의뢰"],
-        "/sales/orders": ["수주", "생산 확정", "변경 비용"],
-        "/sales/sheet-orders": [
-            "원지·원단 발주",
-            "박·수지판 발주",
-            "외주 발주",
-            "부속품 발주",
-            "박·수지판 대장",
-        ],
+        "/sales/orders": ["발주 업무", "박·수지판 대장", "변경 비용"],
+        # 원지·원단 등 발주 목록은 발주 업무 탭으로 (12/30): 메뉴는 그대로 발주 관리
+        "/sales/sheet-orders": ["발주 업무", "박·수지판 대장", "변경 비용"],
         "/masterdata/outsource-rates": [
             "원지·원단 표준 단가",
             "부속품 구매 단가",
@@ -64,7 +59,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     assert "발주 취소" in detail and "회신 대리 입력" not in detail  # 대리 입력은 생산관리 (12/18)
     r = c.post(
         f"/purchase/orders/{sheet.id}/cancel",
-        data={"reason": "수주 취소"},
+        data={"reason": "고객 발주 취소"},
         headers={"referer": f"http://testserver/sales/sheet-orders/{sheet.id}"},
         follow_redirects=False,
     )

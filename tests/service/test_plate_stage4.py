@@ -1,4 +1,4 @@
-"""판 대장 4단계 (12/25): 수주 품목 탭 판마다 묶어 보기, 실주·만료 견적의 견적 판 정리,
+"""판 대장 4단계 (12/25): 고객 발주 품목 탭 판마다 묶어 보기, 실주·만료 견적의 견적 판 정리,
 엑셀 판 시트·제품 시트의 판 코드."""
 
 from datetime import timedelta
@@ -35,7 +35,7 @@ def _quote(db: Session) -> Quote:
 
 
 def test_order_lines_grouped_by_plate(client: TestClient, db: Session) -> None:  # noqa: F811
-    """수주 품목 탭: 판마다 머리 줄(판 이름 (코드)·독판/합판·사양 요약) 아래 라인."""
+    """고객 발주 품목 탭: 판마다 머리 줄(판 이름 (코드)·독판/합판·사양 요약) 아래 라인."""
     q = _quote(db)
     box = _item(db, BOX)
     a = sales.add_quote_line(db, q, box.id, tiers="1000")
@@ -72,7 +72,8 @@ def test_expired_quote_plates_stop_after_days(
     client: TestClient,  # noqa: F811
     db: Session,
 ) -> None:
-    """유효 기한 + 설정 날수(기본 30일)가 지나면 견적 판 중지, 고치거나 수주로 바꾸면 되살린다."""
+    """유효 기한 + 설정 날수(기본 30일)가 지나면 견적 판 중지,
+    고치거나 고객 발주로 바꾸면 되살린다."""
     q = _quote(db)
     main = _quote_item(client, db, q, copy=BOX)
     lay = main.plate

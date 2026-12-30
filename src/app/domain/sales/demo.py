@@ -1,7 +1,7 @@
-"""M2 데모 데이터: 견적 → 디자인 컨펌 → 수주 (통합 시나리오 9: 미컨펌 디자인이면 확정 불가).
+"""M2 데모 데이터: 견적 → 디자인 컨펌 → 고객 발주 (통합 시나리오 9: 미컨펌 디자인이면 확정 불가).
 
 기준정보 데모(masterdata.demo)가 먼저 있어야 한다. 데모 고객(00105)의 견적이 있으면 아무것도
-하지 않는다 (직접 넣은 견적·수주가 있어도 더한다, 12/16).
+하지 않는다 (직접 넣은 견적·고객 발주가 있어도 더한다, 12/16).
 `uv run goodpackerp seed-demo` 가 기준정보에 이어 이 데이터도 넣는다.
 """
 
@@ -17,13 +17,13 @@ from app.domain.masterdata.models import Customer, Item, Layout
 from app.domain.sales import service as svc
 from app.domain.sales.models import Design, Quote
 
-DEMO_PO = "PO-DEMO-0001"  # 데모 수주 (생산·출하 데모는 이 고객의 수주만 다룬다)
+DEMO_PO = "PO-DEMO-0001"  # 데모 고객 발주 (생산·출하 데모는 이 고객의 고객 발주만 다룬다)
 DEMO_CUSTOMER = "00105"
 
 
 def seed_product_demo(db: Session) -> list[str]:
     """제품 기준정보 쪽: 품목 확정, 판 구성 확정, 디자인 버전.
-    견적·수주 없이 기준정보만 넣을 때도 쓴다 (seed-demo --master). 디자인이 있으면 건너뛴다."""
+    견적·고객 발주 없이 기준정보만 넣을 때도 쓴다 (seed-demo --master). 디자인이 있으면 건너뛴다."""
     box = db.scalar(select(Item).where(Item.code == "F001050002300"))
     insert = db.scalar(select(Item).where(Item.code == "I001050005100"))
     lay = db.scalar(select(Layout).where(Layout.code == "L00105001201"))
@@ -35,7 +35,7 @@ def seed_product_demo(db: Session) -> list[str]:
     today = clock.today()
 
     # 속지 Split 전 공정은 박스와 같은 판의 공정 (12/24 판 먼저 구조: 맞출 것이 없다)
-    # 수주 이력이 있는 품목으로 두고 판 구성을 확정한다
+    # 고객 발주 이력이 있는 품목으로 두고 판 구성을 확정한다
     for it in (box, insert):
         if it.status == "draft" and not it.is_incomplete:
             md.confirm_item_on_order(db, it)
@@ -88,14 +88,14 @@ def seed_sales_demo(db: Session) -> list[str]:
     tier = next(t for t in line.tiers if t.qty == 1900)
     log.append(f"견적 {q.code}: 1,900개 단가 {tier.unit_price:,.0f}원")
 
-    # ---- 수주: 견적 1,900개 구간 전환 → 속지 3,800 자동 추가. 속지 미컨펌 → 생산 확정 대기
+    # ---- 고객 발주: 견적 1,900개 구간 전환 → 속지 3,800 자동 추가. 속지 미컨펌 → 생산 확정 대기
     order = svc.quote_to_order(db, q, {line.id: tier.id})
     order.due_date = due
     order.customer_po = DEMO_PO
     for ln in order.lines:
         ln.due_date = due
     log.append(
-        f"수주 {order.code}: 박스 1,900 + 속지 3,800 "
+        f"고객 발주 {order.code}: 박스 1,900 + 속지 3,800 "
         "(속지 디자인 컨펌 대기: 1차 확정은 되고 생산 확정은 컨펌 뒤)"
     )
     db.flush()

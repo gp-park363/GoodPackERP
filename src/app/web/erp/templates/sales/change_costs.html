@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">원지·원단 발주 변경 등으로 생긴 비용이에요. 수주에 연결만 하고 수주 금액·원가는 바꾸지 않아요 (변경 검토 3.6).</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">원지·원단 발주 변경 등으로 생긴 비용이에요. 고객 발주에 연결만 하고 고객 발주 금액·원가는 바꾸지 않아요 (변경 검토 3.6).</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form class="toolbar" method="get" action="/sales/change-costs">
@@ -12,7 +12,7 @@
   </div>
   {% if rows %}
   <table class="table mt-24">
-    <thead><tr><th>날짜</th><th>수주</th><th>처리</th><th class="num">금액</th><th>내용</th></tr></thead>
+    <thead><tr><th>날짜</th><th>고객 발주</th><th>처리</th><th class="num">금액</th><th>내용</th></tr></thead>
     <tbody>{% for c in rows %}<tr>
       <td>{{ c.occurred_on }}</td>
       <td><a class="text-code" href="/sales/orders/{{ c.order_id }}?tab=preorder">{{ orders[c.order_id].code }}</a> {{ orders[c.order_id].customer.name }}</td>

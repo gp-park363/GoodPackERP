@@ -343,7 +343,7 @@ class UsageRow:
 
 
 def _usage(db: Session, lay: Layout) -> list[tuple[str, list[UsageRow]]]:
-    """이 판을 쓰는 견적·수주·Job (최근 순, 50건까지)."""
+    """이 판을 쓰는 견적·고객 발주·Job (최근 순, 50건까지)."""
     quotes: dict[int, UsageRow] = {}
     for ln, q in db.execute(
         select(QuoteLine, Quote)
@@ -394,7 +394,7 @@ def _usage(db: Session, lay: Layout) -> list[tuple[str, list[UsageRow]]]:
     ]
     return [
         ("견적", list(quotes.values())[:50]),
-        ("수주", list(orders.values())[:50]),
+        ("고객 발주", list(orders.values())[:50]),
         ("Job", jobs),
     ]
 
@@ -706,7 +706,7 @@ def resolve_change(
             value = Decimal(amount)
             order_id = int(str(data.get(f"order_{i}") or ""))
         except (InvalidOperation, ValueError) as e:
-            raise BusinessError("비용 금액과 수주를 확인해 주세요.") from e
+            raise BusinessError("비용 금액과 고객 발주를 확인해 주세요.") from e
         costs.append(
             sheet_change.CostInput(order_id, str(data.get(f"kind_{i}") or ""), value,
                                    str(data.get(f"note_{i}") or ""))

@@ -1545,7 +1545,7 @@ def cancel_outsourcing(db: Session, job: Job) -> list[str]:
                 db,
                 "os.cancel",
                 f"외주 발주 취소 {os.code}",
-                body="고객 수주 취소로 작업이 취소됐어요.",
+                body="고객 발주 취소로 작업이 취소됐어요.",
                 link=f"/os/{os.id}",
                 entity="outsource_order",
                 entity_id=os.id,

@@ -1,4 +1,5 @@
-"""수주 전체 취소 화면 (12/18): 확인 팝업 → 생산리더 승인 요청, 영업리더 알림, 승인 화면에 영향."""
+"""고객 발주 전체 취소 화면 (12/18): 확인 팝업 → 생산리더 승인
+요청, 영업리더 알림, 승인 화면에 영향."""
 
 from collections.abc import Callable
 
@@ -36,7 +37,7 @@ def test_cancel_popup_request_and_approve(
     pop = ok(client, f"/sales/orders/{o.id}/cancel-check")
     assert "취소하면 일어나는 일" in pop and "cancel-request" in pop
     assert "위 내용을 확인했어요" in pop and "생산리더 승인" in pop
-    # 생산 확정한 수주는 바로 취소 안 됨
+    # 생산 확정한 고객 발주는 바로 취소 안 됨
     r = client.post(f"/sales/orders/{o.id}/cancel", data={"reason": "x"})
     assert r.status_code >= 400 and "생산리더 승인" in r.text and o.status == "confirmed"
 
@@ -55,7 +56,7 @@ def test_cancel_popup_request_and_approve(
         )
     )
     assert note is not None and "영향" in (note.body or "")
-    assert "수주 취소 승인 대기" in ok(client, f"/sales/orders/{o.id}")
+    assert "고객 발주 취소 승인 대기" in ok(client, f"/sales/orders/{o.id}")
     assert "취소 영향" in ok(client, f"/board/change/{cr.id}")  # 게시판 변경 요청 글 (12/25)
 
     r = client.post(f"/production/changes/{cr.id}/approve", data={"note": ""})

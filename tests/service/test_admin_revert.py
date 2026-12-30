@@ -221,7 +221,7 @@ def test_design_unfix_and_unstop(demo: Session, asker: AppUser) -> None:
     assert "더 새 버전" in _option(demo, "design", d, "design.unstop").blockers[0]
 
 
-# ================================================================ 수주
+# ================================================================ 고객 발주
 
 
 def test_order_unconfirm(db: Session, asker: AppUser) -> None:

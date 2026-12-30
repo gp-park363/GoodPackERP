@@ -146,7 +146,7 @@ def todo(request: Request, db: DB, auth: AuthInfo = Depends(current_auth)) -> Re
 def _sales_search(
     db: Session, like: str, qq: str, auth: AuthInfo
 ) -> list[tuple[str, str, list[tuple[str, str, str]]]]:
-    """통합 검색: 수주(번호·고객 발주 번호)·견적 (영업 조회)·디자인 번호 (디자인 조회)."""
+    """통합 검색: 고객 발주(번호·고객 발주서 번호)·견적 (영업 조회)·디자인 번호 (디자인 조회)."""
     orders = db.scalars(
         select(SalesOrder)
         .where(or_(SalesOrder.code.ilike(like), SalesOrder.customer_po.ilike(like)))
@@ -161,7 +161,7 @@ def _sales_search(
     ).unique()
     out = [
         (
-            "수주",
+            "고객 발주",
             f"/sales/orders?q={qq}&status=all",
             [(f"/sales/orders/{o.id}", o.code, o.customer.name) for o in orders],
         ),

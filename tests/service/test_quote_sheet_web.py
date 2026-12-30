@@ -181,7 +181,7 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
     doc = ok(client, f"/sales/quotes/{q.id}/document")
     assert "합판 운송비 7만" in doc and '<h3 class="mt-16">합판 <' not in doc  # 고른 안만
     assert "두 박스" not in doc  # 칼선 요청 내용은 견적 비고가 아니다
-    # 수주 전환은 3a에서 (옛 전환 길은 없앰)
+    # 고객 발주 전환은 3a에서 (옛 전환 길은 없앰)
     with pytest.raises(BusinessError, match="다음 개발 단계"):
         sales_svc.quote_to_order(db, q, {})
 

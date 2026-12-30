@@ -2,7 +2,7 @@
 {# 게시판 목록 (12/25): 내 부서로 온 글 · 내가 쓴 글 · 전체. 분류·상태·대상 종류로 거르고 제목·내용·대상으로 찾는다 #}
 {% block page_status %}{% if open_count %}<span class="chip chip-orange">내 부서 열린 변경 요청 {{ open_count | num }}건</span>{% endif %}{% endblock %}
 {% block page_actions %}<a class="btn btn-primary" href="/board/new">글쓰기</a>{% endblock %}
-{% block page_desc %}<p class="page-desc">모든 부서가 함께 쓰는 게시판이에요. 수주·품목·판 같은 대상을 골라 변경 요청·문의·공유를 남기면 받는 부서에 알림이 가요. 수량·납기·취소 같은 승인 요청도 여기 글로 올라오고, 그 글에서 승인·반려해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">모든 부서가 함께 쓰는 게시판이에요. 고객 발주·품목·판 같은 대상을 골라 변경 요청·문의·공유를 남기면 받는 부서에 알림이 가요. 수량·납기·취소 같은 승인 요청도 여기 글로 올라오고, 그 글에서 승인·반려해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <div class="seg" role="radiogroup" aria-label="보기">
@@ -45,7 +45,7 @@
     </tbody>
   </table>
   {% else %}
-  <div class="empty-state"><p class="empty-title">글이 없어요</p><p class="text-sub">글쓰기로 수주·품목 같은 대상을 골라 남겨 보세요.</p></div>
+  <div class="empty-state"><p class="empty-title">글이 없어요</p><p class="text-sub">글쓰기로 고객 발주·품목 같은 대상을 골라 남겨 보세요.</p></div>
   {% endif %}
   </div>
 </section>

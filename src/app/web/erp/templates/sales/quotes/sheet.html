@@ -42,7 +42,7 @@
 
 {% if q.status == "confirmed" %}
 <section class="card">
-  <h2 class="card-title">확정 <span class="text-sub">고객과 정한 안·수량·단가. 수주 전환은 다음 단계에서 만들어요 (확정 견적 + 확정 칼선 + 납기)</span></h2>
+  <h2 class="card-title">확정 <span class="text-sub">고객과 정한 안·수량·단가. 고객 발주 전환은 다음 단계에서 만들어요 (확정 견적 + 확정 칼선 + 납기)</span></h2>
   <table class="table mt-8">
     <thead><tr><th>박스</th><th>안</th><th class="num">수량</th><th class="num">확정 단가</th><th class="num">금액</th></tr></thead>
     <tbody>
@@ -100,7 +100,7 @@
     {% if die_request %} · 의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ rules.REQUEST_STATUS[die_request.status] }}{% endif %}
     <span class="text-sub">칼선 안 {{ dieline.dielines | rejectattr("status", "equalto", "stopped") | list | length }}개</span>
   {% elif die_request %} 의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ rules.REQUEST_STATUS[die_request.status] }}
-  {% else %} <span class="text-sub">아직 의뢰하지 않았어요. 수주 전환은 칼선이 확정돼야 해요</span>{% endif %}
+  {% else %} <span class="text-sub">아직 의뢰하지 않았어요. 고객 발주 전환은 칼선이 확정돼야 해요</span>{% endif %}
   </div>
 </section>
 

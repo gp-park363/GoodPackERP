@@ -1,4 +1,5 @@
-"""12/26 공정 비고: 판·제품 비고 탭(기본 + 공정), 수주로 복사·수주에서 고치기, 작업지시에 보이기."""
+"""12/26 공정 비고: 판·제품 비고 탭(기본 + 공정), 고객 발주로
+복사·고객 발주에서 고치기, 작업지시에 보이기."""
 
 import json
 
@@ -77,29 +78,29 @@ def test_order_copy_edit_and_work_orders(demo: Session) -> None:  # noqa: F811
     md.save_notes(db, box, "제품 기본", [("OP05", "제품 탈지")])
     md.save_notes(db, box.plate, "판 기본", [("OP01", "판 인쇄")])
     o, job = _released(db)
-    # 데모 수주는 데모 비고(12/26 데모)를 넣을 때 복사됐다 → 기준정보를 고쳐도 그대로
+    # 데모 고객 발주는 데모 비고(12/26 데모)를 넣을 때 복사됐다 → 기준정보를 고쳐도 그대로
     plates, _ = order_notes.note_sets(db, o)
     assert plates and all(ns.base not in ("판 기본", "제품 기본") for ns in plates)
     assert any("합판" in ns.base for ns in plates)
     line = _line(o, BOX)
-    # 수주에서 고치기
+    # 고객 발주에서 고치기
     assert order_notes.save(
-        db, o, "plate", job.layout_id, "수주 판 기본", [("OP01", "수주 판 인쇄")]
+        db, o, "plate", job.layout_id, "고객 발주 판 기본", [("OP01", "고객 발주 판 인쇄")]
     )
-    assert order_notes.save(db, o, "line", line.id, "", [("OP05", "수주 제품 탈지")])
-    assert not order_notes.save(db, o, "line", line.id, "", [("OP05", "수주 제품 탈지")])
+    assert order_notes.save(db, o, "line", line.id, "", [("OP05", "고객 발주 제품 탈지")])
+    assert not order_notes.save(db, o, "line", line.id, "", [("OP05", "고객 발주 제품 탈지")])
     db.expire_all()
     book = NoteBook(db, [job])
     wos = {
         w.process_code: w for w in db.scalars(select(WorkOrder).where(WorkOrder.job_id == job.id))
     }
     print_notes = book.for_wo(job, "OP01")
-    assert print_notes[:2] == ["수주 판 기본", "수주 판 인쇄"]
-    assert "제품 탈지" not in " ".join(print_notes)  # 기준정보 글이 아니라 수주 복사본
+    assert print_notes[:2] == ["고객 발주 판 기본", "고객 발주 판 인쇄"]
+    assert "제품 탈지" not in " ".join(print_notes)  # 기준정보 글이 아니라 고객 발주 복사본
     if "OP05" in wos:
-        assert any("수주 제품 탈지" in n for n in book.for_wo(job, "OP05", line.id))
+        assert any("고객 발주 제품 탈지" in n for n in book.for_wo(job, "OP05", line.id))
 
-    # 복사 전 수주(지난 수주): 기준정보의 비고를 읽는다
+    # 복사 전 고객 발주(지난 고객 발주): 기준정보의 비고를 읽는다
     db.execute(delete(OrderNote).where(OrderNote.order_id == o.id))
     db.flush()
     book = NoteBook(db, [job])

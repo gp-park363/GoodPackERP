@@ -1,4 +1,4 @@
-"""전사 진행 현황 (12/18): 수주 건 한 줄, 칸 7개, 마감 전까지 보기, 진행 기록 합치기·알림."""
+"""전사 진행 현황 (12/18): 고객 발주 건 한 줄, 칸 7개, 마감 전까지 보기, 진행 기록 합치기·알림."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def test_order_row_from_release_to_shipment(db: Session) -> None:
     row = pg.get_row(db, "order", o.id)
     assert row is not None and row.done and row.finished_on == sh.ship_date
 
-    # 마감 전까지: 출하 끝난 수주도 그달 마감 잠금 전까지 보인다
+    # 마감 전까지: 출하 끝난 고객 발주도 그달 마감 잠금 전까지 보인다
     keys = lambda show: {r.key for r in pg.board(db, pg.Filter(show=show))}  # noqa: E731
     assert row.key in keys("close") and row.key not in keys("open")
     db.add(MonthClose(month=f"{sh.ship_date:%Y-%m}", lock_at=clock.now()))
@@ -116,7 +116,7 @@ def test_board_screen_and_log(
     assert 'id="pg-refresh"' in html and 'hx-target="#results"' in html  # 열린 화면 자동 갱신
     ln = o.lines[0]
     qty = f'<span class="pg-qty">{ln.qty:,.0f}{ln.item.base_unit}</span>'
-    assert qty in html  # 수주 수량
+    assert qty in html  # 고객 발주 수량
     assert "무지 골판지 진행" in ok(client, "/progress?dept=production")
     assert o.code not in ok(client, "/progress?dept=design")
     # 필터를 바꾸면 목록 부분만 다시 그린다 (막힘·지연만 해제 → 500이던 것)
@@ -126,7 +126,7 @@ def test_board_screen_and_log(
     )
     assert part.status_code == 200 and o.code in part.text and "pg-band" in part.text
     panel = ok(client, f"/progress/order-{o.id}")
-    assert "인쇄기 점검으로 반나절 밀림" in panel  # Job 기록이 수주 줄에 모인다
+    assert "인쇄기 점검으로 반나절 밀림" in panel  # Job 기록이 고객 발주 줄에 모인다
     assert job.code in panel
     assert f'<span class="pg-qty">{ln.qty:,.0f}{ln.item.base_unit}</span>' in panel
 
@@ -140,7 +140,7 @@ def test_board_screen_and_log(
         "고객이 출하 하루 당겨 달래요" in r.text
         and "1명에게 알렸어요" in json.loads(r.headers["HX-Trigger"])["toast"]["message"]
     )
-    # 12/28 게시판 통합: 진행 현황에서 쓴 글은 수주 게시판 「진행」 글
+    # 12/28 게시판 통합: 진행 현황에서 쓴 글은 고객 발주 게시판 「진행」 글
     post = db.scalars(
         select(BoardPost).where(BoardPost.entity == "sales_order", BoardPost.entity_id == o.id)
     ).first()

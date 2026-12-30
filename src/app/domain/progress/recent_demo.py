@@ -1,10 +1,12 @@
 """데모: 12/25~26 바뀐 흐름을 보여 주는 데이터 (전체 데모 흐름 뒤에 넣는다).
 
-- 수주에서 고친 비고: 생산 확정한 데모 식품 수주(F2)의 판·제품 비고를 이 수주에서만 고친다
-- 게시판: 부서 사이 공유·문의 글 (수주·품목·판에 붙인 글)
+- 고객 발주에서 고친 비고: 생산 확정한 데모 식품 고객 발주(F2)의
+  판·제품 비고를 이 고객 발주에서만 고친다
+- 게시판: 부서 사이 공유·문의 글 (고객 발주·품목·판에 붙인 글)
 - 생산 뒤 리비전: 생산에 쓰인 데모 화장품 박스를 고객 요청으로 리비전 (리비전 이력 탭)
 
-기준정보 쪽(기준 파렛트·구성품 포장 방식·판·제품 비고)은 masterdata 데모에서 수주보다 먼저 넣는다.
+기준정보 쪽(기준 파렛트·구성품 포장 방식·판·제품 비고)은
+masterdata 데모에서 고객 발주보다 먼저 넣는다.
 """
 
 from sqlalchemy import select
@@ -19,7 +21,7 @@ from app.domain.sales import notes as order_notes
 from app.domain.sales.models import SalesOrder
 
 BOX = "F001050002300"  # 데모 화장품 칼라합지박스 (생산·출하까지 간 제품)
-FIRST_TITLE = "[데모] 소스 단상자 이번 수주 코팅 변경"  # 이 글이 있으면 이미 넣은 것
+FIRST_TITLE = "[데모] 소스 단상자 이번 고객 발주 코팅 변경"  # 이 글이 있으면 이미 넣은 것
 
 
 def _order(db: Session, po: str) -> SalesOrder | None:
@@ -33,7 +35,7 @@ def seed_recent_demo(db: Session) -> list[str]:
     sauce_order, gift_order = _order(db, "F2"), _order(db, "F3")
     box = db.scalar(select(Item).where(Item.code == BOX))
 
-    # ---- 수주 비고: 생산 확정한 수주에서 이번 수주만 고친다 (기준정보는 그대로)
+    # ---- 고객 발주 비고: 생산 확정한 고객 발주에서 이번 고객 발주만 고친다 (기준정보는 그대로)
     if sauce_order is not None:
         order_notes.ensure(db, sauce_order)
         line = next(ln for ln in sauce_order.lines if ln.status != "cancelled")
@@ -43,8 +45,8 @@ def seed_recent_demo(db: Session) -> list[str]:
                 sauce_order,
                 "plate",
                 line.layout_id,
-                "이번 수주는 납기 임박: 코팅 뒤 바로 톰슨",
-                [("OP02", "고객 요청으로 UV 코팅 한 단계 낮게 (이번 수주만)")],
+                "이번 고객 발주는 납기 임박: 코팅 뒤 바로 톰슨",
+                [("OP02", "고객 요청으로 UV 코팅 한 단계 낮게 (이번 고객 발주만)")],
             )
         order_notes.save(
             db,
@@ -54,7 +56,9 @@ def seed_recent_demo(db: Session) -> list[str]:
             "6,000개 중 1,000개를 먼저 출하할 수 있게 포장",
             [],
         )
-        log.append(f"[12/26] {sauce_order.code} 수주 비고 고침 (판: 코팅 변경, 제품: 먼저 출하)")
+        log.append(
+            f"[12/26] {sauce_order.code} 고객 발주 비고 고침 (판: 코팅 변경, 제품: 먼저 출하)"
+        )
 
     # ---- 게시판: 부서 사이 공유·문의
     posts = []
@@ -64,8 +68,8 @@ def seed_recent_demo(db: Session) -> list[str]:
                 db,
                 category="share",
                 title=FIRST_TITLE,
-                body="고객 요청으로 이번 수주만 UV 코팅을 한 단계 낮춰요. 수주 비고 탭에 "
-                "적어 두었고 작업지시에도 보여요. 기준정보(다음 수주)는 그대로예요.",
+                body="고객 요청으로 이번 고객 발주만 UV 코팅을 한 단계 낮춰요. 고객 발주 비고 탭에 "
+                "적어 두었고 작업지시에도 보여요. 기준정보(다음 고객 발주)는 그대로예요.",
                 entity="sales_order",
                 entity_id=sauce_order.id,
                 depts=("planning", "floor"),

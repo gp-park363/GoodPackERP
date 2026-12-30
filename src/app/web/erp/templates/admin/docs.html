@@ -3,7 +3,7 @@
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" method="get" action="/admin/docs">
-    <input class="input" type="search" name="q" value="{{ q }}" placeholder="문서 번호, 고객 발주 번호, 고객·협력사·제품 이름" aria-label="검색" style="flex:1;max-width:480px" autofocus
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="문서 번호, 고객 발주서 번호, 고객·협력사·제품 이름" aria-label="검색" style="flex:1;max-width:480px" autofocus
       hx-get="/admin/docs" hx-target="#results" hx-include="#search" hx-trigger="input changed delay:400ms" hx-push-url="false">
     <select class="input" name="kind" aria-label="문서 종류" style="min-width:0"
       hx-get="/admin/docs" hx-target="#results" hx-include="#search" hx-trigger="change" hx-push-url="false">

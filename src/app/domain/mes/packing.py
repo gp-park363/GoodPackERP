@@ -41,7 +41,7 @@ _SIGN = {"in": 1, "out": -1, "use": -1, "adjust": 1}
 
 
 def is_sold(db: Session, piece: PieceLot) -> bool:
-    """수주 품목인가 (상위 박스에 투입되는 구성품 소요가 아닌가)."""
+    """고객 발주 품목인가 (상위 박스에 투입되는 구성품 소요가 아닌가)."""
     ji = db.scalar(
         select(JobItem).where(
             JobItem.job_id == piece.job_id,
@@ -53,7 +53,7 @@ def is_sold(db: Session, piece: PieceLot) -> bool:
 
 
 def needs_pack(db: Session, wo: WorkOrder) -> bool:
-    """이 작업지시 실적에서 포장 정보를 넣는가: 사내 마지막 공정(Split 뒤)이고 수주 품목.
+    """이 작업지시 실적에서 포장 정보를 넣는가: 사내 마지막 공정(Split 뒤)이고 고객 발주 품목.
     예전 라우팅으로 만든 포장(OP08) 작업지시도 그 화면에서 넣는다."""
     if wo.is_outsourced:
         return False
@@ -325,7 +325,7 @@ def _job(db: Session, piece: PieceLot) -> Job:
 
 
 def awaiting_pack(db: Session, piece: PieceLot) -> bool:
-    """탈지(사내 Split)로 끝난 수주 품목인데 포장 정보가 아직 없다."""
+    """탈지(사내 Split)로 끝난 고객 발주 품목인데 포장 정보가 아직 없다."""
     if piece.status != "stocked" or piece.holder_partner_id is not None:
         return False
     swo = mes.split_wo(_job(db, piece))

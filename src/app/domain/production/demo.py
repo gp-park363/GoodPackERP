@@ -1,7 +1,7 @@
-"""M3 데모 데이터: 수주 1차 확정 → 생산 확정 → Job·MRP·발주서 → 발주 (공급사 회신 대기).
+"""M3 데모 데이터: 고객 발주 1차 확정 → 생산 확정 → Job·MRP·발주서 → 발주 (공급사 회신 대기).
 
-M2 데모(sales.demo) 다음에 넣는다. 데모 수주에 Job이 있으면 아무것도 하지 않는다.
-데모 고객(00105)의 수주·발주만 다룬다 (직접 넣은 수주는 건드리지 않는다, 12/16).
+M2 데모(sales.demo) 다음에 넣는다. 데모 고객 발주에 Job이 있으면 아무것도 하지 않는다.
+데모 고객(00105)의 고객 발주·발주만 다룬다 (직접 넣은 고객 발주는 건드리지 않는다, 12/16).
 포털에서 회신을 시험하려면 한국제지(V0004) 소속 사용자를 만든다:
     uv run goodpackerp create-user <로그인> <이름> --partner V0004 \
         --role partner_work
@@ -41,9 +41,9 @@ def seed_production_demo(db: Session) -> list[str]:
             sales.reply_proof(db, insert, "confirmed", replied_by="김담당")
             log.append(f"디자인 {insert.code} 컨펌")
         sales.confirm_order(db, order)  # 1차 확정 (디자인·목형이 확정돼 있어 납기까지)
-        log.append(f"수주 {order.code} 1차 확정")
+        log.append(f"고객 발주 {order.code} 1차 확정")
     db.flush()  # 명령줄 세션은 autoflush가 꺼져 있어 확정 상태가 아래 조회에 보이게
-    # 생산 확정 (스케줄잡과 같은 절차): 데모 고객의 확정 수주만
+    # 생산 확정 (스케줄잡과 같은 절차): 데모 고객의 확정 고객 발주만
     for o in db.scalars(
         select(SalesOrder).where(
             SalesOrder.status == "confirmed", SalesOrder.customer_id == order.customer_id
@@ -54,9 +54,9 @@ def seed_production_demo(db: Session) -> list[str]:
         r = release.run(db, order=o)
         if not r.released:
             why = next((e["reasons"] for e in r.results if e["reasons"]), [])
-            log.append(f"수주 {o.code}: 생산 확정하지 못했어요 ({'; '.join(why[:1])})")
+            log.append(f"고객 발주 {o.code}: 생산 확정하지 못했어요 ({'; '.join(why[:1])})")
             continue
-        log.append(f"수주 {o.code} 생산 확정 → Job {len(prod.order_jobs(db, o.id))}개")
+        log.append(f"고객 발주 {o.code} 생산 확정 → Job {len(prod.order_jobs(db, o.id))}개")
     jobs = list(db.scalars(select(Job).where(Job.order_id == order.id)).unique())
     for job in jobs:
         log.append(f"Job {job.code}: 투입 {job.input_sheets}매, 준비 작업 {len(job.prep_tasks)}건")

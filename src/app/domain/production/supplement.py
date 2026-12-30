@@ -1,11 +1,11 @@
-"""부족분 추가 생산 (12/18): 불량으로 수주 수량이 모자라면 생산관리가 보충 Job을 바로 만든다.
+"""부족분 추가 생산 (12/18): 불량으로 고객 발주 수량이 모자라면 생산관리가 보충 Job을 바로 만든다.
 
-- 보충 Job = 원 Job과 같은 수주·판 구성·공정 (번호 원 Job-R1, R2 …). 생산 확정 조건(디자인·목형
+- 보충 Job = 원 Job과 같은 고객 발주·판 구성·공정 (번호 원 Job-R1, R2 …). 생산 확정 조건(디자인·목형
   확정)은 원 Job에서 이미 통과했으니 다시 묻지 않는다. 목형·수지판은 있는 것을 쓰고, 오프셋 판은
   인쇄 뒤 폐기가 기본이라 소부부터 다시 한다. 원지·판재는 재고 충당 → 모자라면 발주 초안.
 - 분할 납품 라인이어도 보충 Job은 일반 Job으로 한 번에 끝낸다 (보통 소량).
 - 원가: 보충분 재고 단가 = 원 Job 개당 원가. 보충 Job 원가 중 그것을 넘는 부분 = 불량 손실.
-- 생산관리가 요청 → 생산리더 승인(변경 승인 화면) 때 만든다. 만들면 수주 담당 영업에 알린다.
+- 생산관리가 요청 → 생산리더 승인(변경 승인 화면) 때 만든다. 만들면 고객 발주 담당 영업에 알린다.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ class LineSupply:
     line: SalesOrderLine
     made: Decimal  # 완성(재고 입고) 수량
     coming: Decimal  # 진행 중 예상 (Split 뒤 개체 Lot + Split 전 Job 예상 양품)
-    shortage: Decimal  # 수주 수량 − 완성 − 진행 중 (0 이상)
+    shortage: Decimal  # 고객 발주 수량 − 완성 − 진행 중 (0 이상)
 
 
 def line_supply(db: Session, line: SalesOrderLine) -> LineSupply:
@@ -91,9 +91,9 @@ def check(db: Session, src: Job, line: SalesOrderLine, qty: Decimal, reason: str
     if qty <= 0:
         raise BusinessError("수량은 0보다 커야 해요.")
     if line.demand_kind != "order" or line.id not in {ji.order_line_id for ji in src.items}:
-        raise BusinessError("이 Job의 수주 라인을 골라 주세요.")
+        raise BusinessError("이 Job의 고객 발주 라인을 골라 주세요.")
     if line.status in ("shipped", "cancelled") or src.order.status != "confirmed":
-        raise BusinessError("진행 중인 수주 라인만 추가 생산해요.")
+        raise BusinessError("진행 중인 고객 발주 라인만 추가 생산해요.")
     if src.status in ("review", "cancelled"):
         raise BusinessError("진행 중인 Job에서만 추가 생산해요.")
 
@@ -180,7 +180,7 @@ def create_supplement(
 
 
 def _tell(db: Session, sup: Job, line: SalesOrderLine, qty: Decimal, reason: str) -> None:
-    """영업에 알림: 수주 작성자 (영업 권한이 없으면 영업 수주 담당 전체)."""
+    """영업에 알림: 고객 발주 작성자 (영업 권한이 없으면 영업 고객 발주 담당 전체)."""
     sales_ids = users_with_permission(db, "sales.order.edit", explicit=True)
     owner = sup.order.created_by
     ids = [owner] if owner and owner in sales_ids else sales_ids
