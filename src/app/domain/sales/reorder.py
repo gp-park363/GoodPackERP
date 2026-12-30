@@ -2,7 +2,9 @@
 
 - 고객의 최근 발주서 줄(품목마다 마지막 하나)을 보여 주고, 고르면 같은 품목으로 줄을 만든다.
   판 구성·디자인은 지금 쓰는 것(판 새 버전이면 새 버전, 최신 확정 디자인)으로 넣는다.
-- 단가 기본값: ① 유효한 견적의 그 수량 구간 단가 → ② 직전 발주서 단가. 어디서 온 값인지 함께.
+- 단가 기본값: ① 유효한 견적의 단가(확정 견적 안: 같은 수량이면 확정 단가, 아니면 그 수량으로
+  계산 / 옛 견적 줄: 그 수량 구간 단가) → ② 직전 발주서 단가. 어디서 온 값인지 함께.
+- 판: 제품의 기준 판(전환 때 정한 판, 새 버전이면 새 버전), 없으면 직전 발주서 줄의 판.
 - 직전 발주서 뒤 사양 차수·판 구성·디자인이 바뀌었으면 그 줄에 표시한다.
 - 준비비는 발주서 줄 기본값 그대로: 디자인·목형·판이 그대로면 0원, 새로 만들면 기준 단가.
 """
@@ -19,7 +21,15 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.core.errors import BusinessError
 from app.domain.masterdata.models import Item, Layout
-from app.domain.sales.models import Design, Quote, QuoteLine, SalesOrder, SalesOrderLine
+from app.domain.sales.models import (
+    Design,
+    Quote,
+    QuoteLine,
+    QuoteOption,
+    QuoteOptionBox,
+    SalesOrder,
+    SalesOrderLine,
+)
 
 
 @dataclass
@@ -114,11 +124,42 @@ def candidates(db: Session, o: SalesOrder) -> list[Candidate]:
     return out
 
 
+def option_price(db: Session, customer_id: int, item_id: int, qty: Decimal) -> Price | None:
+    """확정 견적(확정·발주서, 유효 기한 안)의 고른 안 박스: 같은 수량이면 확정 단가,
+    아니면 그 수량으로 계산한 단가. 최근 견적 먼저."""
+    from app.domain.sales import quote_sheet as qs
+
+    today: date = clock.today()
+    rows = db.execute(
+        select(Quote, QuoteOption, QuoteOptionBox)
+        .join(QuoteOption, QuoteOption.quote_id == Quote.id)
+        .join(QuoteOptionBox, QuoteOptionBox.option_id == QuoteOption.id)
+        .where(
+            Quote.customer_id == customer_id,
+            Quote.status.in_(("confirmed", "won")),
+            Quote.valid_until.is_(None) | (Quote.valid_until >= today),
+            QuoteOption.chosen,
+            QuoteOptionBox.item_id == item_id,
+        )
+        .order_by(Quote.id.desc())
+    ).all()
+    for q, opt, ob in rows:
+        n = int(qty)
+        if ob.confirmed_qty == n and ob.confirmed_price:
+            return Price(ob.confirmed_price, f"견적 {q.code} 확정 단가")
+        price = qs.price_at(db, q, opt, ob, n)
+        if price > 0:
+            return Price(price, f"견적 {q.code} {n:,}개로 계산")
+    return None
+
+
 def quote_price(db: Session, customer_id: int, item_id: int, qty: Decimal) -> Price | None:
-    """유효한 견적(제출·발주서, 유효 기한 안)의 그 수량 구간 단가: 수량 이하의 가장 큰 구간,
-    없으면 가장 작은 구간. 최근 견적 먼저."""
+    """유효한 견적의 단가: 확정 견적 안 먼저(option_price), 그다음 옛 견적 줄(제출·발주서,
+    유효 기한 안)의 수량 이하 가장 큰 구간, 없으면 가장 작은 구간. 최근 견적 먼저."""
     from app.domain.sales import service as svc
 
+    if (p := option_price(db, customer_id, item_id, qty)) is not None:
+        return p
     today: date = clock.today()
     lines = db.scalars(
         select(QuoteLine)

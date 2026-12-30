@@ -3,6 +3,7 @@
 
 import io
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -165,3 +166,26 @@ def test_convert_screen(client: TestClient, db: Session) -> None:  # noqa: F811
     assert q.status == "won"
     sheet = ok(client, f"/sales/quotes/{q.id}")
     assert "발주서 SO-" in sheet and f'href="/sales/quotes/{q.id}/convert"' not in sheet
+
+
+def test_reorder_uses_plate_and_quote_price(db: Session) -> None:
+    from app.domain.sales import reorder
+
+    q = _quote(db)
+    gift, inner = (b.item for b in q.boxes)
+    _confirm_dieline(db, q, {gift.id: 2, inner.id: 4})
+    first = oc.order_from_quote(db, q, due_date=DUE)
+    sales.confirm_order(db, first)
+    lay = first.lines[0].layout
+    (opt,) = [o for o in q.options if o.chosen]
+    ob = next(b for b in opt.boxes if b.item_id == gift.id)
+    # 재발주: 새 발주서에서 지난 발주서 불러오기 → 같은 판, 견적 단가
+    o = sales.create_order(db, {"customer_id": q.customer_id, "due_date": DUE})
+    cands = {c.line.item_id: c for c in reorder.candidates(db, o)}
+    assert gift.id in cands
+    made = reorder.add_from_last(db, o, [reorder.Pick(cands[gift.id].line.id, Decimal(3000))])
+    ((line, src),) = made
+    assert line.layout_id == lay.id and line.unit_price == ob.confirmed_price
+    assert "확정 단가" in src and line.option_box_id is None  # 재발주 줄은 고칠 수 있다
+    p = reorder.default_price(db, q.customer_id, gift.id, Decimal(9000))
+    assert p is not None and "9,000개로 계산" in p.source and p.amount < ob.confirmed_price
