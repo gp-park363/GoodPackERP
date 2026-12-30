@@ -336,6 +336,8 @@ if planning.plate_started_lines not in sales.PLATE_STARTED_CHECKS:
     sales.PLATE_STARTED_CHECKS.append(planning.plate_started_lines)
 if planning.on_design_swap not in sales.DESIGN_SWAP_HOOKS:
     sales.DESIGN_SWAP_HOOKS.append(planning.on_design_swap)
+if planning.on_design_attached not in sales.DESIGN_ATTACH_HOOKS:
+    sales.DESIGN_ATTACH_HOOKS.append(planning.on_design_attached)
 if on_plate_type not in sales.PLATE_TYPE_HOOKS:
     sales.PLATE_TYPE_HOOKS.append(on_plate_type)
 if on_lines_cancelled not in sales.LINE_CANCEL_HOOKS:

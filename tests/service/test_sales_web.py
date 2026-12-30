@@ -47,7 +47,7 @@ def test_sales_screens_open(sales: TestClient, db: Session) -> None:
     check = sales.get(
         f"/sales/orders/{o.id}?tab=check", headers={"HX-Request": "true", "HX-Target": "tab"}
     ).text
-    assert "<html" not in check and "컨펌 완료가 아니에요" in check
+    assert "<html" not in check and "생산 확정 검증" in check
     jobs = ok(sales, f"/sales/orders/{o.id}?tab=jobs")
     assert "L00105001201" in jobs and "PP04" in jobs
     nav = ok(sales, "/sales/orders")

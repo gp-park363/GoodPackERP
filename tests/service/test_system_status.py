@@ -11,7 +11,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core import audit, clock, errorlog, setting, system
+from app.core import audit, clock, errorlog, system
 from app.core.auth.models import AppUser, UserSession
 from app.core.auth.service import create_user
 from app.core.db import SessionLocal
@@ -127,7 +127,6 @@ def test_system_page(client: TestClient) -> None:  # noqa: F811
     for word in (
         "한눈에 보기",
         "자동 작업",
-        "생산 확정",
         "백업",
         "디스크",
         "접속",
@@ -167,13 +166,11 @@ def _job(db: Session, task: str, status: str, at: datetime) -> int:
 def test_tasks_late_failed_and_worker_stop(db: Session) -> None:
     now = datetime(2030, 1, 9, 12, 0, tzinfo=KST)  # 수요일
     db.execute(text("DELETE FROM procrastinate_workers"))
-    _job(db, "sales.release", "succeeded", now - timedelta(minutes=3))
     _job(db, "progress.handoffs", "succeeded", now - timedelta(minutes=40))  # 5분마다인데 40분 전
     _job(db, "notify.purge_read", "succeeded", now - timedelta(hours=2))  # 매일 04:00 → 정상
     _job(db, "production.design_due", "succeeded", now - timedelta(days=1))
     _job(db, "production.design_due", "failed", now - timedelta(hours=3))  # 오늘 08:00 실패
     rows = {t.name: t for t in system.task_rows(db, now)}
-    assert rows["sales.release"].state == "ok"
     assert (
         rows["progress.handoffs"].state == "warn" and "지났는데" in rows["progress.handoffs"].text
     )
@@ -196,31 +193,15 @@ def test_tasks_late_failed_and_worker_stop(db: Session) -> None:
     assert tasks.warn and any("디자인 컨펌" in d for d in tasks.detail)
 
 
-def test_release_slot_missing(db: Session) -> None:
-    from app.domain.sales.models import ReleaseRun
-
-    setting.set_value(db, setting.RELEASE_TIMES, "11:00,15:00")
-    now = datetime(2030, 1, 9, 12, 0, tzinfo=KST)
-    item = next(i for i in system.check(db, now).items if i.key == "release")
-    assert item.warn and "11:00" in item.text
-    db.add(ReleaseRun(kind="schedule", slot="2030-01-09 11:00", ran_at=now, results=[]))
-    db.flush()
-    item = next(i for i in system.check(db, now).items if i.key == "release")
-    assert not item.warn and "11:00 확정 0" in item.text
-    early = datetime(2030, 1, 9, 11, 10, tzinfo=KST)  # 15분이 아직 안 지남
-    db.execute(delete(ReleaseRun).where(ReleaseRun.slot == "2030-01-09 11:00"))
-    assert not next(i for i in system.check(db, early).items if i.key == "release").warn
-
-
 def test_alert_once_then_again_after_clear(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(system, "admins", lambda db: [1])
     bad = system.Status(
         items=[system.Item("disk", "디스크·파일", "warn", "남은 용량 1GB (5%)", ["첨부 파일 1GB"])],
-        tasks=[], worker_at=None, releases=[], backups=[], errors_today=0, numbers={}, version={},
+        tasks=[], worker_at=None, backups=[], errors_today=0, numbers={}, version={},
     )  # fmt: skip
     good = system.Status(
         items=[system.Item("disk", "디스크·파일", "ok", "남은 용량 50GB (60%)")],
-        tasks=[], worker_at=None, releases=[], backups=[], errors_today=0, numbers={}, version={},
+        tasks=[], worker_at=None, backups=[], errors_today=0, numbers={}, version={},
     )  # fmt: skip
     db.execute(delete(system.SystemAlert))
     assert system.raise_alerts(db, bad) == 1

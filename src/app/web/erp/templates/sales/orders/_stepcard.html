@@ -17,7 +17,7 @@
   <p class="mt-16">{{ o.confirmed_at | dt }}에 확정했어요.</p>
   {% endif %}
   {% else %}
-  <p class="text-sub">{% if step == 2 %}인쇄 품목은 디자인실이 고객 컨펌을 받아 디자인을 확정해요.{% elif step == 3 %}목형실이 판 구성을 확인·확정해요. 견적에서 만든 판 구성(임시 코드)은 이때 정식 코드가 붙어요.{% elif step == 4 %}디자인·목형이 확정된 라인의 납기를 담당 영업이 최종 확정해요. 구성품은 상위 품목과 함께예요.{% else %}납기까지 확정된 라인은 스케줄잡({{ release_times }})이 검사해 생산 확정해요. 검사 결과는 '확정 점검' 탭에서 봐요.{% endif %}</p>
+  <p class="text-sub">{% if step == 2 %}인쇄 품목은 디자인실이 고객 컨펌을 받아 디자인을 확정해요.{% elif step == 3 %}목형실이 판 구성을 확인·확정해요. 견적에서 만든 판 구성(임시 코드)은 이때 정식 코드가 붙어요.{% elif step == 4 %}디자인·목형이 확정된 라인의 납기를 담당 영업이 최종 확정해요. 구성품은 상위 품목과 함께예요.{% else %}생산관리가 생산 › 생산 오더에서 확인하면 생산 확정돼요.{% endif %}</p>
   {% if o.status == "draft" %}<div class="notice mt-16">1차 확정한 뒤 진행해요.</div>{% endif %}
   {% if st.lines %}
   <table class="table table-cards mt-16">
@@ -39,7 +39,7 @@
           {{ ln.due_date or o.due_date or "납기 없음" }}
           {% if not ok %}{% for t in tags[ln.id] if t in ("design", "die") %} <span class="chip {{ tag_labels[t][1] }}">{{ tag_labels[t][0] }}</span>{% endfor %}{% endif %}
         {% else %}
-          {% if ln.released_at %}{{ ln.released_at | dt }}{% elif ln.due_confirmed_at %}<span class="text-sub">다음 스케줄잡 대기</span>{% else %}<span class="text-sub">납기 확정 전</span>{% endif %}
+          {% if ln.released_at %}{{ ln.released_at | dt }}{% else %}<span class="text-sub">생산관리 확인 대기</span>{% endif %}
         {% endif %}
         </td>
         <td>{% if ok %}<span class="chip chip-green">확정</span>
@@ -50,9 +50,6 @@
   </table>
   {% else %}
   <p class="text-sub mt-16">이 단계가 필요한 라인이 없어요.</p>
-  {% endif %}
-  {% if step == 5 and pending_release and can_release %}
-  <div class="step-next"><button class="btn btn-secondary" hx-post="/sales/orders/{{ o.id }}/release" hx-target="#tab" hx-confirm="납기까지 확정된 라인을 지금 생산 확정할까요? (스케줄잡과 같은 검사)">지금 생산 확정</button></div>
   {% endif %}
   {% endif %}
   {% if st.complete and step < 5 %}

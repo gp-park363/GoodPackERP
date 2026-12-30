@@ -26,8 +26,10 @@ from app.web.erp.routers import (
     layouts,
     masters,
     mes,
+    order_status,
     orders,
     planning,
+    prod_orders,
     production_progress,
     progress,
     purchase,
@@ -77,6 +79,7 @@ app.include_router(requests.router)
 app.include_router(designs.router)
 app.include_router(design_dept.router)
 app.include_router(dielines.router)
+app.include_router(order_status.router)  # 영업 › 발주서로 만든 일 현황 (12/30)
 app.include_router(orders.router)
 app.include_router(release.router)
 app.include_router(reviews.router)
@@ -84,6 +87,7 @@ app.include_router(change_costs.router)
 app.include_router(tooling.router)  # 영업 › 박·수지판 발주 (12/17)
 app.include_router(asset_moves.router)  # 금형·판 사급 출고·반납 (12/17)
 app.include_router(jobs.router)
+app.include_router(prod_orders.router)  # 생산 › 생산 오더 (12/31, 4-2)
 app.include_router(production_progress.router)  # 생산 › 진행 현황 (12/23)
 app.include_router(board.router)  # 게시판 (12/25)
 app.include_router(changes.router)  # 생산 변경 승인 (12/18)

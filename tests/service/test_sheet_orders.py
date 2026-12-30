@@ -22,12 +22,22 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     assert '<h1 class="page-title">영업</h1>' in nav
     tabs = nav.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
-    assert labels == ["견적 관리", "발주 관리", "단가 관리"]  # 묶음 (12/30)
+    assert labels == [  # 묶음 (12/30): 견적 관리 + 발주 일곱
+        "견적 관리",
+        "발주서 관리",
+        "디자인 관리",
+        "목형 관리",
+        "원지·원단·부속품 관리",
+        "생산 관리",
+        "단가 관리",
+        "박·수지 관리",
+    ]
     subs = {
         "/sales/quotes": ["견적", "견적품", "디자인 의뢰", "칼선 의뢰"],
-        "/sales/orders": ["발주 업무", "박·수지판 대장", "변경 비용"],
-        # 원지·원단 등 발주 목록은 발주 업무 탭으로 (12/30): 메뉴는 그대로 발주 관리
-        "/sales/sheet-orders": ["발주 업무", "박·수지판 대장", "변경 비용"],
+        "/sales/orders": ["발주서", "변경 비용"],
+        "/sales/sheet-orders": ["원지·원단", "부속품"],
+        "/sales/order-status/production": ["생산 오더 현황", "외주 발주 현황"],
+        "/sales/tooling": ["박·수지판 대장", "박·수지판 발주 현황"],
         "/masterdata/outsource-rates": [
             "원지·원단 표준 단가",
             "부속품 구매 단가",

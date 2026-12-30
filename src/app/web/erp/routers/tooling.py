@@ -90,7 +90,7 @@ def tooling_list(
         request,
         "sales/tooling.html",
         {
-            "page_title": "박·수지판 발주",
+            "page_title": "박·수지판 발주 현황",
             "tasks": tasks,
             "jobs": jobs,
             "partners": ps,

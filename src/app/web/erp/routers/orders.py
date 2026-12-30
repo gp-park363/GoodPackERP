@@ -1,7 +1,7 @@
 """발주서 화면 (설계서 7·13.3).
 
 등록(견적 전환·직접) → 라인(구성품 속지 자동) → 1차 확정 → 라인별 납기 최종 확정
-→ 생산 확정(스케줄잡 11·15시, 급한 건 수동) (변경 검토 3.1·3.2).
+→ 생산관리가 생산 › 생산 오더에서 확인 (12/31, 4-2).
 """
 
 from datetime import date
@@ -176,15 +176,6 @@ def _overrun(db: Session, o: SalesOrder, chk: svc.OrderCheck) -> dict[int, str]:
     return out
 
 
-def can_release(auth: AuthInfo, o: SalesOrder) -> bool:
-    """이 발주서 생산 확정 수동 실행: 영업리더·생산리더(전부) 또는 작성한 영업 담당자 (12/18).
-
-    실행은 스케줄과 같은 생산 확정 조건 검사를 거친다 (release.run → 미통과면 확정 안 함)."""
-    return auth.can(perm.ORDER_RELEASE) or (
-        auth.can(perm.RELEASE_OWN) and o.created_by == auth.user_id
-    )
-
-
 def _order(db: Session, order_id: int) -> SalesOrder:
     o = db.get(SalesOrder, order_id)
     if o is None:
@@ -350,7 +341,6 @@ def _detail(
         "errors": errors or {},
         "can_edit": auth.can(perm.ORDER_EDIT),
         "can_confirm": auth.can(perm.ORDER_CONFIRM),
-        "can_release": can_release(auth, o),
         "tags": {ln.id: svc.line_tags(o, ln) + _review_tag(db, ln) for ln in o.lines},
         "reviews": {ln.id: review.latest(db, order_line=ln) for ln in o.lines},
         "can_review_request": auth.can(perm.ORDER_EDIT) and o.status != "cancelled",
@@ -374,7 +364,6 @@ def _detail(
         "step_now": step_now,
         "step": step if step in svc.ORDER_STEPS else step_now,
         "due_ready": {ln.id: svc.due_ready(o, ln) for ln in o.lines},
-        "release_times": ", ".join(f"{t:%H:%M}" for t in release.release_times(db)),
         # 디자인 없는 줄 → 디자인 의뢰 (12/16): 진행 중 의뢰가 있으면 그 의뢰를 보여 준다
         "line_request": {
             ln.id: req_svc.active_request_of(db, ln.item_id) for ln in o.lines if not ln.design_id
@@ -1010,24 +999,6 @@ def add_change_cost(
         raise BusinessError("금액을 확인해 주세요.") from e
     sheet_change.add_cost(db, o, sheet_change.CostInput(o.id, kind, value, note))
     return flash_redirect(f"/sales/orders/{order_id}?tab=preorder", "cost_added")
-
-
-@router.post("/{order_id}/release")
-def release_now(
-    request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
-) -> Response:
-    """이 발주서만 지금 생산 확정 (급한 건). 스케줄잡과 같은 검사를 한다."""
-    o = _order(db, order_id)
-    if not can_release(auth, o):
-        require_perm(auth, perm.ORDER_RELEASE)  # 권한 없음 응답
-    r = release.run(db, order=o)
-    if r.released:
-        msg = f"생산 확정 {r.released}건"
-    elif r.failed:
-        msg = "생산 확정 미통과: 확정 검증 탭을 확인해 주세요"
-    else:
-        msg = "생산 확정할 라인이 없어요 (납기·디자인·목형 확정 대기)"
-    return _detail(request, db, o, auth, "jobs" if r.released else "check", toast=msg)
 
 
 @router.get("/{order_id}/cancel-check")

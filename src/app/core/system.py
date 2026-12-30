@@ -49,7 +49,6 @@ class Task:
 # 자동 작업 (worker.py가 이 cron으로 등록한다)
 TASKS: dict[str, Task] = {
     "notify.deliver_pending": Task("바로채널 알림 발송", "* * * * *"),
-    "sales.release": Task("생산 확정 (정해진 시각)", "*/5 * * * *"),
     "progress.handoffs": Task("진행 차례·막힘 알림", "*/5 * * * *"),
     "production.design_due": Task("디자인 컨펌 기한 알림", "0 8 * * *", 30),
     "notify.purge_read": Task("읽은 알림 정리", "0 4 * * *", 30),
@@ -143,7 +142,6 @@ class Status:
     items: list[Item]
     tasks: list[TaskRow]
     worker_at: datetime | None
-    releases: list[Any]
     backups: list[BackupLog]
     errors_today: int
     numbers: dict[str, Any]
@@ -282,8 +280,6 @@ def _disk() -> tuple[int, int] | None:
 def check(db: Session, now: datetime | None = None) -> Status:
     from app.core.auth.models import AppUser, UserSession
     from app.core.files import FileObject
-    from app.domain.sales import release
-    from app.domain.sales.models import ReleaseRun
 
     now = now or clock.now()
     prod = get_settings().env == "prod"
@@ -299,10 +295,7 @@ def check(db: Session, now: datetime | None = None) -> Status:
                 "자동 작업",
                 "warn",
                 f"자동 작업이 멈췄어요 (마지막 응답 {_ago(hb, now)})",
-                [
-                    "알림 발송·생산 확정·진행 알림이 모두 멈춰 있어요. "
-                    "서버에서 워커를 다시 띄워 주세요."
-                ],
+                ["알림 발송·진행 알림이 모두 멈춰 있어요. 서버에서 워커를 다시 띄워 주세요."],
                 "/admin/system#tasks",
             )
         )
@@ -319,49 +312,7 @@ def check(db: Session, now: datetime | None = None) -> Status:
             )
         )
 
-    # 생산 확정: 오늘 지난 시각 실행
     local = now.astimezone(clock.local_tz())
-    today = local.date().isoformat()
-    runs = list(
-        db.scalars(
-            select(ReleaseRun)
-            .where(ReleaseRun.kind == "schedule", ReleaseRun.slot.like(f"{today} %"))
-            .order_by(ReleaseRun.id)
-        )
-    )
-    slot = release.due_slot(db, now)
-    done = {r.slot for r in runs}
-    missing = None
-    if slot is not None and slot not in done:
-        slot_at = datetime.fromisoformat(slot).replace(tzinfo=clock.local_tz())
-        if now - slot_at > timedelta(minutes=15):
-            missing = slot[-5:]
-    times = ", ".join(f"{t:%H:%M}" for t in release.release_times(db))
-    if missing:
-        items.append(
-            Item(
-                "release",
-                "생산 확정",
-                "warn",
-                f"오늘 {missing} 생산 확정이 실행되지 않았어요",
-                ["자동 작업이 멈췄는지 먼저 보세요. 생산 확정 화면에서 지금 실행할 수 있어요."],
-                "/sales/release",
-            )
-        )
-    else:
-        ran = ", ".join(
-            f"{(r.slot or '')[-5:]} 확정 {r.released}·대기 {r.waiting}·실패 {r.failed}"
-            for r in runs
-        )
-        items.append(
-            Item(
-                "release",
-                "생산 확정",
-                "ok",
-                ran or (f"오늘 실행 전 (정해진 시각 {times})" if times else "정해진 시각 없음"),
-                link="/sales/release",
-            )
-        )
 
     # 오류
     start = local.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -489,7 +440,6 @@ def check(db: Session, now: datetime | None = None) -> Status:
         items=items,
         tasks=tasks,
         worker_at=hb,
-        releases=runs,
         backups=backups,
         errors_today=errors_today,
         numbers={

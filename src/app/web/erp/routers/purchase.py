@@ -28,6 +28,7 @@ from app.domain.material import service as mat
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine
 from app.domain.production import rules as job_rules
 from app.web.erp.routers.masters import flash_redirect, form_dict, require_perm
+from app.web.erp.routers.order_status import rows_of
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
 from app.web.shared.deps import DB
@@ -209,6 +210,7 @@ def _list(
     title: str = "발주",
     sheet_only: bool = False,
     group: str | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> Response:
     view = view if view in VIEWS else "attention"
     flag = flag if flag in ATTENTION else ""
@@ -257,6 +259,7 @@ def _list(
             "new_label": f"{manual.GROUPS[group or 'sub'][0]} 발주",
             "group": group,
             "group_label": manual.GROUPS[group][0] if group else "",
+            **(extra or {}),
         },
         block="results" if request.headers.get("HX-Target") == "results" else "content",
     )
@@ -521,8 +524,19 @@ def sheet_orders(
 ) -> Response:
     if not auth.can(perm.SHEET_ORDER):
         require_perm(auth, perm.VIEW)
+    # 발주해야 할 것 (12/30): 확정한 발주서 중 원지·원단 발주서가 없거나 아직 초안인 것
+    todo, _ = rows_of(db, "sheet")
     return _list(
-        request, db, auth, q, view, flag, base=SHEET_BASE, title="원지·원단 발주", sheet_only=True
+        request,
+        db,
+        auth,
+        q,
+        view,
+        flag,
+        base=SHEET_BASE,
+        title="원지·원단",
+        sheet_only=True,
+        extra={"order_todo": todo, "can_sheet": auth.can(perm.SHEET_ORDER)},
     )
 
 

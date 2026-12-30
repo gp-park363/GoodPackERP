@@ -53,13 +53,6 @@ class Hint:
     caution: str = ""  # 저장 전 확인 창에 덧붙일 말
 
 
-def _times(text: str) -> str:
-    out = set()
-    for part in split(text):
-        out.add(_time(part))
-    return ",".join(sorted(out))
-
-
 def _time(text: str) -> str:
     if not re.fullmatch(r"\d{1,2}:\d{2}", text):
         raise ValueError(f"시각은 09:00처럼 넣어 주세요: {text}")
@@ -129,11 +122,6 @@ HINTS: dict[str, Hint] = {
     "plan.shift_night_start": Hint(time=True),
     "plan.shift_hours": Hint(lo=1, hi=24),
     "plan.sheets_per_hour": Hint(lo=1),
-    "plan.release_times": Hint(
-        check=_times,
-        help="쉼표로 구분해요. 예: 11:00,15:00",
-        caution="오늘 이미 지난 시각을 새로 넣으면 저장하고 곧 생산 확정이 한 번 실행돼요.",
-    ),
     "production.plate_type_default": Hint(choices={"CTP": "CTP", "PS": "PS"}),
     "production.die_cost_option": Hint(choices=dict(prod_rules.COST_OPTION)),
     "calc.yield_decimals": Hint(

@@ -1,8 +1,5 @@
 {% extends "layout.html" %}
-{% block page_actions %}{% if can_release %}
-<form method="post" action="/sales/release/run" hx-confirm="납기까지 확정된 라인을 지금 생산 확정할까요?"><button class="btn btn-primary" type="submit">지금 실행</button></form>
-{% endif %}{% endblock %}
-{% block page_desc %}<p class="page-desc">스케줄잡이 매일 {{ times or "—" }}에 디자인·목형·납기가 모두 확정된 발주서 라인을 생산 확정해요. 시각은 운영 설정 <span class="text-code">plan.release_times</span>에서 바꿔요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">생산 확정 실행 기록이에요. 이제 생산관리가 생산 › <a href="/production/orders">생산 오더</a>에서 발주서마다 확인해요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <h2 class="card-title">실행 기록</h2>

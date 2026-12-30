@@ -36,7 +36,7 @@ REQUEST_STATE = {
 }
 
 
-def _tops(o: SalesOrder) -> list[SalesOrderLine]:
+def top_lines(o: SalesOrder) -> list[SalesOrderLine]:
     return [
         ln
         for ln in o.lines
@@ -55,7 +55,7 @@ def _plates(o: SalesOrder) -> list[Layout]:
 def needs_design_items(db: Session, o: SalesOrder) -> list[SalesOrderLine]:
     """디자인이 필요한데 쓸 수 있는 디자인도, 진행 중 의뢰도 없는 줄."""
     out: list[SalesOrderLine] = []
-    for ln in _tops(o):
+    for ln in top_lines(o):
         plate = svc.plate_of(ln)
         if plate is None or not svc.needs_design(plate) or svc.design_ready(ln):
             continue
@@ -115,7 +115,7 @@ def _production_order(db: Session, o: SalesOrder) -> None:
         f"- {ln.item.name} {ln.qty:,.0f}개"
         + (f" · 판 {ln.layout.code}" if ln.layout else "")
         + f" · 납기 {ln.due_date or o.due_date}"
-        for ln in _tops(o)
+        for ln in top_lines(o)
     ]
     board.create_post(
         db,
@@ -152,7 +152,7 @@ def tasks(db: Session, o: SalesOrder) -> list[Task]:
             .order_by(DesignRequest.id)
         )
     )
-    need = [ln for ln in _tops(o) if (p := svc.plate_of(ln)) and svc.needs_design(p)]
+    need = [ln for ln in top_lines(o) if (p := svc.plate_of(ln)) and svc.needs_design(p)]
     if not need:
         out.append(Task("design", "디자인 의뢰", "필요 없음", "none", []))
     elif all(svc.design_ready(ln) for ln in need):
@@ -198,13 +198,17 @@ def tasks(db: Session, o: SalesOrder) -> list[Task]:
         label = "발주함" if tone == "ok" else "초안 (발주 전)"
         out.append(Task("sheet", "원지·원단 발주", label, tone, links))
     # ④ 생산 오더
-    tops = _tops(o)
+    tops = top_lines(o)
     rel = [ln for ln in tops if ln.released_at is not None]
     if not tops:
         out.append(Task("production", "생산 오더", "필요 없음", "none", []))
     elif len(rel) == len(tops):
-        out.append(Task("production", "생산 오더", "생산 확인", "ok", []))
+        jobs = [("생산 작업", f"/sales/orders/{o.id}?tab=jobs")]
+        out.append(Task("production", "생산 오더", "생산 확인", "ok", jobs))
     else:
         state = f"생산관리 확인 대기 ({len(rel)}/{len(tops)})"
-        out.append(Task("production", "생산 오더", state, "wait", []))
+        links = [("생산 오더", "/production/orders")]
+        if rel:
+            links.append(("생산 작업", f"/sales/orders/{o.id}?tab=jobs"))
+        out.append(Task("production", "생산 오더", state, "wait", links))
     return out

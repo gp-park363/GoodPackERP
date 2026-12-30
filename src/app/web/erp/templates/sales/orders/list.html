@@ -3,7 +3,6 @@
 {% block page_actions %}{% if can_edit %}<a class="btn btn-primary" href="/sales/orders/new">새 발주서</a>{% endif %}{% endblock %}
 {% block page_desc %}<p class="page-desc">납기 순이에요. 확정한 견적을 견적 화면에서 [발주서로 전환]하고, [발주서 확정]하면 디자인·목형 의뢰, 원지·원단 발주서 초안, 생산 오더가 만들어져요. 생산관리가 생산 오더를 확인하면 Job이 생겨요.</p>{% endblock %}
 {% block content %}
-{% with current = "/sales/orders" %}{% include "sales/_order_work_tabs.html" %}{% endwith %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/sales/orders" hx-target="#results"
     hx-trigger="input changed delay:300ms from:input[name=q], change, submit" hx-push-url="true">

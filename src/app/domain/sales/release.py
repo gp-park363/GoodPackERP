@@ -4,20 +4,18 @@
 - 실행 단위: 같은 발주서에서 같은 판 구성을 쓰는 라인 + 그 구성품. 한 Job은 한 판 구성이므로
   하나라도 덜 되면 단위 전체를 대기로 둔다.
 - 상태: released(생산 확정) / failed(세 가지는 됐지만 검증 미통과) / waiting(확정 대기).
-- 미통과는 담당 영업(1차 확정자)에 알린다. 이유가 같으면 처음 한 번만 (6장 Q8).
-- 스케줄: worker가 5분마다 run_scheduled를 부르고, 설정 시각(plan.release_times)이 지났으면
-  그 시각 실행 기록이 없을 때 한 번 돈다. 주말은 설정(plan.release_on_holiday)에 따른다.
+- 미통과 이유는 줄(release_block)에 남긴다. 알림은 없다 (12/31).
+- 실행: 생산관리가 생산 › 생산 오더에서 발주서 하나씩 [확인] (12/31, 4-2). 스케줄은 없앴다.
 - 구매해서 파는 완제품은 대상이 아니다.
 """
 
 from collections.abc import Iterable
-from datetime import datetime, time
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import audit, clock, notify, setting
+from app.core import audit, clock
 from app.core.context import current_actor
 from app.core.errors import BusinessError
 from app.domain.sales import notes as order_notes
@@ -25,7 +23,6 @@ from app.domain.sales import service as svc
 from app.domain.sales.models import ReleaseRun, SalesOrder, SalesOrderLine
 
 STATE = {"released": "생산 확정", "failed": "미통과", "waiting": "확정 대기"}
-WAIT_LABELS = {"due": "납기 미확정", "design": "디자인 미확정", "die": "목형 미확정"}
 
 
 def _candidates(o: SalesOrder) -> list[SalesOrderLine]:
@@ -66,25 +63,10 @@ def units(o: SalesOrder) -> list[list[SalesOrderLine]]:
     return list(groups.values())
 
 
-def _wait_label(ln: SalesOrderLine, tag: str) -> str:
-    """대기 이유에 빠진 확정을 붙인다 (12/18): 인쇄 사양·칼사이즈 확정 전."""
-    label = WAIT_LABELS[tag]
-    plate = svc.plate_of(ln)
-    if tag == "design" and svc.design_ready(ln) and plate and plate.print_confirmed_at is None:
-        return f"{label} (인쇄 사양 확정 전)"
-    if tag == "die" and (ln.layout is None or ln.layout.blank_confirmed_at is None):
-        return f"{label} (칼사이즈 확정 전)"
-    return label
-
-
 def waiting_reasons(o: SalesOrder, unit: list[SalesOrderLine]) -> list[str]:
-    out: list[str] = []
-    for ln in unit:
-        tags = svc.line_tags(o, ln)
-        out += [f"{ln.item.code} {_wait_label(ln, t)}" for t in tags if t in WAIT_LABELS]
-        if ln.on_hold:
-            out.append(f"{ln.item.code} 보류: {ln.hold_reason}")
-    return out
+    """확인을 막는 것은 보류뿐 (12/31, 4-2): 디자인·목형이 덜 끝나도 생산관리가 확인한다.
+    납기는 발주서 확정 때 정해진다."""
+    return [f"{ln.item.code} 보류: {ln.hold_reason}" for ln in unit if ln.on_hold]
 
 
 def _entry(
@@ -99,25 +81,11 @@ def _entry(
     }
 
 
-def _notify_failed(
-    db: Session, o: SalesOrder, unit: list[SalesOrderLine], reasons: list[str]
-) -> None:
-    why = "; ".join(reasons)
-    if all(ln.release_block == why for ln in unit):
-        return  # 같은 이유는 처음 한 번만 (6장 Q8)
+def _mark_failed(unit: list[SalesOrderLine], reasons: list[str]) -> None:
+    """미통과 이유를 줄에 남긴다 (전사 진행 현황 막힘). 알림은 없앴다 (12/31, 4-2):
+    생산관리가 생산 오더 화면에서 이유를 본다."""
     for ln in unit:
-        ln.release_block = why
-    if o.confirmed_by:
-        notify.notify(
-            db,
-            "order.release_failed",
-            f"생산 확정 미통과: {o.code} {', '.join(ln.item.code for ln in unit)}",
-            body=why,
-            link=f"/sales/orders/{o.id}?tab=check",
-            entity="sales_order",
-            entity_id=o.id,
-            user_ids=[o.confirmed_by],
-        )
+        ln.release_block = "; ".join(reasons)
 
 
 def release_order(db: Session, o: SalesOrder, run: ReleaseRun) -> list[dict[str, Any]]:
@@ -131,7 +99,7 @@ def release_order(db: Session, o: SalesOrder, run: ReleaseRun) -> list[dict[str,
         chk = svc.check_order(db, o, unit)
         if chk.errors:
             results.append(_entry(o, unit, "failed", chk.errors))
-            _notify_failed(db, o, unit, chk.errors)
+            _mark_failed(unit, chk.errors)
             continue
         ready.append(unit)
     if not ready:
@@ -142,7 +110,7 @@ def release_order(db: Session, o: SalesOrder, run: ReleaseRun) -> list[dict[str,
     if chk.errors:  # 단위별로는 통과했는데 함께 묶어 걸리는 경우 (같은 판 종류 등)
         for unit in ready:
             results.append(_entry(o, unit, "failed", chk.errors))
-            _notify_failed(db, o, unit, chk.errors)
+            _mark_failed(unit, chk.errors)
         return results
     rest = [ln for ln in _candidates(o) if ln not in lines]
     for hook in svc.ORDER_RELEASED_HOOKS:
@@ -209,37 +177,6 @@ def run(
     r.waiting = sum(1 for e in results if e["state"] == "waiting")
     db.flush()
     return r
-
-
-def release_times(db: Session) -> list[time]:
-    out: list[time] = []
-    for part in str(setting.get(db, setting.RELEASE_TIMES)).split(","):
-        part = part.strip()
-        if not part:
-            continue
-        try:
-            out.append(time.fromisoformat(part))
-        except ValueError:
-            continue  # 잘못 넣은 값은 건너뛴다 (관리 화면 안내)
-    return sorted(out)
-
-
-def due_slot(db: Session, now: datetime | None = None) -> str | None:
-    """지금 돌아야 할 스케줄 실행 시각 (오늘 지난 시각 중 가장 늦은 것). 없으면 None."""
-    local = (now or clock.now()).astimezone(clock.local_tz())
-    if local.weekday() >= 5 and not setting.get(db, setting.RELEASE_ON_HOLIDAY):
-        return None
-    past = [t for t in release_times(db) if t <= local.time()]
-    if not past:
-        return None
-    return f"{local.date().isoformat()} {max(past):%H:%M}"
-
-
-def run_scheduled(db: Session, now: datetime | None = None) -> ReleaseRun | None:
-    slot = due_slot(db, now)
-    if slot is None or db.scalar(select(ReleaseRun.id).where(ReleaseRun.slot == slot)):
-        return None
-    return run(db, kind="schedule", slot=slot)
 
 
 def recent_runs(db: Session, limit: int = 30) -> list[ReleaseRun]:

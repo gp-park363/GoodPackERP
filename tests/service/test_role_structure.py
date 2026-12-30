@@ -3,7 +3,6 @@
 plan/old/역할 체계 검토.md 6장.
 """
 
-import json
 from collections.abc import Callable
 from decimal import Decimal as D
 
@@ -159,13 +158,12 @@ def test_unconfirm_own_confirm(
     assert r.status_code == 303 and box.print_confirmed_at is None
 
 
-def test_release_own_order(
+def test_production_order_confirm_roles(
     client: TestClient,  # noqa: F811
     make_user: Callable[..., AppUser],
     db: Session,
 ) -> None:
-    """생산 확정 수동 실행: 영업은 자기 발주서만,
-    영업리더·생산리더는 전부, 생산관리는 못 한다."""
+    """생산 오더 확인 (12/31, 4-2): 생산관리(작업계획 권한)가 한다. 영업은 볼 수만 있다."""
     from app.domain.sales.demo import seed_sales_demo
     from app.domain.sales.models import SalesOrder
 
@@ -176,29 +174,16 @@ def test_release_own_order(
     assert r.status_code == 303
     users = _Users(make_user)
     mine, my_id = users.login(("sales",))
-    other, _ = users.login(("sales",))
-    lead, _ = users.login(("sales", "sales_lead"))
     planner, _ = users.login(("planning",))
     o.created_by = my_id
     db.flush()
-    assert "지금 생산 확정" in ok(mine, f"/sales/orders/{o.id}")
-    assert "지금 생산 확정" in ok(lead, f"/sales/orders/{o.id}")
-    assert "지금 생산 확정" not in ok(other, f"/sales/orders/{o.id}")
-    assert other.post(f"/sales/orders/{o.id}/release").status_code == 403
-    assert planner.post(f"/sales/orders/{o.id}/release").status_code == 403
-    # 생산리더는 영업 조회 없이 전부 (생산관리 메뉴의 생산 확정, 발주서 상세)
-    plead, _ = users.login(("planning", "production_lead"))
-    assert 'href="/sales/release"' in ok(plead, "/production/jobs")
-    assert "지금 생산 확정" in ok(plead, f"/sales/orders/{o.id}")
-    assert 'action="/sales/release/run"' in ok(plead, "/sales/release")
-    assert plead.get("/sales/orders").status_code == 403
-    # 수동 실행도 생산 확정 조건 검사: 납기 미확정이면 확정 안 함
-    for c in (mine, plead):
-        r = c.post(f"/sales/orders/{o.id}/release")
-        assert r.status_code == 200
-        assert "확정 대기" in json.loads(r.headers["HX-Trigger"])["toast"]["message"]
-    db.refresh(o)
-    assert all(ln.released_at is None for ln in o.lines)
+    assert "지금 생산 확정" not in ok(mine, f"/sales/orders/{o.id}")
+    assert 'action="/production/orders/' not in ok(mine, "/production/orders")  # 보기만
+    assert mine.post(f"/production/orders/{o.id}/confirm").status_code == 403
+    assert 'href="/production/orders"' in ok(planner, "/production/jobs")
+    assert f'action="/production/orders/{o.id}/confirm"' in ok(planner, "/production/orders")
+    r = planner.post(f"/production/orders/{o.id}/confirm", follow_redirects=False)
+    assert r.status_code == 303
 
 
 def _auth(db: Session, *roles: str) -> object:

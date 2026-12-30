@@ -2316,7 +2316,6 @@ def _release_holds(db: Session, d: Design) -> None:
             .where(
                 SalesOrderLine.item_id == d.item_id,
                 SalesOrderLine.design_id.is_(None),
-                SalesOrderLine.released_at.is_(None),
                 SalesOrderLine.status != "cancelled",
                 SalesOrder.status.in_(("draft", "confirmed")),
             )
@@ -2325,6 +2324,9 @@ def _release_holds(db: Session, d: Design) -> None:
     for ln in attached:
         ln.design = d
     db.flush()
+    if done := [ln for ln in attached if ln.released_at is not None]:
+        for hook in DESIGN_ATTACH_HOOKS:  # 디자인 전에 확인한 생산 오더 (12/31, 4-2)
+            hook(db, done)
     notify_due_ready(db, item_id=d.item_id)  # 디자인·목형이 다 되면 담당 영업에 알림 (3.1)
 
 
@@ -2890,17 +2892,7 @@ def check_order(
                 continue
         if item.is_incomplete:  # [확인] 단계 대신 필수 칸을 본다 (12/21)
             chk.errors.append(f"{item.code} 품목에 빈 필수 칸이 있어요: {item.missing_fields}")
-        # ⑦ 디자인 컨펌: 인쇄·후공정이 있는 품목(구성품 속지 포함). 판 사양으로 본다
-        if (plate := plate_of(ln)) is not None and needs_design(plate):
-            if ln.design is None:
-                chk.errors.append(
-                    f"{item.code} 디자인 작업이 없어요. 디자인 의뢰·컨펌 뒤 확정할 수 있어요."
-                )
-            elif ln.design.status not in rules.DESIGN_USABLE:
-                chk.errors.append(
-                    f"{item.code} 디자인 {ln.design.code}이(가) 컨펌 완료가 아니에요 "
-                    f"({rules.DESIGN_STATUS[ln.design.status]})."
-                )
+        # ⑦ 디자인 컨펌은 생산 확인을 막지 않는다 (12/31, 4-2): 출력·인쇄 공정이 기다린다
         if ln.on_hold:
             chk.errors.append(f"{item.code} 보류 중: {ln.hold_reason}")
         if ln.layout_id is None:
@@ -3009,6 +3001,8 @@ LINE_HOLD_HOOKS: list[Callable[[Session, list[SalesOrderLine], bool], None]] = [
 PLATE_STARTED_CHECKS: list[Callable[[Session, list[SalesOrderLine]], set[int]]] = []
 # 생산이 등록: 소부 전 디자인 변경 → Job 디자인 버전 교체, 재컨펌 전까지 가편성. (db, lines, 사유)
 DESIGN_SWAP_HOOKS: list[Callable[[Session, list[SalesOrderLine], str], None]] = []
+# 생산이 등록: 디자인 없이 생산 확인한 라인에 컨펌된 디자인이 붙으면 Job 품목에도 (12/31)
+DESIGN_ATTACH_HOOKS: list[Callable[[Session, list[SalesOrderLine]], None]] = []
 # M3(Job·MRP)가 여기에 등록해 생산 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥, 3.2).
 # final = 이번에 발주서의 남은 생산 라인이 모두 확정됨 (선발주 맞춰 보기를 끝낼 때)
 ORDER_RELEASED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck, bool], object]] = []

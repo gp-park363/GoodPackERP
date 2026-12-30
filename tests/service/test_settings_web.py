@@ -125,8 +125,6 @@ def test_multi_and_company_through_page(client: TestClient, db: Session) -> None
     ("d", "value"),
     [
         (setting.SHIFT_DAY_START, "25:00"),
-        (setting.RELEASE_TIMES, "11:00, 세시"),
-        (setting.RELEASE_TIMES, ""),
         (setting.QUOTE_TIERS, "1000, 많이"),
         (setting.QUOTE_VALID_DAYS, "0"),
         (setting.QUOTE_VALID_DAYS, "1.5"),
@@ -146,7 +144,6 @@ def test_values_are_normalised() -> None:
     def parse(d: setting.SettingDef[Any], v: str) -> Any:
         return sf.parse(d, FormData([("value", v)]))
 
-    assert parse(setting.RELEASE_TIMES, "15:00, 9:30, 15:00") == "09:30,15:00"
     assert parse(setting.QUOTE_TIERS, "3,000 / 1,000") == "1000, 3000"
     assert parse(setting.PREP_BUFFER_DAYS, "0.5") == Decimal("0.5")
     assert parse(setting.YIELD_DECIMALS, "") is None

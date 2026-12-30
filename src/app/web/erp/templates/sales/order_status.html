@@ -1,0 +1,25 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">{{ k.desc }}</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <nav class="seg seg-keep" aria-label="보기">
+    <a href="/sales/order-status/{{ kind }}" class="{{ 'is-active' if show == 'open' }}">진행 중 <span class="chip chip-grey">{{ counts.wait }}</span></a>
+    <a href="/sales/order-status/{{ kind }}?show=all" class="{{ 'is-active' if show == 'all' }}">전체</a>
+  </nav>
+  {% if rows %}
+  <table class="table table-cards mt-16">
+    <thead><tr><th>발주서</th><th>제품</th><th>상태</th><th>바로 가기</th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set o = r.o %}{% set t = r.task %}
+    <tr>
+      <td class="card-head nowrap">{{ o.customer.name }}<br><a class="text-code" href="/sales/orders/{{ o.id }}">{{ o.code }}</a><br><span class="text-sub">납기 {{ o.due_date or "—" }}</span></td>
+      <td>{% for ln in r.lines %}<div>{{ ln.item.name }} {{ ln.qty | num }}{{ ln.item.base_unit }}</div>{% endfor %}</td>
+      <td><span class="chip {{ 'chip-green' if t.tone == 'ok' else 'chip-blue' }}">{{ t.state }}</span></td>
+      <td>{% for text, href in t.links %}<a href="{{ href }}">{{ text }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">{{ "진행 중인 것이 없어요" if show == "open" else "아직 없어요" }}</p></div>{% endif %}
+</section>
+{% endblock %}

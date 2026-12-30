@@ -988,6 +988,16 @@ def plate_started_lines(db: Session, lines: list[SalesOrderLine]) -> set[int]:
     return out
 
 
+def on_design_attached(db: Session, lines: list[SalesOrderLine]) -> None:
+    """디자인 전에 생산 확인한 라인에 컨펌된 디자인이 붙으면 Job 품목에도 붙인다 (12/31, 4-2)."""
+    ids = [ln.id for ln in lines]
+    for ji in db.scalars(select(JobItem).where(JobItem.order_line_id.in_(ids))):
+        job = db.get(Job, ji.job_id)
+        if ji.design_id is None and job is not None and job.status not in JOB_ENDED:
+            ji.design = ji.order_line.design
+            material.refresh_job_dates(db, job)
+
+
 def on_design_swap(db: Session, lines: list[SalesOrderLine], why: str) -> None:
     """소부 전 디자인 변경: Job 보류 없이 디자인 버전만 바꾼다 (판 구성·판배열은 그대로).
     새 버전이 컨펌될 때까지 소부·편성 확정은 관문에서 막힌다."""

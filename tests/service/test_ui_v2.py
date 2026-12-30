@@ -46,7 +46,7 @@ def test_v2_shell_menu_title_tabs(v2: TestClient) -> None:
     assert "v2-shell theme-v2" in page and "v2.css" in page and "ui-v2.js" in page
     assert '<h1 class="page-title">영업</h1>' in page  # 제목 = 대메뉴
     assert 'class="tab" href="/sales/quotes"' in page  # 묶음 = 탭 (12/17 영업 묶음)
-    assert 'class="" href="/sales/change-costs"' in page  # 묶음 안 하위 메뉴 (12/30 발주 관리)
+    assert 'class="" href="/sales/change-costs"' in page  # 묶음 안 하위 메뉴 (12/30 발주서 관리)
     assert 'class="tab is-active" href="/sales/orders"' in page
     assert 'data-tab="/sales/orders"' in page  # 이 탭 아래 상세는 패널로
     # 부서별 대메뉴 (12/16), 기준정보의 전체·엑셀은 버튼

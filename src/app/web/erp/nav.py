@@ -103,7 +103,7 @@ NAV: tuple[NavSection, ...] = (
                 "file",
                 perm="sales.view",
                 items=(
-                    # 묶음 (12/30): 견적 관리 · 발주 관리 · 단가 관리
+                    # 묶음 (12/30): 견적 관리 + 발주 일곱 묶음 (아래)
                     # 박·형압판·수지판 발주와 단가, 외주처 단가는 영업
                     NavItem("견적", "/sales/quotes", part="견적 관리"),
                     NavItem("견적품", "/sales/quote-items", part="견적 관리"),
@@ -121,45 +121,31 @@ NAV: tuple[NavSection, ...] = (
                         perm="sales.request.edit",
                         part="견적 관리",
                     ),
-                    # 발주 관리 (12/30): 발주 업무 · 박·수지판 대장 · 변경 비용. 고객 주문 = 고객
-                    # 발주.
-                    # 발주 업무에서 발주서 확정 → 디자인·목형 의뢰 · 원지·원단 발주 · 생산 오더.
-                    # 원지·원단·박·수지판·외주·부속품 발주 목록은 메뉴에서 숨기고 발주 업무 탭으로
-                    NavItem("발주 업무", "/sales/orders", part="발주 관리"),
+                    # 발주 (12/30 다시): 발주서 관리 · 디자인 관리 · 목형 관리 · 원지·원단·부속품
+                    # 관리 · 생산 관리 · 단가 관리 · 박·수지 관리. 현황 = 발주서 확정 때 만든 일,
+                    # 원지·원단·박·수지판은 현황과 발주를 한 화면에서
+                    NavItem("발주서", "/sales/orders", part="발주서 관리"),
+                    NavItem("변경 비용", "/sales/change-costs", part="발주서 관리"),
+                    NavItem("디자인 의뢰 현황", "/sales/order-status/design", part="디자인 관리"),
+                    NavItem("목형 의뢰 현황", "/sales/order-status/die", part="목형 관리"),
                     NavItem(
-                        "박·수지판 대장",
-                        "/masterdata/plate-assets",
-                        perm=MASTER,
-                        part="발주 관리",
-                    ),
-                    NavItem("변경 비용", "/sales/change-costs", part="발주 관리"),
-                    NavItem(
-                        "원지·원단 발주",
+                        "원지·원단",
                         "/sales/sheet-orders",
                         perm="purchase.sheet.order",
-                        part="발주 관리",
-                        hidden=True,
+                        part="원지·원단·부속품 관리",
                     ),
                     NavItem(
-                        "박·수지판 발주",
-                        "/sales/tooling",
-                        perm="production.plate.resin",
-                        part="발주 관리",
-                        hidden=True,
-                    ),
-                    NavItem(
-                        "외주 발주",
-                        "/outsource/orders",
-                        perm="outsource.order",
-                        part="발주 관리",
-                        hidden=True,
-                    ),
-                    NavItem(
-                        "부속품 발주",
+                        "부속품",
                         "/purchase/accessories",
                         perm="purchase.acc.order",
-                        part="발주 관리",
-                        hidden=True,
+                        part="원지·원단·부속품 관리",
+                    ),
+                    NavItem("생산 오더 현황", "/sales/order-status/production", part="생산 관리"),
+                    NavItem(
+                        "외주 발주 현황",
+                        "/outsource/orders",
+                        perm="outsource.order",
+                        part="생산 관리",
                     ),
                     # 단가 관리 (12/26): 부자재·설비를 뺀 모든 단가. 등록·수정은 영업
                     NavItem(
@@ -200,6 +186,18 @@ NAV: tuple[NavSection, ...] = (
                         "/masterdata/prep-rates",
                         perm="data.price",
                         part="단가 관리",
+                    ),
+                    NavItem(
+                        "박·수지판 대장",
+                        "/masterdata/plate-assets",
+                        perm=MASTER,
+                        part="박·수지 관리",
+                    ),
+                    NavItem(
+                        "박·수지판 발주 현황",
+                        "/sales/tooling",
+                        perm="production.plate.resin",
+                        part="박·수지 관리",
                     ),
                 ),
             ),
@@ -252,6 +250,8 @@ NAV: tuple[NavSection, ...] = (
                     # 12/23 순서: 진행 현황 · Job · 작업(계획·지시) · 현황(현황판·목록) · 외주 발주
                     # · 원지·원단 · 변경 승인 · 생산 확정. 사내 공정 단가는 기준정보에서
                     # 진행 현황 (12/23): Job을 공정 순서대로 + 박스 규격·인쇄·공정 비고
+                    # 생산 오더 (12/31, 4-2): 영업이 확정한 발주서 → 생산관리 [확인] → Job
+                    NavItem("생산 오더", "/production/orders", perm="production.job.view"),
                     NavItem("진행 현황", "/production/progress", perm="production.job.view"),
                     NavItem("Job", "/production/jobs", perm="production.job.view"),
                     NavItem("계획", "/production/plan", perm="production.job.view", part="작업"),
@@ -288,8 +288,7 @@ NAV: tuple[NavSection, ...] = (
                         part="원지·원단",
                     ),
                     # 변경 승인은 게시판 변경 요청 글에서 (12/25)
-                    # 생산 확정 수동 실행 (12/18): 생산리더 (영업 조회 없이)
-                    NavItem("생산 확정", "/sales/release", perm="sales.order.release"),
+                    # 생산 확정 실행 기록 (/sales/release)은 메뉴에서 뺐다: 생산 오더 [확인] (12/31)
                 ),
             ),
             NavGroup(

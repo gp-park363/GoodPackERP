@@ -308,20 +308,6 @@ DIE_COST_OPTION = define(
     "발주서 무산 시 목형비 처리 기본값 (고객 청구 / 회사 부담 / 자산 보유 / 폐기)",
     "v1.4 3.11 · 7장 4",
 )
-RELEASE_TIMES = define(
-    "plan.release_times",
-    str,
-    "11:00,15:00",
-    "생산 확정 스케줄잡 실행 시각 (쉼표로 구분, 예: 11:00,15:00)",
-    "변경 검토 3.2",
-)
-RELEASE_ON_HOLIDAY = define(
-    "plan.release_on_holiday",
-    bool,
-    False,
-    "주말(토·일)에도 생산 확정 스케줄잡 실행",
-    "변경 검토 3.2",
-)
 PREORDER_LEFTOVER = define(
     "purchase.preorder_leftover",
     Literal["stock", "loss"],

@@ -72,8 +72,9 @@ def test_quote_edit_reprices(demo: Session) -> None:
     assert q.status == "draft"
 
 
-def test_unconfirmed_design_blocks_order(demo: Session) -> None:
-    """시나리오 9: 미컨펌 디자인 → 1차 확정은 되지만 생산 확정은 기다린다 (변경 검토 3.1)."""
+def test_unconfirmed_design_does_not_block_check(demo: Session) -> None:
+    """시나리오 9: 미컨펌 디자인이어도 생산 확정 검증은 통과한다 (12/31, 4-2).
+    출력·인쇄 공정이 디자인 확정을 기다린다."""
     o = _order(demo)
     kinds = sorted((ln.item.code, ln.demand_kind, ln.supply, int(ln.qty)) for ln in o.lines)
     assert kinds == [
@@ -81,13 +82,9 @@ def test_unconfirmed_design_blocks_order(demo: Session) -> None:
         ("I001050005100", "bom", "same_sheet", 3800),  # BOM 종속 속지 자동 추가 (2EA × 1,900)
     ]
     chk = svc.check_order(demo, o)
-    assert any("I001050005100" in e and "컨펌 완료가 아니에요" in e for e in chk.errors)
+    assert not any("컨펌" in e for e in chk.errors)
     svc.confirm_order(demo, o)
-    with pytest.raises(BusinessError, match="디자인 확정 전"):
-        svc.confirm_due(demo, o, o.lines[0])
-    with pytest.raises(BusinessError, match="디자인 미확정"):
-        release.confirm_and_release(demo, o)
-    assert {ln.status for ln in o.lines} == {"confirmed"}  # Job 없음
+    assert {ln.status for ln in o.lines} == {"confirmed"}  # 생산관리 확인 전: Job 없음
 
     svc.reply_proof(demo, _design(demo, "I001050005100"), "confirmed", replied_by="김담당")
     chk = svc.check_order(demo, o)

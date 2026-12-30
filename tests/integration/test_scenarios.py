@@ -560,8 +560,8 @@ def test_s10b_lines_released_separately(db: Session) -> None:
     assert sales.confirm_order(db, o) == [line_a, line_b]  # 납기는 확정 때 바로 (12/31)
     assert sales.line_tags(o, line_b) == ["die"]
 
-    r = release.run(db, order=o)
-    assert (r.released, r.waiting) == (1, 1)
+    r = release.run(db, order=o)  # 나는 판이 작성 중이라 미통과 (12/31: 대기 없이 검증으로)
+    assert (r.released, r.failed) == (1, 1)
     (j1,) = b.jobs_of(w, o)
     assert line_a.released_at and line_b.released_at is None
 
