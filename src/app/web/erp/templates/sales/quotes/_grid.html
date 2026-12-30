@@ -101,6 +101,9 @@
           <select class="qg-in" name="{{ pf }}p-{{ n }}-code" aria-label="공정"{{ dis }}><option value="">{{ "+ 공정" if not p else "" }}</option>{% for c, nm in processes %}<option value="{{ c }}"{% if p and p.process_code == c %} selected{% endif %}>{{ nm }}</option>{% endfor %}</select>
           <select class="qg-in" name="{{ pf }}p-{{ n }}-item" aria-label="공정 대상"{{ dis }}><option value="">시트</option>{% for ob in o.boxes %}<option value="{{ ob.item_id }}"{% if p and p.item_id == ob.item_id %} selected{% endif %}>{{ ob.item.name }}</option>{% endfor %}</select>
           <select class="qg-in qg-detail" name="{{ pf }}p-{{ n }}-detail" aria-label="세부 공정"{{ dis }}><option value="">세부</option>{% for did, pc, nm in details %}<option value="{{ did }}"{% if p and p.process_detail_id == did %} selected{% endif %}>{{ pc }} · {{ nm }}</option>{% endfor %}</select>
+          {% set rp = proc_rates[o.id].get(p.id) if p else none %}
+          {% if p and p.process_code == "OP00" %}<span class="text-sub qg-proc-price">판 단가로</span>
+          {% else %}<span class="qg-pair qg-proc-price"><input class="qg-in qg-num{{ ' is-set' if p and p.unit_price is not none }}" name="{{ pf }}p-{{ n }}-price" value="{{ p.unit_price | num if p and p.unit_price is not none else '' }}" placeholder="{{ rp[0] | num if rp and rp[0] is not none else ('단가 없음' if p else '단가') }}" inputmode="decimal" aria-label="공정 단가" title="비우면 공정단가표 단가{{ ' ' ~ (rp[0] | num) if rp and rp[0] is not none }}"{{ dis }}><span class="text-sub">원{{ '/' ~ rp[1] if rp and rp[1] }}</span></span>{% endif %}
           <span class="qg-checks"><label class="qg-check"><input type="checkbox" name="{{ pf }}p-{{ n }}-out" value="1"{% if p and p.is_outsourced %} checked{% endif %} aria-label="외주"{{ dis }}> 외주</label>
           {% if p and not ro %}<label class="qg-check"><input type="checkbox" name="{{ pf }}p-{{ n }}-del" value="1" aria-label="빼기"> 빼기</label>{% endif %}</span>
         </div>

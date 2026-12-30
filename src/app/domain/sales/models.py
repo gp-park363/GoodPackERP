@@ -202,6 +202,7 @@ class QuoteOptionProcess(IdMixin, AuditMixin, Base):
     is_outsourced: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
     loss_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 비우면 공정단가표 기본값
+    unit_price: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)  # 비우면 공정단가표 단가 (12/30)
 
     process: Mapped[Process] = relationship(lazy="joined")
     detail: Mapped[ProcessDetail | None] = relationship(lazy="joined")

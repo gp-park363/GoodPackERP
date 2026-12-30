@@ -282,6 +282,7 @@ def add_option(db: Session, q: Quote, *, copy_from: QuoteOption | None = None) -
                     is_outsourced=p.is_outsourced,
                     partner_id=p.partner_id,
                     loss_rate=p.loss_rate,
+                    unit_price=p.unit_price,
                 )
             )
     else:
@@ -431,7 +432,7 @@ def _set_boxes(db: Session, q: Quote, opt: QuoteOption, rows: Sequence[tuple[int
 
 def _set_processes(db: Session, opt: QuoteOption, rows: Sequence[Mapping[str, Any]]) -> None:
     """공정 목록 바꾸기: {process_code, process_detail_id?, item_id?, is_outsourced?,
-    partner_id?, loss_rate?}. item_id = 박스 공정(그 안의 박스), 비우면 시트 공정."""
+    partner_id?, loss_rate?, unit_price?}. item_id = 박스 공정(그 안의 박스), 비우면 시트 공정."""
     box_items = {ob.item_id for ob in opt.boxes}
     out: list[QuoteOptionProcess] = []
     for i, r in enumerate(rows, start=1):
@@ -449,6 +450,9 @@ def _set_processes(db: Session, opt: QuoteOption, rows: Sequence[Mapping[str, An
         if item_id is not None and int(item_id) not in box_items:
             raise BusinessError("공정 대상은 이 안의 박스만 고를 수 있어요.")
         lr = r.get("loss_rate")
+        up = r.get("unit_price")
+        if up not in (None, "") and Decimal(str(up)) < 0:
+            raise BusinessError("공정 단가는 0 이상이어야 해요.")
         out.append(
             QuoteOptionProcess(
                 seq=i * 10,
@@ -458,6 +462,7 @@ def _set_processes(db: Session, opt: QuoteOption, rows: Sequence[Mapping[str, An
                 is_outsourced=bool(r.get("is_outsourced")),
                 partner_id=r.get("partner_id") or None,
                 loss_rate=Decimal(str(lr)) if lr not in (None, "") else None,
+                unit_price=Decimal(str(up)) if up not in (None, "") else None,
             )
         )
     opt.processes[:] = out
@@ -586,18 +591,19 @@ def option_cost(db: Session, opt: QuoteOption) -> OptionCost:
                 losses.append(lr)
         if p.process_code == "OP00":
             continue
-        if rate is None:
+        if rate is None and p.unit_price is None:
             missing.append(label)
             continue
+        # 영업이 공정 단가를 넣었으면 그 단가 (12/30), 기본료·최저 금액·원료비는 공정단가표
         cost = quote_calc.ProcessCost(
             label,
-            rate.base_fee,
-            rate.unit_price,
-            rate.min_charge,
-            quote_calc.UNIT_BASIS.get(rate.unit_code, "ea"),
+            rate.base_fee if rate else Decimal(0),
+            p.unit_price if p.unit_price is not None else rate.unit_price,  # type: ignore[union-attr]
+            rate.min_charge if rate else Decimal(0),
+            quote_calc.UNIT_BASIS.get(rate.unit_code, "ea") if rate else "ea",
             pre_split=p.item_id is None and not p.process.after_split,
-            material_price=rate.material_price or Decimal(0),
-            material_basis=svc._material_basis(rate),
+            material_price=(rate.material_price or Decimal(0)) if rate else Decimal(0),
+            material_basis=svc._material_basis(rate) if rate else None,
         )
         if p.item_id is None:
             sheet.append(cost)
@@ -605,6 +611,18 @@ def option_cost(db: Session, opt: QuoteOption) -> OptionCost:
             by_box.setdefault(p.item_id, []).append(cost)
     decimals = setting.get(db, setting.YIELD_DECIMALS)
     return OptionCost(sheet, by_box, loss_calc.cumulative_yield(losses, decimals), missing)
+
+
+def process_rates(db: Session, opt: QuoteOption) -> dict[int, tuple[Decimal | None, str]]:
+    """공정 칸에 보이는 공정단가표 단가와 과금 단위 (공정 줄 id → (단가, 단위 이름))."""
+    from app.core.units import Unit
+
+    units = {u.code: u.name for u in db.scalars(select(Unit))}
+    out: dict[int, tuple[Decimal | None, str]] = {}
+    for p in opt.processes:
+        rate = svc._rate(db, p)  # type: ignore[arg-type]
+        out[p.id] = (rate.unit_price, units.get(rate.unit_code, "")) if rate else (None, "")
+    return out
 
 
 def colors(opt: QuoteOption) -> int:
@@ -730,7 +748,7 @@ def differs(base: QuoteOption, opt: QuoteOption) -> set[str]:
         out.add("boxes")
 
     def procs(o: QuoteOption) -> list[tuple[Any, ...]]:
-        return [(p.process_code, p.process_detail_id, p.item_id) for p in o.processes]
+        return [(p.process_code, p.process_detail_id, p.item_id, p.unit_price) for p in o.processes]
 
     if procs(base) != procs(opt):
         out.add("processes")

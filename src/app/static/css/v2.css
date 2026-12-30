@@ -498,3 +498,6 @@ tr.is-picked td { background: var(--ok-bg, #E5F8F0); }
 .qg .qg-kv { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
 .qg .qg-prep-sum { margin-top: 4px; font-weight: var(--fw-semibold); }
 .qg .qg-prep label { display: grid; grid-template-columns: 4.5rem 1fr; }
+/* 공정 칸: 1줄 공정·대상, 2줄 세부·단가, 3줄 외주·빼기 */
+.qg .qg-proc .qg-checks { grid-column: 1 / -1; }
+.qg .qg-proc .qg-in.is-set { border-color: var(--blue-500); }

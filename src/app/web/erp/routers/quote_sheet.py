@@ -195,7 +195,7 @@ def _option_boxes(data: dict[str, Any]) -> list[tuple[int, int]]:
 
 
 def _option_processes(data: dict[str, Any]) -> list[dict[str, Any]]:
-    """p-<n>-code/detail/item/out/loss, p-<n>-del 이면 뺀다. n 순서대로."""
+    """p-<n>-code/detail/item/out/loss/price, p-<n>-del 이면 뺀다. n 순서대로."""
     keys = sorted({int(k.split("-")[1]) for k in data if k.startswith("p-") and k.count("-") >= 2})
     rows = []
     for n in keys:
@@ -211,6 +211,7 @@ def _option_processes(data: dict[str, Any]) -> list[dict[str, Any]]:
                 "item_id": _int(data.get(f"p-{n}-item"), "공정 대상"),
                 "is_outsourced": bool(data.get(f"p-{n}-out")),
                 "loss_rate": _dec(data.get(f"p-{n}-loss"), "로스율"),
+                "unit_price": _dec(data.get(f"p-{n}-price"), "공정 단가"),
             }
         )
     return rows
@@ -234,6 +235,7 @@ def _sheet_ctx(db: Session, q: Quote, auth: AuthInfo) -> dict[str, Any]:
         "base": base,
         "diff": {o.id: qs.differs(base, o) if base and o is not base else set() for o in q.options},
         "warnings": {o.id: qs.option_warnings(db, o) for o in q.options},
+        "proc_rates": {o.id: qs.process_rates(db, o) for o in q.options},
         "tier_qtys": qs.tier_qtys(db, q),
         "tiers_default": svc.quote_tiers(db, q),
         "tier_price": qs.tier_price,

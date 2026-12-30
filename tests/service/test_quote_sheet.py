@@ -128,6 +128,26 @@ def test_options_calc_copy_and_diff(db: Session) -> None:
     qs.update_option(db, q, a, {"freight": Decimal(0)})
     assert t0.freight_cost == 0 and t0.total_cost == cost0 - 16667
     qs.update_option(db, q, a, {"freight": Decimal(50000)})
+    # 공정 단가 (12/30): 넣으면 그 단가, 비우면 공정단가표
+    rows = [
+        {
+            "process_code": p.process_code,
+            "process_detail_id": p.process_detail_id,
+            "item_id": p.item_id,
+            "unit_price": Decimal(999) if p.process_code == "OP01" else None,
+        }
+        for p in a.processes
+    ]
+    before_proc = t0.process_cost
+    qs.update_option(db, q, a, {}, processes=rows)
+    printing = next(p for p in a.processes if p.process_code == "OP01")
+    std = qs.process_rates(db, a)[printing.id][0]
+    assert printing.unit_price == 999 and std is not None and std < 999
+    assert a.boxes[0].tiers[0].process_cost > before_proc
+    for r in rows:
+        r["unit_price"] = None
+    qs.update_option(db, q, a, {}, processes=rows)
+    assert a.boxes[0].tiers[0].process_cost == before_proc
     # 안 2: 복사 → 독판 둘로 나누지 않고 원지만 바꿈 (다른 칸 표시)
     b = qs.add_option(db, q, copy_from=a)
     assert b.name == "안 2" and [p.process_code for p in b.processes] == codes
