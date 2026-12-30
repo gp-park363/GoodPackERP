@@ -27,7 +27,7 @@ from app.domain.sales import design_files as dfiles
 from app.domain.sales.models import DesignFile, DesignRequest
 
 KIND = {
-    "layout": "판배열 파일",
+    "layout": "칼선 파일",
     "cutline": "칼선 도면",
     "die_customer": "고객 도면",
     "die_etc": "기타",
@@ -152,7 +152,7 @@ def add(
     if s.status == "stopped" or (lay is not None and lay.status == "stopped"):
         raise BusinessError("사용 중지된 칼선이에요.")
     if kind == "layout" and dl is None:
-        raise BusinessError("판배열 파일(합판 도면)은 판배열에 올려요.")
+        raise BusinessError("칼선 파일은 칼선 안에 올려요.")
     if kind not in ("layout", "cutline"):
         box = None
     if box is not None:

@@ -1,7 +1,7 @@
 {# 품목의 목형 = 품목이 들어간 판 구성마다 칼선·목형 작업·목형 (12/29 칼선) (layout_dies = design_dept.item_layout_dies) #}
 {% if layout_dies %}
 <table class="table">
-  <thead><tr><th>판 구성</th><th>판배열</th><th>상태</th><th class="num">조</th><th>목형</th><th>목형 ID · 관리번호</th></tr></thead>
+  <thead><tr><th>판 구성</th><th>칼선 안</th><th>상태</th><th class="num">조</th><th>목형</th><th>목형 ID · 관리번호</th></tr></thead>
   <tbody>{% for r in layout_dies %}<tr>
     <td><a class="text-code" href="/masterdata/layouts/{{ r.layout.id }}">{{ r.layout.code }}</a> {{ r.layout.name }}
       {% if item is defined and item and r.layout.id == item.base_layout_id %}<span class="chip chip-blue">기준</span>{% endif %}</td>

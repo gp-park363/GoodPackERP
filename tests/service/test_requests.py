@@ -267,7 +267,7 @@ def test_quote_layout_goes_to_request_with_box_and_print(
     assert "박스 규격·인쇄" in page and md.box_size_text(box) in page
     assert lay2.code in page  # 제품이 앉은 판 (보기만)
     page = ok(client, f"/sales/requests/{req.id}")
-    assert lay2.code in page and "판배열" in page  # 판배열 표에 판 (12/29)
+    assert lay2.code in page and "칼선 안" in page  # 칼선 안 표에 판 (12/29)
     page = ok(client, f"/masterdata/layouts/{lay2.id}?tab=lines")
     assert "박스 규격(mm)" in page and md.box_size_text(box) in page
     assert f"/sales/requests/{req.id}" in page

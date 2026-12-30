@@ -137,7 +137,7 @@
 <section class="card" id="layouts">
   {% if req.kind == "die" %}
   <h2 class="card-title">칼선</h2>
-  <p class="text-sub">목형실이 접수한 뒤 칼선 작업에서 박스마다 칼선 도면, 판배열(박스·조·시트·칼사이즈·합판 도면)을 넣어 확정하면 의뢰가 확정돼요. 판은 판배열을 골라 구성·칼사이즈·목형을 함께 써요. 목형은 없어도 확정해요(목형 제작은 목형 작업에서 따로).</p>
+  <p class="text-sub">목형실이 접수한 뒤 칼선 작업에서 칼선 안(구성 조·칼사이즈·파일 하나)을 써 보고 하나로 확정하면 의뢰가 확정돼요. 판은 확정 안의 구성·칼사이즈·목형을 함께 써요. 목형은 없어도 확정해요(목형 제작은 목형 작업에서 따로).</p>
   {% else %}
   <h2 class="card-title">제품이 앉은 판 <span class="chip chip-grey">{{ dies.layouts | length }}개</span></h2>
   <p class="text-sub">보기만 해요. 판 구성·칼사이즈·목형은 목형 의뢰에서 진행해요.</p>
@@ -160,7 +160,7 @@
     {% set dls = dl.live(ds) %}
     {% if dls %}
     <table class="table mt-8">
-      <thead><tr><th>판배열</th><th>박스·조</th><th>시트</th><th>칼사이즈</th><th>목형</th><th>판</th></tr></thead>
+      <thead><tr><th>칼선 안</th><th>박스·조</th><th>시트</th><th>칼사이즈</th><th>목형</th><th>판</th></tr></thead>
       <tbody>{% for d in dls %}{% set tasks = dies.dies.get(d.id, []) %}{% set lays = dies.layouts_of.get(d.id, []) %}
         <tr>
           <td>{{ d.name }}<br><span class="text-code text-sub">({{ d.code }})</span>{% if d.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</td>
@@ -181,7 +181,7 @@
           <td>{% for lay in lays %}<a href="/masterdata/layouts/{{ lay.id }}">{{ lay.name }} ({{ lay.code }})</a>{% if not loop.last %}, {% endif %}{% else %}<span class="text-sub">—</span>{% endfor %}</td>
         </tr>{% endfor %}</tbody>
     </table>
-    {% else %}<p class="text-sub mt-8">판배열은 목형실이 칼선 작업에서 넣어요.</p>{% endif %}
+    {% else %}<p class="text-sub mt-8">칼선 안은 목형실이 칼선 작업에서 넣어요.</p>{% endif %}
     <p class="mt-8"><a class="btn btn-secondary btn-s" href="/design/dielines/{{ ds.id }}?ri={{ ri.id }}">칼선 {{ "작업·확정" if req.status in ("accepted", "working") and ds.status == "draft" else "보기" }}</a></p>
     {% set dfs = dl_files.get(ds.id, []) %}
     <h4 class="mt-16">목형 파일</h4>

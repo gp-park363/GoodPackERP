@@ -90,7 +90,7 @@ def test_die_request_from_quote_to_confirmed(
     r = client.post(f"/sales/requests/{req.id}/submit", follow_redirects=False)
     assert r.status_code == 303 and req.status == "submitted"
     page = ok(client, f"/sales/requests/{req.id}")
-    assert "의뢰 단계" in page and "판배열" in page and "목형실" in page
+    assert "의뢰 단계" in page and "칼선" in page and "목형실" in page
     assert die_user.id not in {i for i, _ in rq.designer_choices(db)}  # 담당 지정은 디자인만
     assert "designer_id" not in page and "목형 담당자" not in page
     with pytest.raises(BusinessError, match="보완 요청이 없어요"):
@@ -121,6 +121,14 @@ def test_die_request_from_quote_to_confirmed(
     assert ri in [
         r.ri for r in design_dept.dieline_tab_rows(design_dept.dieline_rows(db), "working")
     ]
+    # 확정 안에는 파일 하나 (12/30): [저장] 때 안 칸에서 올린다
+    r = client.post(
+        f"/design/dielines/{ds.id}",
+        data={"name": ds.name, "back": back},
+        files={f"d{dl.id}_file": ("plan.dxf", b"cad", "application/octet-stream")},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and dl.file_id is not None
     r = client.post(f"/design/dielines/{ds.id}/confirm", follow_redirects=False)
     assert r.status_code == 303 and lay.status == "confirmed" and dl.status == "confirmed"
     assert ds.status == "confirmed"

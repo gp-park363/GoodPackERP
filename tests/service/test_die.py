@@ -91,7 +91,7 @@ def test_layout_from_request_and_die_lock(demo: Session) -> None:
     assert (lay.sheet_length, lay.sheet_width) == (788, 1091)  # 박스 재단 규격
     assert rq.layouts_of(demo, req) == [lay]
 
-    with pytest.raises(BusinessError, match="확정한 판배열"):
+    with pytest.raises(BusinessError, match="확정한 칼선 안"):
         die.order_die(demo, lay, partner_id=_partner(demo).id)
     md.confirm_layout(demo, lay)
     md.update_layout_line(demo, lay, lay.lines[1], 4)  # 확정 뒤에도 목형 전이면 고친다
@@ -241,9 +241,10 @@ def test_request_layout_die_screens(web: TestClient, db: Session) -> None:
     r = web.post(
         base,
         data={"name": ds.name, p + "blank_length": "640", p + "blank_width": "480"},
+        files={p + "file": ("plan.dxf", b"cad", "application/octet-stream")},
         follow_redirects=False,
     )  # fmt: skip
-    assert r.status_code == 303 and lay.blank_length == D(640)
+    assert r.status_code == 303 and lay.blank_length == D(640) and dl.file_id is not None
     r = web.post(f"{base}/confirm", follow_redirects=False)
     assert r.status_code == 303 and dl.status == "confirmed" and lay.status == "confirmed"
     assert req.status == "confirmed" and lay.locked_at is None

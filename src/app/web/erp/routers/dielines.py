@@ -32,7 +32,7 @@ from app.web.erp.routers.die_files import upload_file
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.shared.auth import current_auth
-from app.web.shared.deps import DB, form_dict
+from app.web.shared.deps import DB
 from app.web.shared.templating import render
 
 router = APIRouter(prefix="/design/dielines")
@@ -155,7 +155,7 @@ def detail(
     ri: int | None = None,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """칼선: 박스(칼선 도면)와 판배열(박스·조·시트·칼사이즈·합판 도면·목형)을 넣고 [칼선 확정].
+    """칼선: 칼선 안(구성 조·칼사이즈·파일 하나)을 여러 개 써 보고 하나로 [이 안으로 확정] (12/30).
     목형 파일, 판배열을 쓰는 판, 지난 버전. 목형 발주는 목형 작업에서."""
     require_perm(auth, perm.DESIGN_VIEW, perm.VIEW)
     ds = dielines.get_set(db, set_id)
@@ -191,7 +191,7 @@ def detail(
             "dl": dielines,
             "box_size": md.box_size_text,
             "locked": {d.id: _locked(db, d) for d in dls},
-            "missing": {d.id: dielines.missing(d) for d in dls},
+            "missing": {d.id: dielines.option_missing(d) for d in dls},
             "set_missing": dielines.set_missing(ds),
             "can_work": can_work,
             "can_header": auth.can(WORK),
@@ -237,14 +237,14 @@ def _dieline_values(dl_id: int, item_ids: list[int], data: dict[str, Any]) -> di
 
 
 @router.post("/{set_id}")
-def save(
-    set_id: int,
-    db: DB,
-    data: dict[str, Any] = Depends(form_dict),
-    auth: AuthInfo = Depends(current_auth),
+async def save(
+    request: Request, set_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """[저장] 한 번에: 칼선 이름·비고, 판배열마다 이름·기준 자재·박스·조·시트·칼사이즈·비고."""
+    """[저장] 한 번에: 칼선 이름·비고, 안마다 이름·구성 조·칼사이즈·의견, 안의 칼선 파일
+    (d{id}_file, 안마다 하나 — 새로 올리면 앞 파일은 지난 파일, 12/30)."""
     require_perm(auth, WORK)
+    form = await request.form()
+    data: dict[str, Any] = {k: v for k, v in form.multi_items() if not hasattr(v, "read")}
     ds = dielines.get_set(db, set_id)
     if "name" in data:
         dielines.update_header(db, ds, data.get("name"), data.get("note"))
@@ -252,17 +252,27 @@ def save(
     for dl in dielines.live(ds):
         if values := _dieline_values(dl.id, items, data):
             dielines.update_dieline(db, dl, values)
+        up = form.get(f"d{dl.id}_file")
+        if up is not None and hasattr(up, "read") and getattr(up, "filename", ""):
+            dielines.editable(db, dl)
+            die_files.add(db, dl, "layout", upload_file(db, up))  # type: ignore[arg-type]
     return _back(ds, data, "saved")
 
 
 @router.post("/{set_id}/confirm")
 def confirm(
-    set_id: int, db: DB, back: str = Form(""), auth: AuthInfo = Depends(current_auth)
+    set_id: int,
+    db: DB,
+    dieline_id: str = Form(""),
+    back: str = Form(""),
+    auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """칼선 확정 (판배열 모두, 목형 없어도). 작성 중인 판도 함께 확정, 의뢰 단계가 오른다."""
+    """칼선 확정 = 고른 안 하나로 (12/30, 목형 없어도). 다른 작성 중인 안은 빠지고,
+    작성 중인 판도 함께 확정, 의뢰 단계가 오른다."""
     require_perm(auth, WORK)
     ds = dielines.get_set(db, set_id)
-    dielines.confirm_set(db, ds)
+    dl = _dl(db, ds, int(dieline_id)) if dieline_id.isdigit() else None
+    dielines.confirm_set(db, ds, dl)
     return _back(ds, back, "dieline_confirmed")
 
 
@@ -280,7 +290,7 @@ def new_version(set_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> 
 def add_dieline(
     set_id: int, db: DB, back: str = Form(""), auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """판배열 더하기 (A+B 합판, A 독판 …)."""
+    """칼선 안 더하기 (A+B 합판, A 독판 …)."""
     require_perm(auth, WORK)
     ds = dielines.get_set(db, set_id)
     dl = dielines.add_dieline(db, ds)
@@ -290,7 +300,7 @@ def add_dieline(
 def _dl(db: DB, ds: DielineSet, dieline_id: int) -> Any:
     dl = dielines.get(db, dieline_id)
     if dl.set_id != ds.id:
-        raise BusinessError("이 칼선의 판배열이 아니에요.")
+        raise BusinessError("이 칼선의 칼선 안이 아니에요.")
     return dl
 
 
@@ -302,7 +312,7 @@ def stop_dieline(
     back: str = Form(""),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """판배열 빼기 (판·목형이 없을 때)."""
+    """칼선 안 빼기 (판·목형이 없을 때)."""
     require_perm(auth, WORK)
     ds = dielines.get_set(db, set_id)
     dielines.stop_dieline(db, _dl(db, ds, dieline_id))

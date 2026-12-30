@@ -131,12 +131,13 @@ def test_die_files_on_plate(
 
 
 def _confirm(db: Session, req: DesignRequest) -> None:
-    """칼선 작업: 판배열마다 칼사이즈 넣고 칼선 확정 (목형 없이)."""
+    """칼선 작업: 칼선 안에 칼사이즈 · 파일 하나를 넣고 그 안으로 칼선 확정 (목형 없이, 12/30)."""
     for ri in req.items:
         ds = ri.dieline_set
         assert ds is not None
         for dl in dielines.live(ds):
             dielines.update_dieline(db, dl, {"blank_length": "640", "blank_width": "480"})
+            die_files.add(db, dl, "layout", die_files.store(db, io.BytesIO(b"l"), "plan.dxf"))
         dielines.confirm_set(db, ds)
 
 
@@ -164,7 +165,7 @@ def test_order_die_with_cutline(client: TestClient, db: Session) -> None:  # noq
 
     dielines.request_die(db, dl)
     page = ok(client, "/design/dies?tab=request")
-    assert dl.code in page and f'<option value="{cut.id}" selected>cut.dxf</option>' in page
+    assert dl.code in page and f'<option value="{cut.id}"' in page and "cut.dxf" in page
     r = client.post(
         f"/design/dies/dielines/{dl.id}/order",
         data={"partner_id": p.code, "cost": "180000", "design_file_id": str(cut.id)},
@@ -178,7 +179,7 @@ def test_order_die_with_cutline(client: TestClient, db: Session) -> None:  # noq
     assert dl.code in ok(client, "/design/dies?tab=waiting")
     with db.begin_nested(), pytest.raises(BusinessError, match="이미 목형 작업"):
         die.order_dieline(db, dl, partner_id=p.id)
-    with db.begin_nested(), pytest.raises(BusinessError, match=r"잠긴 판배열|잠겼"):
+    with db.begin_nested(), pytest.raises(BusinessError, match=r"잠긴 칼선 안|잠겼"):
         dielines.update_dieline(db, dl, {"blank_length": "650", "blank_width": "480"})
     asset = die.complete_die(db, task)  # 입고 → 판배열에 연결 (그 판배열의 판도)
     assert dl.die_id == asset.id and tools.tool(db, lay.id, "MD") == asset
@@ -289,7 +290,7 @@ def test_dieline_request_from_quote(client: TestClient, db: Session) -> None:  #
     req.due_date = _due()
     rq.submit(db, req)
     rq.accept(db, req)
-    assert dielines.set_missing(ds) == ["판배열"]
+    assert dielines.set_missing(ds) == ["칼선 안"]
     base = f"/design/dielines/{ds.id}"
     # 판배열 둘: 합판 (A 2조 + B 1조), 독판 (B 4조)
     r = client.post(f"{base}/dielines", follow_redirects=False)
@@ -319,9 +320,13 @@ def test_dieline_request_from_quote(client: TestClient, db: Session) -> None:  #
     assert r.status_code == 303
     assert m1.layout_type == "mixed" and m1.total_up == 3 and m1.material == "SC 350g"
     assert dielines.lines_text(m1).count("조") == 2 and b_only.layout_type == "single"
-    assert dielines.set_missing(ds) == ["B 독판: 칼사이즈"]
-    with db.begin_nested(), pytest.raises(BusinessError, match="칼사이즈"):
+    # 칼선 안 둘 중 하나로 확정 (12/30): 확정 안에는 구성 조 · 칼사이즈 · 파일 하나
+    assert dielines.option_missing(b_only) == ["칼사이즈", "파일"]
+    assert dielines.option_missing(m1) == ["파일"]
+    with db.begin_nested(), pytest.raises(BusinessError, match="골라 주세요"):
         dielines.confirm_set(db, ds)
+    with db.begin_nested(), pytest.raises(BusinessError, match="칼사이즈·파일"):
+        dielines.confirm_set(db, ds, b_only)
     # 박스 칼선 도면·판배열 합판 도면
     (box_a,) = [x for x in ds.boxes if x.item_id == a.id]
     for target, name in ((f"b{box_a.id}", "a.dxf"), (f"d{m1.id}", "m1.dxf")):
@@ -336,18 +341,22 @@ def test_dieline_request_from_quote(client: TestClient, db: Session) -> None:  #
     assert m1.file_id is not None and b_only.file_id is None
     assert "a.dxf" in ok(client, base)
     dielines.update_dieline(db, b_only, {"blank_length": "320", "blank_width": "450"})
-    r = client.post(f"{base}/confirm", follow_redirects=False)
+    assert dielines.option_missing(m1) == [] and dielines.option_missing(b_only) == ["파일"]
+    # 안 하나(합판)로 칼선 확정 → 고르지 않은 안은 빠짐 (12/30)
+    r = client.post(f"{base}/confirm", data={"dieline_id": str(m1.id)}, follow_redirects=False)
     assert r.status_code == 303
     assert ds.status == "confirmed" and req.status == "confirmed"
-    assert m1.status == "confirmed" and b_only.status == "confirmed"
-    # 판은 판배열을 골라 구성·칼사이즈·목형을 함께 쓴다
+    assert m1.status == "confirmed" and b_only.status == "stopped" and dielines.live(ds) == [m1]
+    # 판은 확정 안을 골라 구성·칼사이즈·목형을 함께 쓴다
     lay = md.create_layout_from_items(
-        db, ds.customer_id, [(b.id, 4)], include_components=False, name="B 판"
+        db, ds.customer_id, [(a.id, 2), (b.id, 1)], include_components=False, name="합판 판"
     )
-    dielines.attach(db, lay, b_only)
-    assert lay.dieline_id == b_only.id and lay.blank_length == D(320) and lay.status == "confirmed"
-    assert [x.id for x in dielines.layouts_of(db, b_only)] == [lay.id]
+    dielines.attach(db, lay, m1)
+    assert lay.dieline_id == m1.id and lay.blank_length == D(640) and lay.status == "confirmed"
+    assert [x.id for x in dielines.layouts_of(db, m1)] == [lay.id]
     assert ds in dielines.of_item(db, b.id) and ds in dielines.of_item(db, a.id)
+    with db.begin_nested(), pytest.raises(BusinessError, match="확정한 칼선"):
+        dielines.add_dieline(db, ds)
 
 
 def test_dieline_version_stop_and_register(client: TestClient, db: Session) -> None:  # noqa: F811

@@ -3113,7 +3113,7 @@ def _editable(lay: Layout) -> None:
         for other in dielines.layouts_of(db, lay.dieline):
             if other.id != lay.id and plate_in_production(db, other.id):
                 raise BusinessError(
-                    f"판배열을 함께 쓰는 판 {other.code}이(가) 생산에 쓰여 고칠 수 없어요.",
+                    f"칼선 안을 함께 쓰는 판 {other.code}이(가) 생산에 쓰여 고칠 수 없어요.",
                     "새 버전을 만들어 고쳐 주세요 (칼선도 새 버전이 돼요).",
                 )
 

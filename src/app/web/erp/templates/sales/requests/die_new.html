@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">칼선은 견적에서 의뢰해요(견적 하나에 칼선 하나). 견적의 박스가 칼선의 박스가 되고, 목형실이 박스마다 칼선 도면을 올리고 판배열(함께 앉힌 박스·조, 시트, 칼사이즈, 합판 도면)을 만들어 확정해요. 목형은 없어도 돼요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선은 견적에서 의뢰해요(견적 하나에 칼선 하나). 견적의 박스가 칼선의 박스가 되고, 목형실이 칼선 안(구성 조·칼사이즈·파일 하나)을 써 보고 하나로 확정해요. 목형은 없어도 돼요.</p>{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import field_input, errors_notice %}
 {% if not quote %}
@@ -43,7 +43,7 @@
         <div class="field field-wide"><span class="field-label">박스</span>
           <div>{% if quote.boxes %}{% for b in quote.boxes %}<label class="row gap-8"><input type="checkbox" name="item" value="{{ b.item_id }}" checked> {{ b.item.name }} <span class="text-sub">({{ b.item.code }}) {{ box_size(b.item) }}</span></label>{% endfor %}
           {% else %}{% for ln in quote.lines %}<label class="row gap-8"><input type="checkbox" name="line" value="{{ ln.id }}"{% if picked is none or ln.id in picked %} checked{% endif %}> {{ ln.item.name }} <span class="text-sub">({{ ln.item.code }}) {{ box_size(ln.item) }}</span></label>{% else %}<span class="text-sub">견적에 박스가 없어요.</span>{% endfor %}{% endif %}
-          <p class="field-help" data-help="칼선에 넣을 박스. 목형실이 이 박스들로 판배열(합판·독판)을 만들어요.">칼선에 넣을 박스. 목형실이 이 박스들로 판배열(합판·독판)을 만들어요.</p></div></div>
+          <p class="field-help" data-help="칼선에 넣을 박스. 목형실이 이 박스들로 칼선 안(합판·독판)을 써 봐요.">칼선에 넣을 박스. 목형실이 이 박스들로 칼선 안(합판·독판)을 써 봐요.</p></div></div>
         {% for f in fields | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
         <div class="field field-wide"><label class="field-label" for="f-file">고객 도면</label>
           <input id="f-file" class="input" type="file" name="file">

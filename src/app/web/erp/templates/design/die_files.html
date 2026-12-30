@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">칼선마다 고객 도면(있을 때)·판배열 파일·칼선 도면·기타를 한곳에서 찾고 받아요. 판배열 파일·칼선 도면은 칼선마다 지금 파일 하나라, 새로 올리면 앞 파일은 지난 파일이 돼요. 지금 판배열 파일은 그 칼선의 판으로 생산(Job)과 외주처 포털에서 받아 써요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선마다 고객 도면(있을 때)·칼선 파일·기타를 한곳에서 찾고 받아요. 칼선 파일은 칼선 안마다 지금 파일 하나라, 새로 올리면 앞 파일은 지난 파일이 돼요. 지금 칼선 파일은 그 칼선의 판으로 생산(Job)과 외주처 포털에서 받아 써요.</p>{% endblock %}
 {% block content %}
 {% from "masters/_macros.html" import combo %}
 {% if can_upload %}

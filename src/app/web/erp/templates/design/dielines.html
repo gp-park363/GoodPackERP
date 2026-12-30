@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block page_status %}<span class="chip chip-grey">{{ rows | length | num }}건</span>{% endblock %}
-{% block page_desc %}<p class="page-desc">칼선(견적 하나에 하나: 박스 + 판배열)을 고객·이름·코드·견적 번호·박스로 찾아요. 판배열마다 칼사이즈·시트·합판 도면·목형이 있고, 같은 판배열의 판들은 목형 하나를 함께 써요. 칼선을 고치면 새 버전이고, 목형을 발주하면 그 판배열이 잠겨요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">칼선(견적 하나에 하나, 확정 안 하나 = 목형 기준)을 고객·이름·코드·견적 번호·박스로 찾아요. 확정 안에 구성 조·칼사이즈·파일·목형이 있고, 그 칼선의 판들은 목형 하나를 함께 써요. 칼선을 고치면 새 버전이고, 목형을 발주하면 잠겨요.</p>{% endblock %}
 {% block content %}
 <section class="card">
   <form id="search" class="toolbar" hx-get="/design/dielines" hx-target="#results"
@@ -15,13 +15,13 @@
   {% from "masters/_macros.html" import name_code %}
   {% if rows %}
   <table class="table table-cards">
-    <thead><tr><th>칼선</th><th>고객</th><th>박스</th><th>판배열 · 칼사이즈 · 목형</th><th class="num">판</th><th>상태</th></tr></thead>
+    <thead><tr><th>칼선</th><th>고객</th><th>박스</th><th>칼선 안 · 칼사이즈 · 목형</th><th class="num">판</th><th>상태</th></tr></thead>
     <tbody>{% for ds in rows %}
       <tr{% if ds.status == "stopped" %} class="is-off"{% endif %}>
         <td class="card-head">{{ name_code(ds.name, ds.code, "/design/dielines/" ~ ds.id) }}</td>
         <td>{{ ds.customer.name if ds.customer else "" }}</td>
         <td>{% for b in ds.boxes %}{{ b.item.name }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td>
-        <td>{% for d in dl.live(ds) %}<div>{{ d.name }} <span class="text-sub">{{ dl.lines_text(d) }}</span> <span style="white-space:nowrap">{{ dl.blank_text(d) or "—" }}</span>{% if d.die_id %} <span class="chip chip-blue">목형</span>{% endif %}{% if d.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</div>{% else %}<span class="text-sub">판배열 없음</span>{% endfor %}</td>
+        <td>{% for d in dl.live(ds) %}<div>{{ d.name }} <span class="text-sub">{{ dl.lines_text(d) }}</span> <span style="white-space:nowrap">{{ dl.blank_text(d) or "—" }}</span>{% if d.die_id %} <span class="chip chip-blue">목형</span>{% endif %}{% if d.locked_at %} <span class="chip chip-orange">잠금</span>{% endif %}</div>{% else %}<span class="text-sub">칼선 안 없음</span>{% endfor %}</td>
         <td class="num">{{ layouts[ds.id] | num }}</td>
         <td><span class="chip chip-{{ chip[ds.status] }}">{{ md_rules.LAYOUT_STATUS[ds.status] }}</span></td>
       </tr>{% endfor %}</tbody>

@@ -98,7 +98,7 @@
   <div class="mt-16"><strong>칼선</strong>
   {% if dieline %} <a class="text-code" href="/design/dielines/{{ dieline.id }}">{{ dieline.code }}</a> {{ dieline.name }} <span class="chip chip-{{ 'green' if dieline.status == 'confirmed' else 'grey' }}">{{ rules_md.LAYOUT_STATUS[dieline.status] }}</span>
     {% if die_request %} · 의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ rules.REQUEST_STATUS[die_request.status] }}{% endif %}
-    <span class="text-sub">판배열 {{ dieline.dielines | rejectattr("status", "equalto", "stopped") | list | length }}개</span>
+    <span class="text-sub">칼선 안 {{ dieline.dielines | rejectattr("status", "equalto", "stopped") | list | length }}개</span>
   {% elif die_request %} 의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ rules.REQUEST_STATUS[die_request.status] }}
   {% else %} <span class="text-sub">아직 의뢰하지 않았어요. 수주 전환은 칼선이 확정돼야 해요</span>{% endif %}
   </div>

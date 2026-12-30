@@ -164,7 +164,7 @@ def order_dieline(
         request_id=req.id if req is not None else None,
         layout_id=lay.id if lay is not None else None,
         dieline_id=dl.id,
-        reason=(f"칼선 의뢰 {req.code} " if req is not None else "") + f"판배열 {dl.code} 목형",
+        reason=(f"칼선 의뢰 {req.code} " if req is not None else "") + f"칼선 안 {dl.code} 목형",
         status="working",
         due_date=due_date,
         partner_id=partner.id,
@@ -184,7 +184,7 @@ def order_dieline(
         "order",
         "prep_task",
         task.id,
-        summary=f"{task.code} {partner.name} {cost or 0:,.0f}원 (판배열 잠금)",
+        summary=f"{task.code} {partner.name} {cost or 0:,.0f}원 (칼선 안 잠금)",
     )
     return task
 
@@ -196,7 +196,7 @@ def check_cutline(db: Session, dieline_id: int | None, design_file_id: int | Non
     if design_file_id is None:
         return
     if design_file_id not in {f.id for f in die_files.cutline_choices(db, dieline_id)}:
-        raise BusinessError("이 판배열의 도면만 연결할 수 있어요.")
+        raise BusinessError("이 칼선 안의 도면만 연결할 수 있어요.")
 
 
 def link_existing(db: Session, dl: Dieline, asset_id: int | None) -> Asset:
@@ -233,7 +233,7 @@ def complete_die(
     if dl is None and lay is not None:
         dl = dielines.ensure(db, lay)
     if dl is None:
-        raise BusinessError("판배열의 목형 작업이 아니에요.")
+        raise BusinessError("칼선 안의 목형 작업이 아니에요.")
     asset = Asset(
         code=numbering.next_number(db, "asset", kind="MD"),  # 목형 ID (변경 검토 2.8)
         kind="MD",
