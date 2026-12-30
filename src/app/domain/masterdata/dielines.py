@@ -40,9 +40,8 @@ from app.domain.masterdata.models import (
 )
 
 # 판에 사본으로 두는 판배열 칸 (구성·조는 줄로 따로 맞춘다)
+# 칼선 안 → 판으로 내려주는 칸. 시트 규격은 견적 안(영업)이 정해 판에 있다 (12/30 결정 4)
 STRUCT = (
-    "sheet_length",
-    "sheet_width",
     "blank_length",
     "blank_width",
     "blank_confirmed_at",

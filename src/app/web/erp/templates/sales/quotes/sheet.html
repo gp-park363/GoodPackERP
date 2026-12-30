@@ -40,9 +40,15 @@
 {% from "masters/_macros.html" import field_input, errors_notice, combo %}
 {% set ro = not editable %}
 
-{% if q.status == "confirmed" %}
+{% if q.status in ("confirmed", "won") %}
 <section class="card">
-  <h2 class="card-title">확정 <span class="text-sub">고객과 정한 안·수량·단가. 고객 발주 전환은 다음 단계에서 만들어요 (확정 견적 + 확정 칼선 + 납기)</span></h2>
+  <div class="between">
+    <h2 class="card-title">확정 <span class="text-sub">고객과 정한 안·수량·단가. 확정 칼선 안·납기와 함께 고객 발주로 바꿔요</span></h2>
+    <span class="row gap-8">
+    {% for o in orders %}<a href="/sales/orders/{{ o.id }}">고객 발주 {{ o.code }}</a>{% if o.status == "cancelled" %} <span class="text-sub">취소</span>{% endif %}{% endfor %}
+    {% if q.status == "confirmed" and can_order %}<a class="btn btn-primary" href="/sales/quotes/{{ q.id }}/convert">고객 발주로 전환</a>{% endif %}
+    </span>
+  </div>
   <table class="table mt-8">
     <thead><tr><th>박스</th><th>안</th><th class="num">수량</th><th class="num">확정 단가</th><th class="num">금액</th></tr></thead>
     <tbody>

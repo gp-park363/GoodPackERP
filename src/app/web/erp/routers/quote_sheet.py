@@ -5,7 +5,7 @@
 - 견적 한 화면: 기본 · 박스 · 칼선 · 파일 · 견적 시트(안 카드 나란히, 첫 안과 다른 칸 표시) ·
   확정(팝업: 안 고르기 + 박스마다 수량). 칸마다 바로 저장하지 않고 카드마다 [저장] 한 번.
 - 옛 견적(견적 줄로 만든 견적)은 2-3까지 옛 화면(quotes._detail)으로 연다.
-- 고객 발주 전환은 3a에서 새로 만든다 (확정 견적 + 확정 칼선 + 납기).
+- 고객 발주 전환 (3a, 14.13): 확정 견적 + 안마다 확정 칼선 안 + 납기 → 고객 발주(등록).
 
 quotes 라우터보다 먼저 등록한다 (같은 주소 /sales/quotes/{id}/… 를 여기서 먼저 받는다).
 """
@@ -13,6 +13,7 @@ quotes 라우터보다 먼저 등록한다 (같은 주소 /sales/quotes/{id}/…
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote as urlquote
@@ -34,12 +35,13 @@ from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Item, Process, ProcessDetail
 from app.domain.sales import design_files as dfiles
+from app.domain.sales import order_convert as oc
 from app.domain.sales import permissions as perm
 from app.domain.sales import prep, rules
 from app.domain.sales import quote_sheet as qs
 from app.domain.sales import request as req_svc
 from app.domain.sales import service as svc
-from app.domain.sales.models import Quote, QuoteOption, QuoteOptionBox
+from app.domain.sales.models import Quote, QuoteOption, QuoteOptionBox, SalesOrder
 from app.web.erp.masters.engine import FieldErrors, display_value, parse_row
 from app.web.erp.routers import quotes as old
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
@@ -264,6 +266,10 @@ def _sheet_ctx(db: Session, q: Quote, auth: AuthInfo) -> dict[str, Any]:
         "can_edit": auth.can(perm.QUOTE_EDIT),
         "can_request": auth.can(perm.REQUEST_EDIT),
         "can_price": auth.can(DATA_PRICE),
+        "can_order": auth.can(perm.ORDER_EDIT),
+        "orders": db.scalars(
+            select(SalesOrder).where(SalesOrder.quote_id == q.id).order_by(SalesOrder.id)
+        ).all(),
     }
 
 
@@ -651,3 +657,74 @@ def confirm(
             }
     qs.confirm(db, q, picks)
     return flash_redirect(f"/sales/quotes/{q.id}", "quote_confirmed")
+
+
+# ---------------------------------------------------------------- 고객 발주 전환 (3a, 14.13)
+
+
+def _convert_picks(q: Quote, data: Mapping[str, Any]) -> dict[int, int | None]:
+    """dl-<안 id> = 칼선 안 id."""
+    out: dict[int, int | None] = {}
+    for o in q.options:
+        if o.chosen and f"dl-{o.id}" in data:
+            out[o.id] = _int(data.get(f"dl-{o.id}"), "칼선 안")
+    return out
+
+
+def _convert_page(
+    request: Request, db: Session, q: Quote, data: Mapping[str, Any], status_code: int = 200
+) -> Response:
+    plans = oc.plan(db, q, _convert_picks(q, data))
+    return render(
+        templates,
+        request,
+        "sales/quotes/convert.html",
+        {
+            "page_title": f"{q.code} 고객 발주 전환",
+            "q": q,
+            "plans": plans,
+            "data": data,
+            "total": sum((p.amount for p in plans), Decimal(0)),
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/{quote_id}/convert")
+def convert_form(
+    request: Request, quote_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
+) -> Response:
+    """전환 화면: 안마다 칼선 안 · 박스마다 제품 코드 · 판(있던 판/새 판) 미리 보기 + 납기."""
+    require_perm(auth, perm.ORDER_EDIT)
+    return _convert_page(request, db, _quote(db, quote_id), request.query_params)
+
+
+@router.post("/{quote_id}/convert")
+def convert(
+    request: Request,
+    quote_id: int,
+    db: DB,
+    data: dict[str, Any] = Depends(form_dict),
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """due_date · customer_po · note, dl-<안 id> = 칼선 안, code-<견적품 id> = 코드 고르기."""
+    require_perm(auth, perm.ORDER_EDIT)
+    q = _quote(db, quote_id)
+    raw = str(data.get("due_date") or "").strip()
+    try:
+        due = date.fromisoformat(raw) if raw else None
+    except ValueError as e:
+        raise BusinessError(f"납기 날짜를 알 수 없어요: {raw}") from e
+    codes = {
+        int(k[5:]): str(v) for k, v in data.items() if k.startswith("code-") and k[5:].isdigit()
+    }
+    o = oc.order_from_quote(
+        db,
+        q,
+        due_date=due,
+        customer_po=str(data.get("customer_po") or "").strip() or None,
+        note=str(data.get("note") or "").strip() or None,
+        picks=_convert_picks(q, data),
+        codes=codes,
+    )
+    return flash_redirect(f"/sales/orders/{o.id}", "order_converted")

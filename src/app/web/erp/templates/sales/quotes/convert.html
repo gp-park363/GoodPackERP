@@ -1,0 +1,66 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">확정 견적을 고객 발주로 바꿔요. 안마다 목형실이 확정한 칼선 안을 고르면 판(판 코드)이 정해지고(같은 칼선 안·같은 사양의 판이 있으면 그 판), 견적품은 제품 코드가 정해져요. 수량·단가는 견적 확정 값 그대로예요. 바꿀 것이 있으면 견적으로 돌아가 고쳐 주세요.</p>{% endblock %}
+{% block content %}
+<form id="convert" class="form" method="post" action="/sales/quotes/{{ q.id }}/convert" hx-confirm="이대로 고객 발주를 만들까요? 제품 코드·판 코드가 정해져요.">
+<section class="card">
+  <h2 class="card-title">{{ q.customer.name }} <span class="text-sub">견적 {{ q.code }}</span></h2>
+  <div class="row gap-16 mt-8">
+    <label class="field field-date"><span class="field-label">납기 <span class="req">*</span></span>
+      <input class="input" type="date" name="due_date" value="{{ data.get('due_date', '') }}" required></label>
+    <label class="field"><span class="field-label">고객 발주서 번호</span>
+      <input class="input" name="customer_po" value="{{ data.get('customer_po', '') }}" size="16"></label>
+    <label class="field field-wide"><span class="field-label">비고</span>
+      <input class="input" name="note" value="{{ data.get('note', '') }}"></label>
+  </div>
+</section>
+
+{% for p in plans %}
+<section class="card mt-16">
+  <div class="between">
+    <h2 class="card-title">{{ p.opt.name }} <span class="text-sub">{% for b in p.boxes %}{{ b.item.name }} {{ b.up }}조{% if not loop.last %} + {% endif %}{% endfor %}</span></h2>
+    <span class="text-sub">판:
+      {% if not p.needs_dieline %}없음 (구매품)
+      {% elif p.plate %}<a href="/masterdata/layouts/{{ p.plate.id }}">{{ p.plate.name }}</a> <span class="text-code">({{ p.plate.code }})</span> 그대로
+      {% elif p.dieline %}새 판 (판 코드는 만들 때)
+      {% else %}-{% endif %}</span>
+  </div>
+  {% if p.needs_dieline and p.candidates %}
+  <label class="field mt-8"><span class="field-label">칼선 안</span>
+    <select class="input" name="dl-{{ p.opt.id }}" hx-get="/sales/quotes/{{ q.id }}/convert" hx-include="#convert" hx-target="#convert" hx-select="#convert" hx-swap="outerHTML">
+      {% for d in p.candidates %}<option value="{{ d.id }}"{% if p.dieline and d.id == p.dieline.id %} selected{% endif %}>{{ d.name }} ({{ d.code }}) · {{ d.lines | map(attribute='item.name') | join(' + ') }}{% if d.blank_length %} · 칼사이즈 {{ d.blank_length | num }}×{{ d.blank_width | num }}{% endif %}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  {% for n in p.notes %}<p class="notice notice-warn mt-8">{{ n }}</p>{% endfor %}
+  <table class="table table-compact mt-8">
+    <thead><tr><th>박스</th><th>제품 코드</th><th class="num">조 (견적 · 칼선)</th><th class="num">수량</th><th class="num">확정 단가</th><th class="num">금액</th></tr></thead>
+    <tbody>
+    {% for b in p.boxes %}
+    <tr>
+      <td>{{ b.item.name }}<br><span class="text-code text-sub">({{ b.item.code }})</span></td>
+      <td>{% if b.code_choices %}
+        {% set cur = data.get('code-' ~ b.item.id, b.code_default) %}
+        <select class="input" name="code-{{ b.item.id }}" aria-label="{{ b.item.name }} 제품 코드">
+          {% for v, label in b.code_choices %}<option value="{{ v }}"{% if v == cur %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {% else %}{{ b.item.code }} <span class="text-sub">그대로</span>{% endif %}</td>
+      <td class="num">{{ b.up }} · {{ b.dieline_up if b.dieline_up is not none else '-' }}</td>
+      <td class="num">{{ b.qty | num }}</td>
+      <td class="num">{{ b.price | num }}</td>
+      <td class="num">{{ b.amount | num }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="5" class="text-sub">{{ p.opt.name }} 금액</td><td class="num"><strong>{{ p.amount | num }}</strong></td></tr></tfoot>
+  </table>
+</section>
+{% endfor %}
+
+<p class="mt-16 row gap-8">고객 발주 금액 <strong>{{ total | num }}원</strong></p>
+<div class="mt-16 row gap-8">
+  <a class="btn" href="/sales/quotes/{{ q.id }}">견적으로</a>
+  {% set blocked = plans | selectattr('needs_dieline') | rejectattr('dieline') | list %}
+  <button class="btn btn-primary" type="submit" data-foot-save{% if blocked %} disabled title="확정한 칼선 안이 있어야 해요"{% endif %}>고객 발주 만들기</button>
+</div>
+</form>
+{% endblock %}

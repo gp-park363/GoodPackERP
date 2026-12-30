@@ -127,6 +127,7 @@ FLASH_MESSAGES = {
     "reopen": "다시 작성할 수 있어요",
     "converted": "고객 발주로 바꿨어요. 납기를 확인해 주세요",
     "quote_confirmed": "견적을 확정했어요. 확정 단가가 고객 발주 단가가 돼요",
+    "order_converted": "고객 발주를 만들었어요. 제품 코드·판 코드가 정해졌어요",
     "quote_item_added": "견적품을 만들어 견적에 넣고 계산했어요",
     "start": "작업을 시작했어요",
     "proof_sent": "시안을 발송했어요",
