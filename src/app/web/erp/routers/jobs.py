@@ -85,7 +85,7 @@ def list_jobs(
         stmt = stmt.where(
             or_(
                 Job.code.ilike(like),
-                SalesOrder.customer_po.ilike(like),
+                SalesOrder.code.ilike(like),
                 SalesOrder.customer_id.in_(by_customer),
                 Job.id.in_(by_item),
             )

@@ -596,7 +596,8 @@ class SalesOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     order_date: Mapped[date] = mapped_column(Date)
     due_date: Mapped[date | None] = mapped_column(Date, index=True)
     status: Mapped[str] = mapped_column(Text, default="draft")
-    customer_po: Mapped[str | None] = mapped_column(Text)  # 고객 발주서 번호 (고객 쪽 번호)
+    # 고객 쪽 번호: 화면에서 관리하지 않음 (12/30). 데모 데이터 표시로만 씀
+    customer_po: Mapped[str | None] = mapped_column(Text)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     note: Mapped[str | None] = mapped_column(Text)

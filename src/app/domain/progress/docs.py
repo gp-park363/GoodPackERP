@@ -94,12 +94,11 @@ def _partner_ids(like: Like) -> Any:
 
 
 def _order_ids(like: Like) -> Any:
-    """고객·제품 이름, 고객 발주서 번호로 찾은 고객 발주."""
+    """고객·제품 이름으로 찾은 고객 발주."""
     lines = select(SalesOrderLine.order_id).where(SalesOrderLine.item_id.in_(_items(like)))
     return select(SalesOrder.id).where(
         or_(
             SalesOrder.customer_id.in_(_customer_ids(like)),
-            like(SalesOrder.customer_po),
             SalesOrder.id.in_(lines),
         )
     )

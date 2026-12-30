@@ -23,7 +23,6 @@
   <span>고객 {{ o.customer.code }} {{ o.customer.name }}</span>
   <span>고객 발주일 {{ o.order_date }}</span>
   {% if o.due_date %}<span>납기 {{ o.due_date }}</span>{% endif %}
-  {% if o.customer_po %}<span>고객 발주서 {{ o.customer_po }}</span>{% endif %}
   {% if o.quote %}<span>견적 <a href="/sales/quotes/{{ o.quote.id }}">{{ o.quote.code }}</a></span>{% endif %}
   {% if can_price %}<span>금액 <strong>{{ total | num }}</strong>원</span>{% endif %}
 </p>

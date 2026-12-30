@@ -2373,7 +2373,7 @@ def create_order(db: Session, values: dict[str, Any]) -> SalesOrder:
 def update_order(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesOrder:
     if o.status == "cancelled":
         raise BusinessError("취소된 고객 발주는 고칠 수 없어요.")
-    for k in ("due_date", "customer_po", "note"):
+    for k in ("due_date", "note"):
         if k in values:
             setattr(o, k, values[k])
     audit.record(db, "update", "sales_order", o.id, summary=o.code)

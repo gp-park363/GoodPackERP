@@ -89,9 +89,9 @@ def test_convert_new_products(db: Session) -> None:
     with db.begin_nested(), pytest.raises(BusinessError, match="납기"):
         oc.order_from_quote(db, q, due_date=None)
 
-    o = oc.order_from_quote(db, q, due_date=DUE, customer_po="PO-77")
+    o = oc.order_from_quote(db, q, due_date=DUE)
     assert q.status == "won" and o.quote_id == q.id and o.status == "draft"
-    assert o.customer_po == "PO-77" and o.due_date == DUE
+    assert o.due_date == DUE
     tops = [ln for ln in o.lines if ln.demand_kind == "order"]
     assert [ln.item_id for ln in tops] == [gift.id, inner.id]
     assert [ln.qty for ln in tops] == [3000, 6000]
@@ -140,10 +140,10 @@ def test_convert_screen(client: TestClient, db: Session) -> None:  # noqa: F811
     page = ok(client, f"/sales/quotes/{q.id}/convert")
     (opt,) = [o for o in q.options if o.chosen]
     assert f'name="dl-{opt.id}"' in page and f'name="code-{gift.id}"' in page
-    assert "새 판" in page and "고객 발주서 번호" in page
+    assert "새 판" in page and "고객 발주서 번호" not in page
     r = client.post(
         f"/sales/quotes/{q.id}/convert",
-        data={"due_date": "2027-01-20", "customer_po": "PO-9", f"code-{gift.id}": "new"},
+        data={"due_date": "2027-01-20", f"code-{gift.id}": "new"},
         follow_redirects=False,
     )
     assert r.status_code == 303 and r.headers["location"].startswith("/sales/orders/")

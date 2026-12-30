@@ -707,7 +707,7 @@ def convert(
     data: dict[str, Any] = Depends(form_dict),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """due_date · customer_po · note, dl-<안 id> = 칼선 안, code-<견적품 id> = 코드 고르기."""
+    """due_date · note, dl-<안 id> = 칼선 안, code-<견적품 id> = 코드 고르기."""
     require_perm(auth, perm.ORDER_EDIT)
     q = _quote(db, quote_id)
     raw = str(data.get("due_date") or "").strip()
@@ -722,7 +722,6 @@ def convert(
         db,
         q,
         due_date=due,
-        customer_po=str(data.get("customer_po") or "").strip() or None,
         note=str(data.get("note") or "").strip() or None,
         picks=_convert_picks(q, data),
         codes=codes,

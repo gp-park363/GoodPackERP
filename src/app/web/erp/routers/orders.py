@@ -61,7 +61,6 @@ DESIGN = Ref(Design, where=lambda m: m.status != "stopped")
 HEADER_FIELDS = [
     Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER),
     Field("due_date", "납기", "date"),
-    Field("customer_po", "고객 발주서 번호"),
     Field("note", "비고", "textarea"),
 ]
 EDIT_FIELDS = HEADER_FIELDS[1:]
@@ -216,7 +215,6 @@ def list_orders(
         stmt = stmt.where(
             or_(
                 SalesOrder.code.ilike(like),
-                SalesOrder.customer_po.ilike(like),
                 Customer.name.ilike(like),
                 Customer.code.ilike(like),
             )

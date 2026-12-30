@@ -4,7 +4,7 @@
 {% for rows in groups %}{% set o = rows[0].order %}
 <section class="card">
   <div class="between">
-    <h2 class="card-title"><a href="/sales/orders/{{ o.id }}">{{ o.code }}</a> <span class="text-sub">{{ o.customer.name }}{% if o.customer_po %} · 고객 발주서 {{ o.customer_po }}{% endif %}</span></h2>
+    <h2 class="card-title"><a href="/sales/orders/{{ o.id }}">{{ o.code }}</a> <span class="text-sub">{{ o.customer.name }}</span></h2>
     <span class="text-sub">납기 {{ o.due_date or "-" }}</span>
   </div>
   <form class="form mt-16 phone-view" method="post" action="/shipping/shipments" hx-confirm="출하를 지시할까요?">

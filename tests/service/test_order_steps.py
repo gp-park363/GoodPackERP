@@ -107,7 +107,6 @@ def test_order_views_and_one_save(client: TestClient, db: Session) -> None:  # n
             f"l{ln.id}_prep_amount": ["300000", "30000"],
             f"l{ln.id}_prep_billing": "separate",
             "due_date": "2027-02-05",
-            "customer_po": "PO-1",
             "note": "한 번 저장",
         },
         headers=hx,
@@ -117,7 +116,7 @@ def test_order_views_and_one_save(client: TestClient, db: Session) -> None:  # n
     assert ln.qty == 2000 and ln.unit_price == 1234 and str(ln.due_date) == "2027-02-01"
     assert ln.split_delivery
     assert prep.fees(ln) == {"design": 300000, "sample": 30000}
-    assert o.note == "한 번 저장" and o.customer_po == "PO-1"
+    assert o.note == "한 번 저장"
     # 아무것도 안 바꾸면 그대로, 분할 납품 칸을 풀면 꺼진다
     r = client.post(
         f"/sales/orders/{o.id}/save",

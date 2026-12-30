@@ -91,9 +91,6 @@ def test_search_by_code_and_name(db: Session) -> None:
     assert {"sales_order", "job", "layout"} <= keys
     assert po.code in {d.code for d in docs.search(db, po.partner.name, "purchase_order").docs}
     assert {d.entity for d in docs.search(db, o.code, "job").docs} == {"job"}
-    o.customer_po = "고객-778"
-    db.flush()
-    assert docs.search(db, "고객-778").docs[0].party == o.customer.name
     assert docs.search(db, "%").docs == [] and docs.search(db, "").docs == []
 
 

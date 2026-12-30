@@ -270,7 +270,6 @@ def order_from_quote(
     q: Quote,
     *,
     due_date: date | None,
-    customer_po: str | None = None,
     note: str | None = None,
     picks: dict[int, int | None] | None = None,
     codes: dict[int, str] | None = None,
@@ -297,7 +296,6 @@ def order_from_quote(
             "customer_id": q.customer_id,
             "quote_id": q.id,
             "due_date": due_date,
-            "customer_po": customer_po,
             "note": note,
         },
     )

@@ -26,7 +26,7 @@ from app.domain.sales.models import Design, SalesOrder
 from app.domain.shipping import service as shipping
 
 D = Decimal
-MARK = "DEMO-PG"  # 고객 발주서 번호 앞머리 (이미 넣었는지 확인)
+MARK = "DEMO-PG"  # 데모 표시(customer_po) 앞머리 (이미 넣었는지 확인)
 
 
 def _item(db: Session, cust: Customer, name: str) -> Item:

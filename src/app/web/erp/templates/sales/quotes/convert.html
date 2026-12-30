@@ -7,8 +7,6 @@
   <div class="row gap-16 mt-8">
     <label class="field field-date"><span class="field-label">납기 <span class="req">*</span></span>
       <input class="input" type="date" name="due_date" value="{{ data.get('due_date', '') }}" required></label>
-    <label class="field"><span class="field-label">고객 발주서 번호</span>
-      <input class="input" name="customer_po" value="{{ data.get('customer_po', '') }}" size="16"></label>
     <label class="field field-wide"><span class="field-label">비고</span>
       <input class="input" name="note" value="{{ data.get('note', '') }}"></label>
   </div>
