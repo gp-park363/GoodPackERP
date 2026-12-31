@@ -9,7 +9,9 @@ VIEW = define("sales.view", "견적·발주서 조회 (영업 메뉴)", G)
 DESIGN_VIEW = define(
     "design.view", "디자인 의뢰·작업·검토, 디자인부 화면 조회 (디자인 메뉴)", "디자인"
 )
-QUOTE_EDIT = define("sales.quote.edit", "견적 작성·제출", G)
+QUOTE_EDIT = define("sales.quote.edit", "견적 작성·제출 (자기가 쓴 견적)", G)
+# 영업리더 (12/31): 다른 사람이 쓴 견적도. 저장·칼선 의뢰·파일·제출·확정·실주·다시 작성·전환 모두
+QUOTE_LEAD = define("sales.quote.lead", "다른 사람이 쓴 견적도 처리 (영업리더)", G)
 DESIGN_EDIT = define("sales.design.edit", "디자인 작업·시안 발송", G)
 DESIGN_CONFIRM = define("sales.design.confirm", "디자인 컨펌 기록·확정", G)
 # 디자인리더 (12/28): 담당자가 정해진 디자인 작업도 처리 (사양·파일·디자인비·컨펌·확정·진행 현황)

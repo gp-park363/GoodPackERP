@@ -189,6 +189,8 @@ class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     blank_width: Mapped[int | None] = mapped_column(Integer)
     # 합판에서 고른 배치: {"stacked": 위아래인가, "grids": {박스 품목 id: [가로, 세로]}}
     nest: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # 조·칼사이즈를 가져온 확정 칼선 안 (12/31). 배치를 다시 고르거나 조를 고치면 비운다
+    dieline_id: Mapped[int | None] = mapped_column(ForeignKey("dieline.id"))
     # 합판 비용을 나누는 기준: 비우면 조 수, area = 칼사이즈 면적
     ratio_basis: Mapped[str | None] = mapped_column(Text)
     # 종이값을 계산하는 매수: 비우면 필요한 매수, spare = 여분 포함, order = 발주 단위로 올림

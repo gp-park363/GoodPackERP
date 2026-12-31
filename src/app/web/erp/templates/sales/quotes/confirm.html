@@ -2,11 +2,12 @@
 {% block page_desc %}<p class="page-desc">고객과 정한 안을 고르고 수량을 넣어요. 고른 안들이 박스를 빠짐없이 한 번씩 덮어야 해요. 합판은 한 박스 수량을 넣으면 같은 시트 수에 맞춰 다른 박스 수량을 채워요. 박스에 넣는 패드는 박스 수량 × 박스당 장수로 채워요.</p>{% endblock %}
 {% block content %}
 <script type="application/json" id="confirm-data">{{ data | tojson }}</script>
-<form class="form" method="post" action="/sales/quotes/{{ q.id }}/confirm" x-data="quoteConfirm({{ q.id }})" hx-confirm="고른 안으로 견적을 확정할까요?">
+<form class="form" method="post" action="/sales/quotes/{{ q.id }}/confirm" x-data="quoteConfirm({{ q.id }})" hx-confirm="고른 안으로 견적을 확정할까요?" :hx-confirm="ask">
 <section class="card">
   <p class="text-sub">박스 {{ q.boxes | map(attribute="item.name") | join(" · ") }}</p>
   <template x-for="o in opts" :key="o.id"><div class="mt-16">
     <label class="row gap-8"><input type="checkbox" :name="'pick-' + o.id" value="1" x-model="o.on" @change="price()"> <strong x-text="o.name"></strong> <span class="text-sub" x-text="o.boxes.map(b => b.name + ' ' + b.up + '조').join(' + ')"></span></label>
+    <p class="notice notice-warn mt-4" x-show="o.on && o.zero.length" x-cloak>단가가 0원이에요: <strong x-text="o.zero.join(', ')"></strong></p>
     <table class="table table-compact mt-4" x-show="o.on" x-cloak><thead><tr><th>박스</th><th class="num">수량</th><th class="num">단가</th><th class="num">금액</th><th>수량 구간 단가</th></tr></thead><tbody>
       <template x-for="(b, i) in o.boxes" :key="b.item"><tr>
         <td><span x-text="b.name"></span><span class="text-sub" x-show="b.parent" x-text="` 박스당 ${b.per}장`"></span></td>

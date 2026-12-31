@@ -28,6 +28,7 @@ from app.domain.sales import request as svc
 from app.domain.sales.models import DesignRequest, Quote, SalesOrder
 from app.web.erp.masters.engine import Field, FieldErrors, customer_products, parse_row
 from app.web.erp.masters.specs import CUSTOMER, PRODUCT
+from app.web.erp.routers import quotes
 from app.web.erp.routers.masters import field_options, flash_redirect, form_dict, require_perm
 from app.web.erp.routers.reviews import review_context
 from app.web.erp.templating import templates
@@ -308,8 +309,9 @@ def create_request(
     return flash_redirect(f"/sales/requests/{req.id}", "created")
 
 
-def _die_quotes(db: Session) -> list[Quote]:
-    """칼선을 의뢰할 수 있는 견적: 작성·제출, 확정한 칼선·진행 중 칼선 의뢰가 없는 것."""
+def _die_quotes(db: Session, auth: AuthInfo) -> list[Quote]:
+    """칼선을 의뢰할 수 있는 견적: 자기 견적(영업리더는 모두) 가운데 확정한 칼선·진행 중
+    칼선 의뢰가 없는 것."""
     rows = db.scalars(
         select(Quote)
         .where(Quote.status.in_(("draft", "sent", "confirmed")))
@@ -318,6 +320,7 @@ def _die_quotes(db: Session) -> list[Quote]:
     return [
         q
         for q in rows
+        if quotes.can_work(q, auth)
         if (ds := dielines.of_quote(db, q.id)) is None or ds.status == "draft"
         if svc.active_request_of_quote(db, q.id, "die") is None
     ][:300]
@@ -326,6 +329,7 @@ def _die_quotes(db: Session) -> list[Quote]:
 def _new_die_page(
     request: Request,
     db: Session,
+    auth: AuthInfo,
     q: Quote | None,
     values: dict[str, Any] | None = None,
     errors: dict[str, str] | None = None,
@@ -339,7 +343,7 @@ def _new_die_page(
         {
             "page_title": rules.REQUEST_KIND["die"],
             "quote": q,
-            "quotes": _die_quotes(db) if q is None else [],
+            "quotes": _die_quotes(db, auth) if q is None else [],
             "dieline": dielines.of_quote(db, q.id) if q is not None else None,
             "open_request": svc.active_request_of_quote(db, q.id, "die") if q is not None else None,
             "picked": set(lines) if lines is not None else None,
@@ -365,7 +369,10 @@ def new_die_request(
     """칼선 의뢰 (12/29 회의): 견적에서 한다. 견적을 고르면 견적의 박스가 칼선 박스가 된다
     (견적 하나 = 칼선 하나)."""
     require_perm(auth, perm.REQUEST_EDIT)
-    return _new_die_page(request, db, _quote(db, quote))
+    q = _quote(db, quote)
+    if q is not None:
+        quotes.require_work(db, q, auth)
+    return _new_die_page(request, db, auth, q)
 
 
 @router.post("/die/new")
@@ -384,10 +391,11 @@ async def create_die_request(
     q = _quote(db, data.get("quote_id"))
     if q is None:
         raise NotFoundError("견적을 찾을 수 없어요.")
+    quotes.require_work(db, q, auth)
     try:
         values = parse_row(db, None, data, DIE_FIELDS, partial=False)
     except FieldErrors as e:
-        return _new_die_page(request, db, q, data, e.errors, lines, status_code=422)
+        return _new_die_page(request, db, auth, q, data, e.errors, lines, status_code=422)
     try:
         if q.boxes:
             picked = [b.item for b in q.boxes if b.item_id in set(items)]
@@ -400,7 +408,9 @@ async def create_die_request(
             assert ds is not None
             die_files.add(db, ds, "die_customer", obj, request_id=req.id)
     except BusinessError as e:
-        return _new_die_page(request, db, q, data, {"title": e.display()}, lines, status_code=422)
+        return _new_die_page(
+            request, db, auth, q, data, {"title": e.display()}, lines, status_code=422
+        )
     return flash_redirect(f"/sales/requests/{req.id}", "created")
 
 

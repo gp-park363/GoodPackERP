@@ -1852,6 +1852,11 @@ def create_design(
     return d
 
 
+def can_work_quote(q: Quote, user_id: int | None, can_edit: bool, is_lead: bool) -> bool:
+    """견적을 고치고 처리하는 사람 (12/31): 작성자와 영업리더. 다른 사람은 보기만."""
+    return is_lead or (can_edit and q.created_by is not None and q.created_by == user_id)
+
+
 def is_design_owner(d: Design, user_id: int | None, can_edit: bool) -> bool:
     """진행 기록은 지정된 담당자가 남긴다 (12/15). 담당이 없으면 디자인 작업 권한자."""
     if d.designer_id is not None:

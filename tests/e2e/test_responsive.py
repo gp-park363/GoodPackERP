@@ -92,6 +92,7 @@ EDITABLE = """() => [...document.querySelectorAll(
   .filter((e) => {
     const form = e.form || e.closest('form');
     if (e.matches('a')) return true;
+    if (e.matches('.qs-view')) return false;  // 견적: 안 바꿔 보기·계산 근거 (보기만)
     const post = form && (form.method === 'post' || form.hasAttribute('hx-post'));
     if (e.matches('[hx-post]') || post)
       return !(form && form.matches('.on-phone'));

@@ -5,7 +5,7 @@
     <h2 class="card-title">확정 <span class="text-sub">고객과 정한 안·수량·단가. 확정 칼선 안·납기와 함께 발주서로 바꿔요</span></h2>
     <span class="row gap-8">
     {% for o in orders %}<a href="/sales/orders/{{ o.id }}">발주서 {{ o.code }}</a>{% if o.status == "cancelled" %} <span class="text-sub">취소</span>{% endif %}{% endfor %}
-    {% if q.status == "confirmed" and can_order %}<a class="btn btn-primary" href="/sales/quotes/{{ q.id }}/convert">발주서로 전환</a>{% endif %}
+    {% if q.status == "confirmed" and can_order %}<a class="btn btn-primary pc-only" href="/sales/quotes/{{ q.id }}/convert">발주서로 전환</a>{% endif %}
     </span>
   </div>
   <div class="qs-scroll"><table class="table mt-8"><thead><tr><th>박스</th><th>안</th><th class="num">수량</th>{% if can_price %}<th class="num">확정 단가</th><th class="num">금액</th>{% endif %}</tr></thead><tbody>
@@ -39,6 +39,10 @@
     <span class="text-sub">칼선 안 {{ dieline.dielines | rejectattr("status", "equalto", "stopped") | list | length }}개</span>
   {% elif die_request %}의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ rules.REQUEST_STATUS[die_request.status] }}
   {% else %}<span class="text-sub">아직 의뢰하지 않았어요. 발주서 전환은 칼선이 확정돼야 해요</span>{% endif %}
+  {% for dl, lines, blank, sheet, same in die_done %}<div class="qs-die mt-8"><strong>{{ lines }}</strong> <span>칼사이즈 {{ blank }}{% if sheet %} · 시트 {{ sheet }}{% endif %}</span> <span class="text-code text-sub">({{ dl.code }})</span>
+    {% if not ro %}{% for o in same %}{% if o.dieline_id == dl.id %}<span class="chip chip-green">{{ o.name }}에 넣음</span>{% else %}<button class="btn btn-secondary btn-s" type="button" name="then" value="die:{{ dl.id }}:{{ o.id }}" hx-post="/sales/quotes/{{ q.id }}/save" hx-target="#quote-sheet" hx-confirm="{{ o.name }}의 조와 칼사이즈를 칼선 {{ dl.code }}(으)로 바꿀까요?">{{ o.name }}에 넣기</button>{% endif %}{% endfor %}
+    <button class="btn btn-weak btn-s" type="button" name="then" value="die:{{ dl.id }}" hx-post="/sales/quotes/{{ q.id }}/save" hx-target="#quote-sheet">새 안 만들기</button>{% endif %}</div>{% endfor %}
+  {% if die_done and not ro %}<p class="text-sub qs-small">목형실이 정한 조와 칼사이즈를 넣어요. 종이 규격은 위 「안에 넣은 칼사이즈」에서 직접 넣어 주세요.</p>{% endif %}
   </section>
 </div>
 

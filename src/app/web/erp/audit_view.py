@@ -106,6 +106,7 @@ ACTION: dict[str, str] = {
     "update_box": "박스 수정",
     "remove_box": "박스 빼기",
     "add_option": "안 더하기",
+    "apply_dieline": "칼선 넣기",
     "update_option": "안 저장",
     "exclude_option": "제안 안 함",
     "include_option": "다시 제안",

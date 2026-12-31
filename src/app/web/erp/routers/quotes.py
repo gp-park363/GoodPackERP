@@ -12,8 +12,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core import setting
+from app.core.auth.models import AppUser
 from app.core.auth.permissions import DATA_PRICE
-from app.core.auth.service import AuthInfo
+from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import NotFoundError
 from app.domain.masterdata.models import Customer, Item
 from app.domain.sales import permissions as perm
@@ -38,6 +39,22 @@ def _quote(db: Session, quote_id: int) -> Quote:
     if q is None:
         raise NotFoundError("견적을 찾을 수 없어요.")
     return q
+
+
+def author(db: Session, q: Quote) -> str:
+    who = db.get(AppUser, q.created_by) if q.created_by else None
+    return who.name if who else ""
+
+
+def can_work(q: Quote, auth: AuthInfo) -> bool:
+    """견적을 고치고 처리하는 사람: 작성자와 영업리더 (12/31)."""
+    return svc.can_work_quote(q, auth.user_id, auth.can(perm.QUOTE_EDIT), auth.can(perm.QUOTE_LEAD))
+
+
+def require_work(db: Session, q: Quote, auth: AuthInfo) -> None:
+    if not can_work(q, auth):
+        who = author(db, q)
+        raise ForbiddenError(f"작성자{' ' + who if who else ''}와 영업리더만 처리할 수 있어요.")
 
 
 @router.get("")
@@ -109,6 +126,7 @@ def version_compare(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
+    require_perm(auth, DATA_PRICE)  # 고객에게 내는 단가
     q = _quote(db, quote_id)
     v = next((x for x in svc.quote_versions(db, q.id) if x.ver_no == ver_no), None)
     if v is None:
@@ -132,6 +150,7 @@ def document(
 ) -> Response:
     """고객용 견적서 (v1.4 3.12): 제품 단가 하나 (인서트·패드·판비 포함). 내역은 사내 화면만."""
     require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
+    require_perm(auth, DATA_PRICE)  # 고객에게 내는 단가
     q = _quote(db, quote_id)
 
     def bundle(o: QuoteOption, ob: QuoteOptionBox, t: QuoteOptionTier | None = None) -> qs.Bundle:
@@ -167,7 +186,7 @@ def transition(
     lost_kind: str | None = Form(None),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    require_perm(auth, perm.QUOTE_EDIT)
     q = _quote(db, quote_id)
+    require_work(db, q, auth)
     svc.transition_quote(db, q, action, reason, lost_kind=lost_kind)
     return flash_redirect(f"/sales/quotes/{quote_id}", action)

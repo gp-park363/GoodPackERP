@@ -231,6 +231,11 @@ document.addEventListener('alpine:init', () => {
       this.price();
     },
     won: (v) => (v == null ? '-' : Number(v).toLocaleString('ko-KR')),
+    // 확인 창: 단가가 0원인 공정·종이가 있으면 함께 보인다 (막지는 않는다)
+    get ask() {
+      const zero = this.opts.filter((o) => o.on && o.zero.length).map((o) => `${o.name}: ${o.zero.join(', ')}`);
+      return (zero.length ? `단가가 0원인 것이 있어요.\n${zero.join('\n')}\n\n` : '') + '고른 안으로 견적을 확정할까요?';
+    },
     get total() {
       return this.opts.filter((o) => o.on).flatMap((o) => o.boxes.map((b) => (this.res[o.id + '-' + b.item]?.price || 0) * b.qty)).reduce((a, b) => a + b, 0);
     },

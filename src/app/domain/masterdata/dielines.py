@@ -586,8 +586,15 @@ def update_dieline(db: Session, dl: Dieline, values: dict[str, Any]) -> None:
             if not ups and layouts_of(db, dl):
                 raise BusinessError("판이 쓰는 칼선 안에는 박스가 하나 이상 있어야 해요.")
             seq = {b.item_id: b.seq for b in dl.set.boxes}
+            part = {ln.item_id: bool(ln.is_accessory) for ln in dl.lines}
             _copy_lines(
-                [DielineLine(item_id=i, up=u, seq=seq.get(i, 10)) for i, u in ups.items()], dl
+                [
+                    DielineLine(
+                        item_id=i, up=u, seq=seq.get(i, 10), is_accessory=part.get(i, False)
+                    )
+                    for i, u in ups.items()
+                ],
+                dl,
             )
             _recalc(dl)
             db.flush()

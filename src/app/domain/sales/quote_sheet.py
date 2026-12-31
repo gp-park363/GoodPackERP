@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from math import ceil
 from typing import Any
 
 from sqlalchemy import inspect, select
@@ -30,10 +31,12 @@ from app.calc.job import required_sheets
 from app.calc.quote import parse_tiers
 from app.core import audit, clock, setting
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import dielines
 from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import (
     CodeValue,
+    Dieline,
     Item,
     Process,
     ProcessDetail,
@@ -57,6 +60,7 @@ from app.domain.sales.models import (
 )
 
 ZERO = Decimal(0)
+PRICE_STEP = Decimal("0.0001")
 BOX_TYPE = "box_type"
 BOX_FIELDS = ("name", "length", "width", "height", "box_type", "note")
 PACK_FIELDS = {"bundle_qty": "박스당 개수", "pallet_bundles": "파렛트당 박스 수"}  # 안마다
@@ -77,7 +81,7 @@ OPTION_FIELDS = (
     "front_special", "back_special",
     "grid_cols", "grid_rows", "blank_length", "blank_width", "press", "base_item_id",
     "nest", "ratio_basis", "back_method", "sheet_basis", "sheet_extra", "plate_fixed",
-    "turned",
+    "turned", "dieline_id",
 )  # fmt: skip
 PAD_FIELDS = (  # 박스 속지·패드
     "seq", "item_id", "name", "source", "per_box", "unit_price", "sheet_item_id",
@@ -570,6 +574,8 @@ def shown_blank(db: Session, opt: QuoteOption) -> tuple[int, int] | None:
     if not opt.blank_length or not opt.blank_width:
         return None
     size = (opt.blank_length, opt.blank_width)
+    if opt.dieline_id:  # 칼선의 칼사이즈는 목형실이 적은 그대로
+        return size
     try:
         if opt.nest:
             _a, _b, shape, spec = _pair_input(db, opt)
@@ -665,7 +671,7 @@ def follow_boxes(db: Session, q: Quote, before: Mapping[int, Pick]) -> None:
     시트가 비어 있는 안과, 지금까지 박스의 배치를 그대로 쓰던 안만. 다른 배치를 고른 안은 둔다."""
     now = box_picks(q)
     for opt in q.options:
-        if len(opt.boxes) != 1:
+        if len(opt.boxes) != 1 or opt.dieline_id:
             continue
         item_id = opt.boxes[0].item_id
         new, old = now[item_id], before.get(item_id)
@@ -758,8 +764,6 @@ def remove_box(db: Session, q: Quote, box: QuoteBox) -> None:
             f"{box.item.name}에 넣는 패드({', '.join(x.name for x in pads)})가 있어요.",
             "패드에서 넣을 박스를 먼저 바꿔 주세요.",
         )
-    from app.domain.masterdata import dielines
-
     ds = dielines.of_quote(db, q.id)
     if ds is not None and any(b.item_id == box.item_id for b in ds.boxes):
         raise BusinessError(f"{box.item.name}은(는) 칼선 {ds.code}의 박스예요.")
@@ -999,7 +1003,10 @@ def plate_standard(db: Session, opt: QuoteOption) -> Decimal:
 def sheet_unit_price(db: Session, item: Item | None, size: SheetSize) -> Decimal:
     """사는 크기로 계산한 가장 싼 공급사의 매당 단가. 없으면 0원."""
     found = md.quote_price_options(db, item, size)
-    return found[0].per_sheet if found else ZERO
+    if not found:
+        return ZERO
+    # 저장하는 자리(넷째)에 맞춘다. 아니면 다시 읽었을 때 직접 고친 단가로 보인다
+    return found[0].per_sheet.quantize(PRICE_STEP, ROUND_HALF_UP)
 
 
 def price_missing(db: Session, item: Item, size: SheetSize) -> str:
@@ -1056,7 +1063,7 @@ def update_option(
         # 조를 손으로 바꾸면 제안한 배치·칼사이즈는 맞지 않는다
         if now != ups and (opt.grid_cols, opt.grid_rows) == old_grid:
             opt.grid_cols = opt.grid_rows = opt.blank_length = opt.blank_width = None
-            opt.nest = opt.turned = None
+            opt.nest = opt.turned = opt.dieline_id = None
     if processes is not None:
         added = {ob.item_id for ob in opt.boxes} - old_items
         _set_processes(db, opt, _with_new_boxes(db, opt, processes, added))
@@ -2413,9 +2420,9 @@ def option_warnings(db: Session, opt: QuoteOption) -> list[str]:
         out.append("공정이 없어요.")
     cost = option_cost(db, opt)
     if cost.missing_rates:
-        out.append("공정단가가 없는 공정: " + ", ".join(cost.missing_rates))
+        out.append("공정단가가 없는 공정: " + ", ".join(dict.fromkeys(cost.missing_rates)))
     if cost.needs_price:
-        out.append("단가를 넣어야 하는 공정: " + ", ".join(cost.needs_price))
+        out.append("단가를 넣어야 하는 공정: " + ", ".join(dict.fromkeys(cost.needs_price)))
     codes = {p.process_code for p in opt.processes}
     out += _print_warnings(db, opt, cost.ctx.press)
     if plates(opt) and not opt.plate_price:
@@ -2511,7 +2518,26 @@ def layout_warnings(db: Session, opt: QuoteOption) -> list[str]:
                 out.append(f"{ob.item.name}: 이 형태에 쓰지 않는 재질이에요. 쓸 수 있는 것: {can}")
     if opt.turned:
         out.append(TURNED_NOTE)
-    return out + _stale_layout(db, opt)
+    return out + (_dieline_warnings(db, opt) if opt.dieline_id else _stale_layout(db, opt))
+
+
+def _dieline_warnings(db: Session, opt: QuoteOption) -> list[str]:
+    """가져온 칼선이 바뀌었는지, 넣은 종이에 칼사이즈가 들어가는지."""
+    dl = db.get(Dieline, opt.dieline_id)
+    if dl is None or dl.status != "confirmed" or dl not in confirmed_dielines(db, opt.quote_id):
+        return ["가져온 칼선이 새 버전으로 바뀌고 있어요. 확정되면 박스 화면에서 다시 넣어 주세요."]
+    ups = {ob.item_id: ob.up for ob in opt.boxes}
+    if ups != _dieline_ups(dl) or _dieline_blank(dl) != (opt.blank_length, opt.blank_width):
+        return [f"칼선 {dl.code}이(가) 가져온 뒤 바뀌었어요. 박스 화면에서 다시 넣어 주세요."]
+    out = []
+    for w in SHEETS:
+        got = _sheet_state(opt, w)[1]
+        if not got.length or not got.width or not opt.blank_length or not opt.blank_width:
+            continue
+        sheet = (max(got.length, got.width), min(got.length, got.width))
+        if not cutting.fits(opt.blank_length, opt.blank_width, sheet):
+            out.append(f"{SHEET_LABEL[w]} 규격이 칼선의 칼사이즈보다 작아요.")
+    return out
 
 
 def _stale_layout(db: Session, opt: QuoteOption) -> list[str]:
@@ -2646,7 +2672,7 @@ def _area(size: tuple[int, int] | None) -> int:
 
 
 def _apply(opt: QuoteOption, c: cutting.Candidate, *, turned: bool = False) -> None:
-    opt.nest = None
+    opt.nest = opt.dieline_id = None
     opt.turned = turned or None
     opt.grid_cols, opt.grid_rows = c.cols, c.rows
     opt.blank_length, opt.blank_width = c.blank_length, c.blank_width
@@ -2950,7 +2976,7 @@ def apply_gang(db: Session, q: Quote, opt: QuoteOption, n: Nest) -> None:
     if c is None:
         raise BusinessError("이 배치는 쓸 수 없어요.", "합판 배치를 다시 열어 주세요.")
     before = _before(db, opt)
-    opt.grid_cols = opt.grid_rows = None
+    opt.grid_cols = opt.grid_rows = opt.dieline_id = None
     opt.turned = n[5] or None
     opt.nest = {
         "stacked": c.stacked,
@@ -2978,7 +3004,84 @@ def add_solo(db: Session, q: Quote) -> list[QuoteOption]:
     return [add_option(db, q, boxes=[b]) for b in q.boxes]
 
 
+# ================================================================ 칼선 결과
+
+
+def confirmed_dielines(db: Session, quote_id: int) -> list[Dieline]:
+    """목형실이 확정한 이 견적의 칼선 안 (가장 최근 버전)."""
+    ds = dielines.of_quote(db, quote_id)
+    return [dl for dl in dielines.live(ds) if dl.status == "confirmed"] if ds else []
+
+
+def _dieline_ups(dl: Dieline) -> dict[int, int]:
+    return {ln.item_id: ln.up for ln in dl.lines}
+
+
+def _dieline_blank(dl: Dieline) -> tuple[int | None, int | None]:
+    """칼사이즈 (안에는 mm 단위 올림)."""
+    a, b = dl.blank_length, dl.blank_width
+    return (ceil(a) if a else None, ceil(b) if b else None)
+
+
+def dieline_options(q: Quote, dl: Dieline) -> list[QuoteOption]:
+    """이 칼선 안을 넣을 수 있는 견적 안: 박스 구성이 같은 것."""
+    want = set(_dieline_ups(dl))
+    return [o for o in q.options if {ob.item_id for ob in o.boxes} == want]
+
+
+def apply_dieline(
+    db: Session, q: Quote, dieline_id: int, opt: QuoteOption | None = None
+) -> QuoteOption:
+    """확정 칼선의 조와 칼사이즈를 안에 넣는다. opt가 없으면 그 박스들로 새 안을 만든다.
+    종이 규격은 담당자가 넣는다 (박스 3종 이상은 배치를 계산하지 않는다)."""
+    _editable(q)
+    dl = next((d for d in confirmed_dielines(db, q.id) if d.id == dieline_id), None)
+    if dl is None:
+        raise BusinessError("이 견적에서 목형실이 확정한 칼선만 가져올 수 있어요.")
+    ups = _dieline_ups(dl)
+    if opt is None:
+        boxes = [b for b in q.boxes if b.item_id in ups]
+        if len(boxes) != len(ups):
+            raise BusinessError(f"칼선 {dl.code}에 이 견적에 없는 박스가 있어요.")
+        opt = add_option(db, q, boxes=boxes)
+    elif opt not in dieline_options(q, dl):
+        raise BusinessError(f"{opt.name}의 박스가 칼선 {dl.code}과(와) 달라요.")
+    opt.dieline_id = dl.id
+    opt.grid_cols = opt.grid_rows = opt.nest = opt.turned = None
+    opt.blank_length, opt.blank_width = _dieline_blank(dl)
+    for ob in opt.boxes:
+        ob.up = ups[ob.item_id]
+    _set_plate(db, opt)
+    db.flush()
+    recalc_option(db, q, opt)
+    audit.record(
+        db, "apply_dieline", "quote", q.id, summary=f"{q.code} {opt.name} ← 칼선 {dl.code}"
+    )
+    return opt
+
+
 # ================================================================ 확정
+
+
+def zero_prices(db: Session, opt: QuoteOption) -> list[str]:
+    """단가가 0원이거나 아직 넣지 않은 공정과 종이. 확정을 막지 않고 확인 창에 보인다."""
+    cost = option_cost(db, opt)
+    names = [*cost.missing_rates, *cost.needs_price]
+    names += [p.label for p in opt.processes if p.unit_price is not None and not p.unit_price]
+    amounts: dict[str, Decimal] = {}
+    for ob in opt.boxes:
+        for t in ob.tiers:
+            for r in t.detail or []:
+                if r["group"] in ("공정", "판"):
+                    amounts[r["label"]] = amounts.get(r["label"], ZERO) + Decimal(r["amount"])
+    names += [k for k, v in amounts.items() if not v]
+    if plates(opt) and not opt.plate_price:
+        names.append("판비")
+    for w, (_i, price, _l, _w) in SHEETS.items():
+        it: Item | None = getattr(opt, f"{w}_item")
+        if it is not None and not getattr(opt, price):
+            names.append(it.name)
+    return list(dict.fromkeys(names))
 
 
 @dataclass(frozen=True)

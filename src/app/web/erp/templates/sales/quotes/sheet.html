@@ -3,12 +3,12 @@
 {% block page_status %}{% from "sales/_macros.html" import quote_status %}{{ quote_status(q.status, rules) }}{% endblock %}
 {% block page_actions %}
   {% set offered = q.options | rejectattr("excluded") | list %}
-  {% if offered %}<a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}/document" target="_blank" rel="noopener" hx-boost="false">고객용 견적서 ↗</a>{% endif %}
+  {% if offered and can_price %}<a class="btn btn-secondary" href="/sales/quotes/{{ q.id }}/document" target="_blank" rel="noopener" hx-boost="false">고객용 견적서 ↗</a>{% endif %}
   {% if can_edit and q.status == "draft" and offered %}
   <form method="post" action="/sales/quotes/{{ q.id }}/send" hx-confirm="견적을 제출할까요? 제안하는 안 {{ offered | length }}개가 견적서로 나가고 차수가 남아요."><button class="btn btn-primary" type="submit">제출</button></form>
   {% endif %}
   {% if can_edit and can_price and q.status in ("draft", "sent") and offered %}
-  <a class="btn btn-primary" href="/sales/quotes/{{ q.id }}/confirm" data-ui-modal>견적 확정</a>
+  <a class="btn btn-primary pc-only" href="/sales/quotes/{{ q.id }}/confirm" data-ui-modal>견적 확정</a>
   {% endif %}
   {% if can_edit and q.status in ("sent", "confirmed", "lost") %}
   <form method="post" action="/sales/quotes/{{ q.id }}/reopen" hx-confirm="{{ '확정을 풀고 ' if q.status == 'confirmed' else '' }}작성 상태로 되돌릴까요?"><button class="btn btn-secondary" type="submit">다시 작성</button></form>
@@ -29,8 +29,9 @@
   <span>고객 {{ q.customer.name }} <span class="text-sub">({{ q.customer.code }})</span></span>
   <span>견적일 {{ q.quote_date }}</span>
   {% if rules.valid_text(q.valid_kind, q.valid_until) %}<span>유효 {{ rules.valid_text(q.valid_kind, q.valid_until) }}</span>{% endif %}
+  {% if author %}<span>작성 {{ author }}{% if not can_edit %} <span class="text-sub">· 작성자와 영업리더만 고쳐요</span>{% endif %}</span>{% endif %}
   {% if can_price %}<span>목표 마진율 {{ (q.margin_rate * 100) | round(1) }}%</span>{% endif %}
-  {% if versions %}<span>차수 {% for v in versions %}<a href="/sales/quotes/{{ q.id }}/versions/{{ v.ver_no }}" data-ui-panel>{{ v.ver_no }}차</a>{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}
+  {% if versions and can_price %}<span>차수 {% for v in versions %}<a href="/sales/quotes/{{ q.id }}/versions/{{ v.ver_no }}" data-ui-panel>{{ v.ver_no }}차</a>{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}
   {% if q.status == "lost" and rules.lost_text(q.lost_kind, q.lost_reason) %}<span>실주 사유 {{ rules.lost_text(q.lost_kind, q.lost_reason) }}</span>{% endif %}
 </p>
 {% endblock %}
