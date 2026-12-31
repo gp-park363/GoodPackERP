@@ -52,7 +52,7 @@ def test_quote_tiers_and_set_ratio(demo: Session) -> None:
     assert prices == sorted(prices, reverse=True)  # 고정비(판비·기본비) → 적을수록 비싸다
     t = line.tiers[1]
     assert t.total_cost == t.material_cost + t.plate_cost + t.process_cost + t.component_cost
-    assert t.plate_cost == D(4 * 15000)  # 앞면 4도 → 4판 × 15,000 × 배부 100%
+    assert t.plate_cost == D(4 * 20000)  # 앞면 4도 → 4판 × 하드롱 20,000 × 배부 100%
 
 
 def test_quote_edit_reprices(demo: Session) -> None:
@@ -129,7 +129,7 @@ def test_design_flow_and_change_after_order(demo: Session) -> None:
     assert v2.code == "F001050002300-D01-01"  # 내부 수정: 뒷자리 +1 (변경 검토 2.7)
     assert svc.next_design_ver(demo, v2, "vendor") == (2, 0)  # 업체 새 데이터: 앞자리 +1, 00
     box_line = next(ln for ln in o.lines if ln.demand_kind == "order")
-    # 소부 전이면 보류하지 않고 새 버전으로 바꾼다 (v1.4 3.6 7.8). 컨펌 전까지 관문에서 막힌다
+    # 출력 전이면 보류하지 않고 새 버전으로 바꾼다 (v1.4 3.6 7.8). 컨펌 전까지 관문에서 막힌다
     assert not box_line.on_hold and box_line.design_id == v2.id
     assert not svc.design_ready(box_line)
 
@@ -177,16 +177,17 @@ def test_qty_change_after_confirm_warns(demo: Session) -> None:
         changes.approve(demo, cr3)
 
 
-def test_plate_material_gap_warns(demo: Session) -> None:
-    """소부 판재가 공정 자재에 없으면 확정 검증 경고 (12/18): 판재 소요가 0으로 넘어가지 않게."""
-    from app.domain.masterdata import service as md
+def test_plate_price_gap_warns(demo: Session) -> None:
+    """사용 판재는 정했는데 단가가 없으면 확정 검증에서 알린다 (12/31). 판재를 안 정한 것은 정상."""
     from app.domain.masterdata.models import ProcessMaterial
 
+    def plate_warns() -> list[str]:
+        return [w for w in svc.check_order(demo, o).warnings if "판재" in w]
+
     o = _order(demo)
-    assert not any("판재" in w for w in svc.check_order(demo, o).warnings)
-    for pm in demo.scalars(select(ProcessMaterial).where(ProcessMaterial.process_code == "OP00")):
-        pm.is_active = False  # 판재 지정을 모두 끔
+    used = demo.scalars(select(ProcessMaterial).where(ProcessMaterial.process_code == "OP00")).all()
+    assert any("단가가 없어 판 단가" in w for w in plate_warns())
+    for pm in used:
+        pm.is_active = False
     demo.flush()
-    warns = svc.check_order(demo, o).warnings
-    assert any("CTP판의 판재가 공정 자재에 없어" in w for w in warns)
-    assert md.plate_material_gap(demo, None) is not None
+    assert not plate_warns()

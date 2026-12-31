@@ -85,7 +85,7 @@ def test_phone_menus(logged_in: Page, base_url: str) -> None:
     expect(menu).to_be_hidden()
 
 
-# 휴대폰에서 눌러 바꿀 수 있는 것: 현장 입력(실적·Split·반입·소부)·승인·메모·내 정보 (on-phone)
+# 휴대폰에서 눌러 바꿀 수 있는 것: 현장 입력(실적·Split·반입·출력)·승인·메모·내 정보 (on-phone)
 EDITABLE = """() => [...document.querySelectorAll(
   '.v2-main :is(button, input, select, textarea), .v2-main a.btn[href*="/new"]')]
   .filter((e) => e.checkVisibility() && getComputedStyle(e).pointerEvents !== 'none')

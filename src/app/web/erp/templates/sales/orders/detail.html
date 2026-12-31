@@ -71,7 +71,7 @@
   <div class="stats mt-16">
     <div><p class="stat-label">투입 시트</p><p class="stat">{{ j.input_sheets | num }}<span class="stat-unit">매 (여분 {{ j.spare_sheets }})</span></p></div>
     <div><p class="stat-label">누적 수율</p><p class="stat">{{ (j.yield_ * 100) | round(1) }}<span class="stat-unit">%</span></p></div>
-    <div><p class="stat-label">계획 판 수</p><p class="stat">{{ j.plates }}<span class="stat-unit">판{% if j.plates %} · {{ j.plate_type }}{% endif %}</span></p></div>
+    <div><p class="stat-label">계획 판 수</p><p class="stat">{{ j.plates }}<span class="stat-unit">판{% if j.plates and not j.ctp %} · CTP 아님{% endif %}</span></p></div>
     <div><p class="stat-label">사용률</p><p class="stat">{{ ((j.layout.utilization or 0) * 100) | round(1) }}<span class="stat-unit">%</span></p></div>
   </div>
   <table class="table table-cards mt-16">

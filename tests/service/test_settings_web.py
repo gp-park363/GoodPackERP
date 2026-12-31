@@ -130,7 +130,6 @@ def test_multi_and_company_through_page(client: TestClient, db: Session) -> None
         (setting.QUOTE_VALID_DAYS, "1.5"),
         (setting.QUOTE_VALID_DAYS, "NaN"),
         (setting.QUOTE_MARGIN_RATE, "20"),
-        (setting.PLATE_TYPE_DEFAULT, "XX"),
         (setting.ERP_LOGIN_MAX_FAILURES, "0"),
         (setting.REGISTRY["auth.erp_idle_minutes"], "0"),
     ],

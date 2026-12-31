@@ -232,7 +232,7 @@ def add_from_last(
                 "due_date": p.due_date,
                 "layout_id": item.base_layout_id or last.layout_id,
                 "design_id": current_design_id(db, item.id),
-                "plate_type": last.plate_type,
+                "ctp": last.ctp,
             },
         )
         out.append((line, price.source if price else "단가 없음"))

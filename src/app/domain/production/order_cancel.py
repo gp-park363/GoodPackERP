@@ -91,7 +91,7 @@ def impact(db: Session, o: SalesOrder) -> list[str]:
                 names = ", ".join(sorted({w.process.name for w in done}))
                 out.append(f"{job.code}: 이미 실적이 있는 공정({names}) 원가는 손실 원가로 남아요")
             if any(w.process_code == planning.PLATE and w.status == "done" for w in done):
-                out.append(f"{job.code}: 소부한 판 폐기 (손실 원가)")
+                out.append(f"{job.code}: 출력한 판 폐기 (손실 원가)")
         for wo in job.work_orders:
             os = mes.os_of(db, wo)
             if os is None or os.status in ("done", "cancelled"):

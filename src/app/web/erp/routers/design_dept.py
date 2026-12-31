@@ -84,7 +84,7 @@ INDEX_NOTES = {
     "/design/die-files": "고객 도면·판배열 파일·칼선 도면을 판마다",
     "/masterdata/assets": "목형 ID·관리번호·보관 위치, 판·파일·쓰인 Job",
     "/masterdata/plate-assets": "박·형압판·수지판 ID·관리번호·보관 위치 (영업 관리, 디자인 조회)",
-    "/production/plates": "출력(소부) 작업: 인쇄 계획 순서대로 판 필요 시각순",
+    "/production/plates": "출력 작업: 인쇄 계획 순서대로 판 필요 시각순",
     "/design/proofs": "디자인 버전마다 교정지 번호·별색 데이터",
     "/design/cip": "판 × 디자인 버전마다 CIP 데이터",
 }

@@ -33,7 +33,7 @@
   {% if q.options %}
   {# 견적 안 (12/29 2단계): 안 × 박스 × 수량 구간. 확정 견적이면 고른 안의 확정 수량·단가만 #}
   {% for o in q.options if not o.excluded and (q.status != "confirmed" or o.chosen) %}
-  <h3 class="mt-16">{{ o.name }} <span class="text-sub">{{ o.sheet_item.name if o.sheet_item else "" }}{% if o.print_method in ("offset", "flexo") %} · 인쇄 앞 {{ o.front_colors or 0 }}도{% if o.front_spot %}+별색 {{ o.front_spot }}{% endif %}{% if o.back_colors or o.back_spot %} / 뒤 {{ o.back_colors or 0 }}도{% if o.back_spot %}+별색 {{ o.back_spot }}{% endif %}{% endif %}{% elif o.print_method == "none" %} · 무지{% endif %}{% if o.boxes | length > 1 %} · 합판{% endif %}</span></h3>
+  <h3 class="mt-16">{{ o.name }} <span class="text-sub">{{ o.sheet_item.name if o.sheet_item else "" }}{% if o.print_method in ("offset", "uv", "flexo") %} · 인쇄 앞 {{ o.front_colors or 0 }}도{% if o.front_spot %}+별색 {{ o.front_spot }}{% endif %}{% if o.back_colors or o.back_spot %} / 뒤 {{ o.back_colors or 0 }}도{% if o.back_spot %}+별색 {{ o.back_spot }}{% endif %}{% endif %}{% elif o.print_method == "none" %} · 무지{% endif %}{% if o.boxes | length > 1 %} · 합판{% endif %}</span></h3>
   <table class="table">
     <thead><tr><th>제품</th><th class="num">수량</th><th class="num">단가(원)</th><th class="num">금액(원)</th></tr></thead>
     <tbody>

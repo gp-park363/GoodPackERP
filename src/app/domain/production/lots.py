@@ -4,7 +4,7 @@
 (Job 상태 '분할 확인 대기'). 준비 작업(판·목형)과 자재 소요는 전체 수량으로 잡는다.
 
 생산관리가 확인하면
-1) [인쇄 진행]: 소부·인쇄까지(인쇄 줄 앞쪽) 작업지시를 전체 수량으로 만든다 (모 Job)
+1) [인쇄 진행]: 출력·인쇄까지(인쇄 줄 앞쪽) 작업지시를 전체 수량으로 만든다 (모 Job)
 2) [후공정 Lot 만들기]: 인쇄 뒤 공정을 하위 Job(모 Job 번호-L1, L2 …)으로, 그 Lot 시트 수만큼.
    하위 Job은 자기 작업지시·외주 발주·재공·Split·출하를 가진다 (지금 Job 흐름 그대로).
    하위 Job의 첫 공정은 모 Job 인쇄가 끝나야 착수한다. 인쇄한 시트를 쓰므로 원지를 다시 빼지 않는다.
@@ -43,7 +43,7 @@ def is_split_delivery(job: Job) -> bool:
 
 
 def split_at(job: Job) -> int | None:
-    """인쇄까지 = 마지막 소부·인쇄 줄의 순번. 인쇄가 없으면(무지) None: 모두 후공정."""
+    """인쇄까지 = 마지막 출력·인쇄 줄의 순번. 인쇄가 없으면(무지) None: 모두 후공정."""
     seqs = [r.seq for r in job.routing if r.process_code in PRE_PROCESSES]
     return max(seqs) if seqs else None
 
@@ -107,7 +107,7 @@ def _make_wos(db: Session, job: Job, rows: list[JobRouting]) -> list[WorkOrder]:
 
 
 def start_print(db: Session, job: Job) -> list[WorkOrder]:
-    """[인쇄 진행]: 분할 확인 대기 Job의 소부·인쇄까지 작업지시를 전체 수량으로 만든다."""
+    """[인쇄 진행]: 분할 확인 대기 Job의 출력·인쇄까지 작업지시를 전체 수량으로 만든다."""
     from app.domain.mes import service as mes
 
     if job.status != "review":
@@ -257,6 +257,7 @@ def create_lot(
         input_sheets=sheets,
         spare_sheets=0,
         plates=0,
+        ctp=parent.ctp,
         yield_rate=parent.yield_rate,
         due_date=due_date or (call.due_date if call else None) or parent.due_date,
         ready_date=parent.ready_date,
@@ -447,7 +448,7 @@ def close_parent(db: Session, job: Job) -> int:
 
 
 def print_unmet(db: Session, job: Job) -> str | None:
-    """후공정 Lot 착수 조건: 모 Job의 인쇄(소부·인쇄 작업지시)가 끝났는가."""
+    """후공정 Lot 착수 조건: 모 Job의 인쇄(출력·인쇄 작업지시)가 끝났는가."""
     parent = parent_of(db, job)
     if parent is None:
         return None

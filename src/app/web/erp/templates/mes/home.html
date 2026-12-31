@@ -26,7 +26,7 @@
         <p>{{ job.order.customer.name }} · {{ job_products(job, 1) }}</p>
         <p class="text-sub">계획 {{ w.planned_qty | int | num }}{{ w.unit_code }}{% if job.due_date %} · 납기 {{ job.due_date.strftime("%m/%d") }}{% endif %}</p>
       </a>
-      <span class="chip chip-blue">{{ "Split" if is_split(w) else "실적" }}</span>
+      {% set ws = waits(w) %}{% if ws %}<span class="chip chip-orange">{{ ws | join(" · ") }}</span>{% else %}<span class="chip chip-blue">{{ "Split" if is_split(w) else "실적" }}</span>{% endif %}
     </li>
   {% endfor %}
   </ul>

@@ -250,7 +250,7 @@ def test_order_unconfirm(db: Session, asker: AppUser) -> None:
     assert any("생산 확정" in x for x in blockers) and any("Job" in x for x in blockers)
 
 
-# ================================================================ 소부
+# ================================================================ 출력
 
 
 @pytest.fixture
@@ -267,8 +267,6 @@ def test_plate_undone_and_unstart(m3: Session, asker: AppUser) -> None:
     wo = mat.plate_wo(job)
     assert wo is not None and wo.status == "waiting"
     wo.status, wo.started_at = "working", clock.now()
-    if planning.needs_film(wo):
-        planning.film_done(m3, wo)
     planning.set_plate_status(m3, wo, "done")
     _run(m3, "work_order", wo, "plate.undone", asker)
     assert wo.status == "working" and wo.done_at is None
@@ -277,7 +275,7 @@ def test_plate_undone_and_unstart(m3: Session, asker: AppUser) -> None:
     # 진행 기록은 Job에 남는다
     assert m3.scalar(
         select(ActivityLog.id).where(
-            ActivityLog.entity == "job", ActivityLog.content.like("관리자 처리: 소부 시작 취소%")
+            ActivityLog.entity == "job", ActivityLog.content.like("관리자 처리: 출력 시작 취소%")
         )
     )
     # 인쇄 실적이 있으면 막는다
@@ -288,7 +286,7 @@ def test_plate_undone_and_unstart(m3: Session, asker: AppUser) -> None:
     m3.flush()
     assert "실적" in _option(m3, "work_order", wo, "plate.unstart").blockers[0]
     other = next(w for w in job.work_orders if w.process_code != planning.PLATE)
-    assert revert.options(m3, _doc(m3, "work_order", other)) == []  # 소부만
+    assert revert.options(m3, _doc(m3, "work_order", other)) == []  # 출력만
 
 
 # ================================================================ 정산서

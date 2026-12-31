@@ -122,7 +122,6 @@ HINTS: dict[str, Hint] = {
     "plan.shift_night_start": Hint(time=True),
     "plan.shift_hours": Hint(lo=1, hi=24),
     "plan.sheets_per_hour": Hint(lo=1),
-    "production.plate_type_default": Hint(choices={"CTP": "CTP", "PS": "PS"}),
     "production.die_cost_option": Hint(choices=dict(prod_rules.COST_OPTION)),
     "calc.yield_decimals": Hint(
         hi=6, required=False, empty="반올림 안 함", help="비우면 반올림하지 않아요."

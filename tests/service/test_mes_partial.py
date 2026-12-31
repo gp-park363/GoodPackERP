@@ -1,5 +1,5 @@
 """실적 나눠 넣기 (12/23): 사내 공정은 교대·일자별로 중간 실적을 넣고 마지막에 마감한다.
-자재·구성품은 넣을 때마다 빼고, 재공·다음 공정은 마감 때 합계로. 외주·Split·소부는 한 번에."""
+자재·구성품은 넣을 때마다 빼고, 재공·다음 공정은 마감 때 합계로. 외주·Split·출력은 한 번에."""
 
 from decimal import Decimal as D
 
@@ -33,7 +33,7 @@ def seeded(db: Session) -> Session:
 
 
 def _first_sheet_wo(db: Session) -> tuple[Job, WorkOrder]:
-    """데모 Job의 소부를 끝내고, 그다음 사내 시트 공정(인쇄)을 돌려준다."""
+    """데모 Job의 출력을 끝내고, 그다음 사내 시트 공정(인쇄)을 돌려준다."""
     job = _job(db)
     cdemo._receive_materials(db, job)
     cdemo._plan(db, job)

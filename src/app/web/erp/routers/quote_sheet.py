@@ -174,7 +174,6 @@ def _option_values(db: Session, data: dict[str, Any]) -> dict[str, Any]:
         v[k] = _int(data.get(k), label)
     pm = str(data.get("print_method") or "").strip() or None
     v["print_method"] = pm
-    v["plate_type"] = str(data.get("plate_type") or "CTP")
     for k, label in (
         ("sheet_price", "시트 단가"),
         ("liner_price", "합지 원단 단가"),

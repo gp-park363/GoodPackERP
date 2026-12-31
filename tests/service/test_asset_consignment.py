@@ -139,7 +139,9 @@ def test_outsourced_result_needs_plate(
     wo = mes.os_wo(db, os)
     task = next((t for t in job.prep_tasks if t.task_code == "PP04"), None)
     assert task is not None and task.status != "done"
-    assert planning.prep_unmet(job, wo) == ["박·형압판(PP04) 미준비"]
+    assert planning.prep_unmet(job, wo) == []  # 실크는 박·형압판을 안 쓴다 (12/31)
+    silver = next(w for w in job.work_orders if w.detail is not None and w.detail.code == "SILVER")
+    assert planning.prep_unmet(job, silver) == ["박·형압판(PP04) 미준비"]
     printing = planning.wo_of(job, planning.PRINT)
     assert printing is not None
     resin = PrepTask(

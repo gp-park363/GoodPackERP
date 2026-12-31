@@ -2,7 +2,7 @@
 
 - 보충 Job = 원 Job과 같은 발주서·판 구성·공정 (번호 원 Job-R1, R2 …). 생산 확정 조건(디자인·목형
   확정)은 원 Job에서 이미 통과했으니 다시 묻지 않는다. 목형·수지판은 있는 것을 쓰고, 오프셋 판은
-  인쇄 뒤 폐기가 기본이라 소부부터 다시 한다. 원지·판재는 재고 충당 → 모자라면 발주 초안.
+  인쇄 뒤 폐기가 기본이라 출력부터 다시 한다. 원지·판재는 재고 충당 → 모자라면 발주 초안.
 - 분할 납품 라인이어도 보충 Job은 일반 Job으로 한 번에 끝낸다 (보통 소량).
 - 원가: 보충분 재고 단가 = 원 Job 개당 원가. 보충 Job 원가 중 그것을 넘는 부분 = 불량 손실.
 - 생산관리가 요청 → 생산리더 승인(변경 승인 화면) 때 만든다. 만들면 발주서 담당 영업에 알린다.
@@ -134,6 +134,7 @@ def create_supplement(
         input_sheets=plan.input_sheets,
         spare_sheets=spare,
         plates=src.plates,
+        ctp=src.ctp,
         yield_rate=src.yield_rate,
         due_date=due_date or line.due_date or src.due_date,
         note=f"부족분 추가 생산: {reason}",

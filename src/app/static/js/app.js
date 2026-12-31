@@ -162,7 +162,13 @@ document.addEventListener("htmx:confirm", (e) => {
   e.preventDefault();
   // 한 양식에 버튼이 둘이면(승인·반려) 누른 버튼의 data-confirm으로 묻는다 (12/21)
   const btn = e.detail.triggeringEvent && e.detail.triggeringEvent.submitter;
-  askConfirm((btn && btn.dataset.confirm) || e.detail.question).then((ok) => { if (ok) e.detail.issueRequest(true); });
+  askConfirm((btn && btn.dataset.confirm) || e.detail.question).then((ok) => {
+    if (ok) return e.detail.issueRequest(true);
+    // 고르면 바로 저장되는 칸(기계 등)은 취소하면 원래 값으로 (12/31)
+    const sel = e.detail.triggeringEvent && e.detail.triggeringEvent.target;
+    if (sel && sel.tagName === "SELECT" && e.detail.triggeringEvent.type === "change")
+      sel.selectedIndex = Math.max([...sel.options].findIndex((o) => o.defaultSelected), 0);
+  });
 });
 
 // 저장 안 한 변경 알림 (12/15): 저장 버튼으로 저장하는 폼을 고친 뒤 탭·링크·패널 닫기로

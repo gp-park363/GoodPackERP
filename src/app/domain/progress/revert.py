@@ -34,6 +34,7 @@ from app.domain.costing.models import MonthClose, Settlement
 from app.domain.masterdata import permissions as md_perm
 from app.domain.masterdata.models import Layout
 from app.domain.material.models import PurchaseOrderLine, Requirement
+from app.domain.mes import service as mes
 from app.domain.mes.models import WorkResult
 from app.domain.production import die, planning
 from app.domain.production import permissions as prod_perm
@@ -227,7 +228,7 @@ def _unfix_blockers(db: Session, d: Design) -> list[str]:
     started = planning.plate_started_lines(db, _item_lines(db, d))
     if started:
         out.append(
-            f"이 품목의 소부(또는 인쇄)를 시작한 Job이 있어요 (발주서 라인 {len(started)}개)."
+            f"이 품목의 출력(또는 인쇄)을 시작한 Job이 있어요 (발주서 라인 {len(started)}개)."
         )
     return out
 
@@ -373,7 +374,7 @@ def _order_people(_db: Session, o: SalesOrder) -> list[int]:
     return _ids(o.created_by, o.confirmed_by)
 
 
-# ================================================================ 소부: 완료·시작 취소
+# ================================================================ 출력: 완료·시작 취소
 
 
 def _is_plate(wo: WorkOrder) -> bool:
@@ -384,17 +385,31 @@ def _plate_blockers(db: Session, wo: WorkOrder) -> list[str]:
     job = db.get(Job, wo.job_id)
     assert job is not None
     printing = planning.wo_of(job, planning.PRINT)
-    ids = [wo.id] + ([printing.id] if printing else [])
-    if db.scalar(select(func.count(WorkResult.id)).where(WorkResult.work_order_id.in_(ids))):
-        return ["인쇄(또는 소부) 실적이 들어가 있어요."]
+    if printing is not None and _has_result(db, printing):
+        return ["인쇄 실적이 들어가 있어요."]
+    if wo.is_outsourced and _has_result(db, wo):
+        return ["출력소가 넣은 실적이 있어요."]
     return []
 
 
-def _undone_do(_db: Session, wo: WorkOrder, _reason: str) -> None:
+def _has_result(db: Session, wo: WorkOrder) -> bool:
+    return bool(
+        db.scalar(select(func.count(WorkResult.id)).where(WorkResult.work_order_id == wo.id))
+    )
+
+
+def _undone_effects(_db: Session, _wo: WorkOrder) -> list[str]:
+    return ["완료 시각과 출력 실적을 지우고, 뺀 판재를 재고로 되돌려요."]
+
+
+def _undone_do(db: Session, wo: WorkOrder, _reason: str) -> None:
+    mes.undo_plate(db, wo)  # 완료 때 남긴 출력 실적·판재 차감도 되돌린다 (12/31)
     wo.status, wo.done_at = "working", None
 
 
 def _unstart_blockers(db: Session, wo: WorkOrder) -> list[str]:
+    if _has_result(db, wo):
+        return ["출력 실적이 들어가 있어요."]
     return _plate_blockers(db, wo)
 
 
@@ -495,14 +510,14 @@ ACTIONS: list[Action] = [
         _unconfirm_blockers, _unconfirm_effects, _unconfirm_do, _order_people,
     ),
     Action(
-        "plate.undone", "work_order", "소부 완료 취소",
+        "plate.undone", "work_order", "출력 완료 취소",
         lambda w: _is_plate(w) and w.status == "done", _const("working"),
-        _plate_blockers, lambda _db, _w: ["완료 시각을 지워요."], _undone_do, _plate_people,
+        _plate_blockers, _undone_effects, _undone_do, _plate_people,
     ),
     Action(
-        "plate.unstart", "work_order", "소부 시작 취소",
+        "plate.unstart", "work_order", "출력 시작 취소",
         lambda w: _is_plate(w) and w.status == "working", _const("waiting"),
-        _unstart_blockers, lambda _db, _w: ["시작 시각을 지워요. 필름 출력 기록은 그대로예요."],
+        _unstart_blockers, lambda _db, _w: ["시작 시각을 지워요."],
         _unstart_do, _plate_people,
     ),
     Action(

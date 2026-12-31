@@ -120,7 +120,7 @@ def list_jobs(
 def job_detail(
     request: Request, job_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    require_perm(auth, perm.JOB_VIEW, perm.PLATE_EDIT)  # 소부 작업 목록에서 연다 (출력실)
+    require_perm(auth, perm.JOB_VIEW, perm.PLATE_EDIT)  # 출력 작업 목록에서 연다 (출력실)
     job = _job(db, job_id)
     reqs = mat.requirements(db, job_id=job.id)
     po_lines = {r.id: db.get(PurchaseOrderLine, r.po_line_id) for r in reqs if r.po_line_id}
@@ -259,7 +259,7 @@ def add_supplement(
 
 @router.post("/{job_id}/split/start")
 def split_start(job_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """분할 납품: 소부·인쇄 작업지시를 전체 수량으로 (12/18)."""
+    """분할 납품: 출력·인쇄 작업지시를 전체 수량으로 (12/18)."""
     require_perm(auth, perm.PLAN_EDIT)
     lots.start_print(db, _job(db, job_id))
     return flash_redirect(f"/production/jobs/{job_id}", "split_started")

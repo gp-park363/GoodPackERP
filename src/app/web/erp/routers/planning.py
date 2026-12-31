@@ -1,4 +1,4 @@
-"""작업계획·기계 배정·소부 작업 목록·작업지시 (설계서 11장, 개발 계획 M4, 작업계획 12/16).
+"""작업계획·기계 배정·출력 작업 목록·작업지시 (설계서 11장, 개발 계획 M4, 작업계획 12/16).
 
 작업계획 (생산관리): 공정 탭 × 목록. 줄마다 근무조(오늘 야간·내일 주간)·기계(선택)를 고르면
 바로 저장하고 목록을 다시 그린다. 다 정하면 [확정]으로 한 번에 확정.
@@ -176,7 +176,7 @@ def plan_confirm(
 ) -> Response:
     require_perm(auth, perm.PLAN_EDIT)
     n, skipped = planning.confirm(db)
-    msg = f"{n}건 확정했어요. 현장 기계 배정·소부 목록에 올라가요" if n else "확정할 계획이 없어요"
+    msg = f"{n}건 확정했어요. 현장 기계 배정·출력 목록에 올라가요" if n else "확정할 계획이 없어요"
     if skipped:
         msg += f" (건너뜀: {'; '.join(skipped)})"
     return _plan_page(request, db, auth, data.get("process"), data.get("view"), toast=msg)
@@ -346,6 +346,8 @@ def _assign_page(
                 for p, _, _ in g.rows
             },
             "equipments": planning.equipments(db, code) if code else [],
+            "waits": lambda w: planning.waits(db, w),
+            "plate_started": planning.plate_started,
             "can_edit": code in mine,
             "no_process": auth.can(perm.EQUIPMENT_ASSIGN) and not mine,
             "rules": rules,
@@ -381,28 +383,29 @@ def assign(
     if code not in _assignable(db, auth):
         raise ForbiddenError("담당 공정이 아니에요.")
     sp = db.begin_nested()
+    notes: list[str] = []
     try:
         move = data.get("move")
         if move in ("up", "down"):
             planning.move_plan(db, plan, -1 if move == "up" else 1)
         else:
             eq = str(data.get("equipment_id") or "")
-            planning.assign_equipment(db, plan, int(eq) if eq.isdigit() else None)
+            notes = planning.assign_equipment(db, plan, int(eq) if eq.isdigit() else None)
         sp.commit()
     except BusinessError as e:
         sp.rollback()
         return _assign_page(request, db, auth, code, toast=e.display(), tone="error")
-    return _assign_page(request, db, auth, code, toast="저장했어요")
+    return _assign_page(request, db, auth, code, toast=" ".join(notes) or "저장했어요")
 
 
-# ================================================================ 소부 작업 목록 (태블릿)
+# ================================================================ 출력 작업 목록 (태블릿)
 
 
 @router.get("/plates")
 def plates(
     request: Request, db: DB, preview: bool = False, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    # 소부 작업 = 출력 › 출력 작업 (12/16, 출력실). 소부 처리 권한으로도 연다
+    # 출력 작업 = 출력 › 출력 작업 (12/16, 출력실). 출력 처리 권한으로도 연다
     require_perm(auth, sales_perm.DESIGN_VIEW, perm.PLATE_EDIT)
     return render(
         templates,
@@ -414,7 +417,6 @@ def plates(
             "preview": preview,
             "rules": rules,
             "now": clock.now(),
-            "needs_film": planning.needs_film,
             "can_edit": auth.can(perm.PLATE_EDIT),
         },
     )
@@ -428,12 +430,12 @@ def plate_status(
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     status = str(data.get("status") or "")
-    if status == "remake":  # 재소부 요청: 현장도 (Job 화면에서) → Job 화면으로 돌아간다
+    if status == "remake":  # 다시 출력 요청: 현장도 (Job 화면에서) → Job 화면으로 돌아간다
         require_perm(auth, perm.PLATE_REMAKE, perm.PLATE_EDIT)
     else:
         require_perm(auth, perm.PLATE_EDIT)
     wo = _wo(db, wo_id)
-    planning.set_plate_status(
+    warnings = planning.set_plate_status(
         db,
         wo,
         status,
@@ -442,15 +444,7 @@ def plate_status(
     )
     if status == "remake":
         return flash_redirect(f"/production/jobs/{wo.job_id}", "saved")
-    return flash_redirect("/production/plates", "saved")
-
-
-@router.post("/plates/{wo_id}/film")
-def plate_film(wo_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """PS판 필름 출력 완료 (v1.4 3.10)."""
-    require_perm(auth, perm.PLATE_EDIT)
-    planning.film_done(db, _wo(db, wo_id))
-    return flash_redirect("/production/plates", "saved")
+    return flash_redirect("/production/plates", "result_warn" if warnings else "saved")
 
 
 # ================================================================ 작업지시

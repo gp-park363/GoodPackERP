@@ -356,7 +356,7 @@ def _cip_tab(db: Session) -> list[Stat]:
 
 
 def _output_menu(db: Session) -> list[Stat]:
-    """출력 메뉴 (12/16 출력실, 12/29 대메뉴): 오늘까지 해야 할 소부 (지난 것 포함)."""
+    """출력 메뉴 (12/16 출력실, 12/29 대메뉴): 오늘까지 해야 할 출력 (지난 것 포함)."""
 
     def build() -> list[Stat]:
         today = clock.today()
@@ -365,7 +365,7 @@ def _output_menu(db: Session) -> list[Stat]:
             for r in planning.plate_list(db)
             if r.wo.status != "done" and r.need_at.date() <= today
         ]
-        return [Stat("오늘 소부", len(plates), "/production/plates", (), "info")]
+        return [Stat("오늘 출력", len(plates), "/production/plates", (), "info")]
 
     return cached("menu.output", build)
 
@@ -402,9 +402,9 @@ def _die_dept_menu(db: Session) -> list[Stat]:
 
 
 def _plates_tab(db: Session) -> list[Stat]:
-    """출력 작업 탭 (12/26): 오늘까지 할 소부 (지난 것 포함)."""
+    """출력 작업 탭 (12/26): 오늘까지 할 출력 (지난 것 포함)."""
     n = _output_menu(db)[0].count
-    return [Stat("오늘까지 소부", n, "/production/plates", (), "warn" if n else "")]
+    return [Stat("오늘까지 출력", n, "/production/plates", (), "warn" if n else "")]
 
 
 def _items_tab(db: Session, category: str | None = None) -> list[Stat]:
@@ -817,7 +817,7 @@ class TabSpec:
 MENU_STATS: dict[str, tuple[str | None, Callable[[Session], list[Stat]]]] = {
     "기준": (md_perm.VIEW, _md_menu),  # 12/29 기준정보 → 기준
     "영업": (sales_perm.VIEW, _sales_menu),
-    # 디자인·목형·출력 (12/29 나눔): 위에는 새 의뢰·오늘 소부만, 나머지는 각 메뉴 탭 줄 오른쪽에
+    # 디자인·목형·출력 (12/29 나눔): 위에는 새 의뢰·오늘 출력만, 나머지는 각 메뉴 탭 줄 오른쪽에
     "디자인": (sales_perm.DESIGN_VIEW, _design_dept_menu),
     "목형": (sales_perm.DESIGN_VIEW, _die_dept_menu),
     "출력": (sales_perm.DESIGN_VIEW, _output_menu),

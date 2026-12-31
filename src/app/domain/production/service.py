@@ -41,6 +41,7 @@ def create_jobs(
             input_sheets=jp.input_sheets,
             spare_sheets=jp.spare_sheets,
             plates=jp.plates,
+            ctp=jp.ctp,
             yield_rate=jp.yield_,
             due_date=min(dues) if dues else order.due_date,
         )
@@ -65,8 +66,8 @@ def create_jobs(
             if ln.process.after_split:
                 continue
             detail_id = ln.process_detail_id
-            if ln.process_code == planning.PLATE:  # 소부 세부 공정 = 판 종류 (v1.4 3.6)
-                pd = md.plate_detail(db, jp.plate_type)
+            if ln.process_code == planning.PLATE:  # 출력 세부 공정 = 판형 (12/31)
+                pd = md.plate_detail(db, md.press_of(db, jp.layout))
                 detail_id = pd.id if pd else detail_id
             job.routing.append(
                 JobRouting(
@@ -169,6 +170,8 @@ def set_prep_status(db: Session, task: PrepTask, status: str, note: str | None =
     task.done_at = clock.now() if status in ("done", "skipped") else None
     if job is not None:
         material.refresh_job_dates(db, job)
+        if status in ("done", "skipped"):
+            planning.on_prep_ready(db, job, task.task_code)
     audit.record(db, status, "prep_task", task.id, summary=f"{task.code} {note or ''}".strip())
 
 
@@ -276,38 +279,22 @@ def on_lines_cancelled(db: Session, lines: list[SalesOrderLine], reason: str | N
     return out
 
 
-def on_plate_type(
-    db: Session, order: SalesOrder, lines: list[SalesOrderLine], plate_type: str
-) -> list[str]:
-    """확정 뒤 판 종류 변경 (v1.4 3.6): 소부 시작 전이면 작업지시 세부 공정과 판재 소요를 바꾼다."""
+def on_ctp(db: Session, lines: list[SalesOrderLine], ctp: bool) -> None:
+    """확정 뒤 CTP 표시 변경 (12/31): 출력 시작 전이면 Job 표시도 바꾼다. 판재·소요는 그대로."""
     ids = {ln.id for ln in lines}
-    pd = md.plate_detail(db, plate_type)
-    if pd is None:
-        raise BusinessError(
-            f"소부 세부 공정 {plate_type}이(가) 없어요.", "기준정보에서 추가해 주세요."
-        )
-    out: list[str] = []
     for job in db.scalars(
         select(Job).join(JobItem, JobItem.job_id == Job.id).where(JobItem.order_line_id.in_(ids))
     ).unique():
         if job.status in JOB_ENDED:
             continue
         wo = material.plate_wo(job)
-        if wo is None:
-            continue
-        if wo.status != "waiting" or wo.started_at is not None:
+        if wo is not None and (wo.status != "waiting" or wo.started_at is not None):
             raise BusinessError(
-                f"{job.code} 소부를 이미 시작해서 판 종류를 바꿀 수 없어요.",
+                f"{job.code} 출력을 이미 시작해서 CTP 표시를 바꿀 수 없어요.",
                 "판을 다시 만들어야 하면 생산관리와 상의해 주세요.",
             )
-        wo.detail, wo.film_done_at = pd, None
-        for r in job.routing:
-            if r.process_code == planning.PLATE:
-                r.detail = pd
-        db.flush()
-        out += material.replan_plates(db, job)
-        audit.record(db, "plate_type", "job", job.id, summary=f"{job.code} 판 → {plate_type}")
-    return out
+        job.ctp = ctp
+        audit.record(db, "ctp", "job", job.id, summary=f"{job.code} {'CTP' if ctp else 'CTP 아님'}")
 
 
 def _plate_has_job(db: Session, lay: Layout, quote_id: int | None) -> bool:
@@ -338,8 +325,10 @@ if planning.on_design_swap not in sales.DESIGN_SWAP_HOOKS:
     sales.DESIGN_SWAP_HOOKS.append(planning.on_design_swap)
 if planning.on_design_attached not in sales.DESIGN_ATTACH_HOOKS:
     sales.DESIGN_ATTACH_HOOKS.append(planning.on_design_attached)
-if on_plate_type not in sales.PLATE_TYPE_HOOKS:
-    sales.PLATE_TYPE_HOOKS.append(on_plate_type)
+if planning.on_design_ready not in sales.DESIGN_READY_HOOKS:
+    sales.DESIGN_READY_HOOKS.append(planning.on_design_ready)
+if on_ctp not in sales.CTP_HOOKS:
+    sales.CTP_HOOKS.append(on_ctp)
 if on_lines_cancelled not in sales.LINE_CANCEL_HOOKS:
     sales.LINE_CANCEL_HOOKS.append(on_lines_cancelled)
 if mes.on_print_date not in planning.PLAN_DATE_HOOKS:

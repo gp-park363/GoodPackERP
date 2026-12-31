@@ -1,6 +1,6 @@
 """MES 실적·Split·결합·외주·Lot 이동 (설계서 8·9.2·15·16·17.4, 개발 계획 M5).
 
-흐름 (데모 박스): 소부 → 인쇄 (사내) → 사급 출고 → 코팅·실크·은박 (외주, 직송) → 사내 반입
+흐름 (데모 박스): 출력 → 인쇄 (사내) → 사급 출고 → 코팅·실크·은박 (외주, 직송) → 사내 반입
 → 합지 → 톰슨 → 탈지 Split → 박스 개체 Lot: 접착 → 조립(속지 투입) → 포장(완제품 Lot)
                               속지 개체 Lot: 재고 입고 → 조립에서 투입.
 
@@ -132,7 +132,7 @@ def totals(db: Session, wo: WorkOrder) -> Totals | None:
 
 
 def can_split_entry(wo: WorkOrder) -> bool:
-    """실적을 나눠 넣을 수 있는 작업지시: 사내 공정 (외주·Split·소부는 한 번에)."""
+    """실적을 나눠 넣을 수 있는 작업지시: 사내 공정 (외주·Split·출력은 한 번에)."""
     return not wo.is_outsourced and not is_split(wo) and wo.process_code != planning.PLATE
 
 
@@ -199,7 +199,7 @@ def open_move(db: Session, job: Job, piece: PieceLot | None) -> LotMove | None:
 
 
 def input_qty(db: Session, wo: WorkOrder) -> Decimal:
-    """기본 투입 수량 = 앞 공정 양품 (없으면 계획 수량). 소부(판)는 판 수."""
+    """기본 투입 수량 = 앞 공정 양품 (없으면 계획 수량). 출력(판)은 판 수."""
     if wo.process_code == planning.PLATE:
         return wo.planned_qty
     piece = piece_of(db, wo)
@@ -419,8 +419,10 @@ def _check_flow(db: Session, wo: WorkOrder, actor: Actor) -> None:
     else:
         if actor.partner_id is not None:
             raise NotFoundError("작업지시를 찾을 수 없어요.")
-        if wo.process_code in (planning.PLATE, planning.PRINT, "OP03", "OP05"):
-            unmet = [u for u in planning.start_conditions(db, wo) if not u.startswith("소부(OP00)")]
+        # 이미 시작한 출력은 시작할 때 조건을 봤다 (그 뒤 계획이 바뀌어도 완료는 넣는다, 12/31)
+        started = wo.process_code == planning.PLATE and wo.status in ("working", "remake")
+        if wo.process_code in (planning.PLATE, planning.PRINT, "OP03", "OP05") and not started:
+            unmet = [u for u in planning.start_conditions(db, wo) if not u.startswith("출력(OP00)")]
             if unmet:
                 raise BusinessError("착수 조건이 안 됐어요: " + ", ".join(unmet))
         if where is not None and wo.process_code != planning.PLATE:
@@ -452,7 +454,7 @@ def record_result(
     lot_nos: 투입 자재 Lot 바코드 스캔 (선택). 그 Lot부터 차감하고 자재가 맞는지 확인한다."""
     _check_flow(db, wo, actor)
     if not close and not can_split_entry(wo):
-        raise BusinessError("외주·Split·소부 실적은 한 번에 넣어요.")
+        raise BusinessError("외주·Split·출력 실적은 한 번에 넣어요.")
     scanned = scanned_lots(db, lot_nos, wo.partner_id if wo.is_outsourced else None)
     period.ensure_open(db, clock.today(), "실적 입력")
     prior = results_of(db, wo)
@@ -545,6 +547,30 @@ def record_result(
     return res, warnings
 
 
+def _return_usage(db: Session, res: WorkResult) -> None:
+    """실적에서 뺀 자재·구성품을 그 Lot에 되돌린다."""
+    for u in db.scalars(select(LotUsage).where(LotUsage.result_id == res.id)):
+        if u.kind == "consume" and u.stock_lot_id is not None:
+            lot = db.get(StockLot, u.stock_lot_id)
+            if lot is not None:
+                lot.qty += u.qty
+        db.delete(u)
+    db.flush()  # 실적보다 사용 기록을 먼저 지운다 (외래 키)
+
+
+def undo_plate(db: Session, wo: WorkOrder) -> WorkResult | None:
+    """출력 완료 취소 (12/31): 마지막 출력 실적을 지우고 판재를 되돌린다 (사내 출력만)."""
+    results = results_of(db, wo)
+    if not results or wo.is_outsourced:
+        return None
+    period.ensure_open(db, clock.today(), "실적 취소")
+    res = results[-1]
+    _return_usage(db, res)
+    db.delete(res)
+    db.flush()
+    return res
+
+
 def undo_part(db: Session, wo: WorkOrder, actor: Actor) -> WorkResult:
     """마감 전 마지막 중간 실적 취소 (12/23): 차감한 자재·구성품을 그 Lot에 되돌리고
     자산 사용횟수를 빼고 실적을 지운다."""
@@ -557,12 +583,7 @@ def undo_part(db: Session, wo: WorkOrder, actor: Actor) -> WorkResult:
     if not results:
         raise BusinessError("취소할 실적이 없어요.")
     res = results[-1]
-    for u in db.scalars(select(LotUsage).where(LotUsage.result_id == res.id)):
-        if u.kind == "consume" and u.stock_lot_id is not None:
-            lot = db.get(StockLot, u.stock_lot_id)
-            if lot is not None:
-                lot.qty += u.qty
-        db.delete(u)
+    _return_usage(db, res)
     hit = ASSET_OF_PROCESS.get(wo.process_code)
     if hit is not None and res.input_qty:
         for a in assets_for(db, job_of(db, wo), wo):
@@ -616,9 +637,10 @@ def material_needs(
 ) -> dict[int, Decimal]:
     """이 공정 실적으로 차감할 자재 (품목 id → 수량).
 
-    소부 = 판재(불량 판도 판재를 썼다), 첫 시트 공정 = 원지·원단(무지면 톰슨 등), 합지 = 합지
-    원단, 개체 공정 = 그 공정에서 넣는 구성품(양품 기준). 잉크·접착제 등 공정 원료는 재고 차감
-    없이 원료비로 원가에 잡는다 (v1.4 3.4)."""
+    출력 = 판형의 사용 판재(불량 판도 썼다. 정한 판재가 없으면 빼지 않는다),
+    첫 시트 공정 = 원지·원단(무지면 톰슨 등), 합지 = 합지 원단,
+    개체 공정 = 그 공정에서 넣는 구성품(양품 기준). 잉크·접착제 등 공정 원료는
+    재고 차감 없이 원료비로 원가에 잡는다 (v1.4 3.4)."""
     needs: dict[int, Decimal] = {}
     piece = piece_of(db, wo)
     if piece is not None:
@@ -631,6 +653,8 @@ def material_needs(
             needs[b.child_item_id] = needs.get(b.child_item_id, ZERO) + b.qty * good_qty
         return needs
     if wo.process_code == planning.PLATE:
+        if wo.is_outsourced:  # 외부 출력: 출력소가 판재를 쓴다 (12/31)
+            return needs
         for pm in md.plate_materials(db, wo.process_detail_id):
             needs[pm.item_id] = needs.get(pm.item_id, ZERO) + pm.qty_per_unit * input_qty
         return needs
@@ -1087,7 +1111,7 @@ def plate_due(db: Session, print_date: date) -> date:
 
 
 def on_print_date(db: Session, job: Job, print_date: date) -> list[str]:
-    """인쇄 편성·이동 → 소부 외주(출력소) 요청 완료일을 인쇄 예정일 − 여유로 (설계서 11.3·23.2 #14).
+    """인쇄 편성·이동 → 외부 출력(출력소) 요청 완료일을 인쇄 예정일 − 여유로 (설계서 11.3·23.2 #14).
 
     이미 보낸 발주면 출력소 포털로 납기 변경을 알린다.
     """
@@ -1145,7 +1169,7 @@ def send_os(db: Session, os: OutsourceOrder) -> None:
         raise BusinessError("작성 상태 외주 발주만 보낼 수 있어요.")
     wo = os_wo(db, os)
     if wo.process_code in (planning.PLATE, planning.PRINT):
-        # 외주 소부·인쇄 발주 관문: 디자인 컨펌 (판배열은 확정된 판 구성 그대로, v1.4 3.9)
+        # 외부 출력·인쇄 발주 관문: 디자인 컨펌 (판배열은 확정된 판 구성 그대로, v1.4 3.9)
         job = db.get(Job, wo.job_id)
         assert job is not None
         gate = planning.design_gate(job)

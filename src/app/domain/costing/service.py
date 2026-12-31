@@ -2,13 +2,14 @@
 
 Job 원가는 실적(WorkResult)과 Lot 사용 이력(LotUsage)에서 그때그때 계산한다.
 
-    Split 전 공동원가 = 자재비(원지·원단·부자재) + 판비(판재 + 소부) + 사내 가공비 + 외주비
+    Split 전 공동원가 = 자재비(원지·원단·부자재) + 판비(판재 + 출력) + 사내 가공비 + 외주비
     품목 배부액      = 공동원가 × 배부 비율 (기본 점유 면적, 미결 16)
     완제품 개당 원가 = (배부액 + Split 후 가공·외주비 + 투입 구성품 원가) ÷ 완성 양품
 
 - 사내 가공비는 공정단가표 표준 단가 MAX(기본비 + 단가 × 투입, 최소 정산) (미결 19).
 - 외주비는 정산 금액 = 받는 쪽 확인 수량 × 단가, 최소 정산 (16.2). 아직 안 받았으면 실적 양품.
-- 손실 원가: 재소부·디자인 변경으로 버린 판(마지막이 아닌 소부 실적)은 따로 모아 공동원가에 넣는다.
+- 손실 원가: 다시 출력한 판(두 번째부터의 출력 실적, 디자인 변경 포함)은 따로 모아
+  공동원가에 넣는다.
 - 불량품 원가는 같은 품목의 양품이 흡수한다 (12.2).
 """
 
@@ -111,9 +112,10 @@ def inhouse_amount(db: Session, wo: WorkOrder, qty: Decimal) -> Decimal:
 
 
 def raw_material_amount(db: Session, job: Job, wo: WorkOrder, qty: Decimal) -> Decimal:
-    """공정 원료비 = 실적 수량 × 표준 원료비 (v1.4 3.4). 판재는 재고로 잡으므로 소부는 뺀다."""
+    """공정 원료비 = 실적 수량 × 표준 원료비 (v1.4 3.4).
+    출력은 판 단가: 재고에서 뺀 판재 금액이 없을 때만 (12/31, _wo_lines)."""
     rate = _inhouse_rate(db, wo)
-    if rate is None or not rate.material_price or wo.process_code == "OP00":
+    if rate is None or not rate.material_price:
         return ZERO
     basis = rate.material_basis
     if basis not in ("sheet", "sheet_color", "m2", "ea", "plate"):
@@ -308,13 +310,14 @@ def _wo_lines(
 ) -> list[CostLine]:
     """작업지시 하나의 원가 줄: 자재·구성품 사용 + 사내 가공비 또는 외주비.
 
-    마지막이 아닌 소부 실적(버린 판) = 손실.
+    처음 출력 뒤에 다시 출력한 판 = 손실 (일부만 다시 출력해도 그 판 수만큼, 12/31).
     """
     out: list[CostLine] = []
     results = _results(db, wo)
     name = wo.process.name + (f"·{wo.detail.name}" if wo.detail else "")
     for i, res in enumerate(results):
-        lost = wo.process_code == "OP00" and i < len(results) - 1
+        lost = wo.process_code == "OP00" and i > 0  # 다시 출력한 판 (12/31)
+        plate_used = False  # 재고에서 뺀 판재 금액이 있음
         for u in db.scalars(
             select(LotUsage).where(LotUsage.result_id == res.id, LotUsage.kind == "consume")
         ):
@@ -333,6 +336,7 @@ def _wo_lines(
             amount = won(u.qty * unit)
             if not amount:
                 continue  # 단가가 없는 자재 (잉크·접착제 등, 자재 단가에 넣으면 잡힌다)
+            plate_used = plate_used or wo.process_code == "OP00"
             if post:
                 el = "component"
             elif wo.process_code == "OP00":
@@ -369,8 +373,15 @@ def _wo_lines(
                 )
             )
             raw = raw_material_amount(db, mes.job_of(db, wo), wo, res.input_qty)
-            if raw:
-                out.append(CostLine("loss" if lost else el, f"{name} 원료", raw, wo))
+            if raw and not plate_used:
+                out.append(
+                    CostLine(
+                        "loss" if lost else el,
+                        f"{name} {'판 단가' if wo.process_code == 'OP00' else '원료'}",
+                        raw,
+                        wo,
+                    )
+                )
     return out
 
 
@@ -939,9 +950,9 @@ def losses(db: Session, month: str | None) -> list[LossRow]:
 def cancelled_job_losses(
     db: Session, month: str | None, *, order_id: int | None = None
 ) -> list[LossRow]:
-    """취소된 Job에서 이미 쓴 Split 전 비용(소부한 판, 인쇄·가공 실적) = 취소한 달 손실 (11.5).
+    """취소된 Job에서 이미 쓴 Split 전 비용(출력한 판, 인쇄·가공 실적) = 취소한 달 손실 (11.5).
 
-    재소부·디자인 변경으로 버린 판은 Job 원가의 '손실 원가' 요소로 제품 원가에 들어가므로 빼고,
+    다시 출력·디자인 변경으로 버린 판은 Job 원가의 '손실 원가' 요소로 제품 원가에 들어가므로 빼고,
     Split까지 끝난 Job은 개체 Lot이 재고로 남으므로 대상이 아니다. order_id: 그 발주서의 Job만.
     """
     stmt = select(Job).where(Job.status == "cancelled", Job.cancelled_at.is_not(None))

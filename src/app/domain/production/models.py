@@ -78,6 +78,8 @@ class Job(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     input_sheets: Mapped[int] = mapped_column(Integer)  # 계획 투입 시트 (여분 포함, 7.5)
     spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
     plates: Mapped[int] = mapped_column(Integer, default=0)  # 계획 판 수
+    # CTP 표시 (12/31): 발주서 줄에서. 판재·판비는 같고 출력실이 보고 필름 출력을 판단한다
+    ctp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     yield_rate: Mapped[Decimal] = mapped_column(RATE)  # 누적 수율
     due_date: Mapped[date | None] = mapped_column(Date)  # 라인 납기 중 가장 빠른 날
     ready_date: Mapped[date | None] = mapped_column(Date)  # 편성 가능일 (14.4), 확약 대기면 비움
@@ -213,7 +215,7 @@ WO_STATUSES = ("waiting", "working", "done", "remake", "cancelled")
 class WorkOrder(IdMixin, AuditMixin, Base):
     """작업지시: Job 확정 라우팅 한 줄 = 하나 (번호 = Job 번호 + 라우팅 순번, 11.1).
 
-    일정은 없다. OP01은 인쇄 계획 보드에서 편성하고, OP00 소부는 확정된 인쇄 계획을 따른다.
+    일정은 없다. OP01은 인쇄 계획 보드에서 편성하고, OP00 출력은 확정된 인쇄 계획을 따른다.
     Split 뒤(개체 Lot) 작업지시는 M5에서 만든다.
     """
 
@@ -232,11 +234,10 @@ class WorkOrder(IdMixin, AuditMixin, Base):
     planned_qty: Mapped[Decimal] = mapped_column(QTY)  # 투입 시트 (판 수는 OP00)
     unit_code: Mapped[str] = mapped_column(ForeignKey("unit.code"))
     status: Mapped[str] = mapped_column(Text, default="waiting")
-    urgent: Mapped[bool] = mapped_column(Boolean, default=False)  # 판 불량 재소부 (11.5)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False)  # 판 불량 다시 출력 (11.5)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # PS판 필름 출력 완료 (v1.4 3.10): 소부 안에서 먼저 한다. 완료돼야 소부 완료
-    film_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    remake_plates: Mapped[int | None] = mapped_column(Integer)  # 다시 출력하는 판 수 (12/31)
     note: Mapped[str | None] = mapped_column(Text)
 
     process: Mapped[Process] = relationship(lazy="joined")
@@ -251,7 +252,7 @@ SHIFTS = ("night", "day")
 
 
 class WorkPlan(IdMixin, AuditMixin, VersionMixin, Base):
-    """작업계획 (12/16): 소부를 뺀 사내 공정 작업지시를 근무조(일자 + 주간/야간)에 배정.
+    """작업계획 (12/16): 출력을 뺀 사내 공정 작업지시를 근무조(일자 + 주간/야간)에 배정.
 
     생산관리가 오늘 야간·내일 주간으로 작성 → 한 번에 확정. 기계·순번은 선택이고,
     생산현장 공정 팀장이 확정된 계획에 기계·순서를 정한다 (예전 인쇄 계획 보드를 대신한다)."""

@@ -39,7 +39,7 @@ def test_create_manual_po_screen(client: TestClient, db: Session) -> None:  # no
     db.flush()
     assert 'href="/purchase/subs/new"' in ok(client, "/purchase/orders")
     page = ok(client, "/purchase/orders/new")
-    assert "CTP 판재 (RPL0001)" in page and "봉인 스티커 (AST0001)" in page
+    assert "대국전 판재 (RPL0001)" in page and "봉인 스티커 (AST0001)" in page
     assert "poSuggest(prices, partner, item)" in page and '"base"' in page
     assert "부자재" in page and "부속품" in page and "원지" not in page.split("<tbody>")[1]
     day = clock.today().isoformat()
@@ -70,7 +70,7 @@ def test_create_manual_po_screen(client: TestClient, db: Session) -> None:  # no
     # 줄 더하기: 이 공급사 단가가 있는 품목이 먼저, 단가도 보인다
     adds = detail.split("부자재·부속품 더하기")[1]
     assert "공급사 단가 9,000원" in adds
-    assert adds.index("CTP 판재") < adds.index("PS 판재")
+    assert adds.index("대국전 판재") < adds.index("하드롱 판재")
     # 줄 더하기·빼기
     r = client.post(
         f"/purchase/orders/{po.id}/add-line",
@@ -180,13 +180,13 @@ def test_purchase_split_screens(client: TestClient, db: Session) -> None:  # noq
     assert r.status_code == 303 and r.headers["location"].startswith("/purchase/subs/receiving")
     # 재고·소요: 판재는 Job 소요가 있고 재고·발주가 없어 부족
     stock = ok(client, "/purchase/subs/stock")
-    assert "접착제" in stock and "CTP 판재" in stock
+    assert "접착제" in stock and "하드롱 판재" in stock
     rows = {r.item.code: r for r in manual.stock_rows(db)}
     assert rows["RGL0001"].on_hand >= 300
-    plate = rows["RPL0001"]
+    plate = rows["RPL0002"]
     assert plate.unordered > 0 and plate.short == plate.unordered - max(plate.available, D(0))
     short = ok(client, "/purchase/subs/stock?short=true")
-    assert "CTP 판재" in short and f"/purchase/subs/new?item={plate.item.id}&qty=" in short
+    assert "하드롱 판재" in short and f"/purchase/subs/new?item={plate.item.id}&qty=" in short
     new = ok(client, f"/purchase/subs/new?item={plate.item.id}&qty=4")
     assert 'action="/purchase/subs/new"' in new and 'value="4"' in new
 

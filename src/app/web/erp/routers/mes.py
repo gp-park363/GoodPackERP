@@ -123,7 +123,7 @@ def ready_work(db: Session) -> list[WorkOrder]:
         if wo.process_code != planning.PLATE and mes.holder(db, wo) is not None:
             continue
         if wo.piece_lot_id is None and wo.process_code == planning.PLATE:
-            continue  # 소부는 소부 작업 목록에서
+            continue  # 출력은 출력 작업 목록에서
         out.append(wo)
     return out
 
@@ -164,6 +164,7 @@ def mes_home(
             "job_of": lambda w: mes.job_of(db, w),
             "rules": rules,
             "is_split": mes.is_split,
+            "waits": lambda w: planning.waits(db, w),  # 「목형 대기」 … (12/31)
             "holder": lambda w: mes.holder(db, w),
             "to_pack": packing.pending(db),
         },
@@ -216,8 +217,8 @@ def _wo_page(
             "die_info": tooling.die_info(db, job)
             if wo.process_code == tooling.DIE_PROCESS
             else None,
-            "plate_gap": md.plate_material_gap(db, wo.process_detail_id)
-            if wo.process_code == planning.PLATE
+            "plate_gap": md.plate_price(db, wo.detail.code.lower()).gap
+            if wo.process_code == planning.PLATE and wo.detail and not wo.is_outsourced
             else None,
             "holder_id": mes.holder(db, wo),
             "os": mes.os_of(db, wo),

@@ -23,6 +23,7 @@ from app.calc import job as job_calc
 from app.calc import layout as layout_calc
 from app.calc import loss as loss_calc
 from app.calc import quote as quote_calc
+from app.calc import routing as routing_calc
 from app.core import activity, audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.context import current_actor
@@ -57,6 +58,7 @@ from app.domain.sales.models import (
     PrepFee,
     Quote,
     QuoteLine,
+    QuoteOption,
     QuoteOptionTier,
     QuoteTier,
     QuoteVersion,
@@ -65,7 +67,7 @@ from app.domain.sales.models import (
 )
 
 PRODUCT = ("F", "I")
-PRINTED = ("offset", "flexo")
+PRINTED = md_rules.PRINTED
 
 
 def _get[T](db: Session, model: type[T], id_: Any, what: str) -> T:
@@ -143,40 +145,16 @@ def _rate(db: Session, line: RoutingLine) -> ProcessRate | None:
     return scored[0][2] if scored else None
 
 
-def plate_type_default(db: Session) -> str:
-    return setting.get(db, setting.PLATE_TYPE_DEFAULT)
-
-
-def check_plate_type(plate_type: str | None) -> str:
-    if plate_type not in md_rules.PLATE_TYPE:
-        raise BusinessError("판 종류는 CTP 또는 PS예요.")
-    return plate_type
-
-
-def plate_unit_price(db: Session, plate_type: str | None = None) -> Decimal:
-    """판 단가 = 공정단가표 OP00(사내) 단위단가(소부) + 판 기준 원료비(판재 표준 단가).
-    판 종류(세부 공정)별 행이 있으면 그 행, 없으면 세부 공정 없는 행 (v1.4 3.6)."""
-    detail = md.plate_detail(db, plate_type or plate_type_default(db))
-    rows = db.scalars(
-        select(ProcessRate)
-        .where(
-            ProcessRate.process_code == md_rules.PLATE_PROCESS,
-            ProcessRate.partner_id.is_(None),
-            ProcessRate.is_active.is_(True),
-        )
-        .order_by(ProcessRate.id)
-    ).all()
-    r = next((x for x in rows if detail and x.process_detail_id == detail.id), None) or next(
-        (x for x in rows if x.process_detail_id is None), None
-    )
-    if r is None:
-        return Decimal(0)
-    return r.unit_price + (r.material_price if r.material_basis == "plate" else Decimal(0))
+def plate_unit_price(db: Session, spec: Item | Layout | QuoteOption | None = None) -> Decimal:
+    """판 단가 (12/31, 가이드 2.1) = 판재 단가(사용 판재, 없으면 판형의 판 단가) + 출력비.
+    판형은 판·견적 안의 칼사이즈·골로 저절로 (md.press_of). 판이 없으면 대국전."""
+    plate = spec.plate if isinstance(spec, Item) else spec
+    return md.plate_price(db, md.press_of(db, plate) if plate is not None else "dg").total
 
 
 def plate_count(obj: Item | Layout | None) -> int:
-    """오프셋 계획 판 수 = Σ 면별 도수 (7.5). 플렉소 수지판은 자산이라 판비에 넣지 않는다."""
-    if obj is None or obj.print_method != "offset":
+    """오프셋·UV 계획 판 수 = Σ 면별 도수 (7.5). 플렉소 수지판은 자산이라 판비에 넣지 않는다."""
+    if obj is None or obj.print_method not in routing_calc.PLATE_PRINTS:
         return 0
     return job_calc.plate_count(
         [
@@ -262,7 +240,7 @@ def item_unit_cost(db: Session, item: Item, qty: int = REF_QTY) -> Decimal | Non
                 liner_price=sheet_unit_price(db, liner, liner_size) if liner else Decimal(0),
                 allocation_ratio=Decimal(1),
                 plates=plate_count(spec),
-                plate_price=plate_unit_price(db),
+                plate_price=plate_unit_price(db, spec),
                 processes=rc.processes,
                 component_unit_cost=component_unit_cost(db, item),
                 prep_cost_included=Decimal(0),
@@ -281,7 +259,7 @@ def _material_basis(rate: ProcessRate) -> quote_calc.Basis | None:
 
 def colors_of(obj: Item | Layout | None) -> int:
     """인쇄 도수 합 (매×도수 기준). 무지면 0. 판 사양이라 판을 주면 그 판의 도수 (12/24)."""
-    if obj is None or obj.print_method not in ("offset", "flexo"):
+    if obj is None or obj.print_method not in PRINTED:
         return 0
     return sum(x or 0 for x in (obj.front_colors, obj.front_spot, obj.back_colors, obj.back_spot))
 
@@ -427,10 +405,9 @@ def add_quote_line(
         seq=(max((ln.seq for ln in q.lines), default=0) + 10),
         item_id=item.id,
         spare_sheets=setting.get(db, setting.DEFAULT_SPARE_SHEETS),
-        plate_type=plate_type_default(db),
         prep_billing=setting.get(db, setting.PREP_COST_BILLING),
         design_id=latest_design_id(db, item.id),
-        **_derived(db, item, lay, plate_type_default(db)),
+        **_derived(db, item, lay),
     )
     q.lines.append(line)
     db.flush()
@@ -497,7 +474,7 @@ def _check_prep_kinds(db: Session, kinds: list[str]) -> None:
         raise BusinessError(f"준비비 항목 {known[twice]}이(가) 두 번 있어요. 한 줄로 합쳐 주세요.")
 
 
-def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> dict[str, Any]:
+def _derived(db: Session, item: Item, lay: Layout | None) -> dict[str, Any]:
     """제품 사양·판 구성에서 가져오는 산출 입력 (확정값이 있으면 확정값, 없으면 요청값)."""
     ll = layout_line_of(lay, item.id)
     sheet_id = (lay.sheet_item_id if lay else None) or item.base_sheet_item_id
@@ -522,7 +499,7 @@ def _derived(db: Session, item: Item, lay: Layout | None, plate_type: str) -> di
         "liner_item_id": liner.id if liner else None,
         "liner_price": sheet_unit_price(db, liner, liner_size),
         "plates": plate_count(lay or item),  # 판의 도수 (디자인부 확정값, 없으면 요청값)
-        "plate_price": plate_unit_price(db, plate_type),
+        "plate_price": plate_unit_price(db, lay or item),
         "component_unit_cost": component_unit_cost(db, item),
         **_basis(item, lay),
     }
@@ -572,7 +549,7 @@ def refresh_quote_line(db: Session, q: Quote, line: QuoteLine) -> QuoteLine:
     lay = line.layout
     if lay is not None and lay.status == "stopped":
         lay = None
-    for k, v in _derived(db, line.item, lay, line.plate_type).items():
+    for k, v in _derived(db, line.item, lay).items():
         setattr(line, k, v)
     db.flush()
     recalc_line(db, q, line)
@@ -608,7 +585,7 @@ def designate_quote_layout(db: Session, q: Quote, picks: list[tuple[int, int, bo
         if layout_line_of(lay, ln.item_id) is None:
             continue
         ln.layout = lay
-        for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
+        for k, v in _derived(db, ln.item, lay).items():
             setattr(ln, k, v)
         db.flush()
         recalc_line(db, q, ln)
@@ -747,7 +724,7 @@ def rederive_plate_lines(db: Session, q: Quote, lay: Layout) -> None:
     """판의 조·부속품·사양이 바뀌면 그 판의 견적 줄을 다시 (배부 비율·시트·판 수)."""
     lines = [ln for ln in q.lines if ln.layout_id == lay.id]
     for ln in lines:
-        for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
+        for k, v in _derived(db, ln.item, lay).items():
             setattr(ln, k, v)
     db.flush()
     for ln in lines:
@@ -1132,7 +1109,7 @@ def compose_quote(db: Session, q: Quote, rows: list[ComposeRow]) -> None:
         _check_has_main(lay)
         for ln in q.lines:
             if ln.layout_id == lay.id:
-                for k, v in _derived(db, ln.item, lay, ln.plate_type).items():
+                for k, v in _derived(db, ln.item, lay).items():
                     setattr(ln, k, v)
     db.flush()
     for r in rows:
@@ -1174,12 +1151,6 @@ def update_quote_line(
     for k in LINE_EDITABLE:
         if k in values and values[k] is not None:
             setattr(line, k, values[k])
-    pt = values.get("plate_type")
-    if pt and pt != line.plate_type:
-        # 판 종류를 바꾸면 판 단가를 그 종류 단가로 (같이 고친 판 단가가 있으면 그 값)
-        line.plate_type = check_plate_type(pt)
-        if values.get("plate_price") is None:
-            line.plate_price = plate_unit_price(db, pt)
     if line.up <= 0:
         raise BusinessError("조는 1 이상이어야 해요.")
     ll = layout_line_of(line.layout, line.item_id)
@@ -1249,7 +1220,7 @@ def made_component_unit_cost(db: Session, line: Any, qty: int) -> Decimal:
         need = int((Decimal(qty) * b.qty).to_integral_value(rounding="ROUND_CEILING"))
         if need <= 0:
             continue
-        d = _derived(db, child, child.plate, line.plate_type)
+        d = _derived(db, child, child.plate)
         rc = routing_cost(db, child.id, child.base_layout_id)
         r = quote_calc.estimate(
             quote_calc.QuoteInput(
@@ -1573,7 +1544,6 @@ def quote_snapshot(q: Quote) -> dict[str, Any]:
                 "item": ln.item.code,
                 "name": ln.item.name,
                 "spec_rev": ln.spec_rev,
-                "plate_type": ln.plate_type,
                 "prep_cost": str(ln.prep_cost) if ln.prep_billing == "separate" else "0",
                 "prep": {k: str(v) for k, v in prep.fees(ln).items()},
                 "prep_billing": ln.prep_billing,
@@ -1710,7 +1680,6 @@ def quote_to_order(db: Session, q: Quote, selections: dict[int, int]) -> SalesOr
                 # 독판 제품은 견적 줄이 아니라 의뢰에 판 구성이 붙는다 (12/16)
                 "layout_id": ln.layout_id or request_layout_id(db, q, ln.item_id),
                 "design_id": ln.design_id,
-                "plate_type": ln.plate_type,
                 "quote_tier_id": tier.id,
                 # 준비비 (12/24): 견적에서 정한 금액·청구 방식을 그대로
                 "prep": prep.fees(ln),
@@ -2151,8 +2120,8 @@ def new_design_version(
 ) -> Design:
     """인쇄 내용 변경 → 디자인 버전 올림 (품목 리비전 유지). 앞·뒤 어느 자리가 바뀌어도
     인쇄에 쓰려면 다시 컨펌. 교정지 번호·별색 데이터는 새 버전에서 출력실이 다시 넣는다.
-    확정 발주서 라인: 소부 전이면 새 버전으로 바꾸고 재컨펌
-    대기, 소부 뒤면 보류 (v1.4 3.6 7.8)."""
+    확정 발주서 라인: 출력 전이면 새 버전으로 바꾸고 재컨펌
+    대기, 출력 뒤면 보류 (v1.4 3.6 7.8)."""
     vendor_ver, edit_ver = next_design_ver(db, d, kind)
     new = create_design(
         db,
@@ -2261,8 +2230,8 @@ def item_output_data(db: Session, item: Item) -> OutputData:
 
 def hold_lines_for_design_change(db: Session, item_id: int, new: Design) -> list[SalesOrderLine]:
     """확정 발주서 라인에 디자인 변경 반영. 보류한 라인을 돌려준다.
-    소부를 시작하지 않은 Job의 라인은 보류하지 않고 새 버전으로 바꾼다 (재컨펌 전까지 가편성).
-    소부를 시작했으면 지금처럼 보류 → Job 보류·편성 해제·판 폐기 (재컨펌되면 풀림)."""
+    출력을 시작하지 않은 Job의 라인은 보류하지 않고 새 버전으로 바꾼다 (재컨펌 전까지 가편성).
+    출력을 시작했으면 지금처럼 보류 → Job 보류·편성 해제·판 폐기 (재컨펌되면 풀림)."""
     lines = db.scalars(
         select(SalesOrderLine)
         .join(SalesOrder)
@@ -2327,6 +2296,8 @@ def _release_holds(db: Session, d: Design) -> None:
     if done := [ln for ln in attached if ln.released_at is not None]:
         for hook in DESIGN_ATTACH_HOOKS:  # 디자인 전에 확인한 생산 오더 (12/31, 4-2)
             hook(db, done)
+    for hook in DESIGN_READY_HOOKS:  # 생산: 디자인을 기다리던 출력·인쇄에 알림 (12/31, 4-3)
+        hook(db, d.id)
     notify_due_ready(db, item_id=d.item_id)  # 디자인·목형이 다 되면 담당 영업에 알림 (3.1)
 
 
@@ -2414,7 +2385,7 @@ def add_order_line(db: Session, o: SalesOrder, values: dict[str, Any]) -> SalesO
         due_date=values.get("due_date") or o.due_date,
         layout_id=layout_id,
         design_id=design_id,
-        plate_type=check_plate_type(values.get("plate_type") or plate_type_default(db)),
+        ctp=values.get("ctp") is not False,  # 처음 값은 CTP (12/31)
         quote_tier_id=values.get("quote_tier_id"),
         option_box_id=values.get("option_box_id"),
         note=values.get("note"),
@@ -2467,7 +2438,7 @@ def _add_bom_children(db: Session, o: SalesOrder, parent: SalesOrderLine) -> Non
                 amount=Decimal(0),
                 due_date=parent.due_date,
                 layout_id=parent.layout_id if same else child.base_layout_id,
-                plate_type=parent.plate_type,
+                ctp=parent.ctp,
                 design_id=latest_design_id(db, child.id),
                 supply=supply,
                 split_delivery=parent.split_delivery,
@@ -2626,34 +2597,31 @@ def update_order_line(
     return warnings
 
 
-def set_plate_type(db: Session, o: SalesOrder, line: SalesOrderLine, plate_type: str) -> list[str]:
-    """판 종류 변경 (v1.4 3.6). 한 Job은 한 종류라 같은 판 구성 라인을 같이 바꾼다.
-    확정 뒤에는 소부 시작 전까지만 (생산이 PLATE_TYPE_HOOKS로 작업지시·판재 소요를 고친다)."""
-    check_plate_type(plate_type)
+def set_ctp(db: Session, o: SalesOrder, line: SalesOrderLine, ctp: bool) -> None:
+    """CTP 표시 변경 (12/31): 판 하나에 하나라 같은 판 구성 라인을 같이 바꾼다. 표시만 하고 판재·
+    판비·재고는 그대로. 확정 뒤에는 출력 시작 전까지만 (출력실이 보고 필름 출력을 판단한다)."""
     if o.status == "cancelled" or line.status == "cancelled":
         raise BusinessError("취소된 발주서·라인은 고칠 수 없어요.")
-    if line.plate_type == plate_type:
-        return []
+    if line.ctp == ctp:
+        return
     if line.layout_id is not None:
         lines = [ln for ln in _active(o) if ln.layout_id == line.layout_id]
     else:
         lines = [line, *_children(o, line)]
-    msgs: list[str] = []
     if o.status == "confirmed":
-        for hook in PLATE_TYPE_HOOKS:
-            msgs += hook(db, o, lines, plate_type)
-    old = line.plate_type
+        for hook in CTP_HOOKS:
+            hook(db, lines, ctp)
     for ln in lines:
-        ln.plate_type = plate_type
+        ln.ctp = ctp
     db.flush()
+    names = ", ".join(ln.item.code for ln in lines)
     audit.record(
         db,
-        "plate_type",
+        "ctp",
         "sales_order",
         o.id,
-        summary=f"{o.code} {', '.join(ln.item.code for ln in lines)} 판 {old} → {plate_type}",
+        summary=f"{o.code} {names} {'CTP' if ctp else 'CTP 아님'}",
     )
-    return msgs
 
 
 def _check_quote_line(line: SalesOrderLine, values: dict[str, Any]) -> None:
@@ -2727,7 +2695,7 @@ def newer_revisions(db: Session, line: SalesOrderLine) -> list[Item]:
     )
 
 
-REVISION_HOLD = "리비전 {code}로 바꾸기 (소부 시작) — 계속할지 바꿀지 정해 주세요"
+REVISION_HOLD = "리비전 {code}로 바꾸기 (출력 시작) — 계속할지 바꿀지 정해 주세요"
 
 
 def revision_hold_item(db: Session, line: SalesOrderLine) -> Item | None:
@@ -2741,7 +2709,7 @@ def revision_hold_item(db: Session, line: SalesOrderLine) -> Item | None:
 def resolve_revision_hold(
     db: Session, o: SalesOrder, line: SalesOrderLine, action: str
 ) -> list[str]:
-    """소부를 시작해 보류한 라인 (생산리더): continue = 앞 리비전으로 계속, swap = 새 리비전으로."""
+    """출력을 시작해 보류한 라인 (생산리더): continue = 앞 리비전으로 계속, swap = 새 리비전으로."""
     new = revision_hold_item(db, line)
     if new is None:
         raise BusinessError("리비전 바꾸기로 보류한 라인이 아니에요.")
@@ -2760,8 +2728,8 @@ def resolve_revision_hold(
 def swap_line_revision(
     db: Session, o: SalesOrder, line: SalesOrderLine, new: Item, *, force: bool = False
 ) -> list[str]:
-    """리비전으로 바꾸기 (12/25 Q3, 생산리더 승인 뒤): 소부 전이면 이 라인을 취소하고 새 리비전
-    라인을 넣는다 (Job 정리는 라인 취소와 같다. 새 라인은 생산 확정을 다시 한다). 소부를
+    """리비전으로 바꾸기 (12/25 Q3, 생산리더 승인 뒤): 출력 전이면 이 라인을 취소하고 새 리비전
+    라인을 넣는다 (Job 정리는 라인 취소와 같다. 새 라인은 생산 확정을 다시 한다). 출력을
     시작했으면 라인을 보류한다 (디자인 새 버전과 같은 길): 생산리더가 계속할지 취소할지 정한다."""
     if line.status == "cancelled":
         raise BusinessError("취소된 라인이에요.")
@@ -2779,7 +2747,7 @@ def swap_line_revision(
             db, "hold", "sales_order", o.id, summary=f"{o.code} {line.item.code} → {new.code} 보류"
         )
         return [
-            f"{line.item.code} 소부를 시작해 라인을 보류했어요 "
+            f"{line.item.code} 출력을 시작해 라인을 보류했어요 "
             "(발주서 화면에서 생산리더가 계속할지 바꿀지 정해요)"
         ]
     out = cancel_order_line(db, o, line, approved=True)
@@ -2793,7 +2761,7 @@ def swap_line_revision(
         due_date=line.due_date,
         layout_id=new.base_layout_id,
         design_id=latest_design_id(db, new.id),
-        plate_type=line.plate_type,
+        ctp=line.ctp,
         quote_tier_id=line.quote_tier_id,
         note=line.note,
         split_delivery=line.split_delivery,
@@ -2832,7 +2800,7 @@ class JobPlan:
     spare_sheets: int
     plates: int
     items: list[JobItem]
-    plate_type: str = "CTP"
+    ctp: bool = True
     prep: list[tuple[str, str]] = field(default_factory=list)  # (PP 코드, 이유)
     notes: list[str] = field(default_factory=list)  # 안내 (예: 재고 먼저 충당)
 
@@ -2925,10 +2893,6 @@ def check_order(
         steps = tuple(ln.process_code for ln in md.plate_routing_lines(db, lay.id))
         if not steps:
             chk.errors.append(f"판 구성 {lay.code}에 공정(분할 전)이 없어요.")
-        # 한 Job은 판 종류 하나 (v1.4 3.6)
-        if len({ln.plate_type for ln in glines}) > 1:
-            desc = ", ".join(f"{ln.item.code} {ln.plate_type}" for ln in glines)
-            chk.errors.append(f"판 구성 {lay.code} 라인의 판 종류가 달라요: {desc}")
         # 투입 시트·예상 생산 (7.4·7.5)
         valid = [ln for ln in glines if ln.item_id in lay_items]
         if not valid:
@@ -2946,11 +2910,11 @@ def check_order(
         items = [JobItem(ln, p) for ln, p in zip(valid, plan.items, strict=True)]
         plates = plate_count(lay)
         jp = JobPlan(no, lay, rc.yield_, plan.input_sheets, spare, plates, items)
-        jp.plate_type = valid[0].plate_type
-        if plates and md_rules.PLATE_PROCESS in steps:  # 사내 소부 (12/18)
-            pd = md.plate_detail(db, jp.plate_type)
-            if gap := md.plate_material_gap(db, pd.id if pd else None):
-                chk.warnings.append(f"{lay.code}: {gap}")
+        jp.ctp = all(ln.ctp for ln in valid)  # 표시만: 하나라도 아니면 「CTP 아님」 (12/31)
+        # 사내 출력 (12/18): 사용 판재에 단가가 없으면 알림
+        steps_plate = plates and md_rules.PLATE_PROCESS in steps
+        if steps_plate and (gap := md.plate_price(db, md.press_of(db, lay)).gap):
+            chk.warnings.append(f"{lay.code}: {gap}")
         for ln in valid:
             if ln.id in chk.stock_cover:
                 jp.notes.append(
@@ -2997,19 +2961,21 @@ def check_order(
 COMPONENT_STOCK_CHECKS: list[Callable[[Session, SalesOrder, SalesOrderLine], Decimal]] = []
 # M4가 등록: 발주서 라인 보류/해제 → Job 보류·인쇄 편성 해제 (7.8, 11.5). (db, lines, held)
 LINE_HOLD_HOOKS: list[Callable[[Session, list[SalesOrderLine], bool], None]] = []
-# 생산이 등록: 디자인 변경 시 소부를 이미 시작한 Job의 발주서 라인 id (그 라인만 보류, v1.4 3.6)
+# 생산이 등록: 디자인 변경 시 출력을 이미 시작한 Job의 발주서 라인 id (그 라인만 보류, v1.4 3.6)
 PLATE_STARTED_CHECKS: list[Callable[[Session, list[SalesOrderLine]], set[int]]] = []
-# 생산이 등록: 소부 전 디자인 변경 → Job 디자인 버전 교체, 재컨펌 전까지 가편성. (db, lines, 사유)
+# 생산이 등록: 출력 전 디자인 변경 → Job 디자인 버전 교체, 재컨펌 전까지 가편성. (db, lines, 사유)
 DESIGN_SWAP_HOOKS: list[Callable[[Session, list[SalesOrderLine], str], None]] = []
 # 생산이 등록: 디자인 없이 생산 확인한 라인에 컨펌된 디자인이 붙으면 Job 품목에도 (12/31)
 DESIGN_ATTACH_HOOKS: list[Callable[[Session, list[SalesOrderLine]], None]] = []
+# 생산이 등록: 디자인이 컨펌되면 기다리던 Job에 알림 (12/31, 4-3). (db, 디자인 id)
+DESIGN_READY_HOOKS: list[Callable[[Session, int], None]] = []
 # M3(Job·MRP)가 여기에 등록해 생산 확정 시 Job·준비 작업·발주서를 만든다 (13.3 ⑥, 3.2).
 # final = 이번에 발주서의 남은 생산 라인이 모두 확정됨 (선발주 맞춰 보기를 끝낼 때)
 ORDER_RELEASED_HOOKS: list[Callable[[Session, SalesOrder, OrderCheck, bool], object]] = []
 # 다른 모듈이 목록 표시 플래그를 더한다 (예: Job 예상 완료일 > 납기 → 'risk').
 ORDER_FLAG_CHECKS: list[Callable[[Session, SalesOrder], list[str]]] = []
-# 생산이 등록: 확정 뒤 판 종류 변경 → 소부 시작 여부 검사, 작업지시 세부 공정·판재 소요 변경
-PLATE_TYPE_HOOKS: list[Callable[[Session, SalesOrder, list[SalesOrderLine], str], list[str]]] = []
+# 생산이 등록: 확정 뒤 CTP 표시 변경 → 출력 시작 여부 검사, Job 표시 변경 (12/31)
+CTP_HOOKS: list[Callable[[Session, list[SalesOrderLine], bool], None]] = []
 # M3~M5가 등록: 확정 뒤 발주서·라인 취소 → Job 취소·편성 해제·외주 취소. 경고·처리 내용을
 # 돌려준다
 LINE_CANCEL_HOOKS: list[Callable[[Session, list[SalesOrderLine], str | None], list[str]]] = []

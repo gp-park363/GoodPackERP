@@ -144,14 +144,14 @@ def test_menu_and_tab_stats(v2: TestClient, db: Session) -> None:
     for label in ("견적 제출 대기", "납기 위험"):
         assert label in menu
     # 디자인·목형·출력 (12/29 메뉴 나눔): 위에는 메뉴마다 의뢰·작업 하나, 나머지는 탭 줄 오른쪽
-    for m, label in (("디자인", "디자인 의뢰"), ("목형", "칼선 의뢰"), ("출력", "오늘 소부")):
+    for m, label in (("디자인", "디자인 의뢰"), ("목형", "칼선 의뢰"), ("출력", "오늘 출력")):
         menu = ok(v2, f"/ui/stats/menu?m={m}")
         assert menu.count("stat-pill") == 1 and label in menu, m
         assert "컨펌 대기" not in menu and "판 확정 대기" not in menu
     sent = db.scalar(select(func.count()).select_from(Design).where(Design.status == "sent"))
     assert f"컨펌 대기 <b>{sent}</b>" in ok(v2, "/sales/designs?who=all")  # 목록 위 필터
     assert "목형비 결정" in ok(v2, "/ui/stats/tab?t=/design/dies")  # 12/28 칼선 대장 1단계
-    assert "오늘까지 소부" in ok(v2, "/ui/stats/tab?t=/production/plates")
+    assert "오늘까지 출력" in ok(v2, "/ui/stats/tab?t=/production/plates")
     # 1건이면 목록?panel=상세 로 바로 연다
     draft = db.scalars(select(Quote).where(Quote.status == "draft")).all()
     if len(draft) == 1:
@@ -187,7 +187,7 @@ MENU_LABELS = {
     "기준": ("미완 품목",),
     "디자인": ("디자인 의뢰",),
     "목형": ("칼선 의뢰",),
-    "출력": ("오늘 소부",),
+    "출력": ("오늘 출력",),
     "생산": ("납기 위험 Job", "계획 대기", "자재 미확약", "외주 납기 지남"),
     "공장": ("지금 할 작업", "반입 대기"),
     "출하": ("출하 대기 발주서", "출하 지시", "인수 증빙 대기"),

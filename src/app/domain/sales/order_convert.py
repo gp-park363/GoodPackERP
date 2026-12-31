@@ -4,7 +4,7 @@
 - 판: 안마다 하나. 같은 고객·같은 칼선 안·같은 판 사양·같은 판 공정의 판이 있으면 그 판,
   없으면 새 판(정식 판 코드). 구성 조·칼사이즈·목형은 칼선 안에서, 사양·공정은 안에서.
 - 제품 코드: 견적품(임시 코드)은 전환 때 정식 코드 (새 코드 / 리비전 / 기존 제품 그대로).
-- 줄: 수량·단가 = 확정 수량·확정 단가, 준비비·청구 방식 = 안 박스, 판 종류 = 안.
+- 줄: 수량·단가 = 확정 수량·확정 단가, 준비비·청구 방식 = 안 박스.
 - 사서 파는 완제품(구매품)은 판이 없다. 그 밖의 박스는 칼선 안이 있어야 한다.
 """
 
@@ -317,7 +317,6 @@ def order_from_quote(
                     "qty": Decimal(b.qty),
                     "unit_price": b.price,
                     "layout_id": item_lay.id if item_lay else None,
-                    "plate_type": p.opt.plate_type,
                     "prep": {f.kind: f.amount for f in b.ob.prep_fees},
                     "prep_billing": b.ob.prep_billing,
                     "option_box_id": b.ob.id,

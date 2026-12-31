@@ -152,7 +152,8 @@ FIELD_CODE_TYPE: dict[str, dict[str, str]] = {
 PROCUREMENT = {"buy": "구매", "make": "제조", "mixed": "혼용"}  # 구성품
 # 완제품 조달 (변경 검토 2.2): 구매는 페트 박스처럼 사서 파는 품목. 라우팅·판 구성이 없다
 PROCUREMENT_F = {"make": "생산", "buy": "구매"}
-PRINT_METHOD = {"offset": "오프셋", "flexo": "플렉소", "none": "무지"}
+PRINT_METHOD = {"offset": "오프셋", "uv": "UV", "flexo": "플렉소", "none": "무지"}
+PRINTED = ("offset", "uv", "flexo")
 # 원지·원단 조합 (v1.4 3.1, 변경 검토 2.2): 자재 칸과 기본 라우팅이 정해진다.
 # 싸바리는 따로 고른다 (sabari). 박스 유형은 두지 않고 태그로 보여준다 (item_tags)
 PRODUCTION_TYPE = {
@@ -172,8 +173,8 @@ SABARI_TAG, BUY_TAG = "싸바리", "구매"
 TAGS = (*TYPE_TAG.values(), SABARI_TAG, BUY_TAG)
 BOARD_SUPPLY = {"partner": "외주사 조달", "company": "사급"}
 RESIN_PLATE_SUPPLY = {"company": "회사 공급", "partner": "외주사 직접"}
-# 오프셋 판 종류 (v1.4 3.6·3.10) = 소부(OP00) 세부 공정 코드. PS판은 소부 안에서 필름 출력 먼저
-PLATE_TYPE = {"CTP": "CTP판", "PS": "PS판"}
+# 판형 (12/31) = 출력(OP00) 세부 공정 코드 DG·HL. 칼사이즈로 저절로 정한다 (calc/plate.py)
+PRESS = {"dg": "대국전", "hl": "하드롱"}
 PLATE_PROCESS = "OP00"
 # 구성품 (v1.4 3.3): 한 단계. 속지·인서트(I)는 같은 판/별도 생산/구매, 부속품(A)은 구매
 COMPONENT_SUPPLY = {"same_sheet": "같은 판", "make": "별도 생산", "buy": "구매"}
@@ -264,7 +265,7 @@ def missing_fields(category: str, values: dict[str, object], routing: RoutingSta
     missing = [
         f for f in REQUIRED_FIELDS[category] if f not in skip and values.get(f) in (None, "")
     ]
-    printed = category in ("F", "I") and values.get("print_method") in ("offset", "flexo")
+    printed = category in ("F", "I") and values.get("print_method") in PRINTED
     if printed and values.get("front_colors") in (None, ""):
         missing.append("front_colors")
     makes = category == "I" and values.get("procurement") in ("make", "mixed")

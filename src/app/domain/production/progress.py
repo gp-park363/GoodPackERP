@@ -47,7 +47,7 @@ STATE_CHIP = {
 NOTE_MAX = 500
 
 # 착수 조건 중 생산관리가 할 일(계획 확정·앞 공정)은 막힘이 아니라 착수 대기로 본다
-_OWN_TURN = ("작업계획", "소부(OP00) 미완료")
+_OWN_TURN = ("작업계획", "출력(OP00) 미완료")
 
 
 @dataclass
@@ -247,7 +247,7 @@ def _line_state(
     os = data.os.get(wo.id)
     if wo.status in ("working", "remake"):
         if wo.status == "remake":
-            return "doing", "재소부"
+            return "doing", "다시 출력"
         if wo.is_outsourced:
             return "doing", f"외주 {mes_rules.OS_STATUS.get(os.status, '') if os else ''}".strip()
         return "doing", f"{_num(good or 0)}/{_num(wo.planned_qty)}"
@@ -258,7 +258,7 @@ def _line_state(
     unmet = planning.start_conditions(db, wo)
     hard = [u for u in unmet if not any(k in u for k in _OWN_TURN)]
     if hard:
-        return "blocked", hard[0]
+        return "blocked", planning.wait_label(hard[0]) or hard[0]  # 「디자인 대기」 (12/31)
     if wo.is_outsourced:
         if os is None:
             return "ready", "외주 발주 없음"
@@ -468,7 +468,7 @@ def row_of(db: Session, job: Job) -> JobRow:
 
 
 def set_note(db: Session, job: Job, wo: WorkOrder, note: str) -> None:
-    """작업지시 비고 (생산관리). 실적 화면·작업지시 목록·소부 목록에도 보인다."""
+    """작업지시 비고 (생산관리). 실적 화면·작업지시 목록·출력 목록에도 보인다."""
     if wo.job_id != job.id:
         raise BusinessError("이 Job의 작업지시가 아니에요.")
     note = (note or "").strip()

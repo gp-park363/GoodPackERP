@@ -359,7 +359,7 @@ def test_liner_size_differs_from_paper(demo: Session) -> None:
     assert q is not None
     line = next(x for x in q.lines if x.liner_item_id == board.id)
     assert any("원단 788×1091 → 800×1100" in r for r in sales.stale_reasons(line))
-    derived = sales._derived(demo, line.item, lay, "CTP")
+    derived = sales._derived(demo, line.item, lay)
     opts = md.sheet_price_options(demo, board, big)
     assert derived["liner_price"] == opts[0].per_sheet > 260 and derived["sheet_price"] == 180
     assert (derived["liner_length"], derived["liner_width"]) == big

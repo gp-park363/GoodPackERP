@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, object_session
 
 from app.calc import layout as layout_calc
+from app.calc import plate as plate_calc
 from app.calc import routing as routing_calc
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
@@ -1723,13 +1724,15 @@ def _check_routing(
             "포장은 공정으로 넣지 않아요.",
             "마지막 공정(탈지·접착·조립) 실적에서 포장 정보를 넣어요.",
         )
+    if proc.code == rules.PLATE_PROCESS:
+        values["process_detail_id"] = None  # 판형은 고르지 않는다: Job을 만들 때 판에서 (12/31)
     detail_id = values.get("process_detail_id")
     if detail_id:
         detail = _get(db, ProcessDetail, detail_id, "세부 공정")
         if detail.process_code != proc.code:
             raise BusinessError(f"{detail.name}은(는) {proc.name} 공정의 세부 공정이 아니에요.")
     elif (default_id := default_detail_id(db, proc.code, owner.print_method)) is not None:
-        # 비우면 기본 세부 공정 (12/18): 소부 = 판 종류 설정, 인쇄 = 인쇄 방식, 그 밖 = 「기본」
+        # 비우면 기본 세부 공정 (12/18): 인쇄 = 인쇄 방식, 그 밖 = 「기본」
         values["process_detail_id"] = default_id
     elif proc.requires_detail:
         raise BusinessError(f"{proc.name} 공정은 세부 공정을 골라야 해요.")
@@ -1754,7 +1757,7 @@ def _check_routing(
 
 
 def is_plate_step(db: Session, process_code: str) -> bool:
-    """판의 공정(분할 전: 소부~탈지·싸바리)인지. 분할 뒤 공정(접착·조립)은 제품의 공정 (12/24)."""
+    """판의 공정(분할 전: 출력~탈지·싸바리)인지. 분할 뒤 공정(접착·조립)은 제품의 공정 (12/24)."""
     proc = db.get(Process, process_code)
     return proc is not None and not proc.after_split
 
@@ -1806,7 +1809,7 @@ def prepare_routing_line(db: Session, item: Item, values: dict[str, Any]) -> dic
             else (plate_routing_lines(db, owner.id))
         )
         values["seq"] = max((ln.seq for ln in lines), default=0) + 10
-    if not values.get("process_detail_id"):  # 소부 = 기본 판 종류, 인쇄 = 인쇄 방식
+    if not values.get("process_detail_id"):  # 인쇄 = 인쇄 방식, 그 밖 = 「기본」
         values["process_detail_id"] = default_detail_id(
             db, values["process_code"], owner.print_method
         )
@@ -1933,17 +1936,29 @@ def delete_routing_line(db: Session, line: RoutingLine) -> None:
         refresh_completeness(db, it)
 
 
-# ================================================================ 판 종류 (v1.4 3.6·3.10)
+# ================================================================ 판형 (12/31)
 
 
-def plate_detail(db: Session, plate_type: str | None) -> ProcessDetail | None:
-    """판 종류 = 소부 세부 공정 (CTP / PS)."""
-    if not plate_type:
+def plate_detail(db: Session, press: str | None) -> ProcessDetail | None:
+    """판형(dg·hl) → 출력(OP00) 세부 공정 (DG 대국전 / HL 하드롱)."""
+    if not press:
         return None
     return db.scalar(
         select(ProcessDetail).where(
-            ProcessDetail.process_code == rules.PLATE_PROCESS, ProcessDetail.code == plate_type
+            ProcessDetail.process_code == rules.PLATE_PROCESS, ProcessDetail.code == press.upper()
         )
+    )
+
+
+def press_of(db: Session, spec: Any) -> str:
+    """판형 (판·견적 안): 칼사이즈와 합지 원단의 골로 저절로 (calc/plate.py).
+    칼사이즈가 없으면 시트 규격, 그것도 없으면 대국전."""
+    liner = db.get(Item, spec.liner_item_id) if spec.liner_item_id else None
+    return plate_calc.press_for(
+        (getattr(spec, "blank_length", None), getattr(spec, "blank_width", None)),
+        (spec.sheet_length, spec.sheet_width),
+        liner_flute=liner.flute if liner else None,
+        uv=spec.print_method == "uv",
     )
 
 
@@ -1966,8 +1981,8 @@ def check_shift_times(values: dict[str, Any]) -> dict[str, Any]:
 def check_process_material(
     db: Session, values: dict[str, Any], obj: ProcessMaterial | None = None
 ) -> dict[str, Any]:
-    """공정 소모 자재 저장 전 검사 (12/16). 소부는 판 종류(CTP·PS)마다 판재가 달라
-    세부 공정을 꼭 고른다 (비우면 두 판 종류 모두에 들어간다)."""
+    """공정 소모 자재 저장 전 검사 (12/16). 출력은 판형(대국전·하드롱)마다 판재가 달라
+    세부 공정을 꼭 고른다 (비우면 두 판형 모두에 들어간다)."""
     v = (
         {k: getattr(obj, k) for k in ("process_code", "process_detail_id", "item_id")}
         if obj
@@ -1979,8 +1994,8 @@ def check_process_material(
         raise BusinessError("단위당 수량은 0보다 커야 해요.")
     if v.get("process_code") == rules.PLATE_PROCESS and v.get("process_detail_id") is None:
         raise BusinessError(
-            "소부는 판 종류(세부 공정)를 골라 주세요.",
-            "CTP판은 CTP 판재, PS판은 PS 판재처럼 판 종류마다 넣어요.",
+            "출력은 판형(세부 공정)을 골라 주세요.",
+            "대국전과 하드롱마다 쓰는 판재를 넣어요.",
         )
     if v.get("process_detail_id") is not None:
         d = db.get(ProcessDetail, v["process_detail_id"])
@@ -2007,13 +2022,14 @@ def check_process_material(
 def check_process_rate(
     db: Session, values: dict[str, Any], obj: ProcessRate | None = None
 ) -> dict[str, Any]:
-    """공정 단가 저장 전 (12/17): 세부 공정을 비우면 소부는 판 종류 기본값(CTP),
-    사내 인쇄는 오프셋 (사내 인쇄기). 외주 인쇄는 비우면 오프셋·플렉소 공통 단가."""
+    """공정 단가 저장 전 (12/17): 사내 출력은 판형(대국전·하드롱)을 꼭 고른다 (12/31).
+    세부 공정을 비우면 사내 인쇄는 오프셋 (사내 인쇄기).
+    외주 인쇄는 비우면 오프셋·플렉소 공통 단가."""
     proc = values.get("process_code", obj.process_code if obj else None)
     detail = values.get("process_detail_id", obj.process_detail_id if obj else None)
     partner = values.get("partner_id", obj.partner_id if obj else None)
-    if proc == rules.PLATE_PROCESS and not detail:
-        values["process_detail_id"] = default_detail_id(db, proc)
+    if proc == rules.PLATE_PROCESS and not detail and partner is None:
+        raise BusinessError("출력 단가는 판형(세부 공정: 대국전·하드롱)을 골라 주세요.")
     elif proc == routing_calc.PRINT and not detail and partner is None:
         values["process_detail_id"] = default_detail_id(db, proc, "offset")
     return values
@@ -2022,15 +2038,14 @@ def check_process_rate(
 def default_detail_id(
     db: Session, process_code: str, print_method: str | None = None
 ) -> int | None:
-    """공정을 만들 때 세부 공정 기본값: 소부는 판 종류 기본값(운영 설정, CTP, 12/16),
+    """공정을 만들 때 세부 공정 기본값: 출력은 비움 (판형은 Job을 만들 때 판에서, 12/31),
     인쇄는 품목의 인쇄 방식 (오프셋·플렉소, 12/17), 그 밖은 세부 공정 화면의 「기본」 (12/18)."""
     if process_code == routing_calc.PRINT:
         code = routing_calc.PRINT_DETAIL.get(print_method or "")
         return _detail_id(db, process_code, code) if code else None
-    if process_code != rules.PLATE_PROCESS:
-        return marked_default_detail_id(db, process_code)
-    d = plate_detail(db, setting.get(db, setting.PLATE_TYPE_DEFAULT))
-    return d.id if d else None
+    if process_code == rules.PLATE_PROCESS:
+        return None
+    return marked_default_detail_id(db, process_code)
 
 
 def marked_default_detail_id(db: Session, process_code: str) -> int | None:
@@ -2081,7 +2096,7 @@ def sync_print_detail(db: Session, item: Item) -> None:
 
 
 def plate_materials(db: Session, detail_id: int | None) -> list[ProcessMaterial]:
-    """판 1장당 판재: 그 판 종류에 지정한 판재 + 세부 공정 없이 공통으로 지정한 판재."""
+    """판 1장당 판재: 그 판형에 지정한 판재 + 세부 공정 없이 공통으로 지정한 판재."""
     q = select(ProcessMaterial).where(
         ProcessMaterial.process_code == rules.PLATE_PROCESS, ProcessMaterial.is_active.is_(True)
     )
@@ -2091,16 +2106,63 @@ def plate_materials(db: Session, detail_id: int | None) -> list[ProcessMaterial]
     return list(db.scalars(q.where(cond).order_by(ProcessMaterial.id)))
 
 
-def plate_material_gap(db: Session, detail_id: int | None) -> str | None:
-    """소부 판재가 하나도 없으면 경고 (12/18): 판재 소요·실적 차감이 0으로 넘어가지 않게."""
-    if plate_materials(db, detail_id):
-        return None
-    d = db.get(ProcessDetail, detail_id) if detail_id else None
-    kind = d.name if d else "판 종류 없는 소부"
-    return (
-        f"{kind}의 판재가 공정 자재에 없어 판재 소요·투입이 잡히지 않아요 "
-        "(기준정보 → 공정 자재에서 소부 판재를 지정해 주세요)."
+def item_price(db: Session, item_id: int) -> Decimal | None:
+    """자재(부자재) 지금 구매 단가: 발주와 같은 규칙, 가장 최근 적용. 없으면 None."""
+    return db.scalar(
+        select(MaterialPrice.unit_price)
+        .where(MaterialPrice.item_id == item_id, MaterialPrice.is_active.is_(True))
+        .order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
+        .limit(1)
     )
+
+
+@dataclass(frozen=True)
+class PlatePrice:
+    """판 1장 = 판재 단가(사용 판재, 없으면 판 단가) + 출력비 (가이드 2.1, 12/31)."""
+
+    material: Decimal
+    output: Decimal
+    gap: str | None = None  # 사용 판재는 있는데 단가가 없어 판 단가로 계산함
+
+    @property
+    def total(self) -> Decimal:
+        return self.material + self.output
+
+
+def plate_price(db: Session, press: str) -> PlatePrice:
+    detail = plate_detail(db, press)
+    rate = db.scalars(
+        select(ProcessRate)
+        .where(
+            ProcessRate.process_code == rules.PLATE_PROCESS,
+            ProcessRate.partner_id.is_(None),
+            ProcessRate.is_active.is_(True),
+            ProcessRate.process_detail_id.is_(None)
+            | (ProcessRate.process_detail_id == (detail.id if detail else -1)),
+        )
+        .order_by(ProcessRate.process_detail_id.nulls_last(), ProcessRate.id)
+    ).first()
+    base = output = Decimal(0)
+    if rate is not None:
+        output = rate.unit_price
+        if rate.material_basis == "plate":
+            base = rate.material_price or Decimal(0)
+    used = plate_materials(db, detail.id if detail else None)
+    if not used:  # 판재를 정하지 않은 것은 정상: 판 단가로
+        return PlatePrice(base, output)
+    total = Decimal(0)
+    for pm in used:
+        price = item_price(db, pm.item_id)
+        if not price:
+            item = _get(db, Item, pm.item_id, "판재")
+            return PlatePrice(
+                base,
+                output,
+                f"{rules.PRESS[press]} 판재 {item.name}의 단가가 없어 판 단가"
+                f"({base:,.0f}원)로 계산했어요 (단가 관리에서 판재 단가를 넣어 주세요).",
+            )
+        total += price * pm.qty_per_unit
+    return PlatePrice(total, output)
 
 
 def template_for(
@@ -2120,7 +2182,7 @@ def template_for(
 
 def suggest_routing(db: Session, item: Item) -> list[routing_calc.Step]:
     """사양(원지·원단·싸바리·인쇄·코팅·후가공·구성품)에서 라우팅 안 (v1.4 3.3).
-    무지면 소부·인쇄가 빠진다 (변경 검토 2.2)."""
+    무지면 출력·인쇄가 빠진다 (변경 검토 2.2)."""
     if item.category not in rules.SPEC_CATEGORIES:
         raise BusinessError("공정은 완제품·구성품에만 만들 수 있어요.")
     if rules.is_bought(item.category, snapshot(item)):
@@ -2200,7 +2262,7 @@ def generate_routing(
         if on_plate and not plate_part:
             continue
         detail_id = details.get((st.process_code, st.detail)) if st.detail else None
-        if detail_id is None:  # 소부는 기본 판 종류 (12/16), 인쇄는 인쇄 방식 (12/17)
+        if detail_id is None:  # 인쇄는 인쇄 방식 (12/17), 출력은 비움 (판형, 12/31)
             detail_id = default_detail_id(db, st.process_code, item.print_method)
         partner_id = None
         if st.outsourced:  # 템플릿 외주처 → 공정단가표에 외주 단가가 있는 곳. 없으면 미완 표시
@@ -2281,7 +2343,7 @@ def item_routing_lines(db: Session, item_id: int) -> list[RoutingLine]:
 
 
 def plate_routing_lines(db: Session, layout_id: int | None) -> list[RoutingLine]:
-    """판의 공정 줄 (분할 전: 소부~탈지·싸바리). 같은 판의 제품은 같은 공정."""
+    """판의 공정 줄 (분할 전: 출력~탈지·싸바리). 같은 판의 제품은 같은 공정."""
     if layout_id is None:
         return []
     return list(

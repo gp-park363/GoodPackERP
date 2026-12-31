@@ -253,10 +253,10 @@ def plate_requirements(
     need: date | None,
     note: str | None = None,
 ) -> list[Requirement]:
-    """판재 소요 = 판 수 × 판 종류(소부 세부 공정)별 판재 (v1.4 3.10).
-    Job당 한 번 잡고, 재소부는 추가로 잡는다."""
+    """판재 소요 = 판 수 × 판형(출력 세부 공정)별 사용 판재. 정한 판재가 없거나 외부 출력이면
+    잡지 않는다 (12/31). Job당 한 번 잡고, 다시 출력은 추가로 잡는다."""
     wo = plate_wo(job)
-    if plates <= 0 or wo is None:
+    if plates <= 0 or wo is None or wo.is_outsourced:
         return []
     out = []
     for pm in md.plate_materials(db, wo.process_detail_id):
@@ -267,7 +267,7 @@ def plate_requirements(
 
 
 def add_plate_requirement(db: Session, job: Job, plates: int, note: str) -> list[Requirement]:
-    """재소부: 다시 만드는 판만큼 판재 소요를 더한다 (재고 먼저, 모자라면 발주 초안)."""
+    """다시 출력: 다시 만드는 판만큼 판재 소요를 더한다 (재고 먼저, 모자라면 발주 초안)."""
     reqs = plate_requirements(db, job.order, job, plates, clock.today(), note)
     db.flush()
     draft_purchase_orders(db, reqs)
@@ -275,7 +275,7 @@ def add_plate_requirement(db: Session, job: Job, plates: int, note: str) -> list
 
 
 def replan_plates(db: Session, job: Job) -> list[str]:
-    """판 종류가 바뀌면 판재 소요를 다시 잡는다. 초안 발주 라인은 지우고,
+    """판형이나 출력하는 곳(사내·외부)이 바뀌면 판재 소요를 다시 잡는다. 초안 발주 라인은 지우고,
     이미 보낸 발주는 구매 담당에게 알린다 (공급사가 준비했을 수 있어 자동 취소하지 않음)."""
     msgs: list[str] = []
     old = list(
@@ -300,8 +300,8 @@ def replan_plates(db: Session, job: Job) -> list[str]:
                     _notify_buyer(
                         db,
                         po,
-                        "po.plate_type",
-                        f"{po.code} 확인 필요: {job.code} 판 종류 변경",
+                        "po.plate",
+                        f"{po.code} 확인 필요: {job.code} 판재 변경",
                         f"{line.item.code} 판재가 더 필요 없을 수 있어요. "
                         "취소·재고 입고를 정해 주세요.",
                     )
@@ -341,7 +341,7 @@ def plan_materials(
             gross = Decimal(job.input_sheets) - covered.get((job.id, sheet_id), ZERO)
             if gross > 0:
                 reqs.append(_req(db, order, job, sheet, "sheet", gross, need, size=size))
-        # 판재 = 계획 판 수 × 판 종류별 판재 (v1.4 3.10)
+        # 판재 = 계획 판 수 × 판형별 사용 판재
         reqs += plate_requirements(db, order, job, job.plates, need)
         # 부속품(패드 등, 발주서 수량 기준): 구성품에서. 잉크·접착제 등 공정 원료는
         # 재고로 두지 않고 원료비로만 계산한다 (v1.4 3.4)
@@ -408,7 +408,7 @@ def _make_req(
 
 
 def consuming_wo(job: Job, item_id: int) -> WorkOrder | None:
-    """시트 자재를 쓰는 작업지시: 원단(합지 라이너)은 합지, 그 밖은 첫 시트 공정 (소부 제외)."""
+    """시트 자재를 쓰는 작업지시: 원단(합지 라이너)은 합지, 그 밖은 첫 시트 공정 (출력 제외)."""
     live = [w for w in job.work_orders if w.status != "cancelled" and w.piece_lot_id is None]
     if item_id == job.layout.liner_item_id:
         return next((w for w in live if w.process_code == "OP04"), None)

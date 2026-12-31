@@ -236,7 +236,7 @@ NAV: tuple[NavSection, ...] = (
                 "printer",
                 perm="design.view",
                 items=(
-                    # 출력 (12/25): 출력 작업(소부, 12/16 출력실) 먼저, 교정지·CIP 따로
+                    # 출력 (12/25): 출력 작업(12/16 출력실) 먼저, 교정지·CIP 따로
                     NavItem("출력 작업", "/production/plates"),
                     NavItem("교정지", "/design/proofs"),
                     NavItem("CIP", "/design/cip"),

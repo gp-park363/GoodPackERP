@@ -58,7 +58,7 @@ def test_split_delivery_flow(db: Session) -> None:
     with pytest.raises(BusinessError, match="넘어요"):
         sales.request_delivery(db, o, line, D(9500), due)
 
-    # 인쇄 진행: 소부·인쇄만 전체 수량
+    # 인쇄 진행: 출력·인쇄만 전체 수량
     made = lots.start_print(db, job)
     assert [w_.process_code for w_ in made] == ["OP00", "OP01"]
     assert job.status == "preparing" and made[1].planned_qty == job.input_sheets

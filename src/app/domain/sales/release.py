@@ -107,7 +107,7 @@ def release_order(db: Session, o: SalesOrder, run: ReleaseRun) -> list[dict[str,
     order_notes.ensure(db, o)  # 비고를 아직 복사하지 않은 판·제품 (12/26)
     lines = [ln for unit in ready for ln in unit]
     chk = svc.check_order(db, o, lines)
-    if chk.errors:  # 단위별로는 통과했는데 함께 묶어 걸리는 경우 (같은 판 종류 등)
+    if chk.errors:  # 단위별로는 통과했는데 함께 묶어 걸리는 경우 (같은 판 구성 등)
         for unit in ready:
             results.append(_entry(o, unit, "failed", chk.errors))
             _mark_failed(unit, chk.errors)

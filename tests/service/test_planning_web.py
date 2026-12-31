@@ -1,4 +1,4 @@
-"""M4 화면: 작업계획(공정별 목록)·기계 배정(공정 팀장)·소부 작업 목록·작업지시·작업지시서 출력."""
+"""M4 화면: 작업계획(공정별 목록)·기계 배정(공정 팀장)·출력 작업 목록·작업지시·작업지시서 출력."""
 
 import json
 from datetime import timedelta
@@ -53,7 +53,7 @@ def test_m4_screens_open(m4: TestClient, db: Session) -> None:
     job = _job(db)
     page = ok(m4, "/production/plan")
     assert f"{job.code}-020" in page and "오늘 야간" in page and "내일 주간" in page
-    assert 'href="/production/plan?process=OP00"' not in page  # 소부는 출력실
+    assert 'href="/production/plan?process=OP00"' not in page  # 출력은 출력실
     assert "PR-01 1호기 하이델베르크 4색" in page and "확정" in page  # 관리번호 + 이름 (12/18)
     plates = ok(m4, "/production/plates")
     # 내일 주간 09:00 시작 → 필요 시각 = 09:00 − 2시간
@@ -217,7 +217,7 @@ def test_plate_tablet_flow(m4: TestClient, db: Session) -> None:
         follow_redirects=False,
     )
     assert r.status_code == 303 and plate.urgent
-    assert "긴급 재소부" in ok(m4, "/production/plates")
+    assert "긴급 다시 출력" in ok(m4, "/production/plates")
 
 
 # ======================================== 12/23 계획 목록·배정 현황판·작업지시 보기

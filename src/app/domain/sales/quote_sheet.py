@@ -27,6 +27,7 @@ from app.calc import quote as quote_calc
 from app.calc import routing as routing_calc
 from app.core import audit, clock, setting
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import CodeValue, Item, Process, ProcessDetail
 from app.domain.sales import service as svc
@@ -64,12 +65,11 @@ OPTION_FIELDS = (
     "front_spot",
     "back_colors",
     "back_spot",
-    "plate_type",
     "plate_price",
     "freight",
     "note",
 )
-PRINTED = ("offset", "flexo")
+PRINTED = md_rules.PRINTED
 
 
 # ================================================================ 박스 유형 (코드표)
@@ -288,8 +288,7 @@ def add_option(db: Session, q: Quote, *, copy_from: QuoteOption | None = None) -
     else:
         _papers_from_boxes(db, q, opt)
         opt.freight = setting.get(db, setting.QUOTE_FREIGHT)
-        opt.plate_type = svc.plate_type_default(db)
-        opt.plate_price = svc.plate_unit_price(db, opt.plate_type)
+        opt.plate_price = svc.plate_unit_price(db, opt)
         billing = "separate"  # 견적 시트의 준비비는 별도 청구 (12/30)
         for b in q.boxes:
             opt.boxes.append(
@@ -344,8 +343,9 @@ def update_option(
     """안 저장 ([저장] 한 번): 칸 · 박스 구성(박스·조) · 공정 목록. 원지/원단을 바꾸고 단가를
     넣지 않으면 그 자재의 기준 단가로 채운다. 공정이 비었고 원지·원단 조합이 있으면 사양으로."""
     _editable(q)
-    keys = ("sheet_item_id", "liner_item_id", "plate_type", "sheet_price", "liner_price")
+    keys = ("sheet_item_id", "liner_item_id", "sheet_price", "liner_price")
     before = {k: getattr(opt, k) for k in (*keys, "plate_price")}
+    press = md.press_of(db, opt)
     for k, v in values.items():
         if k == "name":
             name = str(v or "").strip()
@@ -355,7 +355,7 @@ def update_option(
         elif k in OPTION_FIELDS:
             setattr(opt, k, v)
     _check_option(db, opt)
-    # 자재·판 종류를 바꾸고 단가는 그대로면 (화면은 단가 칸도 늘 보낸다) 기준 단가로 다시 채운다
+    # 자재·판형이 바뀌고 단가는 그대로면 (화면은 단가 칸도 늘 보낸다) 기준 단가로 다시 채운다
     # 단가가 비었으면(박스에서 원지만 받아 시트 규격이 없던 새 안, 12/30) 저장할 때 채운다
     if (
         opt.sheet_item_id != before["sheet_item_id"] or not before["sheet_price"]
@@ -367,8 +367,8 @@ def update_option(
     ) and opt.liner_price == before["liner_price"]:
         liner = db.get(Item, opt.liner_item_id) if opt.liner_item_id else None
         opt.liner_price = svc.sheet_unit_price(db, liner, opt.liner_size)
-    if opt.plate_type != before["plate_type"] and opt.plate_price == before["plate_price"]:
-        opt.plate_price = svc.plate_unit_price(db, opt.plate_type)
+    if md.press_of(db, opt) != press and opt.plate_price == before["plate_price"]:
+        opt.plate_price = svc.plate_unit_price(db, opt)
     if boxes is not None:
         _set_boxes(db, q, opt, boxes)
     if processes is not None:
@@ -382,9 +382,8 @@ def update_option(
 
 
 def _check_option(db: Session, opt: QuoteOption) -> None:
-    if opt.print_method not in (None, "offset", "flexo", "none"):
-        raise BusinessError("인쇄 방식은 오프셋·플렉소·무지 중 하나예요.")
-    svc.check_plate_type(opt.plate_type)
+    if opt.print_method is not None and opt.print_method not in md_rules.PRINT_METHOD:
+        raise BusinessError("인쇄 방식은 오프셋·UV·플렉소·무지 중 하나예요.")
     for k in ("front_colors", "front_spot", "back_colors", "back_spot"):
         v = getattr(opt, k)
         if v is not None and v < 0:
@@ -442,6 +441,8 @@ def _set_processes(db: Session, opt: QuoteOption, rows: Sequence[Mapping[str, An
         if db.get(Process, code) is None:
             raise BusinessError(f"없는 공정이에요: {code}")
         detail_id = r.get("process_detail_id") or None
+        if code == md_rules.PLATE_PROCESS:
+            detail_id = None  # 판형은 저절로 (12/31)
         if detail_id is not None:
             d = db.get(ProcessDetail, int(detail_id))
             if d is None or d.process_code != code:

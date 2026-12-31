@@ -1,6 +1,6 @@
 """통합 테스트 ① (개발 계획 9주차): 설계서 23.2 시나리오를 처음부터 끝까지 서비스 계층으로 돌린다.
 
-시나리오마다 제품을 새로 만들고(builder) 발주서 확정 → Job → 자재 → 계획·소부 → MES → Split →
+시나리오마다 제품을 새로 만들고(builder) 발주서 확정 → Job → 자재 → 계획·출력 → MES → Split →
 출하·원가 중 그 시나리오의 확인 포인트를 검증한다. 결과표는 docs/통합테스트_1차_결과.md.
 """
 
@@ -97,7 +97,7 @@ def test_s01_corrugated_plain_single(db: Session) -> None:
     o = b.order(w, [(box, 1000, 900)], layout_of={box.id: lay})  # 무지: 디자인 없이 확정
     (job,) = b.jobs_of(w, o)
 
-    # 인쇄 구간 없음: 소부·인쇄 작업지시가 없다
+    # 인쇄 구간 없음: 출력·인쇄 작업지시가 없다
     assert "OP00" not in _codes(job) and "OP01" not in _codes(job)
     assert _codes(job)[0] == "OP05"
     assert "PP02" not in {t.task_code for t in job.prep_tasks}
@@ -136,7 +136,7 @@ def test_s03_offset_four_up(db: Session) -> None:
     assert plate_wo is not None and plate_wo.planned_qty == 4
 
     finish_job(db, job)
-    # 판재 차감: 소부 실적 4판 → CTP 판재 Lot 사용
+    # 판재 차감: 출력 실적 4판 → CTP 판재 Lot 사용
     plate_cost = costing.job_cost(db, job).element_total("plate")
     assert plate_cost > 0
     # Split 예상 = 시트 × 4
@@ -184,7 +184,7 @@ def test_s04_mixed_layout_jo_allocation(db: Session) -> None:
     assert left == ib.final_qty - line_b.qty
 
 
-# ---- 13. 인쇄 순서 변경 / 소부 후 Job 취소
+# ---- 13. 인쇄 순서 변경 / 출력 후 Job 취소
 
 
 def _plan_ready(db: Session, job) -> WorkOrder:
@@ -221,7 +221,7 @@ def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
     pr1, pr2 = _plan_ready(db, j1), _plan_ready(db, j2)
     _put(db, pr1, p02.id, day)
     _put(db, pr2, p02.id, day)
-    # 인쇄 순서 변경 (공정 팀장): 둘째를 앞으로 → 소부 목록도 같은 순서
+    # 인쇄 순서 변경 (공정 팀장): 둘째를 앞으로 → 출력 목록도 같은 순서
     second = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == pr2.id))
     assert second is not None
     planning.move_plan(db, second, -1)
@@ -232,7 +232,7 @@ def test_s13_reorder_and_cancel_after_plate(db: Session) -> None:
     plates = [r.job.id for r in planning.plate_list(db, preview=True)]
     assert plates.index(j2.id) < plates.index(j1.id)
 
-    # 첫째 Job 소부 완료 뒤 발주서 취소 → 편성 해제·판 폐기·손실 원가
+    # 첫째 Job 출력 완료 뒤 발주서 취소 → 편성 해제·판 폐기·손실 원가
     for po_line in db.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.job_id == j1.id)):
         po_line.status = "confirmed"
     plate_wo = planning.wo_of(j1, planning.PLATE)
@@ -299,7 +299,7 @@ def test_s02_flexo_reorder_reuses_resin_plate(db: Session) -> None:
     b.design(w, box)
     o1 = b.order(w, [(box, 1000, 900)], layout_of={box.id: lay})
     (j1,) = b.jobs_of(w, o1)
-    assert "OP00" not in _codes(j1)  # 플렉소는 소부 없음
+    assert "OP00" not in _codes(j1)  # 플렉소는 출력 없음
     assert {"PP05", "PP03"} <= {t.task_code for t in j1.prep_tasks}  # 수지판·목형 새로
     mp = _asset(w, "MP-S02", "MP", lay)  # PP05 수지판 제작 완료 → 자산 등록
     md_ = _asset(w, "MD-S02", "MD", lay)
@@ -537,7 +537,7 @@ def test_s10_reorder_same_layout_and_design(db: Session) -> None:
     assert line.design_id == first_design  # 기존 컨펌 디자인 자동 선택, 재컨펌 없음
     (j2,) = b.jobs_of(w, o2)
     assert "PP02" not in {t.task_code for t in j2.prep_tasks}  # 판배열 = 판 구성 (12/17)
-    assert planning.wo_of(j2, planning.PLATE) is not None  # OP00 소부는 다시
+    assert planning.wo_of(j2, planning.PLATE) is not None  # OP00 출력은 다시
 
 
 # ---- 10-2. 라인별 생산 확정 (변경 검토 3.1·3.2): 판 구성이 늦은 라인은 나중에 내려간다
@@ -574,13 +574,13 @@ def test_s10b_lines_released_separately(db: Session) -> None:
     assert j1b is j1 and j2.layout_id == lay_b.id and j1.code != j2.code
 
 
-# ---- 14. 소부 외주(출력소) + 사내 인쇄
+# ---- 14. 외부 출력(출력소) + 사내 인쇄
 
 
 def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     w = b.world(db)
     steps: list[b.Step] = [("OP00", None, "V0002"), *b.OFFSET_STEPS[1:]]
-    box = b.product(w, "14-출력소 소부", steps=steps, sheet_item=w.paper, blank=(300, 350))
+    box = b.product(w, "14-출력소 출력", steps=steps, sheet_item=w.paper, blank=(300, 350))
     b.confirm(w, box)
     lay = b.layout(w, [(box, 4)], sheet_item=w.paper)
     b.design(w, box)
@@ -590,7 +590,7 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     assert plate.is_outsourced
     os = mes.os_of(db, plate)
     assert os is not None and os.required_date == job.due_date  # 편성 전: 납기 기준
-    printing = _plan_ready(db, job)  # 외주 소부 관문은 디자인 컨펌만 (판배열 = 판 구성)
+    printing = _plan_ready(db, job)  # 외부 출력 관문은 디자인 컨펌만 (판배열 = 판 구성)
     if os.status == "draft":  # 외주처 단가가 있으면 이미 자동 발송 (12/17)
         mes.send_os(db, os)
     them = mes.Actor(user_id=None, partner_id=os.partner_id, method="portal")
@@ -608,7 +608,7 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     _put(db, printing, None, day + timedelta(days=2))  # 같은 날 기계만 바꾸면 납기 그대로
     assert _notes(db, "os.due_change") == 2
 
-    # 출력소가 포털에서 소부 실적 → 사내 인쇄
+    # 출력소가 포털에서 출력 실적 → 사내 인쇄
     plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
     assert plan is not None
     plan.status, plan.confirmed_at = "confirmed", clock.now()
@@ -622,7 +622,7 @@ def test_s14_outsourced_plate_due_follows_print_plan(db: Session) -> None:
     assert any(c.wo is plate and c.element == "outsource" for c in cost.common)
 
 
-# ---- 21. 발주서 후 디자인 변경 (소부 전 / 소부 후)
+# ---- 21. 발주서 후 디자인 변경 (출력 전 / 출력 후)
 
 
 def _new_version(db: Session, item) -> None:
@@ -638,14 +638,14 @@ def _reconfirm(db: Session, item) -> None:
 
 def test_s21_design_change_before_plate(db: Session) -> None:
     w = b.world(db)
-    o, job = _offset_job(w, "21-소부 전 변경")
+    o, job = _offset_job(w, "21-출력 전 변경")
     p02 = db.scalar(select(Equipment).where(Equipment.code == "PR000002"))
     assert p02 is not None
     printing = _plan_ready(db, job)
     _put(db, printing, p02.id, clock.today() + timedelta(days=3))
     first_design = o.lines[0].design_id
 
-    # 소부 전 변경 (v1.4 3.6 7.8): Job 보류·편성 해제 없이 새 버전으로 바꾸고 재컨펌 대기
+    # 출력 전 변경 (v1.4 3.6 7.8): Job 보류·편성 해제 없이 새 버전으로 바꾸고 재컨펌 대기
     _new_version(db, job.items[0].item)
     assert job.status != "hold" and not o.lines[0].on_hold
     assert o.lines[0].design_id != first_design  # 새 버전으로 교체
@@ -665,7 +665,7 @@ def test_s21_design_change_before_plate(db: Session) -> None:
 
 def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
     w = b.world(db)
-    _, job = _offset_job(w, "21-소부 후 변경")
+    _, job = _offset_job(w, "21-출력 후 변경")
     p02 = db.scalar(select(Equipment).where(Equipment.code == "PR000002"))
     assert p02 is not None
     printing = _plan_ready(db, job)
@@ -687,7 +687,7 @@ def test_s21_design_change_after_plate_scraps_and_replates(db: Session) -> None:
     plan = db.scalar(select(WorkPlan).where(WorkPlan.work_order_id == printing.id))
     assert plan is not None
     plan.status, plan.confirmed_at = "confirmed", clock.now()
-    mes.record_result(db, plate, ME, input_qty=D(4), good_qty=D(4))  # 재소부
+    mes.record_result(db, plate, ME, input_qty=D(4), good_qty=D(4))  # 다시 출력
     assert len(costing._results(db, plate)) == 2
     cost = costing.job_cost(db, job)
     assert cost.element_total("loss") > 0  # 버린 첫 판 = 손실 원가
@@ -727,7 +727,7 @@ def test_s15_sabari_direct_delivery(db: Session) -> None:
     with pytest.raises(BusinessError, match="Split"):  # 싸바리 입고는 실적이 아니라 Split
         mes.record_result(db, swo, them, input_qty=D(10), good_qty=D(10))
 
-    # 소부 → 인쇄 (사내) → 사급 출고 → 외주사 수령 → 포털 Split (품목별 양품 확정)
+    # 출력 → 인쇄 (사내) → 사급 출고 → 외주사 수령 → 포털 Split (품목별 양품 확정)
     finish_job(db, job)
     res = mes.result_of(db, swo)
     assert res is not None and res.partner_id == sab.id and not res.is_proxy

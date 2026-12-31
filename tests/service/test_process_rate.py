@@ -1,10 +1,12 @@
-"""사내 공정 단가: 소부 세부 공정을 비우면 CTP (12/17)."""
+"""사내 공정 단가: 출력은 판형마다 한 줄 (12/31)."""
 
 from decimal import Decimal as D
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Item, ProcessDetail, ProcessRate
@@ -12,35 +14,31 @@ from app.web.erp.masters.engine import create_obj, update_obj
 from app.web.erp.masters.specs import PROCESS_RATES
 
 
-def _ctp(db: Session) -> int:
-    pid = db.scalar(
-        select(ProcessDetail.id).where(
-            ProcessDetail.process_code == "OP00", ProcessDetail.code == "CTP"
-        )
-    )
-    assert pid is not None
-    return pid
-
-
-def test_plate_rate_without_detail_is_ctp(db: Session) -> None:
+def test_plate_rate_needs_press(db: Session) -> None:
+    """사내 출력 단가는 판형(대국전·하드롱)을 꼭 고른다 (12/31)."""
     values = {"process_code": "OP00", "process_detail_id": None, "unit_code": "PLATE",
-              "base_fee": D(0), "unit_price": D(14000), "min_charge": D(0)}  # fmt: skip
-    rate = create_obj(db, PROCESS_RATES, values)
-    assert rate.process_detail_id == _ctp(db)
-    update_obj(db, PROCESS_RATES, rate, {"process_detail_id": None})
-    assert rate.process_detail_id == _ctp(db)
+              "base_fee": D(0), "unit_price": D(0), "min_charge": D(0)}  # fmt: skip
+    with pytest.raises(BusinessError, match="판형"):
+        create_obj(db, PROCESS_RATES, values)
+    hl = md.plate_detail(db, "hl")
+    assert hl is not None
+    rate = create_obj(db, PROCESS_RATES, {**values, "process_detail_id": hl.id})
+    with pytest.raises(BusinessError, match="판형"):
+        update_obj(db, PROCESS_RATES, rate, {"process_detail_id": None})
     other = md.check_process_rate(db, {"process_code": "OP05", "process_detail_id": None})
-    assert other["process_detail_id"] is None  # 소부·인쇄만
+    assert other["process_detail_id"] is None  # 출력·인쇄만
 
 
-def test_demo_plate_rates_have_plate_type(db: Session) -> None:
+def test_demo_plate_rates_have_press(db: Session) -> None:
     assert seed_demo(db)
     rows = db.scalars(
         select(ProcessRate).where(
             ProcessRate.process_code == "OP00", ProcessRate.partner_id.is_(None)
         )
     ).all()
-    assert rows and all(r.process_detail_id is not None for r in rows)
+    assert {(_detail_code(db, r.process_detail_id), r.material_price) for r in rows} == {
+        ("DG", 9000), ("HL", 20000),
+    }  # fmt: skip
 
 
 def _detail_code(db: Session, detail_id: int | None) -> str | None:
@@ -91,7 +89,7 @@ def test_marked_default_detail(db: Session) -> None:
     m1, m3 = _op07(db, "M1"), _op07(db, "M3")
     assert m1.is_default and not m3.is_default
     assert md.marked_default_detail_id(db, "OP07") == m1.id
-    assert _detail_code(db, md.marked_default_detail_id(db, "OP00")) == "CTP"
+    assert _detail_code(db, md.marked_default_detail_id(db, "OP00")) is None  # 판형은 저절로
     assert _detail_code(db, md.marked_default_detail_id(db, "OP01")) == "OFFSET"
 
     box = db.scalar(select(Item).where(Item.code == "F001050002300"))

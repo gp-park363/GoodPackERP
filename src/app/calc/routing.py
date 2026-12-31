@@ -2,9 +2,10 @@
 
 생산 타입 템플릿에 옵션 규칙을 더한다.
 
-- 인쇄가 없으면(무지) 소부·인쇄를 뺀다. 플렉소는 수지판(자산)이라 소부를 뺀다.
-- 인쇄가 외주면(원단 타입) 사내 소부를 뺀다. 외주처가 판을 준비한다.
-- 인쇄 세부 공정은 인쇄 방식: 오프셋 OFFSET / 플렉소 FLEXO (12/17).
+- 인쇄가 없으면(무지) 출력·인쇄를 뺀다.
+- 출력은 사내 오프셋·UV 인쇄에만 넣는다 (12/31): 플렉소는 수지판(자산)이고, 인쇄가 외주면
+  외주처가 판을 준비한다.
+- 인쇄 세부 공정은 인쇄 방식: 오프셋 OFFSET / UV / 플렉소 FLEXO (12/17).
 - 코팅을 고르면 코팅(OP02)에 그 세부 공정, 없으면 뺀다.
 - 후가공은 고른 세부 공정마다 OP03 한 줄, 없으면 뺀다.
 - 조립에 들어가는 구성품이 있으면 조립(OP10)을 끝에 넣는다.
@@ -17,7 +18,8 @@ from dataclasses import dataclass
 
 PLATE, PRINT, COATING, FINISH, ASSEMBLY, PACKING = "OP00", "OP01", "OP02", "OP03", "OP10", "OP08"
 # 인쇄 방식 → 인쇄(OP01) 세부 공정 (12/17). 무지는 인쇄가 없다
-PRINT_DETAIL = {"offset": "OFFSET", "flexo": "FLEXO"}
+PRINT_DETAIL = {"offset": "OFFSET", "uv": "UV", "flexo": "FLEXO"}
+PLATE_PRINTS = ("offset", "uv")  # 판을 출력하는 인쇄
 
 
 @dataclass(frozen=True)
@@ -54,13 +56,13 @@ def suggest(
     component: bool,
     after_split: Collection[str],
 ) -> list[Step]:
-    # 무지만 소부·인쇄를 뺀다 (12/15). 플렉소·외주 인쇄도 소부(판)는 넣는다
-    printed = print_method in ("offset", "flexo")
+    printed = print_method in PRINT_DETAIL
+    output = print_method in PLATE_PRINTS and PRINT not in outsourced  # 판 출력 (12/31)
     out: list[Step] = []
     for code in steps:
         ext = code in outsourced
         partner = outsourced.get(code)
-        if code in (PLATE, PRINT) and not printed:
+        if (code == PRINT and not printed) or (code == PLATE and not output):
             continue
         if component and code in after_split:
             continue

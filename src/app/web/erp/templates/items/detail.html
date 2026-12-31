@@ -327,7 +327,7 @@
       </table>
       </div>
       {% else %}
-      <p class="text-sub mt-8">{% if item.plate %}판 공정이 없어요. 위 「사양에서 만들기」나 아래 공정 추가에서 넣어요.{% else %}판이 정해지면 판 공정(소부~탈지·싸바리)이 판에 붙어요.{% endif %}</p>
+      <p class="text-sub mt-8">{% if item.plate %}판 공정이 없어요. 위 「사양에서 만들기」나 아래 공정 추가에서 넣어요.{% else %}판이 정해지면 판 공정(출력~탈지·싸바리)이 판에 붙어요.{% endif %}</p>
       {% endif %}
       <p class="text-sub mt-8">{% if plate_locked %}{% if plate_lock_why == "die_order" %}이 판의 목형을 발주해 판 공정은 고칠 수 없어요(운영 설정: 목형 발주 때 잠금).{% else %}이 판으로 Job이 만들어져 판 공정은 고칠 수 없어요.{% endif %} 이번 생산은 생산관리가 Job 화면에서 조정하고, 다음 생산부터 바꾸려면 판 새 버전을 만들어요.{% else %}같은 판의 제품이 함께 써요. 여기서 고치면 같은 판의 다른 제품에도 반영돼요.{% endif %}</p>
     </div>

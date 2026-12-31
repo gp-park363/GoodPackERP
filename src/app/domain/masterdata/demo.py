@@ -176,10 +176,10 @@ def seed_demo(db: Session) -> list[str]:
     item("R", {"name": "오프셋 잉크(먹)", "sub_category": "IK", "base_unit": "KG"}, code="RIK0001")
     item("R", {"name": "접착제", "sub_category": "GL", "base_unit": "KG"}, code="RGL0001")
     plate = item(
-        "R", {"name": "CTP 판재", "sub_category": "PL", "base_unit": "PLATE"}, code="RPL0001"
+        "R", {"name": "대국전 판재", "sub_category": "PL", "base_unit": "PLATE"}, code="RPL0001"
     )
-    ps_plate = item(
-        "R", {"name": "PS 판재", "sub_category": "PL", "base_unit": "PLATE"}, code="RPL0002"
+    hl_plate = item(
+        "R", {"name": "하드롱 판재", "sub_category": "PL", "base_unit": "PLATE"}, code="RPL0002"
     )
     sticker = item("A", {"name": "봉인 스티커", "sub_category": "ST"}, code="AST0001")
 
@@ -244,15 +244,15 @@ def seed_demo(db: Session) -> list[str]:
                 "input_process_code": "OP10",
             },
         )
-    # 판 종류 → 판재 (v1.4 3.10): CTP판 ← RPL0001, PS판 ← RPL0002
-    for code, pl in (("CTP", plate), ("PS", ps_plate)):
+    # 판형 → 사용 판재 (12/31): 대국전 ← RPL0001, 하드롱 ← RPL0002
+    for code, pl in (("DG", plate), ("HL", hl_plate)):
         if db.scalar(
             select(ProcessMaterial.id).where(
                 ProcessMaterial.process_code == "OP00",
                 ProcessMaterial.process_detail_id == _detail(db, "OP00", code),
             )
         ):
-            continue  # 판 종류별 판재가 이미 있다
+            continue  # 판형별 판재가 이미 있다
         db.add(
             ProcessMaterial(
                 process_code="OP00",
@@ -261,7 +261,7 @@ def seed_demo(db: Session) -> list[str]:
                 qty_per_unit=D(1),
             )
         )
-    log.append("구성품 (속지 2, 스티커 1) + 판재 OP00 CTP ← RPL0001, PS ← RPL0002")
+    log.append("구성품 (속지 2, 스티커 1) + 판재 OP00 대국전 ← RPL0001, 하드롱 ← RPL0002")
 
     # ---- 라우팅 (4.4 예시 + 합지·조립)
     steps: list[tuple[str, str | None, str | None]] = [
@@ -308,7 +308,6 @@ def seed_demo(db: Session) -> list[str]:
     if fresh:  # 제품만 다시 넣을 때는 단가가 남아 있다
         # ---- 공정단가표 (4.5 로스율 예시: OP01 2%, OP02 1%, OP05 1.5%, OP06 0.5%)
         for proc, unit, loss, base, price in [
-            ("OP00", "PLATE", None, 0, 15000),
             ("OP01", "SHT", "0.02", 30000, 25),
             ("OP04", "SHT", "0.01", 20000, 30),
             ("OP05", "SHT", "0.015", 20000, 15),
@@ -316,8 +315,8 @@ def seed_demo(db: Session) -> list[str]:
             ("OP07", "EA", "0.005", 10000, 20),  # 단면접착 (기본). 삼면접착은 아래
             ("OP10", "EA", None, 0, 10),
         ]:
-            # 소부 = CTP판, 인쇄 = 오프셋 (사내 인쇄기, 12/17), 접착 = 단면접착 (12/18)
-            detail = {"OP00": "CTP", "OP01": "OFFSET", "OP07": "M1"}.get(proc)
+            # 인쇄 = 오프셋 (사내 인쇄기, 12/17), 접착 = 단면접착 (12/18)
+            detail = {"OP01": "OFFSET", "OP07": "M1"}.get(proc)
             detail = _detail(db, proc, detail) if detail else None
             if _inhouse_rate(db, proc, detail):
                 continue
@@ -332,18 +331,21 @@ def seed_demo(db: Session) -> list[str]:
                     std_loss_rate=D(loss) if loss else None,
                 )
             )
-        # PS판 소부 단가 (필름 출력 포함). CTP는 위의 CTP 행
-        if not _inhouse_rate(db, "OP00", _detail(db, "OP00", "PS")):
-            db.add(
-                ProcessRate(
-                    process_code="OP00",
-                    process_detail_id=_detail(db, "OP00", "PS"),
-                    unit_code="PLATE",
-                    base_fee=D(0),
-                    unit_price=D(12000),
-                    min_charge=D(0),
+        # 판 단가 = 원료비 단가(판), 출력비 = 단위단가 0 (12/31, 가이드 2.1)
+        for press, price in (("DG", 9000), ("HL", 20000)):
+            if not _inhouse_rate(db, "OP00", _detail(db, "OP00", press)):
+                db.add(
+                    ProcessRate(
+                        process_code="OP00",
+                        process_detail_id=_detail(db, "OP00", press),
+                        unit_code="PLATE",
+                        base_fee=D(0),
+                        unit_price=D(0),
+                        min_charge=D(0),
+                        material_price=D(price),
+                        material_basis="plate",
+                    )
                 )
-            )
         # 삼면접착 사내 단가 (12/18): 단면 20원 · 삼면 30원, 기본비·로스율은 같게
         if not _inhouse_rate(db, "OP07", _detail(db, "OP07", "M3")):
             db.add(

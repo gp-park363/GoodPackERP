@@ -65,7 +65,7 @@ class QuoteInput:
     liner_price: Decimal = Decimal(0)  # 합지 원단 1매 단가 (합지 공정이 있을 때)
     allocation_ratio: Decimal = Decimal(1)  # 판 구성 시 이 품목의 배부 비율
     plates: int = 0
-    plate_price: Decimal = Decimal(0)  # 판재 + 소부
+    plate_price: Decimal = Decimal(0)  # 판재 + 출력
     processes: Sequence[ProcessCost] = ()
     component_unit_cost: Decimal = Decimal(0)  # 속지·부속품 개당 원가 합
     prep_cost_included: Decimal = Decimal(0)  # 단가에 포함하는 준비 비용 (미결 20)

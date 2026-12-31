@@ -46,7 +46,7 @@ def test_production_screens_with_full_demo(
     client: TestClient,  # noqa: F811
     db: Session,
 ) -> None:
-    """데모 전체(계획·소부·재공·외주가 있는 상태)에서 생산 화면이 제품 이름과 함께 열린다."""
+    """데모 전체(계획·출력·재공·외주가 있는 상태)에서 생산 화면이 제품 이름과 함께 열린다."""
     from sqlalchemy import select
 
     from app.cli import _seed

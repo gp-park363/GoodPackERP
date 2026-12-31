@@ -1,4 +1,4 @@
-{# 발주서 품목 (12/26 견적처럼): 수량·단가·납기·판 종류·분할 납품은 표에서 바로, 준비비·기본 정보와 함께
+{# 발주서 품목 (12/26 견적처럼): 수량·단가·납기·CTP·분할 납품은 표에서 바로, 준비비·기본 정보와 함께
    아래 [저장] 한 번(POST /save). 표의 칸은 form="o-save"로 아래 양식에 붙는다(줄 [더 보기] 양식과 겹치지 않게).
    판 구성·디자인·조달과 줄 동작(빼기·취소·리비전·부족 마감)은 줄의 [더 보기] #}
 {% from "masters/_macros.html" import field_input, errors_notice, name_code %}
@@ -59,9 +59,9 @@
         <td class="nowrap">{% if ed and (ln.demand_kind == "order" or not rel) %}<input class="input input-s" type="date" name="due-{{ ln.id }}" value="{{ ln.due_date or '' }}" form="o-save" aria-label="{{ ln.item.name }} 납기" style="width:10rem">{% else %}{{ ln.due_date or "" }}{% endif %}
           {% if ln.first_due_date and ln.first_due_date != (ln.due_date or o.due_date) %}<br><span class="text-sub">처음 확정 {{ ln.first_due_date }}</span>{% endif %}</td>
         <td>{% if ln.layout %}{% if ln.layout != plate %}<a href="/masterdata/layouts/{{ ln.layout.id }}" data-ui-panel>{{ ln.layout.code }}</a>{% else %}<span class="text-sub">위 판</span>{% endif %}{% endif %}
-          {% if ln.item.print_method == "offset" %}{% if ed %}<br><select class="input input-s" name="pt-{{ ln.id }}" form="o-save" aria-label="{{ ln.item.name }} 판 종류">{% for v, label in rules_md.PLATE_TYPE.items() %}<option value="{{ v }}"{% if v == ln.plate_type %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% else %} <span class="chip">{{ ln.plate_type }}</span>{% endif %}{% endif %}
+          {% if ln.item.print_method in ("offset", "uv") %}{% if ed %}<br><input type="hidden" name="ctp-shown-{{ ln.id }}" value="1" form="o-save"><label class="check text-sub"><input type="checkbox" name="ctp-{{ ln.id }}" form="o-save"{% if ln.ctp %} checked{% endif %} aria-label="{{ ln.item.name }} CTP"> CTP</label>{% elif not ln.ctp %} <span class="chip chip-orange">CTP 아님</span>{% endif %}{% endif %}
           {% if not ln.layout %}<span class="text-sub">없음</span>{% endif %}</td>
-        <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}" data-ui-panel>{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in ("offset", "flexo") or ln.item.finishes %}{{ no_design(ln) }}{% endif %}</td>
+        <td>{% if ln.design %}<a href="/sales/designs/{{ ln.design.id }}" data-ui-panel>{{ ln.design.ver_label }}</a> {{ design_status(ln.design.status, rules) }}{% elif ln.item.print_method in rules_md.PRINTED or ln.item.finishes %}{{ no_design(ln) }}{% endif %}</td>
         <td>{{ line_status(ln.status, rules) }}{% if ln.short_closed_at %}<br><span class="chip chip-orange" title="{{ ln.short_close_reason or '' }}">부족 마감 {{ shipped_all.get(ln.id, 0) | int | num }}/{{ ln.qty | int | num }}</span>{% endif %}
           {% if rel and ed %}<br><span class="text-sub">생산 확정 · 수량·납기는 승인 요청</span>{% endif %}</td>
         <td>{% if ln.id in bought %}<span class="chip">구매 품목</span>
@@ -113,7 +113,7 @@
           </details>
           {% endif %}
           {% if revision_holds.get(ln.id) %}
-          <div class="notice notice-warn mt-8">리비전 {{ revision_holds[ln.id].code }}로 바꾸기를 승인했는데 소부를 시작해 보류했어요.
+          <div class="notice notice-warn mt-8">리비전 {{ revision_holds[ln.id].code }}로 바꾸기를 승인했는데 출력을 시작해 보류했어요.
             {% if can_change_approve %}<div class="row gap-8 mt-8">
               <button class="btn btn-secondary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision-hold" hx-vals='{"action": "continue"}' hx-target="#tab" hx-confirm="앞 리비전 그대로 계속 만들까요?">그대로 계속</button>
               <button class="btn btn-primary btn-s" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision-hold" hx-vals='{"action": "swap"}' hx-target="#tab" hx-confirm="이 라인을 취소하고(진행분은 손실) 새 리비전 라인을 넣을까요?">새 리비전으로</button>
@@ -121,7 +121,7 @@
           {% endif %}
           {% if can_confirm and newer_revs.get(ln.id) and not revision_holds.get(ln.id) %}
           <details class="inline-edit"><summary>리비전으로 바꾸기</summary>
-            <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision" hx-target="#tab" hx-confirm="{{ '생산 확정한 라인이라 생산리더 승인 뒤 바뀌어요. 소부를 시작했으면 라인이 보류돼요. 요청할까요?' if ln.released_at else '이 라인을 취소하고 고른 리비전으로 다시 넣어요. 진행할까요?' }}">
+            <form class="form mt-8" hx-post="/sales/orders/{{ o.id }}/lines/{{ ln.id }}/revision" hx-target="#tab" hx-confirm="{{ '생산 확정한 라인이라 생산리더 승인 뒤 바뀌어요. 출력을 시작했으면 라인이 보류돼요. 요청할까요?' if ln.released_at else '이 라인을 취소하고 고른 리비전으로 다시 넣어요. 진행할까요?' }}">
               <div class="row gap-8">
                 <select class="input" name="item_id" aria-label="리비전">{% for r in newer_revs[ln.id] %}<option value="{{ r.id }}">{{ r.code }} · 리비전 {{ r.revision }}</option>{% endfor %}</select>
                 <input class="input" name="reason" placeholder="사유 (예: 고객 문구 변경)" aria-label="리비전 바꾸기 사유" style="flex:1">

@@ -1,10 +1,10 @@
-"""작업지시·작업계획·소부 작업 목록 (설계서 11장, 개발 계획 M4, 작업계획 12/16).
+"""작업지시·작업계획·출력 작업 목록 (설계서 11장, 개발 계획 M4, 작업계획 12/16).
 
 - 작업지시는 Job 생성 때 확정 라우팅(Split 전) 줄마다 만든다. 일정은 없다.
-- 작업계획 (12/16): 생산관리가 소부를 뺀 사내 공정 작업지시를 근무조(오늘 야간·내일 주간)에
+- 작업계획 (12/16): 생산관리가 출력을 뺀 사내 공정 작업지시를 근무조(오늘 야간·내일 주간)에
   배정 → 한 번에 확정. 기계·순서는 선택이고, 생산현장 공정 팀장이 담당 공정에 정한다.
-- 소부(OP00)는 자체 일정이 없다. 확정된 인쇄 작업계획에서 필요 시각을 이어받는다 (Pull).
-  필요 시각 = 인쇄 예정 시작 − 소부 리드타임. 인쇄 순서가 바뀌면 목록이 다시 정렬된다.
+- 출력(OP00)은 자체 일정이 없다. 확정된 인쇄 작업계획에서 필요 시각을 이어받는다 (Pull).
+  필요 시각 = 인쇄 예정 시작 − 출력 리드타임. 인쇄 순서가 바뀌면 목록이 다시 정렬된다.
 - 예정 시작 시각은 저장하지 않고 근무조 시작 + 같은 기계 앞 순서 작업 시간으로 계산한다.
 """
 
@@ -20,6 +20,8 @@ from app.calc import ceil_int
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError
+from app.domain.masterdata import service as md
+from app.domain.masterdata import tools
 from app.domain.masterdata.models import Equipment, Process
 from app.domain.material import service as material
 from app.domain.production import rules
@@ -98,7 +100,7 @@ def _job(db: Session, wo: WorkOrder) -> Job:
 
 def design_pending(job: Job) -> list[str]:
     """디자인 컨펌 전 품목 코드 (조건부 확정 발주서, v1.4
-    3.6). 관문: 소부·편성 확정·외주 발주."""
+    3.6). 관문: 출력·편성 확정·외주 발주."""
     return [
         ji.item.code
         for ji in job.items
@@ -132,9 +134,12 @@ def start_conditions(db: Session, wo: WorkOrder) -> list[str]:
         if plan is None or plan.status == "planned":
             out.append("인쇄 작업계획 미확정")
     elif wo.process_code == PRINT:
-        plate = wo_of(job, PLATE)
-        if plate is not None and plate.status != "done":
-            out.append("소부(OP00) 미완료")
+        gate = design_gate(job)  # 출력이 없는 인쇄(플렉소)도 디자인을 기다린다 (12/31)
+        if gate:
+            out.append(gate)
+        plate = material.plate_wo(job)  # 외부 출력도
+        if plate is not None and plate.status not in ("done", "cancelled"):
+            out.append("출력(OP00) 미완료")
         if material.sheet_status(db, job)[0] != "received":
             out.append("시트 자재 미입고")
     out += prep_unmet(job, wo)
@@ -154,6 +159,8 @@ PREP_LABEL = {"PP05": "수지판(PP05)", "PP04": "박·형압판(PP04)", "PP03":
 def prep_unmet(job: Job, wo: WorkOrder) -> list[str]:
     """그 공정에 쓸 금형·판이 아직 준비 안 됨 (입고 전). 사내·외주 실적 모두 막는다."""
     code = PREP_OF_PROCESS.get(wo.process_code)
+    if code == "PP04" and wo.detail is not None and wo.detail.code not in tools.FOIL_DETAILS:
+        return []  # 실크 등 박·형압판을 쓰지 않는 후가공은 기다리지 않는다 (12/31)
     t = next((t for t in job.prep_tasks if t.task_code == code), None) if code else None
     if code is None or t is None or t.status in ("done", "skipped"):
         return []
@@ -163,9 +170,80 @@ def prep_unmet(job: Job, wo: WorkOrder) -> list[str]:
     return [f"{PREP_LABEL[code]} 미준비"]
 
 
+# 대기 공정 (12/31, 14.14의 4-3): 착수 조건 글 시작 → 화면에 보이는 짧은 표시
+WAIT_LABEL = {
+    "디자인 컨펌": "디자인 대기",
+    "출력(OP00)": "출력 대기",
+    "수지판": "수지판 대기",
+    "박·형압판": "박·형압판 대기",
+    "목형": "목형 대기",
+    "시트 자재": "원지 대기",
+}
+
+
+def wait_label(why: str) -> str | None:
+    return next((label for key, label in WAIT_LABEL.items() if why.startswith(key)), None)
+
+
+def waits(db: Session, wo: WorkOrder) -> list[str]:
+    """이 작업이 기다리는 것 (「디자인 대기」 …). 시작한 작업·끝난 작업은 없음."""
+    if wo.status not in ("waiting", "remake") or wo.piece_lot_id is not None:
+        return []
+    return [label for u in start_conditions(db, wo) if (label := wait_label(u)) is not None]
+
+
+def _tell_ready(db: Session, job: Job, title: str, processes: Iterable[str]) -> None:
+    """기다리던 것이 준비됨: 생산관리와 그 공정 팀장(출력은 출력실)에게 알린다."""
+    ids = set(users_with_permission(db, "production.plan.edit", explicit=True))
+    for code in processes:
+        if code == PLATE:
+            ids |= set(users_with_permission(db, "production.plate.edit", explicit=True))
+        else:
+            ids |= set(leads_of(db, code))
+    if ids:
+        notify.notify(
+            db,
+            "production.ready",
+            f"{title}: {job.code}",
+            body=f"{', '.join(ji.item.name for ji in job.items)}. 기다리던 것이 준비됐어요.",
+            link=f"/production/jobs/{job.id}",
+            entity="job",
+            entity_id=job.id,
+            user_ids=sorted(ids),
+        )
+
+
+def on_prep_ready(db: Session, job: Job, task_code: str) -> None:
+    """목형·박·형압판·수지판 입고(또는 생략) → 기다리던 공정에 알림 (12/31)."""
+    process = next((p for p, code in PREP_OF_PROCESS.items() if code == task_code), None)
+    if process is None or job.status in JOB_ENDED:
+        return
+    if any(w.process_code == process and w.status == "waiting" for w in job.work_orders):
+        _tell_ready(db, job, f"{PREP_LABEL[task_code].split('(')[0]} 준비됨", [process])
+
+
+def on_design_ready(db: Session, design_id: int) -> None:
+    """디자인 확정 → 그 Job의 품목이 모두 확정이면 출력·인쇄에 알림 (12/31)."""
+    for job in db.scalars(
+        select(Job)
+        .join(JobItem, JobItem.job_id == Job.id)
+        .where(JobItem.design_id == design_id, Job.status.notin_((*JOB_ENDED, "hold")))
+        .order_by(Job.id)
+    ).unique():
+        if design_pending(job):
+            continue
+        codes = [
+            w.process_code
+            for w in job.work_orders
+            if w.process_code in (PLATE, PRINT) and w.status == "waiting"
+        ]
+        if codes:
+            _tell_ready(db, job, "디자인 확정", codes)
+
+
 # ================================================================ 작업계획 (12/16)
 #
-# 생산관리가 소부를 뺀 사내 공정 작업지시를 근무조에 배정한다: 오늘 야간 · 내일 주간.
+# 생산관리가 출력을 뺀 사내 공정 작업지시를 근무조에 배정한다: 오늘 야간 · 내일 주간.
 # 작성(planned) → 한 번에 확정(confirmed) → 현장 진행(running) → 완료(done).
 # 기계·순서는 선택이고, 확정된 계획에 생산현장 공정 팀장이 정한다 (담당 공정만).
 # 예정 시작 시각은 저장하지 않는다: 근무조 시작 + 같은 기계 앞 순서 작업 시간으로 계산.
@@ -206,7 +284,7 @@ def slot_label(d: date, shift: str, today: date | None = None) -> str:
 
 
 def plan_processes(db: Session) -> list[Process]:
-    """작업계획 대상 공정: 사내에서 하는 공정 (소부는 출력실이 인쇄 계획을 따라 한다)."""
+    """작업계획 대상 공정: 사내에서 하는 공정 (출력은 출력실이 인쇄 계획을 따라 한다)."""
     return list(
         db.scalars(
             select(Process)
@@ -306,6 +384,8 @@ class Card:
     warnings: list[str] = field(default_factory=list)
     prev: str | None = None  # 앞 공정 상태 (예: "OP01 인쇄 진행")
     info: tuple[str, str] | None = None  # 톰슨: 목형 상태 (글, 칩 색)
+    waits: list[str] = field(default_factory=list)  # 「디자인 대기」 … (12/31)
+    plate_started: bool = False  # 인쇄: 판 출력을 시작함 (기계를 바꾸기 전에 확인)
 
 
 def _signal(db: Session, wo: WorkOrder, job: Job, today: date) -> tuple[str, date | None]:
@@ -333,7 +413,7 @@ def _warnings(db: Session, card: Card, today: date) -> list[str]:
     pd = card.plan.plan_date if card.plan else None
     if card.wo.process_code == PRINT:
         if design_pending(card.job):
-            out.append("디자인 미확정 (작성만)")
+            out.append("디자인 확정 전이라 작성만 돼요")
         for item, short in material.sheet_short(db, card.job):  # 덜 들어온 채 끝남 (12/22)
             out.append(f"{item.name} {short:,.0f}{item.base_unit} 덜 들어옴")
         if card.signal == "waiting":
@@ -365,6 +445,8 @@ def _card(db: Session, wo: WorkOrder, plan: WorkPlan | None, today: date) -> Car
         prev = lots.print_unmet(db, job)
     c = Card(wo, job, plan, est_minutes(db, wo, eq), sig, sig_date, prev=prev)
     c.warnings = _warnings(db, c, today)
+    c.waits = [w for w in waits(db, wo) if w != "원지 대기"]  # 원지는 자재 신호로
+    c.plate_started = wo.process_code == PRINT and plate_started(job)
     if wo.process_code == "OP05":
         from app.domain.production import tooling
 
@@ -389,7 +471,7 @@ def plan_view(card: Card) -> str:
 
 
 def plannable(db: Session, process_code: str | None = None) -> list[WorkOrder]:
-    """계획할 작업: 생산 확정된 Job의 사내 작업지시 (소부 빼고), 아직 끝나지 않은 것. 납기순."""
+    """계획할 작업: 생산 확정된 Job의 사내 작업지시 (출력 빼고), 아직 끝나지 않은 것. 납기순."""
     stmt = (
         select(WorkOrder)
         .join(Job)
@@ -470,6 +552,54 @@ def _append(db: Session, plan: WorkPlan) -> None:
     _renumber(db, [*others, plan])
 
 
+def plate_started(job: Job) -> bool:
+    """판 출력을 시작했는지 (판형이 바뀌면 다시 출력해야 한다)."""
+    wo = material.plate_wo(job)
+    return (
+        wo is not None
+        and wo.status != "cancelled"
+        and (wo.status != "waiting" or wo.started_at is not None)
+    )
+
+
+def _apply_press(db: Session, job: Job, eq: Equipment | None) -> list[str]:
+    """인쇄기 판형 → 출력 세부 공정·판재 소요 (12/31, 가이드 2.2). 기계가 없거나 판형이 비면 판의
+    판형. 이미 출력한 판과 판형이 달라지면 다시 출력으로 돌린다. 바뀐 내용을 돌려준다."""
+    wo = material.plate_wo(job)
+    if wo is None or wo.status == "cancelled":
+        return []
+    started = plate_started(job)
+    press = eq.press if eq is not None else None
+    if press is None:
+        if started:
+            return []
+        press = md.press_of(db, job.layout)
+    detail = md.plate_detail(db, press)
+    if detail is None or wo.process_detail_id == detail.id:
+        return []
+    change = f"판형 {wo.detail.name if wo.detail else '미정'} → {detail.name}"
+    wo.detail = detail
+    for r in job.routing:
+        if r.process_code == PLATE:
+            r.detail = detail
+    db.flush()
+    audit.record(db, "press", "job", job.id, summary=f"{job.code} {change}")
+    if wo.is_outsourced:
+        return [f"{change}: 출력소에 알려 주세요"]
+    if wo.status == "done":
+        set_plate_status(db, wo, "remake", f"인쇄기 변경, {change}")
+        return [f"{change}: 다시 출력을 요청했어요"]
+    out = material.replan_plates(db, job)
+    if started:
+        ids = users_with_permission(db, "production.plate.edit", explicit=True)
+        if ids:
+            notify.notify(
+                db, "plan.change", f"{change} {wo.code}", body="인쇄기가 바뀌었어요.",
+                link="/production/plates", user_ids=ids,
+            )  # fmt: skip
+    return [change, *out]
+
+
 def _check_equipment(db: Session, wo: WorkOrder, equipment_id: int | None) -> Equipment | None:
     if equipment_id is None:
         return None
@@ -495,7 +625,7 @@ def set_plan(
     경고 목록을 돌려준다 (막지는 않음)."""
     today = today or clock.today()
     if wo.process_code == PLATE or wo.is_outsourced:
-        raise BusinessError("소부·외주 작업지시는 작업계획에 넣지 않아요.")
+        raise BusinessError("출력·외주 작업지시는 작업계획에 넣지 않아요.")
     if slot is None:
         unplan(db, wo)
         return []
@@ -531,6 +661,8 @@ def set_plan(
         if old is not None:
             _renumber(db, group_plans(db, old[0], old[1], wo.process_code, old[2]))
     notes: list[str] = []
+    if wo.process_code == PRINT and (old is None or old[2] != plan.equipment_id):
+        notes += _apply_press(db, job, eq)
     if wo.process_code == PRINT and (old is None or old[0] != plan.plan_date):
         for hook in PLAN_DATE_HOOKS:
             notes += hook(db, job, plan.plan_date)
@@ -572,7 +704,7 @@ def unplan_quiet(db: Session, wo: WorkOrder) -> bool:
 
 def confirm(db: Session, today: date | None = None) -> tuple[int, list[str]]:
     """작성한 계획(오늘 야간·내일 주간)을 한 번에 확정한다. 계획 불가 Job은 건너뛴다.
-    확정되면 현장(공정 팀장)·소부 목록에 보인다."""
+    확정되면 현장(공정 팀장)·출력 목록에 보인다."""
     today = today or clock.today()
     n, skipped = 0, []
     touched: set[str] = set()
@@ -629,15 +761,16 @@ def _notify_leads(db: Session, processes: set[str], n: int) -> None:
 # ---------------------------------------------------------------- 기계 배정 (공정 팀장)
 
 
-def assign_equipment(db: Session, plan: WorkPlan, equipment_id: int | None) -> None:
-    """확정된 계획의 기계 (비우면 미배정). 그 기계 묶음 맨 뒤로."""
+def assign_equipment(db: Session, plan: WorkPlan, equipment_id: int | None) -> list[str]:
+    """확정된 계획의 기계 (비우면 미배정). 그 기계 묶음 맨 뒤로.
+    판형이 바뀌면 그 내용을 돌려준다."""
     if plan.status not in ("confirmed", "running"):
         raise BusinessError("확정된 작업계획에만 기계를 정해요.")
     wo = plan.work_order
     eq = _check_equipment(db, wo, equipment_id)
     old = plan.equipment_id
     if old == (eq.id if eq else None):
-        return
+        return []
     plan.equipment_id = eq.id if eq else None
     db.flush()
     _append(db, plan)
@@ -645,6 +778,7 @@ def assign_equipment(db: Session, plan: WorkPlan, equipment_id: int | None) -> N
     audit.record(
         db, "assign", "work_plan", plan.id, summary=f"{wo.code} → {eq.label if eq else '미배정'}"
     )
+    return _apply_press(db, _job(db, wo), eq) if wo.process_code == PRINT else []
 
 
 def move_plan(db: Session, plan: WorkPlan, delta: int) -> None:
@@ -763,7 +897,7 @@ def plan_list(
     )
 
 
-# ================================================================ 소부 작업 목록 (11.3)
+# ================================================================ 출력 작업 목록 (11.3)
 
 
 @dataclass
@@ -778,8 +912,9 @@ class PlateRow:
 
 
 def plate_list(db: Session, *, preview: bool = False) -> list[PlateRow]:
-    """확정된 인쇄 작업계획의 OP00, 재소부 먼저 → 필요 시각순. preview=True면 작성 상태도 (흐리게).
-    필요 시각 = 인쇄 예정 시작(근무조 시작 + 같은 기계 앞 순서) − 소부 리드타임."""
+    """확정된 인쇄 작업계획의 OP00, 다시 출력 먼저 → 필요 시각순.
+    preview=True면 작성 상태도 (흐리게).
+    필요 시각 = 인쇄 예정 시작(근무조 시작 + 같은 기계 앞 순서) − 출력 리드타임."""
     today = clock.today()
     lead = timedelta(minutes=setting.get(db, setting.PLATE_LEAD_MINUTES))
     statuses = ("confirmed", "running", "planned") if preview else ("confirmed", "running")
@@ -827,57 +962,51 @@ def plate_list(db: Session, *, preview: bool = False) -> list[PlateRow]:
     return rows
 
 
-def needs_film(wo: WorkOrder) -> bool:
-    """PS판은 소부 안에서 필름 출력을 먼저 한다 (v1.4 3.10)."""
-    return wo.detail is not None and wo.detail.code == "PS"
-
-
-def film_done(db: Session, wo: WorkOrder) -> None:
-    """PS판 필름 출력 완료 (사내). 소부를 시작한 뒤에 한다."""
-    if wo.process_code != PLATE or not needs_film(wo):
-        raise BusinessError("PS판 소부 작업지시만 필름 출력이 있어요.")
-    if wo.status not in ("working", "remake"):
-        raise BusinessError("소부를 시작한 뒤 필름 출력 완료를 눌러 주세요.")
-    wo.film_done_at = clock.now()
-    audit.record(db, "film_done", "work_order", wo.id, summary=f"{wo.code} 필름 출력 완료")
-
-
 def set_plate_status(
     db: Session,
     wo: WorkOrder,
     status: str,
     note: str | None = None,
     plates: int | None = None,
-) -> None:
-    """대기 → 소부 중 → 완료(인쇄기 전달) / 불량 재소부(목록 맨 위 긴급 추가, 11.5).
-    재소부는 다시 만드는 판 수(plates, 비우면 전체)만큼 판재 소요를 더한다 (v1.4 3.10)."""
+) -> list[str]:
+    """대기 → 출력 중 → 완료(인쇄기 전달) / 불량 다시 출력(목록 맨 위 긴급 추가, 11.5).
+    완료하면 출력한 판 수(plates, 비우면 계획·다시 출력 판 수)로 실적을 남긴다: 사용 판재 차감,
+    판형별 사용 개수, 판비 (12/31). 다시 출력은 다시 만드는 판 수(plates, 비우면 전체)만큼
+    판재 소요를 더한다 (v1.4 3.10). 경고(재고 부족 등)를 돌려준다."""
+    warnings: list[str] = []
     if wo.process_code != PLATE:
-        raise BusinessError("소부 작업지시가 아니에요.")
+        raise BusinessError("출력 작업지시가 아니에요.")
     if status == "working":
         unmet = start_conditions(db, wo)
         if unmet:
-            raise BusinessError("아직 소부를 시작할 수 없어요: " + ", ".join(unmet))
+            raise BusinessError("아직 출력을 시작할 수 없어요: " + ", ".join(unmet))
         wo.started_at = clock.now()
     elif status == "done":
         if wo.status not in ("working", "remake"):
-            raise BusinessError("소부 중인 작업만 완료할 수 있어요.")
-        if needs_film(wo) and wo.film_done_at is None:
-            raise BusinessError("PS판은 필름 출력을 먼저 끝내 주세요.")
-        wo.done_at, wo.urgent = clock.now(), False
+            raise BusinessError("출력 중인 작업만 완료할 수 있어요.")
+        from app.core.context import current_actor
+        from app.domain.mes import service as mes
+
+        n = plates if plates is not None else (wo.remake_plates or int(wo.planned_qty))
+        if n <= 0:
+            raise BusinessError("출력한 판 수를 넣어 주세요.")
+        who = mes.Actor(user_id=current_actor().user_id)
+        _, warnings = mes.record_result(db, wo, who, input_qty=Decimal(n), good_qty=Decimal(n))
+        wo.urgent = False
     elif status == "remake":
         if wo.status != "done":
-            raise BusinessError("완료된 판만 재소부할 수 있어요.")
+            raise BusinessError("완료된 판만 다시 출력할 수 있어요.")
         if not note:
-            raise BusinessError("재소부 사유를 넣어 주세요 (예: 인쇄 중 판 불량).")
+            raise BusinessError("다시 출력 사유를 넣어 주세요 (예: 인쇄 중 판 불량).")
         job = _job(db, wo)
         n = plates or job.plates
         if n <= 0 or n > job.plates:
-            raise BusinessError(f"재소부 판 수는 1~{job.plates}장이에요.")
-        wo.urgent, wo.done_at = True, None  # PS 필름은 다시 쓴다
-        material.add_plate_requirement(db, job, n, f"재소부 {n}판: {note}")
-        # 생산관리는 소부 작업 목록을 못 연다 → Job 화면으로 (12/23)
-        _notify_planners(db, f"재소부 {wo.code}", note, f"/production/jobs/{job.id}")
-        # 소부는 출력실 (12/16): 긴급 재소부를 소부 담당에게도 알린다
+            raise BusinessError(f"다시 출력 판 수는 1~{job.plates}장이에요.")
+        wo.urgent, wo.done_at, wo.remake_plates = True, None, n
+        material.add_plate_requirement(db, job, n, f"다시 출력 {n}판: {note}")
+        # 생산관리는 출력 작업 목록을 못 연다 → Job 화면으로 (12/23)
+        _notify_planners(db, f"다시 출력 {wo.code}", note, f"/production/jobs/{job.id}")
+        # 출력은 출력실 (12/16): 긴급 다시 출력을 출력 담당에게도 알린다
         planners = set(users_with_permission(db, "production.plan.edit"))
         ids = [
             i
@@ -886,7 +1015,7 @@ def set_plate_status(
         ]
         if ids:
             notify.notify(
-                db, "plan.change", f"긴급 재소부 {wo.code}", body=note,
+                db, "plan.change", f"긴급 다시 출력 {wo.code}", body=note,
                 link="/production/plates", user_ids=ids,
             )  # fmt: skip
     elif status != "waiting":
@@ -894,6 +1023,7 @@ def set_plate_status(
     wo.status = status
     wo.note = note or wo.note
     audit.record(db, status, "work_order", wo.id, summary=f"{wo.code} {note or ''}".strip())
+    return warnings
 
 
 def _notify_planners(db: Session, title: str, body: str | None, link: str) -> None:
@@ -909,7 +1039,7 @@ def _notify_planners(db: Session, title: str, body: str | None, link: str) -> No
 class DesignDue:
     job: Job
     items: list[str]  # 컨펌 전 품목 코드
-    plan_due: date | None  # 인쇄 시작 − 소부 리드타임 − 출력 리드타임
+    plan_due: date | None  # 인쇄 시작 − 출력 리드타임 − 출력 준비 기간
     deadline: date | None  # = plan_due (조건부 확정의 컨펌 기한은 없앰, 변경 검토 6장 Q4)
 
     @property
@@ -961,7 +1091,7 @@ def notify_design_due(db: Session, today: date | None = None) -> int:
             db,
             "order.design_due",
             f"디자인 컨펌 기한 {r.deadline:%m/%d} 지남: {r.job.code}",
-            body=f"컨펌 전 {', '.join(r.items)}. 늦어지면 출력·소부·인쇄 일정이 밀려요.",
+            body=f"컨펌 전 {', '.join(r.items)}. 늦어지면 출력·인쇄 일정이 밀려요.",
             link=f"/sales/orders/{r.order.id}",
             entity="job",
             entity_id=r.job.id,
@@ -975,7 +1105,7 @@ def notify_design_due(db: Session, today: date | None = None) -> int:
 
 
 def plate_started_lines(db: Session, lines: list[SalesOrderLine]) -> set[int]:
-    """디자인 변경 때 보류할 라인: 그 Job이 소부(없으면 인쇄)를 시작했는지 (v1.4 3.6 7.8)."""
+    """디자인 변경 때 보류할 라인: 그 Job이 출력(없으면 인쇄)을 시작했는지 (v1.4 3.6 7.8)."""
     out: set[int] = set()
     for ln in lines:
         for ji in db.scalars(select(JobItem).where(JobItem.order_line_id == ln.id)):
@@ -999,8 +1129,8 @@ def on_design_attached(db: Session, lines: list[SalesOrderLine]) -> None:
 
 
 def on_design_swap(db: Session, lines: list[SalesOrderLine], why: str) -> None:
-    """소부 전 디자인 변경: Job 보류 없이 디자인 버전만 바꾼다 (판 구성·판배열은 그대로).
-    새 버전이 컨펌될 때까지 소부·편성 확정은 관문에서 막힌다."""
+    """출력 전 디자인 변경: Job 보류 없이 디자인 버전만 바꾼다 (판 구성·판배열은 그대로).
+    새 버전이 컨펌될 때까지 출력·편성 확정은 관문에서 막힌다."""
     job_ids = set(
         db.scalars(select(JobItem.job_id).where(JobItem.order_line_id.in_([ln.id for ln in lines])))
     )
@@ -1027,7 +1157,7 @@ def on_design_swap(db: Session, lines: list[SalesOrderLine], why: str) -> None:
 
 def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
     """디자인 변경으로 발주서 라인 보류 → Job 보류·편성
-    해제·소부한 판 폐기. 해제되면 다시 준비 중."""
+    해제·출력한 판 폐기. 해제되면 다시 준비 중."""
     if not lines:
         return
     job_ids = set(
@@ -1047,7 +1177,7 @@ def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
                     unplace(db, wo)
                     removed.append(wo.code)
                 if wo.process_code == PLATE and wo.status in ("working", "done"):
-                    wo.status, wo.note = "waiting", "판 폐기 (디자인 변경, 재소부 필요)"
+                    wo.status, wo.note = "waiting", "판 폐기 (디자인 변경, 다시 출력 필요)"
             if removed:
                 _notify_planners(
                     db,
@@ -1065,7 +1195,7 @@ def on_line_hold(db: Session, lines: list[SalesOrderLine], held: bool) -> None:
 
 def cancel_job(db: Session, job: Job, reason: str | None) -> list[str]:
     """발주서 취소 → Job 취소: 편성 해제, 남은 작업지시
-    취소, 소부한 판 폐기 (손실 원가, 12.1)."""
+    취소, 출력한 판 폐기 (손실 원가, 12.1)."""
     removed, scrapped = [], []
     for wo in job.work_orders:
         plan = _plan(db, wo)

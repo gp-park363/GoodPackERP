@@ -23,10 +23,10 @@ WO_STATUS = {
     "waiting": "대기",
     "working": "작업 중",
     "done": "완료",
-    "remake": "재소부",
+    "remake": "다시 출력",
     "cancelled": "취소",
 }
-PLATE_STATUS = {"waiting": "대기", "working": "소부 중", "done": "완료", "remake": "재소부"}
+PLATE_STATUS = {"waiting": "대기", "working": "출력 중", "done": "완료", "remake": "다시 출력"}
 PLAN_STATUS = {"planned": "작성", "confirmed": "확정", "running": "진행", "done": "완료"}
 SHIFT = {"night": "야간", "day": "주간"}
 # 신호등 (11.2): 자재 상태 → 색

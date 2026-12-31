@@ -71,7 +71,6 @@ ADD_LINE_FIELDS = [
     Field("due_date", "납기", "date", help="비우면 발주서 납기"),
     Field("layout_id", "판 구성", "ref", ref=LAYOUT, help="비우면 품목의 기준 판 구성"),
     Field("design_id", "디자인 작업", "ref", ref=DESIGN, help="비우면 최신 컨펌 버전"),
-    Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="비우면 기본값"),
     Field(
         "split_delivery",
         "분할 납품",
@@ -86,7 +85,6 @@ LINE_FIELDS = [
     Field("layout_id", "판 구성", "ref", ref=LAYOUT),
     Field("design_id", "디자인 작업", "ref", ref=DESIGN),
     Field("supply", "구성품 조달", "choice", choices=rules.SUPPLY, help="구성품 라인만"),
-    Field("plate_type", "판 종류", "choice", choices=md_rules.PLATE_TYPE, help="소부 시작 전까지"),
     Field(
         "split_delivery",
         "분할 납품",
@@ -702,12 +700,12 @@ def update_line(
 def _apply_line(
     db: Session, o: SalesOrder, line: SalesOrderLine, values: dict[str, Any], reason: str
 ) -> list[str]:
-    """줄 고치기 (한 줄 양식·한 번 저장 같이). 판 종류는 확정 뒤에도 소부 시작 전까지(같은 Job
+    """줄 고치기 (한 줄 양식·한 번 저장 같이). CTP 표시는 확정 뒤에도 출력 시작 전까지(같은 Job
     라인 같이, v1.4 3.6), 생산 확정한 라인의 수량·납기는 생산관리 변경 요청(12/18)."""
-    plate_type = values.pop("plate_type", None)
+    ctp = values.pop("ctp", None)
     warnings: list[str] = []
-    if plate_type and plate_type != line.plate_type:
-        warnings += svc.set_plate_type(db, o, line, plate_type)
+    if ctp is not None and ctp != line.ctp:
+        svc.set_ctp(db, o, line, ctp)
     qty = values.get("qty")
     if svc.released(o, line) and qty is not None and qty != line.qty:
         values.pop("qty")
@@ -724,14 +722,14 @@ def _apply_line(
 
 
 # 한 번 저장 (12/26): 표의 줄 칸 이름 → 줄 필드
-SAVE_LINE_KEYS = {"qty": "qty", "price": "unit_price", "due": "due_date", "pt": "plate_type"}
+SAVE_LINE_KEYS = {"qty": "qty", "price": "unit_price", "due": "due_date"}
 
 
 @router.post("/{order_id}/save")
 async def save_order(
     request: Request, order_id: int, db: DB, auth: AuthInfo = Depends(current_auth)
 ) -> Response:
-    """품목 탭 아래 [저장] 한 번 (12/26 견적처럼): 기본 정보 + 줄마다 수량·단가·납기·판 종류·분할
+    """품목 탭 아래 [저장] 한 번 (12/26 견적처럼): 기본 정보 + 줄마다 수량·단가·납기·CTP·분할
     납품 + 준비비. 바뀐 것만 고친다. 생산 확정한 줄의 수량·납기는 변경 사유와 함께 생산관리에
     요청."""
     require_perm(auth, perm.ORDER_EDIT)
@@ -770,6 +768,8 @@ async def save_order(
             split = bool(data.get(f"split-{ln.id}"))
             if split != ln.split_delivery:
                 values["split_delivery"] = split
+        if data.get(f"ctp-shown-{ln.id}") and bool(data.get(f"ctp-{ln.id}")) != ln.ctp:
+            values["ctp"] = not ln.ctp
         if values:
             warnings += _apply_line(db, o, ln, values, reason)
             changed += 1
@@ -898,7 +898,7 @@ def revision_hold(
     action: str = Form(...),
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
-    """리비전 바꾸기로 보류한 라인 (소부 시작): 생산리더가 계속할지 바꿀지 정한다."""
+    """리비전 바꾸기로 보류한 라인 (출력 시작): 생산리더가 계속할지 바꿀지 정한다."""
     require_perm(auth, prod_perm.CHANGE_APPROVE)
     o = _order(db, order_id)
     msgs = svc.resolve_revision_hold(db, o, _line(o, line_id), action)

@@ -111,7 +111,6 @@ class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
 
     __tablename__ = "quote_option"
     __table_args__ = (
-        CheckConstraint("plate_type IN ('CTP','PS')", name="plate_type"),
         CheckConstraint(
             "print_method IS NULL OR print_method IN ('offset','flexo','uv','none')",
             name="print_method",
@@ -135,7 +134,6 @@ class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     front_spot: Mapped[int | None] = mapped_column(Integer)
     back_colors: Mapped[int | None] = mapped_column(Integer)
     back_spot: Mapped[int | None] = mapped_column(Integer)
-    plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     plate_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
     freight: Mapped[Decimal] = mapped_column(
@@ -244,7 +242,6 @@ class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     __tablename__ = "quote_line"
     __table_args__ = (
         CheckConstraint("prep_billing IN ('separate','included','free')", name="prep_billing"),
-        CheckConstraint("plate_type IN ('CTP','PS')", name="plate_type"),
         CheckConstraint(SIZE_PAIR, name="sheet_size"),
         CheckConstraint(LINER_PAIR, name="liner_size"),
     )
@@ -262,8 +259,6 @@ class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
     plates: Mapped[int] = mapped_column(Integer, default=0)
     plate_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
-    # 판 종류 (v1.4 3.6): 판 단가가 달라진다. 발주서 라인으로 이어진다
-    plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
     component_unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     # 준비비 (12/24): 영업이 정한다. 12/26부터 항목을 골라 더한다(prep_fees). prep_cost = 합
     prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
@@ -300,7 +295,7 @@ class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
 
 class QuoteVersion(IdMixin, AuditMixin, Base):
     """견적 차수 (v1.4 3.12): 제출할 때마다 고객에게 보낸 내용을 스냅샷으로 남긴다.
-    snapshot = {"valid_until", "margin_rate", "lines": [{item, spec_rev, plate_type,
+    snapshot = {"valid_until", "margin_rate", "lines": [{item, spec_rev,
     tiers: [{qty, unit_price, amount}]}]}"""
 
     __tablename__ = "quote_version"
@@ -648,7 +643,6 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     __table_args__ = (
         CheckConstraint("demand_kind IN ('order','bom')", name="demand_kind"),
         CheckConstraint("supply IS NULL OR supply IN ('same_sheet','buy','make')", name="supply"),
-        CheckConstraint("plate_type IN ('CTP','PS')", name="plate_type"),
         CheckConstraint("prep_billing IN ('separate','included','free')", name="prep_billing"),
         CheckConstraint(
             "status IN ('registered','confirmed','preparing','ready','producing',"
@@ -669,8 +663,8 @@ class SalesOrderLine(IdMixin, AuditMixin, Base):
     layout_id: Mapped[int | None] = mapped_column(ForeignKey("layout.id"))
     design_id: Mapped[int | None] = mapped_column(ForeignKey("design.id"))
     supply: Mapped[str | None] = mapped_column(Text)  # 구성품 조달: 같은 판 / 구매 / 별도 생산
-    # 판 종류 (v1.4 3.6): 한 Job은 한 종류. 소부 시작 전까지 바꿀 수 있다
-    plate_type: Mapped[str] = mapped_column(Text, default="CTP", server_default="CTP")
+    # CTP 표시 (12/31): 처음 값은 켬. 판재·판비·재고는 같고 출력실이 보고 판단한다
+    ctp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     quote_tier_id: Mapped[int | None] = mapped_column(ForeignKey("quote_tier.id"))
     # 견적에서 온 줄 (12/31, 3a): 확정 견적의 안 박스. 수량·단가는 견적에서 고친다
     option_box_id: Mapped[int | None] = mapped_column(

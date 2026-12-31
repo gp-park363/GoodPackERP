@@ -14,7 +14,7 @@
 | 데모 전자 | 싸바리 케이스 | 원지 + 싸바리 | 무광 | 금박 | 제품 2 |
 
 목형·판은 판배열 칸마다 연결한다 (n : 1, 12/17). 형압판·수지판은 외주처에 사급으로 가 있다.
-설비는 인쇄기 말고 CTP·톰슨·접착기를 설비 ID(구분 + 일련)·관리번호로 더한다.
+설비는 인쇄기 말고 출력기·톰슨·접착기를 설비 ID(구분 + 일련)·관리번호로 더한다.
 """
 
 from __future__ import annotations
@@ -238,7 +238,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
             "customer_id": food.id,
             "name": "무지 소스 단상자",
             "production_type": "paper",
-            "print_method": "none",  # 무지: 소부·인쇄 없음
+            "print_method": "none",  # 무지: 출력·인쇄 없음
             "coating": "UV",
             "length": 200,
             "width": 150,
@@ -477,7 +477,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
 
     # ---- 설비: 인쇄기 말고 (설비 ID 자동 = 구분 + 일련 6, 관리번호)
     for kind, name, proc, mgmt, sph in (
-        ("PL", "CTP 출력기", "OP00", "PL-01", None),
+        ("PL", "판 출력기", "OP00", "PL-01", None),
         ("DC", "톰슨기 1호", "OP05", "DC-01", 3000),
         ("GL", "접착기 1호", "OP07", "GL-01", 8000),
     ):

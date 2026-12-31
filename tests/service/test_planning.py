@@ -1,4 +1,4 @@
-"""M4: 작업지시 → 작업계획(근무조)·확정 → 기계 배정 → 소부 목록 Pull → 순서 변경 → 재소부.
+"""M4: 작업지시 → 작업계획(근무조)·확정 → 기계 배정 → 출력 목록 Pull → 순서 변경 → 다시 출력.
 
 통합 시나리오 11~14 (개발 계획 M4) 를 서비스 수준에서 확인한다.
 """
@@ -70,16 +70,16 @@ def test_demo_plan_confirmed_and_plate_list(m4: Session) -> None:
     assert rows[0].print_start == planning.shift_start(m4, "OP01", plan.plan_date, "day")
     assert rows[0].print_start.strftime("%H:%M") == "09:00"
     assert rows[0].material == "waiting"  # 공급사 회신 전
-    # 착수 조건: 소부는 확정 → 가능, 인쇄는 소부·자재 미완
+    # 착수 조건: 출력은 확정 → 가능, 인쇄는 출력·자재 미완
     plate = planning.wo_of(job, "OP00")
     printing = planning.wo_of(job, "OP01")
     assert plate and printing
     assert planning.start_conditions(m4, plate) == []
-    assert set(planning.start_conditions(m4, printing)) == {"소부(OP00) 미완료", "시트 자재 미입고"}
+    assert set(planning.start_conditions(m4, printing)) == {"출력(OP00) 미완료", "시트 자재 미입고"}
 
 
 def test_reorder_moves_plate_list(m4: Session) -> None:
-    """같은 인쇄기에 두 번째 Job을 앞 순번으로 넣으면 소부 목록 순서도 바뀐다 (11.5)."""
+    """같은 인쇄기에 두 번째 Job을 앞 순번으로 넣으면 출력 목록 순서도 바뀐다 (11.5)."""
     job = _job(m4)
     plan = m4.scalar(select(WorkPlan))
     assert plan is not None
@@ -146,7 +146,7 @@ def test_plate_flow_and_remake(m4: Session) -> None:
     assert plate is not None
     planning.set_plate_status(m4, plate, "working")
     planning.set_plate_status(m4, plate, "done")
-    assert planning.plate_list(m4) == []  # 완료된 소부는 목록에서 빠진다
+    assert planning.plate_list(m4) == []  # 완료된 출력은 목록에서 빠진다
     with pytest.raises(BusinessError, match="사유"):
         planning.set_plate_status(m4, plate, "remake")
     planning.set_plate_status(m4, plate, "remake", "인쇄 중 판 불량")
@@ -207,7 +207,7 @@ def test_slots_and_shift_times(m4: Session) -> None:
         planning.set_plan(m4, printing, (today + timedelta(days=2), "day"))
     plate = planning.wo_of(job, "OP00")
     assert plate is not None
-    with pytest.raises(BusinessError, match="소부"):
+    with pytest.raises(BusinessError, match="출력"):
         planning.set_plan(m4, plate, (today, "night"))
     assert "OP00" not in [p.code for p in planning.plan_processes(m4)]
 

@@ -142,12 +142,13 @@ def test_board_screen_and_log(
     )
     # 12/28 게시판 통합: 진행 현황에서 쓴 글은 발주서 게시판 「진행」 글
     post = db.scalars(
-        select(BoardPost).where(BoardPost.entity == "sales_order", BoardPost.entity_id == o.id)
-    ).first()
-    assert post is not None and (post.title, post.category) == (
-        "고객이 출하 하루 당겨 달래요",
-        "progress",
-    )
+        select(BoardPost).where(
+            BoardPost.entity == "sales_order",
+            BoardPost.entity_id == o.id,
+            BoardPost.title == "고객이 출하 하루 당겨 달래요",
+        )
+    ).one()  # 생산 오더가 저절로 남긴 글도 있어 제목으로 찾는다 (12/31)
+    assert post.category == "progress"
     note = db.scalar(
         select(Notification).where(
             Notification.kind == "progress_note",

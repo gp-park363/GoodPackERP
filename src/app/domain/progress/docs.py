@@ -740,7 +740,7 @@ CONDITION_OWNER: list[tuple[str, str, tuple[str, ...]]] = [
     ("Job 보류", "생산관리", (prod_perm.PLAN_EDIT,)),
     ("디자인 컨펌", "디자인실", (sales_perm.DESIGN_EDIT,)),
     ("인쇄 작업계획", "생산관리", (prod_perm.PLAN_EDIT,)),
-    ("소부", "출력실", (prod_perm.PLATE_EDIT,)),
+    ("출력", "출력실", (prod_perm.PLATE_EDIT,)),
     ("시트 자재", "입고 담당", (mat_perm.SHEET_RECEIVE,)),
     ("수지판", "영업·디자인", (prod_perm.RESIN_ORDER,)),
     ("박·형압판", "영업·디자인", (prod_perm.FOIL_ORDER,)),
@@ -756,7 +756,7 @@ def _wo_needs(db: Session, wo: WorkOrder) -> list[Need]:
     name = wo.process.name
     out: list[Need] = []
     prev = _prev_wo(db, wo)
-    # 바로 앞이 소부면 착수 조건 '소부 미완료'와 같은 말이라 하나만
+    # 바로 앞이 출력이면 착수 조건 '출력 미완료'와 같은 말이라 하나만
     if prev is not None and not (
         wo.process_code == planning.PRINT and prev.process_code == planning.PLATE
     ):
@@ -785,7 +785,7 @@ def _wo_needs(db: Session, wo: WorkOrder) -> list[Need]:
             out.append(
                 Need(
                     f"{name} {prod_rules.PLATE_STATUS[wo.status]}",
-                    "소부 완료 처리",
+                    "출력 완료 처리",
                     "출력실",
                     _holders(db, prod_perm.PLATE_EDIT),
                     "/production/plates",

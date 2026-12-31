@@ -70,10 +70,6 @@
       {% for o in opts %}{% set pf = "o" ~ o.id ~ "-" %}{% call cell(o, ["back_colors", "back_spot"]) %}
         <span class="qg-pair"><input class="qg-in qg-num" name="{{ pf }}back_colors" value="{{ o.back_colors if o.back_colors is not none else '' }}" aria-label="뒤 도수"{{ dis }}>+<input class="qg-in qg-num" name="{{ pf }}back_spot" value="{{ o.back_spot if o.back_spot is not none else '' }}" aria-label="뒤 별색"{{ dis }}></span>
       {% endcall %}{% endfor %}</tr>
-    <tr><th class="qg-label">판 종류</th>
-      {% for o in opts %}{% set pf = "o" ~ o.id ~ "-" %}{% call cell(o, ["plate_type"]) %}
-        <select class="qg-in" name="{{ pf }}plate_type" aria-label="판 종류"{{ dis }}>{% for k, label in rules_md.PLATE_TYPE.items() %}<option value="{{ k }}"{% if o.plate_type == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-      {% endcall %}{% endfor %}</tr>
     <tr><th class="qg-label">판 단가 <span class="text-sub">원 × 판 수</span></th>
       {% for o in opts %}{% set pf = "o" ~ o.id ~ "-" %}{% call cell(o, ["plate_price"]) %}
         <span class="qg-pair"><input class="qg-in qg-num" name="{{ pf }}plate_price" value="{{ o.plate_price | num }}" aria-label="판 단가"{{ dis }}><span class="text-sub">× {{ qs.plates(o) }}판</span></span>

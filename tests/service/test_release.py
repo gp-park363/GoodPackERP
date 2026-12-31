@@ -1,7 +1,7 @@
 """발주서·생산 확정 흐름: 발주서 확정(납기 바로) → 생산관리 생산 오더 확인 (12/31, 4-2).
 
 데모: 등록 상태 발주서 (박스 + 같은 판 속지). 박스 디자인은 컨펌, 속지 디자인은 시안 발송 상태.
-디자인 관문(소부·편성 확정은 컨펌 뒤, v1.4 3.9)은 생산 확정 뒤 디자인이 바뀐 경우에 남는다.
+디자인 관문(출력·편성 확정은 컨펌 뒤, v1.4 3.9)은 생산 확정 뒤 디자인이 바뀐 경우에 남는다.
 """
 
 from datetime import timedelta
@@ -121,7 +121,7 @@ def test_first_confirm_makes_no_job(demo: Session) -> None:
 
 def test_release_before_design(demo: Session) -> None:
     """생산 확인은 디자인을 기다리지 않는다 (12/31, 4-2): 속지 디자인이 시안 발송 상태여도
-    Job이 생기고, 디자인 관문(소부·편성 확정)이 컨펌을 기다린다. 보류만 막는다."""
+    Job이 생기고, 디자인 관문(출력·편성 확정)이 컨펌을 기다린다. 보류만 막는다."""
     o = _order(demo)
     sales.confirm_order(demo, o)
     box, ins = _line(o, BOX), _line(o, INSERT)
@@ -197,7 +197,7 @@ def test_design_change_resets_due(demo: Session) -> None:
 
 
 def test_design_gates_after_release_change(demo: Session) -> None:
-    """생산 확정 뒤 디자인 새 버전: Job 디자인 교체, 소부·편성 확정은 다시 컨펌 뒤."""
+    """생산 확정 뒤 디자인 새 버전: Job 디자인 교체, 출력·편성 확정은 다시 컨펌 뒤."""
     _, job = _released(demo)
     sales.new_design_version(demo, _design(demo, f"{INSERT}-D01-00"), "문구 수정")
     assert planning.design_pending(job) == [INSERT]
@@ -218,7 +218,7 @@ def test_design_gates_after_release_change(demo: Session) -> None:
 
 
 def test_design_due_alert_after_release_change(demo: Session) -> None:
-    """컨펌 기한 = 인쇄 시작 − 소부 리드타임 − 출력 리드타임 (조건부 확정 기한은 없앰)."""
+    """컨펌 기한 = 인쇄 시작 − 출력 리드타임 − 출력 준비 기간 (조건부 확정 기한은 없앰)."""
     planner = create_user(demo, "plan-t", "생산관리", "test-password-1", roles=("planning",))
     o, job = _released(demo)
     sales.new_design_version(demo, _design(demo, f"{INSERT}-D01-00"), "문구 수정")

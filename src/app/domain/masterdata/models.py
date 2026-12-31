@@ -252,7 +252,7 @@ class ProcessDetail(IdMixin, AuditMixin, Base):
 
 class ProcessMaterial(IdMixin, AuditMixin, Base):
     """공정 단위당 소모 자재 = Job 자재 (설계서 4.2). 예: OP00 CTP 판 1장당 CTP 판재 1장.
-    세부 공정을 지정하면 그 세부 공정일 때만 쓴다 (v1.4 3.10: 판 종류 → 판재 품목)."""
+    세부 공정을 지정하면 그 세부 공정일 때만 쓴다 (12/31: 판형 → 사용 판재)."""
 
     __tablename__ = "process_material"
     __table_args__ = (UniqueConstraint("process_code", "process_detail_id", "item_id"),)
@@ -790,7 +790,7 @@ class ProductComponent(IdMixin, AuditMixin, Base):
 class RoutingLine(IdMixin, AuditMixin, Base):
     """기본 라우팅 줄 (설계서 4.4 ①). 같은 공정이 여러 줄에 나올 수 있다.
 
-    판 먼저 구조 (12/24): 분할 전 공정(소부~탈지·싸바리)은 판의 줄(layout_id), 분할 뒤 공정
+    판 먼저 구조 (12/24): 분할 전 공정(출력~탈지·싸바리)은 판의 줄(layout_id), 분할 뒤 공정
     (접착·조립)은 제품의 줄(item_id). 제품의 공정 = 기준 판 줄 + 제품 줄."""
 
     __tablename__ = "routing_line"

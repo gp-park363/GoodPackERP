@@ -82,7 +82,7 @@ def test_revision_plate_history_and_swap(client: TestClient, db: Session) -> Non
     hist = ok(client, f"/masterdata/items/{new.id}?tab=revisions")
     assert "고객 문구 변경" in hist and item.code in hist and job.code in hist
 
-    # 진행 중 발주서 라인 → 게시판 변경 요청 → 생산리더 승인 → 소부 전이면 새 리비전 라인
+    # 진행 중 발주서 라인 → 게시판 변경 요청 → 생산리더 승인 → 출력 전이면 새 리비전 라인
     page = ok(client, f"/sales/orders/{o.id}")
     assert "리비전으로 바꾸기" in page
     r = client.post(

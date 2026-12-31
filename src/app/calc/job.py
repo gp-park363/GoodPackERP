@@ -84,5 +84,5 @@ class PrintSide:
 
 
 def plate_count(sides: Sequence[PrintSide]) -> int:
-    """오프셋 계획 판 수 = Σ 인쇄면별 도수. 외주 인쇄(소부 포함 관행, 미결 6)면 호출하지 않는다."""
+    """오프셋 계획 판 수 = Σ 인쇄면별 도수. 외주 인쇄(출력 포함 관행, 미결 6)면 호출하지 않는다."""
     return sum(s.process_colors + s.spot_colors for s in sides)

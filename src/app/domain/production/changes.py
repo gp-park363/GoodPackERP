@@ -26,6 +26,7 @@ from app.core.auth.service import users_with_permission, users_with_role
 from app.core.context import current_actor
 from app.core.errors import BusinessError, NotFoundError
 from app.domain.masterdata import permissions as md_perm
+from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import (
     Item,
@@ -631,6 +632,10 @@ def _apply_wo_outsource(db: Session, v: dict[str, Any]) -> list[str]:
                 jr.is_outsourced, jr.partner_id = wo.is_outsourced, wo.partner_id
     db.flush()
     db.expire(wo, ["partner"])
+    if wo.process_code == md_rules.PLATE_PROCESS:  # 외부 출력은 우리 판재를 쓰지 않는다 (12/31)
+        from app.domain.material import service as material
+
+        out += material.replan_plates(db, job)
     audit.record(
         db, "outsource_change", "work_order", wo.id,
         summary=f"{wo.code} {'외주 ' + wo.partner.name if wo.partner else '자체 생산'}",

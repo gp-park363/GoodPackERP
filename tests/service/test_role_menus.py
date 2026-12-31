@@ -11,12 +11,12 @@ pytestmark = pytest.mark.db
 CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     # 디자인부: 디자인 메뉴, 영업 목록은 아님. 디자인실·목형실은 Job 화면(준비 작업)
     "design": (("/sales/requests", "/design/print", "/production/jobs"), ("/sales/orders", "/mes")),
-    # 출력실: 소부 작업 (디자인 › 출력, 12/16), Job 목록은 아님
+    # 출력실: 출력 작업 (디자인 › 출력, 12/16), Job 목록은 아님
     "design_output": (
         ("/design/proofs", "/design/cip", "/production/plates"),
         ("/sales/quotes", "/production/jobs", "/mes"),
     ),
-    # 현장: 소부 처리는 출력실, 현장은 재소부 요청만 (Job 화면)
+    # 현장: 출력 처리는 출력실, 현장은 다시 출력 요청만 (Job 화면)
     "floor": (("/mes", "/production/jobs"), ("/production/plates", "/sales/requests")),
     # 출하는 반입 알림을 받으니 사내 반입은 연다 (생산현장의 다른 화면은 아님)
     "shipping": (("/mes/moves", "/shipping"), ("/mes", "/mes/wip")),

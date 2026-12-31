@@ -36,10 +36,10 @@
           <td class="num">{{ wo.planned_qty | int | num }}{{ wo.unit_code }}</td>
           <td class="num">{% if mins %}{{ mins | num }}분{% endif %}</td>
           <td class="nowrap">{{ at.strftime("%H:%M") if at else "" }}</td>
-          <td>{{ rules.PLAN_STATUS[p.status] }}</td>
+          <td>{{ rules.PLAN_STATUS[p.status] }}{% for w in waits(wo) %} <span class="chip chip-orange">{{ w }}</span>{% endfor %}</td>
           {% if can_edit %}
           <td>{% if p.status == "confirmed" %}
-            <select class="input input-s" name="equipment_id" aria-label="{{ wo.code }} 기계" hx-post="/production/assign/{{ p.id }}" hx-trigger="change" hx-target="#assign-list">
+            <select class="input input-s" name="equipment_id" aria-label="{{ wo.code }} 기계" hx-post="/production/assign/{{ p.id }}" hx-trigger="change" hx-target="#assign-list"{% if process == "OP01" and plate_started(jobs[wo.job_id]) %} hx-confirm="이미 판 출력을 시작했어요. 판형(대국전·하드롱)이 다른 기계로 바꾸면 판을 다시 출력해요. 바꿀까요?"{% endif %}>
               <option value="">미정</option>
               {% for eq in equipments %}<option value="{{ eq.id }}"{% if p.equipment_id == eq.id %} selected{% endif %}>{{ eq.label }}</option>{% endfor %}
             </select>{% endif %}</td>

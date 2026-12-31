@@ -105,7 +105,7 @@ def total(line: Line) -> Decimal:
 
 def needs_design(lay: Layout | None) -> bool:
     """인쇄하거나 후가공이 있는 판이면 디자인이 필요하다."""
-    return lay is not None and (lay.print_method in ("offset", "flexo") or bool(lay.finishes))
+    return lay is not None and (lay.print_method in md_rules.PRINTED or bool(lay.finishes))
 
 
 def has_design(db: Session, item_id: int) -> bool:

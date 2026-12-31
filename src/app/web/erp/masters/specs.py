@@ -551,7 +551,7 @@ PROCESSES = MasterSpec(
         Field("code", "공정코드", required=True, in_list=True, readonly_on_edit=True),
         Field("name", "공정명", required=True, in_list=True),
         Field("unit_code", "관리 단위", "ref", required=True, ref=UNIT, in_list=True),
-        Field("uses_sheet", "시트 로스 계산", "bool", in_list=True, help="OP00 소부는 제외"),
+        Field("uses_sheet", "시트 로스 계산", "bool", in_list=True, help="OP00 출력은 제외"),
         Field("is_split_point", "Split 지점", "bool", in_list=True),
         Field("after_split", "Split 후 공정(EA)", "bool"),
         Field("outsourcable", "외주 가능", "bool", in_list=True),
@@ -699,7 +699,7 @@ PROCESS_RATES = MasterSpec(
     scope=lambda m: m.partner_id.is_(None),
     fixed={"partner_id": None},
     fields=_rate_fields(outsource=False),
-    create=_rate_create,  # 소부 세부 공정 비우면 CTP (12/17)
+    create=_rate_create,  # 출력은 판형을 꼭 고른다 (12/31)
     update=_rate_update,
 )
 
@@ -718,7 +718,7 @@ OUTSOURCE_RATES = MasterSpec(
     scope=lambda m: m.partner_id.is_not(None),
     fixed={"equipment_id": None},
     fields=_rate_fields(outsource=True),
-    create=_rate_create,  # 소부 세부 공정 비우면 CTP (12/17)
+    create=_rate_create,  # 출력은 판형을 꼭 고른다 (12/31)
     update=_rate_update,
 )
 
@@ -818,8 +818,9 @@ PROCESS_MATERIALS = MasterSpec(
     edit_perm=perm.PROCESS_EDIT,
     description=(
         "공정 단위당 재고에서 빠지는 자재. "
-        "소부(OP00)는 판 종류마다 판재가 달라요: CTP판 → CTP 판재, PS판 → PS 판재 (판 1장당). "
-        "Job 판재 소요·소부 실적 차감·재소부에 써요. "
+        "출력(OP00)은 판형(대국전·하드롱)마다 쓰는 판재를 넣어요 (판 1장당). 넣지 않으면 "
+        "재고를 빼지 않고 판 단가로 계산해요. "
+        "Job 판재 소요·출력 실적 차감·다시 출력에 써요. "
         "잉크·접착제 같은 공정 원료는 여기가 아니라 공정단가표 원료비로 잡아요."
     ),
     search=("process_code", "note"),
@@ -835,7 +836,7 @@ PROCESS_MATERIALS = MasterSpec(
             "ref",
             ref=DETAIL,
             in_list=True,
-            help="소부는 판 종류(CTP·PS)를 꼭 골라요. 다른 공정은 비우면 모든 세부 공정에 공통",
+            help="출력은 판형(대국전·하드롱)을 꼭 골라요. 다른 공정은 비우면 모든 세부 공정에 공통",
         ),
         Field("item_id", "자재", "ref", required=True, ref=MATERIAL, in_list=True),
         Field(
@@ -845,7 +846,7 @@ PROCESS_MATERIALS = MasterSpec(
             required=True,
             default=1,
             in_list=True,
-            help="공정 단위 1개당 (소부: 판 1장당 판재 1장)",
+            help="공정 단위 1개당 (출력: 판 1장당 판재 1장)",
         ),
         Field("is_active", "사용", "bool", default=True, form=False),
         NOTE,
@@ -1143,6 +1144,14 @@ EQUIPMENTS = MasterSpec(
         Field("installed_on", "설치일", "date"),
         Field("location_id", "설치 위치", "ref", ref=LOCATION, in_list=True),
         Field("manager", "담당자", in_list=True),
+        Field(
+            "press",
+            "판형",
+            "choice",
+            choices=rules.PRESS,
+            in_list=True,
+            help="인쇄기: 이 기계에 배정하면 출력이 이 판형으로 바뀌어요",
+        ),
         Field("max_sheet_length", "최대 시트 장(mm)", "int"),
         Field("max_sheet_width", "최대 시트 폭(mm)", "int"),
         Field("min_sheet_length", "최소 시트 장(mm)", "int"),

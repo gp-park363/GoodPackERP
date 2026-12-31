@@ -26,7 +26,7 @@ from app.domain.masterdata import service as md
 from app.domain.masterdata.models import Asset, Dieline, Layout, Partner
 from app.domain.material import service as material
 from app.domain.production import permissions as perm
-from app.domain.production import rules
+from app.domain.production import planning, rules
 from app.domain.production.models import Job, PrepTask
 from app.domain.sales import request as req_svc
 from app.domain.sales.models import DesignRequest
@@ -256,6 +256,7 @@ def complete_die(
         job = db.get(Job, task.job_id)
         if job is not None:
             material.refresh_job_dates(db, job)
+            planning.on_prep_ready(db, job, DIE)
     audit.record(db, "done", "prep_task", task.id, summary=f"{task.code} → 자산 {asset.code}")
     return asset
 

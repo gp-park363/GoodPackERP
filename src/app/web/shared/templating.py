@@ -98,7 +98,7 @@ FLASH_MESSAGES = {
     "announce_ended": "공지를 내렸어요",
     "confirmed": "확인했어요",
     "print_confirmed": "인쇄 사양을 확정했어요",
-    "split_started": "소부·인쇄 작업지시를 만들었어요. 후공정은 Lot으로 나눠 주세요",
+    "split_started": "출력·인쇄 작업지시를 만들었어요. 후공정은 Lot으로 나눠 주세요",
     "lot_created": "후공정 Lot을 만들었어요",
     "split_closed": "모 Job을 종료했어요",
     "supplement_requested": "부족분 추가 생산을 생산리더에게 요청했어요",

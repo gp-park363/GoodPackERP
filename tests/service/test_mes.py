@@ -124,9 +124,9 @@ def test_full_flow_to_finished_lot(m5: Session) -> None:
             mes.send_os(m5, os)
         them = mes.Actor(user_id=None, partner_id=os.partner_id)
         mes.os_reply(m5, os, them, "accept", start=clock.today(), finish=clock.today())
-    # 소부 → 인쇄 (사내)
+    # 출력 → 인쇄 (사내)
     _, warn = mes.record_result(m5, _wo(job, "OP00"), ME, input_qty=D(4), good_qty=D(4))
-    assert any("CTP 판재 재고 부족" in w for w in warn)  # 판재 재고 없음 → 경고만
+    assert any("하드롱 판재 재고 부족" in w for w in warn)  # 판재 재고 없음 → 경고만
     printing = _wo(job, "OP01")
     mes.record_result(
         m5, printing, ME, input_qty=D(1011), good_qty=D(1000), defect_qty=D(11),
@@ -143,7 +143,9 @@ def test_full_flow_to_finished_lot(m5: Session) -> None:
     _outsource(m5, _wo(job, "OP02"), "V0001", 995, first=True)
     # 박·형압판(PP04) 입고 전이면 외주 후가공도 실적을 못 넣는다 (12/17)
     foil = next(t for t in job.prep_tasks if t.task_code == "PP04")
-    assert planning.prep_unmet(job, _wo(job, "OP03", 0)) == ["박·형압판(PP04) 미준비"]
+    # 은박만 기다리고, 판을 안 쓰는 실크는 기다리지 않는다 (12/31)
+    assert planning.prep_unmet(job, _wo(job, "OP03", 0)) == []
+    assert planning.prep_unmet(job, _wo(job, "OP03", 1)) == ["박·형압판(PP04) 미준비"]
     prod.set_prep_status(m5, foil, "done", "테스트")
     _outsource(m5, _wo(job, "OP03", 0), "V0002", 990)
     _outsource(m5, _wo(job, "OP03", 1), "V0003", 985)

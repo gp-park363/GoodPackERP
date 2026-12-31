@@ -78,7 +78,7 @@ def test_portal_sabari_split_and_direct_delivery(
     os = mes.os_of(db, swo)
     assert os is not None
 
-    # 사내: 원지 입고 → 소부·인쇄 → 외주 발주 → (외주사 수락) → 사급 출고
+    # 사내: 원지 입고 → 출력·인쇄 → 외주 발주 → (외주사 수락) → 사급 출고
     _receive_materials(db, job)
     _plan(db, job)
     for wo in job.work_orders:
