@@ -384,6 +384,7 @@ class Equipment(IdMixin, AuditMixin, Base):
     __tablename__ = "equipment"
     __table_args__ = (
         CheckConstraint("status IN ('running','maintenance','broken')", name="status"),
+        CheckConstraint("press IS NULL OR press IN ('dg','hl')", name="press"),
         Index(
             "uq_equipment_mgmt_no_in_use",
             "kind",
@@ -406,6 +407,7 @@ class Equipment(IdMixin, AuditMixin, Base):
     status: Mapped[str] = mapped_column(Text, default="running", server_default="running")
     inspection_cycle_days: Mapped[int | None] = mapped_column(Integer)  # 정기 점검 주기 (일)
     next_inspection_on: Mapped[date | None] = mapped_column(Date)  # 다음 점검일
+    press: Mapped[str | None] = mapped_column(Text)  # 판형 (12/31): dg 대국전 / hl 하드롱
     max_sheet_length: Mapped[int | None] = mapped_column(Integer)  # mm
     max_sheet_width: Mapped[int | None] = mapped_column(Integer)
     min_sheet_length: Mapped[int | None] = mapped_column(Integer)  # 설계서 23.1-9 최소 시트
@@ -890,6 +892,12 @@ class ProcessRate(IdMixin, AuditMixin, Base):
             "material_basis IS NULL OR material_basis IN ('plate','sheet','sheet_color','m2','ea')",
             name="material_basis",
         ),
+        CheckConstraint("press IS NULL OR press IN ('dg','hl','out')", name="press"),
+        CheckConstraint(
+            "material IS NULL OR material IN ('paper','board','mama')", name="material"
+        ),
+        CheckConstraint("ply IS NULL OR ply IN ('single','double')", name="ply"),
+        CheckConstraint("tier_basis IN ('sheet','ream','area')", name="tier_basis"),
     )
 
     process_code: Mapped[str] = mapped_column(ForeignKey("process.code"), index=True)
@@ -908,6 +916,46 @@ class ProcessRate(IdMixin, AuditMixin, Base):
     valid_from: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
+    # box_cals 공정 단가 (12/31, 가이드 3.2). 칸만 있고 계산에는 아직 쓰지 않는다 (3단계)
+    # 조건: 비우면 모두에 적용
+    press: Mapped[str | None] = mapped_column(Text)  # dg 대국전 / hl 하드롱 / out 한계 초과
+    material: Mapped[str | None] = mapped_column(Text)  # paper 원지만 / board 원단 / mama 원지+원지
+    flutes: Mapped[str | None] = mapped_column(Text)  # 골 코드, 쉼표로 여러 개
+    ply: Mapped[str | None] = mapped_column(Text)  # single 편면 / double 양면
+    up_from: Mapped[int | None] = mapped_column(Integer)  # 조 수 범위
+    up_to: Mapped[int | None] = mapped_column(Integer)
+    printed: Mapped[bool | None] = mapped_column(Boolean)  # 같은 면에 원색 인쇄가 있나
+    # 계산: 비우거나 0이면 지금 식과 같다
+    min_unit: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)  # 장당 최저 단가
+    setup_fee: Mapped[Decimal] = mapped_column(MONEY, default=0, server_default="0")
+    spot_fee: Mapped[Decimal] = mapped_column(MONEY, default=0, server_default="0")  # 별색 1도마다
+    special_fee: Mapped[Decimal] = mapped_column(
+        MONEY, default=0, server_default="0"
+    )  # 특별색 1도마다
+    equiv_colors: Mapped[int | None] = mapped_column(Integer)  # 환산도수 고정
+    spot_only_min: Mapped[str | None] = mapped_column(Text)  # 별색 단독 최소 "3:250000,4:400000"
+    tier_basis: Mapped[str] = mapped_column(Text, default="sheet", server_default="sheet")
+    tier_linear: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # 견적마다 담당자가 단가를 넣는 공정 (0원에서 시작)
+    needs_price: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+    tiers: Mapped[list[ProcessRateTier]] = relationship(
+        cascade="all, delete-orphan", order_by="ProcessRateTier.start"
+    )
+
+
+class ProcessRateTier(IdMixin, AuditMixin, Base):
+    """공정 단가 구간 (12/31): 기준 수량(매·연·㎡) 이상 → 단가."""
+
+    __tablename__ = "process_rate_tier"
+    __table_args__ = (UniqueConstraint("rate_id", "start"),)
+
+    rate_id: Mapped[int] = mapped_column(
+        ForeignKey("process_rate.id", ondelete="CASCADE"), index=True
+    )
+    start: Mapped[Decimal] = mapped_column(UNIT_PRICE)
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE)
+    min_unit: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)  # 이 구간의 장당 최저 단가
 
 
 class MaterialPrice(IdMixin, AuditMixin, Base):
@@ -956,8 +1004,32 @@ class SheetPrice(IdMixin, AuditMixin, SheetSizeMixin, Base):
     valid_from: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
+    # box_cals 단가표 (12/31, 가이드 3.2). 칸만 있고 계산에는 아직 쓰지 않는다 (3단계)
+    discount_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 참고: 단가는 할인한 값
+    order_unit: Mapped[int | None] = mapped_column(Integer)  # 발주 단위 (매)
+    variant_margin: Mapped[int | None] = mapped_column(Integer)  # 변규격 여유 mm
+    oversize_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 규격 초과 할증
 
     partner: Mapped[Partner] = relationship(lazy="joined")
+    sizes: Mapped[list[SheetPriceSize]] = relationship(
+        cascade="all, delete-orphan", order_by="SheetPriceSize.id"
+    )
+
+
+class SheetPriceSize(IdMixin, AuditMixin, Base):
+    """표준 단가 줄의 전지 크기 (12/31). 연 단가 종이는 크기마다 연 단가."""
+
+    __tablename__ = "sheet_price_size"
+
+    price_id: Mapped[int] = mapped_column(
+        ForeignKey("sheet_price.id", ondelete="CASCADE"), index=True
+    )
+    sheet_length: Mapped[int] = mapped_column(Integer)
+    sheet_width: Mapped[int] = mapped_column(Integer)
+    no_flip: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )  # 돌려 앉히지 않음
+    ream_price: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)
 
 
 # ---------------------------------------------------------------- 판 구성
@@ -979,7 +1051,8 @@ class Layout(IdMixin, AuditMixin, VersionMixin, LinerSizeMixin, Base):
         CheckConstraint("layout_type IN ('single','mixed')", name="layout_type"),
         CheckConstraint("status IN ('draft','confirmed','stopped')", name="status"),
         CheckConstraint(
-            "print_method IS NULL OR print_method IN ('offset','flexo','none')", name="print_method"
+            "print_method IS NULL OR print_method IN ('offset','flexo','uv','none')",
+            name="print_method",
         ),
         CheckConstraint(
             "production_type IS NULL OR production_type IN ('paper','board','paper_board')",

@@ -113,7 +113,7 @@ class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     __table_args__ = (
         CheckConstraint("plate_type IN ('CTP','PS')", name="plate_type"),
         CheckConstraint(
-            "print_method IS NULL OR print_method IN ('offset','flexo','none')",
+            "print_method IS NULL OR print_method IN ('offset','flexo','uv','none')",
             name="print_method",
         ),
         CheckConstraint(SIZE_PAIR, name="sheet_size"),
