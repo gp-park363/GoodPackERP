@@ -34,6 +34,7 @@ from app.domain.masterdata.models import (
     RATE,
     UNIT_PRICE,
     Customer,
+    CustomerAddress,
     DielineSet,
     Item,
     Layout,
@@ -59,12 +60,19 @@ class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
         CheckConstraint(
             "lost_kind IS NULL OR lost_kind IN ('price','due','spec','etc')", name="lost_kind"
         ),
+        CheckConstraint("valid_kind IN ('price','month','date')", name="valid_kind"),
     )
 
     code: Mapped[str] = mapped_column(Text, unique=True)  # QT-날짜-일련 (미결 28)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    # 납품 주소 (box_cals 이식, 12/31): 고객 납품 주소 중에서. 주소를 지우면 비운다
+    address_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customer_address.id", ondelete="SET NULL")
+    )
     quote_date: Mapped[date] = mapped_column(Date)
     valid_until: Mapped[date | None] = mapped_column(Date)
+    # 유효 기간 (12/31): price 원자재 가격 변동 전까지(valid_until 비움) / month 한 달 / date 날짜
+    valid_kind: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="draft")
     margin_rate: Mapped[Decimal] = mapped_column(RATE)  # 목표 마진율
     # 실주 사유 구분 (12/21, rules.LOST_KIND)과 자세한 내용. 상태가 실주일 때만 뜻이 있다
@@ -74,6 +82,7 @@ class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     default_tiers: Mapped[str | None] = mapped_column(Text)  # 수량 구간 기본값 (12/15)
 
     customer: Mapped[Customer] = relationship(lazy="joined")
+    address: Mapped[CustomerAddress | None] = relationship()
     lines: Mapped[list[QuoteLine]] = relationship(
         cascade="all, delete-orphan", order_by="QuoteLine.seq", lazy="selectin"
     )
@@ -89,20 +98,35 @@ class Quote(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
 class QuoteBox(IdMixin, AuditMixin, Base):
     """견적 박스 (12/29 흐름 개편 2단계): 견적 등록 때 넣는 박스 = 견적품(임시 코드 품목).
     박스 정보(제품명·장×폭×고·박스 유형·특이사항)는 품목에 있다. 칼선의 박스와 같다.
-    원지·원단(12/30)은 고객이 바라는 자재라 견적 박스에: 새 안의 처음 원지/원단이 된다."""
+    원지·원단(12/30)은 고객이 바라는 자재라 견적 박스에: 새 안의 처음 원지/원단이 된다.
+    재질·뒤 원지·고른 배치와 칼사이즈(12/31 box_cals 이식)도 새 안의 처음 값이다.
+    칼사이즈는 치수로 계산한 추정값이고, 확정 칼사이즈는 목형실의 칼선에 있다."""
 
     __tablename__ = "quote_box"
-    __table_args__ = (UniqueConstraint("quote_id", "item_id"),)
+    __table_args__ = (
+        UniqueConstraint("quote_id", "item_id"),
+        CheckConstraint("pad_grain IN ('length','width')", name="pad_grain"),
+    )
 
     quote_id: Mapped[int] = mapped_column(ForeignKey("quote.id", ondelete="CASCADE"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=10)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))
     paper_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 원지 (P)
     board_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 원단 (S)
+    material: Mapped[str | None] = mapped_column(Text)  # 형태마다 고를 수 있는 재질
+    back_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 뒤 원지 (P)
+    grid_cols: Mapped[int | None] = mapped_column(Integer)  # 고른 배치 가로 × 세로
+    grid_rows: Mapped[int | None] = mapped_column(Integer)
+    turned: Mapped[bool | None] = mapped_column(Boolean)  # 칼사이즈의 장·폭을 바꿔 앉힘
+    blank_length: Mapped[int | None] = mapped_column(Integer)
+    blank_width: Mapped[int | None] = mapped_column(Integer)
+    # 패드의 결·골 방향: length 장 / width 폭, 비우면 상관없음. 넣을 박스·장수는 구성품에
+    pad_grain: Mapped[str | None] = mapped_column(Text)
 
     item: Mapped[Item] = relationship(lazy="joined", foreign_keys=[item_id])
     paper_item: Mapped[Item | None] = relationship(foreign_keys=[paper_item_id])
     board_item: Mapped[Item | None] = relationship(foreign_keys=[board_item_id])
+    back_item: Mapped[Item | None] = relationship(foreign_keys=[back_item_id])
 
 
 class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
@@ -115,6 +139,10 @@ class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
             "print_method IS NULL OR print_method IN ('offset','flexo','uv','none')",
             name="print_method",
         ),
+        CheckConstraint("back_method IN ('offset','flexo','uv')", name="back_method"),
+        CheckConstraint("press IN ('dg','hl')", name="press"),
+        CheckConstraint("ratio_basis IN ('area')", name="ratio_basis"),
+        CheckConstraint("sheet_basis IN ('spare','order')", name="sheet_basis"),
         CheckConstraint(SIZE_PAIR, name="sheet_size"),
         CheckConstraint(LINER_PAIR, name="liner_size"),
     )
@@ -135,22 +163,63 @@ class QuoteOption(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
     back_colors: Mapped[int | None] = mapped_column(Integer)
     back_spot: Mapped[int | None] = mapped_column(Integer)
     plate_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    # 영업이 고친 판 단가. 비우면 기준 판 단가. 계산에 쓰는 값은 plate_price (12/31)
+    plate_fixed: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)
     spare_sheets: Mapped[int] = mapped_column(Integer, default=0)
     freight: Mapped[Decimal] = mapped_column(
         MONEY, default=Decimal(0), server_default="0"
-    )  # 운송비
+    )  # 운송비 기본값. 수량 구간마다 금액은 freights
     excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     chosen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     note: Mapped[str | None] = mapped_column(Text)
+    # ---- box_cals 이식 (12/31)
+    back_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))  # 뒤 원지
+    back_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0), server_default="0")
+    back_length: Mapped[int | None] = mapped_column(Integer)
+    back_width: Mapped[int | None] = mapped_column(Integer)
+    front_special: Mapped[int | None] = mapped_column(Integer)  # 특별색
+    back_special: Mapped[int | None] = mapped_column(Integer)
+    back_method: Mapped[str | None] = mapped_column(Text)  # 인쇄 2의 방식. 비우면 인쇄 1과 같다
+    press: Mapped[str | None] = mapped_column(Text)  # 인쇄 판형. 비우면 크기로 정함
+    grid_cols: Mapped[int | None] = mapped_column(Integer)  # 배치 가로 × 세로
+    grid_rows: Mapped[int | None] = mapped_column(Integer)
+    turned: Mapped[bool | None] = mapped_column(Boolean)  # 칼사이즈의 장·폭을 바꿔 앉힘
+    blank_length: Mapped[int | None] = mapped_column(Integer)  # 배치한 칼사이즈 (추정값)
+    blank_width: Mapped[int | None] = mapped_column(Integer)
+    # 합판에서 고른 배치: {"stacked": 위아래인가, "grids": {박스 품목 id: [가로, 세로]}}
+    nest: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # 합판 비용을 나누는 기준: 비우면 조 수, area = 칼사이즈 면적
+    ratio_basis: Mapped[str | None] = mapped_column(Text)
+    # 종이값을 계산하는 매수: 비우면 필요한 매수, spare = 여분 포함, order = 발주 단위로 올림
+    sheet_basis: Mapped[str | None] = mapped_column(Text)
+    # 영업이 정한 여분·발주 단위 (자재 = sheet·liner·back, 없으면 자동):
+    # {"spare": {자재: {필요한 매수: 여분}}, "unit": {자재: 발주 단위}}
+    sheet_extra: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # 합판에서 수량 구간을 적용하는 박스. 비우면 첫 박스
+    base_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
 
     sheet_item: Mapped[Item | None] = relationship(foreign_keys=[sheet_item_id], lazy="joined")
     liner_item: Mapped[Item | None] = relationship(foreign_keys=[liner_item_id], lazy="joined")
+    back_item: Mapped[Item | None] = relationship(foreign_keys=[back_item_id], lazy="joined")
     boxes: Mapped[list[QuoteOptionBox]] = relationship(
         cascade="all, delete-orphan", order_by="QuoteOptionBox.seq", lazy="selectin"
     )
     processes: Mapped[list[QuoteOptionProcess]] = relationship(
         cascade="all, delete-orphan", order_by="QuoteOptionProcess.seq", lazy="selectin"
     )
+    freights: Mapped[list[QuoteOptionFreight]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteOptionFreight.qty", lazy="selectin"
+    )
+    extras: Mapped[list[QuoteOptionExtra]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteOptionExtra.seq", lazy="selectin"
+    )
+    pads: Mapped[list[QuoteOptionPad]] = relationship(
+        cascade="all, delete-orphan", order_by="QuoteOptionPad.seq", lazy="selectin"
+    )
+
+    @property
+    def back_size(self) -> SheetSize:
+        return SheetSize(self.back_length, self.back_width)
 
 
 class QuoteOptionBox(IdMixin, AuditMixin, Base):
@@ -172,6 +241,9 @@ class QuoteOptionBox(IdMixin, AuditMixin, Base):
     component_unit_cost: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     prep_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))  # = Σ prep_fees
     prep_billing: Mapped[str] = mapped_column(Text, default="separate")
+    # 포장은 안마다 다를 수 있다 (12/31). 확정하면 품목에 적는다
+    bundle_qty: Mapped[int | None] = mapped_column(Integer)  # 박스당 개수
+    pallet_bundles: Mapped[int | None] = mapped_column(Integer)  # 파렛트당 박스 수
     confirmed_qty: Mapped[int | None] = mapped_column(Integer)
     confirmed_price: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)
 
@@ -189,6 +261,7 @@ class QuoteOptionProcess(IdMixin, AuditMixin, Base):
     박스를 고르면 그 박스의 공정(분할 뒤: 접착·조립 …). 3b에서 발주서 공정의 처음 값이 된다."""
 
     __tablename__ = "quote_option_process"
+    __table_args__ = (CheckConstraint("custom_basis IN ('sheet','ea')", name="custom_basis"),)
 
     option_id: Mapped[int] = mapped_column(
         ForeignKey("quote_option.id", ondelete="CASCADE"), index=True
@@ -201,10 +274,21 @@ class QuoteOptionProcess(IdMixin, AuditMixin, Base):
     partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
     loss_rate: Mapped[Decimal | None] = mapped_column(RATE)  # 비우면 공정단가표 기본값
     unit_price: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)  # 비우면 공정단가표 단가 (12/30)
+    # 뒷면(뒤 원지)에 하는 시트 공정 (12/31)
+    on_back: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # 직접 이름을 넣은 후가공: 이름과 단가 기준 (sheet 통당 / ea 박스당)
+    custom_name: Mapped[str | None] = mapped_column(Text)
+    custom_basis: Mapped[str | None] = mapped_column(Text)
 
     process: Mapped[Process] = relationship(lazy="joined")
     detail: Mapped[ProcessDetail | None] = relationship(lazy="joined")
     item: Mapped[Item | None] = relationship(lazy="joined")
+
+    @property
+    def label(self) -> str:
+        detail = self.detail.name if self.detail else self.custom_name
+        name = self.process.name + (f" {detail}" if detail else "")
+        return f"{name} (뒤)" if self.on_back else name
 
 
 class QuoteOptionTier(IdMixin, AuditMixin, Base):
@@ -232,6 +316,75 @@ class QuoteOptionTier(IdMixin, AuditMixin, Base):
     unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
     amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     price_override: Mapped[Decimal | None] = mapped_column(UNIT_PRICE)  # 영업이 조정한 단가
+    detail: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )  # 계산 근거 (적용 단가·식, 12/31)
+
+
+class QuoteOptionFreight(IdMixin, AuditMixin, Base):
+    """안 × 수량 구간 운송비 (12/31). override는 영업이 고친 금액."""
+
+    __tablename__ = "quote_option_freight"
+    __table_args__ = (UniqueConstraint("option_id", "qty"),)
+
+    option_id: Mapped[int] = mapped_column(
+        ForeignKey("quote_option.id", ondelete="CASCADE"), index=True
+    )
+    qty: Mapped[int] = mapped_column(Integer)
+    pallets: Mapped[int | None] = mapped_column(Integer)
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    override: Mapped[Decimal | None] = mapped_column(MONEY)
+    source: Mapped[str] = mapped_column(Text, default="")  # 금액이 나온 까닭
+
+    @property
+    def value(self) -> Decimal:
+        return self.override if self.override is not None else self.amount
+
+
+class QuoteOptionExtra(IdMixin, AuditMixin, Base):
+    """안의 부속 한 줄 또는 카톤(basis = pack) (12/31). 원가의 구성비에 더한다.
+    item_id가 비면 안 전체. part_id = 고른 부속품 품목 (직접 이름을 넣으면 비움)."""
+
+    __tablename__ = "quote_option_extra"
+    __table_args__ = (CheckConstraint("basis IN ('fixed','ea','sheet','pack')", name="basis"),)
+
+    option_id: Mapped[int] = mapped_column(
+        ForeignKey("quote_option.id", ondelete="CASCADE"), index=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+    name: Mapped[str] = mapped_column(Text)
+    basis: Mapped[str] = mapped_column(Text, default="ea")
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    part_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+
+
+class QuoteOptionPad(IdMixin, AuditMixin, Base):
+    """안의 박스 속지 한 줄 (12/31): 구매는 개당 단가, 제작은 종이값 + 개당 가공비.
+    up·시트·sheet_price는 종이와 크기를 고를 때 계산해 둔다.
+    판에 앉혀 만드는 패드는 여기가 아니라 견적 박스 + 구성품(product_component)이다."""
+
+    __tablename__ = "quote_option_pad"
+    __table_args__ = (CheckConstraint("source IN ('make','buy')", name="source"),)
+
+    option_id: Mapped[int] = mapped_column(
+        ForeignKey("quote_option.id", ondelete="CASCADE"), index=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    item_id: Mapped[int] = mapped_column(ForeignKey("item.id"))  # 넣을 박스
+    name: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(Text, default="buy")
+    per_box: Mapped[int] = mapped_column(Integer, default=1)  # 박스 하나에 넣는 장수
+    unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+    sheet_item_id: Mapped[int | None] = mapped_column(ForeignKey("item.id"))
+    length: Mapped[int | None] = mapped_column(Integer)
+    width: Mapped[int | None] = mapped_column(Integer)
+    up: Mapped[int | None] = mapped_column(Integer)
+    sheet_length: Mapped[int | None] = mapped_column(Integer)
+    sheet_width: Mapped[int | None] = mapped_column(Integer)
+    sheet_price: Mapped[Decimal] = mapped_column(UNIT_PRICE, default=Decimal(0))
+
+    sheet_item: Mapped[Item | None] = relationship(foreign_keys=[sheet_item_id], lazy="joined")
 
 
 class QuoteLine(IdMixin, AuditMixin, SheetSizeMixin, LinerSizeMixin, Base):
@@ -733,6 +886,8 @@ class PrepFee(IdMixin, Base):
     kind: Mapped[str] = mapped_column(Text)
     amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     seq: Mapped[int] = mapped_column(Integer, default=0)
+    # 「기타」의 항목명 (12/31). 기타가 여럿이면 kind가 etc, etc2, etc3 …
+    name: Mapped[str | None] = mapped_column(Text)
 
 
 DELIVERY_CALL_STATUSES = ("open", "planned", "cancelled")

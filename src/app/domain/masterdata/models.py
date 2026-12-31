@@ -987,11 +987,14 @@ class MaterialPrice(IdMixin, AuditMixin, Base):
     원지·원단은 규격마다 단가가 달라 표준 단가(SheetPrice)만 쓴다 (12/20)."""
 
     __tablename__ = "material_price"
+    __table_args__ = (CheckConstraint("basis IN ('ea','sheet','fixed')", name="basis"),)
 
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id"), index=True)
     partner_id: Mapped[int] = mapped_column(ForeignKey("partner.id"))
     price_unit: Mapped[str] = mapped_column(ForeignKey("unit.code"))  # 연·매·㎡·kg·EA
     unit_price: Mapped[Decimal] = mapped_column(UNIT_PRICE)
+    # 견적에서 부속품을 고를 때의 처음 기준 (12/31): ea 개당 / sheet 매당 / fixed 고정
+    basis: Mapped[str | None] = mapped_column(Text)
     valid_from: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
