@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.calc import layout as layout_calc
 from app.calc import plate as plate_calc
-from app.calc import process_price
+from app.calc import process_price, sheet_fit
 from app.calc import routing as routing_calc
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
@@ -114,8 +114,10 @@ def code_width(db: Session, code_type: str) -> int | None:
 
 def pad_code(db: Session, code_type: str, code: str) -> str:
     """코드표 코드 맞추기 (12/23): 자리수가 모자라면 뒤에 0을 채운다 (S1 → S10).
-    넘치면 품목 코드를 만들 수 없으니 막는다."""
+    골은 앞에 F를 붙인다 (B·B0 → FB, 12/31). 넘치면 품목 코드를 만들 수 없으니 막는다."""
     width = code_width(db, code_type)
+    if code_type == "flute" and (single := code.removesuffix("0")) in rules.SINGLE_FLUTES:
+        return f"F{single}"
     if width is None or len(code) == width:
         return code
     if len(code) > width:
@@ -1986,7 +1988,7 @@ def rate_context(db: Session, spec: Any, *, press: str | None = None, up: int = 
     board = next((it for it in items if it is not None and it.category == "S"), None)
     mix = db.get(CodeValue, ("mix", board.mix)) if board is not None and board.mix else None
     # 지종배합 겹 수: K.K 2겹 = 편면, K.K.K 3겹 = 양면
-    double = mix is not None and len([p for p in mix.name.split(".") if p.strip()]) % 2 == 1
+    double = sheet_fit.is_double_wall(mix.name if mix else None)
     return RateContext(
         press=press or press_of(db, spec),
         die_press=plate_calc.die_press(
@@ -4281,7 +4283,7 @@ class PriceOption:
     partner: Partner
     per_sheet: Decimal
     source: str
-    label: str  # 예: "연 45,000원 (마닐라 350g 788×1091)"
+    label: str  # 예: "연 45,000원 (SC 350g 788×1091)"
 
 
 def per_sheet_price(unit: str, price: Decimal, sheet: Item, size: SheetSize) -> Decimal | None:
@@ -4311,9 +4313,52 @@ def _other_size(r: SheetPrice, size: SheetSize) -> bool:
     return bool(r.size) and r.size != size
 
 
-def standard_per_sheet(r: SheetPrice, sheet: Item, size: SheetSize) -> Decimal | None:
+def fitted_per_sheet(
+    db: Session, r: SheetPrice, sheet: Item, size: SheetSize
+) -> tuple[Decimal, str] | None:
+    """사는 크기로 매당 단가 (box_cals, 12/31): 원지는 전지·절수·변규격, 원단은 폭·다폭.
+
+    지금은 연 단가 원지만 쓴다. kg·㎡ 단가는 구매 확인 뒤에 바꾼다 (가이드 6장)."""
+    if not size.length or not size.width:
+        return None
+    if r.category == "S":
+        if r.price_unit != "M2":
+            return None
+        mix = db.get(CodeValue, ("mix", sheet.mix or ""))
+        fit = sheet_fit.board_fit(
+            size.width, double=sheet_fit.is_double_wall(mix.name if mix else None)
+        )
+        if fit is None:
+            return None
+        area = Decimal(size.length * fit.roll_width) / 1_000_000 / fit.lanes
+        return r.unit_price * area, fit.text
+    by_ream = r.price_unit == "REAM"
+    paper = sheet_fit.paper_fit(
+        size.length,
+        size.width,
+        [
+            sheet_fit.StockSize(s.sheet_length, s.sheet_width, s.no_flip, s.ream_price)
+            for s in r.sizes
+        ],
+        variant_margin=r.variant_margin,
+        oversize_rate=r.oversize_rate,
+        by_ream=by_ream,
+    )
+    if paper is None:
+        return None
+    if by_ream:
+        assert paper.ream_price is not None
+        return paper.ream_price / 500, f"연 {paper.ream_price:,.0f}원, {paper.text}"
+    v = per_sheet_price(r.price_unit, r.unit_price, sheet, SheetSize(paper.length, paper.width))
+    return None if v is None else (v, paper.text)
+
+
+def standard_per_sheet(db: Session, r: SheetPrice, sheet: Item, size: SheetSize) -> Decimal | None:
     """표준 단가 한 줄 → 이 시트 1매 단가. 규격이 다른 매·연 단가는 면적 비율로 (12/15 결정):
     788×1091 매당 500원이면 605×505는 500 × (605×505)/(788×1091). kg·㎡ 단가는 원래 면적으로."""
+    if r.price_unit == "REAM" and r.sizes:  # 전지마다 연 단가가 다르다 (12/31)
+        fit = fitted_per_sheet(db, r, sheet, size)
+        return fit[0] if fit else None
     v = per_sheet_price(r.price_unit, r.unit_price, sheet, size)
     if v is None or r.price_unit not in ("SHT", "REAM") or not _other_size(r, size):
         return v
@@ -4358,10 +4403,11 @@ def sheet_price_options(db: Session, sheet: Item | None, size: SheetSize) -> lis
         return []
     out: list[PriceOption] = []
     for r in standard_prices(db, sheet, size):
-        v = standard_per_sheet(r, sheet, size)
+        v = standard_per_sheet(db, r, sheet, size)
         if v is None:
             continue
         unit = SHEET_PRICE_UNITS[r.price_unit]
+        fit = fitted_per_sheet(db, r, sheet, size) if r.price_unit == "REAM" and r.sizes else None
         scaled = (
             " → 면적 비율로 환산"
             if r.price_unit in ("SHT", "REAM") and _other_size(r, size)
@@ -4372,7 +4418,9 @@ def sheet_price_options(db: Session, sheet: Item | None, size: SheetSize) -> lis
                 r.partner,
                 v,
                 "표준 단가",
-                f"{unit} {r.unit_price:,.0f}원 ({_spec_label(r)}{scaled})",
+                f"{unit} {r.unit_price:,.0f}원 ({_spec_label(r)}{scaled})"
+                if fit is None
+                else f"{fit[1]} ({_spec_label(r)})",
             )
         )
     return sorted(out, key=lambda o: o.per_sheet)

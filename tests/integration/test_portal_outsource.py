@@ -221,7 +221,7 @@ def test_portal_direct_material_receipt(
     login(erp, make_user(roles=("sysadmin",)))
 
     w = b.world(db)
-    board = b.sheet(w, "S", "16-원단 (포털)", 420, flute="BD")
+    board = b.sheet(w, "S", "16-원단 (포털)", 420, flute="FB")
     steps: list[b.Step] = [("OP01", None, "V0002"), *b.OFFSET_STEPS[2:]]
     box = b.product(w, "16-원단 박스 (포털)", steps=steps, sheet_item=board)
     for ln in md.routing_lines(db, box.id):  # 판 공정 + 제품 공정 (12/24)

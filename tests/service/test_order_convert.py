@@ -31,7 +31,7 @@ DUE = date(2027, 1, 20)
 def _quote(db: Session) -> Quote:
     seed_demo(db)
     cust = db.scalar(select(Customer).where(Customer.code == "00105"))
-    paper = db.scalar(select(Item).where(Item.code == "PMNL350"))
+    paper = db.scalar(select(Item).where(Item.code == "PSCB350"))
     assert cust is not None and paper is not None
     q = qs.register_quote(
         db,

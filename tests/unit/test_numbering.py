@@ -26,9 +26,9 @@ def test_all_default_formats_are_valid() -> None:
             {"job_no": "SO-20261126-001-J01", "task_code": "PP02"},
             "SO-20261126-001-J01-PP02",
         ),
-        ("item.P", {"paper": "MNL", "gsm": 350}, "PMNL350"),
-        ("item.S", {"flute": "EF", "mix": "K01"}, "SK01EF"),
-        ("item.S", {"flute": "B0", "mix": "S18"}, "SS18B0"),  # 골유형 B → B0 (12/23)
+        ("item.P", {"paper": "SCB", "gsm": 350}, "PSCB350"),
+        ("item.S", {"flute": "FE", "mix": "K01"}, "SK01FE"),
+        ("item.S", {"flute": "FB", "mix": "S18"}, "SS18FB"),  # 골유형 B → FB (12/31)
         ("item.R", {"category": "GL", "seq": 1}, "RGL0001"),
         ("item.I", {"customer": "00105", "seq": 51, "rev": 0}, "I001050005100"),
         ("item.F", {"customer": "00105", "seq": 23, "rev": 0}, "F001050002300"),
@@ -77,8 +77,8 @@ def test_invalid_formats(pattern: str, seq_key: str) -> None:
         ("item.I", "I001050005100", {"customer": "00105", "seq": "00051", "rev": "00"}),
         (
             "item.P",
-            "PMNL350",
-            {"paper": "MNL", "gsm": "350"},
+            "PSCB350",
+            {"paper": "SCB", "gsm": "350"},
         ),
         ("sales_order", "SO-20261126-001", {"date": "20261126", "seq": "001"}),
         ("layout", "L00105001201", {"customer": "00105", "seq": "0012", "ver": "01"}),

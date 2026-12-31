@@ -87,7 +87,7 @@ def _piece(db: Session, job, item) -> PieceLot:
 
 def test_s01_corrugated_plain_single(db: Session) -> None:
     w = b.world(db)
-    bd = b.sheet(w, "S", "B골 양면 원단", 900, flute="BD")
+    bd = b.sheet(w, "S", "B골 양면 원단", 900, flute="FB")
     box = b.product(
         w, "무지 골판지 A형", steps=CORR_PLAIN, sheet_item=bd, print_method="none",
         blank=(700, 1000),
@@ -289,7 +289,7 @@ def _asset(w: b.World, code: str, kind: str, lay, detail: str | None = None) -> 
 
 def test_s02_flexo_reorder_reuses_resin_plate(db: Session) -> None:
     w = b.world(db)
-    bd = b.sheet(w, "S", "B골 양면 원단 (플렉소)", 900, flute="BD")
+    bd = b.sheet(w, "S", "B골 양면 원단 (플렉소)", 900, flute="FB")
     box = b.product(
         w, "플렉소 2도 골판지", steps=FLEXO, sheet_item=bd, print_method="flexo", colors=2,
         blank=(700, 1000),
@@ -381,7 +381,7 @@ def test_s06_s22_assembly_and_two_finishing_outsources(db: Session) -> None:
     # OP03 두 줄 → 순번 작업지시 -040, -050, 외주 발주 2건 (외주처 각각)
     op03 = [wo for wo in job.work_orders if wo.process_code == "OP03"]
     assert [wo.code[-4:] for wo in op03] == ["-040", "-050"]
-    assert [wo.detail.code for wo in op03] == ["SILK", "SILVER"]  # type: ignore[union-attr]
+    assert [wo.detail.code for wo in op03] == ["SILK_SPOT", "SILVER"]  # type: ignore[union-attr]
     oss = [mes.os_of(db, wo) for wo in op03]
     assert all(oss) and len({x.partner_id for x in oss}) == 2  # type: ignore[union-attr]
 
@@ -792,8 +792,8 @@ def test_s15_sabari_pallets_out_to_partner(db: Session) -> None:
 def test_s16_supplier_to_outsourced_printer(db: Session) -> None:
     w = b.world(db)
     printer, coater = w.partner("V0002"), w.partner("V0001")
-    board = b.sheet(w, "S", "16-원단 (시트 재단)", 420, flute="BD")
-    steps: list[b.Step] = [("OP01", None, "V0002"), ("OP02", "MATTE", "V0001"),
+    board = b.sheet(w, "S", "16-원단 (시트 재단)", 420, flute="FB")
+    steps: list[b.Step] = [("OP01", None, "V0002"), ("OP02", "CR_MATTE", "V0001"),
                            *b.OFFSET_STEPS[2:]]  # fmt: skip
     box = b.product(w, "16-원단 박스 (외주 인쇄)", steps=steps, sheet_item=board)
     b.confirm(w, box)

@@ -383,7 +383,7 @@ def update_option(
 
 def _check_option(db: Session, opt: QuoteOption) -> None:
     if opt.print_method is not None and opt.print_method not in md_rules.PRINT_METHOD:
-        raise BusinessError("인쇄 방식은 오프셋·UV·플렉소·무지 중 하나예요.")
+        raise BusinessError("인쇄 방식은 옵셋·UV·플렉소·무지 중 하나예요.")
     for k in ("front_colors", "front_spot", "back_colors", "back_spot"):
         v = getattr(opt, k)
         if v is not None and v < 0:

@@ -122,9 +122,9 @@ def _start_plate(db: Session, job: Job) -> WorkOrder:
         ((None, None), (1040, 740), None, False, "dg"),  # 칼사이즈 전이면 시트 규격
         ((None, None), (1040, 741), None, False, "hl"),
         ((None, None), (None, None), None, False, "dg"),
-        ((500, 500), (None, None), "A0", False, "hl"),  # 무거운 골 합지
+        ((500, 500), (None, None), "FA", False, "hl"),  # 무거운 골 합지
         ((500, 500), (None, None), "EB", False, "hl"),
-        ((500, 500), (None, None), "E0", False, "dg"),
+        ((500, 500), (None, None), "FE", False, "dg"),
         ((1200, 900), (None, None), "EB", True, "dg"),  # UV는 대국전
     ],
 )

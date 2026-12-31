@@ -38,7 +38,7 @@ def _partner(db: Session, code: str) -> Partner:
 def test_standard_price_matching(db: Session) -> None:
     """규격 일치 줄이 규격 무관 줄보다 먼저, 평량이 다르거나 적용일 전이면 안 쓴다."""
     assert seed_demo(db)
-    paper = _item(db, "P")  # MNL 350g
+    paper = _item(db, "P")  # SCB 350g
     want = [(_partner(db, "V0004").id, "SHT"), (_partner(db, "V0005").id, "REAM")]
     rows = md.standard_prices(db, paper, SIZE)
     assert sorted((r.partner_id, r.price_unit) for r in rows) == sorted(want)
@@ -50,7 +50,7 @@ def test_standard_price_matching(db: Session) -> None:
             SheetPrice(
                 partner_id=v1.id,
                 category="P",
-                paper_type="MNL",
+                paper_type="SCB",
                 gsm=gsm,
                 sheet_length=size[0] if size else None,
                 sheet_width=size[1] if size else None,
@@ -69,13 +69,13 @@ def test_standard_price_matching(db: Session) -> None:
 def test_other_size_scaled_by_area(db: Session) -> None:
     """규격이 다른 매·연 단가는 면적 비율로 환산 (12/15). 같은 공급사면 규격 일치·무관이 먼저."""
     assert seed_demo(db)
-    paper = _item(db, "P")  # MNL 350g
+    paper = _item(db, "P")  # SCB 350g
     size = SheetSize(605, 505)
     v1 = _partner(db, "V0001")
     row = SheetPrice(
         partner_id=v1.id,
         category="P",
-        paper_type="MNL",
+        paper_type="SCB",
         gsm=350,
         sheet_length=788,
         sheet_width=1091,
@@ -86,14 +86,14 @@ def test_other_size_scaled_by_area(db: Session) -> None:
     db.flush()
     assert row in md.standard_prices(db, paper, size)
     want = D(500) * D(605 * 505) / D(788 * 1091)
-    assert md.standard_per_sheet(row, paper, size) == want
+    assert md.standard_per_sheet(db, row, paper, size) == want
     opt = next(o for o in md.sheet_price_options(db, paper, size) if o.partner.id == v1.id)
     assert opt.per_sheet == want and "면적 비율" in opt.label
     # 같은 공급사에 규격 무관 줄이 있으면 그 줄
     plain = SheetPrice(
         partner_id=v1.id,
         category="P",
-        paper_type="MNL",
+        paper_type="SCB",
         gsm=350,
         price_unit="SHT",
         unit_price=D(300),
@@ -104,7 +104,7 @@ def test_other_size_scaled_by_area(db: Session) -> None:
         db, paper, size
     )
     # 시트 규격을 모르면 환산하지 않는다
-    assert md.standard_per_sheet(row, paper, NO_SIZE) is None
+    assert md.standard_per_sheet(db, row, paper, NO_SIZE) is None
 
 
 def test_zero_sheet_price_reason(db: Session) -> None:
@@ -138,7 +138,7 @@ def test_options_cheapest_first(db: Session) -> None:
         ("V0004", "표준 단가", D(180)),
         ("V0005", "표준 단가", D(190)),
     ]
-    assert "연(500매) 95,000원" in opts[1].label and "MNL 350g 788×1091" in opts[1].label
+    assert "연(500매) 95,000원" in opts[1].label and "SCB 350g 788×1091" in opts[1].label
     b = md.sheet_price_options(db, board, SIZE)
     assert [o.partner.code for o in b] == ["V0004", "V0005"]  # 260원 < ㎡ 310 → 266.5원
     assert b[1].per_sheet.quantize(D("0.1")) == D("266.5")
@@ -165,20 +165,20 @@ def test_one_price_for_quote_and_purchase(db: Session) -> None:
 @pytest.mark.parametrize(
     ("values", "message"),
     [
-        ({"category": "P", "paper_type": "MNL", "price_unit": "REAM"}, "평량"),
+        ({"category": "P", "paper_type": "SCB", "price_unit": "REAM"}, "평량"),
         ({"category": "S", "mix": "K01", "price_unit": "M2"}, "골"),
-        ({"category": "S", "mix": "K01", "flute": "EF", "price_unit": "KG"}, "kg"),
+        ({"category": "S", "mix": "K01", "flute": "FE", "price_unit": "KG"}, "kg"),
         (
             {
                 "category": "P",
-                "paper_type": "MNL",
+                "paper_type": "SCB",
                 "gsm": 350,
                 "sheet_length": 788,
                 "price_unit": "REAM",
             },
             "장·폭",
         ),
-        ({"category": "P", "paper_type": "MNL", "gsm": 350, "price_unit": "SHT"}, "규격 무관"),
+        ({"category": "P", "paper_type": "SCB", "gsm": 350, "price_unit": "SHT"}, "규격 무관"),
     ],
 )
 def test_check_sheet_price(values: dict[str, object], message: str) -> None:
@@ -204,7 +204,7 @@ def test_screens_and_apply_on_quote(
         data={
             "partner_id": v1.code,
             "category": "P",
-            "paper_type": "MNL",
+            "paper_type": "SCB",
             "gsm": "350",
             "sheet_length": "788",
             "sheet_width": "1091",

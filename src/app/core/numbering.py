@@ -70,7 +70,7 @@ DEFAULT_FORMATS: dict[str, NumberFormat] = {
     # ---- 기준 코드 (설계서 3.2, 미결 27)
     # 원지 = 지종 + 평량, 원단 = 지종(지종배합) + 골유형 (12/20). 장·폭은 코드에 넣지 않고
     # 재고·발주 줄에 따로 둔다 (masterdata.sheet_size). 골유형은 2자리: 코드표에 1자리(B)로
-    # 넣으면 뒤에 0을 채운다 (B → B0, 12/23)
+    # 넣으면 뒤에 0을 채운다 (12/23). 골은 B → FB (12/31)
     "item.P": NumberFormat("P{paper:3}{gsm:03d}", label="원지", decision="12/20 결정"),
     "item.S": NumberFormat("S{mix:3}{flute:2}", label="원단", decision="12/20 결정"),
     "item.R": NumberFormat(

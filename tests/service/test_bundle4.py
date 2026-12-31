@@ -305,7 +305,7 @@ def test_design_review_screens(
 # ---------------------------------------------------------------- 3.6 발주 변경·비용
 
 
-PAPER = "PMNL350"
+PAPER = "PSCB350"
 
 
 def _draft_layout_with_preorder(db: Session) -> tuple[SalesOrder, Layout]:

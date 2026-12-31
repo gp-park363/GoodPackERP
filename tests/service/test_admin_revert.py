@@ -226,7 +226,7 @@ def test_design_unfix_and_unstop(demo: Session, asker: AppUser) -> None:
 
 def test_order_unconfirm(db: Session, asker: AppUser) -> None:
     w = b.world(db)
-    bd = b.sheet(w, "S", "되돌리기 원단", 900, flute="BD")
+    bd = b.sheet(w, "S", "되돌리기 원단", 900, flute="FB")
     steps: list[b.Step] = [("OP05", None, None), ("OP06", None, None), ("OP07", None, None)]
     box = b.product(
         w, "되돌리기 상자", steps=steps, sheet_item=bd, print_method="none", blank=(700, 1000)

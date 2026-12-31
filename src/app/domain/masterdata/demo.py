@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core import clock, numbering
 from app.domain.masterdata import rules, tools
 from app.domain.masterdata import service as svc
+from app.domain.masterdata.base_seed import seed_places
 from app.domain.masterdata.models import (
     Asset,
     CodeValue,
@@ -25,7 +26,6 @@ from app.domain.masterdata.models import (
     CustomerContact,
     Item,
     Layout,
-    Location,
     MaterialPrice,
     PalletType,
     Partner,
@@ -34,7 +34,6 @@ from app.domain.masterdata.models import (
     ProcessRate,
     SheetPrice,
     ToolingRate,
-    Warehouse,
 )
 
 D = Decimal
@@ -65,15 +64,9 @@ def _detail(db: Session, process_code: str, code: str) -> int:
     return pid
 
 
-# 데모가 쓰는 코드표 값 (12/26): 코드표를 정리한 DB(골유형 2자리 E0·B0 등)에도 넣을 수 있게,
-# 없는 값만 더한다. 있는데 사용 안 함이면 그대로 둔다 (그 DB의 결정)
-DEMO_CODES: tuple[tuple[str, str, str], ...] = (
-    ("flute", "E0", "E골"),
-    ("flute", "B0", "B골"),
-    ("mix", "K01", "K.B"),
-    ("paper_type", "MNL", "마닐라"),
-    ("paper_type", "ART", "아트"),
-)
+# 데모가 쓰는 코드표 값 (12/26): 마이그레이션이 넣지 않는 값만,
+# 없을 때 더한다. 있는데 사용 안 함이면 그대로 둔다 (그 DB의 결정)
+DEMO_CODES: tuple[tuple[str, str, str], ...] = (("mix", "K01", "K.B"),)
 
 
 def ensure_codes(db: Session) -> None:
@@ -159,18 +152,20 @@ def seed_demo(db: Session) -> list[str]:
     paper = item(
         "P",
         {
-            "name": "마닐라 350g",
-            "paper_type": "MNL",
+            "name": "SC 350g",
+            "paper_type": "SCB",
             "gsm": 350,
         },
+        code="PSCB350",
     )
     board = item(
         "S",
         {
             "name": "E골 편면 K01",
-            "flute": "E0",
+            "flute": "FE",
             "mix": "K01",
         },
+        code="SK01FE",
     )
     # 잉크·접착제는 재고로 쓰지 않고 공정 원료비로 계산한다 (v1.4 3.4). 매입 품목으로만 둔다
     item("R", {"name": "오프셋 잉크(먹)", "sub_category": "IK", "base_unit": "KG"}, code="RIK0001")
@@ -202,8 +197,8 @@ def seed_demo(db: Session) -> list[str]:
             "length": 145,  # 박스 안에 들어가는 평판: 고 없음 → 박스 면적 = 장 × 폭 (12/28)
             "width": 95,
             "production_type": "paper_board",  # 박스와 같은 판: 같은 원지·원단 (12/14)
-            "coating": "MATTE",  # 같은 판은 탈지까지 공정이 같다 (12/14)
-            "finishes": "SILK, SILVER",
+            "coating": "CR_MATTE",  # 같은 판은 탈지까지 공정이 같다 (12/14)
+            "finishes": "SILK_SPOT, SILVER",
             "blank_length": 200,
             "blank_width": 250,
             "base_sheet_item_id": paper.id,
@@ -217,8 +212,8 @@ def seed_demo(db: Session) -> list[str]:
             **common,
             "name": "칼라합지박스 (패드 2장 세트)",
             "production_type": "paper_board",  # 인쇄면 원지 + 합지 원단
-            "coating": "MATTE",
-            "finishes": "SILK, SILVER",
+            "coating": "CR_MATTE",
+            "finishes": "SILK_SPOT, SILVER",
             "length": 150,
             "width": 100,
             "height": 120,
@@ -267,8 +262,8 @@ def seed_demo(db: Session) -> list[str]:
     steps: list[tuple[str, str | None, str | None]] = [
         ("OP00", None, None),
         ("OP01", None, None),
-        ("OP02", "MATTE", "V0001"),
-        ("OP03", "SILK", "V0002"),
+        ("OP02", "CR_MATTE", "V0001"),
+        ("OP03", "SILK_SPOT", "V0002"),
         ("OP03", "SILVER", "V0003"),
         ("OP04", None, None),
         ("OP05", None, None),
@@ -361,8 +356,8 @@ def seed_demo(db: Session) -> list[str]:
             )
         # 외주 단가: 코팅·후가공 외주처별 (OP03은 실크·은박 외주처가 다르다, 23.2 #22)
         for proc, detail, partner, price, minimum, loss in [
-            ("OP02", "MATTE", "V0001", 40, 50000, D("0.01")),
-            ("OP03", "SILK", "V0002", 30, 40000, None),  # 로스율 미정 (예시값 없음)
+            ("OP02", "CR_MATTE", "V0001", 40, 50000, D("0.01")),
+            ("OP03", "SILK_SPOT", "V0002", 30, 40000, None),  # 로스율 미정 (예시값 없음)
             ("OP03", "SILVER", "V0003", 55, 60000, None),
         ]:
             db.add(
@@ -397,17 +392,17 @@ def seed_demo(db: Session) -> list[str]:
             )
         # 원지·원단 표준 단가 (12/14): 공급사 × 지종·평량(골)·규격. 규격 비우면 규격 무관
         for pcode, cat, ptype, gsm, mix, flute, size, unit, price in (
-            ("V0004", "P", "MNL", 350, None, None, (788, 1091), "SHT", 180),
-            ("V0004", "S", None, None, "K01", "E0", (788, 1091), "SHT", 260),
-            ("V0005", "P", "MNL", 350, None, None, (788, 1091), "REAM", 95000),  # 매당 190원
-            ("V0005", "P", "MNL", 350, None, None, None, "KG", 640),  # 규격 무관 (kg)
+            ("V0004", "P", "SCB", 350, None, None, (788, 1091), "SHT", 180),
+            ("V0004", "S", None, None, "K01", "FE", (788, 1091), "SHT", 260),
+            ("V0005", "P", "SCB", 350, None, None, (788, 1091), "REAM", 95000),  # 매당 190원
+            ("V0005", "P", "SCB", 350, None, None, None, "KG", 640),  # 규격 무관 (kg)
             (
                 "V0005",
                 "S",
                 None,
                 None,
                 "K01",
-                "E0",
+                "FE",
                 None,
                 "M2",
                 310,
@@ -455,37 +450,7 @@ def seed_demo(db: Session) -> list[str]:
     log.append(f"판 구성 {lay.code} 사용률 {lay.utilization}")
 
     # ---- 창고·목형
-    # 창고 하나에 위치 여러 개 (12/14). 공정 완료 재고 창고는 MES가 처음 쓸 때 만든다
-    locs: dict[str, Location] = {}
-    for wcode, wname, places in (
-        ("WH01", "자재창고", (("R01", "원지 랙 1"), ("R02", "원지 랙 2"), ("R03", "부자재"))),
-        ("WH02", "목형창고", (("A01", "선반 A1"), ("A02", "선반 A2"), ("A03", "선반 A3"))),
-        ("WH03", "금형창고", (("B01", "선반 B1"), ("B02", "선반 B2"))),
-        ("WH04", "완제품창고", (("F01", "적치 1열"), ("F02", "적치 2열"), ("S01", "출하장"))),
-    ):
-        wh = db.scalar(select(Warehouse).where(Warehouse.code == wcode))
-        if wh is None:
-            wh = Warehouse(code=wcode, name=wname, kind="internal")
-            db.add(wh)
-            db.flush()
-        for code, name in places:
-            have = db.scalar(
-                select(Location).where(Location.warehouse_id == wh.id, Location.code == code)
-            )
-            locs[f"{wcode}-{code}"] = have or Location(warehouse_id=wh.id, code=code, name=name)
-            if have is None:
-                db.add(locs[f"{wcode}-{code}"])
-    db.flush()
-    # 파렛트 종류 (12/23): 마지막 공정 포장 정보에서 고른다
-    for pcode, pname, kind, mat, size in (
-        ("PLT-KCC", "KCC 목재 1100×1100", "KCC", "wood", (1100, 1100, 150)),
-        ("PLT-PL", "플라스틱 1100×1100", "자사", "plastic", (1100, 1100, 150)),
-    ):
-        if db.scalar(select(PalletType.id).where(PalletType.code == pcode)) is None:
-            db.add(PalletType(code=pcode, name=pname, kind=kind, material=mat,
-                              length=size[0], width=size[1], height=size[2],
-                              returnable=kind == "KCC"))  # fmt: skip
-    db.flush()
+    locs = seed_places(db)
     loc = locs["WH02-A01"]
     numbering.ensure_at_least(db, "asset", 12, kind="MD")
     if db.scalar(select(Asset.id).where(Asset.code == "MD000012")) is None:

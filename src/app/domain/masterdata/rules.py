@@ -139,6 +139,8 @@ CODE_NUMBER_FIELD: dict[str, tuple[str, str]] = {
     "equipment_kind": ("equipment", "kind"),
 }
 
+SINGLE_FLUTES = ("A", "B", "E", "F", "G")  # 한 글자 골: 코드는 F를 앞에 (12/31)
+
 # 품목 칸 → 코드표 종류
 FIELD_CODE_TYPE: dict[str, dict[str, str]] = {
     "P": {"paper_type": "paper_type"},
@@ -152,7 +154,7 @@ FIELD_CODE_TYPE: dict[str, dict[str, str]] = {
 PROCUREMENT = {"buy": "구매", "make": "제조", "mixed": "혼용"}  # 구성품
 # 완제품 조달 (변경 검토 2.2): 구매는 페트 박스처럼 사서 파는 품목. 라우팅·판 구성이 없다
 PROCUREMENT_F = {"make": "생산", "buy": "구매"}
-PRINT_METHOD = {"offset": "오프셋", "uv": "UV", "flexo": "플렉소", "none": "무지"}
+PRINT_METHOD = {"offset": "옵셋", "uv": "UV", "flexo": "플렉소", "none": "무지"}
 PRINTED = ("offset", "uv", "flexo")
 # 원지·원단 조합 (v1.4 3.1, 변경 검토 2.2): 자재 칸과 기본 라우팅이 정해진다.
 # 싸바리는 따로 고른다 (sabari). 박스 유형은 두지 않고 태그로 보여준다 (item_tags)

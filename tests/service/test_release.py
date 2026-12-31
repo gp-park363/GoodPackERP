@@ -291,6 +291,6 @@ def test_plain_item_with_finishing_needs_design(demo: Session) -> None:
     assert "/design/print/" in "".join(  # 디자인실 인쇄 사양 확정 목록에 나온다
         f"/design/print/{r.item.id}" for r in design_dept.print_queue(demo) if r.item.id == it.id
     )
-    it.coating, it.finishes = "MATTE", None  # 코팅만 있으면 디자인 확정 없이
+    it.coating, it.finishes = "CR_MATTE", None  # 코팅만 있으면 디자인 확정 없이
     demo.flush()
     assert not sales.needs_design(it) and "design" not in sales.line_tags(o, box)

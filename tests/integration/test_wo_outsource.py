@@ -22,7 +22,7 @@ pytestmark = pytest.mark.db
 STEPS: list[b.Step] = [
     ("OP00", None, None),
     ("OP01", None, None),
-    ("OP02", "UV", "V0001"),  # 코팅 외주 A코팅
+    ("OP02", "UVO_GLOSS", "V0001"),  # 코팅 외주 A코팅
     ("OP05", None, None),
     ("OP06", None, None),
     ("OP07", None, None),

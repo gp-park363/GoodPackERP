@@ -5,6 +5,8 @@ uv run goodpackerp create-user <아이디> <이름> --role sysadmin [--partner-i
 uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 00105 …) + 견적·디자인·발주서
 uv run goodpackerp seed-demo --master   # 기준정보만 (견적·발주서·생산·외주·발주 없음)
 uv run goodpackerp reset-demo --master --yes   # 개발 DB를 비우고 데모 다시 (계정·역할은 남김)
+uv run goodpackerp seed-base   # 기준정보 넣기: 협력사·원지·원단·단가 (운영에서도, 두 번 해도 같음)
+uv run goodpackerp reset-base --yes   # 모두 비우고 기준정보만 넣기 (계정·권한·설정은 남김)
 uv run goodpackerp reset-sales --yes   # 영업부터 진행된 데이터만 비우기 (기준정보·계정은 남김)
 uv run goodpackerp reset-sales --products --yes   # + 완제품·구성품·디자인·판 구성·목형까지
 uv run goodpackerp recalc-plates   # 모든 판의 시트·칼사이즈 면적, 사용률, 총 조, 배부 비율 다시
@@ -104,48 +106,22 @@ def _seed_demo(master: bool) -> None:
     print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 00105, 견적, Job).")
 
 
-# 비우지 않는 테이블: 계정·역할·권한, 마이그레이션이 넣은 기본값 (공정·단위·코드·라우팅 템플릿·설정)
-KEEP_TABLES = {
-    "alembic_version",
-    "app_user",
-    "user_role",
-    "user_session",
-    "role",
-    "role_permission",
-    "process",
-    "process_detail",
-    "unit",
-    "unit_conversion",
-    "code_value",
-    "routing_template",
-    "setting",
-    "number_format",
-}
-
-
 def _reset_demo(master: bool, yes: bool) -> None:
-    """개발 DB를 비우고 데모를 다시 넣는다. 계정은 남기고, 협력사 포털 계정은 같은 협력사
-    코드로 다시 잇는다 (데모에 없는 협력사면 아무것도 지우지 않고 멈춘다)."""
+    """개발 DB를 비우고 데모를 다시 넣는다. 계정은 남기고, 협력사 포털 계정은 이름이 같은
+    협력사에 다시 잇는다 (없으면 그 계정은 사용 중지)."""
     from sqlalchemy import text
 
     import app.core.models  # noqa: F401
     from app.core import numbering
     from app.core.config import get_settings
     from app.core.db import SessionLocal
+    from app.domain.reset import relink_portal, wipe_all
 
     if get_settings().env not in ("dev", "demo", "staging"):
         sys.exit("개발·시연·테스트 서버에서만 쓸 수 있어요 (GP_ENV).")
     if not yes:
         sys.exit("데이터를 모두 지워요. 맞으면 --yes 를 붙여 주세요.")
     with SessionLocal.begin() as db:
-        links = db.execute(
-            text("SELECT u.id, p.code FROM app_user u JOIN partner p ON p.id = u.partner_id")
-        ).all()
-        tables = [
-            t
-            for t in db.scalars(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
-            if t not in KEEP_TABLES and not t.startswith("procrastinate_")
-        ]
         # 사람이 직접 넣은 고객(작업자 있음)은 남긴다: 데모 고객 00105는 시스템이 넣는다
         cols = (
             "code, name, biz_no, phone, address, legacy_code, tax_type, tax_issue, "
@@ -175,8 +151,7 @@ def _reset_demo(master: bool, yes: bool) -> None:
                 "created_at FROM customer WHERE created_by IS NOT NULL"
             )
         )
-        db.execute(text("ALTER TABLE app_user DROP CONSTRAINT fk_app_user_partner_id_partner"))
-        db.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY"))
+        cleared, links = wipe_all(db)
         log = _seed(db, master)
         db.flush()
         kept = (
@@ -205,23 +180,39 @@ def _reset_demo(master: bool, yes: bool) -> None:
             log.append(f"직접 등록한 고객 {code} 남김")
             if code.isdigit():
                 numbering.ensure_at_least(db, "customer", int(code))
-        for uid, code in links:
-            pid = db.scalar(text("SELECT id FROM partner WHERE code = :c"), {"c": code})
-            if pid is None:  # 트랜잭션째 되돌린다 (아무것도 지워지지 않음)
-                raise SystemExit(
-                    f"포털 계정 {uid}의 협력사 {code}가 데모에 없어요. 계정을 먼저 정리해 주세요."
-                )
-            db.execute(
-                text("UPDATE app_user SET partner_id = :p WHERE id = :u"), {"p": pid, "u": uid}
-            )
-            log.append(f"포털 계정 {uid} → 협력사 {code}")
-        db.execute(
-            text(
-                "ALTER TABLE app_user ADD CONSTRAINT fk_app_user_partner_id_partner "
-                "FOREIGN KEY (partner_id) REFERENCES partner (id)"
-            )
-        )
-    print(f"비운 테이블 {len(tables)}개")
+        log += relink_portal(db, links)
+    print(f"비운 테이블 {cleared}개")
+    print("\n".join(log))
+
+
+def _seed_base() -> None:
+    """기준정보 넣기 (12/31): 협력사·원지·원단·단가. 운영에서도 쓴다. 있는 것은 그대로 둔다."""
+    import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
+    from app.core.db import SessionLocal
+    from app.domain.masterdata.base_seed import seed_base
+
+    with SessionLocal.begin() as db:
+        log = seed_base(db)
+    print("\n".join(log) if log else "기준정보가 이미 모두 있어요.")
+
+
+def _reset_base(yes: bool) -> None:
+    """모두 비우고 기준정보만 넣는다 (12/31). 고객·데모는 없다. 계정·권한·운영 설정은 남긴다."""
+    import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
+    from app.core.config import get_settings
+    from app.core.db import SessionLocal
+    from app.domain.masterdata.base_seed import seed_base
+    from app.domain.reset import relink_portal, wipe_all
+
+    if get_settings().env not in ("dev", "demo", "staging"):
+        sys.exit("개발·시연·테스트 서버에서만 쓸 수 있어요 (GP_ENV).")
+    if not yes:
+        sys.exit("직접 등록한 고객까지 데이터를 모두 지워요. 맞으면 --yes 를 붙여 주세요.")
+    with SessionLocal.begin() as db:
+        cleared, links = wipe_all(db)
+        log = seed_base(db)
+        log += relink_portal(db, links)
+    print(f"비운 테이블 {cleared}개")
     print("\n".join(log))
 
 
@@ -294,6 +285,11 @@ def main() -> None:
     rd = sub.add_parser("reset-demo", help="개발 DB를 비우고 데모 다시 넣기 (계정·역할은 남김)")
     rd.add_argument("--master", action="store_true", help="기준정보만 (견적·발주서·생산 없음)")
     rd.add_argument("--yes", action="store_true", help="지우는 것에 동의")
+    sub.add_parser("seed-base", help="기준정보 넣기: 협력사·원지·원단·단가 (있는 것은 그대로)")
+    rb = sub.add_parser(
+        "reset-base", help="모두 비우고 기준정보만 넣기 (계정·권한·운영 설정은 남김)"
+    )
+    rb.add_argument("--yes", action="store_true", help="지우는 것에 동의")
     rs = sub.add_parser(
         "reset-sales",
         help="영업부터 진행된 데이터만 비우기 (기준정보·판 구성·금형 대장·계정은 남김)",
@@ -317,6 +313,10 @@ def main() -> None:
             _seed_demo(args.master)
         case "reset-demo":
             _reset_demo(args.master, args.yes)
+        case "seed-base":
+            _seed_base()
+        case "reset-base":
+            _reset_base(args.yes)
         case "reset-sales":
             _reset_sales(args.yes, args.products)
         case "recalc-plates":

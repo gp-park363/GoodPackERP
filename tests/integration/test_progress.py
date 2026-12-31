@@ -36,7 +36,7 @@ def _cells(row: pg.Row) -> dict[str, tuple[str, str]]:
 
 def _order(db: Session):
     w = b.world(db)
-    bd = b.sheet(w, "S", "B골 양면 원단", 900, flute="BD")
+    bd = b.sheet(w, "S", "B골 양면 원단", 900, flute="FB")
     box = b.product(
         w, "무지 골판지 진행", steps=CORR, sheet_item=bd, print_method="none", blank=(700, 1000)
     )
@@ -275,7 +275,7 @@ def test_demo_has_two_or_more_rows_per_customer(db: Session) -> None:
 def test_board_more_products_tooltip(client: TestClient, db: Session) -> None:  # noqa: F811
     """제품 3개 이상: 앞 2개만 보이고 「외 n」에 마우스를 올리면 전체 제품·수량"""
     w = b.world(db)
-    bd = b.sheet(w, "S", "B골 양면 원단", 900, flute="BD")
+    bd = b.sheet(w, "S", "B골 양면 원단", 900, flute="FB")
     boxes = [
         b.product(
             w, f"여러 제품 {i}", steps=CORR, sheet_item=bd, print_method="none", blank=(700, 1000)

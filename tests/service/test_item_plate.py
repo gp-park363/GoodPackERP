@@ -16,7 +16,7 @@ from app.domain.masterdata.models import Customer, Item
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
 pytestmark = pytest.mark.db
-BOX, PAPER = "F001050002300", "PMNL350"
+BOX, PAPER = "F001050002300", "PSCB350"
 
 
 def _item(db: Session, code: str) -> Item:

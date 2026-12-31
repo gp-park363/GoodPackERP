@@ -41,7 +41,7 @@ pytestmark = pytest.mark.db
 def make_order(db: Session) -> tuple[SalesOrder, Job]:
     """생산 확정까지 간 발주서: 원단 발주, 외주 코팅이 있는 Job."""
     w = b.world(db)
-    bd = b.sheet(w, "S", "문서조회 원단", 900, flute="BD")
+    bd = b.sheet(w, "S", "문서조회 원단", 900, flute="FB")
     steps: list[b.Step] = [
         ("OP05", None, None), ("OP06", None, None), ("OP07", None, None),
     ]  # fmt: skip

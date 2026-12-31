@@ -53,8 +53,8 @@ PRE = ("OP00", "OP01")  # 세부 공정 기본값이 있는 공정 (인쇄 방�
 
 def test_suggest_routing_options() -> None:
     assert _suggest(PAPER) == ["OP00", "OP01·OFFSET", "OP05", "OP06", "OP07"]
-    assert _suggest(PAPER, coatings=["MATTE"], finishes=["SILK", "GOLD"]) == [
-        "OP00", "OP01·OFFSET", "OP02·MATTE", "OP03·SILK", "OP03·GOLD",
+    assert _suggest(PAPER, coatings=["CR_MATTE"], finishes=["SILK_SPOT", "GOLD"]) == [
+        "OP00", "OP01·OFFSET", "OP02·CR_MATTE", "OP03·SILK_SPOT", "OP03·GOLD",
         "OP05", "OP06", "OP07",
     ]  # fmt: skip
     assert _suggest(PAPER, print_method="none") == ["OP05", "OP06", "OP07"]
@@ -131,8 +131,8 @@ def test_production_type_checks_sheets(demo: Session) -> None:
         md.update_item(demo, box, {"production_type": "paper"})  # 합지 원단이 남아 있다
     with pytest.raises(BusinessError, match="코팅 세부 공정에 없는"):
         md.update_item(demo, box, {"coating": "NOPE"})
-    md.update_item(demo, box, {"finishes": "silk,gold, silk"})
-    assert box.finishes == "SILK, GOLD"
+    md.update_item(demo, box, {"finishes": "silk_spot,gold, silk_spot"})
+    assert box.finishes == "SILK_SPOT, GOLD"
 
 
 @pytest.mark.db
@@ -167,7 +167,7 @@ def test_generate_routing_from_spec(demo: Session) -> None:
     codes = [ln.process_code + (f"·{ln.detail.code}" if ln.detail else "") for ln in lines]
     # 원지+원단 템플릿 + 무광 코팅 + 실크·은박 + 구성품 조립(OP10)
     assert codes == [
-        "OP00", "OP01·OFFSET", "OP02·MATTE", "OP03·SILK", "OP03·SILVER",
+        "OP00", "OP01·OFFSET", "OP02·CR_MATTE", "OP03·SILK_SPOT", "OP03·SILVER",
         "OP04", "OP05", "OP06", "OP07·M1", "OP10",  # 접착 = 기본 단면 (12/18)
     ]  # fmt: skip
     ins = md.generate_routing(demo, insert, replace=True)
@@ -291,7 +291,7 @@ def test_component_and_routing_screens(client: TestClient, db: Session) -> None:
     assert r.status_code == 200 and f">{pad.code}</a>" not in r.text
 
     routing = ok(client, f"{url}?tab=routing")
-    assert "사양 기준으로 다시 만들기" in routing and "OP02·MATTE" in routing
+    assert "사양 기준으로 다시 만들기" in routing and "OP02·CR_MATTE" in routing
     r = client.post(f"{url}/routing/generate", data={"replace": "true"}, headers=hx)
     assert r.status_code == 200 and "HX-Trigger" in r.headers
     basic = ok(client, f"{url}?tab=basic")  # 완제품 입력 묶음 (12/14): 원지·원단은 품목으로 고른다
@@ -338,14 +338,18 @@ def test_default_routing_on_save(demo: Session) -> None:
     ]  # fmt: skip
     # 가공 정보는 고른 순서대로 코팅 → 후가공
     got = make(
-        "가공", paper_item_id=paper, coating="SPOT_UV, MATTE", finishes="SILVER, SILK", **printed
+        "가공",
+        paper_item_id=paper,
+        coating="OPP_GLOSS, CR_MATTE",
+        finishes="SILVER, SILK_SPOT",
+        **printed,
     )
-    assert got[2:6] == ["OP02·SPOT_UV", "OP02·MATTE", "OP03·SILVER", "OP03·SILK"]
+    assert got[2:6] == ["OP02·OPP_GLOSS", "OP02·CR_MATTE", "OP03·SILVER", "OP03·SILK_SPOT"]
 
     # 고친 라우팅은 다시 저장해도 덮지 않는다
     it = demo.scalars(select(Item).where(Item.name == "원지만")).one()
     md.delete_routing_line(demo, md.routing_lines(demo, it.id)[-1])
-    md.update_item(demo, it, {"coating": "MATTE"}, allow_duplicate=True)
+    md.update_item(demo, it, {"coating": "CR_MATTE"}, allow_duplicate=True)
     assert [ln.process_code for ln in md.routing_lines(demo, it.id)] == [
         c.split("·")[0] for c in base[:-1]
     ]

@@ -131,7 +131,7 @@ def test_example_rows_register(db: Session, sheets: dict[str, list[dict[str, Any
         assert not errors, (sheet, key, errors)
 
     box = db.scalars(select(Item).where(Item.name == "선물세트 박스")).one()
-    assert box.coating == "MATTE" and box.finishes == "GOLD, PRESS"  # 이름으로 적은 세부 공정
+    assert box.coating == "CR_MATTE" and box.finishes == "GOLD, PRESS"  # 이름으로 적은 세부 공정
     assert (box.sheet_length, box.liner_length) == (788, 800)  # 원지·원단 규격은 따로
     # 판_마스터의 판에 품목마스터의 판 이름·조로 앉는다 (12/25)
     assert box.plate is not None and box.plate.name == "선물세트 박스"

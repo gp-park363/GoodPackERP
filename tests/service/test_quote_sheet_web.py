@@ -25,7 +25,7 @@ def _register(c: TestClient, db: Session, *, dieline: bool = True) -> Quote:
     cust = db.scalar(select(Customer).where(Customer.code == "00105"))
     assert cust is not None
     page = ok(c, "/sales/quotes/new")
-    assert "견적 등록" in page and "칼선 의뢰 함께" in page and "삼면접착형" in page
+    assert "견적 등록" in page and "칼선 의뢰 함께" in page and "B형 - 삼면접착" in page
     # 수량 구간 칸 셋 (처음 값 = 설정 기본값), 원지·원단 고르기 두 칸
     assert 'name="tier-3" value="10,000"' in page and 'name="tier-2" value="5,000"' in page
     assert 'name="box-n1-paper_item_id"' in page and 'name="box-n1-board_item_id"' in page
@@ -36,7 +36,7 @@ def _register(c: TestClient, db: Session, *, dieline: bool = True) -> Quote:
         "tier-3": "",
         "box-n1-name": "선물 상자",
         "box-n1-box_type": "BT02",
-        "box-n1-paper_item_id": "PMNL350",
+        "box-n1-paper_item_id": "PSCB350",
         "box-n1-length": "200",
         "box-n1-width": "150",
         "box-n1-height": "80",
@@ -98,7 +98,7 @@ def test_register_and_sheet(client: TestClient, db: Session) -> None:  # noqa: F
     )
     assert r.status_code == 200 and "안 1" in r.text
     a = q.options[0]
-    paper = db.scalar(select(Item).where(Item.code == "PMNL350"))
+    paper = db.scalar(select(Item).where(Item.code == "PSCB350"))
     pa = f"o{a.id}-"
     form = {
         "name": "합판",

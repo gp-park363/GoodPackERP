@@ -134,7 +134,7 @@ def test_full_flow_to_finished_lot(m5: Session) -> None:
     )  # fmt: skip
     assert job.status == "running" and job.wip_qty == 1000
     assert "판 폐기" in (_wo(job, "OP00").note or "")
-    paper = m5.scalar(select(Item).where(Item.code == "PMNL350"))
+    paper = m5.scalar(select(Item).where(Item.code == "PSCB350"))
     assert paper and mat.on_hand(m5, paper.id) == 0  # 원지 1,011매 투입 차감
     # 다음 공정(합지)은 재공이 외주로 나가기 전엔 순서상 막힌다
     with pytest.raises(BusinessError, match="앞 공정"):

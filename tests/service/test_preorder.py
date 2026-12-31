@@ -32,7 +32,7 @@ from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 �
 
 pytestmark = pytest.mark.db
 
-PAPER, BOARD = "PMNL350", "SK01E0"
+PAPER, BOARD = "PSCB350", "SK01FE"
 SIZE = SheetSize(788, 1091)
 
 

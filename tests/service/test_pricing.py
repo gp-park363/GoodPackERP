@@ -60,7 +60,7 @@ def test_find_rate_order(db: Session) -> None:
     assert seed_demo(db)
     _off(db, "OP05")
     today = clock.today()
-    ctx = md.RateContext(die_press="hl", material="board", flute="E0", ply="single", up=2)
+    ctx = md.RateContext(die_press="hl", material="board", flute="FE", ply="single", up=2)
 
     def found(c: md.RateContext = ctx, detail: int | None = None) -> D | None:
         r = md.find_rate(db, "OP05", detail, None, c)
@@ -72,7 +72,7 @@ def test_find_rate_order(db: Session) -> None:
     _rate(db, "OP05", 99, valid_from=today + timedelta(days=1))
     assert found() == 11
     _rate(db, "OP05", 20, press="hl")
-    _rate(db, "OP05", 30, press="hl", flutes="B0, E0", up_from=2, up_to=4)
+    _rate(db, "OP05", 30, press="hl", flutes="FB, FE", up_from=2, up_to=4)
     _rate(db, "OP05", 40, press="dg", material="board", ply="single", up_from=1)
     assert found() == 30
     assert found(replace(ctx, up=5)) == 20

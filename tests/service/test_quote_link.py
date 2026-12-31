@@ -62,7 +62,7 @@ def test_confirm_print_same_and_changed(demo: Session) -> None:
     assert rev_row.reason_kind == "design" and "front_colors" in rev_row.changes
 
     # 확정 뒤 인쇄 칸·코팅이 바뀌면 확정이 풀려 다시 요청값 (묶음별 잠금 없음, 12/25)
-    md.update_item(demo, box, {"coating": "SPOT_UV"}, allow_duplicate=True)
+    md.update_item(demo, box, {"coating": "OPP_GLOSS"}, allow_duplicate=True)
     assert md.print_source(box) == "requested" and box.print_requested is None
     md.confirm_print(demo, box)
     md.update_item(demo, box, {"back_colors": (box.back_colors or 0) + 1}, allow_duplicate=True)

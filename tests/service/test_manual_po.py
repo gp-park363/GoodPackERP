@@ -351,7 +351,7 @@ def test_mrp_splits_sheet_and_sub_orders(client: TestClient, db: Session) -> Non
     order = db.scalar(select(SalesOrder))
     assert order is not None
     plate, sup = _item(db, "RPL0001"), _supplier(db)  # V0004 = 원지 공급사
-    paper = _item(db, "PMNL350")
+    paper = _item(db, "PSCB350")
     assert paper is not None
     db.add(
         MaterialPrice(item_id=plate.id, partner_id=sup.id, price_unit="PLATE", unit_price=D(9000))

@@ -87,7 +87,11 @@ def _partner(db: Session, name: str, kind: str) -> Partner:
 
 
 def _material(db: Session, category: str, values: dict[str, Any]) -> Item:
-    have = db.scalar(select(Item).where(Item.category == category, Item.name == values["name"]))
+    if category == "P":  # 원지·원단은 사양이 코드다 (기준정보에 이미 있을 수 있다)
+        same = Item.code == f"P{values['paper_type']}{values['gsm']:03d}"
+    else:
+        same = Item.code == f"S{values['mix']}{values['flute']}"
+    have = db.scalar(select(Item).where(same))
     if have is not None:
         return have
     it = svc.create_item(db, category, values, allow_duplicate=True)
@@ -143,8 +147,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
     ):
         return []  # 제품까지 넣은 것 (reset-sales --products 뒤에는 고객을 그대로 다시 쓴다)
     fresh = first is None  # 처음 넣기: 단가까지 (제품만 다시 넣을 때는 단가가 남아 있다)
-    paper = db.scalar(select(Item).where(Item.name == "마닐라 350g").limit(1))
-    liner = db.scalar(select(Item).where(Item.name == "E골 편면 K01").limit(1))
+    paper = db.scalar(select(Item).where(Item.code == "PSCB350"))
+    liner = db.scalar(select(Item).where(Item.code == "SK01FE"))
     v0001 = db.scalar(select(Partner).where(Partner.name == "A코팅"))
     v0003 = db.scalar(select(Partner).where(Partner.name == "C박"))
     v0004 = db.scalar(select(Partner).where(Partner.name == "한국제지"))
@@ -168,7 +172,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         "S",
         {
             "name": "B골 양면 K01",
-            "flute": "B0",
+            "flute": "FB",
             "mix": "K01",
         },
     )
@@ -188,8 +192,8 @@ def seed_catalog_demo(db: Session) -> list[str]:
 
     # ---- 외주 단가: 라우팅을 만들 때 외주처가 정해진다 (공정단가표의 외주 단가)
     for proc, detail, partner, unit, price, minimum in (
-        ("OP02", "GLOSS", v0001, "SHT", 35, 50000),
-        ("OP02", "UV", v0001, "SHT", 45, 50000),
+        ("OP02", "CR_GLOSS", v0001, "SHT", 35, 50000),
+        ("OP02", "UVO_GLOSS", v0001, "SHT", 45, 50000),
         ("OP03", "GOLD", v0003, "SHT", 55, 60000),
         ("OP03", "PRESS", v0003, "SHT", 40, 50000),
         ("OP01", "FLEXO", flexo, "SHT", 80, 100000),  # 플렉소 인쇄 (원단만)
@@ -217,7 +221,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
         **offset,
         "customer_id": food.id,
         "production_type": "paper",
-        "coating": "GLOSS",
+        "coating": "CR_GLOSS",
         "finishes": "GOLD",
         "base_sheet_item_id": paper.id,
         "sheet_length": 788,
@@ -239,7 +243,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
             "name": "무지 소스 단상자",
             "production_type": "paper",
             "print_method": "none",  # 무지: 출력·인쇄 없음
-            "coating": "UV",
+            "coating": "UVO_GLOSS",
             "length": 200,
             "width": 150,
             "height": 60,
@@ -364,7 +368,7 @@ def seed_catalog_demo(db: Session) -> list[str]:
             "sabari": True,
             "board_spec": "회색 판지 2mm",
             "board_supply": "partner",  # 싸바리 외주사가 보드 조달
-            "coating": "MATTE",
+            "coating": "CR_MATTE",
             "finishes": "GOLD",
             "length": 120,
             "width": 100,

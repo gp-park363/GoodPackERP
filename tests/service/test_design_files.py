@@ -180,7 +180,7 @@ def test_fix_on_design_detail_with_finish(client: TestClient, db: Session) -> No
     page = ok(client, f"/sales/designs/{d.id}")
     assert 'id="fix"' in page and f'action="/sales/designs/{d.id}/fix"' in page
     item = d.item
-    new = "GLOSS" if item.coating != "GLOSS" else "MATTE"
+    new = "CR_GLOSS" if item.coating != "CR_GLOSS" else "CR_MATTE"
     r = client.post(
         f"/sales/designs/{d.id}/fix",
         data={"design_fee": "300,000", "coating": new},

@@ -9,14 +9,17 @@ MES·외주·출하·정산과 그 알림·진행 기록·기록·첨부 파일.
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
 from typing import Any, cast
 
 from sqlalchemy import CheckConstraint, CursorResult, Table, delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 import app.core.models  # noqa: F401  모든 테이블 등록
+from app.core import numbering
 from app.core.activity import ActivityLog
 from app.core.audit import AuditLog
+from app.core.auth.models import AppUser, UserSession
 from app.core.db import Base
 from app.core.files import FileDownloadLog, FileObject, get_storage
 from app.core.notify import Notification
@@ -34,6 +37,7 @@ from app.domain.masterdata.models import (
     LayoutLine,
     LayoutTool,
     MaterialPrice,
+    Partner,
     ProcessMaterial,
     ProcessNote,
     ProductComponent,
@@ -249,3 +253,95 @@ def _delete_files_after_commit(db: Session, keys: list[str]) -> None:
         storage = get_storage()
         for k in keys:
             storage.delete(k)
+
+
+# ---------------------------------------------------------------- 기준정보까지 모두 비우기 (12/31)
+
+# 남기는 표: 계정·역할·권한, 운영 설정, 번호 형식, 코드(마이그레이션이 넣음), 운영 기록
+KEEP_TABLES = frozenset(
+    {
+        "alembic_version", "app_user", "user_role", "user_session", "role", "role_permission",
+        "process", "process_detail", "unit", "unit_conversion", "code_value", "routing_template",
+        "setting", "number_format", "announcement", "backup_log", "error_log", "system_alert",
+    }
+)  # fmt: skip
+_PORTAL_FK = "fk_app_user_partner_id_partner"
+
+
+@dataclass(frozen=True)
+class PortalLink:
+    """비우기 전 포털 계정이 이어진 협력사."""
+
+    user_id: int
+    login: str
+    code: str
+    name: str
+    kind: str
+
+
+def wipe_all(db: Session) -> tuple[int, list[PortalLink]]:
+    """KEEP_TABLES만 남기고 모두 비운다. 번호는 처음부터, 저장 파일은 커밋 뒤 지운다.
+
+    이어서 기준정보나 데모를 넣고 **같은 트랜잭션에서** `relink_portal`을 불러야 한다
+    (그 사이 포털 계정은 없는 협력사를 가리킨다)."""
+    links = [
+        PortalLink(*r)
+        for r in db.execute(
+            select(AppUser.id, AppUser.login, Partner.code, Partner.name, Partner.kind)
+            .join(Partner, Partner.id == AppUser.partner_id)
+            .order_by(AppUser.id)
+        ).all()
+    ]
+    files = list(db.scalars(select(FileObject.storage_key)))
+    tables = [
+        t
+        for t in db.scalars(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
+        if t not in KEEP_TABLES and not t.startswith("procrastinate_")
+    ]
+    db.flush()
+    db.expunge_all()
+    db.execute(text(f"ALTER TABLE app_user DROP CONSTRAINT {_PORTAL_FK}"))
+    db.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY"))
+    # 쓰는 곳이 없어졌으므로 「사용 안 함」으로 남긴 옛 코드도 지운다
+    for t in ("code_value", "process_detail"):
+        db.execute(text(f"DELETE FROM {t} WHERE NOT is_active"))
+    _delete_files_after_commit(db, files)
+    return len(tables), links
+
+
+def relink_portal(db: Session, links: list[PortalLink]) -> list[str]:
+    """포털 계정을 이름이 같은 협력사에 다시 잇는다. 코드는 새로 매겨 다른 회사일 수 있어 안 본다.
+
+    같은 협력사가 없으면 옛 협력사를 「사용 안 함」으로 되살려 잇고, 계정은 사용 중지한다."""
+    log: list[str] = []
+    ids = {p.name: p.id for p in db.scalars(select(Partner).order_by(Partner.id.desc()))}
+    lost: dict[str, int] = {}
+    for k in links:
+        pid = ids.get(k.name)
+        if pid is None and k.name not in lost:
+            old = Partner(
+                code=numbering.next_number(db, "partner"),
+                name=k.name,
+                kind="outsource" if k.kind == "design" else k.kind,  # 디자인은 고객이 있어야 한다
+                is_active=False,
+                note="비우기 전 포털 계정이 쓰던 협력사",
+            )
+            db.add(old)
+            db.flush()
+            lost[k.name] = old.id
+        user = db.get_one(AppUser, k.user_id)
+        user.partner_id = pid or lost[k.name]
+        if pid is None:
+            user.is_active = False
+            db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+            log.append(f"포털 계정 {k.login} 사용 중지 (협력사 {k.name}이(가) 새 기준정보에 없음)")
+        else:
+            log.append(f"포털 계정 {k.login} → 협력사 {k.name}")
+    db.flush()
+    db.execute(
+        text(
+            f"ALTER TABLE app_user ADD CONSTRAINT {_PORTAL_FK} "
+            "FOREIGN KEY (partner_id) REFERENCES partner (id)"
+        )
+    )
+    return log

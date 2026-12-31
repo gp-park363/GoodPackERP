@@ -199,7 +199,7 @@ def test_rate_screen_conditions_and_tiers(
     sales = login_as(("sales",), make_user)
     data = {
         "process_code": "OP05", "unit_code": "SHT", "unit_price": "0", "min_charge": "75000",
-        "press": "hl", "material": "board", "flutes": "E0", "ply": "single", "printed": "Y",
+        "press": "hl", "material": "board", "flutes": "FE", "ply": "single", "printed": "Y",
         "up_from": "2", "up_to": "4", "tier_basis": "sheet", "setup_fee": "20000",
         "spot_only_min": "3:250000, 4 : 400000", "tiers": "1:50:30; 1,000:45; 3000:40",
     }  # fmt: skip
@@ -213,7 +213,7 @@ def test_rate_screen_conditions_and_tiers(
     url = loc.split("?")[0]
     row = db.get(ProcessRate, int(url.rsplit("/", 1)[1]))
     assert row is not None
-    assert (row.press, row.flutes, row.printed, row.up_to) == ("hl", "E0", True, 4)
+    assert (row.press, row.flutes, row.printed, row.up_to) == ("hl", "FE", True, 4)
     assert row.spot_only_min == "3:250000,4:400000" and row.setup_fee == 20000
     assert [(t.start, t.unit_price, t.min_unit) for t in row.tiers] == [
         (1, 50, 30), (1000, 45, None), (3000, 40, None),

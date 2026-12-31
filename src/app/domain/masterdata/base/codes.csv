@@ -1,0 +1,126 @@
+type,code,name,sort_order,note
+paper_type,SCB,SC,10,평량: 220 · 240 · 260 · 280 · 300 · 350 · 400 · 450 · 500
+paper_type,ABR,AB라이트,20,평량: 215 · 235 · 250 · 270 · 295 · 325 · 350
+paper_type,ART,아트,30,평량: 80 · 90 · 100 · 120 · 150 · 180 · 200 · 220 · 250 · 300
+paper_type,IV0,IV,40,평량: 220 · 240 · 260 · 280 · 300 · 350 · 400 · 450 · 500
+paper_type,BV0,BV,50,평량: 230 · 300 · 350 · 400 · 450
+paper_type,B00,B,60,평량: 200 · 220 · 230 · 250 · 280 · 300 · 350 · 400 · 420 · 450
+paper_type,KB0,KB,70,평량: 240 · 260 · 280 · 300 · 350 · 400 · 450 · 500 · 550
+paper_type,ALK,알리킹,80,평량: 215 · 235 · 240 · 250 · 270 · 295 · 325
+paper_type,CCP,CCP,90,평량: 250 · 300 · 350 · 400
+paper_type,BTP,뷰티팩,100,평량: 300 · 350 · 400
+paper_type,SNW,스노우,110,평량: 80 · 90 · 100 · 120 · 150 · 180 · 200 · 220 · 250 · 300
+paper_type,PAT,편아트,120,평량: 120 · 140 · 160
+paper_type,MOJ,모조(백상),130,평량: 70 · 80 · 90 · 95 · 100 · 120 · 150 · 180 · 220 · 260
+mix,B01,B.B,1,
+mix,B02,B.K,2,
+mix,B03,B.S,3,
+mix,B04,B.S.B,4,
+mix,B05,B.S.S,5,
+mix,B06,B.S.S.S.SK,6,
+mix,F01,식품.B,7,
+mix,F02,식품.K,8,
+mix,F03,식품.S,9,
+mix,F04,식품.식품,10,
+mix,F05,식품.식품.식품,11,
+mix,F06,황K.B,12,
+mix,F07,황K.K.K,13,
+mix,K01,K.B,14,
+mix,K02,K.CK.K.CK.KLB,15,평량: KLB 175
+mix,K03,K.K,16,
+mix,K04,K.K.K,17,
+mix,K05,K.K.K.K.K,18,
+mix,K06,K.K.K.K.S,19,
+mix,K07,K.K.K.S.SK,20,
+mix,K08,K.K.S,21,
+mix,K09,K.K.S.S.K,22,
+mix,K10,K.K.S.S.KLB,23,평량: KLB 175
+mix,K11,K.K.S.S.SK,24,
+mix,K12,K.K.S.S.WK,25,
+mix,K13,K.S,26,
+mix,K14,K.S.K,27,
+mix,K15,K.S.S,28,
+mix,K16,K.S.S.K.K,29,
+mix,K17,K.S.S.S.K,30,
+mix,K18,K.S.S.S.SK,31,
+mix,K19,K.S.WK,32,
+mix,K20,KLB.B,33,평량: KLB 175
+mix,K21,KLB.B.K,34,
+mix,K22,KLB.B.KLB,35,
+mix,K23,KLB.CK.K,36,
+mix,K24,KLB.CK.KLB,37,
+mix,K25,KLB.K,38,평량: KLB 175
+mix,K26,KLB.K.B,39,
+mix,K27,KLB.K.K,40,
+mix,K28,KLB.K.K.K.K,41,평량: KLB 175
+mix,K29,KLB.K.K.K.KLB,42,평량: KLB 175
+mix,K30,KLB.K.KLB,43,
+mix,K31,KLB.K.S.S.B,44,평량: KLB 175
+mix,K32,KLB.K.WK,45,평량: KLB 300
+mix,K33,KLB.S,46,평량: KLB 175
+mix,K34,KLB.S.B,47,
+mix,K35,KLB.S.K,48,
+mix,K36,KLB.S.KLB,49,
+mix,K37,KLB.S.S,50,
+mix,K38,KLB.S.S.K.K,51,평량: KLB 175
+mix,K39,KLB.S.S.S.K,52,평량: KLB 175
+mix,K40,KLB.S.S.S.KLB,53,평량: KLB 175
+mix,K41,KLB.S.S.S.S,54,평량: KLB 175
+mix,K42,KLB.S.SK,55,
+mix,S01,S.B,56,
+mix,S02,S.CK.S.K.CK,57,
+mix,S03,S.K,58,
+mix,S04,S.K.K.K.K,59,
+mix,S05,S.S,60,
+mix,S06,S.S.K.K.K,61,
+mix,S07,S.S.S.K.K,62,
+mix,S08,S.S.SK,63,
+mix,S09,SK.B,64,
+mix,S10,SK.B.B,65,
+mix,S11,SK.B.B.B.K,66,
+mix,S12,SK.B.B.K.K,67,
+mix,S13,SK.B.K,68,
+mix,S14,SK.B.SK,69,
+mix,S15,SK.CK,70,
+mix,S16,SK.CK.K,71,
+mix,S17,SK.CK.S,72,
+mix,S18,SK.K,73,
+mix,S19,SK.K.B,74,
+mix,S20,SK.K.K,75,
+mix,S21,SK.K.K.K.K,76,
+mix,S22,SK.K.K.K.황K,77,
+mix,S23,SK.K.S,78,
+mix,S24,SK.K.S.S.K,79,
+mix,S25,SK.K.SC,80,
+mix,S26,SK.K.SK,81,
+mix,S27,SK.S,82,
+mix,S28,SK.S.B,83,
+mix,S29,SK.S.K,84,
+mix,S30,SK.S.K.K.K,85,
+mix,S31,SK.S.S,86,
+mix,S32,SK.S.S.K.K,87,
+mix,S33,SK.S.S.S.B,88,
+mix,S34,SK.S.S.S.K,89,
+mix,S35,SK.S.S.S.S,90,
+mix,S36,SK.S.SK,91,
+mix,W01,WK.B,92,
+mix,W02,WK.B.B.B.K,93,
+mix,W03,WK.B.K,94,
+mix,W04,WK.CK.K,95,
+mix,W05,WK.K,96,
+mix,W06,WK.K.K,97,
+mix,W07,WK.K.K.K.K,98,
+mix,W08,WK.K.S,99,
+mix,W09,WK.K.WK,100,
+mix,W10,WK.S,101,
+mix,W11,WK.S.B,102,
+mix,W12,WK.S.K,103,
+mix,W13,WK.S.S,104,
+mix,W14,WK.S.S.K.K,105,
+mix,W15,WK.S.S.KK.WK,106,평량: KK 180
+mix,W16,WK.S.S.S.B,107,
+mix,W17,WK.S.S.S.K,108,
+mix,W18,WK.S.S.S.S,109,
+mix,W19,WK.S.SK,110,
+mix,W20,WK.S.WK,111,
+mix,WKK,화이트 크래프트,112,

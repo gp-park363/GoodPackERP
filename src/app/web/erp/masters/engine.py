@@ -256,11 +256,11 @@ def parse_value(db: Session, f: Field, raw: Any, row: Mapping[str, Any]) -> Any:
             if m := _NAME_CODE.match(s):  # '이름 (코드)'
                 s = m.group(2).strip()
             cv = db.get(CodeValue, (f.code_type, s.upper()))
-            if cv is None and f.code_type:  # 자리수가 모자란 코드 (S1 → S10, 12/23)
-                from app.domain.masterdata.service import code_width
+            if cv is None and f.code_type:  # 자리수가 모자란 코드 (S1 → S10, 골 B → FB)
+                from app.domain.masterdata.service import code_width, pad_code
 
-                if (w := code_width(db, f.code_type)) and len(s) < w:
-                    cv = db.get(CodeValue, (f.code_type, s.upper().ljust(w, "0")))
+                if (w := code_width(db, f.code_type)) and len(s) <= w:
+                    cv = db.get(CodeValue, (f.code_type, pad_code(db, f.code_type, s.upper())))
             if cv is None:  # 이름으로 친 경우 (12/15)
                 cv = db.scalars(
                     select(CodeValue).where(CodeValue.type == f.code_type, CodeValue.name == s)
@@ -271,7 +271,7 @@ def parse_value(db: Session, f: Field, raw: Any, row: Mapping[str, Any]) -> Any:
         case "ref":
             return _lookup_ref(db, f, s, row)
         case "multi":
-            # 코드나 이름 (12/20): MATTE, 무광 둘 다 받는다
+            # 코드나 이름 (12/20): CR_MATTE, 무광CR 둘 다 받는다
             opts = multi_options(db, f)
             by_name = {name: code for code, name in opts}
             parts = [c.strip() for c in s.replace(";", ",").split(",") if c.strip()]

@@ -226,7 +226,7 @@ def _template_update(db: Session, obj: Any, values: dict[str, Any]) -> Any:
 
 
 def _code_normalize(db: Session, values: dict[str, Any]) -> dict[str, Any]:
-    """코드표 코드: 번호 형식 자리수보다 짧으면 뒤에 0을 채운다 (12/23)."""
+    """코드표 코드: 번호 형식 자리수보다 짧으면 뒤에 0을 채운다 (12/23). 골은 B → FB."""
     if values.get("type") and isinstance(values.get("code"), str):
         code = values["code"].strip().upper()
         values = values | {"code": svc.pad_code(db, values["type"], code)}
@@ -259,7 +259,8 @@ CODES = MasterSpec(
             required=True,
             in_list=True,
             readonly_on_edit=True,
-            help="영문 대문자·숫자 (N2). 자리수가 모자라면 뒤에 0을 채워요 (지종 S1 → S10)",
+            help="영문 대문자·숫자 (N2). 자리수가 모자라면 뒤에 0을 채워요 (지종 S1 → S10). "
+            "골은 B → FB로 바꿔요",
         ),
         Field("name", "이름", required=True, in_list=True),
         Field("sort_order", "정렬", "int", default=0),
@@ -600,7 +601,7 @@ PROCESS_DETAILS = MasterSpec(
             "기본",
             "bool",
             in_list=True,
-            help="공정마다 하나. 세부 공정을 비운 줄은 이것으로 봐요 (예: 접착 → 단면접착)",
+            help="공정마다 하나. 세부 공정을 비운 줄은 이것으로 봐요 (예: 접착 → 단면)",
         ),
         Field("sort_order", "정렬", "int", default=0),
         Field("is_active", "사용", "bool", default=True, form=False),
@@ -646,7 +647,7 @@ ROUTING_TEMPLATES = MasterSpec(
 
 
 def _rate_normalize(db: Session, values: dict[str, Any]) -> dict[str, Any]:
-    """사내 인쇄는 세부 공정을 비우면 오프셋: 엑셀에서 같은 줄을 찾기 전에 채운다 (12/31)."""
+    """사내 인쇄는 세부 공정을 비우면 옵셋: 엑셀에서 같은 줄을 찾기 전에 채운다 (12/31)."""
     if values.get("process_code") == "OP01" and values.get("process_detail_id") is None:
         return values | {"process_detail_id": svc.default_detail_id(db, "OP01", "offset")}
     return values

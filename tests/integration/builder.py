@@ -97,7 +97,7 @@ def sheet(w: World, category: str, name: str, price: int, **values: Any) -> Item
     """시트 자재(원지 P / 원단 S) + 공급사 V0004 단가."""
     base: dict[str, Any] = {"name": name}
     if category == "P":
-        base |= {"paper_type": "MNL", "gsm": 350}
+        base |= {"paper_type": "SCB", "gsm": 350}
     else:
         base |= {"flute": "BF", "mix": "K01"}
     it = md.create_item(w.db, category, base | values, allow_duplicate=True)

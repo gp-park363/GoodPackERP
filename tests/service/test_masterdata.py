@@ -50,7 +50,7 @@ def test_demo_matches_design_examples(demo: Session) -> None:
     assert svc.item_tags(item(demo, "F001050002300")) == ["합지"]
     box = item(demo, "F001050002300")
     assert not box.is_incomplete
-    assert svc.finishing_summary(svc.routing_lines(demo, box.id)) == "무광 / 실크 → 은박"
+    assert svc.finishing_summary(svc.routing_lines(demo, box.id)) == "무광CR / 실크(별색) → 은박"
     assert seed_demo(demo) == []  # 두 번 넣지 않는다
 
 
@@ -80,7 +80,7 @@ def test_same_spec_paper_is_rejected(demo: Session) -> None:
             "P",
             {
                 "name": "중복",
-                "paper_type": "MNL",
+                "paper_type": "SCB",
                 "gsm": 350,
             },
         )
@@ -90,14 +90,14 @@ def test_same_spec_paper_is_rejected(demo: Session) -> None:
             "P",
             {
                 "name": "규격 넣은 원지",
-                "paper_type": "MNL",
+                "paper_type": "SCB",
                 "gsm": 300,
                 "sheet_length": 788,
                 "sheet_width": 1091,
             },
         )
-    made = svc.create_item(demo, "S", {"name": "A골 원단", "mix": "K01", "flute": "AD"})
-    assert made.code == "SK01AD"  # 지종 + 골유형
+    made = svc.create_item(demo, "S", {"name": "A골 원단", "mix": "K01", "flute": "FA"})
+    assert made.code == "SK01FA"  # 지종 + 골유형
 
 
 def test_duplicate_box_warns_unless_allowed(demo: Session) -> None:
@@ -174,7 +174,7 @@ def test_component_categories_and_supply(demo: Session) -> None:
     with pytest.raises(BusinessError, match="부속품"):
         _link(demo, box, item(demo, "RIK0001"))  # 잉크는 공정 원료비
     with pytest.raises(BusinessError, match="부속품"):
-        _link(demo, box, item(demo, "PMNL350"))  # 원지는 기준 원지 칸
+        _link(demo, box, item(demo, "PSCB350"))  # 원지는 기준 원지 칸
     with pytest.raises(BusinessError, match="이미 구성품"):
         _link(demo, box, item(demo, "I001050005100"))
     pad = svc.create_item(demo, "A", {"name": "EVA 패드", "sub_category": "ST"})

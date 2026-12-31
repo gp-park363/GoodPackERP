@@ -12,7 +12,7 @@ DG, HL = "dg", "hl"
 DIE_MAX_DG = (1020, 720)
 PRINT_MAX_DG = (1040, 740)
 DIE_MAX_HL = (1270, 910)  # 넘으면 톰슨 「한계 초과」 (out)
-HEAVY_FLUTES = ("A", "EB", "BB", "BA")
+HEAVY_FLUTES = ("FA", "EB", "BB", "BA")
 
 type Size = tuple[Decimal | int | None, Decimal | int | None]
 
@@ -27,10 +27,10 @@ def _known(size: Size) -> tuple[Decimal | int, Decimal | int] | None:
 
 
 def press_for(blank: Size, sheet: Size, *, liner_flute: str | None = None, uv: bool = False) -> str:
-    """판형. liner_flute = 원지에 합지하는 원단의 골 (코드 'A0'·'EB')."""
+    """판형. liner_flute = 원지에 합지하는 원단의 골 (코드 'FA'·'EB')."""
     if uv:
         return DG
-    if (liner_flute or "").upper().rstrip("0") in HEAVY_FLUTES:
+    if (liner_flute or "").upper() in HEAVY_FLUTES:
         return HL
     if (b := _known(blank)) is not None:
         return DG if _fits(b, DIE_MAX_DG) else HL
