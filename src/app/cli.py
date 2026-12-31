@@ -5,7 +5,7 @@ uv run goodpackerp create-user <아이디> <이름> --role sysadmin [--partner-i
 uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 00105 …) + 견적·디자인·발주서
 uv run goodpackerp seed-demo --master   # 기준정보만 (견적·발주서·생산·외주·발주 없음)
 uv run goodpackerp reset-demo --master --yes   # 개발 DB를 비우고 데모 다시 (계정·역할은 남김)
-uv run goodpackerp seed-base   # 기준정보 넣기: 협력사·원지·원단·단가 (운영에서도, 두 번 해도 같음)
+uv run goodpackerp seed-base   # 기준정보 넣기 + 확정 단가 적용 (배포 때 자동, 두 번 해도 같음)
 uv run goodpackerp reset-base --yes   # 모두 비우고 기준정보만 넣기 (계정·권한·설정은 남김)
 uv run goodpackerp reset-sales --yes   # 영업부터 진행된 데이터만 비우기 (기준정보·계정은 남김)
 uv run goodpackerp reset-sales --products --yes   # + 완제품·구성품·디자인·판 구성·목형까지
@@ -186,13 +186,15 @@ def _reset_demo(master: bool, yes: bool) -> None:
 
 
 def _seed_base() -> None:
-    """기준정보 넣기 (12/31): 협력사·원지·원단·단가. 운영에서도 쓴다. 있는 것은 그대로 둔다."""
+    """기준정보 넣기 (12/31): 협력사·원지·원단·단가. 운영에서도 쓴다. 있는 것은 그대로 둔다.
+    원지·원단 표준 단가·사내 공정 단가는 확정본이 바뀌었으면 바꾼다 (배포 때 migrate가 실행)."""
     import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
     from app.core.db import SessionLocal
-    from app.domain.masterdata.base_seed import seed_base
+    from app.domain.masterdata.base_seed import apply_prices, seed_base
 
     with SessionLocal.begin() as db:
         log = seed_base(db)
+        log += apply_prices(db)
     print("\n".join(log) if log else "기준정보가 이미 모두 있어요.")
 
 
@@ -201,7 +203,7 @@ def _reset_base(yes: bool) -> None:
     import app.core.models  # noqa: F401  모든 테이블 등록 (FK 해석)
     from app.core.config import get_settings
     from app.core.db import SessionLocal
-    from app.domain.masterdata.base_seed import seed_base
+    from app.domain.masterdata.base_seed import apply_prices, seed_base
     from app.domain.reset import relink_portal, wipe_all
 
     if get_settings().env not in ("dev", "demo", "staging"):
@@ -211,6 +213,7 @@ def _reset_base(yes: bool) -> None:
     with SessionLocal.begin() as db:
         cleared, links = wipe_all(db)
         log = seed_base(db)
+        log += apply_prices(db)
         log += relink_portal(db, links)
     print(f"비운 테이블 {cleared}개")
     print("\n".join(log))
@@ -285,7 +288,9 @@ def main() -> None:
     rd = sub.add_parser("reset-demo", help="개발 DB를 비우고 데모 다시 넣기 (계정·역할은 남김)")
     rd.add_argument("--master", action="store_true", help="기준정보만 (견적·발주서·생산 없음)")
     rd.add_argument("--yes", action="store_true", help="지우는 것에 동의")
-    sub.add_parser("seed-base", help="기준정보 넣기: 협력사·원지·원단·단가 (있는 것은 그대로)")
+    sub.add_parser(
+        "seed-base", help="기준정보 넣기 (있는 것은 그대로) + 확정 단가가 바뀌었으면 적용"
+    )
     rb = sub.add_parser(
         "reset-base", help="모두 비우고 기준정보만 넣기 (계정·권한·운영 설정은 남김)"
     )

@@ -70,7 +70,8 @@ services:
 
   migrate:
     <<: *app
-    command: ["alembic", "upgrade", "head"]
+    # 확정 단가 (12/31): 마이그레이션 뒤 기준정보 넣기. 확정 단가(masterdata/base)가 바뀌었으면 적용
+    command: ["sh", "-c", "alembic upgrade head && goodpackerp seed-base"]
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"

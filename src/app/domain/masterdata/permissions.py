@@ -31,7 +31,7 @@ ROUTING_ADJUST = define(
 PROCESS_EDIT = define(
     "masterdata.process.edit", "공정·세부 공정·공정 소모 자재 등록·수정 (생산관리)", G
 )
-# 단가 관리 (12/26): 부자재·설비를 뺀 모든 단가는 영업 › 단가 관리에서 영업이 관리한다
+# 단가 관리 (12/26): 부자재·설비를 뺀 모든 단가는 기준 › 단가 대장에서 영업이 관리한다
 RATE_INHOUSE = define("masterdata.rate.inhouse", "사내 공정 단가 등록·수정 (영업)", G)
 RATE_OUTSOURCE = define(
     "masterdata.rate.outsource", "외주 단가 (공정별 외주처 단가) 등록·수정 (영업)", G

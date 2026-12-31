@@ -71,7 +71,6 @@ NAV: tuple[NavSection, ...] = (
                 perm=MASTER,
                 items=(
                     # 묶음 (12/17): 거래처·공정·금형 대장. 묶음 없는 메뉴는 단독 탭
-                    # 단가 (12/26): 기준정보에 없음. 영업 › 단가 관리, 부자재는 관리 › 부자재
                     # 설비 대장(자재구매)·목형 대장(목형)도 여기에. 같은 화면
                     # 품목 대장 (12/17, 이름 12/21): 분류별 하위 메뉴 (주소의 category로 구분)
                     # 12/21 전체 숨김: 탭에는 없고, 지표·현황·검색 링크로 열면 품목 대장
@@ -91,6 +90,46 @@ NAV: tuple[NavSection, ...] = (
                     NavItem("수리 내역", "/equipment/logs", part="설비 대장"),
                     NavItem("목형 대장", "/masterdata/assets", part="금형 대장"),
                     NavItem("박·수지판 대장", "/masterdata/plate-assets", part="금형 대장"),
+                    # 단가 대장 (12/31): 영업 › 단가 관리에서 옮김. 부자재·설비 뺀 단가, 수정은 영업
+                    NavItem(
+                        "원지·원단 표준 단가",
+                        "/masterdata/sheet-prices",
+                        perm="data.price",
+                        part="단가 대장",
+                    ),
+                    NavItem(
+                        "부속품 구매 단가",
+                        "/masterdata/accessory-prices",
+                        perm="data.price",
+                        part="단가 대장",
+                    ),
+                    NavItem(
+                        "사내 공정 단가",
+                        "/masterdata/process-rates",
+                        perm="data.price",
+                        part="단가 대장",
+                    ),
+                    NavItem(
+                        "외주 공정 단가",
+                        "/masterdata/outsource-rates",
+                        perm="data.price",
+                        part="단가 대장",
+                    ),
+                    NavItem(
+                        "목형 단가", "/masterdata/die-rates", perm="data.price", part="단가 대장"
+                    ),
+                    NavItem(
+                        "박·수지판 단가",
+                        "/masterdata/plate-tool-rates",
+                        perm="data.price",
+                        part="단가 대장",
+                    ),
+                    NavItem(
+                        "준비비 기준 단가",
+                        "/masterdata/prep-rates",
+                        perm="data.price",
+                        part="단가 대장",
+                    ),
                     NavItem("창고", "/masterdata/warehouses", part="창고 대장"),
                     NavItem("위치", "/masterdata/locations", part="창고 대장"),
                     NavItem("파렛트", "/masterdata/pallets", part="창고 대장"),
@@ -107,13 +146,6 @@ NAV: tuple[NavSection, ...] = (
                     # 박·형압판·수지판 발주와 단가, 외주처 단가는 영업
                     NavItem("견적", "/sales/quotes", part="견적 관리"),
                     NavItem("견적품", "/sales/quote-items", part="견적 관리"),
-                    # 디자인 의뢰 (12/28): 견적 없이 제품을 골라 의뢰 (디자인 화면에서는 뺌)
-                    NavItem(
-                        "디자인 의뢰",
-                        "/sales/requests/new",
-                        perm="sales.request.edit",
-                        part="견적 관리",
-                    ),
                     # 칼선 의뢰 (12/29 흐름 개편): 고객 정보로 목형실에 칼선을 의뢰 (견적과 따로)
                     NavItem(
                         "칼선 의뢰",
@@ -122,10 +154,18 @@ NAV: tuple[NavSection, ...] = (
                         part="견적 관리",
                     ),
                     # 발주 (12/30 다시): 발주서 관리 · 디자인 관리 · 목형 관리 · 원지·원단·부속품
-                    # 관리 · 생산 관리 · 단가 관리 · 박·수지 관리. 현황 = 발주서 확정 때 만든 일,
+                    # 관리 · 생산 관리 · 박·수지 관리 (단가는 12/31 기준 › 단가 대장으로).
+                    # 현황 = 발주서 확정 때 만든 일,
                     # 원지·원단·박·수지판은 현황과 발주를 한 화면에서
                     NavItem("발주서", "/sales/orders", part="발주서 관리"),
                     NavItem("변경 비용", "/sales/change-costs", part="발주서 관리"),
+                    # 디자인 의뢰 (12/28): 견적 없이 제품을 골라 의뢰 (12/31 발주서 관리로)
+                    NavItem(
+                        "디자인 의뢰",
+                        "/sales/requests/new",
+                        perm="sales.request.edit",
+                        part="발주서 관리",
+                    ),
                     NavItem("디자인 의뢰 현황", "/sales/order-status/design", part="디자인 관리"),
                     NavItem("목형 의뢰 현황", "/sales/order-status/die", part="목형 관리"),
                     NavItem(
@@ -146,46 +186,6 @@ NAV: tuple[NavSection, ...] = (
                         "/outsource/orders",
                         perm="outsource.order",
                         part="생산 관리",
-                    ),
-                    # 단가 관리 (12/26): 부자재·설비를 뺀 모든 단가. 등록·수정은 영업
-                    NavItem(
-                        "원지·원단 표준 단가",
-                        "/masterdata/sheet-prices",
-                        perm="data.price",
-                        part="단가 관리",
-                    ),
-                    NavItem(
-                        "부속품 구매 단가",
-                        "/masterdata/accessory-prices",
-                        perm="data.price",
-                        part="단가 관리",
-                    ),
-                    NavItem(
-                        "사내 공정 단가",
-                        "/masterdata/process-rates",
-                        perm="data.price",
-                        part="단가 관리",
-                    ),
-                    NavItem(
-                        "외주 공정 단가",
-                        "/masterdata/outsource-rates",
-                        perm="data.price",
-                        part="단가 관리",
-                    ),
-                    NavItem(
-                        "목형 단가", "/masterdata/die-rates", perm="data.price", part="단가 관리"
-                    ),
-                    NavItem(
-                        "박·수지판 단가",
-                        "/masterdata/plate-tool-rates",
-                        perm="data.price",
-                        part="단가 관리",
-                    ),
-                    NavItem(
-                        "준비비 기준 단가",
-                        "/masterdata/prep-rates",
-                        perm="data.price",
-                        part="단가 관리",
                     ),
                     NavItem(
                         "박·수지판 대장",

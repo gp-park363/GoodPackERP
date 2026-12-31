@@ -12,8 +12,8 @@ pytestmark = pytest.mark.db
 
 
 def test_design_request_from_sales_menu(client: TestClient, db: Session) -> None:  # noqa: F811
-    page = ok(client, "/sales/quotes")
-    assert 'href="/sales/requests/new"' in page and "디자인 의뢰" in page  # 영업 메뉴
+    page = ok(client, "/sales/orders")  # 영업 › 발주서 관리 (12/31 견적 관리에서 옮김)
+    assert 'href="/sales/requests/new"' in page and "디자인 의뢰" in page
     listing = ok(client, "/sales/requests")
     assert "제품에서 의뢰</a>" not in listing  # 디자인 화면에는 만들기 없음
     form = ok(client, "/sales/requests/new")

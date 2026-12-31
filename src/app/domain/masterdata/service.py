@@ -2369,7 +2369,7 @@ def plate_price(db: Session, press: str) -> PlatePrice:
                 base,
                 output,
                 f"{rules.PRESS[press]} 판재 {item.name}의 단가가 없어 판 단가"
-                f"({base:,.0f}원)로 계산했어요 (단가 관리에서 판재 단가를 넣어 주세요).",
+                f"({base:,.0f}원)로 계산했어요 (단가 대장에서 판재 단가를 넣어 주세요).",
             )
         total += price * pm.qty_per_unit
     return PlatePrice(total, output)

@@ -16,7 +16,12 @@ from app.core.auth.models import AppUser
 from app.core.auth.service import create_user
 from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
-from app.domain.masterdata.base_seed import seed_base
+from app.domain.masterdata.base_seed import (
+    applied_price_version,
+    apply_prices,
+    price_version,
+    seed_base,
+)
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import (
     CodeValue,
@@ -69,6 +74,35 @@ def test_seed_twice_is_the_same(base: Session) -> None:
     base.flush()
     assert seed_base(base) == []
     assert _counts(base) == n
+    assert row.unit_price == D(1234)
+
+
+def test_apply_confirmed_prices(db: Session) -> None:
+    """확정 단가 (12/31): 배포 때 원지·원단 표준 단가와 사내 공정 단가를 CSV 그대로로 바꾼다.
+    옛 단가·화면에서 고친 단가는 확정본이 바뀔 때만 덮어쓰고, 외주 단가는 그대로 둔다."""
+    seed_demo(db)  # 옛 기준정보 위에 (운영 서버처럼)
+    outsource = db.scalar(select(func.count()).where(ProcessRate.partner_id.is_not(None)))
+    assert db.scalar(select(func.count()).select_from(SheetPrice))
+    seed_base(db)
+    log = apply_prices(db)
+    assert len(log) == 1 and price_version() in log[0]
+    assert applied_price_version(db) == price_version()
+    n = _counts(db)
+    assert (n["sheet_price"], n["sheet_price_size"]) == (563, 240)
+    internal = select(func.count()).where(ProcessRate.partner_id.is_(None))
+    assert db.scalar(internal) == 81 and n["process_rate_tier"] >= 111
+    assert db.scalar(select(func.count()).where(ProcessRate.partner_id.is_not(None))) == outsource
+    # 데모의 옛 표준 단가는 없어지고 확정본의 공급사 8곳만 남는다
+    suppliers = {r.partner.name for r in db.scalars(select(SheetPrice)).unique()}
+    assert len(suppliers) == 8 and "한솔깨나" in suppliers
+    _check_values(db)
+
+    # 같은 확정본이면 다시 돌려도 화면에서 고친 값이 남는다
+    row = db.scalars(select(SheetPrice).order_by(SheetPrice.id)).first()
+    assert row is not None
+    row.unit_price = D(1234)
+    db.flush()
+    assert apply_prices(db) == []
     assert row.unit_price == D(1234)
 
 

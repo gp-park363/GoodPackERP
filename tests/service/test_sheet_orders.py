@@ -22,23 +22,35 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
     assert '<h1 class="page-title">영업</h1>' in nav
     tabs = nav.split('class="tabs v2-tabs"')[1].split("</nav>")[0]
     labels = [t.split(">")[-1] for t in tabs.split("</a>")[:-1]]
-    assert labels == [  # 묶음 (12/30): 견적 관리 + 발주 일곱
+    assert labels == [  # 묶음 (12/30): 견적 관리 + 발주 여섯 (단가는 12/31 기준 › 단가 대장)
         "견적 관리",
         "발주서 관리",
         "디자인 관리",
         "목형 관리",
         "원지·원단·부속품 관리",
         "생산 관리",
-        "단가 관리",
         "박·수지 관리",
     ]
     subs = {
-        "/sales/quotes": ["견적", "견적품", "디자인 의뢰", "칼선 의뢰"],
-        "/sales/orders": ["발주서", "변경 비용"],
+        "/sales/quotes": ["견적", "견적품", "칼선 의뢰"],
+        "/sales/orders": ["발주서", "변경 비용", "디자인 의뢰"],  # 디자인 의뢰 12/31 이동
         "/sales/sheet-orders": ["원지·원단", "부속품"],
         "/sales/order-status/production": ["생산 오더 현황", "외주 발주 현황"],
         "/sales/tooling": ["박·수지판 대장", "박·수지판 발주 현황"],
-        "/masterdata/outsource-rates": [
+    }
+    c.cookies.set("gp-menu", quote("영업"))  # 영업 메뉴에서 누른 것처럼
+    for url, want in subs.items():
+        page = ok(c, url)
+        seg = page.split('class="v2-subtabs"')[1].split("</nav>")[0]
+        assert [t.split(">")[-1] for t in seg.split("</a>")[:-1]] == want, url
+    # 단가 대장 (12/31): 영업 › 단가 관리에서 기준 › 단가 대장으로. 영업 메뉴에는 없다
+    assert "/masterdata/sheet-prices" not in tabs
+    for url in ("/masterdata/outsource-rates", "/masterdata/die-rates"):
+        c.cookies.set("gp-menu", quote("영업"))
+        page = ok(c, url)
+        assert '<h1 class="page-title">기준</h1>' in page
+        seg = page.split('class="v2-subtabs"')[1].split("</nav>")[0]
+        assert [t.split(">")[-1] for t in seg.split("</a>")[:-1]] == [
             "원지·원단 표준 단가",
             "부속품 구매 단가",
             "사내 공정 단가",
@@ -46,19 +58,7 @@ def test_sales_manages_sheet_orders(m3: TestClient, db: Session, make_user) -> N
             "목형 단가",
             "박·수지판 단가",
             "준비비 기준 단가",
-        ],
-    }
-    c.cookies.set("gp-menu", quote("영업"))  # 영업 메뉴에서 누른 것처럼
-    for url, want in subs.items():
-        page = ok(c, url)
-        seg = page.split('class="v2-subtabs"')[1].split("</nav>")[0]
-        assert [t.split(">")[-1] for t in seg.split("</a>")[:-1]] == want, url
-    # 단가는 영업 › 단가 관리에만 (12/26): 기준정보 메뉴에서 열어도 영업 메뉴 안에서
-    both = login_as(("sales", "masterdata_admin"), make_user)
-    for menu in ("영업", "기준"):
-        both.cookies.set("gp-menu", quote(menu))
-        for url in ("/masterdata/outsource-rates", "/masterdata/die-rates"):
-            assert '<h1 class="page-title">영업</h1>' in ok(both, url)
+        ], url
 
     page = ok(c, "/sales/sheet-orders?view=all")
     assert f'href="/sales/sheet-orders/{sheet.id}"' in page

@@ -5,17 +5,23 @@
 
 값은 base/*.csv에 있다 (box_cals 단가표에서 12/31에 뽑음). 두 번 실행해도 늘지 않는다:
 같은 협력사(이름)·품목(코드)·단가 조건이 이미 있으면 화면에서 고친 값으로 보고 그대로 둔다.
+
+확정 단가 (12/31): 원지·원단 표준 단가와 사내 공정 단가는 `apply_prices`가 base/*.csv 그대로로
+바꾼다. 배포 때 마이그레이션 다음에 `seed-base`가 돌아 바로 적용된다. CSV가 바뀌었을 때(처음
+포함)만 바꾸므로, 화면에서 고친 단가는 다음 확정본을 올릴 때까지 남는다.
 """
 
 import csv
+import hashlib
 from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core import numbering
+from app.core.setting import SettingRow
 from app.domain.masterdata import service as svc
 from app.domain.masterdata.models import (
     CodeValue,
@@ -304,6 +310,52 @@ def _equipment(db: Session) -> int:
     numbering.ensure_at_least(db, "equipment", len(PRESSES), kind="PR")
     db.flush()
     return len(PRESSES)
+
+
+# 확정 단가 (12/31): 이 두 파일이 바뀌면 배포 때 단가표를 통째로 바꾼다
+PRICE_FILES = ("sheet_prices.csv", "process_rates.csv")
+PRICE_KEY = "base.price_version"  # setting 표에 마지막으로 적용한 확정본 (운영 설정 화면에는 없음)
+
+
+def price_version() -> str:
+    h = hashlib.sha256()
+    for name in PRICE_FILES:
+        h.update((DATA / name).read_bytes())
+    return h.hexdigest()[:12]
+
+
+def applied_price_version(db: Session) -> str | None:
+    row = db.get(SettingRow, PRICE_KEY)
+    return None if row is None else str(row.value)
+
+
+def apply_prices(db: Session) -> list[str]:
+    """원지·원단 표준 단가 전부와 사내 공정 단가 전부를 확정본(base/*.csv)으로 바꾼다.
+
+    이미 적용한 확정본이면 아무것도 하지 않는다. 외주 공정 단가와 다른 단가는 그대로다.
+    지난 외주 발주·실적은 그때 단가를 따로 남겨 두어(`price_terms`) 금액이 바뀌지 않는다."""
+    version = price_version()
+    if applied_price_version(db) == version:
+        return []
+    partners, _ = _partners(db)
+    _items(db)
+    internal = ProcessRate.partner_id.is_(None)
+    sheets = db.scalar(select(func.count()).select_from(SheetPrice)) or 0
+    rates = db.scalar(select(func.count()).where(internal)) or 0
+    db.execute(delete(SheetPrice))
+    db.execute(delete(ProcessRate).where(internal))
+    db.expire_all()  # 지운 단가의 전지 크기·구간은 DB가 함께 지운다 (ondelete CASCADE)
+    n_sheets = _sheet_prices(db, partners)
+    n_rates = _process_rates(db)
+    row = db.get(SettingRow, PRICE_KEY) or SettingRow(key=PRICE_KEY)
+    row.value = version
+    row.note = "확정 단가 (masterdata/base: 원지·원단 표준 단가, 사내 공정 단가)"
+    db.add(row)
+    db.flush()
+    return [
+        f"확정 단가 적용 ({version}): 원지·원단 표준 단가 {sheets}줄 → {n_sheets}줄, "
+        f"사내 공정 단가 {rates}줄 → {n_rates}줄"
+    ]
 
 
 def seed_base(db: Session) -> list[str]:

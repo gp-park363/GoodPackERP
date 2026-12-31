@@ -776,7 +776,7 @@ _RATE_DESC = (
     "최근 적용 시작일 순서로 골라요. 단가를 바꿔도 이미 낸 발주와 넣은 실적의 금액은 그대로예요."
 )
 
-# 공정단가표를 사내·외주로 나눈다 (12/17). 단가는 모두 영업이 관리 (12/26 영업 › 단가 관리)
+# 공정단가표를 사내·외주로 나눈다 (12/17). 단가는 모두 영업이 관리 (12/26 기준 › 단가 대장)
 PROCESS_RATES = MasterSpec(
     key="process-rates",
     title="사내 공정 단가",
@@ -962,7 +962,7 @@ def _price_scope(category: str) -> Callable[[Any], Any]:
     return lambda m: m.item_id.in_(select(Item.id).where(Item.category == category))
 
 
-# 자재 구매 단가를 둘로 나눈다 (12/26): 부자재 = 관리, 부속품 = 영업 (단가 관리)
+# 자재 구매 단가를 둘로 나눈다 (12/26): 부자재 = 관리, 부속품 = 영업 (기준 › 단가 대장)
 MATERIAL_PRICES = MasterSpec(
     key="material-prices",
     title="부자재 구매 단가",
@@ -970,7 +970,7 @@ MATERIAL_PRICES = MasterSpec(
     edit_perm=perm.PRICE_EDIT,
     view_perm="data.price",
     description="부자재(잉크·접착제·판재 등) 공급사별 현재 단가, 관리가 관리해요. "
-    "부속품·원지·원단 단가는 영업 › 단가 관리에 넣어요.",
+    "부속품·원지·원단 단가는 기준 › 단가 대장에 넣어요.",
     create=_material_price_create,
     update=_material_price_update,
     search=("note",),

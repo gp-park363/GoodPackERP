@@ -33,7 +33,7 @@ def test_status_pages(client: TestClient, db: Session) -> None:  # noqa: F811
     assert "생산관리 확인 대기" in page and 'href="/production/orders"' in page
     assert client.get("/sales/order-status/nope").status_code == 404
     # 메뉴 (12/30): 발주서 관리 · 디자인 관리 · 목형 관리 · 원지·원단·부속품 관리 · 생산 관리 ·
-    # 단가 관리 · 박·수지 관리
+    # 박·수지 관리 (단가는 12/31 기준 › 단가 대장)
     page = ok(client, "/sales/orders")
     for part in ("발주서 관리", "디자인 관리", "목형 관리", "원지·원단·부속품 관리", "생산 관리"):
         assert part in page
