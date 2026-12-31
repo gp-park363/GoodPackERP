@@ -21,10 +21,10 @@ from app.web.erp.masters.engine import (
     MasterSpec,
     code_options,
     create_obj,
-    detail_options,
     form_values,
     ident,
     load,
+    multi_options,
     parse_row,
     record_change,
     ref_label,
@@ -79,14 +79,14 @@ def field_options(db: Session, fields: list[Field]) -> dict[str, list[tuple[str,
     """선택 칸 목록: choice / code / ref(datalist)."""
     out: dict[str, list[tuple[str, str]]] = {}
     for f in fields:
-        if f.kind == "choice":
+        if f.kind in ("choice", "flag"):
             out[f.name] = list((f.choices or {}).items())
         elif f.kind == "code":
             out[f.name] = code_options(db, f.code_type or "")
         elif f.kind == "ref":
             out[f.name] = ref_options(db, f)
         elif f.kind == "multi":
-            out[f.name] = detail_options(db, f.detail_of or "")
+            out[f.name] = multi_options(db, f)
     return out
 
 

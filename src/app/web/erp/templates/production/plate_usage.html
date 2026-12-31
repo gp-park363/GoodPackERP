@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{% block page_desc %}<p class="page-desc">사내에서 출력한 판을 판형별로 세요. 다시 출력한 판도 세고, 외부 출력은 세지 않아요.</p>{% endblock %}
+{% block content %}
+{% from "production/_job_macros.html" import job_products %}
+<section class="card">
+  <form class="toolbar" method="get" action="/production/plates/usage">
+    <input class="input" type="date" name="start" value="{{ start }}" aria-label="시작일">
+    <input class="input" type="date" name="end" value="{{ end }}" aria-label="끝일">
+    <button class="btn btn-secondary" type="submit">보기</button>
+  </form>
+  <div class="stats mt-16">
+    {% for name, (n, again) in counts.items() %}<div><p class="stat-label">{{ name }}</p><p class="stat">{{ n | num }}<span class="stat-unit">판</span></p>{% if again %}<p class="text-sub">다시 출력 {{ again | num }}판 포함</p>{% endif %}</div>{% endfor %}
+  </div>
+  {% if rows %}
+  <table class="table mt-24">
+    <thead><tr><th>출력일</th><th>작업지시</th><th>제품</th><th>판형</th><th class="num">판 수</th><th>구분</th></tr></thead>
+    <tbody>{% for r in rows %}<tr>
+      <td>{{ r.res.ended_at | dt }}</td>
+      <td><span class="text-code">{{ r.wo.code }}</span></td>
+      <td>{{ r.job.order.customer.name }} · {{ job_products(r.job) }}</td>
+      <td>{{ press_names.get(r.press, "모름") }}</td>
+      <td class="num">{{ r.res.input_qty | int | num }}</td>
+      <td>{% if r.again %}<span class="chip chip-orange">다시 출력</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="empty-state"><p class="empty-title">이 기간에 출력한 판이 없어요</p></div>{% endif %}
+</section>
+{% endblock %}

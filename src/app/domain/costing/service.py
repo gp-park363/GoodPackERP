@@ -16,6 +16,7 @@ Job 원가는 실적(WorkResult)과 Lot 사용 이력(LotUsage)에서 그때그�
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
@@ -91,7 +92,8 @@ class OsSettle:
 
 
 def os_settle(db: Session, os: OutsourceOrder) -> OsSettle | None:
-    """외주 정산 금액 (16.2): 받는 쪽 확인 수량 × 단가, 최소 정산. 실적 전이면 None."""
+    """외주 정산 금액 (16.2): 받는 쪽 확인 수량 × 발주할 때의 단가 (12/31, mes.kept_price).
+    실적 전이면 None."""
     wo = mes.os_wo(db, os)
     res = mes.result_of(db, wo)
     if res is None:
@@ -112,9 +114,11 @@ def os_settle(db: Session, os: OutsourceOrder) -> OsSettle | None:
         .order_by(LotMove.id.desc())
     )
     qty = mv.received_qty if mv is not None and mv.received_qty is not None else res.good_qty
-    op = mes.os_price(db, wo, qty)
+    op = mes.kept_price(db, os, qty)
     price, amount = op.unit_price, op.amount
     note = "최소 정산 적용" if op.at_min else None
+    if op.source == "manual":
+        note = "직접 입력 금액"
     return OsSettle(
         os, qty, price, won(amount), mv is not None, mv.received_at if mv else None, note
     )
@@ -247,16 +251,26 @@ def _results(db: Session, wo: WorkOrder) -> list[WorkResult]:
 
 
 def _inhouse_lines(
-    db: Session, wo: WorkOrder, name: str, qty: Decimal, element: str, *, raw: bool
+    db: Session,
+    wo: WorkOrder,
+    name: str,
+    results: Sequence[WorkResult],
+    element: str,
+    *,
+    raw: bool,
 ) -> list[CostLine]:
-    """사내 가공비 + 공정 원료비. 출력은 가공비 = 출력비, 원료비 = 판 단가 (raw: 재고에서 뺀
+    """사내 가공비 + 공정 원료비: 투입 합계 × 실적에 남긴 단가 (12/31). 단가 없이 넣은 실적은
+    지금 단가표에서 찾는다. 출력은 가공비 = 출력비, 원료비 = 판 단가 (raw: 재고에서 뺀
     판재 금액이 없을 때만)."""
-    p = pricing.inhouse(db, wo, qty)
+    qty = sum((r.input_qty for r in results), ZERO)
+    kept = next((r.price_terms for r in results if r.price_terms), None)
+    terms = pricing.load(kept) or pricing.inhouse_terms(db, wo)
+    p = pricing.priced(db, wo, qty, terms)
     label = f"{name} 가공 {qty:,.0f}{wo.unit_code}"
     if wo.process_code != "OP00":
         label += {"quote": " (견적 단가)", "none": " (단가 없음)"}.get(p.source, "")
     out = [CostLine(element, label, p.amount, wo)]
-    amount = pricing.material_amount(db, wo, qty) if raw else ZERO
+    amount = pricing.material_amount(db, wo, qty, terms) if raw else ZERO
     if amount:
         what = "판 단가" if wo.process_code == "OP00" else "원료"
         out.append(CostLine(element, f"{name} {what}", amount, wo))
@@ -320,12 +334,11 @@ def _wo_lines(
                 label += f", {st.note})" if st.note else ")"
             out.append(CostLine("loss" if lost else "outsource", label, amount, wo))
         elif wo.process_code == "OP00":
-            out += _inhouse_lines(db, wo, name, res.input_qty, "loss" if lost else "plate",
+            out += _inhouse_lines(db, wo, name, [res], "loss" if lost else "plate",
                                   raw=not plate_used)  # fmt: skip
     if results and not wo.is_outsourced and wo.process_code != "OP00":
         # 실적을 나눠 넣어도 기본비·최소 금액·구간은 합계로 한 번 (12/31)
-        total = sum((res.input_qty for res in results), ZERO)
-        out += _inhouse_lines(db, wo, name, total, "process", raw=True)
+        out += _inhouse_lines(db, wo, name, results, "process", raw=True)
     return out
 
 

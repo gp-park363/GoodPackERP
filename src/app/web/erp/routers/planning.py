@@ -17,6 +17,7 @@ from app.core import clock
 from app.core.auth.models import AppUser
 from app.core.auth.service import AuthInfo, ForbiddenError
 from app.core.errors import BusinessError, NotFoundError
+from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.material import rules as mat_rules
 from app.domain.mes import service as mes
@@ -418,6 +419,49 @@ def plates(
             "rules": rules,
             "now": clock.now(),
             "can_edit": auth.can(perm.PLATE_EDIT),
+        },
+    )
+
+
+@router.get("/plates/usage")
+def plate_usage(
+    request: Request,
+    db: DB,
+    start: str | None = None,
+    end: str | None = None,
+    auth: AuthInfo = Depends(current_auth),
+) -> Response:
+    """판 사용 개수 (12/31): 기간 안에 사내에서 출력한 판을 판형별로."""
+    require_perm(auth, sales_perm.DESIGN_VIEW, perm.PLATE_EDIT)
+    today = clock.today()
+    try:
+        lo = date.fromisoformat(start) if start else today.replace(day=1)
+        hi = date.fromisoformat(end) if end else today
+    except ValueError:
+        raise BusinessError("날짜를 확인해 주세요.") from None
+    if lo > hi:
+        raise BusinessError("기간의 시작이 끝보다 늦어요.")
+    rows = planning.plate_usage(db, lo, hi)
+    counts = {
+        name: (
+            sum(int(r.res.input_qty) for r in rows if r.press == key),
+            sum(int(r.res.input_qty) for r in rows if r.press == key and r.again),
+        )
+        for key, name in md_rules.PRESS.items()
+    }
+    if unknown := sum(int(r.res.input_qty) for r in rows if r.press is None):
+        counts["판형 모름"] = (unknown, 0)
+    return render(
+        templates,
+        request,
+        "production/plate_usage.html",
+        {
+            "page_title": "판 사용 개수",
+            "rows": rows,
+            "counts": counts,
+            "press_names": md_rules.PRESS,
+            "start": lo,
+            "end": hi,
         },
     )
 

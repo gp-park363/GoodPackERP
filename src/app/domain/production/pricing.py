@@ -3,13 +3,15 @@
 - 외주: 외주처 단가 → 사내 단가 → 단가 입력 필요
 - 사내 원가: 사내 단가 → 확정 견적에서 담당자가 넣은 단가 → 0원
 - 단가표 안에서는 세부 공정 → 맞는 조건 수 → 최근 적용 시작일 (md.find_rate)
+- 찾은 단가(Terms)는 외주 발주와 실적에 그대로 남긴다. 단가표를 바꿔도 지난 금액이 그대로다
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -38,6 +40,68 @@ class Priced:
     unit: str | None
     source: str
     at_min: bool = False
+
+
+@dataclass(frozen=True)
+class Terms:
+    """적용한 단가 (12/31, 4단계): 단가표 한 줄 또는 견적 단가. 수량만 바꿔 다시 계산할 수 있다."""
+
+    source: str  # Priced.source
+    rate: pp.Rate | None = None
+    unit: str | None = None  # 과금 단위 코드
+    material_price: Decimal = ZERO  # 공정 원료비 (사내)
+    material_basis: str | None = None
+    rate_id: int | None = None  # 단가표 줄 (참고)
+
+    @property
+    def fixed(self) -> bool:
+        """정해진 단가인가. 아니면(단가 입력 필요) 남기지 않고 나중에 다시 찾는다."""
+        return self.rate is not None and self.source != "none"
+
+
+def _plain(v: Any) -> Any:
+    if isinstance(v, Decimal):
+        return str(v)
+    if isinstance(v, tuple):
+        return [{f.name: _plain(getattr(t, f.name)) for f in fields(t)} for t in v]
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items()}
+    return v
+
+
+def dump(t: Terms) -> dict[str, Any] | None:
+    """발주·실적에 남길 모양 (JSONB). 정해진 단가가 없으면 None."""
+    if not t.fixed:
+        return None
+    out = {f.name: _plain(getattr(t, f.name)) for f in fields(t) if f.name != "rate"}
+    out["rate"] = {f.name: _plain(getattr(t.rate, f.name)) for f in fields(pp.Rate)}
+    return out
+
+
+def _dec(v: Any) -> Decimal | None:
+    return None if v is None else Decimal(v)
+
+
+def load(data: dict[str, Any] | None) -> Terms | None:
+    if not data:
+        return None
+    r = dict(data["rate"])
+    for k in ("unit_price", "base_fee", "min_charge", "min_unit", "setup_fee", "spot_fee",
+              "special_fee", "fixed_price"):  # fmt: skip
+        r[k] = _dec(r[k])
+    r["tiers"] = tuple(
+        pp.Tier(Decimal(t["start"]), Decimal(t["unit_price"]), _dec(t["min_unit"]))
+        for t in r["tiers"]
+    )
+    r["spot_only_min"] = {int(k): Decimal(v) for k, v in r["spot_only_min"].items()}
+    return Terms(
+        source=data["source"],
+        rate=pp.Rate(**r),
+        unit=data["unit"],
+        material_price=Decimal(data["material_price"]),
+        material_basis=data["material_basis"],
+        rate_id=data["rate_id"],
+    )
 
 
 def _job(db: Session, wo: WorkOrder) -> Job:
@@ -125,49 +189,67 @@ def find(
     return md.find_rate(db, wo.process_code, wo.process_detail_id, partner_id, ctx, on)
 
 
-def _price(
-    db: Session, wo: WorkOrder, rate: ProcessRate, qty: Decimal, source: str, fixed: Decimal | None
-) -> Priced:
-    ctx = context(db, _job(db, wo))
-    c = pp.charge(_calc(rate, fixed), work(db, wo, qty, ctx))
-    return Priced(pp.won(c.amount), c.unit_price, c.qty, rate.unit_code, source, c.at_min)
+def _terms(rate: ProcessRate, source: str, fixed: Decimal | None = None) -> Terms:
+    return Terms(
+        source,
+        _calc(rate, fixed),
+        rate.unit_code,
+        rate.material_price or ZERO,
+        rate.material_basis,
+        rate.id,
+    )
 
 
-def outsource(db: Session, wo: WorkOrder, qty: Decimal, on: date | None = None) -> Priced:
-    """외주 금액: 외주처 줄만 먼저 찾고, 없을 때 사내 줄. 단가가 0원인 줄은 단가 입력 필요."""
+def outsource_terms(db: Session, wo: WorkOrder, on: date | None = None) -> Terms:
+    """외주 단가: 외주처 줄만 먼저 찾고, 없을 때 사내 줄. 단가가 0원인 줄은 단가 입력 필요."""
     if wo.partner_id is not None:
         rate = find(db, wo, wo.partner_id, on)
         if rate is not None and not _open(rate):
-            return _price(db, wo, rate, qty, "partner", None)
+            return _terms(rate, "partner")
     rate = find(db, wo, None, on)
     if rate is None:
-        return Priced(ZERO, ZERO, qty, None, "none")
-    return _price(db, wo, rate, qty, "none" if _open(rate) else "general", None)
+        return Terms("none")
+    return _terms(rate, "none" if _open(rate) else "general")
+
+
+def inhouse_terms(db: Session, wo: WorkOrder) -> Terms:
+    """사내 단가: 사내 단가표 → 확정 견적의 단가 → 없음. 출력비(OP00)는 단가표만."""
+    rate = find(db, wo, None)
+    if rate is not None and (wo.process_code == PLATE or not _open(rate)):
+        return _terms(rate, "general")
+    price = quote_price(db, wo)
+    if rate is not None:
+        return _terms(rate, "none" if price is None else "quote", price)
+    if price is None:
+        return Terms("none")
+    unit = wo.process.unit_code
+    return Terms("quote", pp.Rate(_basis(unit), price), unit)
+
+
+def priced(db: Session, wo: WorkOrder, qty: Decimal, t: Terms) -> Priced:
+    """단가(지금 찾았거나 발주·실적에 남긴 것) × 수량 → 금액."""
+    if t.rate is None:
+        return Priced(ZERO, ZERO, qty, None, t.source)
+    c = pp.charge(t.rate, work(db, wo, qty, context(db, _job(db, wo))))
+    return Priced(pp.won(c.amount), c.unit_price, c.qty, t.unit, t.source, c.at_min)
+
+
+def outsource(db: Session, wo: WorkOrder, qty: Decimal, on: date | None = None) -> Priced:
+    """외주 금액 (지금 단가표)."""
+    return priced(db, wo, qty, outsource_terms(db, wo, on))
 
 
 def inhouse(db: Session, wo: WorkOrder, qty: Decimal) -> Priced:
-    """사내 가공비: 사내 단가 → 확정 견적의 단가 → 0원. 출력비(OP00)는 단가표만."""
-    rate = find(db, wo, None)
-    if rate is not None and (wo.process_code == PLATE or not _open(rate)):
-        return _price(db, wo, rate, qty, "general", None)
-    price = quote_price(db, wo)
-    if rate is not None:
-        return _price(db, wo, rate, qty, "none" if price is None else "quote", price)
-    if price is None:
-        return Priced(ZERO, ZERO, qty, None, "none")
-    unit = wo.process.unit_code
-    ctx = context(db, _job(db, wo))
-    c = pp.charge(pp.Rate(_basis(unit), price), work(db, wo, qty, ctx))
-    return Priced(pp.won(c.amount), price, c.qty, unit, "quote")
+    """사내 가공비 (지금 단가표)."""
+    return priced(db, wo, qty, inhouse_terms(db, wo))
 
 
-def material_amount(db: Session, wo: WorkOrder, qty: Decimal) -> Decimal:
+def material_amount(db: Session, wo: WorkOrder, qty: Decimal, t: Terms) -> Decimal:
     """공정 원료비 = 원료비 단가 × 기준 수량 (v1.4 3.4). 사내 단가표의 같은 줄."""
-    rate = find(db, wo, None)
-    if rate is None or not rate.material_price or not rate.material_basis:
+    if not t.material_price or not t.material_basis:
         return ZERO
     w = work(db, wo, qty, context(db, _job(db, wo)))
-    return pp.won(rate.material_price * pp.basis_qty(rate.material_basis, w))  # type: ignore[arg-type]
+    return pp.won(t.material_price * pp.basis_qty(t.material_basis, w))  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------- 견적에서 넣은 단가

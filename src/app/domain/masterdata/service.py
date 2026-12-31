@@ -5,6 +5,7 @@
 
 import hashlib
 import math
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -2119,6 +2120,17 @@ def check_process_rate(
             "공정 단가에 쓸 수 없는 과금 단위예요.",
             "매, 판, 개(EA), 매×도수, ㎡ 중에서 골라 주세요.",
         )
+    lo = values.get("up_from", obj.up_from if obj else None)
+    hi = values.get("up_to", obj.up_to if obj else None)
+    if lo is not None and hi is not None and lo > hi:
+        raise BusinessError("조 수 범위를 확인해 주세요 (부터가 까지보다 커요).")
+    if text := values.get("spot_only_min"):
+        parts = [p.strip() for p in str(text).split(",") if p.strip()]
+        if not all(re.fullmatch(r"\d+\s*:\s*\d+", p) for p in parts):
+            raise BusinessError(
+                "별색 단독 최소는 별색 수:금액으로 넣어 주세요.", "예: 3:250000, 4:400000"
+            )
+        values["spot_only_min"] = ",".join(re.sub(r"\s", "", p) for p in parts)
     if proc == rules.PLATE_PROCESS and not detail and partner is None:
         raise BusinessError("출력 단가는 판형(세부 공정: 대국전·하드롱)을 골라 주세요.")
     elif proc == routing_calc.PRINT and not detail and partner is None:

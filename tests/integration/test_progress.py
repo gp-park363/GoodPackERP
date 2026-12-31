@@ -233,7 +233,9 @@ def test_sales_rep_filter(
     o.created_by = rep.id
     db.flush()
     html = ok(client, "/progress")
-    assert f'<option value="{rep.id}"' in html and f'<option value="{planner.id}"' not in html
+    # 영업 담당 목록만 본다 (고객 번호와 사용자 번호가 같을 수 있다)
+    owners = html.split('name="owner"')[1].split("</select>")[0]
+    assert f'<option value="{rep.id}"' in owners and f'<option value="{planner.id}"' not in owners
     assert "내가 작성한 건" not in html  # 시스템 관리자는 영업 담당이 아니다
     assert o.code in ok(client, f"/progress?owner={rep.id}")
     assert o.code not in ok(client, f"/progress?owner={planner.id}")

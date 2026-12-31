@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     BigInteger,
@@ -22,6 +22,7 @@ from sqlalchemy import (
     Text,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.activity import ActivityMixin, track_status
@@ -61,6 +62,7 @@ class WorkResult(IdMixin, AuditMixin, Base):
     """공정 실적 (15.2). 외주 공정 실적은 외주사가 포털에서 넣는다 (partner_id)."""
 
     __tablename__ = "work_result"
+    __table_args__ = (CheckConstraint("press IS NULL OR press IN ('dg','hl')", name="press"),)
 
     work_order_id: Mapped[int] = mapped_column(ForeignKey("work_order.id"), index=True)
     input_qty: Mapped[Decimal] = mapped_column(QTY)
@@ -75,6 +77,10 @@ class WorkResult(IdMixin, AuditMixin, Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
+    # 출력한 판형 (12/31): 나중에 작업지시의 판형이 바뀌어도 사용 개수는 그대로
+    press: Mapped[str | None] = mapped_column(Text)
+    # 실적을 넣을 때의 사내 단가 (pricing.dump). 비면(단가 없음·외주) 원가를 볼 때 찾는다
+    price_terms: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class LotUsage(IdMixin, Base):
@@ -119,6 +125,9 @@ class OutsourceOrder(IdMixin, AuditMixin, VersionMixin, ActivityMixin, Base):
     amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))  # 최소 정산 적용
     # 단가 출처 (12/17): partner 외주처 / general 사내 공정 단가 / none 단가 입력 필요 / manual 직접
     price_source: Mapped[str | None] = mapped_column(Text)
+    # 발주할 때의 단가표 줄 (12/31, pricing.dump). 수량이 바뀌어도 이 단가로 계산한다.
+    # 직접 입력·단가 입력 필요면 비운다
+    price_terms: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     required_date: Mapped[date | None] = mapped_column(Date)  # 요청 완료일 (포털 노출)
     status: Mapped[str] = mapped_column(Text, default="draft")
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

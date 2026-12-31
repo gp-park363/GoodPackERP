@@ -4,6 +4,8 @@
 화면·엑셀 양식·검증이 같이 바뀌게 한다.
 """
 
+from __future__ import annotations
+
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -30,7 +32,9 @@ Kind = Literal[
     "choice",
     "code",
     "ref",
-    "multi",  # 여러 개 선택 (쉼표로 저장), 목록은 detail_of 공정의 세부 공정
+    "multi",  # 여러 개 선택 (쉼표로 저장), 목록은 detail_of 공정의 세부 공정 또는 code_type 코드표
+    "flag",  # 있음/없음/비움 (bool | None), 이름은 choices의 Y·N
+    "rows",  # 딸린 줄 (12/31, 단가 구간·전지 크기): columns 칸의 표. 한 칸 글자로도 받는다
 ]
 
 TRUE_WORDS = {"on", "true", "1", "y", "yes", "예", "사용", "o", "v"}
@@ -74,6 +78,11 @@ class Field:
     row: str | None = None
     inline: str | None = None
     aliases: tuple[str, ...] = ()  # 엑셀: 예전 칸 이름도 받는다 (이름을 바꿨을 때)
+    section: str | None = None  # 이 칸 앞에 넣을 작은 제목 (칸이 많은 단가 화면, 12/31)
+    # kind="rows": 줄 모델과 칸. 앞의 row_key개 칸이 같은 줄은 하나만 (구간 시작, 장×폭)
+    row_model: type | None = None
+    columns: tuple[Field, ...] = ()
+    row_key: int = 1
 
 
 @dataclass(frozen=True)
@@ -97,6 +106,8 @@ class MasterSpec:
     search: tuple[str, ...] = ("code", "name")
     order_by: tuple[str, ...] = ("code",)
     key_fields: tuple[str, ...] = ("code",)  # 엑셀: 같은 키가 있으면 수정
+    # 비어 있어도 되는 키 (12/31, 공정 단가 조건): 비우면 비어 있는 행과 같은 것으로 본다
+    blank_keys: tuple[str, ...] = ()
     # 훅: create(db, values, options) / update(db, obj, values). 없으면 기본 저장.
     create: Callable[[Session, dict[str, Any], dict[str, bool]], Any] | None = None
     update: Callable[[Session, Any, dict[str, Any]], Any] | None = None
@@ -261,11 +272,50 @@ def parse_value(db: Session, f: Field, raw: Any, row: Mapping[str, Any]) -> Any:
             return _lookup_ref(db, f, s, row)
         case "multi":
             # 코드나 이름 (12/20): MATTE, 무광 둘 다 받는다
-            by_name = {name: code for code, name in detail_options(db, f.detail_of or "")}
+            opts = multi_options(db, f)
+            by_name = {name: code for code, name in opts}
             parts = [c.strip() for c in s.replace(";", ",").split(",") if c.strip()]
             codes = [by_name.get(c, c.upper()) for c in parts]
+            if f.code_type and (bad := set(codes) - {c for c, _ in opts}):
+                raise ValueError(f"{f.label} 코드표에 없는 값이에요: {', '.join(sorted(bad))}")
             return ", ".join(dict.fromkeys(codes)) or None
+        case "flag":
+            names = f.choices or {}
+            if s == names.get("Y") or s.lower() in TRUE_WORDS:
+                return True
+            if s == names.get("N") or s.lower() in FALSE_WORDS:
+                return False
+            raise ValueError(f"{f.label}은(는) {', '.join(names.values())} 중 하나예요")
+        case "rows":
+            return _parse_rows(db, f, s)
     raise ValueError(f"알 수 없는 칸 종류: {f.kind}")
+
+
+def _parse_rows(db: Session, f: Field, text: str) -> list[dict[str, Any]]:
+    """딸린 줄: 줄은 ; 또는 줄바꿈, 칸은 : 로 나눈 글자. 화면의 표도 이 모양으로 보낸다."""
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[Any, ...]] = set()
+    for n, line in enumerate((x for x in re.split(r"[;\n]", text) if x.strip(" :")), start=1):
+        cells = [c.strip() for c in line.split(":")]
+        if len(cells) > len(f.columns):
+            raise ValueError(f"{f.label} {n}번째 줄은 {' : '.join(c.label for c in f.columns)}로")
+        row: dict[str, Any] = {}
+        for c, cell in zip(f.columns, cells + [""] * len(f.columns), strict=False):
+            try:
+                v = parse_value(db, c, cell, row)
+            except ValueError as e:
+                raise ValueError(f"{f.label} {n}번째 줄: {e}") from None
+            if v is None and c.required:
+                raise ValueError(f"{f.label} {n}번째 줄: {c.label}을(를) 넣어 주세요")
+            if isinstance(v, (int, Decimal)) and v < 0:
+                raise ValueError(f"{f.label} {n}번째 줄: {c.label}은(는) 0 이상이어야 해요")
+            row[c.name] = v
+        key = tuple(row[c.name] for c in f.columns[: f.row_key])
+        if key in seen:
+            raise ValueError(f"{f.label}에 같은 줄이 두 번 있어요: {' × '.join(map(str, key))}")
+        seen.add(key)
+        out.append(row)
+    return out
 
 
 def parse_row(
@@ -300,6 +350,8 @@ def parse_row(
                 continue
             if f.default is not None:
                 v = f.default
+            if f.kind == "rows":
+                v = []
         values[f.name] = v
     if errors:
         raise FieldErrors(errors)
@@ -345,6 +397,10 @@ class FieldRow:
             before, _, after = (f.inline or "{}").partition("{}")
             out.append((before.strip(), after.strip()))
         return tuple(out)
+
+    @property
+    def section(self) -> str | None:
+        return self.members[0].section
 
     @property
     def required(self) -> bool:
@@ -427,6 +483,16 @@ def display_value(db: Session, f: Field, value: Any) -> str:
             return "Y" if value else "N"
         case "choice":
             return (f.choices or {}).get(value, str(value))
+        case "flag":
+            return (f.choices or {})["Y" if value else "N"]
+        case "rows":
+            return "; ".join(
+                ":".join(
+                    ("Y" if v else "") if c.kind == "bool" else display_value(db, c, v)
+                    for c, v in ((c, getattr(r, c.name)) for c in f.columns)
+                ).rstrip(":")
+                for r in value
+            )
         case "percent":
             return f"{(Decimal(value) * 100).normalize():f}"
         case "decimal":
@@ -467,7 +533,7 @@ def label_value(db: Session, f: Field, value: Any) -> str:
     if f.kind == "code":
         return f"{value} {code_name(db, f.code_type or '', str(value))}".strip()
     if f.kind == "multi":
-        names = dict(detail_options(db, f.detail_of or ""))
+        names = dict(multi_options(db, f))
         codes = [c.strip() for c in str(value).split(",") if c.strip()]
         return ", ".join(f"{c} {names.get(c, '')}".strip() for c in codes)
     return display_value(db, f, value)
@@ -483,6 +549,10 @@ def detail_options(db: Session, process_code: str) -> list[tuple[str, str]]:
         .order_by(ProcessDetail.sort_order, ProcessDetail.code)
     )
     return [(d.code, d.name) for d in db.scalars(q)]
+
+
+def multi_options(db: Session, f: Field) -> list[tuple[str, str]]:
+    return code_options(db, f.code_type) if f.code_type else detail_options(db, f.detail_of or "")
 
 
 def ref_options(db: Session, f: Field, limit: int = 2000) -> list[tuple[str, str]]:
@@ -590,10 +660,11 @@ def search_query(spec: MasterSpec, q: str | None, include_inactive: bool) -> Any
 
 def find_by_key(db: Session, spec: MasterSpec, values: Mapping[str, Any]) -> Any | None:
     """엑셀 일괄 등록: 키 칸이 모두 있으면 기존 행을 찾는다."""
-    if not spec.key_fields or any(values.get(k) is None for k in spec.key_fields):
+    need = [k for k in spec.key_fields if k not in spec.blank_keys]
+    if not spec.key_fields or any(values.get(k) is None for k in need):
         return None
     m = spec.model
-    stmt = select(m).where(*(getattr(m, k) == values[k] for k in spec.key_fields))
+    stmt = select(m).where(*(getattr(m, k) == values.get(k) for k in spec.key_fields))
     if spec.scope is not None:
         stmt = stmt.where(spec.scope(m))
     return db.scalar(stmt)
@@ -628,12 +699,48 @@ def audit_label(spec: MasterSpec, obj: Any) -> str:
     return " ".join([spec.title, *out])
 
 
+def snapshot(spec: MasterSpec, obj: Any) -> dict[str, Any]:
+    """감사 기록용 값: 표의 칸 + 딸린 줄 (단가 구간·전지 크기)."""
+    out = audit.snapshot(obj)
+    for f in spec.fields:
+        if f.kind == "rows":
+            out[f.name] = [
+                {c.name: str(getattr(r, c.name)) for c in f.columns} for r in getattr(obj, f.name)
+            ]
+    return out
+
+
+def _take_rows(spec: MasterSpec, values: dict[str, Any]) -> list[tuple[Field, list[Any]]]:
+    """딸린 줄 값을 values에서 떼어 낸다 (저장 훅은 표의 칸만 받는다)."""
+    return [(f, values.pop(f.name)) for f in spec.fields if f.kind == "rows" and f.name in values]
+
+
+def _save_rows(db: Session, obj: Any, taken: list[tuple[Field, list[Any]]]) -> None:
+    """같은 키의 줄은 고치고, 없어진 줄은 먼저 지운 뒤 새 줄을 넣는다 (겹침 방지)."""
+    for f, rows in taken:
+        assert f.row_model is not None
+        keys = [c.name for c in f.columns[: f.row_key]]
+        new = {tuple(r[k] for k in keys): r for r in rows}
+        items = getattr(obj, f.name)
+        for it in list(items):
+            row = new.pop(tuple(getattr(it, k) for k in keys), None)
+            if row is None:
+                items.remove(it)
+            else:
+                for k, v in row.items():
+                    setattr(it, k, v)
+        db.flush()
+        items.extend(f.row_model(**r) for r in new.values())
+        db.flush()
+        db.expire(obj, [f.name])  # 정한 순서로 다시 읽는다
+
+
 def record_change(
     db: Session, spec: MasterSpec, obj: Any, action: str, before: dict[str, Any] | None = None
 ) -> None:
     """고객·협력사·공정·단가표 등록·수정 기록 (12/21, 관리 › 기록 조회).
     바뀐 게 없으면 안 남긴다."""
-    after = audit.snapshot(obj)
+    after = snapshot(spec, obj)
     skip = {"updated_at", "updated_by", "version"}
     if before is not None and all(before.get(k) == v for k, v in after.items() if k not in skip):
         return
@@ -654,10 +761,12 @@ def create_obj(
     values = values | spec.fixed
     if spec.normalize is not None:
         values = spec.normalize(db, values)
+    rows = _take_rows(spec, values)
     if spec.create is not None:
         obj = spec.create(db, values, options or {})
     else:
         obj = default_create(db, spec.model, values)
+    _save_rows(db, obj, rows)
     if spec.model.__tablename__ not in SELF_AUDITED:
         db.flush()
         record_change(db, spec, obj, "create")
@@ -666,11 +775,13 @@ def create_obj(
 
 def update_obj(db: Session, spec: MasterSpec, obj: Any, values: dict[str, Any]) -> Any:
     values = values | spec.fixed
-    before = audit.snapshot(obj)
+    before = snapshot(spec, obj)
+    rows = _take_rows(spec, values)
     if spec.update is not None:
         obj = spec.update(db, obj, values)
     else:
         obj = default_update(db, obj, values)
+    _save_rows(db, obj, rows)
     if spec.model.__tablename__ not in SELF_AUDITED:
         db.flush()
         record_change(db, spec, obj, "update", before)

@@ -17,7 +17,7 @@
     <span class="combo-code" x-text="code ? '(' + code + ')' : ''"></span>
   </div>
   <ul class="combo-list" x-show="open" x-cloak role="listbox">
-    <template x-for="(o, i) in hits" :key="o[0]">
+    <template x-for="(o, i) in hits" :key="i + o[0]">{# 세부 공정처럼 코드가 겹치는 목록도 있다 (12/31) #}
       <li :class="i === active && 'is-active'" @mousedown.prevent="pick(o)" role="option"><span x-text="o[1]"></span><span class="combo-code" x-text="o[1] !== o[0] ? '(' + o[0] + ')' : ''"></span></li>
     </template>
     <li class="combo-empty" x-show="!hits.length">찾는 이름이 없어요</li>
@@ -30,7 +30,7 @@
 {%- set raw = values.get(f.name) -%}
 {%- set v = "" if raw is none else raw -%}
 {%- set fid = prefix ~ "f-" ~ f.name -%}
-<div class="field{% if f.kind in ('textarea', 'multi') %} field-wide{% elif f.kind in ('int', 'decimal', 'percent') %} field-num{% elif f.kind in ('date', 'time') %} field-date{% endif %}">
+<div class="field{% if f.kind in ('textarea', 'multi', 'rows') %} field-wide{% elif f.kind in ('int', 'decimal', 'percent') %} field-num{% elif f.kind in ('date', 'time') %} field-date{% endif %}">
   <label class="field-label" for="{{ fid }}">{{ f.label }}{% if f.required and not f.auto %} <span class="req">*</span>{% endif %}</label>
   {%- if readonly %}
   <input id="{{ fid }}" class="input" value="{{ labels.get(f.name) or v }}" disabled title="{{ labels.get(f.name) or v }}">
@@ -39,7 +39,9 @@
     {%- if (v | string | lower) in ("y", "on", "true", "1") %} checked{% endif %}> 예</label>
   {%- elif f.kind == "textarea" %}
   <textarea id="{{ fid }}" class="input" name="{{ f.name }}" rows="2">{{ v }}</textarea>
-  {%- elif f.kind == "choice" %}
+  {%- elif f.kind == "rows" %}
+  {{ row_table(f, v, fid) }}
+  {%- elif f.kind in ("choice", "flag") %}
   <select id="{{ fid }}" class="input" name="{{ f.name }}">
     {%- if not f.required %}<option value="">선택 안 함</option>
     {%- elif (v | string) == "" %}<option value="" selected>고르기</option>{% endif %}
@@ -84,6 +86,31 @@
   {%- if errors.get(f.name) %}<p class="field-error">{{ errors[f.name] }}</p>{% endif %}
 </div>
 {%- endif %}
+{%- endmacro %}
+
+{# 딸린 줄 표 (12/31): 단가 구간, 전지 크기. 줄은 ; 칸은 : 로 이은 글자 하나로 보내고
+   (engine._parse_rows, 엑셀과 같은 모양) 아래 [저장] 한 번에 저장된다 #}
+{% macro row_table(f, v, fid) -%}
+{%- set cols = namespace(v=[]) %}
+{%- for c in f.columns %}{% set cols.v = cols.v + [c.kind] %}{% endfor %}
+<div class="row-table" x-data="rowTable" data-kinds="{{ cols.v | tojson | forceescape }}">
+  <input type="hidden" id="{{ fid }}" name="{{ f.name }}" value="{{ v }}" x-ref="val">
+  <table class="table" x-show="rows.length" x-cloak>
+    <thead><tr>{% for c in f.columns %}<th>{{ c.label }}{% if c.required %} <span class="req">*</span>{% endif %}</th>{% endfor %}<th></th></tr></thead>
+    <tbody>
+      <template x-for="(r, i) in rows" :key="r.id">
+        <tr>
+          {%- for c in f.columns %}
+          <td>{% if c.kind == "bool" %}<input type="checkbox" x-model="r.cells[{{ loop.index0 }}]" @change="sync()" aria-label="{{ c.label }}">
+            {%- else %}<input class="input input-s" x-model="r.cells[{{ loop.index0 }}]" @input="sync()" inputmode="decimal" aria-label="{{ c.label }}">{% endif %}</td>
+          {%- endfor %}
+          <td><button class="btn btn-ghost btn-s" type="button" @click="drop(i)" :aria-label="(i + 1) + '번째 줄 빼기'">빼기</button></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  <button class="btn btn-secondary btn-s" type="button" @click="add()">줄 추가</button>
+</div>
 {%- endmacro %}
 
 {# 한 줄 묶음 (12/25): engine.FieldRow. 항목 이름은 하나, 칸은 나란히. 칸 이름(name)은 그대로.

@@ -27,9 +27,9 @@ from app.web.erp.masters.engine import (
     Upserted,
     code_options,
     create_obj,
-    detail_options,
     find_by_key,
     ident,
+    multi_options,
     parse_row,
     ref_label,
     update_obj,
@@ -71,8 +71,12 @@ def _allowed(db: Session, f: Field) -> str:
             assert f.ref is not None
             return f"{f.ref.model.__tablename__} 코드"
         case "multi":
-            opts = detail_options(db, f.detail_of or "")
+            opts = multi_options(db, f)
             return "코드나 이름, 쉼표로 여러 개: " + ", ".join(f"{c}({n})" for c, n in opts)
+        case "flag":
+            return " / ".join((f.choices or {}).values())
+        case "rows":
+            return ":".join(c.label for c in f.columns) + " 을 ; 로 이어서"
     return ""
 
 
@@ -88,7 +92,7 @@ def template(db: Session, spec: MasterSpec) -> bytes:
         cell.fill = HEADER_FILL
         letter = get_column_letter(i)
         ws.column_dimensions[letter].width = max(12, len(f.label) * 2 + 4)
-        if f.kind in ("text", "textarea", "code", "ref", "choice", "time"):
+        if f.kind in ("text", "textarea", "code", "ref", "choice", "time", "multi", "flag", "rows"):
             for r in range(2, 502):
                 ws.cell(row=r, column=i).number_format = "@"  # 00105 같은 코드가 숫자로 바뀌지 않게
     ws.freeze_panes = "A2"

@@ -239,6 +239,30 @@ window.addEventListener(
 //   <input type="hidden" name="..." value="코드"> <input class="input combo-text"> ...
 // 목록에서 고르지 않고 친 글자는 그대로 보내 서버가 이름으로 찾는다 (없으면 칸 오류).
 document.addEventListener('alpine:init', () => {
+  // 딸린 줄 표 (12/31, 단가 구간·전지 크기): 줄은 ; 칸은 : 로 이어 숨은 칸 하나에 담는다
+  Alpine.data('rowTable', () => ({
+    rows: [], kinds: [], next: 0,
+    init() {
+      this.kinds = JSON.parse(this.$el.dataset.kinds || '[]');
+      this.rows = this.$refs.val.value.split(/[;\n]/).filter(s => s.trim()).map(s => this.row(s.split(':')));
+    },
+    row(cells) {
+      return { id: this.next++, cells: this.kinds.map((k, i) => {
+        const v = (cells[i] || '').trim();
+        return k === 'bool' ? v.toUpperCase() === 'Y' : v;
+      }) };
+    },
+    add() {
+      this.rows.push(this.row([]));
+      this.$nextTick(() => { const tr = this.$root.querySelector('tbody tr:last-of-type'); if (tr) tr.querySelector('input').focus(); });
+    },
+    drop(i) { this.rows.splice(i, 1); this.sync(); },
+    sync() {
+      const text = c => c === true ? 'Y' : c === false ? '' : String(c).replace(/[;:\n]/g, ' ').trim();
+      this.$refs.val.value = this.rows.map(r => r.cells.map(text).join(':')).filter(s => /[^:]/.test(s)).join('; ');
+      this.$refs.val.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+  }));
   Alpine.data('combo', () => ({
     opts: [], text: '', value: '', open: false, active: 0, multi: false, picked: [],
     init() {

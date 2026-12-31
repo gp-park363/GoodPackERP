@@ -238,6 +238,8 @@ NAV: tuple[NavSection, ...] = (
                 items=(
                     # 출력 (12/25): 출력 작업(12/16 출력실) 먼저, 교정지·CIP 따로
                     NavItem("출력 작업", "/production/plates"),
+                    # 판형별 판 사용 개수 (12/31): 출력 실적을 기간별로
+                    NavItem("판 사용 개수", "/production/plates/usage"),
                     NavItem("교정지", "/design/proofs"),
                     NavItem("CIP", "/design/cip"),
                 ),

@@ -883,6 +883,12 @@ class ToolingRate(IdMixin, AuditMixin, Base):
     note: Mapped[str | None] = mapped_column(Text)
 
 
+# 공정 단가 조건 이름 (12/31)
+RATE_PRESS = {"dg": "대국전", "hl": "하드롱", "out": "한계 초과"}
+RATE_MATERIAL = {"paper": "원지만", "board": "원단", "mama": "원지+원지"}
+RATE_PLY = {"single": "편면", "double": "양면"}
+
+
 class ProcessRate(IdMixin, AuditMixin, Base):
     """공정단가표: 공정 + 세부 공정 + 작업장(사내)·외주처 행 (설계서 4.4, 13.2, 16.2)."""
 
@@ -942,6 +948,24 @@ class ProcessRate(IdMixin, AuditMixin, Base):
     tiers: Mapped[list[ProcessRateTier]] = relationship(
         cascade="all, delete-orphan", order_by="ProcessRateTier.start"
     )
+
+    @property
+    def conditions(self) -> str:
+        """목록에 보일 조건·구간 한 줄 (12/31)."""
+        up = ""
+        if self.up_from is not None or self.up_to is not None:
+            up = f"{self.up_from or ''}~{self.up_to or ''}조"
+        printed = None if self.printed is None else f"인쇄 {'있음' if self.printed else '없음'}"
+        parts = (
+            RATE_PRESS.get(self.press or ""),
+            RATE_MATERIAL.get(self.material or ""),
+            f"{self.flutes}골" if self.flutes else None,
+            RATE_PLY.get(self.ply or ""),
+            up,
+            printed,
+            f"구간 {len(self.tiers)}개" if self.tiers else None,
+        )
+        return " · ".join(p for p in parts if p)
 
 
 class ProcessRateTier(IdMixin, AuditMixin, Base):

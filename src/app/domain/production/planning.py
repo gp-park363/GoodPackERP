@@ -8,12 +8,15 @@
 - 예정 시작 시각은 저장하지 않고 근무조 시작 + 같은 기계 앞 순서 작업 시간으로 계산한다.
 """
 
+from __future__ import annotations
+
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from sqlalchemy import ColumnElement, and_, exists, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.calc import ceil_int
@@ -35,6 +38,9 @@ from app.domain.production.models import (
 )
 from app.domain.sales import service as sales
 from app.domain.sales.models import SalesOrder, SalesOrderLine
+
+if TYPE_CHECKING:
+    from app.domain.mes.models import WorkResult
 
 PRINT, PLATE = "OP01", "OP00"
 ACTIVE_PLAN = ("planned", "confirmed")
@@ -960,6 +966,46 @@ def plate_list(db: Session, *, preview: bool = False) -> list[PlateRow]:
         )
     rows.sort(key=lambda r: (r.preview, not r.wo.urgent, r.need_at))
     return rows
+
+
+@dataclass
+class PlateUse:
+    """출력 실적 하나 = 쓴 판 (판형별 사용 개수, 가이드 2.4)."""
+
+    res: WorkResult
+    wo: WorkOrder
+    job: Job
+    again: bool  # 다시 출력
+    # 실적에 남긴 판형. 없으면(옛 실적) None
+    press: str | None
+
+
+def plate_usage(db: Session, start: date, end: date) -> list[PlateUse]:
+    """기간(끝날 포함) 안에 사내에서 출력한 판. 다시 출력한 판도 세고 외부 출력은 세지 않는다."""
+    from app.domain.mes.models import WorkResult
+
+    tz = clock.now().tzinfo
+    lo = datetime.combine(start, time.min, tzinfo=tz)
+    hi = datetime.combine(end + timedelta(days=1), time.min, tzinfo=tz)
+    first = (
+        select(func.min(WorkResult.id))
+        .where(WorkResult.work_order_id == WorkOrder.id)
+        .correlate(WorkOrder)
+        .scalar_subquery()
+    )
+    rows = db.execute(
+        select(WorkResult, WorkOrder, Job, WorkResult.id > first)
+        .join(WorkOrder, WorkOrder.id == WorkResult.work_order_id)
+        .join(Job, Job.id == WorkOrder.job_id)
+        .where(
+            WorkOrder.process_code == PLATE,
+            WorkResult.partner_id.is_(None),
+            WorkResult.ended_at >= lo,
+            WorkResult.ended_at < hi,
+        )
+        .order_by(WorkResult.ended_at.desc(), WorkResult.id.desc())
+    ).unique()
+    return [PlateUse(r, w, j, again, r.press) for r, w, j, again in rows]
 
 
 def set_plate_status(

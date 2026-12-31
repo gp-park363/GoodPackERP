@@ -14,10 +14,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.calc.process_price import won
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
 from app.core.errors import BusinessError, NotFoundError
@@ -491,6 +493,7 @@ def record_result(
         ended_at=now,
         note=note,
         photo_file_id=photo_file_id,  # 불량 사진 (선택)
+        **_result_price(db, wo, prior),
     )
     db.add(res)
     db.flush()
@@ -544,6 +547,20 @@ def record_result(
         + (" (대리)" if actor.is_proxy else ""),
     )
     return res, warnings
+
+
+def _result_price(db: Session, wo: WorkOrder, prior: Sequence[WorkResult]) -> dict[str, Any]:
+    """실적에 남길 판형·사내 단가 (12/31). 나눠 넣은 실적은 앞 실적의 단가를 잇는다:
+    한 작업의 금액은 합계 수량으로 한 번 계산하므로. 다시 출력은 그때의 단가."""
+    out: dict[str, Any] = {}
+    plate = wo.process_code == planning.PLATE
+    if plate:
+        press = pricing.context(db, job_of(db, wo)).press
+        out["press"] = press if press in ("dg", "hl") else None
+    if not wo.is_outsourced:
+        kept = None if plate else next((r.price_terms for r in prior if r.price_terms), None)
+        out["price_terms"] = kept or pricing.dump(pricing.inhouse_terms(db, wo))
+    return out
 
 
 def _return_usage(db: Session, res: WorkResult) -> None:
@@ -869,6 +886,7 @@ def split(
         started_at=wo.started_at or now,
         ended_at=now,
         note=diff_reason,
+        **_result_price(db, wo, []),
     )
     db.add(res)
     db.flush()
@@ -971,21 +989,54 @@ class OsPrice:
     at_min: bool = False  # 최소 정산 적용
 
 
+def _os_price(p: pricing.Priced) -> OsPrice:
+    return OsPrice(p.unit_price, p.amount, p.qty, p.unit, p.source, p.at_min)
+
+
 def os_price(
     db: Session, wo: WorkOrder, qty: Decimal | None = None, *, on: date | None = None
 ) -> OsPrice:
-    """외주 단가 (12/17, 12/31): 외주처 단가 → 사내 단가 → 단가 입력 필요 (pricing.outsource).
-    외주처 단가는 영업이 관리한다."""
-    p = pricing.outsource(db, wo, wo.planned_qty if qty is None else qty, on)
-    return OsPrice(p.unit_price, p.amount, p.qty, p.unit, p.source, p.at_min)
+    """지금 단가표의 외주 단가 (12/17, 12/31): 외주처 단가 → 사내 단가 → 단가 입력 필요
+    (pricing.outsource). 외주처 단가는 영업이 관리한다. 이미 낸 발주는 kept_price."""
+    return _os_price(pricing.outsource(db, wo, wo.planned_qty if qty is None else qty, on))
+
+
+def kept_price(db: Session, os: OutsourceOrder, qty: Decimal) -> OsPrice:
+    """발주에 남긴 단가로 이 수량의 금액 (12/31): 정산, 발주 수량이 바뀔 때.
+
+    - 단가표로 낸 발주: 그때의 단가 줄 그대로 (구간·최소 금액 포함)
+    - 직접 입력: 넣은 금액 그대로. 수량이 다르면 수량 비율로, 단가 없이 금액만 넣었으면 정액
+    - 단가 입력 필요로 남은 발주: 정한 단가가 없으므로 지금 단가표"""
+    if os.price_source == "manual":
+        amount = os.amount
+        if os.unit_price and os.qty and qty != os.qty:
+            amount = won(os.amount * qty / os.qty)
+        return OsPrice(os.unit_price, amount, qty, os.unit_code, "manual")
+    t = pricing.load(os.price_terms)
+    wo = os_wo(db, os)
+    return _os_price(pricing.priced(db, wo, qty, t)) if t else os_price(db, wo, qty)
+
+
+def _keep(db: Session, os: OutsourceOrder, wo: WorkOrder) -> OsPrice:
+    """지금 단가표의 단가를 발주에 넣고, 쓴 단가 줄을 함께 남긴다."""
+    t = pricing.outsource_terms(db, wo)
+    p = _os_price(pricing.priced(db, wo, os.qty, t))
+    os.unit_price, os.amount, os.price_source = p.unit_price, p.amount, p.source
+    os.price_terms = pricing.dump(t)
+    return p
+
+
+def change_qty(db: Session, os: OutsourceOrder, qty: Decimal) -> None:
+    """발주 수량이 바뀌면 (분할 Lot 시트 조정) 남긴 단가로 금액을 다시."""
+    p = kept_price(db, os, qty)
+    os.qty, os.unit_price, os.amount = qty, p.unit_price, p.amount
 
 
 def apply_price(db: Session, os: OutsourceOrder) -> OsPrice:
     """작성 중 외주 발주에 단가를 (다시) 넣는다."""
     if os.status != "draft":
         raise BusinessError("작성 상태 외주 발주만 단가를 바꿀 수 있어요.")
-    p = os_price(db, os_wo(db, os))
-    os.unit_price, os.amount, os.price_source = p.unit_price, p.amount, p.source
+    p = _keep(db, os, os_wo(db, os))
     audit.record(
         db, "price", "outsource_order", os.id,
         summary=f"{os.code} {PRICE_SOURCE[p.source]} {p.amount:,.0f}원",
@@ -1000,6 +1051,7 @@ def set_price(db: Session, os: OutsourceOrder, unit_price: Decimal, amount: Deci
     if unit_price < 0 or amount < 0:
         raise BusinessError("단가·금액은 0 이상이어야 해요.")
     os.unit_price, os.amount, os.price_source = unit_price, amount, "manual"
+    os.price_terms = None
     audit.record(
         db, "price", "outsource_order", os.id, summary=f"{os.code} 직접 입력 {amount:,.0f}원"
     )
@@ -1013,19 +1065,16 @@ def create_outsource_orders(db: Session, job: Job) -> list[OutsourceOrder]:
     for wo in job.work_orders:
         if not wo.is_outsourced or not wo.partner_id or os_of(db, wo) is not None:
             continue
-        p = os_price(db, wo)
         os = OutsourceOrder(
             code=numbering.next_number(db, "outsource_order"),
             partner_id=wo.partner_id,
             work_order_id=wo.id,
             qty=wo.planned_qty,
             unit_code=wo.unit_code,
-            unit_price=p.unit_price,
-            amount=p.amount,
-            price_source=p.source,
             required_date=job.due_date,
             status="draft",
         )
+        p = _keep(db, os, wo)
         db.add(os)
         db.flush()
         made.append(os)

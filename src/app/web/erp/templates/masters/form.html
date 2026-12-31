@@ -8,6 +8,7 @@
     {{ errors_notice(errors) }}
     <div class="form-grid">
     {% for f in fields | form_units %}
+      {% if f.section %}<h3 class="form-section field-wide">{{ f.section }}</h3>{% endif %}
       {{ field_input(f, values, errors, options, readonly=(not editable) or (obj is not none and f.readonly_on_edit)) }}
     {% endfor %}
     </div>

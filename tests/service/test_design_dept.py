@@ -46,7 +46,9 @@ def test_v2_design_menu_split(v2: TestClient) -> None:  # noqa: F811
     page = ok(v2, "/sales/designs")
     assert tabs(page, "디자인") == ["디자인 작업", "디자인 대장", "디자인 파일", "박·수지판 대장"]
     assert 'href="/design">디자인 전체</a>' in page  # 탭이 아니라 버튼
-    assert tabs(ok(v2, "/design/proofs"), "출력") == ["출력 작업", "교정지", "CIP"]
+    assert tabs(ok(v2, "/design/proofs"), "출력") == [
+        "출력 작업", "판 사용 개수", "교정지", "CIP",
+    ]  # fmt: skip
     page = ok(v2, "/design/die-files")
     active = 'class="tab is-active" href="/design/die-files" aria-current="page">목형 파일</a>'
     assert active in page

@@ -355,8 +355,7 @@ def _set_lot_sheets(db: Session, lot: Job, sheets: int) -> None:
         w.planned_qty = Decimal(sheets)
         os = mes.os_of(db, w)
         if os is not None and os.status in ("draft", "sent", "accepted"):
-            os.qty = Decimal(sheets)
-            os.amount = mes.os_price(db, w, Decimal(sheets)).amount
+            mes.change_qty(db, os, Decimal(sheets))
     for ji in lot.items:
         ji.expected_qty = _expected(lot, ji, sheets)
         ji.overrun_qty = max(ji.expected_qty - ji.required_qty, Decimal(0))

@@ -21,6 +21,9 @@ from app.domain.masterdata.models import (
     EQUIPMENT_LOG_KIND,
     EQUIPMENT_STATUS,
     PALLET_MATERIALS,
+    RATE_MATERIAL,
+    RATE_PLY,
+    RATE_PRESS,
     Asset,
     CodeValue,
     Customer,
@@ -40,10 +43,12 @@ from app.domain.masterdata.models import (
     ProcessDetail,
     ProcessMaterial,
     ProcessRate,
+    ProcessRateTier,
     ProductComponent,
     RoutingLine,
     RoutingTemplate,
     SheetPrice,
+    SheetPriceSize,
     ToolingRate,
     Warehouse,
 )
@@ -640,6 +645,19 @@ ROUTING_TEMPLATES = MasterSpec(
 )
 
 
+def _rate_normalize(db: Session, values: dict[str, Any]) -> dict[str, Any]:
+    """사내 인쇄는 세부 공정을 비우면 오프셋: 엑셀에서 같은 줄을 찾기 전에 채운다 (12/31)."""
+    if values.get("process_code") == "OP01" and values.get("process_detail_id") is None:
+        return values | {"process_detail_id": svc.default_detail_id(db, "OP01", "offset")}
+    return values
+
+
+# 같은 줄을 찾는 키: 조건만 다른 단가 줄은 서로 다른 줄이다 (12/31)
+_RATE_CONDS = (
+    "press", "material", "flutes", "ply", "up_from", "up_to", "printed", "valid_from",
+)  # fmt: skip
+
+
 def _rate_fields(outsource: bool) -> list[Field]:
     who = (
         [Field("partner_id", "외주처", "ref", required=True, ref=OUTSOURCER, in_list=True)]
@@ -654,12 +672,85 @@ def _rate_fields(outsource: bool) -> list[Field]:
         Field("base_fee", "기본비(원)", "decimal", default=0, in_list=True),
         Field("unit_price", "단위단가(원)", "decimal", default=0, in_list=True),
         Field("min_charge", "최소 정산(원)", "decimal", default=0, in_list=True),
+        # 목록에만: 조건 칸과 구간을 한 칸에
+        Field("conditions", "조건·구간", form=False, excel=False, in_list=True),
+        Field(
+            "needs_price",
+            "견적마다 단가 입력",
+            "bool",
+            default=False,
+            help="견적 담당자가 단가를 넣는 공정 (0원에서 시작)",
+        ),
+        Field(
+            "press",
+            "판형",
+            "choice",
+            choices=RATE_PRESS,
+            section="적용 조건 (비우면 모두에 적용)",
+            help="인쇄 판형, 톰슨은 톰슨기 크기",
+        ),
+        Field(
+            "material",
+            "재질",
+            "choice",
+            choices=RATE_MATERIAL,
+            help="원지+원지는 새 견적 계산에서 써요. 외주 발주·생산 원가에는 아직 맞지 않아요",
+        ),
+        Field("ply", "편면·양면", "choice", choices=RATE_PLY),
+        Field("printed", "같은 면 인쇄", "flag", choices={"Y": "있음", "N": "없음"}),
+        Field("up_from", "조 수 부터", "int", row="조 수", inline="{}조부터"),
+        Field("up_to", "조 수 까지", "int", row="조 수", inline="{}조까지"),
+        Field("flutes", "골", "multi", code_type="flute"),
+        Field(
+            "tier_basis",
+            "구간 기준",
+            "choice",
+            default="sheet",
+            choices={"sheet": "매수", "ream": "연수", "area": "시트 면적(㎡)"},
+            section="구간 단가 (넣으면 단위단가 대신)",
+            help="비우면 매수",
+        ),
+        Field(
+            "tier_linear",
+            "구간 사이를 직선으로",
+            "bool",
+            default=False,
+            help="끄면 구간마다 같은 단가, 연수는 올림해서 세요",
+        ),
+        Field(
+            "tiers",
+            "구간",
+            "rows",
+            row_model=ProcessRateTier,
+            columns=(
+                Field("start", "기준 수량 이상", "decimal", required=True),
+                Field("unit_price", "단가(원)", "decimal", required=True),
+                Field("min_unit", "장당 최저(원)", "decimal"),
+            ),
+        ),
+        Field(
+            "min_unit",
+            "장당 최저(원)",
+            "decimal",
+            section="추가 금액",
+            help="매수 × 이 금액보다 적으면 이 금액으로",
+        ),
+        Field("setup_fee", "세팅비(원)", "decimal", default=0, help="최소 정산과 따로 더해요"),
+        Field("spot_fee", "별색 1도마다(원)", "decimal", default=0),
+        Field("special_fee", "특별색 1도마다(원)", "decimal", default=0, help="금·은 등"),
+        Field("equiv_colors", "환산도수 고정", "int", help="비우면 도수·별색으로 계산"),
+        Field(
+            "spot_only_min",
+            "별색 단독 최소",
+            help="원색 없이 별색만 인쇄할 때 별색 수:최소 금액. 예: 3:250000, 4:400000",
+        ),
         Field(
             "material_price",
             "원료비 단가(원)",
             "decimal",
             default=0,
             in_list=True,
+            section="원료·기타",
             help="잉크·접착제·코팅제 등. 외주 단가에 원료가 포함되면 비워 둬요",
         ),
         Field(
@@ -680,7 +771,8 @@ def _rate_fields(outsource: bool) -> list[Field]:
 _RATE_DESC = (
     "공정비 = MAX(기본비 + 단위단가 × 수량, 최소 정산) "
     "+ 원료비 단가 × 원료비 기준 수량. "
-    "과금 단위 SHTC = 매×도수, M2 = ㎡. 적용 시작일이 지난 것 중 가장 최근 것을 써요."
+    "과금 단위 SHTC = 매×도수, M2 = ㎡. 같은 공정에 줄이 여럿이면 세부 공정, 맞는 조건 수, "
+    "최근 적용 시작일 순서로 골라요. 단가를 바꿔도 이미 낸 발주와 넣은 실적의 금액은 그대로예요."
 )
 
 # 공정단가표를 사내·외주로 나눈다 (12/17). 단가는 모두 영업이 관리 (12/26 영업 › 단가 관리)
@@ -695,7 +787,9 @@ PROCESS_RATES = MasterSpec(
     "외주처 단가가 없을 때 외주 발주에도 써요. " + _RATE_DESC,
     search=("process_code", "note"),
     order_by=("process_code", "id"),
-    key_fields=("process_code", "process_detail_id", "equipment_id", "valid_from"),
+    key_fields=("process_code", "process_detail_id", "equipment_id", *_RATE_CONDS),
+    blank_keys=("process_detail_id", "equipment_id", *_RATE_CONDS),
+    normalize=_rate_normalize,
     scope=lambda m: m.partner_id.is_(None),
     fixed={"partner_id": None},
     fields=_rate_fields(outsource=False),
@@ -713,7 +807,8 @@ OUTSOURCE_RATES = MasterSpec(
     "바로 외주처에 보내요. 외주처 단가가 없으면 사내 공정 단가로 작성만 해 둬요. " + _RATE_DESC,
     search=("process_code", "note"),
     order_by=("process_code", "partner_id", "id"),
-    key_fields=("process_code", "process_detail_id", "partner_id", "valid_from"),
+    key_fields=("process_code", "process_detail_id", "partner_id", *_RATE_CONDS),
+    blank_keys=("process_detail_id", *_RATE_CONDS),
     scope=lambda m: m.partner_id.is_not(None),
     fixed={"equipment_id": None},
     fields=_rate_fields(outsource=True),
@@ -946,6 +1041,25 @@ SHEET_PRICES = MasterSpec(
         Field("unit_price", "단가(원)", "decimal", required=True, in_list=True),
         Field("valid_from", "적용 시작일", "date", in_list=True),
         Field("is_active", "사용", "bool", default=True),
+        Field(
+            "sizes",
+            "전지 크기",
+            "rows",
+            row_model=SheetPriceSize,
+            row_key=2,
+            columns=(
+                Field("sheet_length", "장(mm)", "int", required=True),
+                Field("sheet_width", "폭(mm)", "int", required=True),
+                Field("ream_price", "연 단가(원)", "decimal"),
+                Field("no_flip", "돌리지 않음", "bool"),
+            ),
+            section="전지와 발주 조건 (새 견적부터 쓰고 지금 단가 계산에는 안 써요)",
+            help="살 수 있는 전지. 연 단가 종이는 크기마다 연 단가",
+        ),
+        Field("order_unit", "발주 단위(매)", "int"),
+        Field("variant_margin", "변규격 여유(mm)", "int"),
+        Field("oversize_rate", "규격 초과 할증(%)", "percent"),
+        Field("discount_rate", "할인율(%)", "percent", help="참고용. 단가는 할인한 값을 넣어요"),
         NOTE,
     ],
 )
