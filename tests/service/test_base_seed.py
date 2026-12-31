@@ -3,6 +3,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,7 @@ from app.domain.masterdata.models import (
 from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.production.pricing import _calc
 from app.domain.reset import relink_portal, wipe_all
+from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
 D = Decimal
 TABLES = (
@@ -214,3 +216,11 @@ def test_relink_by_name(db: Session) -> None:
     assert kept.is_active
     linked = db.get_one(Partner, kept.partner_id)
     assert linked.name == "A코팅" and linked.code != "V0001" and linked.is_active
+
+
+def test_price_lists_show_code_names(client: TestClient, db: Session) -> None:  # noqa: F811
+    """단가 목록은 코드만이 아니라 이름 (코드)로 보인다."""
+    db.add(PrepRate(kind="design", amount=D(100000)))
+    db.flush()
+    assert "디자인비 (design)" in ok(client, "/masterdata/prep-rates")
+    assert "SC (SCB)" in ok(client, "/masterdata/sheet-prices")

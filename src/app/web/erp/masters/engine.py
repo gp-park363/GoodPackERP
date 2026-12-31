@@ -524,6 +524,14 @@ def code_name(db: Session, code_type: str, code: str) -> str:
     )
 
 
+def list_value(db: Session, f: Field, value: Any) -> str:
+    """목록용: 코드표 값은 '이름 (코드)', 참조는 코드 + 이름."""
+    if f.kind == "code" and value:
+        name = code_name(db, f.code_type or "", str(value))
+        return f"{name} ({value})" if name and name != value else str(value)
+    return ref_label(db, f, value)
+
+
 def label_value(db: Session, f: Field, value: Any) -> str:
     """보기용: 코드·참조는 '코드 이름', 선택은 이름, 나머지는 display_value."""
     if value is None or value == "":

@@ -23,11 +23,11 @@ from app.web.erp.masters.engine import (
     create_obj,
     form_values,
     ident,
+    list_value,
     load,
     multi_options,
     parse_row,
     record_change,
-    ref_label,
     ref_options,
     search_query,
     update_obj,
@@ -211,7 +211,7 @@ def list_page(
     rows = [
         {
             "ident": ident(o),
-            "cells": [ref_label(db, f, getattr(o, f.name)) for f in spec.list_fields],
+            "cells": [list_value(db, f, getattr(o, f.name)) for f in spec.list_fields],
             "raw": [getattr(o, f.name) for f in spec.list_fields],
             "active": getattr(o, "is_active", True),
         }
