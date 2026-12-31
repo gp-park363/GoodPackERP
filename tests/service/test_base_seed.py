@@ -20,6 +20,7 @@ from app.domain.masterdata.models import (
     Customer,
     Item,
     Partner,
+    PrepRate,
     ProcessDetail,
     ProcessRate,
     ProcessRateTier,
@@ -31,7 +32,16 @@ from app.domain.production.pricing import _calc
 from app.domain.reset import relink_portal, wipe_all
 
 D = Decimal
-TABLES = (Partner, Item, SheetPrice, SheetPriceSize, ProcessRate, ProcessRateTier, CodeValue)
+TABLES = (
+    Partner,
+    Item,
+    SheetPrice,
+    SheetPriceSize,
+    ProcessRate,
+    ProcessRateTier,
+    CodeValue,
+    PrepRate,
+)
 
 
 def _counts(db: Session) -> dict[str, int]:
@@ -48,6 +58,7 @@ def test_seed_twice_is_the_same(base: Session) -> None:
     n = _counts(base)
     assert (n["partner"], n["sheet_price"], n["sheet_price_size"]) == (8, 563, 240)
     assert (n["process_rate"], n["process_rate_tier"]) == (81, 111)
+    assert set(base.scalars(select(PrepRate.amount))) == {D(100000)} and n["prep_rate"] == 8
     row = base.scalars(select(SheetPrice).order_by(SheetPrice.id)).first()
     assert row is not None
     row.unit_price = D(1234)  # 화면에서 고친 단가

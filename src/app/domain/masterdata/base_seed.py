@@ -24,6 +24,7 @@ from app.domain.masterdata.models import (
     Location,
     PalletType,
     Partner,
+    PrepRate,
     ProcessDetail,
     ProcessRate,
     ProcessRateTier,
@@ -58,6 +59,9 @@ PRESSES = (
     ("PR000001", "PR-01", "대국전 인쇄기", "dg", (740, 1040)),
     ("PR000002", "PR-02", "하드롱 인쇄기", "hl", (None, None)),
 )
+
+# 준비비 기준 단가 (12/31 결정): 항목마다 같은 금액에서 시작하고 영업이 고친다
+PREP_AMOUNT = D(100_000)
 
 
 def _rows(name: str) -> Iterator[dict[str, str]]:
@@ -271,6 +275,20 @@ def _process_rates(db: Session) -> int:
     return n
 
 
+def _prep_rates(db: Session) -> int:
+    """코드표의 준비비 항목마다 한 줄. 이미 단가가 있는 항목은 그대로 둔다."""
+    have = set(db.scalars(select(PrepRate.kind)))
+    kinds = db.scalars(
+        select(CodeValue.code)
+        .where(CodeValue.type == "prep_kind", CodeValue.is_active)
+        .order_by(CodeValue.sort_order)
+    )
+    new = [PrepRate(kind=k, amount=PREP_AMOUNT) for k in kinds if k not in have]
+    db.add_all(new)
+    db.flush()
+    return len(new)
+
+
 def _equipment(db: Session) -> int:
     """인쇄기가 하나도 없을 때만."""
     if db.scalar(select(Equipment.id).where(Equipment.kind == "PR").limit(1)) is not None:
@@ -307,4 +325,5 @@ def seed_base(db: Session) -> list[str]:
         count("창고", len(WAREHOUSES))
     count("인쇄기", _equipment(db))
     count("사내 공정 단가", _process_rates(db))
+    count("준비비 기준 단가", _prep_rates(db))
     return log
