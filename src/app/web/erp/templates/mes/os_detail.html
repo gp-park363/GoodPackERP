@@ -45,7 +45,7 @@
       {% if os.price_source %}<p class="text-sub">{{ price_sources.get(os.price_source, "") }}</p>{% endif %}</div>{% endif %}
   </div>
   {% if can_order and can_price and os.status == "draft" %}
-  {% if os.price_source in ("general", "none") %}<div class="notice notice-warn mt-16">{{ "외주처 단가가 없어 일반 공정단가로 넣었어요." if os.price_source == "general" else "단가가 없어요." }} 영업이 외주 단가를 넣으면 [단가 다시 적용], 업체 견적이 있으면 직접 넣고 발주해 주세요.</div>{% endif %}
+  {% if os.price_source in ("general", "none") %}<div class="notice notice-warn mt-16">{{ "외주처 단가가 없어 사내 공정 단가로 넣었어요." if os.price_source == "general" else "단가를 넣어 주세요." }}{% if quoted_price is not none %} 확정 견적의 단가는 {{ quoted_price | num }}원이에요.{% endif %} 영업이 외주 단가를 넣으면 [단가 다시 적용], 업체 견적이 있으면 직접 넣고 발주해 주세요.</div>{% endif %}
   <div class="row gap-8 mt-16">
     <form method="post" action="/outsource/orders/{{ os.id }}/reprice"><button class="btn btn-secondary btn-s" type="submit">단가 다시 적용</button></form>
     <form class="row gap-8" method="post" action="/outsource/orders/{{ os.id }}/price">

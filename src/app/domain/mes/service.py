@@ -28,7 +28,6 @@ from app.domain.masterdata import tools
 from app.domain.masterdata.models import (
     Asset,
     Item,
-    ProcessRate,
     ProductComponent,
     RoutingLine,
 )
@@ -37,7 +36,7 @@ from app.domain.material import service as material
 from app.domain.material.models import Delivery, StockLot
 from app.domain.mes import rules
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
-from app.domain.production import planning
+from app.domain.production import planning, pricing
 from app.domain.production.models import Job, JobItem, WorkOrder, WorkPlan
 from app.domain.sales.models import SalesOrderLine
 
@@ -956,8 +955,8 @@ def split(
 
 PRICE_SOURCE = {
     "partner": "외주처 단가",
-    "general": "일반 공정단가",
-    "none": "단가 없음",
+    "general": "사내 공정 단가",
+    "none": "단가 입력 필요",
     "manual": "직접 입력",
 }
 
@@ -969,56 +968,16 @@ class OsPrice:
     qty: Decimal  # 과금 수량 (공정단가표 과금 단위)
     unit: str | None
     source: str
-
-
-def billing_qty(wo: WorkOrder, unit: str, job: Job, qty: Decimal) -> Decimal:
-    """작업지시 수량(시트·판·EA)을 공정단가표 과금 단위로 (견적과 같은 기준, 12/17).
-    SHT 매 / PLATE 판 / SHTC 매×도수 / M2 시트 ㎡ / EA 개."""
-    lay = job.layout
-    if wo.unit_code == "SHT":
-        if unit == "SHTC":
-            return qty * max(job.plates or 0, 1)
-        if unit == "M2" and lay.sheet_length and lay.sheet_width:
-            return qty * Decimal(lay.sheet_length) * Decimal(lay.sheet_width) / Decimal(1_000_000)
-        if unit == "EA":
-            return qty * sum((ll.up for ll in lay.lines), 0)
-    return qty
+    at_min: bool = False  # 최소 정산 적용
 
 
 def os_price(
     db: Session, wo: WorkOrder, qty: Decimal | None = None, *, on: date | None = None
 ) -> OsPrice:
-    """외주 단가 (12/17): ① 그 외주처 공정단가(세부 공정 일치 우선, 적용일 지난 것 중 최신)
-    ② 없으면 일반 공정단가(외주처 비움, 견적과 같은 기준) ③ 없으면 0.
-    금액 = MAX(기본비 + 단가 × 과금 수량, 최소 정산). 외주처 단가는 영업이 관리한다."""
-    day = on or clock.today()
-    # 세부 공정이 빈 작업지시는 기본 세부 공정 (12/18: 접착 → 단면접착)
-    detail_id = wo.process_detail_id or md.marked_default_detail_id(db, wo.process_code)
-    rows = [
-        r
-        for r in db.scalars(
-            select(ProcessRate)
-            .where(ProcessRate.process_code == wo.process_code, ProcessRate.is_active.is_(True))
-            .order_by(ProcessRate.valid_from.desc().nulls_last(), ProcessRate.id.desc())
-        )
-        if (r.valid_from is None or r.valid_from <= day)
-        and r.process_detail_id in (None, detail_id)
-    ]
-
-    def pick(partner_id: int | None) -> ProcessRate | None:
-        same = [r for r in rows if r.partner_id == partner_id]
-        return next((r for r in same if r.process_detail_id is not None), None) or next(
-            iter(same), None
-        )
-
-    rate, source = pick(wo.partner_id), "partner"
-    if rate is None:
-        rate, source = pick(None), "general"
-    if rate is None:
-        return OsPrice(ZERO, ZERO, qty if qty is not None else wo.planned_qty, None, "none")
-    bq = billing_qty(wo, rate.unit_code, job_of(db, wo), wo.planned_qty if qty is None else qty)
-    amount = max(rate.base_fee + rate.unit_price * bq, rate.min_charge)
-    return OsPrice(rate.unit_price, amount.quantize(Decimal(1)), bq, rate.unit_code, source)
+    """외주 단가 (12/17, 12/31): 외주처 단가 → 사내 단가 → 단가 입력 필요 (pricing.outsource).
+    외주처 단가는 영업이 관리한다."""
+    p = pricing.outsource(db, wo, wo.planned_qty if qty is None else qty, on)
+    return OsPrice(p.unit_price, p.amount, p.qty, p.unit, p.source, p.at_min)
 
 
 def apply_price(db: Session, os: OutsourceOrder) -> OsPrice:
@@ -1048,8 +1007,8 @@ def set_price(db: Session, os: OutsourceOrder, unit_price: Decimal, amount: Deci
 
 def create_outsource_orders(db: Session, job: Job) -> list[OutsourceOrder]:
     """외주 작업지시마다 외주 발주 (12/17): 영업이 관리하는 외주처 단가가 있으면 바로 외주처에
-    보낸다(자동 발주). 일반 단가·단가 없음이거나 보낼 수 없는 관문(디자인 컨펌 전 등)이면 작성으로
-    두고 외주 담당·외주 단가 담당(영업)에 알린다."""
+    보낸다(자동 발주). 사내 단가·단가 입력 필요이거나 보낼 수 없는 관문(디자인 컨펌 전 등)이면
+    작성으로 두고 외주 담당·외주 단가 담당(영업)에 알린다."""
     made, held = [], []
     for wo in job.work_orders:
         if not wo.is_outsourced or not wo.partner_id or os_of(db, wo) is not None:

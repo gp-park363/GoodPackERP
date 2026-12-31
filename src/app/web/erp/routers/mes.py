@@ -26,7 +26,7 @@ from app.domain.mes import packing, rules
 from app.domain.mes import permissions as perm
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, OutsourceOrder, PieceLot
-from app.domain.production import changes, planning, tooling
+from app.domain.production import changes, planning, pricing, tooling
 from app.domain.production import permissions as prod_perm
 from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, WorkOrder
@@ -628,6 +628,8 @@ def os_detail(
             "can_order": auth.can(perm.OS_ORDER),
             "can_price": auth.can(DATA_PRICE),
             "price_sources": mes.PRICE_SOURCE,
+            # 견적에서 넣은 단가는 참고로만 보인다 (12/31)
+            "quoted_price": pricing.quote_price(db, wo) if os.status == "draft" else None,
             # 작업처 변경 (12/23): 외주처 바꾸기·자체 생산으로 → 영업 승인
             "os_pending": changes.pending_wo(db, job).get(wo.id),
             "os_partners": [
@@ -645,7 +647,7 @@ def os_detail(
 
 @router.post("/outsource/orders/{os_id}/reprice")
 def os_reprice(os_id: int, db: DB, auth: AuthInfo = Depends(current_auth)) -> Response:
-    """작성 중 외주 발주에 지금 외주 단가(외주처 → 일반)를 다시 넣는다 (12/17)."""
+    """작성 중 외주 발주에 지금 외주 단가(외주처 → 사내)를 다시 넣는다 (12/17)."""
     require_perm(auth, perm.OS_ORDER)
     require_perm(auth, DATA_PRICE)
     mes.apply_price(db, mes.get_os(db, os_id))

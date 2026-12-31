@@ -11,6 +11,7 @@ from decimal import Decimal
 DG, HL = "dg", "hl"
 DIE_MAX_DG = (1020, 720)
 PRINT_MAX_DG = (1040, 740)
+DIE_MAX_HL = (1270, 910)  # 넘으면 톰슨 「한계 초과」 (out)
 HEAVY_FLUTES = ("A", "EB", "BB", "BA")
 
 type Size = tuple[Decimal | int | None, Decimal | int | None]
@@ -36,3 +37,11 @@ def press_for(blank: Size, sheet: Size, *, liner_flute: str | None = None, uv: b
     if (s := _known(sheet)) is not None:
         return DG if _fits(s, PRINT_MAX_DG) else HL
     return DG
+
+
+def die_press(blank: Size, sheet: Size) -> str:
+    """톰슨 판형: 대국전 / 하드롱 / 한계 초과(out). 칼사이즈가 없으면 시트 규격으로 본다."""
+    size = _known(blank) or _known(sheet)
+    if size is None or _fits(size, DIE_MAX_DG):
+        return DG
+    return HL if _fits(size, DIE_MAX_HL) else "out"

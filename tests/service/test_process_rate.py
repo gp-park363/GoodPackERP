@@ -78,9 +78,6 @@ def _op07(db: Session, code: str) -> ProcessDetail:
 def test_marked_default_detail(db: Session) -> None:
     """세부 공정 「기본」 (12/18): 접착 빈 줄 = 단면접착, 단가도 단면접착 줄.
     기본은 공정마다 하나."""
-    from types import SimpleNamespace
-
-    from app.domain.costing.service import _inhouse_rate
     from app.domain.masterdata.models import RoutingLine
     from app.domain.sales.service import _rate
     from app.web.erp.masters.specs import PROCESS_DETAILS
@@ -109,9 +106,8 @@ def test_marked_default_detail(db: Session) -> None:
     blank = RoutingLine(process_code="OP07", process_detail_id=None, is_outsourced=False)
     rate = _rate(db, blank)
     assert rate is not None and rate.process_detail_id == m1.id
-    wo = SimpleNamespace(process_code="OP07", process_detail_id=None)
-    rate = _inhouse_rate(db, wo)  # type: ignore[arg-type]
-    assert rate is not None and rate.process_detail_id == m1.id
+    found = md.find_rate(db, "OP07", None, None, md.RateContext())
+    assert found is not None and found.process_detail_id == m1.id
 
     update_obj(db, PROCESS_DETAILS, m3, {"is_default": True})
     db.flush()

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.calc import layout as layout_calc
 from app.calc import plate as plate_calc
+from app.calc import process_price
 from app.calc import routing as routing_calc
 from app.core import audit, clock, notify, numbering, setting
 from app.core.auth.service import users_with_permission
@@ -1962,6 +1963,90 @@ def press_of(db: Session, spec: Any) -> str:
     )
 
 
+# ================================================================ 공정 단가 (12/31)
+
+
+@dataclass(frozen=True)
+class RateContext:
+    """공정 단가의 조건을 고르는 사양."""
+
+    press: str = plate_calc.DG  # 인쇄 판형
+    die_press: str = plate_calc.DG  # 톰슨 판형 (dg·hl·out)
+    material: str = "paper"  # paper 원지만 / board 원단 있음
+    flute: str | None = None
+    ply: str | None = None  # single 편면 / double 양면
+    up: int = 1  # 시트에 앉힌 조 합
+    printed: bool = False  # 앞면에 원색 인쇄
+
+
+def rate_context(db: Session, spec: Any, *, press: str | None = None, up: int = 1) -> RateContext:
+    """판(견적 안)의 사양 → 단가 조건. press = 배정한 인쇄기 등으로 이미 정한 인쇄 판형."""
+    items = [db.get(Item, i) for i in (spec.liner_item_id, spec.sheet_item_id) if i]
+    board = next((it for it in items if it is not None and it.category == "S"), None)
+    mix = db.get(CodeValue, ("mix", board.mix)) if board is not None and board.mix else None
+    # 지종배합 겹 수: K.K 2겹 = 편면, K.K.K 3겹 = 양면
+    double = mix is not None and len([p for p in mix.name.split(".") if p.strip()]) % 2 == 1
+    return RateContext(
+        press=press or press_of(db, spec),
+        die_press=plate_calc.die_press(
+            (spec.blank_length, spec.blank_width), (spec.sheet_length, spec.sheet_width)
+        ),
+        material="board" if board is not None else "paper",
+        flute=board.flute if board is not None else None,
+        ply=("double" if double else "single") if board is not None else None,
+        up=up or 1,
+        printed=spec.print_method in rules.PRINTED and bool(spec.front_colors),
+    )
+
+
+def _conditions(r: ProcessRate, c: RateContext) -> int:
+    """맞는 조건 수. 하나라도 어긋나면 -1. 비운 조건은 세지 않는다."""
+    press = c.die_press if r.process_code == "OP05" else c.press
+    flutes = [f.strip() for f in (r.flutes or "").split(",")]
+    checks = (
+        (r.press, r.press == press),
+        (r.material, r.material == c.material),
+        (r.flutes, c.flute in flutes),
+        (r.ply, r.ply == c.ply),
+        (r.up_from, (r.up_from or 0) <= c.up),
+        (r.up_to, c.up <= (r.up_to or 0)),
+        (r.printed, r.printed == c.printed),
+    )
+    used = [ok for want, ok in checks if want is not None and want != ""]
+    return len(used) if all(used) else -1
+
+
+def find_rate(
+    db: Session,
+    process_code: str,
+    detail_id: int | None,
+    partner_id: int | None,
+    ctx: RateContext,
+    on: date | None = None,
+) -> ProcessRate | None:
+    """그 업체(None = 사내)의 단가 줄 중 가장 잘 맞는 줄: 세부 공정 > 맞는 조건 수 > 최근 적용.
+    업체를 섞어 찾지 않는다: 외주처 줄이 없을 때 사내 줄을 찾는 것은 부르는 쪽이 정한다."""
+    day = on or clock.today()
+    detail_id = detail_id or marked_default_detail_id(db, process_code)
+    best: tuple[tuple[bool, int, date, int], ProcessRate] | None = None
+    for r in db.scalars(
+        select(ProcessRate).where(
+            ProcessRate.process_code == process_code,
+            ProcessRate.partner_id.is_(None)
+            if partner_id is None
+            else ProcessRate.partner_id == partner_id,
+            ProcessRate.is_active.is_(True),
+        )
+    ):
+        if r.process_detail_id not in (None, detail_id) or (r.valid_from and r.valid_from > day):
+            continue
+        n = _conditions(r, ctx)
+        rank = (r.process_detail_id is not None, n, r.valid_from or date.min, r.id)
+        if n >= 0 and (best is None or rank > best[0]):
+            best = (rank, r)
+    return best[1] if best else None
+
+
 def check_shift_times(values: dict[str, Any]) -> dict[str, Any]:
     """공정 근무조 시작 (작업계획, 12/16): '9' · '9:00' · '0900' → '09:00'. 비우면 기본 설정."""
     out = dict(values)
@@ -2028,6 +2113,12 @@ def check_process_rate(
     proc = values.get("process_code", obj.process_code if obj else None)
     detail = values.get("process_detail_id", obj.process_detail_id if obj else None)
     partner = values.get("partner_id", obj.partner_id if obj else None)
+    unit = values.get("unit_code", obj.unit_code if obj else None)
+    if unit is not None and unit not in process_price.UNIT_BASIS:
+        raise BusinessError(
+            "공정 단가에 쓸 수 없는 과금 단위예요.",
+            "매, 판, 개(EA), 매×도수, ㎡ 중에서 골라 주세요.",
+        )
     if proc == rules.PLATE_PROCESS and not detail and partner is None:
         raise BusinessError("출력 단가는 판형(세부 공정: 대국전·하드롱)을 골라 주세요.")
     elif proc == routing_calc.PRINT and not detail and partner is None:

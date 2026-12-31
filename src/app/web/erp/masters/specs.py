@@ -692,7 +692,7 @@ PROCESS_RATES = MasterSpec(
     view_perm="data.price",
     description="사내(설비) 공정 + 세부 공정 단가와 표준 로스율, "
     "영업이 관리해요. "
-    "외주처가 없을 때 외주 발주·견적의 일반 단가로도 써요. " + _RATE_DESC,
+    "외주처 단가가 없을 때 외주 발주에도 써요. " + _RATE_DESC,
     search=("process_code", "note"),
     order_by=("process_code", "id"),
     key_fields=("process_code", "process_detail_id", "equipment_id", "valid_from"),
@@ -710,8 +710,7 @@ OUTSOURCE_RATES = MasterSpec(
     edit_perm=perm.RATE_OUTSOURCE,
     view_perm="data.price",
     description="공정별 외주처 단가, 영업이 관리해요. 생산 확정 때 외주 발주를 이 단가로 "
-    "바로 외주처에 보내요. 외주처 단가가 없으면 사내 공정 단가(일반 단가)로 작성만 해 둬요. "
-    + _RATE_DESC,
+    "바로 외주처에 보내요. 외주처 단가가 없으면 사내 공정 단가로 작성만 해 둬요. " + _RATE_DESC,
     search=("process_code", "note"),
     order_by=("process_code", "partner_id", "id"),
     key_fields=("process_code", "process_detail_id", "partner_id", "valid_from"),

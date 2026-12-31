@@ -24,7 +24,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.calc import UNIT_PRICE_PLACES, WON
-from app.calc import quote as quote_calc
 from app.calc.allocation import allocate
 from app.core import audit, clock, setting
 from app.core.errors import BusinessError
@@ -36,18 +35,17 @@ from app.domain.costing.models import (
     Settlement,
     SettlementLine,
 )
-from app.domain.masterdata.models import Item, LayoutLine, ProcessRate
-from app.domain.masterdata.service import item_tags, marked_default_detail_id
+from app.domain.masterdata.models import Item, LayoutLine
+from app.domain.masterdata.service import item_tags
 from app.domain.masterdata.sheet_size import SheetSize
 from app.domain.material import manual, preorder
 from app.domain.material import service as material
 from app.domain.material.models import Delivery, PurchaseOrder, PurchaseOrderLine, StockLot
 from app.domain.mes import service as mes
 from app.domain.mes.models import LotMove, LotUsage, OutsourceOrder, PieceLot, WorkResult
-from app.domain.production import die, lots
+from app.domain.production import die, lots, pricing
 from app.domain.production import rules as prod_rules
 from app.domain.production.models import Job, JobItem, PrepTask, WorkOrder
-from app.domain.sales import service as sales
 from app.domain.sales.models import DesignRequest, QuoteTier, SalesOrder, SalesOrderLine
 from app.domain.shipping.models import Shipment, ShipmentCharge, ShipmentLine, ShipmentPick
 
@@ -79,62 +77,6 @@ def lot_unit_cost(
         return lot.unit_cost
     sp = material.supplier_price(db, item, size=lot.size if lot is not None else size)
     return sp[1] if sp else ZERO
-
-
-def _inhouse_rate(db: Session, wo: WorkOrder) -> ProcessRate | None:
-    rates = list(
-        db.scalars(
-            select(ProcessRate)
-            .where(
-                ProcessRate.process_code == wo.process_code,
-                ProcessRate.partner_id.is_(None),
-                ProcessRate.is_active.is_(True),
-            )
-            .order_by(ProcessRate.valid_from.desc().nulls_last(), ProcessRate.id.desc())
-        )
-    )
-    # 세부 공정이 같은 줄 → 세부 공정 없는 줄 → 아무 줄 (다른 세부 공정 단가를 먼저 쓰지 않게)
-    # 세부 공정이 빈 작업지시는 기본 세부 공정 (12/18: 접착 → 단면접착)
-    detail_id = wo.process_detail_id or marked_default_detail_id(db, wo.process_code)
-    return (
-        next((r for r in rates if r.process_detail_id == detail_id), None)
-        or next((r for r in rates if r.process_detail_id is None), None)
-        or (rates[0] if rates else None)
-    )
-
-
-def inhouse_amount(db: Session, wo: WorkOrder, qty: Decimal) -> Decimal:
-    """사내 가공비 = 공정단가표(사내 줄) MAX(기본비 + 단가 × 수량, 최소 정산) (미결 19)."""
-    rate = _inhouse_rate(db, wo)
-    if rate is None:
-        return ZERO
-    return won(max(rate.base_fee + rate.unit_price * qty, rate.min_charge))
-
-
-def raw_material_amount(db: Session, job: Job, wo: WorkOrder, qty: Decimal) -> Decimal:
-    """공정 원료비 = 실적 수량 × 표준 원료비 (v1.4 3.4).
-    출력은 판 단가: 재고에서 뺀 판재 금액이 없을 때만 (12/31, _wo_lines)."""
-    rate = _inhouse_rate(db, wo)
-    if rate is None or not rate.material_price:
-        return ZERO
-    basis = rate.material_basis
-    if basis not in ("sheet", "sheet_color", "m2", "ea", "plate"):
-        return ZERO
-    area = sales.sheet_area_m2(job.layout.size)  # 판 구성 시트 규격 (12/20)
-    if basis == "m2":  # ㎡는 소수까지
-        mq = qty * area
-    else:
-        n = int(qty)
-        colors = max((sales.colors_of(ji.item) for ji in job.items), default=0)
-        mq = quote_calc.basis_qty(
-            basis,  # type: ignore[arg-type]
-            sheets=n,
-            qty=n,
-            plates=n,
-            colors=colors,
-            sheet_area=area,
-        )
-    return won(rate.material_price * mq)
 
 
 @dataclass
@@ -172,8 +114,7 @@ def os_settle(db: Session, os: OutsourceOrder) -> OsSettle | None:
     qty = mv.received_qty if mv is not None and mv.received_qty is not None else res.good_qty
     op = mes.os_price(db, wo, qty)
     price, amount = op.unit_price, op.amount
-    raw = price * op.qty
-    note = "최소 정산 적용" if amount > raw else None
+    note = "최소 정산 적용" if op.at_min else None
     return OsSettle(
         os, qty, price, won(amount), mv is not None, mv.received_at if mv else None, note
     )
@@ -305,6 +246,23 @@ def _results(db: Session, wo: WorkOrder) -> list[WorkResult]:
     )
 
 
+def _inhouse_lines(
+    db: Session, wo: WorkOrder, name: str, qty: Decimal, element: str, *, raw: bool
+) -> list[CostLine]:
+    """사내 가공비 + 공정 원료비. 출력은 가공비 = 출력비, 원료비 = 판 단가 (raw: 재고에서 뺀
+    판재 금액이 없을 때만)."""
+    p = pricing.inhouse(db, wo, qty)
+    label = f"{name} 가공 {qty:,.0f}{wo.unit_code}"
+    if wo.process_code != "OP00":
+        label += {"quote": " (견적 단가)", "none": " (단가 없음)"}.get(p.source, "")
+    out = [CostLine(element, label, p.amount, wo)]
+    amount = pricing.material_amount(db, wo, qty) if raw else ZERO
+    if amount:
+        what = "판 단가" if wo.process_code == "OP00" else "원료"
+        out.append(CostLine(element, f"{name} {what}", amount, wo))
+    return out
+
+
 def _wo_lines(
     db: Session, wo: WorkOrder, piece_units: dict[int, Decimal], *, post: bool
 ) -> list[CostLine]:
@@ -361,27 +319,13 @@ def _wo_lines(
                 label += f" ({st.qty:,.0f} × {st.unit_price:,.1f}"
                 label += f", {st.note})" if st.note else ")"
             out.append(CostLine("loss" if lost else "outsource", label, amount, wo))
-        else:
-            amount = inhouse_amount(db, wo, res.input_qty)
-            el = "plate" if wo.process_code == "OP00" else "process"
-            out.append(
-                CostLine(
-                    "loss" if lost else el,
-                    f"{name} 가공 {res.input_qty:,.0f}{wo.unit_code}",
-                    amount,
-                    wo,
-                )
-            )
-            raw = raw_material_amount(db, mes.job_of(db, wo), wo, res.input_qty)
-            if raw and not plate_used:
-                out.append(
-                    CostLine(
-                        "loss" if lost else el,
-                        f"{name} {'판 단가' if wo.process_code == 'OP00' else '원료'}",
-                        raw,
-                        wo,
-                    )
-                )
+        elif wo.process_code == "OP00":
+            out += _inhouse_lines(db, wo, name, res.input_qty, "loss" if lost else "plate",
+                                  raw=not plate_used)  # fmt: skip
+    if results and not wo.is_outsourced and wo.process_code != "OP00":
+        # 실적을 나눠 넣어도 기본비·최소 금액·구간은 합계로 한 번 (12/31)
+        total = sum((res.input_qty for res in results), ZERO)
+        out += _inhouse_lines(db, wo, name, total, "process", raw=True)
     return out
 
 

@@ -916,7 +916,7 @@ class ProcessRate(IdMixin, AuditMixin, Base):
     valid_from: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str | None] = mapped_column(Text)
-    # box_cals 공정 단가 (12/31, 가이드 3.2). 칸만 있고 계산에는 아직 쓰지 않는다 (3단계)
+    # box_cals 공정 단가 (12/31, 가이드 3.2): 외주·사내 원가가 쓴다. 견적은 7단계에서
     # 조건: 비우면 모두에 적용
     press: Mapped[str | None] = mapped_column(Text)  # dg 대국전 / hl 하드롱 / out 한계 초과
     material: Mapped[str | None] = mapped_column(Text)  # paper 원지만 / board 원단 / mama 원지+원지
