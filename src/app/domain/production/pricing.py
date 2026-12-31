@@ -66,6 +66,8 @@ def _plain(v: Any) -> Any:
         return [{f.name: _plain(getattr(t, f.name)) for f in fields(t)} for t in v]
     if isinstance(v, dict):
         return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, pp.Rate):  # 양면합지 2차 단가도 같은 모양
+        return {f.name: _plain(getattr(v, f.name)) for f in fields(pp.Rate)}
     return v
 
 
@@ -73,30 +75,35 @@ def dump(t: Terms) -> dict[str, Any] | None:
     """발주·실적에 남길 모양 (JSONB). 정해진 단가가 없으면 None."""
     if not t.fixed:
         return None
-    out = {f.name: _plain(getattr(t, f.name)) for f in fields(t) if f.name != "rate"}
-    out["rate"] = {f.name: _plain(getattr(t.rate, f.name)) for f in fields(pp.Rate)}
-    return out
+    return {f.name: _plain(getattr(t, f.name)) for f in fields(t)}
 
 
 def _dec(v: Any) -> Decimal | None:
     return None if v is None else Decimal(v)
 
 
-def load(data: dict[str, Any] | None) -> Terms | None:
-    if not data:
-        return None
-    r = dict(data["rate"])
+def _rate(data: dict[str, Any]) -> pp.Rate:
+    r = dict(data)
     for k in ("unit_price", "base_fee", "min_charge", "min_unit", "setup_fee", "spot_fee",
-              "special_fee", "fixed_price"):  # fmt: skip
-        r[k] = _dec(r[k])
+              "special_fee", "fixed_price", "second_rate", "second_setup"):  # fmt: skip
+        if k in r:  # 전에 남긴 단가에는 2차 칸이 없다
+            r[k] = _dec(r[k])
     r["tiers"] = tuple(
         pp.Tier(Decimal(t["start"]), Decimal(t["unit_price"]), _dec(t["min_unit"]))
         for t in r["tiers"]
     )
     r["spot_only_min"] = {int(k): Decimal(v) for k, v in r["spot_only_min"].items()}
+    if r.get("second"):
+        r["second"] = _rate(r["second"])
+    return pp.Rate(**r)
+
+
+def load(data: dict[str, Any] | None) -> Terms | None:
+    if not data:
+        return None
     return Terms(
         source=data["source"],
-        rate=pp.Rate(**r),
+        rate=_rate(data["rate"]),
         unit=data["unit"],
         material_price=Decimal(data["material_price"]),
         material_basis=data["material_basis"],

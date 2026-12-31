@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
 from app.calc import quote as quote_calc
+from app.calc.process_price import parse_ratio
 from app.core import setting
 from app.core.errors import BusinessError
 from app.core.setting import SettingDef
@@ -66,6 +67,12 @@ def _tiers(text: str) -> str:
     return ", ".join(str(n) for n in quote_calc.parse_tiers(text))
 
 
+def _ratio(text: str) -> str:
+    if not 0 < parse_ratio(text) <= 10:
+        raise ValueError(f"0보다 크고 10 이하여야 해요: {text}")
+    return text.replace(" ", "")
+
+
 def split(text: str) -> list[str]:
     return [p.strip() for p in text.split(",") if p.strip()]
 
@@ -102,6 +109,7 @@ HINTS: dict[str, Hint] = {
     "sales.quote_tiers": Hint(
         check=_tiers, help="쉼표로 구분해요. 견적 화면은 앞 3개. 예: 1000, 5000, 10000"
     ),
+    "sales.double_lami_rate": Hint(check=_ratio, help="135/99나 1.36처럼 넣어요."),
     "sales.quote_valid_days": Hint(lo=1, hi=365),
     "sales.request_required_f": Hint(
         choices=_fields(_REQUEST_F), multi=True, required=False, empty="없음"

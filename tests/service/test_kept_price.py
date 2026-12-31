@@ -1,7 +1,9 @@
 """발주·실적에 남긴 단가와 단가 조건·구간 화면, 판 사용 개수 (12/31, 가이드 4단계)."""
 
 import io
+import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal as D
 
@@ -66,6 +68,16 @@ def test_dump_load_round_trip() -> None:
     t = pricing.Terms("general", rate, "REAMC", D(9000), "plate", 7)
     assert pricing.load(pricing.dump(t)) == t
     assert pricing.dump(pricing.Terms("none", rate)) is None and pricing.load(None) is None
+    # 양면합지: 2차 단가와 할증까지
+    two = replace(rate, second=pp.Rate("m2", D(110)), second_rate=D("1.35"), second_setup=D(20000))
+    t = replace(t, rate=two)
+    data = json.loads(json.dumps(pricing.dump(t)))
+    assert pricing.load(data) == t
+    # 2차 칸이 없던 때 남긴 단가
+    for k in ("face", "back", "second", "second_rate", "second_setup"):
+        del data["rate"][k]
+    old = pricing.load(data)
+    assert old is not None and old.rate == rate
 
 
 def test_past_amounts_stay_when_rates_change(db: Session, job: Job) -> None:

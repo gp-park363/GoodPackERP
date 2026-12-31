@@ -329,6 +329,34 @@ QUOTE_FREIGHT = define(
     "견적 안 운송비 기본값(원, 수량 구간마다 한 번, 안마다 바꿀 수 있음)",
     "가정값 (12/30)",
 )
+QUOTE_CARTON_PRICE = define(
+    "sales.quote_carton_price",
+    Decimal,
+    Decimal("550"),
+    "견적 카톤(포장 박스) 1개 단가 처음 값(원, 견적마다 바꿀 수 있음)",
+    "box_cals 값 (12/31)",
+)
+DOUBLE_LAMI_RATE = define(
+    "sales.double_lami_rate",
+    str,
+    "135/99",
+    "양면합지 2차 단가 할증 (양면 단가에 곱함)",
+    "box_cals 값 (12/31)",
+)
+DOUBLE_LAMI_SETUP = define(
+    "sales.double_lami_setup",
+    Decimal,
+    Decimal("20000"),
+    "양면합지 최소 금액에 더하는 공임(원)",
+    "box_cals 값 (12/31)",
+)
+HAND_GLUE_OVER = define(
+    "sales.hand_glue_over",
+    Decimal,
+    Decimal("500"),
+    "B형 박스에서 장+폭이 이보다 크면 수접을 권함(mm)",
+    "box_cals 값 (12/31)",
+)
 QUOTE_VALID_DAYS = define(
     "sales.quote_valid_days", int, 30, "견적 유효 기간(일) (가정값)", "확정 필요"
 )

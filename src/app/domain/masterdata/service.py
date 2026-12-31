@@ -1980,6 +1980,8 @@ class RateContext:
     ply: str | None = None  # single 편면 / double 양면
     up: int = 1  # 시트에 앉힌 조 합
     printed: bool = False  # 앞면에 원색 인쇄
+    back_printed: bool = False  # 뒷면에 원색 인쇄
+    mama: bool = False  # 원지 + 뒤 원지 (원단 없음)
 
 
 def rate_context(db: Session, spec: Any, *, press: str | None = None, up: int = 1) -> RateContext:
@@ -1989,6 +1991,7 @@ def rate_context(db: Session, spec: Any, *, press: str | None = None, up: int = 
     mix = db.get(CodeValue, ("mix", board.mix)) if board is not None and board.mix else None
     # 지종배합 겹 수: K.K 2겹 = 편면, K.K.K 3겹 = 양면
     double = sheet_fit.is_double_wall(mix.name if mix else None)
+    back_method = getattr(spec, "back_method", None) or spec.print_method
     return RateContext(
         press=press or press_of(db, spec),
         die_press=plate_calc.die_press(
@@ -1999,21 +2002,25 @@ def rate_context(db: Session, spec: Any, *, press: str | None = None, up: int = 
         ply=("double" if double else "single") if board is not None else None,
         up=up or 1,
         printed=spec.print_method in rules.PRINTED and bool(spec.front_colors),
+        back_printed=back_method in rules.PRINTED and bool(spec.back_colors),
+        mama=board is None and getattr(spec, "back_item_id", None) is not None,
     )
 
 
-def _conditions(r: ProcessRate, c: RateContext) -> int:
+def _conditions(r: ProcessRate, c: RateContext, *, on_back: bool, ply: str | None) -> int:
     """맞는 조건 수. 하나라도 어긋나면 -1. 비운 조건은 세지 않는다."""
     press = c.die_press if r.process_code == "OP05" else c.press
+    material = "mama" if r.process_code == "OP04" and c.mama else c.material
+    printed = c.back_printed if on_back else c.printed
     flutes = [f.strip() for f in (r.flutes or "").split(",")]
     checks = (
         (r.press, r.press == press),
-        (r.material, r.material == c.material),
+        (r.material, r.material == material),
         (r.flutes, c.flute in flutes),
-        (r.ply, r.ply == c.ply),
+        (r.ply, r.ply == (ply or c.ply)),
         (r.up_from, (r.up_from or 0) <= c.up),
         (r.up_to, c.up <= (r.up_to or 0)),
-        (r.printed, r.printed == c.printed),
+        (r.printed, r.printed == printed),
     )
     used = [ok for want, ok in checks if want is not None and want != ""]
     return len(used) if all(used) else -1
@@ -2026,8 +2033,12 @@ def find_rate(
     partner_id: int | None,
     ctx: RateContext,
     on: date | None = None,
+    *,
+    on_back: bool = False,
+    ply: str | None = None,
 ) -> ProcessRate | None:
     """그 업체(None = 사내)의 단가 줄 중 가장 잘 맞는 줄: 세부 공정 > 맞는 조건 수 > 최근 적용.
+    on_back = 뒤 원지·뒷면에 하는 공정, ply = 편면·양면을 정해서 (양면합지 2차).
     업체를 섞어 찾지 않는다: 외주처 줄이 없을 때 사내 줄을 찾는 것은 부르는 쪽이 정한다."""
     day = on or clock.today()
     detail_id = detail_id or marked_default_detail_id(db, process_code)
@@ -2043,7 +2054,7 @@ def find_rate(
     ):
         if r.process_detail_id not in (None, detail_id) or (r.valid_from and r.valid_from > day):
             continue
-        n = _conditions(r, ctx)
+        n = _conditions(r, ctx, on_back=on_back, ply=ply)
         rank = (r.process_detail_id is not None, n, r.valid_from or date.min, r.id)
         if n >= 0 and (best is None or rank > best[0]):
             best = (rank, r)

@@ -1,6 +1,8 @@
 """기준정보 넣기·모두 비우기 (12/31, 가이드 5단계): 단가 확인값은 가이드 3.4, box_cals와 같다."""
 
 from decimal import ROUND_HALF_UP, Decimal
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -150,6 +152,30 @@ def _check_thomson(base: Session) -> None:
     assert _charge(base, over, 3000, D(150)) == D(450000)
 
 
+def _check_back(base: Session) -> None:
+    """뒤 원지·뒷면 조건 (7-2): 원지+원지 합지, 양면합지 2차, 뒷면 인쇄에 따른 코팅 단가."""
+    spec: Any = SimpleNamespace(
+        liner_item_id=None, sheet_item_id=None, back_item_id=1, print_method="offset",
+        back_method=None, front_colors=4, back_colors=None, blank_length=700, blank_width=500,
+        sheet_length=720, sheet_width=520,
+    )  # fmt: skip
+    ctx = md.rate_context(base, spec)
+    assert (ctx.mama, ctx.printed, ctx.back_printed) == (True, True, False)
+
+    def price(code: str, c: md.RateContext, **kw: Any) -> Decimal:
+        rate = md.find_rate(base, code, None, None, c, **kw)
+        assert rate is not None
+        return rate.unit_price
+
+    assert price("OP04", ctx) == 100
+    board = md.RateContext(material="board", flute="FE", ply="single")
+    assert (price("OP04", board), price("OP04", board, ply="double")) == (80, 110)
+    by_print = base.scalars(select(ProcessRate).where(ProcessRate.printed.is_not(None))).all()
+    detail = by_print[0].process_detail_id
+    sides = [md.find_rate(base, "OP02", detail, None, ctx, on_back=b) for b in (False, True)]
+    assert [r.printed for r in sides if r] == [True, False]
+
+
 def _check_details(base: Session) -> None:
     """세부 공정마다 사내 단가가 있다. 싸바리·조립은 개당 0원에서 시작한다."""
     for d in base.scalars(select(ProcessDetail)):
@@ -164,6 +190,7 @@ def test_prices_match_box_cals(base: Session) -> None:
     _check_ream(base)
     _check_thomson(base)
     _check_details(base)
+    _check_back(base)
 
 
 def test_flute_code_gets_f(db: Session) -> None:
