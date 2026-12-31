@@ -153,7 +153,7 @@ def test_done_documents_have_nothing_to_do(db: Session) -> None:
 
 def test_every_demo_document_opens(client: TestClient, db: Session) -> None:  # noqa: F811
     """데모 데이터의 모든 문서: 화면이 열리고 상태 이름이 한글이다."""
-    from app.cli import _seed
+    from app.domain.old_demo import seed_old_demo as _seed
 
     _seed(db, master=False)
     seen = set()

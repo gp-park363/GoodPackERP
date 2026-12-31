@@ -247,7 +247,7 @@ def test_demo_has_two_or_more_rows_per_customer(db: Session) -> None:
     """데모 (12/18): 고객 3곳 모두 진행 현황에 2건 이상, 단계가 고루 보인다."""
     from collections import Counter
 
-    from app.cli import _seed
+    from app.domain.old_demo import seed_old_demo as _seed
     from app.domain.progress.demo import seed_progress_demo
 
     log = _seed(db, master=False)

@@ -49,7 +49,7 @@ def test_production_screens_with_full_demo(
     """데모 전체(계획·출력·재공·외주가 있는 상태)에서 생산 화면이 제품 이름과 함께 열린다."""
     from sqlalchemy import select
 
-    from app.cli import _seed
+    from app.domain.old_demo import seed_old_demo as _seed
     from app.domain.production.models import Job, WorkPlan
 
     _seed(db, master=False)

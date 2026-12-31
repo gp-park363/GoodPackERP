@@ -2,9 +2,9 @@
 
 uv run goodpackerp erp | portal | worker
 uv run goodpackerp create-user <아이디> <이름> --role sysadmin [--partner-id N]
-uv run goodpackerp seed-demo   # 설계서 예시 기준정보 (고객 00105 …) + 견적·디자인·발주서
-uv run goodpackerp seed-demo --master   # 기준정보만 (견적·발주서·생산·외주·발주 없음)
-uv run goodpackerp reset-demo --master --yes   # 개발 DB를 비우고 데모 다시 (계정·역할은 남김)
+uv run goodpackerp seed-demo   # 기준정보 + 데모 고객 2곳·견적·발주서 단계별 (12/31 새 데모)
+uv run goodpackerp seed-demo --master   # 기준정보만 (= seed-base)
+uv run goodpackerp reset-demo --yes   # 개발 DB를 비우고 데모 다시 (계정·역할·직접 넣은 고객은 남김)
 uv run goodpackerp seed-base   # 기준정보 넣기 + 확정 단가 적용 (배포 때 자동, 두 번 해도 같음)
 uv run goodpackerp reset-base --yes   # 모두 비우고 기준정보만 넣기 (계정·권한·설정은 남김)
 uv run goodpackerp reset-sales --yes   # 영업부터 진행된 데이터만 비우기 (기준정보·계정은 남김)
@@ -69,29 +69,15 @@ def _create_user(args: argparse.Namespace) -> None:
 
 
 def _seed(db: Any, master: bool) -> list[str]:
-    from app.domain.costing.demo import seed_costing_demo
-    from app.domain.masterdata.catalog_demo import seed_catalog_demo
-    from app.domain.masterdata.demo import seed_demo
-    from app.domain.mes.demo import seed_mes_demo
-    from app.domain.production.demo import seed_production_demo
-    from app.domain.production.plan_demo import seed_equipment_demo, seed_planning_demo
-    from app.domain.progress.demo import seed_progress_demo
-    from app.domain.progress.recent_demo import seed_recent_demo
-    from app.domain.sales.demo import seed_product_demo, seed_sales_demo
+    """새 데모 (12/31): 기준정보(seed-base) + 확정 단가 + 고객 2곳·견적·발주서 단계별.
+    옛 데모(고객 00105 …)는 옛 코드·옛 견적 줄이라 쓰지 않는다 (시험만 아직 쓴다)."""
+    from app.domain.demo import seed_new_demo
+    from app.domain.masterdata.base_seed import apply_prices, seed_base
 
-    log = seed_demo(db)
-    if master:  # 기준정보만: 품목 확정·판 구성 확정·디자인 버전·인쇄기
-        log += seed_product_demo(db) + seed_equipment_demo(db)
-        return log + seed_catalog_demo(db)  # 고객 3곳·생산 유형·판 구성 모양 (12/17)
-    log += seed_sales_demo(db)  # 기준정보가 이미 있어도 견적·발주서가 없으면 넣는다
-    log += seed_production_demo(db)  # 발주서 확정 → Job·발주 (M3)
-    log += seed_planning_demo(db)  # 인쇄기·작업지시·인쇄 계획 (M4)
-    log += seed_mes_demo(db)  # 외주 발주 (M5)
-    log += seed_costing_demo(db)  # 두 번째 발주서 끝까지 → 출하·정산 (M6)
-    log += seed_catalog_demo(db)  # 고객 3곳·생산 유형·판 구성 모양 (12/17), 데모 흐름 뒤에
-    log += seed_progress_demo(db)  # 식품·전자 견적·발주서 단계별 3건씩 (12/18, 진행 현황)
-    log += seed_recent_demo(db)  # 발주서 비고·게시판·생산 뒤 리비전 (12/26)
-    return log
+    log = seed_base(db) + apply_prices(db)
+    if master:  # 기준정보만
+        return log
+    return log + seed_new_demo(db)
 
 
 def _seed_demo(master: bool) -> None:
@@ -103,7 +89,7 @@ def _seed_demo(master: bool) -> None:
         sys.exit("개발·시연·테스트 서버에서만 쓸 수 있어요 (GP_ENV).")
     with SessionLocal.begin() as db:  # 작업자 = system
         log = _seed(db, master)
-    print("\n".join(log) if log else "이미 데모 데이터가 있어요 (고객 00105, 견적, Job).")
+    print("\n".join(log) if log else "이미 데모 데이터가 있어요 (데모 식품·데모 화장품).")
 
 
 def _reset_demo(master: bool, yes: bool) -> None:
@@ -122,7 +108,7 @@ def _reset_demo(master: bool, yes: bool) -> None:
     if not yes:
         sys.exit("데이터를 모두 지워요. 맞으면 --yes 를 붙여 주세요.")
     with SessionLocal.begin() as db:
-        # 사람이 직접 넣은 고객(작업자 있음)은 남긴다: 데모 고객 00105는 시스템이 넣는다
+        # 사람이 직접 넣은 고객(작업자 있음)은 남긴다: 데모 고객은 시스템이 넣는다
         cols = (
             "code, name, biz_no, phone, address, legacy_code, tax_type, tax_issue, "
             "payment_terms, closing_day, is_active, note"
@@ -282,11 +268,11 @@ def main() -> None:
     cu.add_argument("--password", help="생략하면 입력을 받는다 (스크립트용)")
 
     sd = sub.add_parser(
-        "seed-demo", help="설계서 예시 기준정보·견적·발주서·Job·발주·인쇄 계획 넣기"
+        "seed-demo", help="기준정보 + 데모 고객 2곳의 견적·칼선·발주서·생산 오더 넣기"
     )
-    sd.add_argument("--master", action="store_true", help="기준정보만 (견적·발주서·생산 없음)")
+    sd.add_argument("--master", action="store_true", help="기준정보만 (= seed-base)")
     rd = sub.add_parser("reset-demo", help="개발 DB를 비우고 데모 다시 넣기 (계정·역할은 남김)")
-    rd.add_argument("--master", action="store_true", help="기준정보만 (견적·발주서·생산 없음)")
+    rd.add_argument("--master", action="store_true", help="기준정보만 (= reset-base)")
     rd.add_argument("--yes", action="store_true", help="지우는 것에 동의")
     sub.add_parser(
         "seed-base", help="기준정보 넣기 (있는 것은 그대로) + 확정 단가가 바뀌었으면 적용"

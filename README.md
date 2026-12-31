@@ -17,8 +17,10 @@ make admin        # 로그인 계정(시스템 관리자) 만들기, 비밀번�
 
 협력사 포털 계정: `uv run goodpackerp create-user <아이디> <이름> --role partner_admin --partner-id <협력사 ID>`
 
-시연용 기준정보(설계서 예시: 고객 0105, `F0105CB002300`, BOM·라우팅, 판 구성 `L0105001201` 등):
-`uv run goodpackerp seed-demo` (이미 있으면 건너뛴다. E2E 기준정보 테스트도 이 데이터를 쓴다)
+데모 (12/31 새 데모, `domain/demo.py`): `uv run goodpackerp seed-demo` = 기준정보(seed-base) + 확정 단가 +
+고객 2곳(데모 식품·데모 화장품)의 견적 6건을 단계별로(작성 중·칼선 의뢰, 제출, 실주, 확정 → 발주서 등록,
+발주서 확정 → 할 일, 생산 확인 → Job). 이미 있으면 건너뛴다. 다시 넣기: `uv run goodpackerp reset-demo --yes`.
+아래 12/17·12/26 설명은 옛 데모(고객 00105 …)이고, 지금은 시험만 그 데이터를 쓴다.
 
 데모 제품 구성 (12/17, `domain/masterdata/catalog_demo.py`): 고객 3곳(데모 화장품·식품·전자),
 원지·원단·원지+원단·싸바리 제품, 판 구성 3가지(제품 1 + 패딩 2, 제품 2, 두 제품 각 2)를 2개 이상씩,

@@ -396,6 +396,9 @@ def order_from_quote(
                 _item_routing(db, p.opt, b.item)
                 if b.item.base_layout_id is None:
                     b.item.base_layout_id = item_lay.id
+                # 판 사양·제품 공정이 들어갔으니 빈 필수 칸을 다시 본다 (12/31): 안 하면
+                # 원지·원단·인쇄 방식·기본 공정이 빈 칸으로 남아 생산 확인에서 막힌다
+                md.refresh_completeness(db, b.item)
             line = svc.add_order_line(
                 db,
                 o,

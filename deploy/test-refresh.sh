@@ -2,7 +2,7 @@
 # 테스트 서버의 데이터를 운영 최신 백업(DB + 업로드 파일)으로 바꾼다. 테스트 서버 checkout에서만:
 #   /srv/goodpack-test/deploy/test-refresh.sh          # 확인 후 진행
 #   /srv/goodpack-test/deploy/test-refresh.sh --yes
-# 데모 데이터로 채우려면 대신: dc exec erp-web goodpackerp reset-demo --yes
+# 데모 데이터로 채우려면 대신: dc exec erp-web goodpackerp reset-demo --yes (기준정보 + 데모 고객 2곳 견적·발주서, 12/31)
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh

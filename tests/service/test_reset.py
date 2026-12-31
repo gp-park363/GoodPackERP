@@ -3,9 +3,9 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.cli import _seed
 from app.core.numbering import NumberSequence
 from app.domain.masterdata.models import Asset, Customer, Item, Layout, Partner
+from app.domain.old_demo import seed_old_demo as _seed
 from app.domain.reset import clear_products, clear_sales_data, sales_tables
 from app.domain.sales.models import Design, Quote, SalesOrder
 from tests.service.test_masterdata_web import client  # noqa: F401  같은 픽스처
