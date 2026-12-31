@@ -1,0 +1,4 @@
+{# 고른 칼사이즈에 맞는 종이. papers = qs.PaperLine 목록 #}
+{% if papers and can_price | default(true) %}<table class="qs-papers"><thead><tr><th>종이</th><th>필요한 규격</th><th>쓰는 종이 (가장 싼 것)</th><th>업체</th><th class="num">원/매</th></tr></thead><tbody>
+{% for x in papers %}<tr><td>{{ x.label }}{% if x.name %} <span class="text-sub">{{ x.name }}</span>{% endif %}</td><td><strong>{{ x.size }}</strong></td><td>{% if x.basis %}{{ x.basis }}{% elif x.name %}<span class="qg-warn">들어가는 규격이나 단가가 없어요</span>{% else %}<span class="text-sub">{{ x.label }}를 고르면 나와요</span>{% endif %}</td><td>{{ x.partner or "-" }}</td><td class="num">{{ x.price | round(2) | num if x.price is not none else "-" }}</td></tr>{% endfor %}
+</tbody></table>{% endif %}

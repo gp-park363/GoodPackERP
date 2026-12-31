@@ -238,7 +238,7 @@
         window.gpGuard(inFrame).then((ok) => { if (ok) openPanel(url.pathname + url.search, false); });
         return;
       }
-      if (isNew(url) && !a.closest("#gp-modal")) opened = openModal(url.pathname + url.search);
+      if ((isNew(url) || a.hasAttribute("data-ui-modal")) && !a.closest("#gp-modal")) opened = openModal(url.pathname + url.search);
       else if (!inFrame && (isDetail(url) || isLinkedDetail(a, url) || listLink(url) || a.hasAttribute("data-ui-panel"))) opened = openPanel(url.pathname + url.search);
       if (opened) {
         e.preventDefault();
@@ -497,6 +497,7 @@
       if (!res.ok || res.redirected) return; // 로그인이 풀렸거나 없어진 화면
       const doc = new DOMParser().parseFromString(await res.text(), "text/html");
       if (urlOf() !== url || !root.isConnected) return; // 그 사이 다른 화면으로 갔다
+      if (window.gpFreshLists) window.gpFreshLists(root, doc); // 견적의 이름 검색 칸 (quote.js)
       const fresh = liveLists(frameName ? doc.body : doc.querySelector(".v2-main") || doc.body);
       liveLists(root).forEach((el, key) => {
         const other = fresh.get(key);
@@ -532,6 +533,8 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && (isOpen(modal()) || isOpen(panel()))) {
       if (document.activeElement && document.activeElement.closest("input, textarea, select")) return;
+      // 견적의 작은 창(근거·공급사·배치)이 위에 떠 있으면 그 창만 닫힌다
+      if ([...document.querySelectorAll(".qs-modal")].some((m) => m.getClientRects().length)) return;
       // 저장 안 한 변경이 있으면 먼저 묻는다 (app.js gpGuard)
       if (window.gpGuard) window.gpGuard().then((ok) => { if (ok) closeTop(); });
       else closeTop();

@@ -1,59 +1,29 @@
 {% extends "layout.html" %}
-{% block page_desc %}<p class="page-desc">고객과 견적할 박스를 넣고, 일러스트·사진은 파일로 올려요. 「칼선 의뢰 함께」를 고르면 저장할 때 목형실에 칼선을 의뢰해요.<br>계산은 다음 화면의 견적 시트에서 안(원지/원단 × 인쇄·후가공 × 박스 구성)마다 해요.</p>{% endblock %}
+{% block page_desc %}<p class="page-desc">박스를 넣고 칼사이즈를 고르면 그 배치로 첫 안이 만들어져요. 금액 계산은 다음 화면의 견적 시트에서 안(원지/원단 × 인쇄·후가공 × 박스 구성)마다 해요.</p>{% endblock %}
 {% block content %}
-{% from "masters/_macros.html" import field_input, errors_notice %}
-<form class="form" method="post" action="/sales/quotes/new" enctype="multipart/form-data" hx-boost="false">
+{% from "sales/quotes/_macros.html" import combo %}
+{% include "sales/quotes/_lists.html" %}
+<script type="application/json" id="list-customers">{{ customers | tojson }}</script>
+<script type="application/json" id="quote-addresses">{{ addresses | tojson }}</script>
+<form class="form qs-page" method="post" action="/sales/quotes/new" enctype="multipart/form-data" hx-boost="false">
 <section class="card">
-  {{ errors_notice(errors) }}
-  <div class="form-rows">
-    <div class="form-group">
-      <div class="form-group-head"><h3 class="form-group-title">견적</h3></div>
-      <div class="form-grid quote-head-grid">
-        {% set ro = false %}
-        {% for f in fields | selectattr("name", "equalto", "customer_id") | list | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
-        {% include "sales/quotes/_terms.html" %}
-        {% for f in fields | rejectattr("name", "in", ("customer_id", "default_tiers", "valid_until", "margin_rate")) | list | form_units %}{{ field_input(f, values, errors, options) }}{% endfor %}
-        {% include "sales/quotes/_tiers.html" %}
-      </div>
-    </div>
-
-    <div class="form-group" x-data="{ extra: 0 }">
-      <div class="form-group-head"><h3 class="form-group-title">박스</h3><span class="text-sub">빈 줄은 넘겨요</span></div>
-      {% if errors.boxes %}<p class="text-danger" role="alert">{{ errors.boxes }}</p>{% endif %}
-      <table class="table quote-boxes">
-        <thead><tr><th>제품명</th><th>박스 유형</th><th>원지 / 원단</th><th>장 × 폭 × 고 (mm)</th></tr></thead>
-        {% for key in box_keys %}{% set row = box_rows.get(key, {}) %}
-          {% include "sales/quotes/_box_row.html" %}
-        {% endfor %}
-        <template x-for="i in extra" :key="i">
-          <tbody class="quote-box">
-          <tr>
-            <td><input class="input" :name="'box-x' + i + '-name'" aria-label="제품명"></td>
-            <td><select class="input quote-box-type" :name="'box-x' + i + '-box_type'" aria-label="박스 유형"><option value="">고르기</option>{% for c, n in box_types.items() %}<option value="{{ c }}">{{ n }}</option>{% endfor %}</select></td>
-            <td class="nowrap">{% for k, label in (("paper_item_id", "원지"), ("board_item_id", "원단")) %}<select class="input quote-paper" :name="'box-x' + i + '-{{ k }}'" aria-label="{{ label }}"><option value="">{{ label }}</option>{% for c, n in paper_choices[k] %}<option value="{{ c }}">{{ n }}</option>{% endfor %}</select>{% endfor %}</td>
-            <td class="nowrap"><input class="input input-num" :name="'box-x' + i + '-length'" aria-label="장" size="4"> × <input class="input input-num" :name="'box-x' + i + '-width'" aria-label="폭" size="4"> × <input class="input input-num" :name="'box-x' + i + '-height'" aria-label="고" size="4"></td>
-          </tr>
-          <tr class="quote-box-note">
-            <td colspan="4"><div class="quote-box-note-row"><span class="text-sub">특이사항</span><input class="input" :name="'box-x' + i + '-note'" aria-label="특이사항" placeholder="창문·손잡이 위치, 고객 요청 등"></div></td>
-          </tr>
-          </tbody>
-        </template>
-      </table>
-      <button class="btn btn-weak btn-s mt-8" type="button" @click="extra++">+ 박스 줄</button>
-    </div>
-
-    <div class="form-group">
-      <div class="form-group-head"><h3 class="form-group-title">파일</h3></div>
-      <div class="form-grid">
-        <div class="field field-wide"><label class="field-label" for="q-files">일러스트·사진</label>
-          <input id="q-files" class="input" type="file" name="files" multiple>
-          <p class="field-help" data-help="고객이 준 일러스트·사진·참고 자료. 한 파일에 {{ max_mb | num }}MB까지, 여러 개 골라도 돼요.">고객이 준 일러스트·사진·참고 자료. 한 파일에 {{ max_mb | num }}MB까지, 여러 개 골라도 돼요.</p></div>
-      </div>
-    </div>
-
-    {% if can_request %}
-    <div class="form-group" x-data="{ on: {{ 'true' if values.get('with_dieline') else 'false' }} }">
-      <div class="form-group-head"><h3 class="form-group-title">칼선 의뢰</h3>
+  {% if error %}<p class="text-danger" role="alert">{{ error }}</p>{% endif %}
+  <div class="form-grid qs-head-grid" x-data="quoteAddress" data-cust="{{ values.get('customer_id') or '' }}" data-address="{{ values.get('address_id') or '' }}" @change="if ($event.target.name === 'customer_id') cust = $event.target.value">
+    {% set cust = values.get("customer_id") or "" %}{% set names = dict(customers) %}
+    <div class="field"><span class="field-label">고객 <span class="req">*</span></span>{{ combo("customer_id", "customers", cust, names.get(cust, ""), aria="고객") }}</div>
+    <div class="field"><label class="field-label" for="q-addr">납품 주소</label><select id="q-addr" class="input" name="address_id"><option value="">고르기</option><template x-for="a in mine" :key="a[0]"><option :value="a[0]" x-text="a[2]" :selected="String(a[0]) === picked"></option></template></select></div>
+    {% include "sales/quotes/_head_fields.html" %}
+  </div>
+</section>
+{% set ns = namespace(rows=[]) %}{% for key in box_keys %}{% set ns.rows = ns.rows + [(none, key, box_rows.get(key, {}))] %}{% endfor %}
+{% with box_list = ns.rows, box_count = ns.rows | length %}{% include "sales/quotes/_boxes.html" %}{% endwith %}
+<section class="card mt-16">
+  <h2 class="card-title">파일 <span class="text-sub">일러스트·사진·참고 자료. 한 파일에 {{ max_mb | num }}MB까지, 여러 개 골라도 돼요</span></h2>
+  <input class="input mt-8" type="file" name="files" multiple aria-label="일러스트·사진">
+</section>
+{% if can_request %}
+<section class="card mt-16" x-data="{ on: {{ 'true' if values.get('with_dieline') else 'false' }} }">
+      <div class="between"><h2 class="card-title">칼선 의뢰 <span class="text-sub">박스 모두로 목형실에 의뢰해요</span></h2>
         <label class="row gap-8"><input type="checkbox" name="with_dieline" value="1" x-model="on"> 칼선 의뢰 함께</label></div>
       <div class="form-grid" x-show="on" x-cloak>
         <div class="field"><label class="field-label" for="die-title">칼선 이름</label><input id="die-title" class="input" name="die-title" value="{{ values.get('die-title', '') }}" placeholder="비우면 「첫 박스 외 n개」"></div>
@@ -61,10 +31,8 @@
         <div class="field field-wide"><label class="field-label" for="die-note">요청 내용</label><textarea id="die-note" class="input" name="die-note" rows="2" placeholder="박스 형태·크기·구조, 참고할 기존 칼선 등 목형실에 필요한 정보">{{ values.get('die-note', '') }}</textarea></div>
         <p class="field-help field-wide">박스 모두로 의뢰해요(견적 하나에 칼선 하나). 고객 도면은 의뢰 화면에서 더 올릴 수 있어요.</p>
       </div>
-    </div>
-    {% endif %}
-  </div>
-</section>
+    </section>
+{% endif %}
 <div><button class="btn btn-primary" type="submit" data-foot-save>견적 등록</button></div>
 </form>
 {% endblock %}

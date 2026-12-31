@@ -1,0 +1,19 @@
+{# 배치 바꾸기: 배치마다 시트와 개당 원가. 고르면 조·시트 규격·시트 단가를 채운다 #}
+{% set o = layout.opt %}
+<div class="qs-modal" x-data="{ open: true }" x-show="open" @keydown.escape.window="open = false" @click.self="open = false" role="dialog" aria-modal="true" aria-label="배치 바꾸기">
+  <div class="qs-modal-box">
+    <div class="between"><h2 class="card-title">배치 바꾸기 <span class="text-sub">{{ o.name }} · {{ o.boxes[0].item.name }} {{ o.boxes[0].item.size_text }}</span></h2><button class="btn btn-weak btn-s" type="button" @click="open = false">닫기</button></div>
+    <p class="text-sub mt-4">칼사이즈는 견적용 추정값이에요. 지금 넣은 인쇄·공정으로 개당 원가를 계산해 {{ tier_qtys[tier_qtys | length // 2] | num }}개가 싼 순서예요.</p>
+    {% if layout.rows %}
+    <div class="qs-scroll mt-8"><table class="table table-compact">
+      <thead><tr><th class="num">조</th><th>배치</th><th>칼사이즈</th><th>판형 · 톰슨</th><th>시트{{ " · 원단" if o.liner_item_id }}</th>{% for n in tier_qtys %}<th class="num">{{ n | num }}개 원가</th>{% endfor %}<th>확인할 것</th><th></th></tr></thead>
+      <tbody>{% for r in layout.rows %}{% set c = r.c %}
+        <tr{% if (c.cols, c.rows) == (o.grid_cols, o.grid_rows) %} class="is-current"{% endif %}><td class="num"><strong>{{ c.up }}</strong></td><td>{{ c.cols }}×{{ c.rows }}</td><td>{{ c.shown | join("×") }}</td>
+          <td>{{ press_label[c.press] }} · {{ press_label[c.die_press] }}</td><td>{{ c.sheet | join("×") }}{% if c.liner %}<br><span class="text-sub">{{ c.liner | join("×") }}</span>{% endif %}</td>
+          {% for u in r.unit_costs %}{% set i = loop.index0 %}{% set low = layout.rows | rejectattr("warnings") | map(attribute="unit_costs") | map(attribute=i) | list %}<td class="num{{ ' qs-low' if low and not r.warnings and u == low | min }}">{{ u | round(1) | num }}</td>{% endfor %}
+          <td class="qg-warn">{{ r.warnings | join(" / ") }}</td>
+          <td><button class="btn btn-secondary btn-s" type="button" name="then" value="apply:{{ o.id }}:{{ c.cols }}:{{ c.rows }}" hx-post="/sales/quotes/{{ q.id }}/save" hx-include="#quote-main" hx-target="#quote-sheet">고르기</button></td></tr>{% endfor %}
+      </tbody></table></div>
+    {% else %}<p class="mt-16">외주 톰슨 한계(1630×1180) 안에 앉힐 수 있는 배치가 없어요. 박스 규격을 확인해 주세요.</p>{% endif %}
+  </div>
+</div>

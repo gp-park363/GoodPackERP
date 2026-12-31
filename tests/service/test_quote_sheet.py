@@ -13,7 +13,7 @@ from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Customer, Item, Process, ProcessDetail
 from app.domain.sales import quote_sheet as qs
 from app.domain.sales import service as sales
-from app.domain.sales.models import Quote
+from app.domain.sales.models import Quote, QuoteOption
 
 pytestmark = pytest.mark.db
 
@@ -50,6 +50,12 @@ def _register(db: Session, *, dieline: bool = False) -> Quote:
         ],
         dieline={"title": "", "note": "두 박스"} if dieline else None,
     )
+
+
+def _update(db: Session, q: Quote, opt: QuoteOption, values: dict, **kw) -> None:
+    """화면의 저장처럼: 안을 고치고 다시 계산한다."""
+    qs.update_option(db, q, opt, values, **kw)
+    qs.recalc_quote(db, q)
 
 
 def _spec(db: Session) -> dict:
@@ -93,7 +99,7 @@ def test_register_quote_with_boxes_and_dieline(db: Session) -> None:
     # 새 안의 처음 원지/원단 = 박스에서 고른 것, 조합·공정도 (12/30)
     opt = qs.add_option(db, q)
     assert opt.sheet_item_id == _paper(db).id and opt.production_type == "paper"
-    qs.update_option(db, q, opt, {"sheet_length": 788, "sheet_width": 545})
+    _update(db, q, opt, {"sheet_length": 788, "sheet_width": 545})
     assert opt.sheet_price and opt.processes  # 저장하면 기준 단가·사양 공정으로
     with pytest.raises(BusinessError, match="하나 이상"):
         qs.register_quote(db, {"customer_id": _customer(db).id}, [{"name": " "}])
@@ -108,26 +114,31 @@ def test_options_calc_copy_and_diff(db: Session) -> None:
         (gift.id, 1),
         (inner.id, 1),
     ]
-    qs.update_option(db, q, a, _spec(db), boxes=[(gift.id, 2), (inner.id, 4)])
+    _update(db, q, a, _spec(db), boxes=[(gift.id, 2), (inner.id, 4)])
+    _update(db, q, a, {}, processes=qs.suggest_processes(db, a))
     assert a.sheet_price > 0  # 원지 기준 단가로 채움
     codes = [p.process_code for p in a.processes]
-    assert codes[:2] == ["OP00", "OP01"] and "OP07" in codes  # 사양으로 공정 처음 값
+    assert codes[0] == "OP01" and "OP00" not in codes and "OP07" in codes  # 사양으로 공정 처음 값
     glue = [p for p in a.processes if p.process_code == "OP07"]
     assert sorted(p.item_id for p in glue) == sorted([gift.id, inner.id])  # 분할 뒤 = 박스마다
     assert [ob.allocation_ratio for ob in a.boxes] == [Decimal("0.333333"), Decimal("0.666667")]
     for ob in a.boxes:
-        assert [t.qty for t in ob.tiers] == [1000, 3000]
+        # 합판: 첫 박스가 수량 구간, 다른 박스는 시트 매수 × 조
+        n = ob.up // 2
+        assert [t.qty for t in ob.tiers] == [1000 * n, 3000 * n]
         assert all(t.unit_price > 0 and t.sheets > 0 for t in ob.tiers)
         assert ob.tiers[0].unit_price >= ob.tiers[1].unit_price  # 많이 만들수록 싸다
-    assert not qs.option_warnings(db, a)
+    assert any(
+        "종이가 같아야" in w for w in qs.option_warnings(db, a)
+    )  # 속 상자는 원지를 안 골랐다
     # 운송비 (12/30): 처음 값 = 설정 50,000, 박스마다 배부 비율 몫이 원가에
     assert a.freight == 50000
     assert sum(ob.tiers[0].freight_cost for ob in a.boxes) == 50000
     t0 = a.boxes[0].tiers[0]
     cost0 = t0.total_cost
-    qs.update_option(db, q, a, {"freight": Decimal(0)})
+    _update(db, q, a, {"freight": Decimal(0)})
     assert t0.freight_cost == 0 and t0.total_cost == cost0 - 16667
-    qs.update_option(db, q, a, {"freight": Decimal(50000)})
+    _update(db, q, a, {"freight": Decimal(50000)})
     # 공정 단가 (12/30): 넣으면 그 단가, 비우면 공정단가표
     rows = [
         {
@@ -139,22 +150,21 @@ def test_options_calc_copy_and_diff(db: Session) -> None:
         for p in a.processes
     ]
     before_proc = t0.process_cost
-    qs.update_option(db, q, a, {}, processes=rows)
+    _update(db, q, a, {}, processes=rows)
     printing = next(p for p in a.processes if p.process_code == "OP01")
-    std = qs.process_rates(db, a)[printing.id][0]
-    assert printing.unit_price == 999 and std is not None and std < 999
+    assert printing.unit_price == 999
     assert a.boxes[0].tiers[0].process_cost > before_proc
     for r in rows:
         r["unit_price"] = None
-    qs.update_option(db, q, a, {}, processes=rows)
+    _update(db, q, a, {}, processes=rows)
     assert a.boxes[0].tiers[0].process_cost == before_proc
     # 안 2: 복사 → 독판 둘로 나누지 않고 원지만 바꿈 (다른 칸 표시)
     b = qs.add_option(db, q, copy_from=a)
     assert b.name == "안 2" and [p.process_code for p in b.processes] == codes
-    art = db.scalars(
-        select(Item).where(Item.category.in_(("P", "S")), Item.id != a.sheet_item_id)
-    ).first()
-    qs.update_option(db, q, b, {"sheet_item_id": art.id})
+    art = Item(code="PTEST300", name="시험 원지 300g", category="P", base_unit=_paper(db).base_unit)
+    db.add(art)
+    db.flush()
+    _update(db, q, b, {"sheet_item_id": art.id})
     assert qs.differs(a, b) == {"sheet_item_id", "sheet_price"}
     # 안 3: 선물 상자 독판 + 코팅 공정 더하기
     c = qs.add_option(db, q, copy_from=a)
@@ -165,9 +175,7 @@ def test_options_calc_copy_and_diff(db: Session) -> None:
         if p.item_id is None
     ] + [{"process_code": "OP02", "process_detail_id": coat.id}]
     rows.append({"process_code": "OP07", "item_id": gift.id})
-    qs.update_option(
-        db, q, c, {"name": "선물 독판"}, boxes=[(gift.id, 2), (inner.id, 0)], processes=rows
-    )
+    _update(db, q, c, {"name": "선물 독판"}, boxes=[(gift.id, 2), (inner.id, 0)], processes=rows)
     assert [ob.item_id for ob in c.boxes] == [gift.id] and c.boxes[0].allocation_ratio == 1
     assert {"boxes", "processes"} <= qs.differs(a, c)
     before = a.boxes[0].tiers[0].unit_price
@@ -181,25 +189,23 @@ def test_options_calc_copy_and_diff(db: Session) -> None:
     qs.recalc_option(db, q, a)
     assert qs.tier_price(t) == 999 and t.amount == 999 * t.qty
     with pytest.raises(BusinessError, match="세부 공정"):
-        qs.update_option(
-            db, q, c, {}, processes=[{"process_code": "OP01", "process_detail_id": coat.id}]
-        )
+        _update(db, q, c, {}, processes=[{"process_code": "OP01", "process_detail_id": coat.id}])
     with pytest.raises(BusinessError, match="없는 공정"):
-        qs.update_option(db, q, c, {}, processes=[{"process_code": "OP99"}])
+        _update(db, q, c, {}, processes=[{"process_code": "OP99"}])
     assert db.get(Process, "OP07") is not None
     with pytest.raises(BusinessError, match="운송비"):
-        qs.update_option(db, q, c, {"freight": Decimal(-1)})
+        _update(db, q, c, {"freight": Decimal(-1)})
 
 
 def test_confirm_covers_boxes_once(db: Session) -> None:
     q = _register(db)
     gift, inner = (b.item for b in q.boxes)
     mixed = qs.add_option(db, q)
-    qs.update_option(db, q, mixed, _spec(db), boxes=[(gift.id, 2), (inner.id, 4)])
+    _update(db, q, mixed, _spec(db), boxes=[(gift.id, 2), (inner.id, 4)])
     solo_gift = qs.add_option(db, q, copy_from=mixed)
-    qs.update_option(db, q, solo_gift, {}, boxes=[(gift.id, 2), (inner.id, 0)])
+    _update(db, q, solo_gift, {}, boxes=[(gift.id, 2), (inner.id, 0)])
     solo_inner = qs.add_option(db, q, copy_from=mixed)
-    qs.update_option(db, q, solo_inner, {}, boxes=[(gift.id, 0), (inner.id, 6)])
+    _update(db, q, solo_inner, {}, boxes=[(gift.id, 0), (inner.id, 6)])
     # 박스가 두 번 / 빠짐 / 제안 안 함
     with pytest.raises(BusinessError, match="두 안"):
         qs.confirm(
@@ -224,7 +230,7 @@ def test_confirm_covers_boxes_once(db: Session) -> None:
     snap = sales.quote_versions(db, q.id)[0].snapshot
     assert [o["chosen"] for o in snap["options"]] == [False, True, True]
     with pytest.raises(BusinessError, match="작성 상태"):
-        qs.update_option(db, q, mixed, {"note": "x"})
+        _update(db, q, mixed, {"note": "x"})
     # 다시 작성하면 확정이 풀린다
     sales.transition_quote(db, q, "reopen")
     assert q.status == "draft" and not solo_gift.chosen and g.confirmed_price is None
@@ -242,13 +248,14 @@ def test_prep_fees_on_option_box(db: Session) -> None:
     q = _register(db)
     gift = q.boxes[0].item
     a = qs.add_option(db, q)
-    qs.update_option(db, q, a, _spec(db), boxes=[(gift.id, 1)])
+    _update(db, q, a, _spec(db), boxes=[(gift.id, 1)])
     ob = a.boxes[0]
     before = ob.tiers[0].unit_price
-    qs.set_box_prep(db, q, ob, {"design": Decimal(100000), "die": Decimal(0)}, "included")
+    qs.set_box_prep(db, q, ob, [("design", "", Decimal(100000))], "included")
+    qs.recalc_quote(db, q)
     assert ob.prep_cost == 100000 and [f.kind for f in ob.prep_fees] == ["design"]
     assert ob.tiers[0].prep_cost == 100000 and ob.tiers[0].unit_price > before
     copy = qs.add_option(db, q, copy_from=a)
     assert copy.boxes[0].prep_cost == 100000 and copy.boxes[0].prep_fees[0].kind == "design"
     with pytest.raises(BusinessError, match="준비비 항목"):
-        qs.set_box_prep(db, q, ob, {"nope": Decimal(1)})
+        qs.set_box_prep(db, q, ob, [("nope", "", Decimal(1))])

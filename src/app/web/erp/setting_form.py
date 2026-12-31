@@ -110,7 +110,7 @@ HINTS: dict[str, Hint] = {
         check=_tiers, help="쉼표로 구분해요. 견적 화면은 앞 3개. 예: 1000, 5000, 10000"
     ),
     "sales.double_lami_rate": Hint(check=_ratio, help="135/99나 1.36처럼 넣어요."),
-    "sales.quote_valid_days": Hint(lo=1, hi=365),
+    "sales.quote_plate_stop_days": Hint(lo=1, hi=365),
     "sales.request_required_f": Hint(
         choices=_fields(_REQUEST_F), multi=True, required=False, empty="없음"
     ),

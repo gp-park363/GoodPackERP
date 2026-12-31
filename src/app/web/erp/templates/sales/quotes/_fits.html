@@ -1,0 +1,15 @@
+{# 3 안에 넣은 칼사이즈: 안마다 조·칼사이즈·종이 규격. 견적 시트에는 보여 주기만 하고 여기서 고친다 #}
+{% set dis = " disabled" if ro else "" %}
+<section class="card mt-16">
+  <h2 class="card-title">3. 안에 넣은 칼사이즈 <span class="text-sub">견적 시트에 보이는 값이에요{{ "" if ro else ". 여기서 고치고 [저장하고 계산]을 눌러 주세요" }}</span></h2>
+  <div class="qs-scroll"><table class="table mt-8 qs-fits"><thead><tr><th>안</th><th>박스 · 조</th><th>칼사이즈</th><th>판형</th><th>종이 규격 (장 × 폭 mm)</th>{% if not ro %}<th></th>{% endif %}</tr></thead><tbody>
+  {% for o in q.options %}{% set oid = "o" ~ o.id ~ "-" %}<tr id="fit-{{ o.id }}">
+    <td><strong>{{ o.name }}</strong></td>
+    <td>{% for b in q.boxes %}{% set ob = o.boxes | selectattr("item_id", "equalto", b.item_id) | first %}<div class="qg-pair">{% if q.boxes | length > 1 %}<span>{{ b.item.name }}</span>{% endif %}<input class="qg-in qg-num" name="{{ oid }}up-{{ b.item_id }}" value="{{ ob.up if ob else 0 }}" aria-label="{{ o.name }} {{ b.item.name }} 조" inputmode="numeric"{{ dis }}><span class="text-sub">조</span></div>{% endfor %}</td>
+    <td>{% if o.blank_length %}<strong>{{ blank_of[o.id] | join("×") }}</strong><br><span class="text-sub qs-small">{% if o.grid_cols %}가로 {{ o.grid_cols }} × 세로 {{ o.grid_rows }}{% else %}{{ qs.nest_text(o) }}{% endif %}{% if o.turned %} · 장·폭 크기 맞바꿈{% endif %}</span>{% else %}<span class="text-sub">계산 안 함</span>{% endif %}</td>
+    <td><select class="qg-in" name="{{ oid }}press" aria-label="{{ o.name }} 판형"{{ dis }}><option value="">자동{{ " (" ~ press_label[ctx_of[o.id].press] ~ ")" if not o.press }}</option>{% for k in ("dg", "hl") %}<option value="{{ k }}"{% if o.press == k %} selected{% endif %}>{{ press_label[k] }}</option>{% endfor %}</select></td>
+    <td>{% for w, label in (("sheet", "원지/원단"), ("liner", "합지 원단"), ("back", "뒤 원지")) if o[w ~ "_item"] or w == "sheet" %}<div class="qg-pair"><span class="text-sub">{{ o[w ~ "_item"].name if o[w ~ "_item"] else label }}</span>{% for k, name in (("_length", "장"), ("_width", "폭")) %}{{ "×" if loop.last }}<input class="qg-in qg-num" name="{{ oid }}{{ w }}{{ k }}" value="{{ o[w ~ k] | mm if o[w ~ k] is not none else '' }}" aria-label="{{ o.name }} {{ label }} {{ name }}" inputmode="numeric"{{ dis }}>{% endfor %}</div>{% endfor %}</td>
+    {% if not ro %}<td>{% if o.blank_length %}<button class="btn btn-weak btn-s" type="button" name="then" value="turn:{{ o.id }}" hx-post="/sales/quotes/{{ q.id }}/save" hx-target="#quote-sheet" title="장 크기와 폭 크기를 서로 맞바꿔요 (예: 755×485 → 485×755). 종이 규격과 단가도 다시 계산해요">장·폭 크기 맞바꾸기</button> {% endif %}{% if o.sheet_item %}<button class="btn btn-secondary btn-s" type="button" name="then" value="layout:{{ o.id }}" hx-post="/sales/quotes/{{ q.id }}/save" hx-target="#quote-sheet">배치 바꾸기</button>{% endif %}</td>{% endif %}
+  </tr>{% endfor %}</tbody></table></div>
+  {% if not ro %}<p class="text-sub qs-small">박스의 재질이나 칼사이즈를 바꾸고 저장하면 그것을 쓰던 안도 같이 바뀌어요. 종이 규격을 비우고 저장하면 칼사이즈에 맞춰 다시 계산해요. 조를 직접 고치면 칼사이즈 계산이 풀려요.{% if q.boxes | length > 1 %} 0조는 그 안에서 뺀다는 뜻이고, 두 박스를 넣으면 합판이에요 (종이가 같아야 해요).{% endif %}</p>{% endif %}
+</section>

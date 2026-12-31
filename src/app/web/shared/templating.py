@@ -30,7 +30,10 @@ def _mm(v: Any) -> str:
     """mm 치수: 소수 끝 0은 뺀다 (150.00 → 150, 150.50 → 150.5)."""
     if v is None or v == "":
         return ""
-    d = Decimal(str(v))
+    try:
+        d = Decimal(str(v))
+    except ArithmeticError:  # 틀린 값을 다시 보여 줄 때는 넣은 글자 그대로
+        return str(v)
     return f"{d.normalize():f}" if d != d.to_integral_value() else f"{d.to_integral_value():f}"
 
 
@@ -236,6 +239,11 @@ def _num(v: object) -> str:
         return ""
     if isinstance(v, Decimal):
         return f"{v.normalize():,f}"
+    if isinstance(v, str):  # 근거에 글로 적어 둔 금액. 틀린 입력을 다시 보일 때는 그대로
+        try:
+            return f"{round(Decimal(v), 4).normalize():,f}" if v else ""
+        except ArithmeticError:
+            return v
     return f"{v:,}"
 
 

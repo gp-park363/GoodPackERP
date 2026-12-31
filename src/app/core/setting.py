@@ -357,9 +357,6 @@ HAND_GLUE_OVER = define(
     "B형 박스에서 장+폭이 이보다 크면 수접을 권함(mm)",
     "box_cals 값 (12/31)",
 )
-QUOTE_VALID_DAYS = define(
-    "sales.quote_valid_days", int, 30, "견적 유효 기간(일) (가정값)", "확정 필요"
-)
 DESIGN_CONFIRM_LEAD_DAYS = define(
     "sales.design_confirm_lead_days",
     int,

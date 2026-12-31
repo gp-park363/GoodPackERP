@@ -3,6 +3,8 @@
 판정 회의 전 '안'이다. 바뀌면 이 표만 고친다 (DB 제약도 같은 값으로 맞춘다).
 """
 
+from datetime import date
+
 # 확정 (12/29 흐름 개편 2단계): 고객과 정한 안·수량·단가. 발주서 전환은 확정 견적에서 (3a)
 QUOTE_STATUS = {
     "draft": "작성",
@@ -18,6 +20,15 @@ LOST_KIND = {"price": "가격", "due": "납기", "spec": "사양", "etc": "기�
 def lost_text(kind: str | None, reason: str | None) -> str:
     """실주 사유 한 줄: '가격: 타사가 10% 낮음'. 12/21 전 실주는 구분이 없다."""
     return ": ".join(x for x in (LOST_KIND.get(kind or ""), reason) if x)
+
+
+# 견적 유효 기간 (12/31 box_cals 이식). 「원자재 가격 변동 전까지」는 끝나는 날이 없다
+VALID_KIND = {"price": "원자재 가격 변동 전까지", "month": "한 달", "date": "날짜 선택"}
+
+
+def valid_text(kind: str | None, until: date | None) -> str:
+    """유효 기간을 견적서·목록에 쓰는 말로."""
+    return VALID_KIND["price"] if kind == "price" else f"{until}까지" if until else ""
 
 
 DESIGN_STATUS = {

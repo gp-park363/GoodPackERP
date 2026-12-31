@@ -93,11 +93,11 @@ def test_quote_versions_and_compare(demo: Session) -> None:
     (v1,) = sales.quote_versions(demo, q.id)
     assert v1.ver_no == 1 and v1.snapshot["lines"][0]["item"] == BOX
     assert [t["qty"] for t in v1.snapshot["lines"][0]["tiers"]] == [1000, 3000]
-    assert not any(r.changed for r in sales.compare_version(q, v1))
+    assert not any(r.changed for r in sales.compare_version(demo, q, v1))
 
     sales.transition_quote(demo, q, "reopen")
     ln.tiers[0].price_override = sales.tier_price(ln.tiers[0]) - D(10)
-    rows = sales.compare_version(q, v1)
+    rows = sales.compare_version(demo, q, v1)
     changed = [r for r in rows if r.changed]
     (c,) = changed
     assert c.qty == 1000 and c.then is not None and c.now == c.then - 10

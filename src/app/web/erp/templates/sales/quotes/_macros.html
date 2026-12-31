@@ -1,0 +1,17 @@
+{# 이름으로 검색해 고르기. 목록이 길고 칸이 많아 줄마다 싣지 않고 data-list(_lists.html)로 한 번만 둔다 #}
+{% macro combo(name, list_id, value="", label="", placeholder="이름으로 검색", aria="", extra_class="") -%}
+<div class="combo {{ extra_class }}" x-data="listCombo" data-list="{{ list_id }}" data-label="{{ label }}">
+  <input type="hidden" name="{{ name }}" value="{{ value }}" x-ref="val">
+  <div class="combo-row">
+    <input class="input combo-text" value="{{ label or value }}" x-model="text" autocomplete="off" placeholder="{{ placeholder }}" aria-label="{{ aria }}" role="combobox" :aria-expanded="open"
+      @input="typed()" @focus="open = true" @keydown="key($event)" @change.stop @blur="setTimeout(() => leave(), 150)">
+  </div>
+  <ul class="combo-list" x-show="open" x-cloak role="listbox">
+    <template x-for="(o, i) in (open ? hits : [])" :key="o[0]">
+      <li :class="i === active && 'is-active'" @mousedown.prevent="pick(o)" role="option"><span x-text="o[1]"></span><span class="combo-code" x-text="'(' + o[0] + ')'"></span></li>
+    </template>
+    <li class="combo-empty" x-show="open && !hits.length">찾는 이름이 없어요</li>
+  </ul>
+</div>
+{%- endmacro %}
+{% macro quote_status(status, rules) %}<span class="chip chip-{{ {'draft': 'blue', 'sent': 'blue', 'confirmed': 'green', 'won': 'green'}.get(status, 'grey') }}">{{ rules.QUOTE_STATUS[status] }}</span>{% endmacro %}

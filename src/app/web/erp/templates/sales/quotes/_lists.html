@@ -1,0 +1,4 @@
+<script type="application/json" id="list-papers">{{ paper_choices.paper_item_id | tojson }}</script>
+<script type="application/json" id="list-boards">{{ paper_choices.board_item_id | tojson }}</script>
+{% for fl in ("FA", "FB", "FE", "FF", "FG", "EB", "BB", "BA") %}<script type="application/json" id="list-boards-{{ fl }}">[{% for c, n in paper_choices.board_item_id if c.endswith(fl) %}{{ [c, n] | tojson }}{{ "," if not loop.last }}{% endfor %}]</script>
+{% endfor %}

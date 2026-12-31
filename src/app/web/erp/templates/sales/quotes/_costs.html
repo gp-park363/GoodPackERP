@@ -1,0 +1,32 @@
+{# 금액 창: 저장한 계산의 항목 × 수량 구간 금액. 단가 t-<id>-price만 고친다 #}
+{% if warnings[o.id] %}<div class="qs-warns"><strong>확인할 것</strong><ul>{% for w in warnings[o.id] %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
+{% for ob in o.boxes %}
+<section class="qs-cost-box">
+  <h3>{{ ob.item.name }} <span class="text-sub">{{ ob.item.size_text }} · {{ ob.up }}조{% if o.boxes | length > 1 %} · 배부 {{ (ob.allocation_ratio * 100) | round(1) }}%{% endif %}</span>{% if o.boxes | length > 1 and ob is sameas qs.base_box(o) %} <span class="chip chip-blue">기준 박스</span>{% endif %}{% if qs.inside(ob.item) %} <span class="chip chip-blue">박스당 {{ pad_info(ob.item).qty }}장 · 박스 단가에 더해요</span>{% endif %}</h3>
+  <div class="qs-scroll"><table class="qs-cost">
+    <thead><tr><th colspan="2">항목</th>{% for t in ob.tiers %}<th class="num{{ ' is-picked' if ob.confirmed_qty == t.qty }}">{{ t.qty | num }}개<br><span class="text-sub qs-small">시트 {{ t.sheets | num }}매</span>{% if not saved %}<br><button class="qs-link qs-small qs-view" type="button" hx-get="/sales/quotes/{{ q.id }}/tiers/{{ t.id }}" hx-params="none" hx-target="#quote-modal" aria-label="{{ o.name }} {{ ob.item.name }} {{ t.qty }}개 계산 근거">근거 보기</button>{% endif %}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in cost_rows(ob) %}{% set first = loop.first or loop.previtem.group != r.group %}
+      <tr{% if first %} class="is-first"{% endif %}><td class="text-sub">{{ r.group if first }}</td><td>{{ r.label }}</td>{% for c in r.cells %}<td class="num"{% if c and c.note %} title="{{ c.note }}"{% endif %}>{{ c.amount | num if c else "-" }}</td>{% endfor %}</tr>
+      {% else %}<tr><td colspan="{{ ob.tiers | length + 2 }}" class="text-sub">{{ "항목이 없어요." if ro else "재질과 공정을 고르고 [저장하고 계산]하면 항목별 금액이 나와요." }}</td></tr>{% endfor %}</tbody>
+    <tbody class="qs-cost-sum">
+      <tr class="is-total"><td colspan="2">제조원가</td>{% for t in ob.tiers %}<td class="num">{{ t.total_cost | num }}</td>{% endfor %}</tr>
+      <tr><td colspan="2">개당 원가</td>{% for t in ob.tiers %}<td class="num">{{ t.unit_cost | num }}</td>{% endfor %}</tr>
+      <tr><td colspan="2">개당 단가 <small class="text-sub">{{ "" if ro else "고칠 수 있음" }}</small></td>{% for t in ob.tiers %}<td class="num">{% if ro %}<strong>{{ tier_price(t) | num }}</strong>{% else %}<input class="qg-in qg-num{{ ' is-set' if t.price_override is not none }}" name="{{ "tn-%d-%d" | format(ob.id, t.qty) if saved and t.id not in saved.t else "t-%d" | format(t.id) }}-price" value="{{ t.price_override | num if t.price_override is not none else '' }}" placeholder="{{ t.unit_price | num }}" inputmode="decimal" aria-label="{{ o.name }} {{ ob.item.name }} {{ t.qty }}개 단가" title="비우면 계산 단가 {{ t.unit_price | num }}">{% endif %}</td>{% endfor %}</tr>
+      <tr><td colspan="2">마진율</td>{% for t in ob.tiers %}{% set price = tier_price(t) %}{% set m = (1 - t.unit_cost / price) * 100 if price else none %}<td class="num{{ ' qg-warn' if m is not none and m < 0 }}">{{ (m | round(1)) ~ "%" if m is not none else "-" }}</td>{% endfor %}</tr>
+      <tr class="is-total"><td colspan="2">견적 금액</td>{% for t in ob.tiers %}<td class="num">{{ t.amount | num }}</td>{% endfor %}</tr>
+      {% if ob.tiers and ob.tiers[0].id in bundles %}{% set first = bundles[ob.tiers[0].id] %}<tr class="is-total"><td colspan="2">패드 포함 단가 <small class="text-sub">고객 견적서{% if first.missing %} · {{ first.missing | join(", ") }} 안이 없어 뺐어요{% endif %}</small></td>{% for t in ob.tiers %}{% set x = bundles[t.id] %}<td class="num" title="{% for pad, each in x.pads %}{{ pad.name }} {{ pad_info(pad).qty }}장 × {{ each | num }}원 {% endfor %}">{{ x.price | num }}</td>{% endfor %}</tr>{% endif %}
+    </tbody>
+  </table></div>
+  {% if ob.prep_fees %}<div class="qs-cost-prep"><strong>별도 청구</strong>{% for f in ob.prep_fees %}<span>{{ f.label(prep_kinds) }} {{ f.amount | num }}</span>{% endfor %}<span>합계 {{ ob.prep_cost | num }}원</span></div>{% endif %}
+</section>
+{% endfor %}
+{% if o.boxes | length > 1 %}
+<section class="qs-cost-box">
+  <h3>합판 합계 <span class="text-sub">같은 시트에서 함께 나오는 수량</span></h3>
+  <div class="qs-scroll"><table class="qs-cost">
+    <thead><tr><th>시트 매수</th>{% for t in o.boxes[0].tiers %}<th class="num">{{ t.sheets | num }}매</th>{% endfor %}</tr></thead>
+    <tbody>{% for ob in o.boxes %}<tr><td>{{ ob.item.name }} {{ ob.up }}조</td>{% for t in ob.tiers %}<td class="num">{{ t.qty | num }}개</td>{% endfor %}</tr>{% endfor %}</tbody>
+    <tbody class="qs-cost-sum">{% for label, key in (("제조원가", "total_cost"), ("견적 금액", "amount")) %}<tr class="is-total"><td>{{ label }}</td>{% for f in o.freights %}{% set i = loop.index0 %}<td class="num">{{ o.boxes | map(attribute="tiers") | map(attribute=i) | map(attribute=key) | sum | num }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}

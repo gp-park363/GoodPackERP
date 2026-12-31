@@ -30,8 +30,8 @@ from app.domain.masterdata.models import (
     SheetPrice,
     SheetPriceSize,
 )
+from app.domain.masterdata.service import calc_rate
 from app.domain.masterdata.sheet_size import SheetSize
-from app.domain.production.pricing import _calc
 from app.domain.reset import relink_portal, wipe_all
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
@@ -135,7 +135,8 @@ def _charge(db: Session, ctx: md.RateContext, sheets: int, price: Decimal | None
     rate = md.find_rate(db, "OP05", None, None, ctx)
     assert rate is not None
     return pp.charge(
-        _calc(rate, price), pp.Work(sheets=sheets, qty=sheets * ctx.up, area=D(1), press=ctx.press)
+        calc_rate(rate, price),
+        pp.Work(sheets=sheets, qty=sheets * ctx.up, area=D(1), press=ctx.press),
     ).amount
 
 

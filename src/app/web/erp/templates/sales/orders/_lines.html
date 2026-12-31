@@ -252,13 +252,14 @@
   <p class="text-sub">견적에서 넘어온 준비비예요. 별도 청구는 첫 출하 거래명세서에 개발비로 들어가고, 명세서에 넣은 항목은 고칠 수 없어요.</p>
   {% for ln in prep_lines %}
   {% set fees = prep.fees(ln) %}
+  {% set labels = prep.line_labels(prep_labels, ln) %}
   {% set billed = prep_billed | selectattr(0, "equalto", ln.id) | map(attribute=1) | list %}
   <div class="prep-box mt-16" id="prep-{{ ln.id }}">
     <div class="between"><strong>{{ ln.item.name }}</strong><span class="text-sub">합계 {{ prep.total(ln) | int | num }}원 · {{ rules.BILLING[ln.prep_billing] }}{% if billed %} · <span class="chip chip-green">명세서에 넣음 {{ billed | length }}</span>{% endif %}</span></div>
     {% if can_edit and order_open %}
-    <div class="mt-8">{{ prep_inputs(fees, prep_kinds, prep_labels, ln.prep_billing, rules.BILLING, billed, pre="l" ~ ln.id ~ "_", rates=prep_kind_rates) }}</div>
+    <div class="mt-8">{{ prep_inputs(fees, prep_kinds, labels, ln.prep_billing, rules.BILLING, billed, pre="l" ~ ln.id ~ "_", rates=prep_kind_rates) }}</div>
     {% else %}
-    <p class="meta-row mt-8"><span>{{ prep_text(fees, prep_labels) }}</span></p>
+    <p class="meta-row mt-8"><span>{{ prep_text(fees, labels) }}</span></p>
     {% endif %}
   </div>
   {% endfor %}

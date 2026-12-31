@@ -178,6 +178,18 @@ RESIN_PLATE_SUPPLY = {"company": "회사 공급", "partner": "외주사 직접"}
 # 판형 (12/31) = 출력(OP00) 세부 공정 코드 DG·HL. 칼사이즈로 저절로 정한다 (calc/plate.py)
 PRESS = {"dg": "대국전", "hl": "하드롱"}
 PLATE_PROCESS = "OP00"
+# ---- 견적 시트 (box_cals 이식, 12/31)
+LAMI_DETAILS = ("OPP_GLOSS", "OPP_MATTE", "WIN_LAMI", "VELVET")  # 시트 여유가 커지는 코팅
+UV_OPTIONS = {"UVO_ETCH": "에칭", "UVO_GLOSS": "유광", "UVO_MATTE": "무광"}
+FINISH_BASIS = {"sheet": "통당", "ea": "박스당"}  # 직접 이름을 넣은 후가공
+# 견적 시트에서 고르는 공정. 판비는 도수로 계산한다
+QUOTE_PROCESSES = ("OP01", "OP02", "OP03", "OP04", "OP05", "OP07")
+QUOTE_OTHERS = ("OP06", "OP09", "OP10")  # 켜고 끄는 공정: 탈지·싸바리·조립. 단가는 담당자가 넣는다
+PAD_TYPE = "BT14"  # 박스 유형 「패드」
+PAD_GRAIN = {"": "상관없음", "length": "장 방향", "width": "폭 방향"}
+PAD_SOURCE = {"make": "제작", "buy": "구매"}  # 박스 속지
+EXTRA_BASIS = {"ea": "개당", "sheet": "매당", "fixed": "고정", "pack": "카톤당"}
+PART_BASIS = {k: v for k, v in EXTRA_BASIS.items() if k != "pack"}  # 부속. 카톤은 운송비에서
 # 구성품 (v1.4 3.3): 한 단계. 속지·인서트(I)는 같은 판/별도 생산/구매, 부속품(A)은 구매
 COMPONENT_SUPPLY = {"same_sheet": "같은 판", "make": "별도 생산", "buy": "구매"}
 # 구성품 포장 방식 (12/24 결정 4): 공정 투입 = 결합 공정(접착·조립 등)에 넣어 같이 포장.

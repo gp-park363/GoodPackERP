@@ -16,11 +16,11 @@ from app.domain.masterdata import dielines
 from app.domain.masterdata import service as md
 from app.domain.masterdata.demo import seed_demo
 from app.domain.masterdata.models import Customer, Item
-from app.domain.sales import die_files
+from app.domain.sales import die_files, prep
 from app.domain.sales import order_convert as oc
 from app.domain.sales import quote_sheet as qs
 from app.domain.sales import service as sales
-from app.domain.sales.models import Quote
+from app.domain.sales.models import Quote, QuoteOptionProcess
 from tests.service.test_masterdata_web import client, ok  # noqa: F401  같은 픽스처
 
 pytestmark = pytest.mark.db
@@ -58,6 +58,7 @@ def _quote(db: Session) -> Quote:
         },
         boxes=[(gift.id, 2), (inner.id, 4)],
     )
+    qs.recalc_quote(db, q)
     sales.transition_quote(db, q, "send")
     qs.confirm(db, q, {opt.id: {gift.id: 3000, inner.id: 6000}})
     return q
@@ -107,9 +108,10 @@ def test_convert_new_products(db: Session) -> None:
     assert {ln.item_id: ln.up for ln in lay.lines} == {gift.id: 2, inner.id: 3}
     assert lay.blank_length == 640 and lay.status == "confirmed"
     assert gift.base_layout_id == lay.id
-    assert [r.process_code for r in md.plate_routing_lines(db, lay.id)] == [
-        pr.process_code for pr in opt.processes if pr.item_id is None
-    ]
+    # 판 공정 = 견적의 시트 공정 + 견적에 없는 출력·탈지 (12/31)
+    plate = [r.process_code for r in md.plate_routing_lines(db, lay.id)]
+    assert plate == ["OP00", "OP01", "OP05", "OP06"]
+    assert [r.process_code for r in md.item_routing_lines(db, gift.id)] == ["OP07"]
     # 견적에서 온 줄 (3a): 수량·단가는 견적에서, 뺄 수 없음, 납기는 고침
     top = tops[0]
     assert top.option_box_id == obs[top.item_id].id
@@ -210,3 +212,103 @@ def test_reorder_uses_plate_and_quote_price(db: Session) -> None:
     assert "확정 단가" in src and line.option_box_id is None  # 재발주 줄은 고칠 수 있다
     p = reorder.default_price(db, q.customer_id, gift.id, Decimal(9000))
     assert p is not None and "9,000개로 계산" in p.source and p.amount < ob.confirmed_price
+
+
+PAD = {"name": "바닥 패드", "box_type": "BT14", "length": "190", "width": "140"}
+
+
+def test_blocked_specs_show_why(db: Session) -> None:
+    """판·품목에 담을 칸이 없는 견적은 막고 이유를 보인다 (12/31)."""
+    q = _quote(db)
+    gift, inner = (b.item for b in q.boxes)
+    _confirm_dieline(db, q, {gift.id: 2, inner.id: 4})
+    (opt,) = [o for o in q.options if o.chosen]
+    opt.back_colors, opt.back_method = 1, "offset"  # 같은 방식의 뒤 인쇄는 뒤 도수로
+    assert oc.blockers(opt) == [] and oc.plate_values(opt)["back_colors"] == 1
+    opt.front_special, opt.back_method = 1, "uv"
+    opt.processes.append(
+        QuoteOptionProcess(seq=990, process_code="OP03", custom_name="스티커", custom_basis="ea")
+    )
+    db.flush()
+    (p,) = oc.plan(db, q)
+    assert p.blocks == [
+        "특별색",
+        "앞뒤 인쇄 방식이 다름",
+        "직접 이름을 넣은 후가공 「스티커」",
+    ]
+    with db.begin_nested(), pytest.raises(BusinessError, match="특별색"):
+        oc.order_from_quote(db, q, due_date=DUE)
+
+
+def test_pad_only_option_and_named_fee(db: Session) -> None:
+    """패드만 든 안: 줄은 박스 하나, 패드 값은 박스 단가에, 구성품 줄이 패드의 판을 쓴다.
+    견적에서 이름을 직접 넣은 준비비는 발주서에서도 그 이름."""
+    seed_demo(db)
+    cust = db.scalar(select(Customer).where(Customer.code == "00105"))
+    paper = db.scalar(select(Item).where(Item.code == "PSCB350"))
+    assert cust is not None and paper is not None
+    box = {"name": "선물 상자", "length": "200", "width": "150", "height": "80"}
+    q = qs.register_quote(
+        db,
+        {"customer_id": cust.id, "default_tiers": "1,000"},
+        [box, PAD | {"pad_parent": "1", "pad_qty": "2"}],
+        dieline={"title": "", "note": ""},
+    )
+    gift, pad = (b.item for b in q.boxes)
+    size = {"sheet_item_id": paper.id, "sheet_length": 788, "sheet_width": 545}
+    size |= {"production_type": "paper", "print_method": "none"}
+    for b, up in zip(q.boxes, (2, 6), strict=True):
+        o = qs.add_option(db, q, boxes=[b])
+        qs.update_option(db, q, o, dict(size), boxes=[(b.item_id, up)])
+    a, b = q.options
+    fees = [("etc", "퀵 배송비", Decimal(20000)), ("etc", "인쇄 감리", Decimal(30000))]
+    qs.set_box_prep(db, q, a.boxes[0], fees, "separate")
+    qs.recalc_quote(db, q)
+    qs.confirm(db, q, {a.id: {gift.id: 1000}, b.id: {pad.id: 1}})
+    assert b.boxes[0].confirmed_qty == 2000
+
+    ds = dielines.of_quote(db, q.id)
+    assert ds is not None
+    picks: dict[int, int | None] = {}
+    for opt, ups in ((a, {gift.id: 2}), (b, {pad.id: 6})):
+        dl = dielines.add_dieline(db, ds)
+        dielines.update_dieline(db, dl, {"ups": ups, "blank_length": "640", "blank_width": "480"})
+        die_files.add(db, dl, "layout", die_files.store(db, io.BytesIO(b"l"), "plan.dxf"))
+        dl.status = "confirmed"
+        picks[opt.id] = dl.id
+    db.flush()
+    plans = oc.plan(db, q, picks)
+    assert [len(p.boxes) for p in plans] == [1, 0]
+    assert any("박스 단가에 들어" in n for n in plans[1].notes)
+
+    order = oc.order_from_quote(db, q, due_date=DUE, picks=picks)
+    (top,) = [ln for ln in order.lines if ln.demand_kind == "order"]
+    (child,) = [ln for ln in order.lines if ln.demand_kind == "bom"]
+    assert top.unit_price == a.boxes[0].confirmed_price and child.unit_price == 0
+    assert (child.item_id, child.qty, child.supply) == (pad.id, 2000, "make")
+    assert child.layout_id == pad.base_layout_id not in (None, top.layout_id)
+    assert not any(ln.item.status == "quote" for ln in order.lines)
+    names = prep.line_labels(prep.labels(db), top)
+    assert [names[f.kind] for f in top.prep_fees] == ["퀵 배송비", "인쇄 감리"]
+    assert [d.label for d in prep.unbilled(db, order.lines)] == ["퀵 배송비", "인쇄 감리"]
+    # 발주서에서 금액만 고쳐도 이름은 남는다
+    rows = [(f.kind, f.amount + 1000) for f in top.prep_fees]
+    sales.set_order_prep(db, order, top, None, None, rows)
+    assert [f.name for f in top.prep_fees] == ["퀵 배송비", "인쇄 감리"]
+
+
+def test_reorder_flags_changed_paper_price(db: Session) -> None:
+    """「원자재 가격 변동 전까지」 견적: 종이 단가가 바뀌었으면 「확인 필요」."""
+    from app.domain.sales import reorder
+
+    q = _quote(db)
+    gift = q.boxes[0].item
+    q.valid_kind, q.valid_until = "price", None
+    db.flush()
+    p = reorder.default_price(db, q.customer_id, gift.id, Decimal(3000))
+    assert p is not None and "확인 필요" not in p.source
+    (opt,) = [o for o in q.options if o.chosen]
+    opt.sheet_price += 10
+    db.flush()
+    p = reorder.default_price(db, q.customer_id, gift.id, Decimal(3000))
+    assert p is not None and "확인 필요" in p.source

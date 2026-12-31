@@ -1,0 +1,8 @@
+<div class="qs-modal" x-data="{ open: true }" x-show="open" @keydown.escape.window="open = false" @click.self="open = false" role="dialog" aria-modal="true" aria-label="공급사 단가">
+  <div class="qs-modal-box qs-modal-s">
+    <div class="between"><h2 class="card-title">공급사 단가 <span class="text-sub">{{ item.name }} {{ size.text }}</span></h2><button class="btn btn-weak btn-s" type="button" @click="open = false">닫기</button></div>
+    {% if rows %}<table class="table table-compact mt-8"><thead><tr><th>공급사</th><th class="num">원/매</th><th>근거</th><th></th></tr></thead><tbody>
+    {% for r in rows %}{% set v = "%.4f" | format(r.per_sheet) %}<tr><td>{{ r.partner.name }}</td><td class="num">{{ v | num }}</td><td class="text-sub">{{ r.label }}</td><td><button class="btn btn-secondary btn-s" type="button" @click="qsSet('{{ field }}', '{{ v | num }}'); open = false">쓰기</button></td></tr>{% endfor %}
+    </tbody></table><p class="text-sub mt-8">싼 순서예요. 쓰면 금액도 바로 다시 계산해요.</p>{% else %}<p class="mt-16">{{ missing }}</p>{% endif %}
+  </div>
+</div>

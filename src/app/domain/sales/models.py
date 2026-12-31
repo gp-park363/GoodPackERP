@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -888,6 +889,9 @@ class PrepFee(IdMixin, Base):
     seq: Mapped[int] = mapped_column(Integer, default=0)
     # 「기타」의 항목명 (12/31). 기타가 여럿이면 kind가 etc, etc2, etc3 …
     name: Mapped[str | None] = mapped_column(Text)
+
+    def label(self, kinds: Mapping[str, str]) -> str:
+        return self.name or kinds.get(self.kind.rstrip("0123456789"), self.kind)
 
 
 DELIVERY_CALL_STATUSES = ("open", "planned", "cancelled")

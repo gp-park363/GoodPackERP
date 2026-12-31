@@ -15,14 +15,12 @@ from app.core import setting
 from app.core.auth.permissions import DATA_PRICE
 from app.core.auth.service import AuthInfo
 from app.core.errors import NotFoundError
-from app.domain.masterdata.models import Customer
+from app.domain.masterdata.models import Customer, Item
 from app.domain.sales import permissions as perm
 from app.domain.sales import prep, rules
 from app.domain.sales import quote_sheet as qs
 from app.domain.sales import service as svc
-from app.domain.sales.models import Quote
-from app.web.erp.masters.engine import Field
-from app.web.erp.masters.specs import CUSTOMER
+from app.domain.sales.models import Quote, QuoteBox, QuoteOption, QuoteOptionBox, QuoteOptionTier
 from app.web.erp.routers.masters import flash_redirect, require_perm
 from app.web.erp.templating import templates
 from app.web.erp.ui import FRAME_HEADER
@@ -32,14 +30,7 @@ from app.web.shared.templating import render
 
 router = APIRouter(prefix="/sales/quotes")
 
-HEADER_FIELDS = [
-    Field("customer_id", "고객", "ref", required=True, ref=CUSTOMER),
-    Field("valid_until", "유효 기한", "date", help="비우면 설정의 유효 기간"),
-    Field("margin_rate", "목표 마진율(%)", "percent", help="비우면 설정의 기본값"),
-    Field("default_tiers", "수량 구간", help="안마다 계산할 수량. 예: 1,000 / 3,000"),
-    Field("note", "비고", "textarea"),
-]
-EDIT_FIELDS = HEADER_FIELDS[1:]
+PAGE = 50
 
 
 def _quote(db: Session, quote_id: int) -> Quote:
@@ -55,6 +46,7 @@ def list_quotes(
     db: DB,
     q: str | None = None,
     status: str | None = None,
+    page: int = 1,
     auth: AuthInfo = Depends(current_auth),
 ) -> Response:
     require_perm(auth, perm.VIEW)
@@ -62,12 +54,20 @@ def list_quotes(
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(
-            or_(Quote.code.ilike(like), Customer.name.ilike(like), Customer.code.ilike(like))
+            or_(
+                Quote.code.ilike(like),
+                Customer.name.ilike(like),
+                Customer.code.ilike(like),
+                Quote.boxes.any(QuoteBox.item.has(Item.name.ilike(like))),
+            )
         )
     if status in rules.QUOTE_STATUS:
         stmt = stmt.where(Quote.status == status)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    quotes = db.scalars(stmt.order_by(Quote.id.desc()).limit(200)).unique().all()
+    pages = max((total + PAGE - 1) // PAGE, 1)
+    page = min(max(page, 1), pages)
+    stmt = stmt.order_by(Quote.id.desc()).limit(PAGE).offset((page - 1) * PAGE)
+    quotes = db.scalars(stmt).unique().all()
     return render(
         templates,
         request,
@@ -78,6 +78,8 @@ def list_quotes(
             "q": q or "",
             "status": status or "",
             "total": total,
+            "page": page,
+            "pages": pages,
             "rules": rules,
             "can_edit": auth.can(perm.QUOTE_EDIT),
             "can_price": auth.can(DATA_PRICE),
@@ -119,7 +121,7 @@ def version_compare(
             "page_title": f"{q.code} {ver_no}차 비교",
             "q": q,
             "v": v,
-            "rows": svc.compare_version(q, v),
+            "rows": svc.compare_version(db, q, v),
         },
     )
 
@@ -131,11 +133,18 @@ def document(
     """고객용 견적서 (v1.4 3.12): 제품 단가 하나 (인서트·패드·판비 포함). 내역은 사내 화면만."""
     require_perm(auth, perm.VIEW, perm.DESIGN_VIEW)  # 상세는 디자인 조회로도 (링크)
     q = _quote(db, quote_id)
+
+    def bundle(o: QuoteOption, ob: QuoteOptionBox, t: QuoteOptionTier | None = None) -> qs.Bundle:
+        return qs.bundle(db, q, o, ob, t)
+
     return templates.TemplateResponse(
         request,
         "sales/quotes/document.html",
         {
             "q": q,
+            "qs": qs,
+            "bundle": bundle,
+            "pad_info": qs.pad_info,
             "tier_price": svc.tier_price,
             "rules": rules,
             "company": setting.company(db),

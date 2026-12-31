@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 
 from app.calc import ceil_int
 from app.calc import process_price as pp
-from app.core.errors import BusinessError
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import ProcessRate
 from app.domain.mes.models import PieceLot
@@ -27,7 +26,7 @@ from app.domain.sales import service as sales
 from app.domain.sales.models import QuoteOption, QuoteOptionBox, SalesOrder, SalesOrderLine
 
 ZERO = Decimal(0)
-PLATE, PRINT = "OP00", "OP01"
+PLATE = "OP00"
 
 
 @dataclass(frozen=True)
@@ -154,33 +153,6 @@ def work(db: Session, wo: WorkOrder, qty: Decimal, ctx: md.RateContext) -> pp.Wo
     )
 
 
-def _basis(unit: str) -> pp.Basis:
-    if unit not in pp.UNIT_BASIS:
-        raise BusinessError(f"공정 단가에 쓸 수 없는 과금 단위예요: {unit}")
-    return pp.UNIT_BASIS[unit]
-
-
-def _calc(rate: ProcessRate, price: Decimal | None = None) -> pp.Rate:
-    return pp.Rate(
-        basis=_basis(rate.unit_code),
-        unit_price=rate.unit_price,
-        base_fee=rate.base_fee,
-        min_charge=rate.min_charge,
-        min_unit=rate.min_unit,
-        setup_fee=rate.setup_fee,
-        spot_fee=rate.spot_fee,
-        special_fee=rate.special_fee,
-        tiers=tuple(pp.Tier(t.start, t.unit_price, t.min_unit) for t in rate.tiers),
-        tier_basis=rate.tier_basis,  # type: ignore[arg-type]
-        tier_linear=rate.tier_linear,
-        equiv_colors=rate.equiv_colors,
-        fixed_price=price,
-        per_face=rate.process_code == PRINT
-        and (rate.unit_code in ("SHTE", "REAMC") or bool(rate.spot_fee)),
-        spot_only_min=pp.parse_spot_only(rate.spot_only_min),
-    )
-
-
 def _open(rate: ProcessRate) -> bool:
     """단가를 사람이 넣어야 하는 줄: 단가가 0원이고, 견적마다 넣는 공정이거나 다른 금액도 없음.
     기본비·최소 금액만 있는 줄은 정액으로 본다."""
@@ -199,7 +171,7 @@ def find(
 def _terms(rate: ProcessRate, source: str, fixed: Decimal | None = None) -> Terms:
     return Terms(
         source,
-        _calc(rate, fixed),
+        md.calc_rate(rate, fixed),
         rate.unit_code,
         rate.material_price or ZERO,
         rate.material_basis,
@@ -230,7 +202,7 @@ def inhouse_terms(db: Session, wo: WorkOrder) -> Terms:
     if price is None:
         return Terms("none")
     unit = wo.process.unit_code
-    return Terms("quote", pp.Rate(_basis(unit), price), unit)
+    return Terms("quote", pp.Rate(md.rate_basis(unit), price), unit)
 
 
 def priced(db: Session, wo: WorkOrder, qty: Decimal, t: Terms) -> Priced:
@@ -298,6 +270,8 @@ def quote_price(db: Session, wo: WorkOrder) -> Decimal | None:
             p.unit_price
             for p in opt.processes
             if p.process_code == wo.process_code
+            and not p.on_back
+            and not p.custom_name
             and (p.process_detail_id or usual) == detail
             and p.item_id in (None, item_id)
             and p.unit_price is not None

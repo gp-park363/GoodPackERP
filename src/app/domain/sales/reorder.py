@@ -124,6 +124,20 @@ def candidates(db: Session, o: SalesOrder) -> list[Candidate]:
     return out
 
 
+def paper_check(db: Session, q: Quote, opt: QuoteOption) -> str:
+    """「원자재 가격 변동 전까지」인 견적 (12/31): 안의 종이 단가가 지금 기준과 다르면 알린다."""
+    from app.domain.sales import quote_sheet as qs
+
+    if q.valid_kind != "price":
+        return ""
+    sizes = {"sheet": opt.size, "liner": opt.liner_size, "back": opt.back_size}
+    for which, size in sizes.items():
+        item = getattr(opt, f"{which}_item")
+        if item and getattr(opt, f"{which}_price") != qs.sheet_unit_price(db, item, size):
+            return " · 확인 필요 (종이 단가가 지금 기준과 달라요)"
+    return ""
+
+
 def option_price(db: Session, customer_id: int, item_id: int, qty: Decimal) -> Price | None:
     """확정 견적(확정·발주서, 유효 기한 안)의 고른 안 박스: 같은 수량이면 확정 단가,
     아니면 그 수량으로 계산한 단가. 최근 견적 먼저."""
@@ -145,11 +159,12 @@ def option_price(db: Session, customer_id: int, item_id: int, qty: Decimal) -> P
     ).all()
     for q, opt, ob in rows:
         n = int(qty)
+        check = paper_check(db, q, opt)
         if ob.confirmed_qty == n and ob.confirmed_price:
-            return Price(ob.confirmed_price, f"견적 {q.code} 확정 단가")
+            return Price(ob.confirmed_price, f"견적 {q.code} 확정 단가{check}")
         price = qs.price_at(db, q, opt, ob, n)
         if price > 0:
-            return Price(price, f"견적 {q.code} {n:,}개로 계산")
+            return Price(price, f"견적 {q.code} {n:,}개로 계산{check}")
     return None
 
 

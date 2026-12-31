@@ -1,5 +1,5 @@
-"""새 견적 산출 (box_cals에서 옮김, 12/31 가이드 7-2). 7-3의 새 견적부터 쓴다.
-지금 견적 화면과 옛 견적 줄은 calc/quote.py (마진 식이 다르다).
+"""새 견적 산출 (box_cals에서 옮김, 12/31 가이드 7-2).
+옛 견적 줄은 calc/quote.py (마진 식이 다르다, 10단계에서 정리).
 
     시트 수   = 올림(수량 ÷ 조 ÷ 누적 수율) + 여분 시트
     자재비    = 시트 수 × (원지 단가 + 합지 원단 단가 + 뒤 원지 단가) × 배부 비율 ※ 원단도
@@ -202,3 +202,10 @@ def estimate(q: QuoteInput) -> QuoteResult:
         freight=freight,
         extra_lines=extras,
     )
+
+
+def pallet_count(qty: int, per_bundle: int | None, bundles: int | None) -> int | None:
+    """파렛트 수 = 올림(수량 ÷ 박스당 개수 ÷ 파렛트당 박스 수). 포장 수량을 모르면 None."""
+    if not per_bundle or not bundles:
+        return None
+    return ceil_int(Decimal(qty) / per_bundle / bundles)

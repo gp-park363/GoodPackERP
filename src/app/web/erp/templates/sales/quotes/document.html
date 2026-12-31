@@ -12,6 +12,8 @@
     .doc-title { font-size: 26px; font-weight: var(--fw-bold); }
     .doc-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; margin: 16px 0; }
     .doc-meta p { margin: 0; }
+    tr, h3 { break-inside: avoid; }
+    h3 { break-after: avoid; }
     .no-print { margin-bottom: 16px; }
     @media print { .no-print { display: none; } body { padding: 0; } }
   </style>
@@ -19,7 +21,7 @@
   <div class="no-print row gap-8"><a class="btn btn-primary" href="/sales/quotes/{{ q.id }}/document" target="_blank" hx-boost="false">새 창에서 열기·인쇄</a><button class="btn btn-secondary" type="button" data-ui-close>닫기</button></div>
 {% else %}</head>
 <body>
-  <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><button class="btn btn-secondary" type="button" onclick="window.close()">닫기</button></div>{% endif %}
+  <div class="no-print row gap-8"><button class="btn btn-primary" onclick="window.print()">인쇄</button><button class="btn btn-secondary" type="button" onclick="window.close()">닫기</button>{% if q.status == "draft" %} <span class="text-sub">작성 중인 견적이에요</span>{% endif %}</div>{% endif %}
   <div class="doc-head">
     <div><p class="doc-title">견적서</p><p class="text-code">{{ q.code }}</p></div>
     <img src="{{ url_for('static', path='img/logo-doc.png') }}" alt="(주)좋은상자" width="120">
@@ -27,33 +29,41 @@
   <div class="doc-meta">
     <p><span class="stat-label">수신</span><br>{{ q.customer.name }} 귀중</p>
     <p><span class="stat-label">견적일</span><br>{{ q.quote_date }}</p>
-    <p><span class="stat-label">유효 기한</span><br>{{ q.valid_until or "" }}</p>
+    <p><span class="stat-label">유효 기간</span><br>{{ rules.valid_text(q.valid_kind, q.valid_until) }}</p>
     <p><span class="stat-label">공급자</span><br>{{ company.name }}{% if company.ceo %} · 대표 {{ company.ceo }}{% endif %}{% if company.biz_no %}<br>사업자번호 {{ company.biz_no }}{% endif %}{% if company.address %}<br>{{ company.address }}{% endif %}{% if company.phone %}<br>{{ company.phone }}{% endif %}</p>
   </div>
   {% if q.options %}
-  {# 견적 안 (12/29 2단계): 안 × 박스 × 수량 구간. 확정 견적이면 고른 안의 확정 수량·단가만 #}
-  {% for o in q.options if not o.excluded and (q.status != "confirmed" or o.chosen) %}
-  <h3 class="mt-16">{{ o.name }} <span class="text-sub">{{ o.sheet_item.name if o.sheet_item else "" }}{% if o.print_method in ("offset", "uv", "flexo") %} · 인쇄 앞 {{ o.front_colors or 0 }}도{% if o.front_spot %}+별색 {{ o.front_spot }}{% endif %}{% if o.back_colors or o.back_spot %} / 뒤 {{ o.back_colors or 0 }}도{% if o.back_spot %}+별색 {{ o.back_spot }}{% endif %}{% endif %}{% elif o.print_method == "none" %} · 무지{% endif %}{% if o.boxes | length > 1 %} · 합판{% endif %}</span></h3>
+  {# 견적 안: 안 × 박스 × 수량 구간. 확정 견적이면 고른 안의 확정 수량·단가만.
+     박스에 넣는 패드 값은 박스 단가에 더하고, 패드만 든 안은 따로 내지 않는다 (12/31) #}
+  {% macro side(name, c, s, sp) %}{% if c or s or sp %} {{ name }} {{ c or 0 }}도{% if s %}+별색 {{ s }}{% endif %}{% if sp %}+특별색 {{ sp }}{% endif %}{% endif %}{% endmacro %}
+  {% set fixed = q.status in ("confirmed", "won") %}
+  {% for o in q.options if not o.excluded and (not fixed or o.chosen) and not qs.only_pads(o) %}
+  <h3 class="mt-16">{{ o.name }} <span class="text-sub">{{ [o.sheet_item, o.liner_item, o.back_item] | select | map(attribute="name") | join(" + ") }}
+    {%- if o.print_method and o.print_method != "none" %} · 인쇄{{ side("앞", o.front_colors, o.front_spot, o.front_special) }}{{ side("뒤", o.back_colors, o.back_spot, o.back_special) }}{% elif o.print_method == "none" %} · 무지{% endif %}
+    {%- for p in o.processes if p.process_code in ("OP02", "OP03") and (p.detail or p.custom_name) %} · {{ p.detail.name if p.detail else p.custom_name }}{% endfor %}
+    {%- for d in o.pads %} · {{ d.name }}{% if d.length and d.width %} {{ d.length }}×{{ d.width }}{% endif %} {{ d.per_box }}장{% endfor %}
+    {%- set solds = [] %}{% for ob in o.boxes if not qs.inside(ob.item) %}{% set _ = solds.append(1) %}{% endfor %}{% if solds | length > 1 %} · 합판{% endif %}</span></h3>
   <table class="table">
     <thead><tr><th>제품</th><th class="num">수량</th><th class="num">단가(원)</th><th class="num">금액(원)</th></tr></thead>
     <tbody>
-    {% for ob in o.boxes %}
-      {% if q.status == "confirmed" %}
-      <tr><td>{{ ob.item.name }}{% if ob.item.length %} <span class="text-sub">({{ ob.item.length | mm }}×{{ ob.item.width | mm }}×{{ ob.item.height | mm }})</span>{% endif %}</td>
-        <td class="num">{{ ob.confirmed_qty | num }}</td><td class="num">{{ ob.confirmed_price | round(0) | int | num }}</td><td class="num">{{ (ob.confirmed_price * ob.confirmed_qty) | round(0) | int | num }}</td></tr>
+    {% for ob in o.boxes if not qs.inside(ob.item) %}
+      {% set pads = qs.pads_of(q, ob.item_id) %}
+      {% set label %}{{ ob.item.name }}{% if ob.item.size_text %} <span class="text-sub">({{ ob.item.size_text }})</span>{% endif %}
+        {%- for pad in pads if qs.pad_place(q, o, pad) %}<br><span class="text-sub">+ {{ pad.name }} {{ pad.size_text }} {{ pad_info(pad).qty }}장</span>{% endfor %}{% endset %}
+      {% if fixed %}
+      {% set price = bundle(o, ob).price %}
+      <tr><td>{{ label }}</td><td class="num">{{ ob.confirmed_qty | num }}</td><td class="num">{{ price | round(0) | int | num }}</td><td class="num">{{ (price * ob.confirmed_qty) | round(0) | int | num }}</td></tr>
       {% else %}
       {% for t in ob.tiers %}
-      <tr>
-        <td>{% if loop.first %}{{ ob.item.name }}{% if ob.item.length %} <span class="text-sub">({{ ob.item.length | mm }}×{{ ob.item.width | mm }}×{{ ob.item.height | mm }})</span>{% endif %}{% endif %}</td>
-        <td class="num">{{ t.qty | num }}</td>
-        <td class="num">{{ tier_price(t) | round(0) | int | num }}</td>
-        <td class="num">{{ (tier_price(t) * t.qty) | round(0) | int | num }}</td>
-      </tr>
+      {% set price = bundle(o, ob, t).price %}
+      <tr><td>{{ label if loop.first }}</td><td class="num">{{ t.qty | num }}</td><td class="num">{{ price | round(0) | int | num }}</td><td class="num">{{ (price * t.qty) | round(0) | int | num }}</td></tr>
       {% endfor %}
       {% endif %}
-      {% if ob.prep_billing == "separate" %}{% for f in ob.prep_fees if f.amount %}
-      <tr><td class="indent-1 text-sub">{{ prep_labels.get(f.kind, f.kind) }} (별도)</td><td class="num">1식</td><td class="num">{{ f.amount | num }}</td><td class="num">{{ f.amount | num }}</td></tr>
-      {% endfor %}{% endif %}
+      {% set lines = [("", ob)] %}
+      {% for pad in pads %}{% set place = qs.pad_place(q, o, pad) %}{% if place %}{% set _ = lines.append((pad.name ~ " ", place[1])) %}{% endif %}{% endfor %}
+      {% for who, x in lines if x.prep_billing == "separate" %}{% for f in x.prep_fees if f.amount %}
+      <tr><td class="indent-1 text-sub">{{ who }}{{ f.label(prep_labels) }} (별도)</td><td class="num">1식</td><td class="num">{{ f.amount | num }}</td><td class="num">{{ f.amount | num }}</td></tr>
+      {% endfor %}{% endfor %}
     {% endfor %}
     </tbody>
   </table>
@@ -80,7 +90,8 @@
     </tbody>
   </table>
   {% endif %}
-  <p class="text-sub mt-16">부가세 별도. 수량 구간 중 하나를 골라 주문해 주세요.{% if q.note %} {{ q.note }}{% endif %}</p>
+  <p class="text-sub mt-16">부가세 별도.{% if q.status not in ("confirmed", "won") %} 수량 구간 중 하나를 골라 주문해 주세요.{% if qs.sold_together(q) %} 합판은 제품마다 같은 순서의 수량을 함께 주문하는 단가예요.{% endif %}{% endif %}</p>
+  {% if q.note %}<p style="white-space:pre-line">{{ q.note }}</p>{% endif %}
   {% if print_unsettled %}<p class="text-sub mt-8">인쇄 사양(도수 등)은 디자인 확정 때 바뀔 수 있어요. 바뀌면 다시 견적을 드려요.</p>{% endif %}
 {% if in_panel %}</div>{% else %}</body>
 </html>{% endif %}

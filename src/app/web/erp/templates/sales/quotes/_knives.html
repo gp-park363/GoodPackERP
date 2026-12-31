@@ -1,0 +1,22 @@
+{# 칼사이즈 창: 박스 하나 = 독판, 둘 = 독판·합판. kn = 라우터 _knives() #}
+{% if not kn.rows %}<p class="text-sub">박스의 형태와 사이즈를 넣으면 여기에 칼사이즈가 나와요.</p>
+{% else %}
+{% if kn.pair and not ro %}<fieldset class="qs-mode"><legend class="sr-only">앉히는 방법</legend>
+  {% for k, label, sub in (("solo", "독판", "박스마다 따로 앉혀요 · 박스마다 안 하나"), ("gang", "합판", ("박스와 패드를" if kn.with_pad else "두 박스를") ~ " 한 시트에 앉혀요 · 안 하나")) %}<label><input type="radio" name="nest-mode" value="{{ k }}"{% if kn.mode == k %} checked{% endif %} hx-get="/sales/quotes/knives" hx-trigger="change"><strong>{{ label }}</strong><span class="text-sub">{{ sub }}</span></label>{% endfor %}
+  <input type="hidden" name="nest-was" value="{{ kn.was }}">
+</fieldset>
+{% if kn.note %}<p class="qs-note">{{ kn.note }} 합판으로 계산하려면 박스의 종이를 같게 맞춰 주세요.</p>{% endif %}{% endif %}
+{% if kn.mode == "gang" %}
+  {% for key, row in kn.rows if key in kn.pair %}<input type="hidden" name="box-{{ key }}-cols" value="{{ row.get('cols') or '' }}"><input type="hidden" name="box-{{ key }}-rows" value="{{ row.get('rows') or '' }}"><input type="hidden" name="box-{{ key }}-turned" value="{{ row.get('turned') or '' }}">{% endfor %}
+  <input type="hidden" name="nest" value="{{ kn.nest }}">
+  {% if kn.why %}<p class="qg-warn">{{ kn.why }}</p>
+  {% else %}{% with gang = kn.gang, again = kn.again %}{% include "sales/quotes/_gang.html" %}{% endwith %}{% endif %}
+{% endif %}
+{% set solo = [] %}{% for key, row in kn.rows if kn.mode != "gang" or key not in kn.pair %}{% set _ = solo.append((key, row)) %}{% endfor %}
+{% if solo %}
+  <div class="qs-knives">{% for key, row in solo %}<div class="qs-knife-one">
+    <h3>{{ row.get("name") or (loop.index ~ "번 박스") }}</h3>
+    <div id="knife-{{ key }}" hx-target="this">{% with k = knife(row), again = kn.again %}{% include "sales/quotes/_knife.html" %}{% endwith %}</div>
+  </div>{% endfor %}</div>
+{% endif %}
+{% endif %}

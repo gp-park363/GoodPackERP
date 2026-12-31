@@ -10,7 +10,8 @@
 미결 값(마진율·수량 구간·청구 방식 …)은 core.setting에서 읽는다.
 """
 
-from collections.abc import Callable
+from calendar import monthrange
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -34,6 +35,7 @@ from app.domain.masterdata import rules as md_rules
 from app.domain.masterdata import service as md
 from app.domain.masterdata.models import (
     Customer,
+    CustomerAddress,
     Item,
     Layout,
     LayoutLine,
@@ -59,6 +61,7 @@ from app.domain.sales.models import (
     Quote,
     QuoteLine,
     QuoteOption,
+    QuoteOptionBox,
     QuoteOptionTier,
     QuoteTier,
     QuoteVersion,
@@ -145,9 +148,9 @@ def _rate(db: Session, line: RoutingLine) -> ProcessRate | None:
     return scored[0][2] if scored else None
 
 
-def plate_unit_price(db: Session, spec: Item | Layout | QuoteOption | None = None) -> Decimal:
+def plate_unit_price(db: Session, spec: Item | Layout | None = None) -> Decimal:
     """판 단가 (12/31, 가이드 2.1) = 판재 단가(사용 판재, 없으면 판형의 판 단가) + 출력비.
-    판형은 판·견적 안의 칼사이즈·골로 저절로 (md.press_of). 판이 없으면 대국전."""
+    판형은 판의 칼사이즈·골로 저절로 (md.press_of). 판이 없으면 대국전."""
     plate = spec.plate if isinstance(spec, Item) else spec
     return md.plate_price(db, md.press_of(db, plate) if plate is not None else "dg").total
 
@@ -162,6 +165,14 @@ def plate_count(obj: Item | Layout | None) -> int:
             job_calc.PrintSide(obj.back_colors or 0, obj.back_spot or 0),
         ]
     )
+
+
+def option_plate_count(o: QuoteOption) -> int:
+    """견적 안의 판 수: 특별색까지, 인쇄 2는 방식이 다를 수 있다 (12/31)."""
+    front = (o.front_colors, o.front_spot, o.front_special)
+    back = (o.back_colors, o.back_spot, o.back_special)
+    sides = ((o.print_method, front), (o.back_method or o.print_method, back))
+    return sum(n or 0 for m, ns in sides if m in routing_calc.PLATE_PRINTS for n in ns)
 
 
 @dataclass
@@ -325,15 +336,15 @@ def quote_ratio(db: Session, lay: Layout | None, item_id: int) -> Decimal:
 def create_quote(db: Session, values: dict[str, Any]) -> Quote:
     cust = _customer(db, values.get("customer_id"))
     today = values.get("quote_date") or clock.today()
+    kind = values.get("valid_kind") or ("date" if values.get("valid_until") else "month")
     q = Quote(
         code=numbering.next_number(db, "quote", date=today),
         customer_id=cust.id,
         quote_date=today,
-        valid_until=values.get("valid_until")
-        or today + timedelta(days=setting.get(db, setting.QUOTE_VALID_DAYS)),
-        margin_rate=values.get("margin_rate")
-        if values.get("margin_rate") is not None
-        else setting.get(db, setting.QUOTE_MARGIN_RATE),
+        address_id=_address(db, cust.id, values.get("address_id")),
+        valid_kind=kind,
+        valid_until=_valid_until(kind, today, values.get("valid_until")),
+        margin_rate=_margin(db, values.get("margin_rate")),
         note=values.get("note"),
         default_tiers=_tiers_text(values.get("default_tiers")),
         status="draft",
@@ -342,6 +353,40 @@ def create_quote(db: Session, values: dict[str, Any]) -> Quote:
     db.flush()
     audit.record(db, "create", "quote", q.id, summary=q.code)
     return q
+
+
+def _address(db: Session, customer_id: int, address_id: Any) -> int | None:
+    """납품 주소: 이 고객의 것만."""
+    if not address_id:
+        return None
+    a = db.get(CustomerAddress, int(address_id))
+    if a is None or a.customer_id != customer_id:
+        raise BusinessError("이 고객의 납품 주소에서 골라 주세요.")
+    return a.id
+
+
+def _margin(db: Session, v: Decimal | None) -> Decimal:
+    """목표 마진율. 비우면 설정값. 단가 = 원가 ÷ (1 − 마진율)이라 100%는 안 된다."""
+    m = v if v is not None else setting.get(db, setting.QUOTE_MARGIN_RATE)
+    if not (0 <= m < 1):
+        raise BusinessError("목표 마진율은 0% 이상 100% 미만이어야 해요.")
+    return m
+
+
+def _valid_until(kind: str, start: date, chosen: date | None) -> date | None:
+    """유효 기간 → 마지막 날. 원자재 가격 변동 전까지면 날짜가 없다."""
+    if kind not in rules.VALID_KIND:
+        raise BusinessError("유효 기간을 목록에서 골라 주세요.")
+    if kind == "price":
+        return None
+    if kind == "month":  # 다음 달 같은 날, 없으면 그달 말일
+        year, month = (start.year + start.month // 12, start.month % 12 + 1)
+        return date(year, month, min(start.day, monthrange(year, month)[1]))
+    if chosen is None:
+        raise BusinessError("유효 기간의 날짜를 골라 주세요.")
+    if chosen < start:
+        raise BusinessError("유효 기간은 견적일보다 빠를 수 없어요.")
+    return chosen
 
 
 def _tiers_text(text: str | None) -> str | None:
@@ -370,13 +415,23 @@ def _quote_editable(q: Quote) -> None:
 
 def update_quote(db: Session, q: Quote, values: dict[str, Any]) -> Quote:
     _quote_editable(q)
-    for k in ("valid_until", "margin_rate", "note"):
-        if k in values:
-            setattr(q, k, values[k])
+    keys = ("note", "valid_kind", "valid_until", "margin_rate", "address_id", "default_tiers")
+    before = [getattr(q, k) for k in keys]
+    if "note" in values:
+        q.note = values["note"]
+    if kind := values.get("valid_kind") or ("date" if values.get("valid_until") else None):
+        q.valid_until = _valid_until(kind, q.quote_date, values.get("valid_until"))
+        q.valid_kind = kind
+    if "margin_rate" in values:
+        q.margin_rate = _margin(db, values["margin_rate"])
+    if "address_id" in values:
+        q.address_id = _address(db, q.customer_id, values["address_id"])
+        db.flush()
+        db.refresh(q, ["address"])
     if "default_tiers" in values:
         q.default_tiers = _tiers_text(values["default_tiers"])
-    if q.margin_rate is None:
-        q.margin_rate = setting.get(db, setting.QUOTE_MARGIN_RATE)
+    if [getattr(q, k) for k in keys] == before:
+        return q
     db.flush()
     for ln in q.lines:
         recalc_line(db, q, ln)
@@ -426,7 +481,7 @@ def refresh_prep(db: Session, q: Quote) -> None:
 
 def _prep_text(db: Session, line: QuoteLine | SalesOrderLine) -> str:
     names = prep.labels(db)
-    items = " · ".join(f"{names.get(k, k)} {v:,.0f}" for k, v in prep.fees(line).items())
+    items = " · ".join(f"{f.label(names)} {f.amount:,.0f}" for f in line.prep_fees)
     return f"{items or '없음'} ({rules.BILLING[line.prep_billing]})"
 
 
@@ -466,12 +521,14 @@ def set_quote_prep(
 
 def _check_prep_kinds(db: Session, kinds: list[str]) -> None:
     known = prep.labels(db)
-    bad = [k for k in kinds if k not in known]
+    bad = [k for k in kinds if k not in known and prep.base_kind(k) not in known]
     if bad:
         raise BusinessError(f"준비비 항목이 코드표에 없어요: {', '.join(bad)}")
     twice = next((k for i, k in enumerate(kinds) if k in kinds[:i]), None)
     if twice:
-        raise BusinessError(f"준비비 항목 {known[twice]}이(가) 두 번 있어요. 한 줄로 합쳐 주세요.")
+        raise BusinessError(
+            f"준비비 항목 {known.get(twice, twice)}이(가) 두 번 있어요. 한 줄로 합쳐 주세요."
+        )
 
 
 def _derived(db: Session, item: Item, lay: Layout | None) -> dict[str, Any]:
@@ -1533,9 +1590,14 @@ def _tell_lost_designs(db: Session, q: Quote, reason: str | None) -> None:
 # ---------------------------------------------------------------- 견적 차수 (v1.4 3.12)
 
 
-def quote_snapshot(q: Quote) -> dict[str, Any]:
-    """고객에게 보낸 내용: 제품별 수량 구간 단가 (인서트·판비 포함 제품 단가 하나)."""
+def quote_snapshot(db: Session, q: Quote) -> dict[str, Any]:
+    """고객에게 보낸 내용: 제품별 수량 구간 단가 (인서트·판비 포함 제품 단가 하나).
+    박스에 넣는 패드는 박스 단가에 더하고 따로 적지 않는다 (12/31)."""
+    from app.domain.sales import quote_sheet as qs  # 서로 부르는 모듈이라 여기서
+
+    prices = {t.id: qs.bundle(db, q, o, ob, t).price for o, ob, t in _offered_tiers(q)}
     return {
+        "valid_kind": q.valid_kind,
         "valid_until": q.valid_until.isoformat() if q.valid_until else None,
         "margin_rate": str(q.margin_rate),
         "lines": [
@@ -1574,26 +1636,40 @@ def quote_snapshot(q: Quote) -> dict[str, Any]:
                         "tiers": [
                             {
                                 "qty": t.qty,
-                                "unit_price": str(tier_price(t)),
-                                "amount": str(t.amount),
+                                "unit_price": str(prices[t.id]),
+                                "amount": str(prices[t.id] * t.qty),
                             }
                             for t in ob.tiers
                         ],
                     }
                     for ob in o.boxes
+                    if not qs.inside(ob.item)
                 ],
             }
             for o in q.options
-            if not o.excluded
+            if not o.excluded and not qs.only_pads(o)
         ],
     }
+
+
+def _offered_tiers(
+    q: Quote,
+) -> Iterator[tuple[QuoteOption, QuoteOptionBox, QuoteOptionTier]]:
+    """고객에게 내는 안의 박스 × 수량 구간 (박스에 넣는 패드는 빼고)."""
+    from app.domain.sales import quote_sheet as qs
+
+    for o in q.options:
+        if not o.excluded:
+            for ob in o.boxes:
+                if not qs.inside(ob.item):
+                    yield from ((o, ob, t) for t in ob.tiers)
 
 
 def save_quote_version(db: Session, q: Quote) -> QuoteVersion:
     no = (
         db.scalar(select(func.max(QuoteVersion.ver_no)).where(QuoteVersion.quote_id == q.id)) or 0
     ) + 1
-    v = QuoteVersion(quote_id=q.id, ver_no=no, snapshot=quote_snapshot(q))
+    v = QuoteVersion(quote_id=q.id, ver_no=no, snapshot=quote_snapshot(db, q))
     db.add(v)
     db.flush()
     return v
@@ -1611,6 +1687,7 @@ def quote_versions(db: Session, quote_id: int) -> list[QuoteVersion]:
 
 @dataclass
 class VersionDiff:
+    option: str  # 안 이름 (옛 견적 줄이면 빈 글)
     item: str
     name: str
     qty: int
@@ -1622,26 +1699,29 @@ class VersionDiff:
         return self.then != self.now
 
 
-def compare_version(q: Quote, v: QuoteVersion) -> list[VersionDiff]:
-    """고객에게 보낸 차수와 지금 견적의 제품·수량 구간별 단가 비교."""
-    then: dict[tuple[str, int], tuple[str, Decimal]] = {}
-    for ln in v.snapshot.get("lines", []):
-        for t in ln["tiers"]:
-            then[(ln["item"], t["qty"])] = (ln["name"], Decimal(t["unit_price"]))
-    now: dict[tuple[str, int], tuple[str, Decimal]] = {}
-    for ln in q.lines:
-        for t in ln.tiers:
-            now[(ln.item.code, t.qty)] = (ln.item.name, tier_price(t))
-    keys = sorted(set(then) | set(now))
+def compare_version(db: Session, q: Quote, v: QuoteVersion) -> list[VersionDiff]:
+    """고객에게 보낸 차수와 지금 견적의 안·제품·수량 구간별 단가 비교 (12/31 안까지)."""
+
+    def read(data: dict[str, Any]) -> dict[tuple[str, str, int], tuple[str, Decimal]]:
+        groups = [("", data.get("lines", []))]
+        groups += [(o["name"], o["boxes"]) for o in data.get("options", [])]
+        return {
+            (option, row["item"], t["qty"]): (row["name"], Decimal(t["unit_price"]))
+            for option, rows in groups
+            for row in rows
+            for t in row["tiers"]
+        }
+
+    then, now = read(v.snapshot), read(quote_snapshot(db, q))
     return [
         VersionDiff(
-            k[0],
+            *k[:2],
             (now.get(k) or then[k])[0],
-            k[1],
+            k[2],
             then[k][1] if k in then else None,
             now[k][1] if k in now else None,
         )
-        for k in keys
+        for k in sorted(set(then) | set(now))
     ]
 
 
@@ -2482,7 +2562,7 @@ def set_order_prep(
     done = {k for _, k in prep.billed(db, [line.id])}
     before = prep.fees(line), line.prep_billing
     after = dict(rows) if rows is not None else {**before[0], **(values or {})}
-    names = prep.labels(db)
+    names = prep.line_labels(prep.labels(db), line)
     for k in done:
         v = after.get(k, Decimal(0))
         if (v is not None and v != before[0].get(k, Decimal(0))) or (
@@ -2769,7 +2849,9 @@ def swap_line_revision(
         status="registered",
     )
     swapped.prep_billing = line.prep_billing  # 준비비는 앞 라인 것 그대로
-    swapped.prep_fees = [PrepFee(kind=f.kind, amount=f.amount, seq=f.seq) for f in line.prep_fees]
+    swapped.prep_fees = [
+        PrepFee(kind=f.kind, amount=f.amount, seq=f.seq, name=f.name) for f in line.prep_fees
+    ]
     o.lines.append(swapped)
     db.flush()
     _add_bom_children(db, o, swapped)

@@ -15,7 +15,7 @@
 {% for p in plans %}
 <section class="card mt-16">
   <div class="between">
-    <h2 class="card-title">{{ p.opt.name }} <span class="text-sub">{% for b in p.boxes %}{{ b.item.name }} {{ b.up }}조{% if not loop.last %} + {% endif %}{% endfor %}</span></h2>
+    <h2 class="card-title">{{ p.opt.name }} <span class="text-sub">{% for ob in p.opt.boxes %}{{ ob.item.name }} {{ ob.up }}조{% if not loop.last %} + {% endif %}{% endfor %}</span></h2>
     <span class="text-sub">판:
       {% if not p.needs_dieline %}없음 (구매품)
       {% elif p.plate %}<a href="/masterdata/layouts/{{ p.plate.id }}">{{ p.plate.name }}</a> <span class="text-code">({{ p.plate.code }})</span> 그대로
@@ -29,8 +29,9 @@
     </select>
   </label>
   {% endif %}
+  {% if p.blocks %}<p class="notice notice-error mt-8" role="alert">아직 발주서로 바꿀 수 없는 사양이 있어요: {{ p.blocks | join(", ") }}. 견적으로 돌아가 사양을 바꾸거나 발주서를 직접 등록해 주세요.</p>{% endif %}
   {% for n in p.notes %}<p class="notice notice-warn mt-8">{{ n }}</p>{% endfor %}
-  <table class="table table-compact mt-8">
+  {% if p.boxes %}<table class="table table-compact mt-8">
     <thead><tr><th>박스</th><th>제품 코드</th><th class="num">조 (견적 · 칼선)</th><th class="num">수량</th><th class="num">확정 단가</th><th class="num">금액</th></tr></thead>
     <tbody>
     {% for b in p.boxes %}
@@ -50,7 +51,7 @@
     {% endfor %}
     </tbody>
     <tfoot><tr><td colspan="5" class="text-sub">{{ p.opt.name }} 금액</td><td class="num"><strong>{{ p.amount | num }}</strong></td></tr></tfoot>
-  </table>
+  </table>{% endif %}
 </section>
 {% endfor %}
 
@@ -58,7 +59,8 @@
 <div class="mt-16 row gap-8">
   <a class="btn" href="/sales/quotes/{{ q.id }}">견적으로</a>
   {% set blocked = plans | selectattr('needs_dieline') | rejectattr('dieline') | list %}
-  <button class="btn btn-primary" type="submit" data-foot-save{% if blocked %} disabled title="확정한 칼선 안이 있어야 해요"{% endif %}>발주서 만들기</button>
+  {% set barred = plans | selectattr('blocks') | list %}
+  <button class="btn btn-primary" type="submit" data-foot-save{% if barred %} disabled title="발주서로 바꿀 수 없는 사양이 있어요"{% elif blocked %} disabled title="확정한 칼선 안이 있어야 해요"{% endif %}>발주서 만들기</button>
 </div>
 </form>
 {% endblock %}

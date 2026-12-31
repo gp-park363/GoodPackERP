@@ -1,0 +1,12 @@
+<div class="qs-modal" x-data="{ open: true }" x-show="open" @keydown.escape.window="open = false" @click.self="open = false" role="dialog" aria-modal="true" aria-label="계산 근거">
+  <div class="qs-modal-box">
+    <div class="between"><h2 class="card-title">계산 근거 <span class="text-sub">{{ o.name }} · {{ ob.item.name }} · {{ t.qty | num }}개 · 시트 {{ t.sheets | num }}매</span></h2><button class="btn btn-weak btn-s" type="button" @click="open = false">닫기</button></div>
+    <div class="qs-scroll mt-8"><table class="table table-compact"><thead><tr><th>구분</th><th>항목</th><th class="num">금액</th><th class="num">개당</th><th>식</th></tr></thead><tbody>
+    {% for r in t.detail or [] %}<tr><td class="text-sub">{{ r.group if loop.first or loop.previtem.group != r.group else "" }}</td><td>{{ r.label }}</td><td class="num">{{ r.amount | num }}</td><td class="num">{{ (r.amount | float / t.qty) | round(1) | num }}</td><td class="text-sub">{{ r.note }}</td></tr>{% endfor %}
+    </tbody><tfoot>
+      <tr><td colspan="2"><strong>제조원가</strong></td><td class="num"><strong>{{ t.total_cost | num }}</strong></td><td class="num"><strong>{{ t.unit_cost | num }}</strong></td><td></td></tr>
+      <tr><td colspan="2">계산 단가</td><td></td><td class="num">{{ t.unit_price | num }}</td><td class="text-sub">{{ t.unit_cost | num }} ÷ (1 − {{ (q.margin_rate * 100) | num }}%), 원 단위 올림</td></tr>
+      {% if t.price_override is not none %}<tr><td colspan="2">조정 단가</td><td></td><td class="num"><strong>{{ t.price_override | num }}</strong></td><td class="text-sub">{% if t.price_override %}실제 마진 {{ ((1 - t.unit_cost / t.price_override) * 100) | round(1) }}%{% endif %}</td></tr>{% endif %}
+    </tfoot></table></div>
+  </div>
+</div>

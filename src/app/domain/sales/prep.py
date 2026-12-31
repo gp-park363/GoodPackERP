@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -71,6 +71,16 @@ def labels(db: Session) -> dict[str, str]:
     for k, v in LABEL.items():
         out.setdefault(k, v)
     return out
+
+
+def line_labels(names: Mapping[str, str], line: Line) -> dict[str, str]:
+    """이 줄의 항목 이름까지: 견적에서 직접 넣은 「기타」 이름(PrepFee.name)이 먼저 (12/31)."""
+    return {**names, **{f.kind: f.label(names) for f in line.prep_fees}}
+
+
+def base_kind(kind: str) -> str:
+    """기타가 여럿이면 etc, etc2, etc3 … → 코드표의 항목 etc."""
+    return kind.rstrip("0123456789")
 
 
 def kinds(db: Session) -> dict[str, str]:
@@ -340,8 +350,8 @@ def unbilled(db: Session, lines: Sequence[SalesOrderLine]) -> list[Due]:
     done = billed(db, (ln.id for ln in live))
     names = labels(db)
     return [
-        Due(ln, k, v, names.get(k, k))
+        Due(ln, f.kind, f.amount, f.label(names))
         for ln in live
-        for k, v in fees(ln).items()
-        if v > 0 and (ln.id, k) not in done
+        for f in ln.prep_fees
+        if f.amount > 0 and (ln.id, f.kind) not in done
     ]

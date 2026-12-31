@@ -1,0 +1,86 @@
+{% from "sales/quotes/_macros.html" import combo with context %}
+{% if q.status in ("confirmed", "won") %}
+<section class="card">
+  <div class="between">
+    <h2 class="card-title">확정 <span class="text-sub">고객과 정한 안·수량·단가. 확정 칼선 안·납기와 함께 발주서로 바꿔요</span></h2>
+    <span class="row gap-8">
+    {% for o in orders %}<a href="/sales/orders/{{ o.id }}">발주서 {{ o.code }}</a>{% if o.status == "cancelled" %} <span class="text-sub">취소</span>{% endif %}{% endfor %}
+    {% if q.status == "confirmed" and can_order %}<a class="btn btn-primary" href="/sales/quotes/{{ q.id }}/convert">발주서로 전환</a>{% endif %}
+    </span>
+  </div>
+  <div class="qs-scroll"><table class="table mt-8"><thead><tr><th>박스</th><th>안</th><th class="num">수량</th>{% if can_price %}<th class="num">확정 단가</th><th class="num">금액</th>{% endif %}</tr></thead><tbody>
+  {% for o, ob in qs.confirmed_boxes(q) %}<tr><td>{{ ob.item.name }}<br><span class="text-code text-sub">({{ ob.item.code }})</span>{% for pad in qs.pads_of(q, ob.item_id) %}<br><span class="text-sub">+ {{ pad.name }} {{ pad_info(pad).qty }}장 (단가에 포함)</span>{% endfor %}</td><td>{{ o.name }}</td><td class="num">{{ ob.confirmed_qty | num }}</td>{% if can_price %}<td class="num">{{ ob.confirmed_price | num }}</td><td class="num">{{ (ob.confirmed_price * ob.confirmed_qty) | num }}</td>{% endif %}</tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+<div x-data="{ tab: '{{ tab }}', opt: {{ cur_opt.id if cur_opt else 0 }} }">
+<nav class="tabs quote-tabs mt-8" role="tablist" aria-label="견적 내용">
+  {% for k, label in (("info", "기본 정보"), ("boxes", "박스 · 칼선"), ("files", "파일"), ("sheet", "견적 시트")) %}<button class="tab{{ ' is-active' if tab == k }}" type="button" role="tab" data-tab="{{ k }}" :class="{ 'is-active': tab === '{{ k }}' }" :aria-selected="tab === '{{ k }}'" @click="tab = '{{ k }}'; history.replaceState(history.state, '', '?tab={{ k }}')">{{ label }}{% if k == "boxes" %} <span class="text-sub">{{ q.boxes | length }}</span>{% elif k == "files" and files %} <span class="text-sub">{{ files | length }}</span>{% elif k == "sheet" %} <span class="text-sub">안 {{ q.options | length }}</span>{% endif %}</button>{% endfor %}
+</nav>
+<form id="quote-main" class="form phone-view" method="post" action="/sales/quotes/{{ q.id }}/save" hx-post="/sales/quotes/{{ q.id }}/save" hx-target="#quote-sheet" hx-encoding="multipart/form-data" enctype="multipart/form-data">
+<input type="hidden" name="tab" :value="tab" value="{{ tab }}">
+
+<section class="card mt-16" x-show="tab === 'info'"{% if tab != 'info' %} style="display:none"{% endif %}>
+  <div class="form-grid qs-head-grid">
+    <div class="field"><span class="field-label">고객</span><span>{{ q.customer.name }} <span class="text-sub">({{ q.customer.code }})</span></span></div>
+    <div class="field"><label class="field-label" for="q-addr">납품 주소</label><select id="q-addr" class="input" name="address_id"{% if ro %} disabled{% endif %}><option value="">고르기</option>{% for id, code, label in addresses %}<option value="{{ id }}"{% if values.address_id == id %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    {% include "sales/quotes/_head_fields.html" %}
+  </div>
+</section>
+
+<div x-show="tab === 'boxes'"{% if tab != 'boxes' %} style="display:none"{% endif %}>
+  {% set ns = namespace(rows=[]) %}{% for box, row in boxes %}{% set ns.rows = ns.rows + [(box, box.id, row)] %}{% endfor %}
+  {% with box_list = ns.rows, box_count = ns.rows | length %}{% include "sales/quotes/_boxes.html" %}{% endwith %}
+  {% if not ro %}<div class="qs-make"><span class="text-sub">고른 칼사이즈로 새 안을 만들어요. 있던 안은 그대로예요.</span> <button class="btn btn-weak" type="button" name="then" value="add" hx-post="/sales/quotes/{{ q.id }}/save" hx-target="#quote-sheet" title="칼사이즈 없이 만들고 조·종이 규격을 직접 넣어요">빈 안 만들기</button> <button class="btn btn-secondary" type="button" name="then" value="make" hx-post="/sales/quotes/{{ q.id }}/save" hx-target="#quote-sheet">고른 칼사이즈로 안 만들기</button></div>{% endif %}
+  {% if q.options %}{% include "sales/quotes/_fits.html" %}{% endif %}
+  <section class="card mt-16"><h2 class="card-title">칼선</h2>
+  {% if dieline %}<a class="text-code" href="/design/dielines/{{ dieline.id }}">{{ dieline.code }}</a> {{ dieline.name }} <span class="chip chip-{{ 'green' if dieline.status == 'confirmed' else 'grey' }}">{{ rules_md.LAYOUT_STATUS[dieline.status] }}</span>
+    {% if die_request %} · 의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ rules.REQUEST_STATUS[die_request.status] }}{% endif %}
+    <span class="text-sub">칼선 안 {{ dieline.dielines | rejectattr("status", "equalto", "stopped") | list | length }}개</span>
+  {% elif die_request %}의뢰 <a class="text-code" href="/sales/requests/{{ die_request.id }}">{{ die_request.code }}</a> {{ rules.REQUEST_STATUS[die_request.status] }}
+  {% else %}<span class="text-sub">아직 의뢰하지 않았어요. 발주서 전환은 칼선이 확정돼야 해요</span>{% endif %}
+  </section>
+</div>
+
+<section class="card mt-16" x-show="tab === 'files'"{% if tab != 'files' %} style="display:none"{% endif %}>
+  <h2 class="card-title">파일 <span class="text-sub">일러스트·사진·참고 자료</span></h2>
+  {% if files %}<ul class="mt-8">
+    {% for f in files %}<li class="row gap-8"><a href="/sales/quotes/{{ q.id }}/files/{{ f.id }}" hx-boost="false">{{ f.file.original_name }}</a> <span class="text-sub">{{ f.created_at | dt }}{% if f.note %} · {{ f.note }}{% endif %}</span>
+      {% if can_edit %}<button class="btn btn-weak btn-s" type="button" hx-post="/sales/quotes/{{ q.id }}/files/{{ f.id }}/retire" hx-params="none" hx-target="#quote-sheet" hx-confirm="{{ f.file.original_name }}을(를) 지난 파일로 돌릴까요?">지난 파일로</button>{% endif %}</li>{% endfor %}
+  </ul>{% else %}<p class="text-sub mt-8">올린 파일이 없어요.</p>{% endif %}
+  {% if can_edit %}<div class="row gap-8 mt-8">
+    <input class="input" type="file" name="files" multiple aria-label="올릴 파일">
+    <input class="input" name="file_note" placeholder="메모 (선택)" aria-label="파일 메모">
+    <span class="text-sub">고르고 아래 [저장]하면 올라가요. 한 파일에 {{ max_mb | num }}MB까지</span>
+  </div>{% endif %}
+</section>
+
+<section class="card mt-16" id="sheet-pane" x-show="tab === 'sheet'"{% if tab != 'sheet' %} style="display:none"{% endif %}>
+  <div class="between">
+    <h2 class="card-title">견적 시트 <span class="text-sub">안 = 원지/원단 × 인쇄·코팅·후가공 × 박스 구성</span></h2>
+    {% if not ro and not q.options %}<button class="btn btn-secondary btn-s" type="button" @click="tab = 'boxes'">박스 화면으로</button>{% endif %}
+  </div>
+  <div class="qs-tiers" role="group" aria-labelledby="tiers-label"><strong id="tiers-label">수량 구간</strong>{% for v in tier_inputs %}<input class="input input-num" name="tier-{{ loop.index }}" value="{{ v }}" inputmode="numeric" size="9" maxlength="9" aria-label="수량 구간 {{ loop.index }}"{{ " disabled" if ro }}>{% endfor %}<span class="text-sub">개 · 모든 안에 같이 써요</span></div>
+  {% if q.options %}<div class="mt-16">{% include "sales/quotes/_grid.html" %}</div>
+  {% else %}<p class="text-sub mt-8">[박스] 화면에서 칼사이즈를 고르고 안을 만들어요. 다음 안은 [안 복사]로 만들고 다른 것만 바꿔요.</p>{% endif %}
+</section>
+{% if can_edit %}<div><button class="btn btn-primary" type="submit" data-foot-save>{{ "저장" if ro else "저장하고 계산" }}</button></div>{% endif %}
+</form>
+
+{# 칼선 의뢰는 바로 하는 동작이라 저장 양식 밖에 (박스 탭) #}
+{% if can_request and not dieline and not die_request and q.boxes and q.status in ("draft", "sent", "confirmed") %}
+<details class="card mt-8" x-show="tab === 'boxes'"{% if tab != 'boxes' %} style="display:none"{% endif %}>
+  <summary><strong>칼선 의뢰</strong> <span class="text-sub">박스 모두로 목형실에 의뢰해요</span></summary>
+  <form class="form mt-8" method="post" action="/sales/quotes/{{ q.id }}/dieline" hx-confirm="박스 {{ q.boxes | length }}개로 칼선을 의뢰할까요?">
+    <div class="form-grid">
+      <div class="field"><label class="field-label" for="dl-title">칼선 이름</label><input id="dl-title" class="input" name="title" placeholder="비우면 「첫 박스 외 n개」"></div>
+      <div class="field"><label class="field-label" for="dl-due">희망 납기</label><input id="dl-due" class="input" type="date" name="due_date"></div>
+      <div class="field field-wide"><label class="field-label" for="dl-note">요청 내용</label><textarea id="dl-note" class="input" name="note" rows="2" placeholder="박스 형태·크기·구조, 참고할 기존 칼선 등"></textarea></div>
+    </div>
+    <button class="btn btn-primary btn-s mt-8" type="submit">칼선 의뢰</button>
+  </form>
+</details>
+{% endif %}
+</div>
+{% if layout %}{% include "sales/quotes/_layout.html" %}{% endif %}
+{% if gang and gang.opt %}<div class="qs-modal" x-data="{ open: true }" x-show="open" @keydown.escape.window="open = false" @click.self="open = false" role="dialog" aria-modal="true" aria-label="합판 배치 바꾸기"><div class="qs-modal-box qs-knife"><div class="between"><h2 class="card-title">합판 배치 바꾸기 <span class="text-sub">{{ gang.opt.name }}</span></h2><button class="btn btn-weak btn-s" type="button" @click="open = false">닫기</button></div>{% include "sales/quotes/_gang.html" %}</div></div>{% endif %}

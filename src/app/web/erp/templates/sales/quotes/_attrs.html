@@ -1,0 +1,134 @@
+{# 속성 창: 안 하나의 사양을 고른다. 칸 이름은 ERP _grid.html과 같다
+   (o<안 id>-…, 운송비 f-<id>-amount, 별도 청구 ob<id>-prep-<항목>). 공정은 종류마다 고른다: p-<줄>-code 체크 = 넣기 #}
+{% set oid = "o" ~ o.id ~ "-" %}
+{% set dis = " disabled" if ro else "" %}
+{% set changed = diff[o.id] %}
+{% set many_boxes = o.boxes | length > 1 %}
+{% set real = [] %}{% for ob in o.boxes if not qs.inside(ob.item) %}{% set _ = real.append(ob) %}{% endfor %}{# 박스에 넣는 패드를 뺀 것 #}
+{% macro row(label, keys=[], sub="") %}<div class="qs-attr{{ ' is-diff' if keys | select('in', changed) | list }}"><span class="qs-attr-label">{{ label }}{% if sub %} <small>{{ sub }}</small>{% endif %}</span><div class="qs-attr-body">{{ caller() }}</div></div>{% endmacro %}
+{% macro n_in(field, label, ph="") %}<input class="qg-in qg-num" name="{{ oid }}{{ field }}" value="{{ o[field] | mm if o[field] is not none else '' }}" aria-label="{{ o.name }} {{ label }}" placeholder="{{ ph }}" inputmode="decimal"{{ dis }}>{% endmacro %}
+{% macro targets(name, picked, all, aria) %}{% if many_boxes %}<select class="qg-in" name="{{ name }}" aria-label="{{ aria }}"{{ dis }}><option value="">{{ all }}</option>{% for ob in o.boxes %}<option value="{{ ob.item_id }}"{% if picked == ob.item_id %} selected{% endif %}>{{ ob.item.name }}만</option>{% endfor %}</select>{% else %}<input type="hidden" name="{{ name }}" value="{{ picked or '' }}">{% endif %}{% endmacro %}
+{% set pf = process_form[o.id] %}
+{# 항목 옆 단가: 비우면 흐린 글씨의 기준 단가를 쓴다. key = qs.price_hints의 칸 #}
+{% macro fee(key, name, aria, got) %}{% set h = hints[o.id].get(key) %}<span class="qs-fee"><span>단가</span><input class="qg-in qg-num{{ ' is-set' if got is not none }}" name="{{ name }}" value="{{ got | num if got is not none else '' }}" placeholder="{{ h.standard if h else '' }}" inputmode="decimal" aria-label="{{ o.name }} {{ aria }} 단가"{{ dis }}><span class="text-sub">{{ h.unit if h else "원" }}{% if h and h.note %} · {{ h.note }}{% endif %}</span></span>{% endmacro %}
+{% macro drop(i, what) %}{% if not ro %}<button class="qs-x" type="button" @click="drop({{ i }})" aria-label="{{ what }} 빼기" title="빼기">✕</button>{% endif %}{% endmacro %}
+{% macro hidden(i, n) %} x-show="on.includes({{ i }})"{% if i >= n %} style="display:none"{% endif %}{% endmacro %}
+{% macro more(what, n, max) %}{% if not ro %}<button class="btn btn-weak btn-s" type="button" x-show="on.length < {{ max }}"{% if n >= max %} style="display:none"{% endif %} @click="add()">+ {{ what }} 추가</button>{% elif not n %}<span class="text-sub">없음</span>{% endif %}{% endmacro %}
+
+<input type="hidden" name="{{ oid }}has_processes" value="1">
+<fieldset class="qs-group"><legend>안</legend>
+  {% call row("이름") %}<input class="qg-in qg-name" name="{{ oid }}name" value="{{ o.name }}" aria-label="안 이름"{{ dis }}>{% endcall %}
+  {% call row("비고", ["note"]) %}<input class="qg-in" name="{{ oid }}note" value="{{ o.note or '' }}" aria-label="안 비고"{{ dis }}>{% endcall %}
+</fieldset>
+
+<fieldset class="qs-group qs-fixed"><legend>박스 · 칼사이즈{% if not ro %} <button class="btn btn-weak btn-s" type="button" @click="tab = 'boxes'; $nextTick(() => document.getElementById('fit-{{ o.id }}').scrollIntoView({ block: 'center' }))">박스 화면에서 고치기</button>{% endif %}</legend>
+  {% for ob in o.boxes %}{% call row("박스 규격" if not many_boxes else ob.item.name, ["boxes"]) %}<strong>{{ ob.item.size_text or "규격 없음" }}</strong> <span class="text-sub">{{ box_types.get(ob.item.box_type, "") }}</span> · {{ ob.up }}조{% endcall %}{% endfor %}
+  {% include "sales/quotes/_fit_info.html" %}
+</fieldset>
+
+<fieldset class="qs-group"><legend>재질</legend>
+  {% call row("조합", ["production_type"]) %}{{ rules_md.PRODUCTION_TYPE.get(o.production_type, "박스 화면에서 재질을 골라 주세요") }}{% if o.back_item %} + 뒤 원지{% endif %}{% if not ro %}<div class="text-sub qs-small">조합이나 원단 골은 칼사이즈가 달라져서 <button class="qs-link" type="button" @click="tab = 'boxes'">박스 화면</button>에서 다시 골라요</div>{% endif %}{% endcall %}
+  {% for w, label in (("sheet", "원단" if o.production_type == "board" else "원지"), ("liner", "합지 원단"), ("back", "뒤 원지")) %}{% set it = o[w ~ "_item"] %}
+  {% if it %}{% call row(label, [w ~ "_item_id"]) %}{% if ro %}{{ it.name }}{% else %}{{ combo(oid ~ w ~ "_item", same_flute(it) if it.category == "S" else "papers", it.code, it.name, "이름으로 검색", label, "qg-combo") }}{% endif %}{% endcall %}{% endif %}
+  {% if it %}
+  {% set std = standard[o.id][w] %}{% set mine = o[w ~ "_price"] != std %}
+  {% call row("단가", [w ~ "_price"], "원/매") %}<span class="qg-pair"><input class="qg-in qg-num{{ ' is-set' if mine }}" name="{{ oid }}{{ w }}_price" value="{{ o[w ~ '_price'] | num if mine else '' }}" placeholder="{{ std | num if std else '단가 없음' }}" inputmode="decimal" aria-label="{{ o.name }} {{ label }} 단가"{{ dis }}>{% if not ro %}<button class="btn btn-weak btn-s" type="button" hx-get="/sales/quotes/{{ q.id }}/options/{{ o.id }}/prices/{{ w }}" hx-include="[name='{{ oid }}{{ w }}_item'],[name='{{ oid }}{{ w }}_length'],[name='{{ oid }}{{ w }}_width']" hx-params="{{ oid }}{{ w }}_item,{{ oid }}{{ w }}_length,{{ oid }}{{ w }}_width" hx-target="#quote-modal">공급사</button>{% endif %}</span>{% endcall %}
+  {% endif %}{% endfor %}
+</fieldset>
+
+{% set rule = buys.get(o.id) %}{% set needs = qs.buy_sheets(o) %}
+{% if rule and rule.papers %}<fieldset class="qs-group"><legend>종이 매수 <small>여분과 발주 단위는 비우면 자동이에요</small></legend>
+  {% call row("종이값 계산", ["sheet_basis"]) %}<select class="qg-in" name="{{ oid }}sheet_basis" aria-label="{{ o.name }} 종이 매수 기준"{{ dis }}>{% for k, label in qs.SHEET_BASIS.items() %}<option value="{{ k }}"{% if (o.sheet_basis or "need") == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% endcall %}
+  {% for w, is_paper in rule.papers.items() %}{% set label = "뒤 원지" if w == "back" else "원지" if is_paper else "원단" %}{% set fixed = (o.sheet_extra or {}) %}
+  {% call row(label, ["sheet_extra"]) %}<label class="qs-unit">발주 단위 <input class="qg-in qg-num" name="{{ oid }}buy-unit-{{ w }}" value="{{ fixed.get('unit', {}).get(w, '') }}" placeholder="{{ rule.units[w] or '없음' }}" inputmode="numeric" aria-label="{{ o.name }} {{ label }} 발주 단위"{{ dis }}> 매</label>
+  {% if needs %}<table class="qs-buy"><thead><tr><th class="num">필요</th><th class="num">여분</th><th class="num">실제 구매</th></tr></thead><tbody>{% for n in needs %}{% set b = rule.at(w, n) %}<tr><td class="num">{{ n | num }}</td><td class="num"><input class="qg-in qg-num" name="{{ oid }}buy-spare-{{ w }}-{{ n }}" value="{{ fixed.get('spare', {}).get(w, {}).get(n | string, '') }}" placeholder="{{ b.auto | num }}" inputmode="numeric" aria-label="{{ o.name }} {{ label }} {{ n }}매의 여분"{{ dis }}></td><td class="num">{{ b.order | num }}매</td></tr>{% endfor %}</tbody></table>{% endif %}{% endcall %}{% endfor %}
+  <p class="text-sub qs-small">{{ {"need": "종이값은 필요한 매수로만 계산해요. 실제 구매 매수는 참고예요.", "spare": "종이값에 여분을 넣었어요. 발주 단위로 올린 차이는 넣지 않았어요.", "order": "종이값을 실제 구매 매수로 계산했어요."}[rule.basis] }}</p>
+</fieldset>{% endif %}
+
+{% if many_boxes %}<fieldset class="qs-group"><legend>합판 계산</legend>
+  {% if real | length > 1 %}{% call row("기준 박스", ["base_item_id"], "수량 구간을 쓸 박스") %}<select class="qg-in" name="{{ oid }}base_item" aria-label="기준 박스"{{ dis }}>{% for ob in o.boxes %}<option value="{{ ob.item_id }}"{% if ob is sameas qs.base_box(o) %} selected{% endif %}>{{ ob.item.name }}</option>{% endfor %}</select><div class="text-sub qs-small">다른 박스는 같은 시트에서 나오는 수량(시트 매수 × 조)으로 맞춰요</div>{% endcall %}{% endif %}
+  {% if many_boxes %}{% call row("비용 나누기", ["ratio_basis"], "자재 · 판 · 시트 공정 · 운송") %}<table class="qs-ratio"><thead><tr><th></th>{% for ob in o.boxes %}<th class="num">{{ ob.item.name }}</th>{% endfor %}</tr></thead><tbody>{% for k, label in qs.RATIO_BASIS.items() %}{% set rs = ratio_choices[o.id][k] %}<tr><td><label class="qg-check"><input type="radio" name="{{ oid }}ratio_basis" value="{{ k }}"{% if (o.ratio_basis or "up") == k %} checked{% endif %}{% if ro or (not rs and o.ratio_basis != k) %} disabled{% endif %}> {{ label }}</label></td>{% if rs %}{% for r in rs %}<td class="num">{{ (r * 100) | round(1) }}%</td>{% endfor %}{% else %}<td class="text-sub" colspan="{{ o.boxes | length }}">칼사이즈를 모르는 박스가 있어요</td>{% endif %}</tr>{% endfor %}</tbody></table><div class="text-sub qs-small">사이즈 = 1조 칼사이즈 면적 × 조. 박스 하나에만 하는 접착 같은 공정은 나누지 않아요</div>{% endcall %}{% endif %}
+</fieldset>{% endif %}
+
+{% set prints = [] %}{% for side, m in (("front", o.print_method), ("back", o.back_method or o.print_method)) %}{% if m not in (none, "none") and (side == "front" or o.back_method or o.back_colors or o.back_spot or o.back_special) %}{% set _ = prints.append(m) %}{% endif %}{% endfor %}
+<fieldset class="qs-group"><legend>인쇄</legend>
+  {% call row("인쇄", ["print_method", "back_method", "front_colors", "front_spot", "front_special", "back_colors", "back_spot", "back_special"], "2개까지") %}<div class="qs-rows" x-data="qsRows({{ prints | length }}, 2)">
+  {% for i, side in ((0, "front"), (1, "back")) %}{% set m = prints[i] if i < prints | length else "" %}
+    <div class="qs-row" data-row="{{ i }}"{{ hidden(i, prints | length) }}>
+      <div class="qs-row-top"><b>{{ i + 1 }}</b><select class="qg-in" name="{{ oid }}{{ "back_method" if i else "print_method" }}" data-first="offset" aria-label="인쇄 {{ i + 1 }} 방식"{{ dis }}><option value="">고르기</option>{% for k, label in rules_md.PRINT_METHOD.items() if k != "none" %}<option value="{{ k }}"{% if m == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{{ drop(i, "인쇄 " ~ (i + 1)) }}</div>
+      <div class="qs-colors">{% for k, label in (("colors", "도수"), ("spot", "별색"), ("special", "특별색")) %}<label>{{ label }} {{ n_in(side ~ "_" ~ k, "인쇄 " ~ (i + 1) ~ " " ~ label, "0") }}</label>{% endfor %}</div>
+      {{ fee("print-" ~ i, oid ~ side ~ "_print-price", "인쇄 " ~ (i + 1), pf.prices.get("print-" ~ i)) }}
+      <div class="qs-uv"><span class="text-sub">UV옵션</span>{% for k, label in rules_md.UV_OPTIONS.items() %}{% set slot = "uv-" ~ i ~ "-" ~ k %}<div class="qs-with-fee"><label class="qg-check"><input type="checkbox" name="{{ oid }}{{ side }}_uv-{{ k }}" value="1"{% if k in pf.uv[i] %} checked{% endif %}{{ dis }}> {{ label }}</label>{{ fee(slot, oid ~ side ~ "_uvp-" ~ k, "인쇄 " ~ (i + 1) ~ " UV " ~ label, pf.prices.get(slot)) }}</div>{% endfor %}</div>
+    </div>{% endfor %}{{ more("인쇄", prints | length, 2) }}
+  </div>{% endcall %}
+  {% if qs.plates(o) %}{% call row("판비", ["plate_fixed"]) %}<span class="qs-unit">{{ qs.plates(o) }}도 × <input class="qg-in qg-num{{ ' is-set' if o.plate_fixed is not none }}" name="{{ oid }}plate_fixed" value="{{ o.plate_fixed | num if o.plate_fixed is not none else '' }}" placeholder="{{ standard[o.id].plate | num }}" inputmode="decimal" aria-label="{{ o.name }} 판 단가"{{ dis }}>원 = <strong>{{ (qs.plates(o) * o.plate_price) | num }}원</strong> <span class="text-sub">{{ press_label[ctx_of[o.id].press] }}</span></span>{% endcall %}{% elif o.plate_fixed is not none %}<input type="hidden" name="{{ oid }}plate_fixed" value="{{ o.plate_fixed }}">{% endif %}
+</fieldset>
+
+<fieldset class="qs-group"><legend>공정</legend>
+  {% call row("코팅", ["processes"], "2개까지 · 둘째는 뒷면") %}{% set n = pf.coatings | length %}<div class="qs-rows" x-data="qsRows({{ n }}, 2)">
+  {% for i in range([n, 2] | max) %}<div class="qs-row" data-row="{{ i }}"{{ hidden(i, n) }}><div class="qs-row-top"><b>{{ i + 1 }}</b><select class="qg-in" name="{{ oid }}coat-{{ i + 1 }}" aria-label="코팅 {{ i + 1 }} 종류"{{ dis }}><option value="">고르기</option>{% for d in details.OP02 %}<option value="{{ d.id }}"{% if i < n and pf.coatings[i] == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select>{{ drop(i, "코팅 " ~ (i + 1)) }}</div>{{ fee("coat-" ~ (i + 1), oid ~ "coat-" ~ (i + 1) ~ "-price", "코팅 " ~ (i + 1), pf.prices.get("coat-" ~ (i + 1))) }}</div>{% endfor %}{{ more("코팅", n, 2) }}
+  </div>{% endcall %}
+  {% call row("후가공", ["processes"]) %}{% set n = pf.finishes | length %}{% set max = n if ro else n + 6 %}<div class="qs-rows" x-data="qsRows({{ n }}, {{ max }})">
+  {% for i in range(max) %}{% set f = pf.finishes[i] if i < n else none %}{% set k = oid ~ "pp-" ~ (i + 1) ~ "-" %}
+    <div class="qs-row" data-row="{{ i }}"{{ hidden(i, n) }}>
+      <div class="qs-row-top"><b>{{ i + 1 }}</b><select class="qg-in" name="{{ k }}detail" aria-label="후가공 {{ i + 1 }} 종류"{{ dis }}><option value="">고르기</option>{% for d in details.OP03 %}<option value="{{ d.id }}"{% if f and f.detail_id == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}<option value="custom"{% if f and not f.detail_id %} selected{% endif %}>직접 입력</option></select>{{ drop(i, "후가공 " ~ (i + 1)) }}</div>
+      <div class="qs-custom"><input class="qg-in" name="{{ k }}name" value="{{ f.name if f else '' }}" placeholder="후가공 이름" aria-label="후가공 {{ i + 1 }} 이름"{{ dis }}><select class="qg-in" name="{{ k }}basis" aria-label="후가공 {{ i + 1 }} 단가 기준"{{ dis }}>{% for b, label in rules_md.FINISH_BASIS.items() %}<option value="{{ b }}"{% if f and f.basis == b %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      {{ fee("pp-" ~ (i + 1), k ~ "price", "후가공 " ~ (i + 1), f.price if f else none) }}
+      {{ targets(k ~ "item", f.item_id if f else none, "시트 전체", "후가공 " ~ (i + 1) ~ " 대상") }}
+    </div>{% endfor %}{{ more("후가공", n, max) }}
+  </div>{% endcall %}
+  {% if qs.needs_lamination(o) %}{% call row("합지", ["processes"]) %}<label class="qg-check"><input type="checkbox" name="{{ oid }}lam" value="1"{% if pf.lamination %} checked{% endif %}{{ dis }}> 합지</label>{{ fee("lam", oid ~ "lam-price", "합지", pf.prices.get("lam")) }}{% endcall %}{% endif %}
+  {% call row("톰슨", ["processes"]) %}<label class="qg-check"><input type="checkbox" name="{{ oid }}thomson" value="1"{% if pf.thomson %} checked{% endif %}{{ dis }}> 톰슨</label>{{ fee("thomson", oid ~ "thomson-price", "톰슨", pf.prices.get("thomson")) }}{% endcall %}
+  {% for d in details.OP02 if d.code == "WIN_LAMI" and d.id in pf.coatings %}{% call row("타공", ["processes"], "창문라미라서 자동") %}{{ fee("punch", oid ~ "punch-price", "타공", pf.prices.get("punch")) }}{% endcall %}{% endfor %}
+  {% for ob in o.boxes if not qs.is_pad(ob.item) %}{% set gl = pf.glue.get(ob.item_id) %}{% call row("접착", ["processes"], ob.item.name if many_boxes else "") %}<span class="qg-pair"><select class="qg-in" name="{{ oid }}gl-{{ ob.item_id }}-detail" aria-label="{{ ob.item.name }} 접착 방식"{{ dis }}><option value="">안 함</option>{% for d in details.OP07 %}<option value="{{ d.id }}"{% if gl and gl[0] == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select><input class="qg-in qg-num" name="{{ oid }}gl-{{ ob.item_id }}-price" value="{{ gl[1] | num if gl and gl[1] is not none else '' }}" placeholder="단가" inputmode="decimal" aria-label="{{ ob.item.name }} 접착 단가"{{ dis }}><span class="text-sub">원/개</span></span>{% set h = hints[o.id].get("gl-" ~ ob.item_id) %}{% if h and h.note %}<div class="text-sub qs-small">{{ h.note }}</div>{% endif %}{% endcall %}{% endfor %}
+</fieldset>
+
+{% if real %}<fieldset class="qs-group"><legend>포장 <small>이 안에만 써요 · 운송비와 포장비 계산에 필요해요</small></legend>
+  {% for ob in real %}{% call row(ob.item.name if many_boxes else "포장 수량", ["packing"]) %}<span class="qs-pack"><input class="qg-in qg-num" name="ob{{ ob.id }}-pack-bundle_qty" value="{{ ob.bundle_qty or '' }}" inputmode="numeric" aria-label="{{ o.name }} {{ ob.item.name }} 박스당 개수" placeholder="개수"{{ dis }}> 개/박스 <input class="qg-in qg-num" name="ob{{ ob.id }}-pack-pallet_bundles" value="{{ ob.pallet_bundles or '' }}" inputmode="numeric" aria-label="{{ o.name }} {{ ob.item.name }} 파렛트당 박스 수" placeholder="박스"{{ dis }}> 박스/파렛트</span>{% endcall %}{% endfor %}
+</fieldset>
+
+<fieldset class="qs-group"><legend>구매 속지 · 패드 <small>직접 만드는 패드는 박스 화면에서 형태 「패드」로 추가해요</small></legend>
+  {% call row("속지", ["pads"]) %}{% set n = o.pads | length %}{% set max = n if ro else n + 4 %}<div class="qs-rows" x-data="qsRows({{ n }}, {{ max }})">
+  {% for i in range(max) %}{% set d = o.pads[i] if i < n else none %}{% set k = oid ~ "pad-" ~ (i + 1) ~ "-" %}{% set what = o.name ~ " 속지 " ~ (i + 1) %}
+    <div class="qs-row" data-row="{{ i }}"{{ hidden(i, n) }}>
+      <div class="qs-row-top"><b>{{ i + 1 }}</b><select class="qg-in" name="{{ k }}source" data-first="{{ d.source if d else "buy" }}" aria-label="{{ what }} 만드는 방법"{{ dis }}><option value="">고르기</option>{% for v, label in rules_md.PAD_SOURCE.items() if v == "buy" or (d and d.source == v) %}<option value="{{ v }}"{% if d and d.source == v %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><input class="qg-in" name="{{ k }}name" value="{{ d.name if d else '' }}" placeholder="속지" aria-label="{{ what }} 이름"{{ dis }}>{{ drop(i, "속지 " ~ (i + 1)) }}</div>
+      {% if many_boxes %}<select class="qg-in" name="{{ k }}item" aria-label="{{ what }} 넣을 박스"{{ dis }}>{% for ob in real %}<option value="{{ ob.item_id }}"{% if d and d.item_id == ob.item_id %} selected{% endif %}>{{ ob.item.name }}</option>{% endfor %}</select>{% endif %}
+      <div class="qs-pad-make">{% if ro %}{{ d.sheet_item.name if d.sheet_item else "종이 없음" }}{% else %}{{ combo(k ~ "sheet", pad_lists, d.sheet_item.code if d and d.sheet_item else "", d.sheet_item.name if d and d.sheet_item else "", "원지·원단 검색", what ~ " 종이", "qg-combo") }}{% endif %}</div>
+      <div class="qs-pad"><input class="qg-in qg-num" name="{{ k }}length" value="{{ (d.length or '') if d else '' }}" placeholder="장" inputmode="numeric" aria-label="{{ what }} 장"{{ dis }}> × <input class="qg-in qg-num" name="{{ k }}width" value="{{ (d.width or '') if d else '' }}" placeholder="폭" inputmode="numeric" aria-label="{{ what }} 폭"{{ dis }}> mm · 박스당 <input class="qg-in qg-num" name="{{ k }}per_box" value="{{ d.per_box if d else '' }}" placeholder="1" inputmode="numeric" aria-label="{{ what }} 박스당 장수"{{ dis }}> 장</div>
+      <div class="qs-pad"><span class="qs-pad-fee">가공비</span><span class="qs-pad-buy">구매 단가</span> <input class="qg-in qg-num" name="{{ k }}price" value="{{ d.unit_price | num if d else '' }}" placeholder="0" inputmode="decimal" aria-label="{{ what }} 장당 단가"{{ dis }}> 원/장</div>
+      {% if d and d.up %}<div class="text-sub qs-small qs-pad-info">시트 {{ d.sheet_length }}×{{ d.sheet_width }}에 {{ d.up }}조 · {{ d.sheet_price | num }}원/매 · 종이값 장당 {{ (d.sheet_price / d.up) | round(1) | num }}원</div>{% endif %}
+    </div>{% endfor %}{{ more("속지·패드", n, max) }}
+  </div>{% endcall %}
+</fieldset>
+
+{% endif %}
+<fieldset class="qs-group"><legend>부속 <small>부속품을 고르면 기준과 단가를 채워요</small></legend>
+  {% call row("부속", ["extras"]) %}{% set xs = o.extras | rejectattr("basis", "equalto", "pack") | list %}{% set n = xs | length %}{% set max = n if ro else n + 4 %}<div class="qs-rows" x-data="qsRows({{ n }}, {{ max }})">
+  {% for i in range(max) %}{% set x = xs[i] if i < n else none %}{% set k = oid ~ "x-" ~ (i + 1) ~ "-" %}{% set std = parts | selectattr("id", "equalto", x.part_id) | first if x and x.part_id else none %}
+    <div class="qs-row" data-row="{{ i }}"{{ hidden(i, n) }}>
+      <div class="qs-row-top"><b>{{ i + 1 }}</b><select class="qg-in" name="{{ k }}part" aria-label="부속 {{ i + 1 }} 종류"{{ dis }}><option value="">고르기</option>{% for p in parts %}<option value="{{ p.id }}"{% if x and x.part_id == p.id %} selected{% endif %}>{{ p.name }} ({{ p.group }})</option>{% endfor %}{% if x and x.part_id and not std %}<option value="{{ x.part_id }}" selected>{{ x.name }} (사용 안 함)</option>{% endif %}<option value="custom"{% if x and not x.part_id %} selected{% endif %}>직접 입력</option></select>{{ drop(i, "부속 " ~ (i + 1)) }}</div>
+      <div class="qs-custom"><input class="qg-in" name="{{ k }}name" value="{{ x.name if x and not x.part_id else '' }}" placeholder="부속 이름 (예: 수작업)" aria-label="부속 {{ i + 1 }} 이름"{{ dis }}></div>
+      <span class="qs-fee"><span>단가</span><input class="qg-in qg-num{{ ' is-set' if x and std and x.unit_price != (std.price or 0) }}" name="{{ k }}price" value="{{ x.unit_price | num if x and not (std and x.unit_price == (std.price or 0)) else '' }}" placeholder="{{ (std.price | num if std.price is not none else '단가 없음') if std else '0' }}" inputmode="decimal" aria-label="{{ o.name }} 부속 {{ i + 1 }} 단가"{{ dis }}><span class="text-sub">원</span><select class="qg-in" name="{{ k }}basis" aria-label="부속 {{ i + 1 }} 기준"{{ dis }}>{% for b, label in rules_md.PART_BASIS.items() %}<option value="{{ b }}"{% if x and x.basis == b %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></span>
+      {{ targets(k ~ "item", x.item_id if x else none, "안 전체", "부속 " ~ (i + 1) ~ " 대상") }}
+    </div>{% endfor %}{{ more("부속", n, max) }}
+  </div>{% endcall %}
+</fieldset>
+
+{% if real %}<fieldset class="qs-group"><legend>운송비 <small>수량 구간마다 금액. 비우면 기본값</small></legend>
+  {% call row("카톤", ["extras"]) %}{% set c = o.extras | selectattr("basis", "equalto", "pack") | first %}{% set mine = c and c.unit_price != carton_price %}<label class="qg-check"><input type="checkbox" name="{{ oid }}carton" value="1"{% if c %} checked{% endif %}{{ dis }}> 카톤 넣기</label><span class="qs-fee"><span>단가</span><input class="qg-in qg-num{{ ' is-set' if mine }}" name="{{ oid }}carton-price" value="{{ c.unit_price | num if mine else '' }}" placeholder="{{ carton_price | num }}" inputmode="decimal" aria-label="{{ o.name }} 카톤 단가"{{ dis }}><span class="text-sub">원/카톤</span></span>{% if c %}<div class="text-sub qs-small">{% for ob in real %}{{ " / " if not loop.first }}{{ ob.item.name ~ " " if real | length > 1 }}{% if ob.bundle_qty %}{% for t in ob.tiers %}{{ " · " if not loop.first }}{{ t.qty | num }}개 = {{ qs.cartons(t.qty, ob.bundle_qty) | num }}카톤{% endfor %}{% else %}포장에 박스당 개수를 넣어 주세요{% endif %}{% endfor %}</div>{% endif %}{% endcall %}
+  {% call row("기본값", ["freight"], "원") %}<input class="qg-in qg-num" name="{{ oid }}freight" value="{{ o.freight | num }}" inputmode="numeric" aria-label="운송비 기본값"{{ dis }}>{% endcall %}
+  {% for f in o.freights %}{% call row((f.qty | num) ~ "개", [], qs.base_box(o).item.name if many_boxes else "") %}<input class="qg-in qg-num{{ ' is-set' if f.override is not none }}" name="{{ "fn-%d-%d" | format(o.id, f.qty) if saved and f.id not in saved.f else "f-%d" | format(f.id) }}-amount" value="{{ f.override | num if f.override is not none else '' }}" placeholder="{{ f.amount | num }}" inputmode="numeric" aria-label="{{ o.name }} {{ f.qty }}개 운송비"{{ dis }}><div class="text-sub qs-small">{{ f.source }}{% if f.pallets %} · {{ f.pallets }}파렛트{% endif %}</div>{% endcall %}{% endfor %}
+</fieldset>
+
+{% endif %}
+<fieldset class="qs-group"><legend>별도 청구 <small>준비비 · 단가에 넣지 않고 따로 청구해요</small></legend>
+  {% for ob in o.boxes %}{% set n = ob.prep_fees | length %}{% set max = n if ro else n + 4 %}{% set pk = "ob" ~ ob.id ~ "-prep-" %}
+  {% call row(ob.item.name if many_boxes else "항목") %}<input type="hidden" name="ob{{ ob.id }}-has_prep" value="1"><div class="qs-rows" x-data="qsRows({{ n }}, {{ max }})">
+  {% for i in range(max) %}{% set f = ob.prep_fees[i] if i < n else none %}{% set kind = f.kind.rstrip("0123456789") if f else "" %}{% set k = pk ~ (i + 1) ~ "-" %}
+    <div class="qs-row" data-row="{{ i }}"{{ hidden(i, n) }}>
+      <div class="qs-row-top"><b>{{ i + 1 }}</b><select class="qg-in" name="{{ k }}kind" aria-label="{{ ob.item.name }} 별도 청구 {{ i + 1 }} 항목" @change="fillRate($el)"{{ dis }}><option value="">고르기</option>{% for c, label in prep_kinds.items() %}<option value="{{ c }}"{% if prep_rates.get(c) %} data-rate="{{ prep_rates[c] | num }}"{% endif %}{% if kind == c %} selected{% endif %}>{{ label ~ " (직접 입력)" if c == "etc" else label }}</option>{% endfor %}</select>{{ drop(i, "별도 청구 " ~ (i + 1)) }}</div>
+      <div class="qs-custom"><input class="qg-in" name="{{ k }}name" value="{{ f.name or '' if f else '' }}" placeholder="항목명" aria-label="{{ ob.item.name }} 별도 청구 {{ i + 1 }} 항목명"{{ dis }}></div>
+      <span class="qs-fee"><span>금액</span><input class="qg-in qg-num" name="{{ k }}amount" value="{{ f.amount | num if f and f.amount else '' }}" placeholder="0" inputmode="numeric" aria-label="{{ ob.item.name }} 별도 청구 {{ i + 1 }} 금액"{{ dis }}><span class="text-sub">원</span></span>
+    </div>{% endfor %}{{ more("항목", n, max) }}
+  </div>{% endcall %}{% endfor %}
+</fieldset>

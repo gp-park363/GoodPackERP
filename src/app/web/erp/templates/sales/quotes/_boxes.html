@@ -1,0 +1,11 @@
+{# 1 박스 → 2 칼사이즈. 등록 화면과 견적의 박스 탭이 같이 쓴다. rows = (견적 박스 또는 none, 키, 값) #}
+<section class="card mt-16">
+  <h2 class="card-title">1. 박스 <span class="text-sub">박스와 패드를 먼저 다 넣어 주세요. 세 종류부터는 배치를 계산하지 않고 목형실 칼선으로 진행해요</span></h2>
+  <div id="boxes">{% for box, key, row in box_list %}{% set it = box.item if box else none %}{% include "sales/quotes/_box_row.html" %}{% endfor %}</div>
+  {% if not ro %}<button class="btn btn-secondary mt-8 qs-add-box" type="button" hx-get="/sales/quotes/box-form" hx-target="#boxes" hx-swap="beforeend">+ 박스 추가</button> <button class="btn btn-secondary mt-8 qs-add-pad" type="button" hx-get="/sales/quotes/box-form?pad=1" hx-target="#boxes" hx-swap="beforeend">+ 패드 추가</button>{% endif %}
+</section>
+<section class="card mt-16">
+  <div class="between"><h2 class="card-title">2. 칼사이즈 <span class="text-sub">위에 넣은 박스에 맞춰 계산해요</span></h2>
+  {% if not ro %}<button class="btn btn-secondary btn-s" type="button" hx-get="/sales/quotes/knives" hx-include="#boxes, #knives" hx-vals='{"again": "1"}' hx-target="#knives">칼사이즈 계산</button>{% endif %}</div>
+  <div id="knives" class="qs-knife" aria-live="polite"{% if not ro %} hx-get="/sales/quotes/knives" hx-include="#boxes, #knives" hx-target="#knives" hx-trigger="change delay:200ms from:#boxes, spec-ready from:#boxes" hx-sync="this:replace"{% endif %}>{% include "sales/quotes/_knives.html" %}</div>
+</section>

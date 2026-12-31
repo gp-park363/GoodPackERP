@@ -92,7 +92,7 @@ def test_every_setting_page_opens(client: TestClient) -> None:
 
 
 def test_change_reset_and_history(client: TestClient, db: Session) -> None:
-    d = setting.QUOTE_VALID_DAYS
+    d = setting.QUOTE_PLATE_STOP_DAYS
     r = post(client, d, action="save", value="45", note="영업 설명회 결정")
     assert r.status_code == 303 and setting.get(db, d) == 45
     page = client.get(f"/admin/settings/{d.key}").text
@@ -104,7 +104,7 @@ def test_change_reset_and_history(client: TestClient, db: Session) -> None:
 
 
 def test_change_needs_reason_and_fresh_page(client: TestClient, db: Session) -> None:
-    d = setting.QUOTE_VALID_DAYS
+    d = setting.QUOTE_PLATE_STOP_DAYS
     assert post(client, d, action="save", value="45", note=" ").status_code == 422
     assert post(client, d, action="save", value="30", note="그대로").status_code == 422
     assert post(client, d, action="reset", note="이미 기본").status_code == 422
@@ -126,9 +126,9 @@ def test_multi_and_company_through_page(client: TestClient, db: Session) -> None
     [
         (setting.SHIFT_DAY_START, "25:00"),
         (setting.QUOTE_TIERS, "1000, 많이"),
-        (setting.QUOTE_VALID_DAYS, "0"),
-        (setting.QUOTE_VALID_DAYS, "1.5"),
-        (setting.QUOTE_VALID_DAYS, "NaN"),
+        (setting.QUOTE_PLATE_STOP_DAYS, "0"),
+        (setting.QUOTE_PLATE_STOP_DAYS, "1.5"),
+        (setting.QUOTE_PLATE_STOP_DAYS, "NaN"),
         (setting.QUOTE_MARGIN_RATE, "20"),
         (setting.ERP_LOGIN_MAX_FAILURES, "0"),
         (setting.REGISTRY["auth.erp_idle_minutes"], "0"),
@@ -152,7 +152,7 @@ def test_only_admin_settings_can_open(make_user: Callable[..., AppUser]) -> None
     c = TestClient(app)
     login(c, make_user(roles=("sales",)))
     c.headers["X-CSRF-Token"] = csrf_of(c.get("/progress").text)
-    key = setting.QUOTE_VALID_DAYS.key
+    key = setting.QUOTE_PLATE_STOP_DAYS.key
     assert c.get(f"/admin/settings/{key}").status_code == 403
     assert c.post(f"/admin/settings/{key}", data={"value": "45"}).status_code == 403
     assert c.get("/demo/dashboard").status_code == 403

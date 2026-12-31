@@ -1,0 +1,8 @@
+{% from "sales/quotes/_macros.html" import combo with context %}
+{# 재질: 형태에서 쓸 수 있는 것만. 재질에 맞는 원지·원단만 목록에 나온다 #}
+{% set f = material(row) %}{% set pf = "box-" ~ key ~ "-" %}
+{% if f.options %}<div class="qs-line"><span class="qs-cap">재질</span>{% if ro %}<span>{{ dict(f.options)[f.value] }}</span>{% else %}<select class="input" name="{{ pf }}material" aria-label="재질" onchange="htmx.trigger(this.closest('.qs-mat'), 'material-change')">{% for c, n in f.options %}<option value="{{ c }}"{% if c == f.value %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>{% endif %}</div>{% endif %}
+{% macro pick(k, label, lst, need=false) %}{% set v = row.get(k) or "" %}<div class="qs-line"><span class="qs-cap">{{ label }}{% if need %} <span class="req">*</span>{% endif %}</span>{% if ro %}<span>{{ item_name(v) if v else "-" }}</span>{% else %}{{ combo(pf ~ k, lst, v, item_name(v) if v else "", "골라 주세요 (필수)" if need else ("합지할 때만" if k == "paper_item_id" and f.flutes else "이름으로 검색"), label) }}{% endif %}</div>{% endmacro %}
+{% if f.flutes is none or f.flutes %}{{ pick("board_item_id", "원단", board_lists(f)) }}{% endif %}
+{{ pick("paper_item_id", "앞 원지" if f.double else "원지", "papers", f.double) }}
+{% if f.double %}{{ pick("back_item_id", "뒤 원지", "papers", true) }}<p class="text-sub">양면합지는 앞 원지와 뒤 원지를 모두 골라야 저장돼요.</p>{% endif %}

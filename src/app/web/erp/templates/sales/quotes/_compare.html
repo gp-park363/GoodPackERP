@@ -1,0 +1,19 @@
+{# 안 비교: 사양 요약과 구간별 단가. 기준 안과 다른 칸은 색으로 표시한다. 안 이름을 누르면 그 안을 연다 #}
+{% macro line(label, keys) %}<tr><th>{{ label }}</th>{% for o in q.options %}<td class="{{ 'is-diff' if keys | select('in', diff[o.id]) | list }}{{ ' is-excluded' if o.excluded }}">{{ caller(o) }}</td>{% endfor %}</tr>{% endmacro %}
+<section class="qs-compare" id="live-compare" data-recalc><h3>안 비교 <span class="text-sub">색칠한 칸은 기준 안과 달라요</span></h3>
+<div class="qs-scroll"><table>
+  <thead><tr><th>안</th>{% for o in q.options %}<th><button class="qs-link qs-view" type="button" @click="opt = {{ o.id }}">{{ o.name }}</button></th>{% endfor %}</tr></thead>
+  <tbody>
+    {% call(o) line("재질", ["production_type", "sheet_item_id", "liner_item_id", "back_item_id"]) %}{{ [o.sheet_item, o.liner_item, o.back_item] | select | map(attribute="name") | join(" + ") or "-" }}{% endcall %}
+    {% call(o) line("시트 · 조", ["sheet_length", "sheet_width", "boxes"]) %}{{ o.size.text }} · {{ o.boxes | map(attribute="up") | join("+") }}조{% endcall %}
+    {% call(o) line("종이 매수", ["sheet_basis", "sheet_extra"]) %}{{ qs.SHEET_BASIS[o.sheet_basis or "need"] }}{% endcall %}
+    {% call(o) line("인쇄", ["print_method", "back_method", "front_colors", "front_spot", "front_special", "back_colors", "back_spot", "back_special", "press"]) %}{{ rules_md.PRINT_METHOD.get(o.print_method, "-") }}{% if o.print_method not in (none, "none") %} {{ [o.front_colors, o.front_spot, o.front_special] | map("default", 0, true) | join("+") }}{% if o.back_colors or o.back_spot or o.back_special %} / {{ rules_md.PRINT_METHOD[o.back_method] ~ " " if o.back_method and o.back_method != o.print_method }}{{ [o.back_colors, o.back_spot, o.back_special] | map("default", 0, true) | join("+") }}{% endif %}{% endif %}{% endcall %}
+    {% call(o) line("공정", ["processes"]) %}{{ o.processes | rejectattr("process_code", "in", ("OP00", "OP01")) | map(attribute="label") | join(", ") or "-" }}{% endcall %}
+    {% call(o) line("포장", ["packing"]) %}{% for ob in o.boxes %}{{ " / " if not loop.first }}{{ ob.bundle_qty or "-" }}개 × {{ ob.pallet_bundles or "-" }}박스{% endfor %}{% endcall %}
+    {% call(o) line("속지·패드", ["pads"]) %}{% for d in o.pads %}{{ ", " if not loop.first }}{{ d.name }}{% if d.sheet_item %} {{ d.sheet_item.name }}{% endif %}{% if d.length and d.width %} {{ d.length }}×{{ d.width }}{% endif %} {{ d.per_box }}장{% else %}-{% endfor %}{% endcall %}
+    {% call(o) line("부속 · 카톤", ["extras"]) %}{{ o.extras | map(attribute="name") | join(", ") or "-" }}{% endcall %}
+  </tbody>
+  {% if can_price %}{% for b in q.boxes %}<tbody>
+    {% for qty in tier_qtys %}<tr><th>{{ b.item.name ~ " " if q.boxes | length > 1 }}{{ qty | num }}개 {{ "구간 " if q.boxes | length > 1 }}단가</th>{% for o in q.options %}{% set ob = o.boxes | selectattr("item_id", "equalto", b.item_id) | first %}{% set t = qs.tier_at(o, ob, qty) if ob else none %}<td class="num{{ ' is-picked' if ob and t and ob.confirmed_qty == t.qty }}{{ ' is-excluded' if o.excluded }}">{% if t %}<strong>{{ tier_price(t) | num }}</strong> <span class="text-sub">{% if t.id in bundles %}패드 포함 {{ bundles[t.id].price | num }} · {% endif %}원가 {{ t.unit_cost | num }}{% if t.qty != qty %} · {{ t.qty | num }}개{% endif %}</span>{% else %}-{% endif %}</td>{% endfor %}</tr>{% endfor %}
+  </tbody>{% endfor %}{% endif %}
+</table></div></section>

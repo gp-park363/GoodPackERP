@@ -1,0 +1,19 @@
+{# 칼사이즈: 1조 크기와 가로 × 세로 배치 격자. k = qs.Knife #}
+{% set url = "/sales/quotes/cutting" %}
+{% set p = k.picked %}
+<input type="hidden" name="box-{{ key }}-cols" value="{{ p.cols if p else '' }}">
+<input type="hidden" name="box-{{ key }}-rows" value="{{ p.rows if p else '' }}">
+<input type="hidden" name="box-{{ key }}-turned" value="{{ 1 if k.turned else '' }}">
+{% if k.unit %}<p class="qs-knife-unit"><span class="text-sub">1조 칼사이즈</span> <strong>{{ k.unit.shown | join(" × ") }}</strong> mm <span class="text-sub">{{ k.material }}</span></p>{% endif %}
+{% if k.message %}<p class="{{ 'qg-warn' if k.unit else 'text-sub' }}">{{ k.message }}</p>{% endif %}
+{% if p %}<p class="qs-knife-pick"><span class="text-sub">고른 칼사이즈</span> <strong>{{ p.shown | join(" × ") }}</strong> mm · 가로 {{ p.cols }} × 세로 {{ p.rows }} = <strong>{{ p.up }}조</strong>{{ " · 장·폭 크기 맞바꿈" if k.turned }} · {{ press_label[p.press] }}
+  {% if not ro %}<button class="btn btn-weak btn-s qs-turn" type="button" hx-get="{{ url }}" hx-vals='{"key": "{{ key }}", "turn": "1"}' title="장 크기와 폭 크기를 서로 맞바꿔요 (예: 755×485 → 485×755). 종이 규격도 다시 계산해요">장·폭 크기 맞바꾸기</button>{% endif %}
+  {% if not ro and not again %}<button class="btn btn-weak btn-s" type="button" hx-get="{{ url }}" hx-vals='{"key": "{{ key }}", "again": "1"}'>배치 바꾸기</button>{% endif %}</p>{% endif %}
+{% if p %}{% with papers = k.papers %}{% include "sales/quotes/_papers.html" %}{% endwith %}{% for w in k.warnings %}<p class="qg-warn">{{ w }}</p>{% endfor %}{% endif %}
+{% if k.table and not ro and (not p or again) %}
+<p class="text-sub" data-only="{{ key }}">배치를 고르세요. {% for c in ("dg", "hl", "out") %}<button type="button" class="qs-key qs-only qs-{{ c }}" data-press="{{ c }}" aria-pressed="false" title="누르면 {{ press_label[c] }}만 보여요. 여러 개를 고를 수 있고, 다시 누르면 풀려요">{{ press_label[c] }}</button> {% endfor %}<span class="qs-key">톰슨 한계 초과</span></p>
+<div class="qs-knife-scroll"><table class="qs-knife-grid">
+  <thead><tr><th>세로＼가로</th>{% for c in k.table[0] %}<th>{{ c.cols }}조</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in k.table %}<tr><th>{{ r[0].rows }}조</th>{% for c in r %}<td>{% if c.press %}<button type="button" class="qs-{{ c.press }}{{ ' is-picked' if p and (c.cols, c.rows) == (p.cols, p.rows) }}" hx-get="{{ url }}" hx-vals='{"key": "{{ key }}", "pick": "{{ c.cols }}x{{ c.rows }}"}' aria-label="가로 {{ c.cols }} 세로 {{ c.rows }}, {{ c.shown | join("×") }}, {{ press_label[c.press] }}"><b>{{ c.up }}조</b><small>{{ c.shown | join("×") }}</small></button>{% else %}<span title="{{ c.shown | join("×") }}">–</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}

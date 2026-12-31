@@ -2061,6 +2061,34 @@ def find_rate(
     return best[1] if best else None
 
 
+def rate_basis(unit: str) -> process_price.Basis:
+    if unit not in process_price.UNIT_BASIS:
+        raise BusinessError(f"공정 단가에 쓸 수 없는 과금 단위예요: {unit}")
+    return process_price.UNIT_BASIS[unit]
+
+
+def calc_rate(rate: ProcessRate, price: Decimal | None = None) -> process_price.Rate:
+    """단가표 한 줄 → 계산에 쓰는 형태. price = 담당자가 넣은 단가. 외주·원가·견적이 함께 쓴다."""
+    return process_price.Rate(
+        basis=rate_basis(rate.unit_code),
+        unit_price=rate.unit_price,
+        base_fee=rate.base_fee,
+        min_charge=rate.min_charge,
+        min_unit=rate.min_unit,
+        setup_fee=rate.setup_fee,
+        spot_fee=rate.spot_fee,
+        special_fee=rate.special_fee,
+        tiers=tuple(process_price.Tier(t.start, t.unit_price, t.min_unit) for t in rate.tiers),
+        tier_basis=rate.tier_basis,  # type: ignore[arg-type]
+        tier_linear=rate.tier_linear,
+        equiv_colors=rate.equiv_colors,
+        fixed_price=price,
+        per_face=rate.process_code == routing_calc.PRINT
+        and (rate.unit_code in ("SHTE", "REAMC") or bool(rate.spot_fee)),
+        spot_only_min=process_price.parse_spot_only(rate.spot_only_min),
+    )
+
+
 def check_shift_times(values: dict[str, Any]) -> dict[str, Any]:
     """공정 근무조 시작 (작업계획, 12/16): '9' · '9:00' · '0900' → '09:00'. 비우면 기본 설정."""
     out = dict(values)
@@ -2149,6 +2177,72 @@ def check_process_rate(
     elif proc == routing_calc.PRINT and not detail and partner is None:
         values["process_detail_id"] = default_detail_id(db, proc, "offset")
     return values
+
+
+def codes(db: Session, kind: str) -> dict[str, str]:
+    """코드표 (사용 중, 순서대로) 코드 → 이름."""
+    rows = db.scalars(
+        select(CodeValue)
+        .where(CodeValue.type == kind, CodeValue.is_active.is_(True))
+        .order_by(CodeValue.sort_order, CodeValue.code)
+    )
+    return {c.code: c.name for c in rows}
+
+
+def processes(db: Session) -> list[Process]:
+    """사용 중인 공정, 순서대로."""
+    return list(
+        db.scalars(select(Process).where(Process.is_active.is_(True)).order_by(Process.sort_order))
+    )
+
+
+def details(db: Session) -> list[ProcessDetail]:
+    """사용 중인 세부 공정, 공정·순서대로."""
+    return list(
+        db.scalars(
+            select(ProcessDetail)
+            .where(ProcessDetail.is_active.is_(True))
+            .order_by(ProcessDetail.process_code, ProcessDetail.sort_order)
+        )
+    )
+
+
+@dataclass(frozen=True)
+class Part:
+    """견적에서 고르는 부속품과 처음 기준·단가. 단가가 없으면 None."""
+
+    id: int
+    name: str
+    group: str  # 분류 이름
+    basis: str
+    price: Decimal | None
+
+
+def parts(db: Session) -> list[Part]:
+    """견적에서 고르는 부속품(A): 기준·단가는 자재 구매 단가의 최근 것 (분류 순서대로)."""
+    groups = codes(db, "a_category")
+    names = list(groups.values())
+    prices: dict[int, MaterialPrice] = {}
+    for r in db.scalars(
+        select(MaterialPrice)
+        .join(Item, Item.id == MaterialPrice.item_id)
+        .where(Item.category == "A", MaterialPrice.is_active.is_(True))
+        .order_by(MaterialPrice.valid_from.desc().nulls_last(), MaterialPrice.id.desc())
+    ):
+        prices.setdefault(r.item_id, r)
+    out = []
+    for it in db.scalars(select(Item).where(Item.category == "A", Item.is_active.is_(True))):
+        r = prices.get(it.id)
+        out.append(
+            Part(
+                it.id,
+                it.name,
+                groups.get(it.sub_category or "", "기타"),
+                (r.basis if r else None) or "ea",
+                r.unit_price if r else None,
+            )
+        )
+    return sorted(out, key=lambda x: (names.index(x.group) if x.group in names else 99, x.name))
 
 
 def default_detail_id(
@@ -4329,7 +4423,7 @@ def fitted_per_sheet(
 ) -> tuple[Decimal, str] | None:
     """사는 크기로 매당 단가 (box_cals, 12/31): 원지는 전지·절수·변규격, 원단은 폭·다폭.
 
-    지금은 연 단가 원지만 쓴다. kg·㎡ 단가는 구매 확인 뒤에 바꾼다 (가이드 6장)."""
+    견적이 쓴다. 발주·선발주는 구매 확인 전까지 연 단가 원지만 쓴다 (가이드 6장)."""
     if not size.length or not size.width:
         return None
     if r.category == "S":
@@ -4379,13 +4473,31 @@ def standard_per_sheet(db: Session, r: SheetPrice, sheet: Item, size: SheetSize)
     return v * mine / base
 
 
+def _quoted_per_sheet(
+    db: Session, r: SheetPrice, sheet: Item, size: SheetSize
+) -> tuple[Decimal, str] | None:
+    """견적의 매당 단가와 근거 (box_cals): 사는 크기를 알면 그 크기로, 모르면 면적으로."""
+    label = f"{SHEET_PRICE_UNITS[r.price_unit]} {r.unit_price:,.0f}원"
+    if r.sizes or (r.category == "S" and r.price_unit == "M2"):
+        fit = fitted_per_sheet(db, r, sheet, size)
+        if fit is None or r.price_unit == "REAM":
+            return fit
+        return fit[0], f"{label}, {fit[1]}"
+    v = standard_per_sheet(db, r, sheet, size)
+    if v is None:
+        return None
+    if r.price_unit in ("SHT", "REAM") and _other_size(r, size):
+        label += f", {r.size.text} → 면적 비율"
+    return v, label
+
+
 def standard_prices(
-    db: Session, sheet: Item, size: SheetSize, today: date | None = None
+    db: Session, sheet: Item, size: SheetSize, today: date | None = None, *, quote: bool = False
 ) -> list[SheetPrice]:
     """시트 품목에 맞는 표준 단가 줄 (지종·평량 / 원단은 지종·골유형이 같은 것).
 
     공급사마다 가장 맞는 한 줄: 규격 일치 > 규격 무관 > 다른 규격(면적 비율로 환산),
-    그다음 최근 적용."""
+    그다음 최근 적용. quote = 견적: 그것도 같으면 싼 줄."""
     if sheet.category == "P" and sheet.paper_type and sheet.gsm:
         match = (SheetPrice.paper_type == sheet.paper_type, SheetPrice.gsm == sheet.gsm)
     elif sheet.category == "S" and sheet.mix and sheet.flute:
@@ -4399,17 +4511,29 @@ def standard_prices(
         (SheetPrice.valid_from.is_(None)) | (SheetPrice.valid_from <= on),
         *match,
     )
-    best: dict[int, tuple[tuple[int, date, int], SheetPrice]] = {}
+    best: dict[int, tuple[tuple[int, date, Decimal, int], SheetPrice]] = {}
     for r in db.scalars(stmt):
         level = 0 if _other_size(r, size) else (2 if r.size else 1)
-        rank = (level, r.valid_from or date.min, r.id)
+        cheap = -r.unit_price if quote else Decimal(0)
+        rank = (level, r.valid_from or date.min, cheap, r.id)
         if r.partner_id not in best or rank > best[r.partner_id][0]:
             best[r.partner_id] = (rank, r)
     return [r for _, r in best.values()]
 
 
+def quote_price_options(db: Session, sheet: Item | None, size: SheetSize) -> list[PriceOption]:
+    """견적의 시트 단가 후보 (12/31): 공급사별, 사는 크기로 계산한 매당 단가, 싼 순."""
+    if sheet is None:
+        return []
+    out: list[PriceOption] = []
+    for r in standard_prices(db, sheet, size, quote=True):
+        if found := _quoted_per_sheet(db, r, sheet, size):
+            out.append(PriceOption(r.partner, found[0], "표준 단가", found[1]))
+    return sorted(out, key=lambda o: o.per_sheet)
+
+
 def sheet_price_options(db: Session, sheet: Item | None, size: SheetSize) -> list[PriceOption]:
-    """이 규격의 시트 단가 후보: 공급사별 표준 단가, 싼 순. 견적·선발주·발주가 같이 쓴다 (12/20)."""
+    """이 규격의 시트 단가 후보: 공급사별 표준 단가, 싼 순. 선발주·발주·자재 소요가 쓴다 (12/20)."""
     if sheet is None:
         return []
     out: list[PriceOption] = []
@@ -4435,6 +4559,21 @@ def sheet_price_options(db: Session, sheet: Item | None, size: SheetSize) -> lis
             )
         )
     return sorted(out, key=lambda o: o.per_sheet)
+
+
+def order_unit(
+    db: Session, sheet: Item | None, size: SheetSize, price: Decimal | None = None
+) -> int | None:
+    """견적의 발주 단위(매): 이 단가를 준 공급사의 것, 없으면 가장 싼 공급사의 것 (12/31)."""
+    if sheet is None:
+        return None
+    rows = [
+        (found[0], r.order_unit)
+        for r in standard_prices(db, sheet, size, quote=True)
+        if (found := _quoted_per_sheet(db, r, sheet, size))
+    ]
+    rows.sort(key=lambda x: (x[0] != price, x[0]))
+    return rows[0][1] if rows else None
 
 
 def sheet_price_for(

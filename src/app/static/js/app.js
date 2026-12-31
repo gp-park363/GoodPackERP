@@ -213,6 +213,7 @@ function clearOnSave(form) {
 document.addEventListener("submit", (e) => clearOnSave(e.target), true);
 document.addEventListener("htmx:beforeRequest", (e) => {
   const elt = e.detail.elt;
+  if (e.detail.requestConfig.verb === "get") return; // 양식 안에서 조회만 하는 버튼·칸은 저장이 아니다
   if (elt && elt.tagName === "FORM") clearOnSave(elt);
   else if (elt && elt.form) clearOnSave(elt.form);
 });

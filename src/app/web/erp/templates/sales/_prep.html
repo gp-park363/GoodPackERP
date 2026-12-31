@@ -14,7 +14,7 @@
         <td>{% if done %}<input type="hidden" name="{{ pre }}prep_kind" value="{{ k }}">{{ labels.get(k, k) }}
           {% else %}<select class="input" name="{{ pre }}prep_kind" aria-label="준비비 항목" style="width:12rem">
             {% if k not in kinds %}<option value="{{ k }}" selected>{{ labels.get(k, k) }}</option>{% endif %}
-            {% for c, name in kinds.items() %}<option value="{{ c }}"{% if c == k %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            {% for c, name in kinds.items() %}<option value="{{ c }}"{% if c == k %} selected{% endif %}>{{ labels.get(k, name) if c == k else name }}</option>{% endfor %}
           </select>{% endif %}</td>
         <td class="num"><input class="input" name="{{ pre }}prep_amount" value="{{ v | int }}" inputmode="numeric" aria-label="{{ labels.get(k, k) }} 금액" style="width:9rem"{% if done %} readonly{% endif %}></td>
         <td>{% if done %}<span class="chip chip-green">명세서에 넣음</span>

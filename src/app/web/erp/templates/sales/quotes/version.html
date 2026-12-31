@@ -3,11 +3,12 @@
 {% block content %}
 <section class="card">
   <table class="table">
-    <thead><tr><th>제품</th><th class="num">수량</th><th class="num">{{ v.ver_no }}차 단가</th><th class="num">지금 단가</th><th class="num">차이</th></tr></thead>
+    <thead><tr><th>안</th><th>제품</th><th class="num">수량</th><th class="num">{{ v.ver_no }}차 단가</th><th class="num">지금 단가</th><th class="num">차이</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr{% if r.changed %} class="is-changed"{% endif %}>
-        <td><span class="text-code">{{ r.item }}</span> {{ r.name }}</td>
+        <td>{{ r.option }}</td>
+        <td>{{ r.name }} <span class="text-code text-sub">({{ r.item }})</span></td>
         <td class="num">{{ r.qty | num }}</td>
         <td class="num">{{ r.then | round(0) | int | num if r.then is not none else "없음" }}</td>
         <td class="num">{{ r.now | round(0) | int | num if r.now is not none else "뺌" }}</td>
